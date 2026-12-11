@@ -111,7 +111,7 @@ Baseline (Android build 3607, 2026-12-10): 7,346 ms total, 3,449 ms tracks, 1,44
 
 ### Bounded read concurrency
 
-Each kind still finishes listing before merging. Payload GETs overlap in windows of two tracks or four records/ghosts (tracks have the larger raw size limit). All reads in a window settle, then results are merged in listing order, with account/screen and hash validation and durable checkpoints at the existing boundaries. A failed result stops application of subsequent results; already applied entries retain their checkpoints. Writes, retirement application and category ordering remain serialized. Explicit recovery is still pull-only. No local write is parallelized.
+Each kind still finishes listing before merging. Payload GETs overlap in windows of two tracks or four records/ghosts (tracks have the larger raw size limit). All reads in a window settle, then results are merged in listing order, with account/screen and hash validation and durable checkpoints at the existing boundaries. A failed result stops application of subsequent results; already applied entries retain their checkpoints. Editable track uploads, retirement application and category ordering remain serialized. Independent score and ghost uploads overlap in windows of two, each with a durable pending marker before dispatch; acknowledgements apply in listing order after all calls settle. An uncertain or unapplied acknowledgement remains pending for authoritative reconciliation on the next pass. Explicit recovery is still pull-only. No local write is parallelized.
 
 ### Index candidates from Azure Advisor (2026-12-10)
 

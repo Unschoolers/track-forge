@@ -1,7 +1,7 @@
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
-import { downloadWindows } from './personalSyncWindows'
+import { settledWindows } from './personalSyncWindows'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
 import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
@@ -29,6 +29,7 @@ interface SyncGhostStore extends SyncRevisionSource {
 
 const consentKey = 'trackforge-personal-sync-owner-v1'
 type PendingWrites = Partial<Record<PersonalSyncKind, Record<string, string>>>
+type UploadOutcome = { type: 'saved'; hash: string; item: PersonalSyncItem } | { type: 'oversized' }
 function decodeManifest(raw: string | null | undefined): Manifest {
   const manifest: Manifest = JSON.parse(raw ?? '{"seen":[],"tracks":{}}')
   if (!manifest || !Array.isArray(manifest.seen) || !manifest.seen.every(id => typeof id === 'string') ||
@@ -339,7 +340,7 @@ export class PersonalSync {
         return downloadPersonal(kind, item.id, signal, item.key)
       }
       // Tracks can carry much larger payloads; bound memory and network pressure.
-      for await (const { item, value } of downloadWindows(candidates, kind === 'track' ? 2 : 4, fetchItem)) {
+      for await (const { item, value } of settledWindows(candidates, kind === 'track' ? 2 : 4, fetchItem)) {
         emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
         check()
         if (!value) continue
@@ -367,39 +368,44 @@ export class PersonalSync {
     const uploadLocal = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
       const entries = this.localSyncEntries(kind, owner)
       let pushed = 0
-      for (const [itemKey, initialValue] of entries) {
-        emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)
+      const send = async ([itemKey, initialValue]: [string, unknown]): Promise<UploadOutcome | undefined> => {
         check()
-        if (skipUpload(kind, itemKey, conflicted)) continue
-        // Recheck editable tracks at the write boundary. Records and ghosts
-        // are immutable snapshots of the merged local bank for this pass;
-        // later local records stay in that bank for the next pass.
+        if (skipUpload(kind, itemKey, conflicted)) return undefined
+        // Editable tracks are rechecked at the write boundary and stay serial.
+        // Scores and ghosts are immutable snapshots for this pass.
         const value = kind === 'track' ? this.tracks.find(asTrackId(itemKey)) : initialValue
-        if (value === undefined) continue
+        if (value === undefined) return undefined
         const content = JSON.stringify(value)
         const hash = await personalHash(content)
         check()
         if (kind === 'track' && JSON.stringify(this.tracks.find(asTrackId(itemKey))) !== content) throw new Error('Local track changed during sync; retry.')
         if (latest.get(itemKey)?.hash === hash) {
           if (pending[kind].delete(itemKey)) checkpoint()
-          continue
+          return undefined
         }
         pending[kind].set(itemKey, hash)
         checkpoint()
-        let item: PersonalSyncItem
         try {
-          item = await uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
+          const item = await uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
+          return { type: 'saved', hash, item }
         } catch (error) {
           check()
           if (!(error instanceof CloudHttpError) || error.status !== 413) throw error
-          // A confirmed rejection did not create a remote version. Remove the
-          // durable in-flight marker so restart cannot mistake it for an ack.
+          return { type: 'oversized' }
+        }
+      }
+      for await (const { item: [itemKey], value: outcome } of settledWindows(entries, kind === 'track' ? 1 : 2, send)) {
+        emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)
+        check()
+        if (!outcome) continue
+        if (outcome.type === 'oversized') {
+          // Confirmed rejection cannot have created a remote version.
           pending[kind].delete(itemKey)
           checkpoint()
           oversized[kind] = (oversized[kind] ?? 0) + 1
           continue
         }
-        check()
+        const { item, hash } = outcome
         if (item.key !== itemKey || item.hash !== hash) throw new Error('Invalid cloud sync acknowledgement.')
         seen.add(item.id)
         if (kind === 'track') baseline.set(itemKey, hash)

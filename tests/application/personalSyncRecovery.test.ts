@@ -498,3 +498,35 @@ it('downloads unresolved retirement archives concurrently and reuses durable rec
   await f.reopen().sync(true, true)
   expect(f.downloadRetiredTrack).toHaveBeenCalledTimes(5)
 })
+
+it('overlaps independent ghost uploads with durable pending markers and reconciles uncertain acknowledgements', async () => {
+  const f = fixture(undefined, 'ghost')
+  const first = Object.values(f.ghosts.cloudRuns())[0]!
+  const keys = ['first-ghost', 'second-ghost']
+  vi.spyOn(f.ghosts, 'cloudRuns').mockReturnValue(Object.fromEntries(keys.map(key => [key, first])))
+  let release: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const calls = new Set<string>()
+  f.uploadPersonal.mockImplementation(async (kind, key, content) => {
+    const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+    expect(manifest.pendingWrites.ghost[key]).toBe(await personalHash(content))
+    calls.add(key)
+    const item = await f.put(content, kind, key)
+    if (key === keys[0]) {
+      await gate
+      throw new Error('Lost acknowledgement')
+    }
+    return item
+  })
+  const pending = f.reopen().sync(true)
+  const rejected = expect(pending).rejects.toThrow('Lost acknowledgement')
+  try {
+    await vi.waitFor(() => expect(calls.size).toBe(2))
+  } finally { release?.() }
+  await rejected
+  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  expect(Object.keys(manifest.pendingWrites.ghost).sort()).toEqual(keys)
+  await expect(f.reopen().sync(true)).resolves.toContain('0 uploaded')
+  expect(f.uploadPersonal).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!).pendingWrites.ghost).toEqual({})
+})

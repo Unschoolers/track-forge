@@ -3,7 +3,7 @@ import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
 import { proveInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { personalHash, type PersonalSyncRetirement } from './cloudProgressWire'
-import { downloadWindows } from './personalSyncWindows'
+import { settledWindows } from './personalSyncWindows'
 import { MAX_RECEIVED_GHOSTS_PER_TRACK, type ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 
 interface RecoveryDependencies {
@@ -103,7 +103,7 @@ async function applyArchive(deps: RecoveryDependencies, row: PersonalSyncRetirem
 export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, remote: readonly PersonalSyncRetirement[]): Promise<void> {
   if (!remote.length) return
   const flattened = flattenInboxRetirements(Object.fromEntries(remote.map(row => [row.key, row.retirement])))
-  for await (const { item: row, value: archive } of downloadWindows(remote, 2, row => fetchArchive(deps, row, flattened[row.key]!))) {
+  for await (const { item: row, value: archive } of settledWindows(remote, 2, row => fetchArchive(deps, row, flattened[row.key]!))) {
     deps.check()
     if (archive) await applyArchive(deps, row, flattened[row.key]!, archive)
   }
