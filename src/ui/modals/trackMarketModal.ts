@@ -1,6 +1,8 @@
 import type { Friend } from '@/domain/progression/friends'
 import type { RankedPublication } from '@/application/race/rankedRaceFlow'
-import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
+import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
+import { createCommunityConsent } from '@/ui/components/communityConsent'
+import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { TrackValidationResult } from '@/domain/track/trackValidation'
@@ -587,18 +589,13 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
   info.append(state, element('p', 'modal-subtitle', 'Publishing makes a signed read-only copy of this track and its creator ghost available to the community.'))
   const requirement = !validation.ready ? validation.message : !ghost ? 'Complete a race on this track to save a creator ghost before publishing.' : ''
   if (requirement) info.append(element('p', 'market-requirement', requirement))
-  const rules = element('p', 'modal-subtitle', COMMUNITY_POLICY)
-  const consent = element('input', 'market-policy-check')
-  consent.type = 'checkbox'
-  consent.dataset.action = 'publication-accept-rules'
-  const acceptance = element('label', 'market-policy-acceptance')
-  acceptance.append(consent, element('span', '', 'I accept the community rules'))
-  consent.addEventListener('change', render)
-  info.append(rules, acceptance)
+  const consent = createCommunityConsent(client, 'publication-accept-rules', render)
+  info.append(consent.element)
   let published: PublicTrackListing | null = null
   let loaded = false
   let busy = false
-  const current = () => frame.overlay.isConnected && client.snapshot()?.userId === owner && client.snapshot()?.trackBackupsAllowed === true
+  const epoch = client.accountEpoch?.()
+  const current = () => frame.overlay.isConnected && client.snapshot()?.userId === owner && client.snapshot()?.trackBackupsAllowed === true && client.accountEpoch?.() === epoch
   const run = (operation: () => Promise<void>) => {
     if (busy || !current()) return
     busy = true
@@ -617,7 +614,9 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
   }
   const refresh = createMenuAction('Retry status', 'publication-refresh', () => run(load))
   const publish = createMenuAction('Publish track', 'publication-publish', () => run(async () => {
-    if (!loaded || requirement || !ghost || !consent.checked) return
+    if (!loaded || requirement || !ghost || !consent.allowsSubmit()) return
+    await rememberCommunityPolicy(client)
+    if (!current()) throw new Error('Account or screen changed.')
     const content = await serializeSharedTrack(track, ghost)
     if (!current()) throw new Error('Account or screen changed.')
     const listing = await client.publishPublicTrack!(track.id, content, COMMUNITY_POLICY_VERSION)
@@ -636,8 +635,9 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
   function render(): void {
     state.textContent = !loaded ? 'Checking publication' : published ? 'Published' : 'Not published'
     publish.textContent = published ? 'Update publication' : 'Publish track'
-    consent.disabled = busy || !loaded || Boolean(requirement)
-    publish.disabled = consent.disabled || !consent.checked
+    const disabled = busy || !loaded || Boolean(requirement)
+    consent.refresh(disabled)
+    publish.disabled = disabled || !consent.allowsSubmit()
     unpublish.hidden = !published
     unpublish.disabled = busy
     refresh.hidden = loaded
