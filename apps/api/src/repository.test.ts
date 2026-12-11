@@ -39,8 +39,10 @@ const fake = vi.hoisted(() => {
     documents.set(userId, { ...structuredClone(replace.resourceBody), _etag: String(++etag) })
     return { result: [{ statusCode: 201 }, { statusCode: 200 }] }
   }
+  const rewardReadGate = { wait: undefined as (() => Promise<void>) | undefined }
   const query = (spec: { parameters: { name: string; value: unknown }[] }, options: { partitionKey: string }) => ({
     fetchAll: async () => {
+      if (spec.parameters.some(p => p.name === '@kind' && p.value === 'reward-entitlement')) await rewardReadGate.wait?.()
       const before = Number(spec.parameters.find(p => p.name === '@before')?.value)
       const user = spec.parameters.find(p => p.name === '@user')?.value
       if (options.partitionKey !== user) throw Error('Unscoped history query')
@@ -59,7 +61,7 @@ const fake = vi.hoisted(() => {
       return { resources }
     },
   })
-  return { documents, receipts, item, batch, query, create: async (next: PlayerProgress | Record<string, unknown>) => {
+  return { documents, receipts, item, batch, query, rewardReadGate, create: async (next: PlayerProgress | Record<string, unknown>) => {
     if (next.id !== 'progress') {
       const key = next.userId + ':' + next.id
       if (receipts.has(key)) throw failure(409)
@@ -375,4 +377,20 @@ it('remembers versioned consent per account without adding paint transactions', 
   expect((await readProgress(config, '111'))?.communityPolicyAcceptance).toEqual(first.communityPolicyAcceptance)
   expect((await readProgress(config, '222'))?.communityPolicyAcceptance).toBeUndefined()
   await expect(changeProgress(config, '111', current => acceptCommunityPolicy(current, 'obsolete', now))).rejects.toThrow(/community rules/i)
+})
+
+it('overlaps the two read-only reward integrity listings', async () => {
+  await initializeProgress(config, '111', now)
+  let entered = 0
+  let release: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  fake.rewardReadGate.wait = async () => { entered++; await gate }
+  const pending = inspectRewardIntegrity(config, '111', false, now)
+  try {
+    await vi.waitFor(() => expect(entered).toBe(2))
+  } finally {
+    release?.()
+    fake.rewardReadGate.wait = undefined
+  }
+  expect(await pending).toMatchObject({ sampled: 0, pending: 0, inventoryRevision: 1 })
 })

@@ -15,12 +15,26 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
       if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
       const config = getConfig()
+      const started = performance.now()
       const userId = await gameUser(request, config.googleClientId)
       const now = Date.now()
       if (action === 'reconcile') {
+        const authenticated = performance.now()
         const recovered = await reconcilePodiumCandidates(config, userId, now)
+        const podiumDone = performance.now()
         const integrity = await reconcileRewardEntitlements(config, userId, now)
-        return response(200, { ...integrity, recovered: integrity.recovered + recovered }, origin)
+        const finished = performance.now()
+        const reply = response(200, { ...integrity, recovered: integrity.recovered + recovered }, origin)
+        const timing = [
+          ['reward-auth', authenticated - started],
+          ['reward-podium', podiumDone - authenticated],
+          ['reward-entitlements', finished - podiumDone],
+          ['reward-total', finished - started],
+        ] as const
+        return { ...reply, headers: { ...reply.headers,
+          'Server-Timing': timing.map(([name, duration]) => name + ';dur=' + Math.round(duration)).join(', '),
+          ...(origin ? { 'Access-Control-Expose-Headers': 'Server-Timing' } : {}),
+        } }
       }
       const submission = decodeWeeklyRewardSubmission(await readBody(request))
       if (!submission || submission.run.week === undefined || submission.completedAt > now) throw new HttpError(400, 'Invalid weekly reward completion.')

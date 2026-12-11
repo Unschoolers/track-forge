@@ -244,6 +244,25 @@ The authenticated POST rewards route validates legacy participation submissions 
 
 POST rewards/reconcile runs during existing cloud follow-up/sync, independently of private-library sync consent, only after inventory exists. At most 25 pending quest entitlements and 25 closed solo podium candidates are attempted; quest entitlements are processed in least-recently-attempted order; transient failures are recorded and retried by the existing coordinator. The queue is not cleared before durable server acceptance. No polling during races, no timer trigger, queue service, new container or feature flag. Confirm default indexing includes recordedAt and lastAttemptAt. Profile diagnostics show device queue, pending server count (bounded), recent grants and failures, including after restart; an inventory refresh follows a changed server revision. The function-key-only GET diagnostics/rewards?userId=... verifies recent grant receipts and outfit ownership, never adjusts inventory from an audit result. A sample over 25 is explicitly incomplete. Existing paint-wallet and paint-economy audits remain the source of complete paint accounting. Historical seasonal events without a recorded outfit ID are not retroactively inferred. This is not a global exhaustive audit or a push notification system.
 
+### Reconciliation latency
+
+After podium settlement and quest entitlement delivery finish, the inventory
+point read, recent-entitlement query and pending-entitlement query run
+concurrently within the authenticated player's partition. Grant writes,
+receipt verification and quest rollover preservation remain ordered. Do not
+skip reconciliation merely because the local inventory revision is unchanged:
+newly closed Cups and rewards earned on another device are server-side facts.
+
+Successful reconciliation responses expose fixed integer-millisecond
+Server-Timing metrics for authentication, podium settlement, quest entitlement
+reconciliation (including the integrity read) and total handler time. The
+client includes only these allowlisted numbers in its bounded transport
+diagnostics. Missing headers on older APIs are valid; no identifiers or raw
+headers are exported. The warm Android build 3665.1 baseline is 749 ms for
+reconciliation; compare repeated warm requests with the new metrics before
+making further query or caching changes. No persisted schema or grant contract
+changes.
+
 ### Regression coverage
 Repository tests cover duplicate/out-of-order delivery, missing inventory, lost status projection, rollover, original-period paint audit and account isolation. Route tests cover server-derived identities, closed weeks, private submission and public withdrawal. Device outbox tests cover lost acknowledgement, restart, storage failure and account switch. Backend readiness probes include the new authenticated routes. Deploy API before updated Android client; no production setting changes.
 

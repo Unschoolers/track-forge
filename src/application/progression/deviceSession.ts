@@ -1,4 +1,4 @@
-import { withCloudDeadline } from './cloudHttp'
+import { readServerTiming, withCloudDeadline } from './cloudHttp'
 
 /** Native durable credentials; access and refresh tokens share the encrypted native store.
  * A pending rotation is persisted before transmission so a lost response is replayable. */
@@ -36,13 +36,7 @@ interface RefreshTiming {
 }
 
 function refreshServerTiming(header: string | null): RefreshTiming['serverMs'] {
-  const result: RefreshTiming['serverMs'] = {}
-  for (const metric of ['session-read', 'deletion-check', 'session-replace', 'refresh-total'] as const) {
-    const value = header?.split(',').find(part => part.trim().startsWith(metric + ';dur='))?.trim().slice(metric.length + 5)
-    if (value === undefined || !/^\d{1,7}$/.test(value)) continue
-    result[metric] = Number(value)
-  }
-  return result
+  return readServerTiming(header, ['session-read', 'deletion-check', 'session-replace', 'refresh-total'] as const)
 }
 
 interface Rotation {
