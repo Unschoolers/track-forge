@@ -431,17 +431,14 @@ export class AppController {
     return this.cloud.syncPersonalData(recoverMissing)
   }
 
-  requestStartupFollowup(): void {
+  requestStartupFollowup(reason: 'startup' | 'lifecycle' = 'startup'): void {
     this.identity.retryPlayerNameRegistration()
-    this.cloud.queueAutomaticSync(true)
+    if (reason === 'lifecycle') this.cloud.requestLifecycleFollowup()
+    else this.cloud.queueAutomaticSync(true)
     this.identity.registerLocalPlayerName()
   }
 
-  requestLifecycleFollowup(): void {
-    this.identity.retryPlayerNameRegistration()
-    this.cloud.requestLifecycleFollowup()
-    this.identity.registerLocalPlayerName()
-  }
+  requestLifecycleFollowup(): void { this.requestStartupFollowup('lifecycle') }
 
   private createMasteryRecommendations(): MasteryRecommendations {
     return new MasteryRecommendations(this.dependencies.geometry, track => this.dependencies.raceSession.ghostSetups?.(track) ?? [])
@@ -493,6 +490,6 @@ export class AppController {
     if (state.mode === 'home' && state.overlay.type === 'none' && this.dependencies.cloudProgress?.ensurePlayerName) {
       queueMicrotask(() => this.identity.registerLocalPlayerName())
     }
-    this.cloud.scheduleFollowupAfterTransition(state, enteringHome, () => this.requestStartupFollowup())
+    this.cloud.scheduleFollowupAfterTransition(state, enteringHome, () => this.requestLifecycleFollowup())
   }
 }
