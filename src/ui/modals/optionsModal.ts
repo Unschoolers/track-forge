@@ -397,7 +397,8 @@ export function createOptionsModal(
       }
     }
     const refresh = async () => {
-      if (polling || !panel.isConnected) return
+      if (!panel.isConnected) { stop(); return }
+      if (polling) return
       polling = true
       try {
         const state = await updates.current()

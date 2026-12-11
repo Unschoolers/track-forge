@@ -9,7 +9,7 @@ export interface DeviceSessionStorage {
 }
 export class SessionUnavailable extends Error {
   constructor(readonly status: number | null, readonly retryAfter: string | null = null, options?: ErrorOptions) {
-    super('Device session temporarily unavailable (' + (status === null ? 'network error' : `HTTP ${status}`) + ').', options)
+    super(status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : 'Device session temporarily unavailable (' + (status === null ? 'network error' : `HTTP ${status}`) + ').', options)
   }
 }
 export class SessionRejected extends Error {
@@ -293,7 +293,7 @@ export class DeviceSessionClient {
     } catch (error) {
       if (error instanceof SessionRejected) return new Response(null, { status: 401 })
       if (error instanceof SessionUnavailable) return new Response(null, {
-        status: [429, 403, 410].find(status => status === error.status) ?? 503,
+        status: [429, 403, 410, 426].find(status => status === error.status) ?? 503,
         ...(error.retryAfter ? { headers: { 'Retry-After': error.retryAfter } } : {}),
       })
       throw error

@@ -488,21 +488,25 @@ describe('DomUiHost', () => {
 
   it('keeps Home clean when no newer release is available', async () => {
     const check = vi.fn<UpdateProvider['check']>().mockResolvedValue(null)
-    const { root } = setup('home', undefined, { check })
-    await vi.waitFor(() => expect(check).toHaveBeenCalledOnce())
-    await Promise.resolve()
-    expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+    const { root, host } = setup('home', undefined, { check })
+    try {
+      await vi.waitFor(() => expect(check).toHaveBeenCalledOnce())
+      await Promise.resolve()
+      expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+    } finally { host.destroy() }
   })
 
   it('reports update check errors without incorrectly displaying an update', async () => {
     const error = new Error('Network offline')
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const { root } = setup('home', undefined, {
+      const { root, host } = setup('home', undefined, {
         check: vi.fn<UpdateProvider['check']>().mockRejectedValue(error),
       })
-      await vi.waitFor(() => expect(spy).toHaveBeenCalledWith('Track Forge automatic update check failed:', error))
-      expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+      try {
+        await vi.waitFor(() => expect(spy).toHaveBeenCalledWith('Track Forge automatic update check failed:', error))
+        expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+      } finally { host.destroy() }
     } finally {
       spy.mockRestore()
     }

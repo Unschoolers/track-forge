@@ -2,11 +2,12 @@ import type { UpdateInfo, UpdateProvider } from '@/application/updates/updatePro
 
 const CHECK_INTERVAL = 5 * 60_000
 
-/** Keep a verified newer release through network outages, but never interrupt
+/** Keep verified release metadata through network outages, but never interrupt
  * an active race/editor or prevent offline local play. */
 export class UpdateGate {
   available: UpdateInfo | null = null
   private pending = false
+  private unavailable = false
   private lastCheck = Number.NEGATIVE_INFINITY
   private generation = 0
   private timer: number | undefined
@@ -15,7 +16,7 @@ export class UpdateGate {
   constructor(private readonly provider: UpdateProvider | undefined,
     private readonly isHome: () => boolean, private readonly changed: () => void) {}
 
-  get required(): UpdateInfo | null { return navigator.onLine ? this.available : null }
+  get required(): UpdateInfo | null { return navigator.onLine && !this.unavailable ? this.available : null }
 
   mount(): void {
     if (!this.provider || this.mounted) return
@@ -31,6 +32,7 @@ export class UpdateGate {
     this.generation++
     this.available = null
     this.pending = false
+    this.unavailable = false
     this.lastCheck = Number.NEGATIVE_INFINITY
     window.removeEventListener('online', this.connectivity)
     window.removeEventListener('offline', this.connectivity)
@@ -48,11 +50,16 @@ export class UpdateGate {
     const generation = this.generation
     void this.provider.check().then(update => {
       if (!this.mounted || generation !== this.generation) return
-      const previous = this.available?.version
+      const previous = this.required?.version
+      const wasUnavailable = this.unavailable
+      this.unavailable = false
       this.available = update
-      if (previous !== update?.version) this.changed()
+      if (wasUnavailable || previous !== this.required?.version) this.changed()
     }).catch((error: unknown) => {
+      if (!this.mounted || generation !== this.generation) return
+      this.unavailable = true
       console.error('Track Forge automatic update check failed:', error)
+      this.changed()
     }).finally(() => {
       if (generation === this.generation) this.pending = false
     })
