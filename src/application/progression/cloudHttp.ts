@@ -9,6 +9,20 @@ export class CloudHttpError extends Error {
       status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : `Cloud request failed (HTTP ${status}).`, options)
   }
 }
+const rewardTimingMetrics = ['reward-auth', 'reward-podium', 'reward-entitlements', 'reward-total'] as const
+type RewardServerTiming = Partial<Record<typeof rewardTimingMetrics[number], number>>
+
+/** Accept only fixed metric names and bounded integer milliseconds. */
+export function readServerTiming<T extends string>(header: string | null, metrics: readonly T[]): Partial<Record<T, number>> {
+  const result: Partial<Record<T, number>> = {}
+  for (const metric of metrics) {
+    const value = header?.split(',').find(part => part.trim().startsWith(metric + ';dur='))?.trim().slice(metric.length + 5)
+    if (value === undefined || !/^\d{1,7}$/.test(value)) continue
+    result[metric] = Number(value)
+  }
+  return result
+}
+
 type PersonalSyncOperation = 'list' | 'download' | 'upload' | 'received-replay'
 export interface CloudHttpDiagnostic {
   readonly route: string
@@ -19,6 +33,7 @@ export interface CloudHttpDiagnostic {
   readonly category: CloudHttpCategory | 'success'
   readonly attempts: number
   readonly durationMs: number
+  readonly serverMs?: RewardServerTiming
   readonly nextRetryAt: number | null
   readonly at: number
 }
@@ -144,16 +159,18 @@ export class CloudHttpTransport {
     const syncDiagnostic = personalSyncDiagnostic(path, route, method)
     const started = this.now()
     const epoch = this.epoch
+    let serverMs: RewardServerTiming | undefined
     const record = (attempts: number, status: number | null, category: CloudHttpDiagnostic['category'], nextRetryAt: number | null) => {
       if (epoch !== this.epoch) return
       const at = this.now()
       this.recent = [...this.recent.slice(-15), { route, ...syncDiagnostic, method, attempts, status, category,
-        durationMs: Math.max(0, at - started), nextRetryAt, at }]
+        durationMs: Math.max(0, at - started), ...(serverMs ? { serverMs } : {}), nextRetryAt, at }]
       if (category === 'success') this.lastSuccessAt = at
     }
     const parents = [...signals, init.signal ?? undefined]
     for (let attempt = 1; ; attempt++) {
       let status: number | null = null
+      serverMs = undefined
       try {
         const result = await withCloudDeadline(parents, this.timeoutMs, async signal => {
           let response: Response
@@ -168,6 +185,10 @@ export class CloudHttpTransport {
           }
           signal.throwIfAborted()
           status = response.status
+          if (route === 'rewards/reconcile') {
+            const timing = readServerTiming(response.headers.get('Server-Timing'), rewardTimingMetrics)
+            if (Object.keys(timing).length) serverMs = timing
+          }
           return this.decodeResponse(response, signal, decode, readError)
         })
         for (const signal of parents) signal?.throwIfAborted()
