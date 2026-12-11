@@ -694,3 +694,47 @@ jobs:
           printf '## Android + Windows release\n\nVersion %s (Android code %s).\n\n[Download Android APK](%s/%s/releases/download/%s/trackforge-debug.apk)\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download Android cloud account preview APK](%s/%s/releases/download/%s/trackforge-preview.apk)\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download Windows EXE](%s/%s/releases/download/%s/TrackForge.exe)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
+
+  promote-client-version:
+    needs: [android, sign-and-release]
+    if: github.ref == 'refs/heads/main' && needs.sign-and-release.result == 'success'
+    runs-on: ubuntu-latest
+    environment: azure-prod
+    concurrency:
+      group: trackforge-api-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP_NAME: trackforge-api-prod
+      RESOURCE_GROUP: DefaultResourceGroup-CCAN
+      BUILD_RUN: ${{ needs.android.outputs.build_run }}
+      BUILD_ATTEMPT: ${{ needs.android.outputs.build_attempt }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify this is the latest complete published release
+        id: published
+        run: |
+          tag="android-build-${BUILD_RUN}-${BUILD_ATTEMPT}"
+          gh api "repos/$GH_REPO/releases/latest" > "$RUNNER_TEMP/client-release.json"
+          if [ "$(jq -r .tag_name "$RUNNER_TEMP/client-release.json")" != "$tag" ]; then
+            echo 'This build is not the latest release; leaving the minimum unchanged.'
+            echo 'promote=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          jq -e '.draft == false and .prerelease == false and ([.assets[] | select(.state == "uploaded") | .name] | index("trackforge-debug.apk") != null and index("trackforge-preview.apk") != null and index("TrackForge.exe") != null)' "$RUNNER_TEMP/client-release.json" >/dev/null
+          echo 'promote=true' >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        if: steps.published.outputs.promote == 'true'
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Enforce the published GitHub build
+        if: steps.published.outputs.promote == 'true'
+        run: bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT"

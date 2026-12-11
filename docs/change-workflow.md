@@ -86,3 +86,13 @@ These protections are repository settings, not automatically installed by editin
 ### Browser shard timing keys
 
 The browser QA runner uses testDir-relative names from Playwright's JSON discovery for its test lists, but the measured duration snapshot uses repository-relative names. Normalize only timing lookup keys, keep original selectors, and report the number of timing matches. A nonempty snapshot with zero matches is a configuration error rather than an apparently balanced run using only default weights. New tests still use the default weight and are never skipped.
+
+## Mandatory client release policy
+
+GitHub APK (production and preview) and Windows builds identify themselves with the embedded run/attempt; Play builds send their independent Android version code. Authenticated gameplay APIs reject older or unidentified clients with HTTP 426 once the applicable release minimum is published. Authentication, account ownership and deletion fences still apply; the header is compatibility metadata, not security attestation. Logout and account deletion are deliberately exempt. No per-user flag.
+
+The Home UI checks the verified latest GitHub asset or the Play minimum on entry, reconnect, and at most every five minutes while Home is visible; a known required update replaces normal Home navigation with the existing installer or Play Store action. In-progress races/editing are not interrupted. Offline local access is retained; failed checks never assert that the app is up to date. An update check does not block boot while the network is unavailable.
+
+Deploy the compatible API before releasing the first mandatory-update build. The protected Frontend publication job advances the GitHub floor only after a complete, latest published release, never on PR/CI builds. The Azure policy update shares the API production concurrency group; unchanged settings are not rewritten. The independent Play promotion is operator-controlled after full store availability. Release settings are version minimums, not feature switches; absent settings are the initial bootstrap before the first compatible release is published. A previous client lacking the header cannot bypass an active policy. A deliberate rollback requires operator review of a known compatible minimum and the archive migration state; never lower it automatically. See [Google Play builds](google-play-build.md#mandatory-play-version).
+
+Before applying track-archives-v1, verify both supported distribution channels are compatible and the production API rejects an old authenticated client. Then perform the reviewed migration dry-run/apply/final dry-run. An older binary cannot be retroactively given the new modal, but the server refuses its gameplay requests.
