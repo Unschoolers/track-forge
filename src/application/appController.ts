@@ -437,6 +437,12 @@ export class AppController {
     this.identity.registerLocalPlayerName()
   }
 
+  requestLifecycleFollowup(): void {
+    this.identity.retryPlayerNameRegistration()
+    this.cloud.requestLifecycleFollowup()
+    this.identity.registerLocalPlayerName()
+  }
+
   private createMasteryRecommendations(): MasteryRecommendations {
     return new MasteryRecommendations(this.dependencies.geometry, track => this.dependencies.raceSession.ghostSetups?.(track) ?? [])
   }
