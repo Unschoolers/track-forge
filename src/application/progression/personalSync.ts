@@ -6,7 +6,7 @@ import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { challengeCourseLayout, hashCourseLayout, matchingChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
@@ -83,7 +83,7 @@ export class PersonalSync {
     if (received === undefined) return undefined
     const owner = this.cloud.snapshot()?.userId
     if (!owner) return undefined
-    const aliases = readAccountInboxRetirements(this.storage, owner)
+    const aliases = this.retirementRevision(owner)
     if (!this.cloud.snapshot()?.personalRecordsAllowed) return JSON.stringify([track, received, aliases])
     const score = this.scores.syncRevision?.(), ghost = this.ghosts.syncRevision?.()
     return score === undefined || ghost === undefined ? undefined : JSON.stringify([track, received, score, ghost, aliases])
@@ -94,7 +94,21 @@ export class PersonalSync {
     const revision = kind === 'track' ? (this.receivedGhosts ? this.receivedGhosts.syncRevision?.() : 0)
       : kind === 'score' ? this.scores.syncRevision?.() : this.ghosts.syncRevision?.()
     if (track === undefined || revision === undefined) return undefined
-    return JSON.stringify([track, revision, readAccountInboxRetirements(this.storage, owner)])
+    return JSON.stringify([track, revision, this.retirementRevision(owner)])
+  }
+
+  private retirementRevision(owner: string): readonly (string | null)[] {
+    return [this.storage.get(INBOX_RETIREMENTS_KEY), this.storage.get(inboxRetirementsForOwnerKey(owner))]
+  }
+
+  private rememberKindCheckpoint(kind: PersonalSyncKind, candidate: KindCheckpoint): void {
+    if (candidate.local === this.kindRevision(kind, candidate.owner)) this.kindCheckpoints.set(kind, candidate)
+  }
+
+  private matchesKindCheckpoint(kind: PersonalSyncKind, candidate: KindCheckpoint): boolean {
+    const previous = this.kindCheckpoints.get(kind)
+    return previous?.owner === candidate.owner && previous.epoch === candidate.epoch &&
+      previous.local === candidate.local && previous.remote === candidate.remote
   }
 
   /** Only a completed, unchanged local pass proves there is no known local work. */
@@ -412,14 +426,12 @@ export class PersonalSync {
       const remote = await personalHash(JSON.stringify([Array.from(latest.values()), kind === 'track' ? remoteRetirements : []]))
       check()
       const local = this.kindRevision(kind, owner)
-      const previous = this.kindCheckpoints.get(kind)
-      this.kindCheckpoints.delete(kind)
-      if (incremental && !recoverMissing && local !== undefined && previous?.owner === owner &&
-          previous.epoch === epoch && previous.local === local && previous.remote === remote && !pending[kind].size) {
-        this.kindCheckpoints.set(kind, previous)
+      const candidate = local === undefined ? undefined : { owner, epoch, local, remote }
+      if (incremental && !recoverMissing && candidate && !pending[kind].size && this.matchesKindCheckpoint(kind, candidate)) {
         emit(1, `Synchronized ${label}`)
         continue
       }
+      this.kindCheckpoints.delete(kind)
       const conflicted = new Set<string>()
       await mergeRemote(kind, latest, conflicted, emit, label)
       if (kind === 'track') {
@@ -429,12 +441,10 @@ export class PersonalSync {
         check()
       }
       if (recoverMissing) continue // Explicit recovery never pushes local data.
-      const conflictCount = conflicts
       await uploadLocal(kind, latest, conflicted, emit, label)
       check()
-      if (local !== undefined && local === this.kindRevision(kind, owner) && !conflicted.size &&
-          conflicts === conflictCount && !pending[kind].size && !oversized[kind]) {
-        this.kindCheckpoints.set(kind, { owner, epoch, local, remote })
+      if (candidate && !conflicted.size && !pending[kind].size && !oversized[kind]) {
+        this.rememberKindCheckpoint(kind, candidate)
       }
       emit(1, `Synchronized ${label}`)
     }
