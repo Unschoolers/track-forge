@@ -2,7 +2,7 @@
 
 ## Approved scoring foundation
 
-Lifetime XP begins at zero, with driver level zero. The XP required to reach the next level is 500 × 2^currentLevel. Excess XP carries forward. Never reset XP for a weekly or seasonal rollover. Store only lifetime XP; derive the level and progress toward the next level from the shared domain policy.
+Lifetime XP begins at zero, with driver level zero. The XP required to reach the next level is 500 × 2^currentLevel. Excess XP carries forward. Never reset XP for a weekly or seasonal rollover. Store only lifetime XP; derive the level and progress toward the next level from the shared domain policy. The Career rewards header and Home shortcut display lifetime XP against the next cumulative level threshold, matching the reward path. Their progress bars still measure XP earned within the current level; the Career header also shows XP remaining to the next reward.
 
 | Eligible completed race fact | XP |
 | --- | ---: |

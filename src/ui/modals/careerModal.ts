@@ -3,7 +3,7 @@ import { type TrackId } from '@/domain/model'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
 import { createMasteryChallenges } from '@/ui/components/masteryChallenges'
 import { claimableDriverLevels, driverLevel, driverLevelRewardCans, MAX_DRIVER_MASTERY_COURSES, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
-import { createCareerProgressBar } from '@/ui/components/careerShortcut'
+import { createCareerProgressBar, formatCareerXp } from '@/ui/components/careerShortcut'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -20,7 +20,8 @@ interface CareerActions {
 }
 
 function careerHero(progress: DriverProgressSnapshot): HTMLElement {
-  const { level, xp, required } = driverLevel(progress.totalXp)
+  const current = driverLevel(progress.totalXp)
+  const { level, xp, required } = current
   const hero = createUiSurface('section', 'career-hero', 'artwork')
   const marker = createUiSurface('div', 'career-hero-level', 'dense')
   marker.append(element('span', 'career-kicker', 'DRIVER LEVEL'), element('strong', undefined, String(level)))
@@ -28,7 +29,8 @@ function careerHero(progress: DriverProgressSnapshot): HTMLElement {
   info.append(element('span', 'career-kicker', 'NEXT CHECKPOINT'),
     element('h3', undefined, 'Level ' + (level + 1)),
     createCareerProgressBar(xp, required),
-    element('p', 'career-xp-copy', xp.toLocaleString() + ' / ' + required.toLocaleString() + ' XP'))
+    element('p', 'career-xp-copy', formatCareerXp(progress.totalXp, current)),
+    element('p', 'career-xp-copy', (required - xp).toLocaleString() + ' XP until your next reward'))
   hero.append(marker, info)
   return hero
 }

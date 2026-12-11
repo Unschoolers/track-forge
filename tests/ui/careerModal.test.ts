@@ -19,6 +19,25 @@ it('shows the home level, available reward count and one career navigation actio
   expect(open).toHaveBeenCalledOnce()
 })
 
+it.each([
+  { totalXp: 0, nextXp: 500, xp: 0, required: 500, level: 1 },
+  { totalXp: 3585, nextXp: 7500, xp: 85, required: 4000, level: 4 },
+  { totalXp: 7500, nextXp: 15500, xp: 0, required: 8000, level: 5 },
+])('shows lifetime XP toward level $level while keeping the meter level-relative', ({ totalXp, nextXp, xp, required, level }) => {
+  const progress = { totalXp, mastery: {}, claimedLevels: [] }
+  const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
+  const shortcut = createCareerShortcut(progress, vi.fn())
+  const label = totalXp.toLocaleString() + ' / ' + nextXp.toLocaleString() + ' XP'
+  for (const view of [modal, shortcut]) {
+    expect(view.querySelector('.career-xp-copy')?.textContent).toBe(label)
+    const meter = view.querySelector('[role="progressbar"]')
+    expect(meter?.getAttribute('aria-valuenow')).toBe(String(xp))
+    expect(meter?.getAttribute('aria-valuemax')).toBe(String(required))
+  }
+  expect(modal.querySelector('.career-hero')?.textContent).toContain((required - xp).toLocaleString() + ' XP until your next reward')
+  expect(modal.querySelector('[data-level="' + level + '"]')?.textContent).toContain(nextXp.toLocaleString() + ' lifetime XP')
+})
+
 it('allows claiming each earned level individually, never locked or claimed nodes', () => {
   const handlers = actions()
   const modal = createCareerModal(career, undefined, 'rewards', handlers)
