@@ -96,3 +96,35 @@ it('bounds archived samples without changing the full live report', () => {
   recorder.beginUpdate(2)
   expect(archived?.frames).toHaveLength(3)
 })
+
+it('summarizes every retained frame even when an archived report samples past a spike', () => {
+  let now = 100
+  const recorder = new RaceFrameDiagnostics(() => now)
+  const frame = () => {
+    recorder.beginUpdate(1)
+    recorder.beginSimulation()
+    now += 2
+    recorder.endSimulation()
+    now += 1
+    recorder.endUpdate()
+    recorder.beginRender()
+    now += 1
+    recorder.afterRender(now, 1, true)
+  }
+  frame()
+  for (const interval of [16, 16, 60, 16, 16]) {
+    now += interval - 4
+    frame()
+  }
+  const report = recorder.report(1, 2)
+  expect(report?.frames.map(row => row?.[1])).toEqual([16, 16])
+  expect(report?.timingSummary).toMatchObject({
+    retainedFrames: 5, droppedFrames: 0,
+    interval: { p50: 16, p95: 60, p99: 60, max: 60 },
+    update: { p50: 3, max: 3 }, simulation: { p50: 2, max: 2 },
+    renderSubmission: { p50: 1, max: 1 },
+    overBudget: [{ count: 1 }, { count: 1 }, { count: 1 }],
+  })
+  recorder.beginUpdate(2)
+  expect(recorder.report(2)?.timingSummary).toMatchObject({ retainedFrames: 0, interval: null })
+})

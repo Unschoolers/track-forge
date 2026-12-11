@@ -60,6 +60,14 @@ capture. None of these measurements waits for GPU completion. This is a
 passive diagnostic: no layer toggles, quality changes or forced synchronous
 GPU queries. The existing frame and replay contracts remain readable.
 
+`performance.timings.timingSummary` describes all retained frames before any
+export downsampling: p50, p95, p99 and maximum interval, update, simulation and
+render-submission times, plus counts over 60 FPS, 30 FPS and 50 ms frame budgets.
+Percentiles use nearest rank. `retainedFrames` and `droppedFrames` identify
+the coverage limit; dropped frames are not represented in the statistics.
+This includes archived Nearby captures and helps identify spikes missed by
+their sampled rows. Render submission is CPU time, not GPU completion.
+
 ## Internal ranked proof capture
 
 The browser and server share one versioned replay codec and seeded random implementation in the domain layer. The internal RaceSession proof-capture entry starts a one-lap stock normal solo time trial and records each actual 60 Hz physics tick, including only accepted manual recovery edges. It uses the same tick-step contract as the verifier. Countdown, pause and rejected recovery attempts do not emit inputs. A second accepted recovery within one tick, invalid input, missing tick, unfinished race or exceeded proof budget explicitly invalidates the tape rather than compacting it. Completed tapes are copied on access and cleared by ordinary restart, stop and destroy. Existing diagnostic export and ordinary race paths are unchanged. The capture entry is not wired to UI, session issuance or submission and local results remain casual; it is not Feature Lab or a claim of verified competition. A straight-stage integration test compares live capture with server simulation; Android/browser parity across representative tracks remains a release gate.

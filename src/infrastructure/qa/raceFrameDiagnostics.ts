@@ -1,6 +1,14 @@
 import type { BitmapWorkSample } from '@/phaser/rendering/meadowBitmapRenderer'
 
 const MAX_FRAME_SAMPLES = 36_000
+const FRAME_BUDGETS_MS = [1000 / 60, 1000 / 30, 50] as const
+
+function timingDistribution(values: number[]) {
+  if (!values.length) return null
+  values.sort((a, b) => a - b)
+  const percentile = (p: number) => values[Math.ceil(values.length * p) - 1] ?? null
+  return { p50: percentile(.5), p95: percentile(.95), p99: percentile(.99), max: values[values.length - 1] ?? null }
+}
 const PRESENTATION_COLUMNS = [
   'frameTime', 'updateStart', 'groundAndCullingMs', 'vehiclesAndEffectsMs', 'lightingMs',
   'cameraX', 'cameraY', 'cameraZoom', 'cameraRotation',
@@ -142,6 +150,20 @@ export class RaceFrameDiagnostics {
     return { recordedFrames: this.frames.length, totalIntervalMs, maxIntervalMs, maxUpdateMs, maxSimulationMs, maxRenderMs }
   }
 
+  /** Compute from all retained frames before report sampling, never per frame. */
+  private timingSummary() {
+    const interval = this.frames.map(row => row[1] ?? 0)
+    return {
+      retainedFrames: this.frames.length,
+      droppedFrames: this.dropped,
+      interval: timingDistribution([...interval]),
+      update: timingDistribution(this.frames.map(row => row[2] ?? 0)),
+      simulation: timingDistribution(this.frames.map(row => row[3] ?? 0)),
+      renderSubmission: timingDistribution(this.frames.map(row => row[4] ?? 0)),
+      overBudget: FRAME_BUDGETS_MS.map(budgetMs => ({ budgetMs, count: interval.filter(value => value > budgetMs).length })),
+    }
+  }
+
   report(runId: number | undefined, sampleLimit = MAX_FRAME_SAMPLES) {
     if (this.runId === undefined || this.runId !== runId) return null
     if (!Number.isSafeInteger(sampleLimit) || sampleLimit < 1) throw new RangeError('Invalid frame diagnostic sample limit.')
@@ -153,6 +175,7 @@ export class RaceFrameDiagnostics {
       sampleStride: stride,
       bitmapSampleStride: bitmapStride,
       ...(stride > 1 ? { frameSummary: this.frameSummary() } : {}),
+      timingSummary: this.timingSummary(),
       units: 'milliseconds',
       runStartedAtMs: this.runStart,
       columns: ['simulationTick', 'frameInterval', 'raceUpdate', 'simulation', 'renderSubmission'],
