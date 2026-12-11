@@ -122,10 +122,10 @@ it('classifies personal sync requests without exporting private query values', a
   await transport.send('personal-sync?kind=track&cursor=private-cursor', {}, json)
   await transport.send('personal-sync?kind=score&id=private-id&key=private-key', {}, json)
   await transport.send('personal-sync?kind=ghost', { method: 'POST' }, json)
-  await transport.send('personal-sync?kind=track&action=inbox-retirement-archive&key=private-track', {}, json)
+  await transport.send('personal-sync?kind=track&action=received-challenge&key=private-track', {}, json)
   const diagnostics = transport.diagnostics()
   expect(diagnostics.recent.map(event => [event.syncKind, event.syncOperation])).toEqual([
-    ['track', 'list'], ['score', 'download'], ['ghost', 'upload'], ['track', 'retirement-archive'],
+    ['track', 'list'], ['score', 'download'], ['ghost', 'upload'], ['track', 'received-replay'],
   ])
   expect(JSON.stringify(diagnostics)).not.toContain('private-')
 })

@@ -12,15 +12,9 @@ interface RecoveryDependencies {
   readonly owner: string
   readonly storage: KeyValueStore
   readonly tracks: Pick<TrackStore, 'find'>
-  readonly decode: (content: unknown, key: string) => Promise<Track>
-  readonly download?: (key: string) => Promise<PersonalSyncRetirement & { content: string }>
   readonly downloadReplay?: (reference: ReceivedReplayReference) => Promise<string>
-  readonly restoreGhost: (track: Track, id: Track['id']) => Promise<void>
   readonly consolidate?: (merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>
   readonly check: () => void
-  readonly receipts: Map<string, string>
-  readonly recoverMissing: boolean
-  readonly checkpoint: () => void
   readonly received?: Pick<ReceivedChallengeGhostStore, 'list' | 'put'>
 }
 
@@ -30,66 +24,10 @@ export function sameProof(a: InboxTrackRetirement, b: InboxTrackRetirement): boo
     Object.entries(a.ghostKeys).every(([key, value]) => b.ghostKeys[key] === value)
 }
 
-type Archive = PersonalSyncRetirement & { content: string }
-
 function destination(deps: RecoveryDependencies, row: PersonalSyncRetirement, proof: InboxTrackRetirement): Track | undefined {
   const target = deps.tracks.find(proof.canonicalId)
   if (!target && deps.tracks.find(asTrackId(row.key))) throw new Error('Retired track destination missing; source retained.')
   return target
-}
-
-/** Receipts bind the original archive, the resolved alias and exact local destination. */
-function receiptDigest(row: PersonalSyncRetirement, proof: InboxTrackRetirement, target: Track): Promise<string> {
-  return personalHash(JSON.stringify([row, proof, target]))
-}
-
-async function replayPresent(deps: RecoveryDependencies, target: Track, messageId: string): Promise<boolean> {
-  if (!messageId) return true
-  if (!deps.received) return false
-  const rows = await deps.received.list(deps.owner, target.id)
-  // An older replay intentionally evicted by the bounded cache is not missing migration work.
-  return rows.some(row => row.messageId === messageId) ||
-    (rows.length >= MAX_RECEIVED_GHOSTS_PER_TRACK && rows.every(row => row.messageId > messageId))
-}
-
-async function alreadyRecovered(deps: RecoveryDependencies, row: PersonalSyncRetirement, proof: InboxTrackRetirement, target: Track): Promise<boolean> {
-  if (deps.recoverMissing || deps.tracks.find(asTrackId(row.key))) return false
-  const receipt = deps.receipts.get(row.key)
-  if (typeof receipt !== 'string' || receipt[64] !== ':') return false
-  const journal = readAccountInboxRetirements(deps.storage, deps.owner)
-  const local = journal[row.key]
-  if (!local || journal[target.id] || !sameProof(local, proof)) return false
-  return receipt.slice(0, 64) === await receiptDigest(row, proof, target) &&
-    await replayPresent(deps, target, receipt.slice(65))
-}
-
-async function fetchArchive(deps: RecoveryDependencies, row: PersonalSyncRetirement, proof: InboxTrackRetirement): Promise<Archive | undefined> {
-  deps.check()
-  const target = destination(deps, row, proof)
-  if (!target || await alreadyRecovered(deps, row, proof, target)) return undefined
-  deps.check()
-  if (!deps.download) throw new Error('Cloud retirement recovery unavailable.')
-  return deps.download(row.key)
-}
-
-async function applyArchive(deps: RecoveryDependencies, row: PersonalSyncRetirement, proof: InboxTrackRetirement, archive: Archive): Promise<void> {
-  deps.check()
-  const target = destination(deps, row, proof)
-  if (!target) return
-  if (archive.key !== row.key || archive.sourceHash !== row.sourceHash || !sameProof(archive.retirement, row.retirement)) {
-    throw new Error('Track retirement changed; retry synchronization.')
-  }
-  const source = await deps.decode(JSON.parse(archive.content) as unknown, row.key)
-  const expected = await proveInboxRetirement(source, target, deps.owner)
-  if (!expected || !sameProof(expected, proof)) throw new Error('Track retirement proof does not match the signed archive.')
-  deps.check()
-  await applyMapping(deps, row, expected, target, async () => {
-    if (source.inboxChallengeOrigin) await deps.restoreGhost(source, target.id)
-  })
-  const digest = await receiptDigest(row, proof, target)
-  deps.check()
-  deps.receipts.set(row.key, digest + ':' + (source.inboxChallengeOrigin?.id ?? ''))
-  deps.checkpoint()
 }
 
 async function applyMapping(deps: RecoveryDependencies, row: PersonalSyncRetirement, expected: InboxTrackRetirement, target: Track, restore: () => Promise<void>): Promise<void> {
@@ -155,29 +93,22 @@ async function applyMigrated(deps: RecoveryDependencies, row: PersonalSyncRetire
   })
 }
 
-type RecoveryRead = { type: 'archive'; value: Archive } | { type: 'migrated'; content: string | undefined }
-
-async function fetchRecovery(deps: RecoveryDependencies, row: PersonalSyncRetirement, proof: InboxTrackRetirement): Promise<RecoveryRead | undefined> {
-  if (!row.migrated) {
-    const archive = await fetchArchive(deps, row, proof)
-    return archive ? { type: 'archive', value: archive } : undefined
-  }
+async function fetchRecovery(deps: RecoveryDependencies, row: PersonalSyncRetirement, proof: InboxTrackRetirement): Promise<string | undefined> {
+  if (!row.migrated) throw new Error('Retired track migration is incomplete.')
   deps.check()
   const target = destination(deps, row, proof)
   if (!target) return undefined
   const layout = challengeCourseLayout(target)
   const content = layout && await hashCourseLayout(layout) === proof.layoutHash ? await migratedReplay(deps, row, target) : undefined
-  return { type: 'migrated', content }
+  return content
 }
 
-/** Download only unresolved archives in bounded parallel windows; apply and
- * checkpoint in listing order after all reads in the window settle. */
+/** Download signed replays in bounded parallel windows, then apply in listing order. */
 export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, remote: readonly PersonalSyncRetirement[]): Promise<void> {
   if (!remote.length) return
   const flattened = flattenInboxRetirements(Object.fromEntries(remote.map(row => [row.key, row.retirement])))
   for await (const { item: row, value } of settledWindows(remote, 2, row => fetchRecovery(deps, row, flattened[row.key]!))) {
     deps.check()
-    if (value?.type === 'archive') await applyArchive(deps, row, flattened[row.key]!, value.value)
-    if (value?.type === 'migrated') await applyMigrated(deps, row, flattened[row.key]!, value.content)
+    await applyMigrated(deps, row, flattened[row.key]!, value)
   }
 }
