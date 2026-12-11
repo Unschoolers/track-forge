@@ -77,6 +77,18 @@ describe('NearbyRaceDiagnostics', () => {
     diagnostics.begin()
     expect(diagnostics.report(counters)).toMatchObject({ timeline: [], droppedTimelineEvents: 0, droppedCompletedRounds: 0, lastFailure: null })
   })
+
+  it('retains the time of a failure after its timeline entry is evicted', () => {
+    const { diagnostics, tick } = setup()
+    tick(42)
+    diagnostics.failure('transport', 'disconnect')
+    for (let index = 0; index < 100; index++) diagnostics.record('sample')
+    expect(diagnostics.report(counters)).toMatchObject({
+      droppedTimelineEvents: 1,
+      lastFailure: { source: 'transport', error: 'disconnect', atMs: 42 },
+    })
+    expect(diagnostics.report(counters).timeline).not.toContainEqual(expect.objectContaining({ event: 'failure' }))
+  })
 })
 
 
