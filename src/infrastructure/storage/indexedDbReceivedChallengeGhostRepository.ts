@@ -8,6 +8,9 @@ const COURSE_INDEX = 'track'
 
 /** Replays are large; keep them out of the hydrated track library and personal ghost bank. */
 export class IndexedDbReceivedChallengeGhostRepository implements ReceivedChallengeGhostStore {
+  private revision = 0
+
+  syncRevision(): number { return this.revision }
   private constructor(private readonly db: IDBDatabase) {
     db.onversionchange = () => db.close()
   }
@@ -50,14 +53,18 @@ export class IndexedDbReceivedChallengeGhostRepository implements ReceivedChalle
       const transaction = this.db.transaction(STORE, 'readwrite')
       const store = transaction.objectStore(STORE)
       let failure: unknown
-      transaction.oncomplete = () => resolve()
+      let changed = false
+      transaction.oncomplete = () => { if (changed) this.revision++; resolve() }
       transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Received ghost write aborted.'))
       const request: IDBRequest<ReceivedChallengeGhost[]> = store.index(TRACK_INDEX).getAll([ghost.owner, ghost.trackId])
       request.onsuccess = () => {
         try {
           const evictions = receivedGhostEvictions(request.result, ghost, activeMessageId)
+          const previous = request.result.find(row => row.messageId === ghost.messageId)
+          if (previous?.content === ghost.content && !evictions.length) return
           for (const id of evictions) store.delete([ghost.owner, ghost.trackId, id])
           store.put(ghost)
+          changed = true
         } catch (error) {
           failure = error
           transaction.abort()
@@ -76,7 +83,7 @@ export class IndexedDbReceivedChallengeGhostRepository implements ReceivedChalle
       const source: IDBRequest<ReceivedChallengeGhost[]> = index.getAll(from)
       const target: IDBRequest<ReceivedChallengeGhost[]> = index.getAll(to)
       let failure: unknown
-      tx.oncomplete = () => resolve()
+      tx.oncomplete = () => { this.revision++; resolve() }
       tx.onabort = () => reject(failure ?? tx.error ?? new Error('Received ghost migration aborted.'))
       target.onsuccess = () => {
         try {
