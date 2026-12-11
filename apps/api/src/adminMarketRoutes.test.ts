@@ -25,6 +25,24 @@ it('authenticates and returns a paginated metadata projection for listing/search
   expect(mocks.authorize).toHaveBeenCalledOnce()
 })
 
+it('accepts an 8192 character cursor even when JSON escaping expands its request body', async () => {
+  const cursor = '\u0000'.repeat(8192)
+  const list = vi.fn().mockResolvedValue({ rows: [] })
+  mocks.market.mockReturnValue({ list })
+  const raw = JSON.stringify({ action: 'list', cursor })
+  expect(raw.length).toBeGreaterThan(8192)
+  expect((await adminMarketHandler(request('POST', raw), context)).status).toBe(200)
+  expect(list).toHaveBeenCalledWith(cursor, 'new', '')
+})
+
+it('rejects an admin cursor beyond the shared cursor limit before querying', async () => {
+  const list = vi.fn()
+  mocks.market.mockReturnValue({ list })
+  const result = await adminMarketHandler(request('POST', JSON.stringify({ action: 'list', cursor: 'x'.repeat(8193) })), context)
+  expect(result.status).toBe(400)
+  expect(list).not.toHaveBeenCalled()
+})
+
 it('returns content only for the exact current revision', async () => {
   mocks.market.mockReturnValue({ read: vi.fn().mockResolvedValue({ trackId: 'id', revision: 'rev', name: 'Harbor', author: 'Driver', payload: {} }) })
   const result = await adminMarketHandler(request('POST', JSON.stringify({ action: 'inspect', trackId: 'id', revision: 'rev' })), context)

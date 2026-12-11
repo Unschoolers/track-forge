@@ -5,6 +5,7 @@ import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { cosmosTrackMarketplace } from './trackMarketplace.js'
 import { decodeContent } from './compressedContent.js'
 import { MAX_TRACK_BYTES } from './trackBackup.js'
+import { MAX_MARKETPLACE_CURSOR_JSON_LENGTH, readMarketplaceCursor } from './marketplaceCursor.js'
 export { ADMIN_ORIGIN }
 
 export async function adminMarketHandler(request: HttpRequest, context: InvocationContext) {
@@ -17,7 +18,7 @@ export async function adminMarketHandler(request: HttpRequest, context: Invocati
     await authorizeModerator(request)
     const market = cosmosTrackMarketplace(getConfig())
     if (request.method === 'GET' || request.method === 'POST') {
-      const body = request.method === 'POST' ? await readBody(request, 1024) : {}
+      const body = request.method === 'POST' ? await readBody(request, MAX_MARKETPLACE_CURSOR_JSON_LENGTH) : {}
       if (request.method === 'POST' && body.action === 'inspect') {
         if (typeof body.trackId !== 'string' || typeof body.revision !== 'string') throw new HttpError(400, 'Invalid inspection request.')
         const row = await market.read(body.trackId)
@@ -27,7 +28,7 @@ export async function adminMarketHandler(request: HttpRequest, context: Invocati
       }
       if (body.action !== undefined && body.action !== 'list') throw new HttpError(400, 'Invalid marketplace action.')
       const url = new URL(request.url)
-      const cursor = (typeof body.cursor === 'string' ? body.cursor : url.searchParams.get('cursor')) || undefined
+      const cursor = readMarketplaceCursor(body.cursor ?? url.searchParams.get('cursor') ?? undefined)
       const q = (typeof body.q === 'string' ? body.q : url.searchParams.get('q') ?? '').trim().slice(0, 128)
       const page = await market.list(cursor, 'new', q)
       return response(200, { items: page.rows.map(row => ({ trackId: row.trackId, revision: row.revision,

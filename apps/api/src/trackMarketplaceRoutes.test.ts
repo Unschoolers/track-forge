@@ -41,6 +41,24 @@ it('requires authentication before marketplace storage, even for public browse',
   expect(cosmosTrackMarketplace).not.toHaveBeenCalled()
 })
 
+it('uses the shared marketplace cursor limit for player catalog queries', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('verified-subject')
+  const storeList = vi.fn(async () => ({ rows: [] }))
+  vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish: vi.fn(), list: storeList, read: vi.fn(), readVote: vi.fn(), vote: vi.fn(), unpublish: vi.fn() })
+  const tooLong = request('GET')
+  tooLong.query.set('cursor', 'x'.repeat(8193))
+  expect((await marketplaceHandler('list')(tooLong, context)).status).toBe(400)
+  expect(storeList).not.toHaveBeenCalled()
+  const withinLimit = request('GET')
+  const cursor = '\u0000'.repeat(8192)
+  withinLimit.query.set('cursor', cursor)
+  const result = await marketplaceHandler('list')(withinLimit, context)
+  expect(result.status).toBe(200)
+  expect(storeList).toHaveBeenCalledWith(cursor, 'new', '', {})
+})
+
 it('uses verified auth identity rather than body userId and returns owned status', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue(config)
