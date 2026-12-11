@@ -4,12 +4,13 @@ import { migrationFailure } from './migrations/migrationDiagnostics.js'
 import { digest, isDigest } from './trackBackup.js'
 import { trackLibraryAudit } from './migrations/trackLibraryAudit.js'
 import { trackLibraryRepair } from './migrations/trackLibraryRepair.js'
+import { retireTrackArchives } from './migrations/retireTrackArchives.js'
 
 import type { DatabaseMigration } from './migrations/migrationContract.js'
 
 // Register only reviewed, pending migrations. Completed implementations are
 // removed from the deployment; their history remains in Git.
-const migrations: ReadonlyMap<string, DatabaseMigration> = new Map([['track-library-audit-v1', trackLibraryAudit], ['track-library-repair-v2', trackLibraryRepair]])
+const migrations: ReadonlyMap<string, DatabaseMigration> = new Map([['track-library-audit-v1', trackLibraryAudit], ['track-library-repair-v2', trackLibraryRepair], ['track-archives-v1', retireTrackArchives]])
 const completed = new Set(['inbox-challenges-v1'])
 
 function parseMigrationInput(body: Record<string, unknown>) {

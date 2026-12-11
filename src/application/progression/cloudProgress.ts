@@ -16,7 +16,7 @@ import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './clo
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference } from './cloudProgressWire'
 import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
@@ -370,6 +370,17 @@ export class CloudProgressClient implements CloudProgressPort {
           await personalHash(value.content) !== value.hash) throw new Error('Corrupted retired track archive.')
       const retirement = decodePersonalRetirement({ key, sourceHash: value.hash, retirement: value.retirement }, owner)
       return { ...retirement, content: value.content }
+    }, signal)
+  }
+
+  async downloadReceivedReplay(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string> {
+    return this.personalRequest('track', { action: 'received-challenge', key: reference.messageId }, { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      if (!object(value) || value.messageId !== reference.messageId || value.hash !== reference.hash ||
+          typeof value.content !== 'string' || value.content.length > 6_000_000 || await personalHash(value.content) !== reference.hash) {
+        throw new Error('Corrupted received challenge replay.')
+      }
+      return value.content
     }, signal)
   }
 

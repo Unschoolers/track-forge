@@ -1,3 +1,4 @@
+import { inboxId } from '@/domain/progression/inboxChallengeOrigin'
 import type { CareerRaceStart, CareerRaceFinish, CareerRaceReceipt } from './driverRaceTransport'
 import { decodeDriverProgress, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import { validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
@@ -134,7 +135,8 @@ export interface CasualActivity {
 
 export type PersonalSyncKind = 'track' | 'score' | 'ghost'
 export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
-export interface PersonalSyncRetirement { readonly key: string; readonly sourceHash: string; readonly retirement: InboxTrackRetirement }
+export interface ReceivedReplayReference { readonly messageId: string; readonly hash: string }
+export interface PersonalSyncRetirement { readonly key: string; readonly sourceHash: string; readonly retirement: InboxTrackRetirement; readonly migrated?: true; readonly replay?: ReceivedReplayReference }
 export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string; readonly retirements?: readonly PersonalSyncRetirement[] }
 export type CloudSyncProgress = (fraction: number, phase: string) => void
 
@@ -218,6 +220,7 @@ export interface CloudProgressPort {
   uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem>
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }>
   downloadRetiredTrack?(key: string, signal?: AbortSignal): Promise<PersonalSyncRetirement & { content: string }>
+  downloadReceivedReplay?(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
@@ -431,5 +434,10 @@ export function decodePersonalRetirement(value: unknown, owner: string): Persona
   if (!object(value) || typeof value.key !== 'string' || !value.key || value.key.length > 512 ||
       !isDigest(value.sourceHash) || !validRetirement(value.retirement) || value.retirement.owner !== owner ||
       value.retirement.canonicalId === value.key) throw new Error('Invalid private track retirement.')
-  return { key: value.key, sourceHash: value.sourceHash, retirement: value.retirement }
+  if (value.migrated !== undefined && value.migrated !== true) throw new Error('Invalid retirement migration state.')
+  const replay = value.replay
+  if (replay !== undefined && (value.migrated !== true || !object(replay) || !inboxId(replay.messageId) || !isDigest(replay.hash))) throw new Error('Invalid received replay reference.')
+  return { key: value.key, sourceHash: value.sourceHash, retirement: value.retirement,
+    ...(value.migrated === true ? { migrated: true as const } : {}),
+    ...(object(replay) && inboxId(replay.messageId) && isDigest(replay.hash) ? { replay: { messageId: replay.messageId, hash: replay.hash } } : {}) }
 }

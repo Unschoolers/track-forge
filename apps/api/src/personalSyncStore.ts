@@ -7,13 +7,14 @@ import { isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 export const kinds = { track: ['tracks', 'trackId', 6_000_000], score: ['records', 'leaderboardId', 500_000],
   ghost: ['ghosts', 'ghostId', 1_000_000] } as const
 export type Kind = keyof typeof kinds
+export interface ReceivedReplayReference { readonly messageId: string; readonly hash: string }
 export interface SyncMetadata { id: string; key: string; hash: string; createdAt: number }
 export type SyncRow = SyncMetadata & { userId: string; kind: 'personal-sync'; schemaVersion?: number;
-  versionId?: string; sequence?: number; retirement?: InboxRetirementProof; retiredSourceHash?: string }
+  versionId?: string; sequence?: number; retirement?: InboxRetirementProof; retiredSourceHash?: string; retirementMigrated?: true; retirementReplay?: ReceivedReplayReference }
 export type SyncDocument = SyncRow & { payload: CompressedContent; _etag?: string }
 export const currentId = (kind: Kind, key: string) => digest(JSON.stringify(['personal-sync-current', kind, key]))
 export const versionId = (kind: Kind, key: string, hash: string, sequence: number) => digest(JSON.stringify([kind, key, hash, sequence]))
-export const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence, c.retirement, c.retiredSourceHash'
+export const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence, c.retirement, c.retiredSourceHash, c.retirementMigrated, c.retirementReplay'
 
 export function metadata(row: SyncRow, userId: string, kind: Kind): SyncMetadata {
   if (row.userId !== userId || row.kind !== 'personal-sync' || !isDigest(row.id) || !isDigest(row.hash) ||

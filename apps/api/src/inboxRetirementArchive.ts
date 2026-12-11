@@ -40,6 +40,7 @@ export interface RetirementArchive {
   readonly hash: string
   readonly canonicalId: string
   readonly payload: CompressedContent
+  readonly _etag?: string
 }
 
 /** Point-read only the archive referenced by this authenticated account's tombstone. */

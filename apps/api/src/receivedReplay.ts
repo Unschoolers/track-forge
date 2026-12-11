@@ -1,0 +1,45 @@
+import type { SyncStore } from './personalSyncStore.js'
+import { digest } from './trackBackup.js'
+import { encodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
+import { verifiedContent } from './inboxRetirementArchive.js'
+import { isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
+import { HttpError } from './http.js'
+import { inboxId } from '../../../src/domain/progression/inboxChallengeOrigin.js'
+
+export const receivedReplayId = (messageId: string) => digest(JSON.stringify(['personal-sync-received', messageId]))
+
+interface ReplayDocument {
+  readonly id: string
+  readonly kind: 'personal-sync-received'
+  readonly trackId: string
+  readonly userId: string
+  readonly messageId: string
+  readonly hash: string
+  readonly payload: CompressedContent
+}
+
+export function receivedReplayDocument(store: SyncStore, messageId: string, content: string): ReplayDocument {
+  if (!inboxId(messageId)) throw new Error('Invalid received replay key.')
+  const document = { id: receivedReplayId(messageId), kind: 'personal-sync-received' as const, trackId: store.partition,
+    userId: store.userId, messageId, hash: digest(content), payload: encodeContent(content, store.maximum) }
+  ensureDocumentFits(document)
+  return document
+}
+
+export async function findReceivedReplay(store: SyncStore, messageId: string): Promise<{ messageId: string; hash: string; content: string } | undefined> {
+  if (!inboxId(messageId)) throw new HttpError(400, 'Invalid received replay key.')
+  const id = receivedReplayId(messageId)
+  let row: ReplayDocument | undefined
+  try { row = (await withCosmosRetry(() => store.container.item(id, store.partition).read<ReplayDocument>())).resource }
+  catch (error) { if (isNotFoundError(error)) return undefined; throw error }
+  if (!row) return undefined
+  if (row.id !== id || row.kind !== 'personal-sync-received' || row.userId !== store.userId ||
+      row.trackId !== store.partition || row.messageId !== messageId) throw new Error('Invalid received replay.')
+  return { messageId, hash: row.hash, content: verifiedContent(row, store.maximum) }
+}
+
+export async function readReceivedReplay(store: SyncStore, messageId: string) {
+  const row = await findReceivedReplay(store, messageId)
+  if (!row) throw new HttpError(404, 'Received replay not found.')
+  return row
+}

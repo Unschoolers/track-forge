@@ -8,6 +8,7 @@ import { isConflictError, isPreconditionFailedError } from './cosmosErrors.js'
 import { decodeContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
 import { recoverInboxRetirementArchive } from './inboxRetirementArchive.js'
+import { readReceivedReplay } from './receivedReplay.js'
 
 async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ key: string; content: string; baseHash?: string | null }> {
   const raw = await request.text()
@@ -81,7 +82,8 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   } while (!more && iterator.hasMoreResults())
   const rows = [...latest.values()]
   const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
-  const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash }] : [])
+  const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash,
+    ...(row.retirementMigrated ? { migrated: true, ...(row.retirementReplay ? { replay: row.retirementReplay } : {}) } : {}) }] : [])
   const last = rows.at(-1)
   context.log?.('Personal sync listing metrics', { kind, pageSize, cosmosPages, retrievedRows,
     returnedKeys: rows.length, requestCharge, durationMs: Math.round(performance.now() - started) })
@@ -164,6 +166,10 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     const kind = rawKind as Kind
     const store = createSyncStore(cosmosContainer(config, kinds[kind][0]), userId, kind)
     if (request.method === 'GET') {
+      if (kind === 'track' && request.query.get('action') === 'received-challenge') {
+        const replay = await readReceivedReplay(store, request.query.get('key') ?? '')
+        return response(200, replay, origin)
+      }
       if (kind === 'track' && request.query.get('action') === 'inbox-retirement-archive') {
         const archive = await recoverInboxRetirementArchive({ ...store, latest: store.readCurrent }, request.query.get('key') ?? '')
         return response(200, archive, origin)
