@@ -129,3 +129,21 @@ it('classifies personal sync requests without exporting private query values', a
   ])
   expect(JSON.stringify(diagnostics)).not.toContain('private-')
 })
+
+it('exports only bounded allowlisted reward timing metrics and ignores missing headers', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ ok: true }, { headers: {
+      'Server-Timing': 'reward-auth;dur=12, reward-podium;dur=34, reward-entitlements;dur=56, reward-total;dur=102, secret;desc="private"',
+    } }))
+    .mockResolvedValueOnce(Response.json({ ok: true }, { headers: {
+      'Server-Timing': 'reward-total;dur=99999999, reward-auth;dur=-1, reward-podium;dur=secret',
+    } }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+  const transport = new CloudHttpTransport(base, fetcher)
+  for (let i = 0; i < 3; i++) await transport.send('rewards/reconcile', { method: 'POST' }, json)
+  const events = transport.diagnostics().recent
+  expect(events[0]?.serverMs).toEqual({ 'reward-auth': 12, 'reward-podium': 34, 'reward-entitlements': 56, 'reward-total': 102 })
+  expect(events[1]?.serverMs).toBeUndefined()
+  expect(events[2]?.serverMs).toBeUndefined()
+  expect(JSON.stringify(events)).not.toMatch(/secret|private/)
+})
