@@ -102,6 +102,9 @@ async function cleanupMigratedStorage(db: IDBDatabase, legacy: Storage): Promise
 /** Hydrated reads stay synchronous; writes publish to the cache only on commit. */
 export class IndexedDbTrackRepository implements TrackStore {
   private failure: string | null = null
+  private revision = 0
+
+  syncRevision(): number { return this.revision }
   private readonly tracks = new Map<TrackId, Track>()
   private readonly protectedKeys: ReadonlySet<string>
 
@@ -288,6 +291,7 @@ export class IndexedDbTrackRepository implements TrackStore {
       }
       await completion
       apply()
+      this.revision++
       return true
     } catch (error) {
       const expectedRejection = rejection?.()
