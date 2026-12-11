@@ -2,13 +2,14 @@ import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/
 import type { PersonalSyncRetirement, PersonalSyncDiagnostics, PersonalSyncKindDiagnostics, PersonalSyncDownloadReason } from './cloudProgressWire'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
 import { settledWindows } from './personalSyncWindows'
+import { createActiveRetirements } from './activeRetirements'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
 import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { challengeCourseLayout, hashCourseLayout, matchingChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { matchingChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
@@ -326,17 +327,8 @@ export class PersonalSync {
         }
       }
     }
-    const activeRetirements = async (): Promise<Map<string, InboxTrackRetirement>> => {
-      const active = new Map<string, InboxTrackRetirement>()
-      for (const [id, retirement] of Object.entries(readAccountInboxRetirements(this.storage, owner))) {
-        if (retirement.owner !== owner || this.tracks.find(asTrackId(id))) continue
-        if (pinned.has(id) || remoteRetirements.some(row => row.key === retirement.canonicalId)) continue
-        const target = this.tracks.find(retirement.canonicalId)
-        const layout = target && challengeCourseLayout(target)
-        if (layout && await hashCourseLayout(layout) === retirement.layoutHash) active.set(id, retirement)
-      }
-      return active
-    }
+    const activeRetirements = createActiveRetirements({ owner, storage: this.storage, tracks: this.tracks,
+      pinned, remoteRetirements: () => remoteRetirements })
     const restoreRetiredSource = async (track: Track, item: PersonalSyncItem): Promise<boolean> => {
       const retired = (await activeRetirements()).get(track.id)
       if (!retired || track.origin !== 'imported' || (track.inboxChallengeOrigin && track.inboxChallengeOrigin.owner !== owner)) return false
