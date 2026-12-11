@@ -1,8 +1,13 @@
-import { claimableDriverLevels, driverLevel, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
+import { claimableDriverLevels, driverLevel, type DriverLevel, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
-export function createCareerProgressBar(xp: number, required: number, label = 'Experience to next driver level'): HTMLElement {
+export function formatCareerXp(totalXp: number, { xp, required }: DriverLevel): string {
+  const nextLifetimeXp = totalXp - xp + required
+  return totalXp.toLocaleString() + ' / ' + nextLifetimeXp.toLocaleString() + ' XP'
+}
+
+export function createCareerProgressBar(xp: number, required: number, label = 'Experience within current driver level'): HTMLElement {
   const bar = element('div', 'career-progress')
   bar.setAttribute('role', 'progressbar')
   bar.setAttribute('aria-label', label)
@@ -16,7 +21,8 @@ export function createCareerProgressBar(xp: number, required: number, label = 'E
 }
 
 export function createCareerShortcut(progress: DriverProgressSnapshot, open: () => void): HTMLButtonElement {
-  const { level, xp, required } = driverLevel(progress.totalXp)
+  const current = driverLevel(progress.totalXp)
+  const { level, xp, required } = current
   const pending = claimableDriverLevels(progress).length
   const control = createMenuAction('', 'open-career', open)
   control.classList.add('career-shortcut')
@@ -27,7 +33,7 @@ export function createCareerShortcut(progress: DriverProgressSnapshot, open: () 
   title.append(element('strong', undefined, 'Career'))
   if (pending) title.append(element('span', 'career-ready-badge', pending + (pending === 1 ? ' reward' : ' rewards')))
   main.append(title, createCareerProgressBar(xp, required),
-    element('small', 'career-xp-copy', xp.toLocaleString() + ' / ' + required.toLocaleString() + ' XP'))
+    element('small', 'career-xp-copy', formatCareerXp(progress.totalXp, current)))
   const arrow = element('span', 'career-chevron', '›')
   arrow.setAttribute('aria-hidden', 'true')
   control.append(mark, main, arrow)
