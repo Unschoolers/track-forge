@@ -192,3 +192,29 @@ it.each([
   expect(calls('/refresh')).toHaveLength(1)
   expect(calls('/claim')).toHaveLength(1)
 })
+
+it('exports only allowlisted server timings for the actual refresh request', async () => {
+  const { create, transport, advance } = fixture()
+  await create().exchange('google', '123')
+  transport.mockImplementationOnce(async () => {
+    advance(4800)
+    return Response.json({ userId: '123', accessExpiresAt: 3600000 }, {
+      headers: { 'Server-Timing': 'session-read;dur=12, deletion-check;dur=18, session-replace;dur=24, refresh-total;dur=60, secret;desc="private", other;dur=9000' },
+    })
+  })
+  const client = create()
+  await client.restore('123')
+  expect(client.diagnostics().lastRefreshTiming).toEqual({
+    requestMs: 4800,
+    serverMs: { 'session-read': 12, 'deletion-check': 18, 'session-replace': 24, 'refresh-total': 60 },
+  })
+  expect(JSON.stringify(client.diagnostics())).not.toContain('private')
+})
+
+it('handles an older backend without timing headers', async () => {
+  const { create } = fixture()
+  await create().exchange('google', '123')
+  const client = create()
+  await client.restore('123')
+  expect(client.diagnostics().lastRefreshTiming).toEqual({ requestMs: 0, serverMs: {} })
+})
