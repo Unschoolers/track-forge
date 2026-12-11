@@ -22,6 +22,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   let owner = 'player'
   let writable = true
   let sequence = 0
+  let remoteRetirements: NonNullable<PersonalSyncPage['retirements']> = []
   let trackRevision = 0, scoreRevision = 0, ghostRevision = 0
   const ghostKey = id + '|100|0|forward|blue|1'
   const score: ScoreEntry = { car: 'blue', difficulty: 'normal', time: 8, recordedAt: 100 }
@@ -66,10 +67,14 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
     if (!item) throw new Error('Cloud version changed')
     return item
   })
-  const listPersonal = vi.fn(async (kind: PersonalSyncKind, _cursor?: string): Promise<PersonalSyncPage> => ({ items: [...remote.values()].filter(row => row.kind === kind) }))
+  const listPersonal = vi.fn(async (kind: PersonalSyncKind, _cursor?: string): Promise<PersonalSyncPage> => ({
+    items: [...remote.values()].filter(row => row.kind === kind),
+    ...(kind === 'track' && remoteRetirements.length ? { retirements: remoteRetirements } : {}),
+  }))
+  const downloadRetiredTrack = vi.fn(async () => { throw new Error('Unexpected retirement archive download') })
   const cloud = {
     snapshot: () => ({ userId: owner, trackBackupsAllowed: true, personalRecordsAllowed: Boolean(recordKind), progress: null }),
-    accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal,
+    accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal, downloadRetiredTrack,
   } as unknown as CloudProgressPort
   const scores = { syncRevision: () => scoreRevision, forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
   const ghosts = { syncRevision: () => ghostRevision, cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
@@ -78,7 +83,8 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   return { reopen, tracks, put, uploadPersonal, downloadPersonal, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
     setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track; trackRevision++ }, addTrack: (track: Track) => { additional.push(track); trackRevision++ },
-    touchScore: () => { scoreRevision++ }, touchGhost: () => { ghostRevision++ } }
+    touchScore: () => { scoreRevision++ }, touchGhost: () => { ghostRevision++ },
+    setRemoteRetirements: (rows: NonNullable<PersonalSyncPage['retirements']>) => { remoteRetirements = rows } }
 }
 
 it('recovers a missing track even with a prior checkpoint without uploading or re-enabling automatic sync', async () => {
@@ -420,4 +426,34 @@ it('does not reuse incremental checkpoints for explicit recovery or another acco
   f.downloadPersonal.mockClear()
   await sync.sync(true, true)
   expect(f.downloadPersonal).toHaveBeenCalledTimes(3)
+})
+
+it('reconciles unchanged score and ghost versions when the remote retirement graph changes their destination', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const alias = await createInboxRetirement(legacy, canonical)
+  const upstream = { ...legacy, id: asTrackId('upstream') }
+  const remoteProof = await createInboxRetirement(upstream, legacy)
+  const f = fixture(canonical, 'both')
+  f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: alias }))
+  f.setRemoteRetirements([{ key: upstream.id, retirement: remoteProof, sourceHash: await personalHash(JSON.stringify(upstream)) }])
+  const score = await f.put('[]', 'score', id)
+  const [legacyGhostKey, canonicalGhostKey] = Object.entries(alias.ghostKeys)[0]!
+  const ghost = await f.put(JSON.stringify(Object.values(f.ghosts.cloudRuns())[0]), 'ghost', legacyGhostKey)
+  const sync = f.reopen()
+  await sync.sync(true)
+  await sync.sync()
+  f.downloadPersonal.mockClear()
+  f.scores.mergeCloudScores.mockClear()
+  f.ghosts.mergeCloudRun.mockClear()
+  await sync.sync()
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+  // The remote graph no longer pins the old destination; the unchanged
+  // local alias is active again and its already-seen payloads must be merged.
+  f.setRemoteRetirements([])
+  await sync.sync()
+  expect(f.downloadPersonal).toHaveBeenCalledWith('score', score.id, undefined, id)
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(canonical.id, [])
+  expect(f.downloadPersonal).toHaveBeenCalledWith('ghost', ghost.id, undefined, legacyGhostKey)
+  expect(f.ghosts.mergeCloudRun).toHaveBeenCalledWith(canonicalGhostKey, expect.any(Object))
 })

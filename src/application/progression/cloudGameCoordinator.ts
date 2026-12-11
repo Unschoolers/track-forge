@@ -91,7 +91,7 @@ export class CloudGameCoordinator {
   scheduleFollowupAfterTransition(state: AppSnapshot, enteringHome: boolean, requestFollowup: () => void): void {
     if (this.automatic.pending && state.mode === 'home' && state.overlay.type === 'none') {
       queueMicrotask(() => this.automatic.drainStartupFollowup())
-    } else if (enteringHome && this.shouldRequestStartupFollowup()) {
+    } else if (enteringHome && this.shouldRequestLifecycleFollowup()) {
       queueMicrotask(() => { if (!this.dependencies.isDestroyed()) requestFollowup() })
     }
   }
@@ -329,6 +329,16 @@ export class CloudGameCoordinator {
 
   queueAutomaticSync(reuseFresh: boolean): void { this.automatic.queueAutomaticSync(reuseFresh) }
 
+  requestLifecycleFollowup(): void {
+    const owner = this.cloudOwner()
+    if (this.automatic.pendingFor(owner)) {
+      this.automatic.drainStartupFollowup()
+      return
+    }
+    if (this.automatic.activeFor(owner)) return
+    if (this.shouldRequestLifecycleFollowup()) this.queueAutomaticSync(true)
+  }
+
   cloudOwner(): string | undefined {
     const cloud = this.dependencies.cloudProgress
     return cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.() ?? undefined
@@ -409,25 +419,19 @@ export class CloudGameCoordinator {
         ? next.careerRedemption : undefined }
   }
 
-  private shouldRequestStartupFollowup(): boolean {
+  private shouldRequestLifecycleFollowup(): boolean {
     const { cloudProgress: cloud, personalSync } = this.dependencies
-    if (!this.usesCloudProgress() || !(this.dependencies.cloudActivityQueue ||
-        this.dependencies.cloudRewardQueue || personalSync)) return false
-    // Unknown adapters retain the original conservative scheduling policy.
-    if (!personalSync?.needsSync || cloud?.needsRefresh?.() !== false) return true
+    if (!cloud || !this.usesCloudProgress()) return false
+    if (cloud.needsRefresh?.() !== false || !this.accountSync.hasFreshAccountSync(cloud)) return true
     const owner = this.cloudOwner()
-    return this.hasPendingCloudWork(owner) || personalSync.needsSync() || !this.hasFreshCloudSync(owner)
+    if (this.hasPendingCloudWork(owner)) return true
+    if (!personalSync?.enabled()) return false
+    // Unknown library adapters retain the original conservative scheduling policy.
+    return personalSync.needsSync?.() !== false || !this.accountSync.hasFreshLibrarySync(owner)
   }
 
   private hasPendingCloudWork(owner: string | undefined): boolean {
     const queues = this.pendingCloudQueueCounts(owner)
     return Boolean(queues.queueError || (queues.pendingActivities ?? 0) > 0 || (queues.pendingRewards ?? 0) > 0)
-  }
-
-  private hasFreshCloudSync(owner: string | undefined): boolean {
-    const history = this.accountSync.historyFor(owner)
-    if (!history || history.lastError || history.lastSuccess === null) return false
-    const age = this.dependencies.now() - history.lastSuccess
-    return age >= 0 && age < 5 * 60_000
   }
 }

@@ -425,8 +425,9 @@ export class PersonalSync {
       emit(0, `Checking ${label}`)
       const latest = await listLatest(kind)
       reconcilePending(kind, latest)
+      // Score and ghost destinations depend on the same remote retirement graph as tracks.
       const remote = await personalHash(JSON.stringify([[...latest.values()].map(({ id, key, hash, createdAt }) => [id, key, hash, createdAt]),
-        kind === 'track' ? remoteRetirements : []]))
+        remoteRetirements]))
       check()
       const local = this.kindRevision(kind, owner)
       const candidate = local === undefined ? undefined : { owner, epoch, local, remote }
