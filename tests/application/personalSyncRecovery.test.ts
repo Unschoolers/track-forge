@@ -22,6 +22,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   let owner = 'player'
   let writable = true
   let sequence = 0
+  let trackRevision = 0, scoreRevision = 0, ghostRevision = 0
   const ghostKey = id + '|100|0|forward|blue|1'
   const score: ScoreEntry = { car: 'blue', difficulty: 'normal', time: 8, recordedAt: 100 }
   const ghost: GhostRun = { car: 'blue', time: 8, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 8, x: 1, y: 0, angle: 0, z: 0, structureRunId: null }] }
@@ -33,12 +34,14 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   }
   const remote = new Map<string, PersonalSyncItem & { content: string } & { kind: PersonalSyncKind }>()
   const tracks = {
+    syncRevision: () => trackRevision,
     list: () => [...(local ? [structuredClone(local)] : []), ...structuredClone(additional)],
     find: (trackId: Track['id']) => {
       const found = local?.id === trackId ? local : additional.find(track => track.id === trackId)
       return found ? structuredClone(found) : undefined
     },
     save: vi.fn((track: Track) => {
+      trackRevision++
       if (local?.id === track.id || !local) {
         local = structuredClone(track)
         return true
@@ -48,7 +51,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
       else additional[index] = structuredClone(track)
       return true
     }),
-    remove: () => { local = undefined; return true },
+    remove: () => { local = undefined; trackRevision++; return true },
   }
   const put = async (content: string, kind: PersonalSyncKind = 'track', key: string = id) => {
     const hash = await personalHash(content)
@@ -68,13 +71,14 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
     snapshot: () => ({ userId: owner, trackBackupsAllowed: true, personalRecordsAllowed: Boolean(recordKind), progress: null }),
     accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal,
   } as unknown as CloudProgressPort
-  const scores = { forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
-  const ghosts = { cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
+  const scores = { syncRevision: () => scoreRevision, forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
+  const ghosts = { syncRevision: () => ghostRevision, cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
   const received: ReceivedChallengeGhostStore = { put: vi.fn(async () => undefined), list: async () => [] }
   const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true, undefined, received)
   return { reopen, tracks, put, uploadPersonal, downloadPersonal, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
-    setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track }, addTrack: (track: Track) => { additional.push(track) } }
+    setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track; trackRevision++ }, addTrack: (track: Track) => { additional.push(track); trackRevision++ },
+    touchScore: () => { scoreRevision++ }, touchGhost: () => { ghostRevision++ } }
 }
 
 it('recovers a missing track even with a prior checkpoint without uploading or re-enabling automatic sync', async () => {
@@ -344,4 +348,38 @@ it('checkpoints earlier successful reads but does not apply later reads after a 
   const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
   expect(manifest.seen).toEqual([a.id])
   expect(f.uploadPersonal).not.toHaveBeenCalled()
+})
+
+it('marks only an unchanged successful owner-scoped library pass clean', async () => {
+  const f = fixture(base, 'both')
+  const sync = f.reopen()
+  sync.enable('player')
+  expect(sync.needsSync()).toBe(true)
+  await sync.sync()
+  expect(sync.needsSync()).toBe(false)
+  f.touchScore()
+  expect(sync.needsSync()).toBe(true)
+  await sync.sync()
+  expect(sync.needsSync()).toBe(false)
+  f.touchGhost()
+  expect(sync.needsSync()).toBe(true)
+  await sync.sync()
+  expect(sync.needsSync()).toBe(false)
+  f.edit({ ...base, name: 'New edit' })
+  expect(sync.needsSync()).toBe(true)
+  await sync.sync()
+  expect(sync.needsSync()).toBe(false)
+  f.changeEpoch()
+  expect(sync.needsSync()).toBe(true)
+})
+
+it('does not mark a sync clean when a local change happens during the pass', async () => {
+  const f = fixture(base, 'both')
+  const sync = f.reopen()
+  f.listPersonal.mockImplementationOnce(async () => {
+    f.touchScore()
+    return { items: [] }
+  })
+  await sync.sync(true)
+  expect(sync.needsSync()).toBe(true)
 })
