@@ -47,3 +47,25 @@ New tracks start as unsaved editor drafts. The first deliberate Save (including 
 ## Inbox challenge provenance
 
 Imported signed ghost challenges can carry optional private routing metadata (original inbox message ID and receiving account). This is persisted atomically with the track and restored by the track codec and private account backup. Reuse only copies with the same signed bytes and same message/account identity. Read-only tracks without this metadata remain valid; no destructive migration is necessary. Editable copies, shared exports and Nearby geometry exclude it; external track imports cannot supply trusted inbox provenance. Reverting the feature ignores the optional field.
+
+## Private synchronization performance
+
+Normal manual and automatic sync both verify authoritative remote metadata before
+reusing an in-memory, owner/epoch-scoped per-kind checkpoint. Explicit recovery
+still reads all remote payloads and never uploads. A local revision change,
+remote version or retirement graph change, pending write, or conflict prevents
+checkpoint reuse. Unchanged score merges do not rewrite the score bank or advance
+its local revision.
+
+Track, score and ghost metadata listings are independent reads and may overlap.
+They settle before application; track restoration and retirement reconciliation
+still precede score and ghost application. Preserve bounded payload windows,
+conditional writes, account guards, and durable pending-write checkpoints.
+
+Baseline: build 3665.1 warm sync on Android took 3,196 ms with 13 requests
+(rewards 749 ms, tracks 1,236 ms, records 962 ms, ghosts 248 ms).
+Measure repeated warm sync, cross-device edits, and explicit recovery separately.
+Report request counts and actual elapsed time, not the sum of concurrent request
+durations. The first sync after process restart still validates local state.
+The changes do not alter the wire format or persisted schema; rollback is a
+normal client code revert.

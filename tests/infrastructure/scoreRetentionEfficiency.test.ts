@@ -45,4 +45,24 @@ describe('score repository bounded top-five retention', () => {
     expect(get.mock.calls.filter(([key]) => key === STORAGE_KEYS.scores)).toHaveLength(1)
     expect(repo.forTrack(track).map(s => s.time)).toEqual([12, 18])
   })
+  it('does not write or advance the revision when cloud scores are already retained', () => {
+    const values = new Map<string, string>()
+    const set = vi.fn((key: string, value: string) => { values.set(key, value); return true })
+    const repo = new BrowserScoreRepository({
+      get: key => values.get(key) ?? null,
+      set,
+      remove: key => values.delete(key),
+    })
+    expect(repo.mergeCloudScores(track, [entry(12), entry(18)])).toBe(true)
+    const revision = repo.syncRevision()
+    set.mockClear()
+    expect(repo.mergeCloudScores(track, [entry(12), entry(18)])).toBe(true)
+    expect(repo.syncRevision()).toBe(revision)
+    expect(set).not.toHaveBeenCalled()
+    expect(repo.mergeCloudScores(track, [entry(9)])).toBe(true)
+    expect(repo.syncRevision()).toBe(revision + 1)
+    expect(set).toHaveBeenCalledOnce()
+    expect(repo.forTrack(track).map(score => score.time)).toEqual([9, 12, 18])
+  })
+
 })

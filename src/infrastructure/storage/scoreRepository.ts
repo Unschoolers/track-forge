@@ -111,7 +111,9 @@ export class BrowserScoreRepository implements ScoreStore {
     const all = this.read()
     const unique = new Map<string, ScoreEntry>()
     for (const score of [...decodedScores(all[trackId]), ...decodedScores(value)]) unique.set(JSON.stringify(score), score)
-    all[trackId] = bestScores([...unique.values()])
+    const merged = bestScores([...unique.values()])
+    if (JSON.stringify(all[trackId]) === JSON.stringify(merged)) return true
+    all[trackId] = merged
     return this.write(all)
   }
 
