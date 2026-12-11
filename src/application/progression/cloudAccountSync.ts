@@ -8,6 +8,11 @@ import type { RewardIntegrity } from '@/domain/progression/rewards'
 import { CloudHttpError } from './cloudHttp'
 import { AutomaticSyncPause } from './automaticCloudSync'
 
+const SYNC_FRESH_MS = 5 * 60_000
+function freshTimestamp(at: number | null, now: number): boolean {
+  return at !== null && now >= at && now - at < SYNC_FRESH_MS
+}
+
 export type CloudAccountSyncHistory = { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number>; lastPause: CloudSyncInfo['lastPause'] }
 
 interface CloudAccountSyncDependencies {
@@ -25,6 +30,7 @@ interface CloudAccountSyncDependencies {
 
 /** Executes the serialized account, quest, reward and library synchronization phases. */
 export class CloudAccountSync {
+  private completedAccount: { owner: string; epoch: number | undefined; at: number } | undefined
   private syncHistory: CloudAccountSyncHistory | undefined
   private rewardHistory: { owner: string; integrity: RewardIntegrity } | undefined
 
@@ -36,6 +42,23 @@ export class CloudAccountSync {
 
   historyFor(owner: string | undefined): CloudAccountSyncHistory | undefined {
     return owner && this.syncHistory?.owner === owner ? this.syncHistory : undefined
+  }
+
+  hasFreshAccountSync(cloud: CloudProgressPort): boolean {
+    const completed = this.completedAccount
+    return Boolean(completed && completed.owner === cloud.snapshot()?.userId &&
+      completed.epoch === cloud.accountEpoch?.() && freshTimestamp(completed.at, this.dependencies.now()))
+  }
+
+  hasFreshLibrarySync(owner: string | undefined): boolean {
+    const history = this.historyFor(owner)
+    return Boolean(history && !history.lastError && freshTimestamp(history.lastSuccess, this.dependencies.now()))
+  }
+
+  private rememberAccountSuccess(cloud: CloudProgressPort, recoveredRewards: number | undefined): void {
+    const account = cloud.snapshot()
+    if (recoveredRewards === undefined || !account?.progress) return
+    this.completedAccount = { owner: account.userId, epoch: cloud.accountEpoch?.(), at: this.dependencies.now() }
   }
 
   rewardIntegrityFor(owner: string | undefined): RewardIntegrity | null {
@@ -62,6 +85,8 @@ export class CloudAccountSync {
       }
       const expired = await this.syncQuestActivities(cloud, signal, report, context.checkAccount, history, phase)
       const recoveredRewards = await this.syncEarnedRewards(cloud, explicit, signal, context.account, context.checkAccount, history, phase, report)
+      context.checkAccount()
+      this.rememberAccountSuccess(cloud, recoveredRewards)
       const { result: libraryResult, fullSync } = await this.syncPersonalLibrary(explicit, signal, owner, context.account, context.checkAccount, history, phase, report)
       let result = libraryResult
       if (recoveredRewards) result += ` · ${recoveredRewards} earned reward(s) recovered.`
@@ -155,8 +180,9 @@ export class CloudAccountSync {
     history: CloudAccountSyncHistory | undefined,
     phase: (name: string | null) => void,
     report: CloudSyncProgress | undefined,
-  ): Promise<number> {
-    if (!account.progress || !cloud.reconcileRewards || (!explicit && !this.dependencies.canRunAutomaticSync())) return 0
+  ): Promise<number | undefined> {
+    if (!explicit && !this.dependencies.canRunAutomaticSync()) return undefined
+    if (!account.progress || !cloud.reconcileRewards) return 0
     phase('rewards')
     report?.(.35, 'Recovering earned rewards')
     const cup = this.state.cupProgress
@@ -258,6 +284,7 @@ export class CloudAccountSync {
   }
 
   private recordSyncFailure(error: unknown, signal: AbortSignal | undefined, history: CloudAccountSyncHistory | undefined): void {
+    if (history?.phase === 'account' || history?.phase === 'quests' || history?.phase === 'rewards') this.completedAccount = undefined
     if (!history) return
     if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) {
       history.lastPause = { at: this.dependencies.now(), phase: history.phase, reason: signal.reason.causeKind }
