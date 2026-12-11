@@ -15,10 +15,12 @@ import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { GhostRun } from '@/application/race/ghostReplay'
 import { CloudHttpError } from './cloudHttp'
 
-interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'> {
+interface SyncRevisionSource { syncRevision?(): number }
+
+interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'>, SyncRevisionSource {
   mergeCloudScores(trackId: Track['id'], value: unknown): boolean
 }
-interface SyncGhostStore {
+interface SyncGhostStore extends SyncRevisionSource {
   cloudRuns(): Readonly<Record<string, GhostRun>>
   mergeCloudRun(key: string, value: unknown): boolean
 }
@@ -63,13 +65,31 @@ async function* downloadWindows<T, U>(items: readonly T[], limit: number, fetchI
 /** Private device sync. Conditional saves preserve conflicting local edits.
  * Interactive Google connection authorizes device sync; silent restoration never changes consent. */
 export class PersonalSync {
+  private clean: { owner: string; epoch: number | undefined; revisions: string } | undefined
   private pending: { owner: string; epoch: number | undefined; recover: boolean; explicit: boolean; promise: Promise<string> } | undefined
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
-    private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
+    private readonly tracks: TrackStore & SyncRevisionSource, private readonly scores: SyncScoreStore,
     private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
     private readonly reconcileInboxTracks?: (owner: string, pinned: ReadonlySet<string>) => Promise<unknown>,
     private readonly receivedGhosts?: ReceivedChallengeGhostStore,
     private readonly consolidateRetiredTracks?: (merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>) {}
+
+  private localRevisions(): string | undefined {
+    const track = this.tracks.syncRevision?.()
+    if (track === undefined) return undefined
+    if (!this.cloud.snapshot()?.personalRecordsAllowed) return String(track)
+    const score = this.scores.syncRevision?.(), ghost = this.ghosts.syncRevision?.()
+    return score === undefined || ghost === undefined ? undefined : JSON.stringify([track, score, ghost])
+  }
+
+  /** Only a completed, unchanged local pass proves there is no known local work. */
+  needsSync(): boolean {
+    if (!this.enabled()) return false
+    const revisions = this.localRevisions()
+    const owner = this.cloud.snapshot()?.userId
+    return revisions === undefined || !this.clean || this.clean.owner !== owner ||
+      this.clean.epoch !== this.cloud.accountEpoch?.() || this.clean.revisions !== revisions
+  }
 
   enable(owner: string): void {
     const account = this.cloud.snapshot()
@@ -79,6 +99,7 @@ export class PersonalSync {
 
   disable(): void {
     if (!this.storage.remove(consentKey)) throw new Error('Could not disable device synchronization.')
+    this.clean = undefined
   }
 
   enabled(): boolean {
@@ -100,7 +121,16 @@ export class PersonalSync {
       catch (error) { return Promise.reject(error) }
     }
     const epoch = this.cloud.accountEpoch?.()
-    const pending = Promise.resolve().then(() => this.run(owner, epoch, recoverMissing, signal, report))
+    const revisions = this.localRevisions()
+    this.clean = undefined
+    const pending = Promise.resolve().then(async () => {
+      const result = await this.run(owner, epoch, recoverMissing, signal, report)
+      if (!recoverMissing && !result.includes('conflict(s)') && revisions !== undefined &&
+          revisions === this.localRevisions() && this.cloud.snapshot()?.userId === owner && this.cloud.accountEpoch?.() === epoch) {
+        this.clean = { owner, epoch, revisions }
+      }
+      return result
+    })
     this.pending = { owner, epoch, recover: recoverMissing, explicit, promise: pending }
     void pending.then(() => { if (this.pending?.promise === pending) this.pending = undefined },
       () => { if (this.pending?.promise === pending) this.pending = undefined })
