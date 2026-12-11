@@ -14,7 +14,7 @@ import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track } 
 import { CAR_SPECS } from '@/domain/config'
 import type { AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
-import type { UpdateInfo } from '@/application/updates/updateProvider'
+import { UpdateGate } from './updateGate'
 import type { UiHost } from '@/app/createApplication'
 import { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
@@ -75,10 +75,7 @@ export class DomUiHost implements UiHost {
   private previousSnapshot: AppSnapshot | undefined
   private readonly dialogs = new DialogController()
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
-  private availableUpdate: UpdateInfo | null = null
-  private updateCheckPending = false
-  private lastUpdateCheckAt = Number.NEGATIVE_INFINITY
-  private updateCheckGeneration = 0
+  private readonly updates: UpdateGate
   private previousOverlayType: AppSnapshot['overlay']['type'] = 'none'
   private marketAccount: string | undefined
   private marketEpoch: number | undefined
@@ -108,6 +105,9 @@ export class DomUiHost implements UiHost {
       exportRaceDiagnostics: () => this.exportRaceDiagnostics(),
       showNotice: message => this.showTransientNotice(message),
     })
+    this.updates = new UpdateGate(runtime.updateProvider, () => this.controller.snapshot().mode === 'home', () => {
+      if (this.mounted && this.controller.snapshot().mode === 'home') this.render(this.controller.snapshot())
+    })
     this.inboxIndicator = new InboxIndicator(runtime.cloudProgress, count => {
       const shortcut = this.root.querySelector<HTMLElement>('[data-inbox-shortcut]')
       if (shortcut) updateInboxShortcut(shortcut, count)
@@ -120,6 +120,7 @@ export class DomUiHost implements UiHost {
     this.root.addEventListener('pointerdown', this.onIntent)
     this.root.addEventListener('click', this.onClickFeedback)
     this.mounted = true
+    this.updates.mount()
     this.inboxIndicator.mount()
     this.render(this.controller.snapshot())
     this.unsubscribe = this.controller.subscribe((snapshot) =>
@@ -145,10 +146,7 @@ export class DomUiHost implements UiHost {
     this.cancelRacePreparation()
     this.flyover.destroy()
     this.dialogs.destroy()
-    this.updateCheckGeneration++
-    this.updateCheckPending = false
-    this.availableUpdate = null
-    this.lastUpdateCheckAt = Number.NEGATIVE_INFINITY
+    this.updates.destroy()
     this.previousOverlayType = 'none'
     this.previousSnapshot = undefined
     this.trackLibraryViewState = undefined
@@ -168,30 +166,6 @@ export class DomUiHost implements UiHost {
       this.root.removeEventListener('click', this.onClickFeedback)
       this.mounted = false
     }
-  }
-
-  private checkForUpdates(): void {
-    if (!this.runtime.updateProvider || this.updateCheckPending) return
-    const now = Date.now()
-    // Visiting Home repeatedly must not issue an update request each render.
-    if (now - this.lastUpdateCheckAt < 30 * 60 * 1000) return
-    this.lastUpdateCheckAt = now
-    this.updateCheckPending = true
-    const generation = this.updateCheckGeneration
-    void this.runtime.updateProvider.check().then((update) => {
-      if (!this.mounted || generation !== this.updateCheckGeneration) return
-      const wasAvailable = this.availableUpdate?.version
-      this.availableUpdate = update
-      if (wasAvailable !== update?.version) {
-        const state = this.controller.snapshot()
-        if (state.mode === 'home' && state.overlay.type === 'none') this.render(state)
-      }
-    }).catch((error: unknown) => {
-      // Never report "up to date" when GitHub cannot be reached.
-      console.error('Track Forge automatic update check failed:', error)
-    }).finally(() => {
-      if (generation === this.updateCheckGeneration) this.updateCheckPending = false
-    })
   }
 
   private async exportTrackFile(track: Track, creatorChallenge?: CreatorGhostChallenge): Promise<void> {
@@ -361,8 +335,10 @@ export class DomUiHost implements UiHost {
     this.inboxIndicator.sync(state)
     this.updateQuestReceipt(state, previous)
     this.syncNotices(state, previous)
-    if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return
-    if (this.reuseExistingUi(previous, state)) return
+    const required = state.mode === 'home' ? this.updates.required : null
+    const shown = this.root.querySelector<HTMLElement>('[data-required-update]')
+    if (required && shown?.dataset.requiredUpdate === required.version) return
+    if (!required && !shown && (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state) || this.reuseExistingUi(previous, state))) return
 
     this.cleanupRenderedUi(state)
     const lobbyTrack = this.beginRender(state)
@@ -370,12 +346,12 @@ export class DomUiHost implements UiHost {
       controller: this.controller,
       runtime: this.runtime,
       unreadInbox: this.inboxIndicator.unread,
-      availableUpdate: Boolean(this.availableUpdate),
+      availableUpdate: Boolean(this.updates.available),
       editorDiagnosticsMemo: this.editorDiagnosticsMemo,
       setCleanup: cleanup => { this.screenCleanup = cleanup },
     })
     this.captureBufferedViewState(state, lobbyTrack)
-    const overlay = this.renderOverlay(state)
+    const overlay = required ? this.renderOptionsOverlay(state, { type: 'options', returnTo: 'home', tab: 'updates' }, () => undefined, true) : this.renderOverlay(state)
     this.restoreOverlayInteraction(state, previous, overlay)
     this.mountRenderedUi(state, screen, overlay)
   }
@@ -506,7 +482,7 @@ export class DomUiHost implements UiHost {
 
   private mountRenderedUi(state: AppSnapshot, screen: HTMLElement, overlay: HTMLElement | undefined): void {
     this.flyover.end()
-    const nodes: Node[] = overlay?.querySelector('[data-navigation-screen]') ? [] : [screen]
+    const nodes: Node[] = overlay?.dataset.requiredUpdate || overlay?.querySelector('[data-navigation-screen]') ? [] : [screen]
     if (overlay) nodes.push(overlay)
     nodes.push(this.toastStack)
     this.root.replaceChildren(...nodes)
@@ -515,7 +491,7 @@ export class DomUiHost implements UiHost {
       ? attachEditorGlass(this.root, screen)
       : attachMenuGlass(this.root, overlay ?? (state.mode === 'home' ? screen : undefined))
     this.dialogs.afterRender(this.root, state.overlay, () =>
-      this.controller.dispatch({ type: 'close-overlay' }),
+      overlay?.dataset.requiredUpdate ? undefined : this.controller.dispatch({ type: 'close-overlay' }),
     )
     this.victoryCleanup ??= this.careerPresenter.attach(overlay, state, this.previousOverlayType, this.runtime.playVictoryFireworks)
     // Apply modal-owned scroll after attachment and dialog focus management.
@@ -527,7 +503,7 @@ export class DomUiHost implements UiHost {
       restoreNearbyLobbyScroll(overlay, this.nearbyLobbyViewState)
     }
     this.previousOverlayType = state.overlay.type
-    if (state.mode === 'home' && state.overlay.type === 'none') this.checkForUpdates()
+    if (state.mode === 'home') this.updates.check()
   }
 
   private isProgressOverlay(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'career' | 'quests' | 'cup-final' | 'results' }> {
@@ -897,7 +873,7 @@ export class DomUiHost implements UiHost {
       previewSkin: skinId => this.controller.dispatch({ type: 'start-feature-lab-race', skinId }),
     }, availability, flyover, currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existingRaceSetup)
   }
-  private renderOptionsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'options' }>, close: () => void): HTMLElement | undefined {
+  private renderOptionsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'options' }>, close: () => void, requiredUpdate = false): HTMLElement | undefined {
     return createOptionsModal(state, {
       close,
       previewVolume: (setting, volume) => this.runtime.previewAudioVolume?.(setting, volume),
@@ -917,7 +893,8 @@ export class DomUiHost implements UiHost {
         }),
     }, {
       initialTab: this.previousOverlayType !== 'options' ? overlay.tab : undefined,
-      availableUpdate: this.availableUpdate,
+      availableUpdate: this.updates.available,
+      requiredUpdate,
       cloudProgress: this.runtime.cloudProgress,
       syncDevice: this.runtime.syncDevice,
       cloudSyncInfo: this.runtime.cloudSyncInfo,

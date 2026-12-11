@@ -1,7 +1,7 @@
 import { menuRacer } from '@/presentation/racerArtwork'
-import { createNativeCloudProgress } from '@/infrastructure/auth/nativeCloudProgress'
+import { createNativeCloudProgress, TRACKFORGE_API_BASE } from '@/infrastructure/auth/nativeCloudProgress'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { GitHubUpdateProvider } from '@/application/updates/updateProvider'
+import { GitHubUpdateProvider, PlayUpdateProvider } from '@/application/updates/updateProvider'
 import { isPortableWindows } from '@/infrastructure/updates/windowsPortableUpdate'
 import { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { consumeIncomingTrack, drainIncomingTrackImports, serializeSharedTrack } from '@/infrastructure/export/trackExport'
@@ -215,7 +215,9 @@ const uiHost = new DomUiHost(uiRoot, controller, {
   geometry,
   prepareRace: (track, trackGeometry, lighting, snow) => sceneHost.prepareRace(track, trackGeometry, lighting, snow),
   previewAudioVolume: setAudioVolume,
-  ...((import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()) || isPortableWindows() ? { updateProvider: new GitHubUpdateProvider(
+  ...(import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL === 'play' && Capacitor.isNativePlatform()
+    ? { updateProvider: new PlayUpdateProvider(TRACKFORGE_API_BASE, Number(import.meta.env.VITE_TRACKFORGE_PLAY_VERSION_CODE)) }
+    : (Capacitor.isNativePlatform() || isPortableWindows()) ? { updateProvider: new GitHubUpdateProvider(
     Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN),
     Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT),
     undefined,

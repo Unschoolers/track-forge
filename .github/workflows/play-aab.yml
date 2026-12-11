@@ -65,6 +65,7 @@ jobs:
       - name: Build web assets without the GitHub APK updater
         env:
           VITE_TRACKFORGE_UPDATE_CHANNEL: play
+          VITE_TRACKFORGE_PLAY_VERSION_CODE: ${{ env.TRACKFORGE_VERSION_CODE }}
         run: npm run android:sync
       - name: Build the unsigned release AAB
         working-directory: android

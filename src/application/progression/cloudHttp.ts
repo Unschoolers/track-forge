@@ -6,7 +6,7 @@ export class CloudHttpError extends Error {
     readonly retryAt: number | null = null, options?: ErrorOptions) {
     super(category === 'network' ? 'Cloud network error.' : category === 'timeout' ? 'Cloud request timed out.' :
       category === 'cancelled' ? 'Cloud request cancelled.' : category === 'invalid-payload' ? 'Invalid cloud response.' :
-      `Cloud request failed (HTTP ${status}).`, options)
+      status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : `Cloud request failed (HTTP ${status}).`, options)
   }
 }
 type PersonalSyncOperation = 'list' | 'download' | 'upload' | 'retirement-archive'

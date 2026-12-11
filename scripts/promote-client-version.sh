@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+channel="${1:-}"
+version="${2:-}"
+case "$channel" in
+  github)
+    [[ "$version" =~ ^[1-9][0-9]{0,9}\.[1-9][0-9]{0,5}$ ]]
+    setting=TRACKFORGE_MIN_GITHUB_BUILD
+    ;;
+  play)
+    [[ "$version" =~ ^[1-9][0-9]{0,9}$ ]]
+    (( version <= 2100000000 ))
+    setting=TRACKFORGE_MIN_PLAY_VERSION_CODE
+    ;;
+  *) echo 'Invalid release channel.' >&2; exit 1 ;;
+esac
+
+host=$(az functionapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query defaultHostName -o tsv --only-show-errors)
+[[ "$host" =~ ^[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]
+url="https://$host/api/trackforge/client-version"
+# Verify the compatible API and the new native header's CORS contract before changing production.
+curl --fail --silent --show-error --max-time 15 -H "X-TrackForge-Client: $channel/$version" "$url" | jq -e '.required == false' >/dev/null
+headers=$(curl --fail --silent --show-error --max-time 15 -X OPTIONS -H 'Origin: https://trackforge.local' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization,x-trackforge-client' -D - -o /dev/null "$url")
+grep -Eiq '^access-control-allow-headers: .*x-trackforge-client' <<< "$headers"
+current=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$setting'].value | [0]" -o tsv --only-show-errors)
+if [[ "$current" == "$version" ]]; then
+  echo "Release policy already current."
+elif [[ -n "$current" && "$current" != null ]] && [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" != "$version" ]]; then
+  echo 'Refusing to lower the minimum client version.' >&2
+  exit 1
+else
+  az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings "$setting=$version" --output none --only-show-errors
+fi
+# App settings refresh may restart the Function App. Verify both old and current identities.
+for attempt in {1..24}; do
+  if curl --fail --silent --show-error --max-time 10 -H "X-TrackForge-Client: $channel/$version" "$url" | jq -e --arg minimum "$version" '.required == false and .minimum == $minimum' >/dev/null &&
+     curl --fail --silent --show-error --max-time 10 "$url" | jq -e '.required == true' >/dev/null; then
+    echo "Published $channel minimum: $version."
+    exit 0
+  fi
+  sleep 5
+done
+echo 'Release policy readback failed; inspect production settings before migration.' >&2
+exit 1

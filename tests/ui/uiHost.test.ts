@@ -414,33 +414,43 @@ describe('DomUiHost', () => {
     expect(port.dispatch).toHaveBeenNthCalledWith(4, { type: 'open-options', returnTo: 'home' })
   })
 
-  it('checks updates on Home, shows an actionable indicator, and does not check on each render', async () => {
+  it('requires a verified update at Home, preserves offline play, and restores the gate on reconnect', async () => {
     const check = vi.fn<UpdateProvider['check']>()
     let resolveCheck: (value: Awaited<ReturnType<UpdateProvider['check']>>) => void = () => { throw new Error('Update resolver not ready') }
     check.mockImplementation(() => new Promise((resolve) => { resolveCheck = resolve }))
-    const { root, port, update } = setup('home', undefined, { check })
-    expect(check).toHaveBeenCalledOnce()
-    expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
-
-    resolveCheck({
-      version: 'android-build-999-1',
-      url: 'https://github.com/Unschoolers/track-forge/releases/latest',
-      apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-999-1/trackforge-debug.apk',
-    })
-    await vi.waitFor(() => expect(root.querySelector('[data-action="open-updates"]')).not.toBeNull())
-    const indicator = root.querySelector<HTMLButtonElement>('[data-action="open-updates"]')
-    expect(indicator?.textContent).toContain('Update available')
-    indicator?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'open-options',
-      returnTo: 'home',
-      tab: 'updates',
-    })
-
-    update(snapshot('home'))
-    update(snapshot('editor'))
-    update(snapshot('home'))
-    expect(check).toHaveBeenCalledOnce()
+    const { root, port, update, host } = setup('home', undefined, { check })
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    try {
+      expect(check).toHaveBeenCalledOnce()
+      expect(root.querySelector('[data-required-update]')).toBeNull()
+      resolveCheck({
+        version: 'android-build-999-1',
+        url: 'https://github.com/Unschoolers/track-forge/releases/latest',
+        apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-999-1/trackforge-debug.apk',
+      })
+      await vi.waitFor(() => expect(root.querySelector('[data-required-update]')).not.toBeNull())
+      expect(root.querySelector('[data-action="close-dialog"]')).toBeNull()
+      expect(root.querySelector('[data-action="options-done"]')).toBeNull()
+      expect(root.querySelector('[data-action="options"]')).toBeNull()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'close-overlay' })
+      update(snapshot('editor'))
+      expect(root.querySelector('[data-required-update]')).toBeNull()
+      update(snapshot('home'))
+      expect(root.querySelector('[data-required-update]')).not.toBeNull()
+      expect(check).toHaveBeenCalledOnce()
+      online.mockReturnValue(false)
+      window.dispatchEvent(new Event('offline'))
+      expect(root.querySelector('[data-required-update]')).toBeNull()
+      expect(root.querySelector('[data-action="options"]')).not.toBeNull()
+      check.mockResolvedValue({ version: 'android-build-999-1', url: 'https://github.com/Unschoolers/track-forge/releases/latest' })
+      online.mockReturnValue(true)
+      window.dispatchEvent(new Event('online'))
+      expect(root.querySelector('[data-required-update]')).not.toBeNull()
+    } finally {
+      host.destroy()
+      online.mockRestore()
+    }
   })
 
   it('shows Windows Updates and opens the verified EXE download without self-overwriting', async () => {
@@ -478,21 +488,25 @@ describe('DomUiHost', () => {
 
   it('keeps Home clean when no newer release is available', async () => {
     const check = vi.fn<UpdateProvider['check']>().mockResolvedValue(null)
-    const { root } = setup('home', undefined, { check })
-    await vi.waitFor(() => expect(check).toHaveBeenCalledOnce())
-    await Promise.resolve()
-    expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+    const { root, host } = setup('home', undefined, { check })
+    try {
+      await vi.waitFor(() => expect(check).toHaveBeenCalledOnce())
+      await Promise.resolve()
+      expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+    } finally { host.destroy() }
   })
 
   it('reports update check errors without incorrectly displaying an update', async () => {
     const error = new Error('Network offline')
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const { root } = setup('home', undefined, {
+      const { root, host } = setup('home', undefined, {
         check: vi.fn<UpdateProvider['check']>().mockRejectedValue(error),
       })
-      await vi.waitFor(() => expect(spy).toHaveBeenCalledWith('Track Forge automatic update check failed:', error))
-      expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+      try {
+        await vi.waitFor(() => expect(spy).toHaveBeenCalledWith('Track Forge automatic update check failed:', error))
+        expect(root.querySelector('[data-action="open-updates"]')).toBeNull()
+      } finally { host.destroy() }
     } finally {
       spy.mockRestore()
     }

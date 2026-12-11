@@ -3,7 +3,7 @@
 The Play build keeps package `io.trackforge.app`. It uses the Android release
 variant with the GitHub installer bridge and the `REQUEST_INSTALL_PACKAGES`
 permission removed, and web assets built with `VITE_TRACKFORGE_UPDATE_CHANNEL=play`
-so there is no APK update tab or prompt. Play manages updates. GitHub sideload
+so there is no APK updater. Play manages updates; when the published Play version is promoted in the backend policy, older versions display an update-required screen linking to Google Play. GitHub sideload
 APK builds and their signing flow are unchanged.
 
 ## Choose signing identities once
@@ -58,3 +58,7 @@ Adjust the code before use. Run `bundletool validate --bundle=…` on the file
 and verify its base manifest via `bundletool dump manifest --bundle=…`. Use
 `jarsigner` (not `apksigner`) to sign it with the authorized Play upload key.
 Verify package/version again before uploading to the closed track.
+
+## Mandatory Play version
+
+After the compatible AAB is actually available to every supported Play track/user (not merely uploaded, under review, or in a staged rollout), run **Promote Play version** on main with the published version code and the availability confirmation checked. This advances the Play minimum independently of the GitHub release number. The build embeds its version code; local builds without a release identity cannot use version-enforced online services. Existing clients with no version header are rejected once a channel minimum is active. Before the first enforcement, distribute a header-aware Play build or explicitly accept that older Play clients must update before returning online. Account deletion and logout remain available.
