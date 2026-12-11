@@ -2525,6 +2525,48 @@ describe('startup cloud lifecycle', () => {
     expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 })
   })
 
+  it('uses account freshness on home entry and foreground when personal backups are disabled', async () => {
+    const { controller, sync, transport } = startupFixture(false, () => false)
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    const calls = transport.mock.calls.length
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'go-home' })
+    await Promise.resolve()
+    controller.setCloudForeground(false)
+    controller.setCloudForeground(true)
+    controller.requestLifecycleFollowup()
+    expect(controller.cloudSyncInfo().busy).toBe(false)
+    expect(transport).toHaveBeenCalledTimes(calls)
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('skips duplicate foreground requests but reconciles when the library changes or account freshness expires', async () => {
+    let dirty = false
+    const { controller, sync, cloud } = startupFixture(true, () => dirty)
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastResult: 'Cloud sync: 0 uploaded, 0 restored.' }))
+    controller.setCloudForeground(false)
+    controller.setCloudForeground(true)
+    controller.requestLifecycleFollowup()
+    expect(sync).toHaveBeenCalledOnce()
+    dirty = true
+    controller.requestLifecycleFollowup()
+    controller.requestLifecycleFollowup()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    dirty = false
+    vi.spyOn(cloud, 'needsRefresh').mockReturnValue(true)
+    controller.requestLifecycleFollowup()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+  })
+
   it('does not reconcile rewards during inventory-only navigation', async () => {
     const { controller, transport, sync } = startupFixture()
     onTestFinished(() => controller.destroy())
