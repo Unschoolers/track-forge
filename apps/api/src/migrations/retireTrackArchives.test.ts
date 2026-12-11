@@ -19,13 +19,15 @@ it('atomically fences a migrated source, stores its exact replay and deletes the
     { operationType: 'Patch', id: 'source', ifMatch: 'source-etag', resourceBody: { operations: [
       { path: '/retirementMigrated', value: true }, { path: '/retirementReplay', value: { messageId, hash: digest(content) } },
     ] } },
-    { operationType: 'Delete', id: 'archive', ifMatch: 'archive-etag' },
+    { operationType: 'Patch', id: 'archive', ifMatch: 'archive-etag' },
+    { operationType: 'Delete', id: 'archive' },
   ])
 })
 
 it('discards a deterministically invalid archive without removing its retired-ID fence', () => {
   expect(archiveOperations(store, { ...base, outcome: 'invalid' })).toMatchObject([
     { operationType: 'Patch', id: 'source', ifMatch: 'source-etag', resourceBody: { operations: [{ path: '/retirementMigrated', value: true }] } },
-    { operationType: 'Delete', id: 'archive', ifMatch: 'archive-etag' },
+    { operationType: 'Patch', id: 'archive', ifMatch: 'archive-etag' },
+    { operationType: 'Delete', id: 'archive' },
   ])
 })

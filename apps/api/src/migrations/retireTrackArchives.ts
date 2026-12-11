@@ -79,13 +79,19 @@ export function archiveOperations(store: SyncStore, plan: ArchivePlan): Operatio
   if (plan.target) operations.push({ operationType: 'Patch', id: plan.target.id, ifMatch: plan.target.etag,
     resourceBody: { operations: [{ op: PatchOperationType.set, path: '/hash', value: plan.target.hash }] } })
   const replay = plan.replay ? receivedReplayDocument(store, plan.replay.messageId, plan.replay.content) : undefined
-  if (replay && plan.createReplay) operations.push({ operationType: 'Create', resourceBody: replay })
+  if (replay && plan.createReplay) operations.push({ operationType: 'Create', resourceBody: { ...replay, payload: { ...replay.payload } } })
   operations.push({ operationType: 'Patch', id: plan.sourceId, ifMatch: plan.sourceEtag,
     resourceBody: { operations: [
       { op: PatchOperationType.set, path: '/retirementMigrated', value: true },
-      ...(replay ? [{ op: PatchOperationType.set as const, path: '/retirementReplay', value: { messageId: replay.messageId, hash: replay.hash } }] : []),
+      ...(replay ? [{ op: PatchOperationType.set, path: '/retirementReplay', value: { messageId: replay.messageId, hash: replay.hash } }] : []),
     ] } })
-  if (plan.archiveEtag) operations.push({ operationType: 'Delete', id: plan.archiveId, ifMatch: plan.archiveEtag })
+  if (plan.archiveEtag) {
+    // DeleteOperationInput has no ETag condition. Check the archive in the same
+    // transaction before deleting it, so a changed archive aborts the batch.
+    operations.push({ operationType: 'Patch', id: plan.archiveId, ifMatch: plan.archiveEtag,
+      resourceBody: { operations: [{ op: PatchOperationType.set, path: '/retirementMigrationGuard', value: true }] } })
+    operations.push({ operationType: 'Delete', id: plan.archiveId })
+  }
   return operations
 }
 
