@@ -1,3 +1,5 @@
+import { createAdminNavigation } from './adminNavigation'
+import { adminMetric } from './adminComponents'
 import { createMarketPanel } from './marketPanel'
 import type { MarketPanelElement } from './marketPanel'
 import { createAnalyticsPanel } from './analyticsPanel'
@@ -11,7 +13,7 @@ import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
-import { createAdminOverviewPanel, overviewMetrics } from './overviewPanel'
+import { createAdminOverviewPanel, cupSpotlight, overviewMetrics } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -36,7 +38,7 @@ layout.root.classList.add('admin')
 app.append(layout.root)
 const heading = element('h1', '', 'Moderation')
 const brand = element('div', 'admin-brand')
-brand.append(element('p', 'admin-kicker', 'TRACK FORGE'), element('strong', '', 'Admin Studio'))
+brand.append(element('p', 'admin-kicker', 'TRACK FORGE'), element('strong', '', 'Race Control'))
 const headerTools = element('div', 'admin-header-tools')
 layout.header.append(brand, headerTools)
 const auth = element('div', 'admin-auth')
@@ -48,7 +50,7 @@ auth.append(googleSlot, authRetry, authHint)
 const status = element('p', 'admin-status', 'Sign in with the owner account.')
 status.setAttribute('role', 'status')
 const summary = createUiSurface('section', 'admin-summary', 'dense')
-const list = element('div')
+const list = element('div', 'admin-workspace')
 const toolbar = element('div', 'admin-actions')
 const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf-menu-action')
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 'tf-menu-action')
@@ -64,13 +66,11 @@ const destinations = [
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
 ] as const
-const navigation = createUiSurface('nav', 'admin-navigation')
-navigation.setAttribute('aria-label', 'Admin navigation')
-const tabs = destinations.map(destination => {
-  const control = button(destination.label, destination.action, () => { void switchTab(destination.id) }, 'tf-menu-action')
-  navigation.append(control)
-  return { destination, control }
-})
+function openDestination(id: string) {
+  const destination = destinations.find(item => item.id === id)
+  if (destination) void switchTab(destination.id)
+}
+const navigation = createAdminNavigation(destinations, openDestination)
 const account = element('details', 'admin-account')
 const accountLabel = element('summary', 'admin-account-label', 'Account')
 account.append(accountLabel, signout)
@@ -80,7 +80,7 @@ const pageHeader = element('div', 'admin-page-heading')
 pageHeader.append(heading, status)
 toolbar.append(toggle)
 layout.content.append(pageHeader, auth, summary, toolbar, list)
-layout.actions.append(navigation)
+layout.actions.append(navigation.element)
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
 const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undefined
 const sessionClient = endpoint && /^https:\/\/[^/]+$/.test(endpoint) ? new AdminSessionClient(endpoint) : undefined
@@ -116,13 +116,18 @@ const navigationCoordinator = new AdminNavigationCoordinator<typeof destinations
 function renderModerationSummary(): void {
   summary.replaceChildren()
   if (queue) {
-    const stats: { label: string; value: number | string }[] = [{ label: 'Needs review', value: queue.needsReview }, { label: 'Pending cases', value: queue.total }]
-    if (tab === 'overview') stats.push(...overviewMetrics(Date.now(), queueMs))
-    for (const stat of stats) {
-      const metric = element('div', 'admin-metric')
-      metric.append(element('strong', '', String(stat.value)), element('span', 'admin-muted', stat.label))
-      summary.append(metric)
+    const stats = element('div', 'admin-stats')
+    stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
+    if (tab === 'overview') {
+      const metrics = overviewMetrics(Date.now(), queueMs)
+      const response = metrics[0]
+      if (response) stats.append(adminMetric(response.label, response.value))
+      stats.append(button('Review reports', 'admin-overview-moderation', () => openDestination('moderation'),
+        queue.needsReview ? 'tf-menu-action tf-menu-action--primary' : 'tf-menu-action'))
+      const cup = cupSpotlight(metrics, () => openDestination('cups'))
+      if (cup) summary.append(cup)
     }
+    summary.prepend(stats)
   }
 }
 
@@ -134,9 +139,8 @@ function render(): void {
   layout.actions.hidden = !authenticated
   toolbar.hidden = !authenticated || tab !== 'moderation'
   heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
-  for (const { destination, control } of tabs) {
-    control.setAttribute('aria-current', destination.id === tab ? 'page' : 'false')
-  }
+  layout.root.dataset.view = authenticated ? tab : 'signin'
+  navigation.select(tab)
   summary.hidden = !authenticated || (tab !== 'moderation' && tab !== 'overview') || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   toggle.setAttribute('aria-pressed', String(showMonitoring))
@@ -149,15 +153,10 @@ function renderActiveTab(): void {
   if (isTool(tab)) { mountTool(tab); return }
   if (tab === 'overview') {
     overviewPanel ??= createAdminOverviewPanel([
-      { id: 'players', label: 'Players', description: 'Find inventory and progression by display name or account ID.' },
-      { id: 'health', label: 'Health', description: 'Check API availability and request latency.' },
-      { id: 'analytics', label: 'Activity', description: 'Compare active player estimates over 7, 30 and 90 days.' },
-      { id: 'market', label: 'Marketplace', description: 'Search published tracks and inspect revisions.' },
-      { id: 'moderation', label: 'Moderation', description: 'Review reports and manage public content.' },
-      { id: 'lab', label: 'Feature Lab', description: 'Preview seasonal features and simulations.' },
-      { id: 'cups', label: 'Cup Studio', description: 'Review and edit weekly Cup drafts.' },
-      { id: 'announcements', label: 'Notifications', description: 'Compose and send player announcements.' },
-    ], id => { void switchTab(id as typeof destinations[number]['id']) })
+      { id: 'players', label: 'Find a player', description: 'Check inventory and progress.' },
+      { id: 'market', label: 'Browse tracks', description: 'Inspect published tracks and revisions.' },
+      { id: 'announcements', label: 'Notifications', description: 'Write a message for players.' },
+    ], openDestination)
     list.append(overviewPanel)
     return
   }
