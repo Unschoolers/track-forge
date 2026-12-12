@@ -106,3 +106,7 @@ factory paint before expanding the effect to a real-time bloom filter.
 ## Recorded ghost appearance
 
 New local recordings capture paint, optional skin and neon color at race start. The optional, validated appearance travels through the personal ghost bank and shared creator challenge contract (including Weekly Cup and friend replies). Legacy replays retain the two cyan polygons. New replays use the shared body texture pool at 65% opacity, below solid cars on the same bridge layer. Metallic reflections and neon are dimmed; no ghost star emission, shadows, topper or collision. Paint and skin textures are prepared once when the scene starts, not in the render loop. Pooled images explicitly restore opacity for solid cars. Appearance does not change ghost keys, race settings, timing or physics. Deploy the API before the client so shared decoders retain the metadata. Verify legacy and new Cup/friend ghosts, day/night, bridge ordering, overlap and Android frame pacing. No schema migration or feature flag.
+
+## Common paint color swap
+
+Blue common paint retains the `cyan` ID but now appears lime; Green common paint retains the `lime` ID but now appears cyan. Ownership and equipped paint require no migration. These IDs also identify paint cans, transaction history, legacy paints and neon selections, so their displayed colors change globally. Mixed client versions interpret these IDs differently until all players update. The spray-can atlas maps the two IDs to their new visible colors.

@@ -17,7 +17,7 @@ it('offers conversion only on eligible My Paints tiles and spends only after Yes
   expect(action('paint-convert-select-silver')).toBeNull()
   action('paint-convert-select-cyan')!.click()
   expect(action('paint-convert-open')).not.toBeNull()
-  expect(modal.textContent).toContain('100 Cyan cans → 1 Turquoise can')
+  expect(modal.textContent).toContain('100 Lime cans → 1 Turquoise can')
   action('paint-convert-open')!.click()
   expect(modal.textContent).toContain('Are you sure?')
   action('paint-convert-no')!.click()
