@@ -145,6 +145,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     more.append(createSocialMoreIcon())
     secondary.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return
+      event.stopPropagation()
       event.preventDefault()
       secondary.hidden = true
       expanded = undefined

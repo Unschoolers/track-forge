@@ -76,7 +76,7 @@
   backdrop-filter: none;
 }
 #app [data-menu-material='static'] :is(.track-card, .cup-track-row) .tf-menu-action[data-menu-action-intent='primary'] {
-  background: var(--menu-control-selected-fill);
+  background: var(--menu-control-primary-fill);
   border-color: var(--menu-static-primary-border);
   color: #20110a;
   box-shadow: var(--menu-static-primary-rim);
@@ -115,7 +115,7 @@
 }
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is(.modal-close, .options-release-notes-button, .track-icon-action, .tf-menu-icon-action) { border-radius: 50%; }
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is([data-menu-action-intent='primary'], .tf-menu-action--primary, .button-primary) {
-  --lg-tint: rgb(255 146 92 / 76%);
+  --lg-tint: rgb(255 146 92 / 82%);
   border-color: #ffc49f;
   text-shadow: none;
 }

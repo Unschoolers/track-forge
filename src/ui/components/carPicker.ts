@@ -38,6 +38,13 @@ export function appendCarMasteryIndicator(choice: HTMLElement): void {
   choice.title = description
 }
 
+function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint?: PaintChoice, vintage?: boolean): void {
+  if (!paint || paint === 'factory' || (car === 'yellow' && vintage)) return
+  const label = PAINT_COLORS[paint].label + ' paint'
+  choice.append(element('span', 'car-choice-paint', label))
+  choice.setAttribute('aria-label', CAR_SPECS[car].name + ', ' + label)
+}
+
 export function createCarPicker(
   selected: CarId,
   select: (car: CarId) => void,
@@ -62,12 +69,7 @@ export function createCarPicker(
       'aria-pressed',
       String(car === selected),
     )
-    const paint = options.paints?.[car]
-    if (paint && paint !== 'factory' && !(car === 'yellow' && options.vintage)) {
-      const paintLabel = PAINT_COLORS[paint].label
-      choice.append(element('span', 'car-choice-paint', `${paintLabel} paint`))
-      choice.setAttribute('aria-label', `${spec.name}, ${paintLabel} paint`)
-    }
+    appendPaintLabel(choice, car, options.paints?.[car], options.vintage)
     const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
     if (ghostLaps?.length) {
       appendGhostIndicator(choice, `Ghost available for ${ghostLaps.join(', ')} ${ghostLaps.length === 1 && ghostLaps[0] === 1 ? 'lap' : 'laps'}`)

@@ -13,7 +13,7 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
-import { createTrackCardCopy, createTrackPreview } from '@/ui/modals/trackPreview'
+import { createTrackSummary } from '@/ui/components/trackSummary'
 import { TRACK_TAGS, classifyGhostDuration, type TrackTagId } from '@/domain/track/trackDiscovery'
 import { formatRaceTime } from '@/ui/format'
 
@@ -222,17 +222,17 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
     () => context.race ? context.actions.selectForRace(track.id) : context.actions.selectForEdit(track.id), 'track-card-select')
   select.setAttribute('aria-label', `${action} ${track.name}`)
   select.disabled = context.race && !validation.ready
-  const preview = createTrackPreview(path, track.points[0], track.environmentId)
-  const copy = createTrackCardCopy(track.name, track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), normalizeTrackEnvironmentId(track.environmentId))
-  if (track.shortCode) copy.append(element('span', 'track-card-code', `#${track.shortCode}`))
   const ghostTime = track.creatorChallenge?.time ?? context.ghostTime(track)
-  if (ghostTime !== undefined) copy.append(element('span', 'track-card-ghost-time', `GHOST · ${formatRaceTime(ghostTime)}`))
-  if (track.tags?.length) copy.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
-  if (readOnly) copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
-  appendTrackStatus(copy, select, track, official, validation, context)
+  const summary = createTrackSummary({ path, firstPoint: track.points[0], title: track.name,
+    author: track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), environmentId: normalizeTrackEnvironmentId(track.environmentId),
+    ...(ghostTime !== undefined ? { ghostTime: `GHOST · ${formatRaceTime(ghostTime)}`, ghostClass: 'track-card-ghost-time' } : {}) })
+  if (track.shortCode) summary.copy.append(element('span', 'track-card-code', `#${track.shortCode}`))
+  if (track.tags?.length) summary.copy.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
+  if (readOnly) summary.copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
+  appendTrackStatus(summary.copy, select, track, official, validation, context)
   const mastery = validation.ready && isDriverXpCourseLengthEligible(path.totalLength) ? trackMastery(context.state.career, track) : undefined
-  if (mastery) copy.append(createMasteryStrip(masteryStars(mastery)))
-  select.append(preview, copy)
+  if (mastery) summary.copy.append(createMasteryStrip(masteryStars(mastery)))
+  select.append(summary.preview, summary.copy)
   card.append(select, createFavoriteButton(track, context))
   const menu = createTrackCardMenu(track, official, context)
   if (menu) card.append(menu)
@@ -364,6 +364,7 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
     updateFavoriteButton()
     onChange()
   }, 'track-library-filter-button')
+  favorites.setAttribute('aria-label', 'Favorites')
   const updateFavoriteButton = () => {
     const selected = view.filter === 'favorites'
     favorites.classList.toggle('active', selected)

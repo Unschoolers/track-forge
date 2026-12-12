@@ -81,6 +81,20 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     showRows()
   }
 
+  function appendGift(message: InboxMessage, row: HTMLElement, actions: HTMLElement): void {
+    const { event } = message
+    if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
+      const gift = element('div', 'inbox-gift')
+      gift.append(createRewardStatus(event.sprayCans, event.claimed ? 'earned' : 'claimable', event.claimed ? 'Gift claimed' : 'Spray cans'))
+      row.append(gift)
+      if (!event.claimed && access.claim) {
+        const collect = button('Claim gift', 'inbox-claim-' + message.id, () => { void claim(message) }, 'button button-primary')
+        collect.setAttribute('aria-label', 'Claim ' + event.sprayCans + ' spray cans')
+        actions.append(collect)
+      }
+    }
+  }
+
   function showRows(): void {
     list.replaceChildren()
     const visible = visibleMessages()
@@ -99,16 +113,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
       if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
       if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
-      if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
-        const gift = element('div', 'inbox-gift')
-        gift.append(createRewardStatus(event.sprayCans, event.claimed ? 'earned' : 'claimable', event.claimed ? 'Gift claimed' : 'Spray cans'))
-        row.append(gift)
-        if (!event.claimed && access.claim) {
-          const collect = button('Claim gift', 'inbox-claim-' + message.id, () => { void claim(message) }, 'button button-primary')
-          collect.setAttribute('aria-label', 'Claim ' + event.sprayCans + ' spray cans')
-          actions.append(collect)
-        }
-      }
+      appendGift(message, row, actions)
       if (message.readAt === null) actions.append(button('Mark read', 'inbox-read-' + message.id, () => { void open(message, false) }))
       row.append(actions)
       list.append(row)

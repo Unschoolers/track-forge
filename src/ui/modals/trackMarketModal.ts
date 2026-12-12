@@ -15,7 +15,7 @@ import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { formatRaceTime } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
-import { createTrackCardCopy, createTrackPreview } from './trackPreview'
+import { createTrackSummary } from '@/ui/components/trackSummary'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Track marketplace is unavailable.'
@@ -504,21 +504,18 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     for (const item of items) {
       const row = createUiSurface('article', 'track-card market-card')
       const details = createUiSurface('div', 'track-card-select market-card-content', 'dense')
-      const preview = item.preview ? createTrackPreview(item.preview, undefined, item.preview.environmentId)
-        : element('span', 'track-preview market-preview-unavailable', 'Preview unavailable')
-      const copy = createTrackCardCopy(item.name, item.author, item.preview?.environmentId)
-      if (item.shortCode) copy.append(element('span', 'market-track-code', '#' + item.shortCode))
-      if (item.ghostTime !== undefined) copy.append(element('span', 'market-ghost-time', 'Ghost · ' + formatGhostTime(item.ghostTime)))
-      if (item.tags?.length) copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
-      if (!creator) {
-        const name = copy.querySelector('.track-creator-name')
-        const creatorAction = button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link')
+      const creatorAction = !creator ? button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link') : undefined
+      if (creatorAction) {
         creatorAction.setAttribute('aria-label', 'More circuits by ' + item.author)
         creatorAction.disabled = busy
         creatorAction.title = item.author
-        name?.replaceWith(creatorAction)
       }
-      details.append(preview, copy)
+      const summary = createTrackSummary({ ...(item.preview ? { path: item.preview, environmentId: item.preview.environmentId } : {}), title: item.name, author: item.author,
+        ...(item.ghostTime !== undefined ? { ghostTime: 'Ghost · ' + formatGhostTime(item.ghostTime), ghostClass: 'market-ghost-time' } : {}),
+        ...(creatorAction ? { authorAction: creatorAction } : {}) })
+      if (item.shortCode) summary.copy.append(element('span', 'market-track-code', '#' + item.shortCode))
+      if (item.tags?.length) summary.copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
+      details.append(summary.preview, summary.copy)
       const actions = element('div', 'market-track-actions')
       const votes = element('div', 'market-votes')
       votes.setAttribute('role', 'group')

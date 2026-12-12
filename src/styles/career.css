@@ -23,7 +23,7 @@
 .career-progress-fill { display: block; height: 100%; background: linear-gradient(90deg,#d96d37,#ffd4a4); border-radius: inherit; }
 .career-xp-copy { margin: 0; color: #c0cbd7; font: 600 .76rem/1.4 var(--menu-control-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .career-modal .modal-card { width: min(100%, 44rem); }
-.career-modal .modal-body { display: grid; gap: 1rem; min-height: 0; }
+.career-modal .modal-body { display: grid; grid-auto-rows: max-content; align-content: start; gap: 1rem; min-height: 0; }
 .career-hero {
   position: relative; isolation: isolate; overflow: hidden;
   display: grid; grid-template-columns: minmax(4rem,30%) minmax(0,1fr);
