@@ -416,7 +416,7 @@ function updateNearbyScoreboard(list: HTMLOListElement, standings: ReturnType<Ne
     topper.title = `${identity.color} ${identity.icon} topper`
     row.append(
       topper,
-      element('strong', undefined, `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
+      element('strong', 'nearby-scoreboard-name', `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
       element('span', undefined, typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'),
     )
     return row

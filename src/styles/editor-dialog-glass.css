@@ -226,3 +226,9 @@
   gap: .6rem;
 }
 .app-exit-modal .modal-body { color: #ffb5ba; }
+
+.editor-menu-modal .editor-track-tags summary {
+  min-height: 44px;
+  padding: .8rem .4rem;
+  cursor: pointer;
+}
