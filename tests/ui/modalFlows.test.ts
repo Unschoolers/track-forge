@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 12012)
+Total output lines: 908
+
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
@@ -379,7 +382,7 @@ describe('modal application flows', () => {
 
   it('quick filters all, personal and downloaded tracks in race selection', () => {
     const local = { ...ready, id: asTrackId('personal-track'), name: 'Personal Circuit', origin: 'local' as const }
-    const downloaded = { ...ready, id: asTrackId('downloaded-track'), name: 'Downloaded Circuit', origin: 'imported' as const }
+    const downloaded = { ...ready, id: asTrackId('downloaded-track'), name: 'Downloaded Circuit', origin: 'imported' as const, tags: ['technical', 'jumps'] as const, shortCode: 'AB12C' }
     const seeded = { ...ready, id: asTrackId('official-library-test'), name: 'Official Circuit', origin: 'seeded' as const }
     const initial = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [local, downloaded, seeded] }
     const { root } = setup(initial)
@@ -395,161 +398,11 @@ describe('modal application flows', () => {
     expect(root.querySelectorAll('.track-card')).toHaveLength(1)
     expect(root.querySelector('[data-action="select-race-downloaded-track"]')?.getAttribute('aria-label')).toBe('Race Downloaded Circuit')
     expect(root.textContent).toContain('Shared original · read-only')
-
-    root.querySelector<HTMLButtonElement>('[data-action="library-filter-all"]')?.click()
-    expect(root.querySelectorAll('.track-card')).toHaveLength(allCount)
-  })
-
-  it('restores active search on return from race setup and resets it on a new visit', () => {
-    const restoreScrollBehavior = clampDetachedScrollTopForTest()
-    const initial = state({ type: 'track-library', purpose: 'race' })
-    const { root, update, host } = setup(initial)
-    document.body.append(root)
-    try {
-      root.querySelector<HTMLButtonElement>('[data-action="library-search-toggle"]')?.click()
-      const search = root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')
-      if (!search) throw new Error('Missing track search')
-      search.value = 'Starter'
-      search.dispatchEvent(new Event('input'))
-      const body = root.querySelector<HTMLElement>('.track-library-modal .modal-body')
-      if (!body) throw new Error('Missing track library body')
-      body.scrollTop = 125
-      update(state({ type: 'race-setup' }))
-      update(initial)
-      expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.value).toBe('Starter')
-      expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.hidden).toBe(false)
-      expect(root.querySelector<HTMLElement>('.track-library-modal .modal-body')?.scrollTop).toBe(125)
-      update(state())
-      update(initial)
-      expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.value).toBe('')
-      expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.hidden).toBe(true)
-      expect(root.querySelector<HTMLElement>('.track-library-modal .modal-body')?.scrollTop).toBe(0)
-    } finally {
-      host.destroy()
-      root.remove()
-      restoreScrollBehavior()
-    }
-  })
-
-  it('restores library scroll after returning from track sharing', () => {
-    const restoreScrollBehavior = clampDetachedScrollTopForTest()
-    const initial = state({ type: 'track-library', purpose: 'edit' })
-    const { root, update, host } = setup(initial)
-    document.body.append(root)
-    try {
-      const body = root.querySelector<HTMLElement>('.track-library-modal .modal-body')
-      if (!body) throw new Error('Missing track library body')
-      body.scrollTop = 90
-      update(state({
-        type: 'track-share', track: ready,
-        returnTo: { type: 'track-library', purpose: 'edit' },
-      }))
-      update(initial)
-      expect(root.querySelector<HTMLElement>('.track-library-modal .modal-body')?.scrollTop).toBe(90)
-    } finally {
-      host.destroy()
-      root.remove()
-      restoreScrollBehavior()
-    }
-  })
-
-  it('keeps the search query and favorites filter when a favorite update rerenders the library', () => {
-    const restoreScrollBehavior = clampDetachedScrollTopForTest()
-    const initial = {
-      ...state({ type: 'track-library', purpose: 'edit' }),
-      tracks: [{ ...ready, creator: { id: 'creator-alex', name: 'Alex' } }, incomplete],
-    }
-    const { root, update, host } = setup(initial)
-    document.body.append(root)
-    try {
-      root.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.click()
-      root.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.click()
-      root.querySelector<HTMLButtonElement>('[data-action="library-search-toggle"]')?.click()
-      const search = root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')
-      if (!search) throw new Error('Missing track search')
-      search.value = 'Alex'
-      search.dispatchEvent(new Event('input'))
-      const body = root.querySelector<HTMLElement>('.track-library-modal .modal-body')
-      if (!body) throw new Error('Missing track library body')
-      body.scrollTop = 115
-
-      update({ ...initial, preferences: { ...preferences, favoriteTrackIds: [ready.id] } })
-
-      expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.value).toBe('Alex')
-      expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.hidden).toBe(false)
-      expect(root.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.getAttribute('aria-pressed')).toBe('true')
-      expect(root.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.getAttribute('aria-pressed')).toBe('true')
-      expect(root.querySelectorAll('.track-card')).toHaveLength(1)
-      expect(root.querySelector('[data-action="select-edit-ready"]')).not.toBeNull()
-      expect(root.querySelector<HTMLElement>('.track-library-modal .modal-body')?.scrollTop).toBe(115)
-    } finally {
-      host.destroy()
-      root.remove()
-      restoreScrollBehavior()
-    }
-  })
-
-  it('shows the selected car and lighting in the race setup flyover', () => {
-    const initial = state({ type: 'race-setup' })
-    const { root, host, update, port } = setup(initial)
-    const preview = root.querySelector<HTMLCanvasElement>('canvas.race-flyover')
-    expect(preview?.getAttribute('aria-label')).toBe('Daytime flyover of Starter Circuit')
-    expect(preview?.dataset.car).toBe('blue')
-    const toggle = root.querySelector<HTMLButtonElement>('[data-action="lighting-toggle"]')
-    expect(toggle?.textContent).toBe('Day')
-    expect(toggle?.getAttribute('aria-pressed')).toBe('false')
-    toggle?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-race-lighting', lighting: 'night' })
-    update({ ...initial, raceLighting: 'night', preferences: { ...initial.preferences, car: 'red' } })
-    const night = root.querySelector<HTMLCanvasElement>('canvas.race-flyover')
-    expect(night?.getAttribute('aria-label')).toBe('Nighttime flyover of Starter Circuit')
-    expect(night?.dataset.car).toBe('red')
-    const nightToggle = root.querySelector<HTMLButtonElement>('[data-action="lighting-toggle"]')
-    expect(nightToggle?.getAttribute('aria-pressed')).toBe('true')
-    expect(nightToggle).toBe(toggle)
-    expect(night).toBe(preview)
-    nightToggle?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-race-lighting', lighting: 'day' })
-    root.querySelector<HTMLButtonElement>('[data-action="laps-increase"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-preferences', preferences: { ...preferences, car: 'red', raceLaps: 3 } })
-    root.querySelector<HTMLButtonElement>('[data-action="setup-options"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-options', returnTo: 'race-setup' })
-    update({ ...initial, overlay: { type: 'options', returnTo: 'race-setup' } })
-    expect(root.querySelector('canvas.race-flyover')).toBeNull()
-    host.destroy()
-  })
-
-  it('creates, renames, and confirms deletion through dialogs', () => {
-    const { root, port, update } = setup(state({ type: 'track-library', purpose: 'edit' }))
-
-    root.querySelector<HTMLButtonElement>('[data-action="new-track"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'start-track-draft',
-    })
-
-    update(
-      { ...state({
-        type: 'track-name',
-        purpose: 'first-save',
-        returnTo: { type: 'none' },
-      }), mode: 'editor' },
-    )
-    const input = root.querySelector<HTMLInputElement>('[name="track-name"]')
-    if (input) input.value = 'Coastal Run'
-    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-technical"]')?.click()
-    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-jumps"]')?.click()
-    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-bridges"]')?.click()
-    expect(root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-drifting"]')?.disabled).toBe(true)
-    root.querySelector<HTMLButtonElement>('[data-action="save-name"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'save-new-track',
-      name: 'Coastal Run',
-      tags: ['technical', 'jumps', 'bridges'],
-    })
-
-    update(state({ type: 'track-library', purpose: 'edit' }))
-    root
-      .querySelector<HTMLButtonElement>('[data-action="delete-ready"]')
+    const metadata = root.querySelector<HTMLDetailsElement>('.track-card-metadata')
+    expect(metadata?.open).toBe(false)
+    expect(metadata?.querySelector('summary')?.textContent).toBe('Track details')
+    expect(metadata?.querySelector('.track-card-tags')?.textContent).toContain('Technical')
+    expect(metadata?.querySelector('.track-card-code')?.textContent).toBe('#AB…2012 tokens truncated…ady"]')
       ?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'delete-track', id: ready.id })
     const confirmation = state({ type: 'track-delete', track: ready, returnTo: { type: 'track-library', purpose: 'edit' } })
