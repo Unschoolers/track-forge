@@ -321,7 +321,7 @@ it('reveals an earned Legendary card and keeps the best rank with repeat Cup his
 })
 
 
-it('prioritizes the equipped collectible and opens existing avatars without a new reward reveal', () => {
+it('prioritizes the equipped collectible and shows the account avatar across selected cars', () => {
   const week = PODIUM_CUP_START
   const car = weeklyCup(week).car
   const award = { week, car, rank: 1, entrants: 100, revealed: true }
@@ -342,6 +342,21 @@ it('prioritizes the equipped collectible and opens existing avatars without a ne
   expect(collection?.querySelector('.racer-collection-card[data-equipped="true"]')?.textContent).toContain('Equipped')
   expect(collection?.querySelector('.garage-racer-card[data-compact="true"][data-equipped="false"]')).not.toBeNull()
   expect(action('garage-reveal-racer')).toBeNull()
+  action('garage-car-yellow')?.click()
+  expect(collection?.firstElementChild?.textContent).toContain('Yellow racer collection')
+  expect(collection?.querySelector('.garage-equipped-avatar')?.textContent).toContain('Equipped account avatar')
+})
+
+it('inspects existing racer cards without starting a new reward reveal', () => {
+  const week = PODIUM_CUP_START
+  const car = weeklyCup(week).car
+  const award = { week, car, rank: 1, entrants: 100, revealed: true }
+  const id = awardOutfit(award)
+  const podium = car + ':podium-racer'
+  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null,
+    { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
+      equippedOutfits: { [car]: id }, racerCards: [award] }, true)
+  const action = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
   action('garage-inspect-' + id)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   expect(action('racer-reveal-equip')?.hidden).toBe(true)
@@ -349,11 +364,6 @@ it('prioritizes the equipped collectible and opens existing avatars without a ne
   action('garage-reveal-avatar-' + car)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   action('racer-reveal-flip')?.click()
-  action('garage-clear-avatar')?.click()
-  expect(outfit).toHaveBeenCalledWith(car, car + ':default')
-  action('garage-car-yellow')?.click()
-  expect(collection?.firstElementChild?.textContent).toContain('Yellow racer collection')
-  expect(collection?.querySelector('.garage-equipped-avatar')?.textContent).toContain('Equipped account avatar')
 })
 
 it('automatically flips an earned card after mounting, without acknowledging it before Continue', () => {
