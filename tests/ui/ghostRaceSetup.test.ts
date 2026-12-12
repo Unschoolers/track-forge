@@ -6,6 +6,7 @@ import { createResultsModal } from '@/ui/modals/resultsModal'
 import { createEditorState } from '@/domain/editor/editorState'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
+import { newQuestLedger } from '@/domain/progression/quests'
 import { courseIdentity } from '@/application/race/raceRecords'
 import type { AppSnapshot } from '@/application/appState'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -77,6 +78,20 @@ describe('Shared race preparation', () => {
     expect(lighting?.dataset.lightingMode).toBe(track.lighting)
     lighting?.click()
     expect(callbacks.lighting).toHaveBeenCalledOnce()
+  })
+
+  it('refreshes paint names on the retained pickup when loading and clearing the garage', () => {
+    const callbacks = actions()
+    const modal = createRaceSetupModal(state, callbacks)
+    const pickup = modal.querySelector('[data-car="yellow"]')
+    const ledger = { ...newQuestLedger(0), paintGarage: { yellow: { owned: ['blue'], equipped: 'blue' } } } as const
+    createRaceSetupModal({ ...state, quests: { ledger, error: null } }, callbacks, null, undefined, [], modal)
+    expect(pickup?.getAttribute('aria-label')).toBe('Yellow, Blue paint')
+    expect(pickup?.querySelector('.car-choice-paint')?.textContent).toBe('Blue paint')
+    createRaceSetupModal(state, callbacks, null, undefined, [], modal)
+    expect(modal.querySelector('[data-car="yellow"]')).toBe(pickup)
+    expect(pickup?.hasAttribute('aria-label')).toBe(false)
+    expect(pickup?.querySelector('.car-choice-paint')).toBeNull()
   })
 
   it('updates and removes car mastery and ghost tooltips without replacing the selected control', () => {

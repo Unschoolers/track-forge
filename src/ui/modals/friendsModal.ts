@@ -1,7 +1,8 @@
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
-import { racerArtwork } from '@/presentation/racerArtwork'
+import { createRacerPortrait } from '@/ui/components/racerPortrait'
+import { createSocialMoreIcon } from '@/ui/components/socialIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 
@@ -114,18 +115,8 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
   }
   function renderIdentity(friend: Friend): HTMLElement {
     const identity = element('div', 'friends-identity')
-    const avatar = element('span', 'friends-avatar')
-    avatar.setAttribute('aria-hidden', 'true')
-    if (friend.avatar) {
-      const image = element('img')
-      image.src = racerArtwork(friend.avatar.car, friend.avatar.rarity)
-      image.alt = ''
-      image.width = image.height = 44
-      image.loading = 'lazy'
-      avatar.append(image)
-    } else {
-      avatar.textContent = friend.name.charAt(0).toUpperCase()
-    }
+    const avatar = createRacerPortrait(friend.name, friend.avatar)
+    avatar.classList.add('friends-avatar')
     const details = element('div', 'friends-details')
     details.append(element('h3', 'inbox-title', friend.name), element('p', 'inbox-description', activity(friend)))
     identity.append(avatar, details)
@@ -140,7 +131,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     const secondary = element('div', 'inbox-actions friends-secondary')
     secondary.id = 'friend-actions-' + friend.id
     secondary.hidden = expanded !== friend.id
-    const more = button('⋯', 'friend-more-' + friend.id, () => {
+    const more = button('', 'friend-more-' + friend.id, () => {
       const open = secondary.hidden
       for (const panel of list.querySelectorAll<HTMLElement>('.friends-secondary')) panel.hidden = true
       for (const toggle of list.querySelectorAll<HTMLButtonElement>('.friends-more')) toggle.setAttribute('aria-expanded', 'false')
@@ -151,6 +142,16 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     more.setAttribute('aria-label', 'More actions for ' + friend.name)
     more.setAttribute('aria-controls', secondary.id)
     more.setAttribute('aria-expanded', String(!secondary.hidden))
+    more.append(createSocialMoreIcon())
+    secondary.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      event.preventDefault()
+      secondary.hidden = true
+      expanded = undefined
+      more.setAttribute('aria-expanded', 'false')
+      more.focus()
+    })
     if (friend.state === 'incoming') {
       actions.append(button('Accept', 'friend-accept-' + friend.id, () => act(friend, 'accept'), 'button button-primary'),
         button('Decline', 'friend-decline-' + friend.id, () => act(friend, 'decline')))

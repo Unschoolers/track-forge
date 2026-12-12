@@ -21,12 +21,12 @@
 .career-chevron { color: #dce7f1; font-size: 1.65rem; line-height: 1; }
 .career-progress { overflow: hidden; height: .38rem; border-radius: 99px; background: #c6d8ee24; }
 .career-progress-fill { display: block; height: 100%; background: linear-gradient(90deg,#d96d37,#ffd4a4); border-radius: inherit; }
-.career-xp-copy { margin: 0; color: #c0cbd7; font: 600 .73rem/1.4 ui-monospace, monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.career-xp-copy { margin: 0; color: #c0cbd7; font: 600 .76rem/1.4 var(--menu-control-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .career-modal .modal-card { width: min(100%, 44rem); }
-.career-modal .modal-body { display: grid; gap: 1rem; min-height: 0; }
+.career-modal .modal-body { display: grid; grid-auto-rows: max-content; align-content: start; gap: 1rem; min-height: 0; }
 .career-hero {
   position: relative; isolation: isolate; overflow: hidden;
-  display: grid; grid-template-columns: minmax(5rem,auto) minmax(0,1fr);
+  display: grid; grid-template-columns: minmax(4rem,30%) minmax(0,1fr);
   align-items: center; gap: clamp(.8rem,3vw,1.8rem); padding: clamp(.85rem,3vw,1.6rem);
   border: 1px solid #e2a27a40; border-radius: 1.15rem;
   background: radial-gradient(ellipse at 8% 0%,#8d4a325e,transparent 65%), linear-gradient(125deg,#27313e,#101923 75%);
@@ -37,11 +37,10 @@
 }
 .career-hero-level { display: grid; align-items: center; gap: .25rem; border-right: 1px solid #f3c4a23b; padding-right: 1rem; }
 .career-hero-level strong { color: #ffe0c3; font: italic 850 clamp(3rem,12vw,5.5rem)/.9 'Track Forge Title',system-ui,sans-serif; letter-spacing: -.07em; }
-.career-kicker { color: #ffbd98; font: 700 .66rem/1.4 ui-monospace,monospace; letter-spacing: .12em; }
+.career-kicker { color: #ffbd98; font: 700 .66rem/1.4 var(--menu-control-font); letter-spacing: .12em; }
 .career-hero-info h3 { margin: 0; font: italic 800 clamp(1.2rem,4vw,2rem)/1.05 'Track Forge Title',system-ui,sans-serif; }
 .career-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; border-radius: 999px; padding: .3rem; background: #121b25; }
 .career-tabs .tf-menu-action { min-height: 44px; border-radius: 999px; }
-.career-tabs [aria-pressed='true'] { color: #ffe3ce; border-color: #f5a477a0; background: #63412e; }
 .career-section-caption { margin: 0; font-size: .85rem; line-height: 1.4; color: #b8c9da; }
 .career-rewards, .career-mastery { display: grid; gap: .8rem; min-width: 0; }
 .career-reward-path { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
@@ -86,7 +85,7 @@
 
 /* Career is a race road, not another collection of settings cards. */
 .career-modal .modal-card { background: radial-gradient(ellipse at 75% 0%,#4b3027 0%,transparent 38%),linear-gradient(155deg,#18232e,#080e17 75%); }
-.career-hero { min-height: 9rem; background: radial-gradient(ellipse at 15% 0%,#a95c36a0,transparent 60%),linear-gradient(115deg,#422b23,#132333 70%); }
+.career-hero { min-height: min-content; background: radial-gradient(ellipse at 15% 0%,#a95c36a0,transparent 60%),linear-gradient(115deg,#422b23,#132333 70%); }
 .career-hero::after { content:''; position:absolute; inset:0; z-index:-1; pointer-events:none; background:linear-gradient(115deg,transparent 59%,#eeb78418 59% 61%,transparent 61% 64%,#eeb78412 64% 67%,transparent 67%); }
 .career-hero-level strong { text-shadow: 0 0 25px #ff9a4e44; }
 .career-node { grid-template-columns: 3rem minmax(0,1fr); }
@@ -131,8 +130,8 @@
 .career-mastery-car[data-mastered='true'] { border-color:#f2b86b80; background:#e9b56c17; }
 .career-mastery-car[data-mastered='true'] img { opacity:1; }
 .car-choice { position:relative; }
-.setup-mastery-indicator { position:absolute; left:.35rem; top:.35rem; z-index:2; line-height:1; font-size:1.05rem; color:#ffd080; text-shadow:0 1px 3px #12100e,0 0 8px #e7a65065; pointer-events:none; }
-.career-mastery-car .setup-mastery-indicator { left:auto; top:auto; right:-.17rem; bottom:-.15rem; font-size:.85rem; }
+.setup-mastery-indicator { position:absolute; left:.25rem; top:.25rem; z-index:2; display:grid; place-items:center; width:1.25rem; height:1.25rem; border:1px solid #ffd080; border-radius:50%; background:#49371ddd; line-height:1; font-size:.78rem; color:#ffd080; text-shadow:0 1px 3px #12100e; pointer-events:none; }
+.career-mastery-car .setup-mastery-indicator { left:auto; top:auto; right:-.17rem; bottom:-.15rem; width:1.05rem; height:1.05rem; font-size:.68rem; }
 
 
 /* Mastery is painted content, not another optical lens. */

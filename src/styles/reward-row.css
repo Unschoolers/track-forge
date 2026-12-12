@@ -1,0 +1,31 @@
+/* Shared reward art and progress are dense content, not optical surfaces. */
+.reward-status { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: .1rem .25rem; min-width: 0; min-height: 48px; padding: .3rem; border-radius: 14px; color: #bac8d5; text-align: center; }
+.reward-status .quest-can-icon { width: 22px; height: 26px; color: #d8b65c; }
+.reward-status-amount { color: #fff0c4; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.reward-status-label { grid-column: 1 / -1; font-size: .65rem; line-height: 1.1; }
+.reward-status[data-reward-state='locked'] { opacity: .65; }
+.reward-status[data-reward-state='claimable'] { color: #ffcf8a; background: #d19a3424; box-shadow: inset 0 0 0 1px #f2c86c58; }
+.reward-status[data-reward-state='earned'] { color: #a9e5bd; background: #65bd8520; }
+.reward-status[data-reward-state='earned'] .reward-status-amount { color: #b8f0c9; }
+.reward-progress-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .45rem; min-width: 0; }
+.reward-progress-label { grid-column: 1 / -1; min-width: 0; font-size: .9rem; line-height: 1.2; overflow-wrap: anywhere; }
+.reward-progress { appearance: none; width: 100%; min-width: 0; height: .42rem; border: 0; border-radius: 99px; overflow: hidden; background: #dceeff20; accent-color: #ff925c; }
+.reward-progress::-webkit-progress-bar { background: #dceeff20; border-radius: 99px; }
+.reward-progress::-webkit-progress-value { background: #ff925c; border-radius: 99px; }
+.reward-progress::-moz-progress-bar { background: #ff925c; border-radius: 99px; }
+.reward-progress-count { color: var(--menu-muted); font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quest-row:has([data-reward-state='claimable']) .reward-progress::-webkit-progress-value,
+.quest-row:has([data-reward-state='earned']) .reward-progress::-webkit-progress-value { background: #86c9a0; }
+.quest-row:has([data-reward-state='claimable']) .reward-progress::-moz-progress-bar,
+.quest-row:has([data-reward-state='earned']) .reward-progress::-moz-progress-bar { background: #86c9a0; }
+#app .quests-modal .quest-reward-caption { grid-column: 1 / -1; text-align: center; font-size: .64rem; font-weight: 650; }
+.inbox-gift { display: flex; align-items: center; gap: .55rem; width: fit-content; max-width: 100%; margin-block: .45rem; padding: .2rem .45rem .2rem .15rem; border-radius: 14px; background: #d8b65c12; }
+.inbox-gift .reward-status { display: flex; gap: .4rem; min-height: 44px; padding-inline: .35rem; background: transparent; box-shadow: none; }
+#app .quests-modal .quest-reward { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: .1rem .25rem; min-width: 0; min-height: 48px; padding: .3rem; border-radius: 16px; font: 700 .85rem/1.1 var(--menu-control-font); }
+#app .quests-modal .quest-reward .reward-status { display: contents; min-height: 0; padding: 0; color: inherit; background: transparent; box-shadow: none; }
+#app .quests-modal .quest-reward .reward-status-label { display: none; }
+#app .quests-modal .quest-reward .reward-status-amount { color: inherit; font-size: .85rem; }
+.quest-reward-status[data-reward-state='redeemed'] { color: #a3e4ba; }
+.quest-reward-status[data-reward-state='locked'] { color: #b9c8d4; }
+.quest-reward .quest-can-icon { color: inherit; }
+.inbox-gift .reward-status-label { grid-column: auto; font-size: .85rem; }

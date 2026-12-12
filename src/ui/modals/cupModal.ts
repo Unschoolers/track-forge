@@ -1,3 +1,4 @@
+import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -73,37 +74,9 @@ function appendSettlementNotice(body: HTMLElement, now: number, openCards: (() =
   body.append(notice)
 }
 
-const cupIconPaths = {
-  classic: 'M4 22V3l3-1 5 3 5-2 3 1v12l-3-1-5 2-5-3-3 1',
-  curated: 'M5 4h4v4H5z M15 16h4v4h-4z M7 8v4h10v4',
-  custom: 'M12 5v14 M5 12h14',
-  weekly: 'M7 3h10v6a5 5 0 0 1-10 0z M7 5H3v3a4 4 0 0 0 4 4 M17 5h4v3a4 4 0 0 1-4 4 M12 14v5 M8 21h8',
-  leaderboard: 'M4 20v-7h4v7z M10 20V4h4v16z M16 20v-11h4v11z',
-  nearby: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2 20v-2a6 6 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M16 14a5 5 0 0 1 6 5v1',
-  completed: 'M3 12a9 9 0 1 0 3-7 M3 4v5h5 M12 7v5l3 2',
-  car: 'M3 15v-3l2-2 2-5h10l2 5 2 2v3 M3 15h18v4h-3v-2H6v2H3z M5 10h14',
-  timer: 'M9 2h6 M12 2v3 M19 6l2 2 M12 9v5l3 2 M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
-  ghost: 'M4 20V10a8 8 0 0 1 16 0v10l-4-3-4 3-4-3z M9 10h.01 M15 10h.01',
-} as const
-
-function cupIcon(icon: keyof typeof cupIconPaths): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg'
-  const svg = document.createElementNS(ns, 'svg')
-  svg.classList.add('cup-icon')
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('fill', 'none')
-  svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '1.7')
-  svg.setAttribute('stroke-linecap', 'round')
-  svg.setAttribute('stroke-linejoin', 'round')
-  const path = document.createElementNS(ns, 'path')
-  path.setAttribute('d', cupIconPaths[icon])
-  svg.append(path)
-  return svg
+function cupIcon(icon: RaceIcon): SVGSVGElement {
+  return createRaceIcon(icon, 'cup-icon')
 }
-
-
 
 function cupMenuView(state: AppSnapshot): CupMenuView | undefined {
   if (state.overlay.type !== 'cup') return undefined
@@ -246,7 +219,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   function appendCupRules(): void {
   if (view === 'weekly') {
     const facts = createUiSurface('div', 'cup-weekly-facts')
-    const fact = (icon: keyof typeof cupIconPaths, label: string, detail: string) => {
+    const fact = (icon: RaceIcon, label: string, detail: string) => {
       const item = element('div', 'cup-weekly-fact')
       item.append(cupIcon(icon), element('strong', '', label), element('small', '', detail))
       return item

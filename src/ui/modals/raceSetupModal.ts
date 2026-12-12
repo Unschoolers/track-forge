@@ -44,17 +44,16 @@ function resolvedRaceMode(preferred: AppSnapshot['preferences']['raceMode'], ope
 }
 
 function syncCarIndicators(choice: HTMLButtonElement, next: HTMLButtonElement): void {
-  for (const selector of ['.setup-ghost-indicator', '.setup-mastery-indicator']) {
+  for (const selector of ['.car-choice-paint', '.setup-ghost-indicator', '.setup-mastery-indicator']) {
     choice.querySelector(selector)?.remove()
     const marker = next.querySelector(selector)
     if (marker) choice.append(marker)
   }
-  const description = next.getAttribute('aria-description')
-  if (description) choice.setAttribute('aria-description', description)
-  else choice.removeAttribute('aria-description')
-  const title = next.getAttribute('title')
-  if (title === null) choice.removeAttribute('title')
-  else choice.setAttribute('title', title)
+  for (const attribute of ['aria-label', 'aria-description', 'title']) {
+    const value = next.getAttribute(attribute)
+    if (value === null) choice.removeAttribute(attribute)
+    else choice.setAttribute(attribute, value)
+  }
 }
 
 function cycleControl(action: string, activate: () => void): HTMLButtonElement {

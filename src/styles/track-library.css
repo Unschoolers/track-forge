@@ -279,7 +279,9 @@
 @media (max-width: 380px) {
   .track-library-modal .modal-body { padding-inline: .4rem; }
   .track-library-modal .track-library-toolbar { padding: .25rem; }
-  .track-library-modal .track-library-filter .track-library-filter-button { overflow-wrap: anywhere; }
+  .track-library-filter [data-action='library-filter-favorites'] { font-size: 0; flex: 0 0 44px; }
+  .track-library-filter [data-action='library-filter-favorites']::before { content: '☆'; font-size: 1.3rem; }
+  .track-library-filter [data-action='library-filter-favorites'].active::before { content: '★'; }
   .track-library-modal .track-card-select { padding: 3.15rem .3rem .3rem; }
   .track-library-modal .track-card-copy { padding: .35rem; }
   .track-library-modal .modal-footer { display: grid; grid-template-columns: 1fr 1.25fr; }
