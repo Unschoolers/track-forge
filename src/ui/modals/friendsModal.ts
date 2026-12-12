@@ -175,13 +175,13 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     summary.textContent = 'My friends (' + accepted.length + ')'
     if (accepted.length) list.append(...accepted.map(renderRow))
     else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer below.'))
+    if (!access.challenge && accepted.length)
+      list.append(element('p', 'modal-subtitle', 'Challenge requires a saved ghost. Choose a track with one to start a challenge.'))
     for (const [state, title] of [['incoming', 'Friend requests'], ['outgoing', 'Sent requests']] as const) {
       const group = items.filter(friend => friend.state === state)
       if (group.length) list.append(element('h3', 'setup-label', title + ' (' + group.length + ')'), ...group.map(renderRow))
     }
     status.textContent = ''
-    if (!access.challenge && items.some(friend => friend.state === 'accepted'))
-      list.append(element('p', 'modal-subtitle', 'Choose a track with a saved ghost to send a challenge.'))
   }
   input.addEventListener('input', () => { found = undefined; controls() })
   form.addEventListener('submit', event => { event.preventDefault(); void find() })
