@@ -162,9 +162,6 @@
   .race-setup-modal .race-preparation-body:has(> .race-flyover-panel) .race-preparation-columns { grid-area: preparation; }
   .race-setup-modal .race-flyover { height: clamp(10rem, 38vh, 22rem); }
 }
-@media (max-width: 520px) and (max-height: 820px) and (orientation: portrait) {
-  .race-setup-modal .race-preparation-picker .car-summary > .modal-subtitle { display: none; }
-}
 @media (max-height: 500px) and (orientation: landscape) {
   .modal-overlay.race-setup-modal { padding: max(.35rem, env(safe-area-inset-top)) max(.35rem, env(safe-area-inset-right)) max(.35rem, env(safe-area-inset-bottom)) max(.35rem, env(safe-area-inset-left)); }
   .race-setup-modal .modal-card { max-height: 100%; }
@@ -173,6 +170,9 @@
   .race-setup-modal .race-flyover { height: clamp(6.25rem, 32svh, 8rem); }
   .race-setup-modal .race-preparation-picker .car-silhouette { height: 2.3rem; }
   .race-setup-modal .race-preparation-picker .car-choice { min-height: 56px; }
+}
+@media (max-height: 600px) {
+  .race-setup-modal .race-flyover-overview { height: clamp(6.5rem, 30svh, 8.5rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   .race-setup-modal :is(.setup-choice, .car-choice, .button) { transition: none; }
@@ -313,7 +313,7 @@
 
 /* The map is artwork; its mastery and marker legend are painted content. */
 .race-setup-modal .race-overview-shell { position: relative; }
-.race-setup-modal .race-flyover-overview { height: clamp(6.25rem, 14svh, 8rem); }
+.race-setup-modal .race-flyover-overview { height: clamp(9rem, 24svh, 12rem); }
 .race-setup-modal .race-overview-legend {
   position: absolute; right: .5rem; bottom: .5rem; z-index: 1;
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem .55rem;

@@ -93,6 +93,15 @@ export function createRaceSetupModal(
   return createSoloRaceSetupModal(initial, actions, availability, flyover, availableSetups, existing)
 }
 
+function addGarageShortcut(body: HTMLElement, garage: Actions['garage']): void {
+  if (!garage) return
+  const heading = body.querySelector('.race-preparation-picker > .setup-label')
+  if (!heading) return
+  const pickerHeader = element('div', 'setup-car-heading')
+  heading.replaceWith(pickerHeader)
+  pickerHeader.append(heading, button('Garage', 'setup-garage', garage, 'button garage-setup-link'))
+}
+
 function createSoloRaceSetupModal(
   initial: AppSnapshot,
   actions: Actions,
@@ -170,14 +179,7 @@ function createSoloRaceSetupModal(
     raceContext.classList.add('setup-race-context')
     if (previewPanel) frame.body.insertBefore(raceContext, previewPanel)
   }
-  if (actions.garage) {
-    const heading = frame.body.querySelector('.race-preparation-picker > .setup-label')
-    if (heading) {
-      const pickerHeader = element('div', 'setup-car-heading')
-      heading.replaceWith(pickerHeader)
-      pickerHeader.append(heading, button('Garage', 'setup-garage', actions.garage, 'button garage-setup-link'))
-    }
-  }
+  addGarageShortcut(frame.body, actions.garage)
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
   frame.footer.append(start)
   const rankedEntry = createUiSurface('section', 'setup-section')
