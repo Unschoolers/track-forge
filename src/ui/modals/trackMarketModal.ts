@@ -523,7 +523,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
       summary.copy.append(metadata)
     }
-    const content = element('div', 'track-card-select market-card-content')
+    const content = createUiSurface('div', 'track-card-select market-card-content', 'dense')
     content.append(summary.preview, summary.copy)
     return content
   }
