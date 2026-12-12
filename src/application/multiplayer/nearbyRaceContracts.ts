@@ -1,4 +1,5 @@
 import type { CarId, LightingMode, Track } from '@/domain/model'
+import type { WeatherId } from '@/domain/race/weather'
 
 export type NearbyEvent =
   | { type: 'found'; id: string; name: string }
@@ -29,9 +30,14 @@ export interface Course {
   readonly laps: number
   readonly lighting: LightingMode
   readonly car: CarId
+  /** Host's selected vehicle, synchronized before lineup choices are locked. */
+  readonly hostCar?: CarId
+  /** Omitted by older callers; normalized to clear when the race is opened. */
+  readonly weather?: WeatherId
 }
 
 export interface NearbyStart extends Course {
+  readonly weather: WeatherId
   /** Unique physical start pad assigned by the host. */
   readonly gridSlot: number
   /** The race scene is staged first; GO is scheduled after every scene is ready. */

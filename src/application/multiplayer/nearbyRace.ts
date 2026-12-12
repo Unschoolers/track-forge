@@ -15,13 +15,14 @@ import { decodeProgress, Packet } from './raceWire'
 import { NearbyRaceClock } from './nearbyRaceClock'
 import { NearbyRanking, rankNearby } from './nearbyRanking'
 import { NearbyProgressSync } from './nearbyProgressSync'
-import { awardNearbyCupRound, nearbyCupStandings } from './nearbyCupScoring'
+import { NearbyCupState } from './nearbyCupState'
 import { NearbyPoseSync, type PoseRacer } from './nearbyPoseSync'
 import { NearbyRaceDiagnostics } from './nearbyRaceDiagnostics'
 import { TrackReceiver } from './trackTransfer'
 import { DEFAULT_PLAYER_IDENTITY, normalizePlayerIdentity, type PlayerIdentity } from './playerIdentity'
 import { createHostLineup, populateLineupRacers, type RaceLineup } from './nearbyRaceLineup'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
+import { DEFAULT_WEATHER, isWeatherId, type WeatherId } from '@/domain/race/weather'
 import { decodeControl, encodeControl, validLineupPositions, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
 
 import type { Course, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
@@ -46,13 +47,9 @@ export class NearbyRace {
   private role: 'host' | 'guest' | null = null
   private purpose: Purpose = 'race'
   private round = 0
-  private cupTracks: readonly Track[] = []
-  private cupIndex = 0
-  private cupTotal = 0
-  private cupLaps = 2
+  private readonly cup = new NearbyCupState()
   private lightingOverride: LightingMode | null = null
-  private scoredCupIndex = -1
-  private readonly cupPoints = new Map<number, number>()
+  private unlockedCar: CarId | undefined
   private readonly share: NearbyTrackShare
   private readonly diagnostic: NearbyRaceDiagnostics
   private readonly operations = new NearbyOperationQueue()
@@ -85,7 +82,7 @@ export class NearbyRace {
   private lineup: (CarId | null)[] | null = null
   private readonly racers = new Map<number, PoseRacer>()
   private receiver: TrackReceiver | null = null
-  private prepared: Pick<Course, 'laps' | 'lighting'> | null = null
+  private prepared: Pick<Course, 'laps' | 'lighting' | 'weather' | 'hostCar'> | null = null
   private readonly raceClock: NearbyRaceClock
   private readonly ranking = new NearbyRanking()
   private localProgress: number | null = null
@@ -120,7 +117,7 @@ export class NearbyRace {
     this.share = new NearbyTrackShare(serializeSharedTrack)
     this.diagnostic = new NearbyRaceDiagnostics(this.now, () => ({
       phase: this.phase, purpose: this.purpose, role: this.role, round: this.round,
-      cupTotal: this.cupTotal, cupIndex: this.cupIndex, slot: this.slot, hostId: this.hostId,
+      cupTotal: this.cup.total, cupIndex: this.cup.index, slot: this.slot, hostId: this.hostId,
       course: this.course, localCar: this.localCar, localIdentity: this.localIdentity,
       localDisplayName: this.localDisplayName, rooms: this.rooms.size, pendingPairs: this.pendingPairs.size,
       guests: this.guests, racers: this.racers, lobby: this.lobby, progressSync: this.progressSync,
@@ -161,7 +158,7 @@ export class NearbyRace {
       guests: this.guests,
       currentLobby: (active, round) => this.currentLobby(active, round),
       round: () => this.round,
-      cupMetadata: () => this.cupTotal ? { cupIndex: this.cupIndex, cupTotal: this.cupTotal } : {},
+      cupMetadata: () => this.cup.total ? { cupIndex: this.cup.index, cupTotal: this.cup.total } : {},
       record: (event, details) => this.record(event, details),
       errorKind: nearbyErrorKind,
       subscribe: listener => this.subscribe(listener),
@@ -170,18 +167,27 @@ export class NearbyRace {
     this.unsubscribe = transport.subscribe(event => this.connection.onEvent(event))
   }
 
+  private canConfigure(): boolean {
+    return this.role === 'host' && this.purpose === 'race' && (this.phase === 'hosting' || this.canRematch())
+  }
+
   private configurableLapCount(): number | null {
-    if (this.phase !== 'hosting' || this.role !== 'host' || this.purpose !== 'race' || !this.course) return null
-    if (this.cupTotal > 0) return this.cupLaps
+    if (!this.course || !this.canConfigure()) return null
+    if (this.cup.total > 0) {
+      const track = this.phase === 'hosting' ? this.course.track : this.cup.next
+      return track?.routeKind === 'point-to-point' ? null : this.cup.laps
+    }
     return this.course.track.routeKind === 'point-to-point' ? null : this.course.laps
   }
 
-  private cupSnapshot() {
-    if (this.cupTotal <= 0) return null
+  private roundSettings() {
+    const next = this.canRematch() ? this.cup.next : undefined
     return {
-      index: this.cupIndex, total: this.cupTotal, finished: this.scoredCupIndex === this.cupIndex,
-      standings: this.cupStandings(),
-      nextTrack: this.cupTracks[this.cupIndex + 1]?.name ?? null,
+      lighting: this.lightingOverride ?? next?.lighting ?? this.course?.lighting ?? null,
+      weather: this.course?.weather ?? DEFAULT_WEATHER,
+      hostCar: this.course?.hostCar ?? null,
+      laps: this.course?.laps ?? null,
+      configurableLaps: this.configurableLapCount(),
     }
   }
 
@@ -189,7 +195,7 @@ export class NearbyRace {
     return {
       phase: this.phase, purpose: this.purpose, role: this.role,
       error: this.error, room: this.room, track: this.course?.track.name,
-      lighting: this.course?.lighting ?? null,
+      ...this.roundSettings(),
       lobbyTrack: this.phase === 'lobby' ? this.course?.track : undefined,
       incomingTrack: this.share.incoming?.name ?? null, sharedCount: this.share.sharedCount,
       shareStatus: this.share.status,
@@ -197,12 +203,10 @@ export class NearbyRace {
       localCar: this.localCar, localReady: this.lobby.localAccepted, unlockPending: this.lobby.unlockPending,
       readyPending: this.phase === 'lobby' && this.role === 'guest' && this.lobby.readyPending(this.slot),
       lobbyPlayers: this.phase === 'lobby' ? this.lobbyPlayers() : [],
-      laps: this.course?.laps ?? null,
-      configurableLaps: this.configurableLapCount(),
       canStart: this.purpose === 'race' && this.phase === 'hosting' &&
         this.guests.size > 0 && this.pendingPairs.size === 0,
       canRematch: this.canRematch(),
-      cup: this.cupSnapshot(),
+      cup: this.cup.snapshot(this.racers.keys()),
     }
   }
 
@@ -236,8 +240,8 @@ export class NearbyRace {
 
   setNeonColorProvider(provider: () => PaintColor | undefined): void { this.localNeonColor = provider }
 
-  paintChoices(): readonly { car: CarId; paint: PaintChoice }[] {
-    return [...this.racers.values()].map(racer => ({ car: racer.ghost.car, paint: racer.paint ?? 'factory' }))
+  paintChoices(): readonly { car: CarId; paint: PaintChoice; local: boolean }[] {
+    return [...this.racers].map(([slot, racer]) => ({ local: slot === this.slot, car: racer.ghost.car, paint: racer.paint ?? 'factory' }))
   }
 
   skinChoices(): readonly { car: CarId; skin: VehicleSkinId }[] {
@@ -249,11 +253,7 @@ export class NearbyRace {
   }
 
   host(course: Course): void {
-    this.cupTracks = []
-    this.cupTotal = 0
-    this.cupIndex = 0
-    this.cupPoints.clear()
-    this.scoredCupIndex = -1
+    this.cup.reset()
     this.openHost(course, 'race')
   }
 
@@ -263,36 +263,38 @@ export class NearbyRace {
         !tracks.every(track => this.validateTrack(track))) return
     const first = tracks[0]
     if (!first) return
-    this.cupTracks = [...tracks]
-    this.cupTotal = tracks.length
-    this.cupLaps = laps
-    this.cupIndex = 0
-    this.scoredCupIndex = -1
-    this.cupPoints.clear()
+    this.cup.reset(tracks, laps)
     this.openHost({ track: first, car, lighting: first.lighting,
       laps: first.routeKind === 'point-to-point' ? 1 : laps }, 'race')
   }
 
-  /** Host chooses circuit length before offering the round to peers. */
-  setLaps(laps: number): boolean {
-    if (this.role !== 'host' || this.purpose !== 'race' || !this.course || this.phase !== 'hosting' ||
-        !isRaceLapCount(laps) ||
-        (this.cupTotal === 0 && this.course.track.routeKind === 'point-to-point')) return false
-    if (this.cupTotal > 0) this.cupLaps = laps
-    this.course = { ...this.course, laps: this.course.track.routeKind === 'point-to-point' ? 1 : laps }
+  private configure(course: Course): boolean {
+    this.course = course
     this.changed()
     return true
   }
 
-  /** Host-only session lighting; never modifies saved track data. */
+  setLaps(laps: number): boolean {
+    if (!this.course || !isRaceLapCount(laps) || this.configurableLapCount() === null) return false
+    if (this.cup.total) this.cup.laps = laps
+    return this.configure({ ...this.course, laps: this.course.track.routeKind === 'point-to-point' ? 1 : laps })
+  }
+
   setLighting(lighting: LightingMode): boolean {
-    if (this.role !== 'host' || this.purpose !== 'race' || !this.course ||
-        (this.phase !== 'hosting' && !this.canRematch()) ||
-        (lighting !== 'day' && lighting !== 'night')) return false
+    if (!this.course || !this.canConfigure() || (lighting !== 'day' && lighting !== 'night')) return false
     this.lightingOverride = lighting
-    this.course = { ...this.course, lighting }
-    this.changed()
-    return true
+    return this.configure({ ...this.course, lighting })
+  }
+
+  setWeather(weather: WeatherId): boolean {
+    if (!this.course || !this.canConfigure() || !isWeatherId(weather)) return false
+    return this.configure({ ...this.course, weather })
+  }
+
+  setMatchHostCar(enabled: boolean): boolean {
+    if (!this.course || !this.canConfigure()) return false
+    const { hostCar, ...course } = this.course
+    return this.configure(enabled ? { ...course, hostCar: course.car } : course)
   }
 
   hostShare(track: Track, challenge?: CreatorGhostChallenge): void {
@@ -306,7 +308,7 @@ export class NearbyRace {
     this.purpose = purpose
     this.lightingOverride = null
     this.role = 'host'
-    this.course = course
+    this.course = { ...course, weather: course.weather ?? DEFAULT_WEATHER }
     this.localCar = course.car
     const room = this.connection.createRoom(purpose)
     const active = this.begin('opening')
@@ -317,11 +319,7 @@ export class NearbyRace {
     if (this.phase !== 'idle') return
     this.purpose = purpose
     this.role = 'guest'
-    this.cupTracks = []
-    this.cupTotal = 0
-    this.cupIndex = 0
-    this.scoredCupIndex = -1
-    this.cupPoints.clear()
+    this.cup.reset()
     this.localCar = car
     const active = this.begin('scanning')
     this.perform('scan', () => this.transport.scan(), active)
@@ -334,7 +332,7 @@ export class NearbyRace {
 
   /** The host can select the next circuit without releasing any peer connection. */
   selectNextTrack(track: Track): boolean {
-    if (!this.canRematch() || this.cupTotal > 0 || !this.course || !this.validateTrack(track)) return false
+    if (!this.canRematch() || this.cup.total > 0 || !this.course || !this.validateTrack(track)) return false
     this.archiveRace()
     this.course = {
       ...this.course, track, lighting: this.lightingOverride ?? track.lighting,
@@ -349,7 +347,7 @@ export class NearbyRace {
       this.guests.size > 0 && this.pendingPairs.size === 0 && this.racers.size > 0 &&
       [...this.racers.values()].every(racer => racer.time !== undefined || racer.left) &&
       !this.resultDelivery.blocksRematch(this.round) &&
-      (this.cupTotal === 0 || this.cupIndex < this.cupTotal - 1)
+      (this.cup.total === 0 || this.cup.index < this.cup.total - 1)
   }
 
   /** All cars are done; keep the room open and stage another round. */
@@ -364,12 +362,12 @@ export class NearbyRace {
       this.poseSync.setRound(this.round)
       this.progressSync.setRound(this.round)
     }
-    if (rematch && this.cupTotal > 0) {
-      const next = this.cupTracks[this.cupIndex + 1]
+    if (rematch && this.cup.total > 0) {
+      const next = this.cup.next
       if (!next) return
-      this.cupIndex++
+      this.cup.index++
       this.course = { ...this.course, track: next, lighting: this.lightingOverride ?? next.lighting,
-        laps: next.routeKind === 'point-to-point' ? 1 : this.cupLaps }
+        laps: next.routeKind === 'point-to-point' ? 1 : this.cup.laps }
     }
     const course = this.course
     const active = this.generation
@@ -384,9 +382,10 @@ export class NearbyRace {
 
   /** Once a round is proposed, the host owns the track and players own their consent. */
   selectLobbyCar(car: CarId): void {
-    if (this.phase !== 'lobby' || this.lobby.unlockPending || !CAR_IDS.includes(car) || car === this.localCar) return
+    if (this.course?.hostCar || this.phase !== 'lobby' || this.lobby.unlockPending || !CAR_IDS.includes(car) || car === this.localCar) return
     if (this.lobby.localAccepted) return
     this.localCar = car
+    this.unlockedCar = car
     if (this.course) this.course = { ...this.course, car }
     this.setLobbyReady(false)
   }
@@ -573,16 +572,7 @@ export class NearbyRace {
   }
 
   cupStandings(): { slot: number; points: number }[] {
-    return nearbyCupStandings(this.racers.keys(), this.cupPoints)
-  }
-
-  private scoreCupRound(): void {
-    if (!this.cupTotal || this.scoredCupIndex === this.cupIndex) return
-    const awarded = awardNearbyCupRound(this.standings(), this.cupPoints)
-    if (!awarded) return
-    this.cupPoints.clear()
-    for (const [slot, points] of awarded) this.cupPoints.set(slot, points)
-    this.scoredCupIndex = this.cupIndex
+    return this.cup.standings(this.racers.keys())
   }
 
   standings() {
@@ -718,10 +708,13 @@ export class NearbyRace {
         this.poseSync.setRound(this.round)
         this.progressSync.setRound(this.round)
       }
-      this.cupIndex = message.cupIndex ?? 0
-      this.cupTotal = message.cupTotal ?? 0
+      this.cup.index = message.cupIndex ?? 0
+      this.cup.total = message.cupTotal ?? 0
       this.slot = message.slot
-      this.prepared = { laps: message.laps, lighting: message.lighting }
+      this.unlockedCar ??= this.localCar
+      this.localCar = message.hostCar ?? this.unlockedCar
+      this.prepared = { laps: message.laps, lighting: message.lighting, weather: message.weather,
+        ...(message.hostCar ? { hostCar: message.hostCar } : {}) }
       this.receiver = new TrackReceiver()
       this.setPhase('preparing')
       this.armTimeout('The host did not start the race in time.')
@@ -813,7 +806,7 @@ export class NearbyRace {
 
   private startHost(): void {
     if (!this.course || this.phase !== 'lobby' || this.rosterDelivery.pending || !this.lobby.canStage(this.guests)) return
-    const lineup = createHostLineup({ ...this.localCosmetics(), car: this.course.car, identity: this.localIdentity }, this.guests, this.lobby)
+    const lineup = createHostLineup({ ...this.localCosmetics(), car: this.course.car, identity: this.localIdentity }, this.guests, this.lobby, !!this.course.hostCar)
     if (!lineup) return
     this.stage(this.course, lineup)
     const { names, ...rest } = lineup
@@ -831,7 +824,7 @@ export class NearbyRace {
     populateLineupRacers(lineup, { ...this.localCosmetics(), slot: this.slot }, this.racers)
     this.setPhase('staging')
     this.armTimeout('A player did not finish loading the race scene.')
-    this.starts.publish({ ...course, gridSlot })
+    this.starts.publish({ ...course, weather: course.weather ?? DEFAULT_WEATHER, gridSlot })
   }
 
   private scheduleHostCountdown(): void {
@@ -865,7 +858,7 @@ export class NearbyRace {
     if (!racer || racer.time !== undefined || racer.left) return false
     racer.time = time
     this.publishRanking()
-    this.scoreCupRound()
+    this.cup.score(this.standings())
     this.changed()
     return true
   }
@@ -916,7 +909,7 @@ export class NearbyRace {
 
   private markLeft(slot: number): void {
     const racer = this.racers.get(slot)
-    if (racer) { racer.left = true; this.publishRanking(); this.scoreCupRound(); this.changed() }
+    if (racer) { racer.left = true; this.publishRanking(); this.cup.score(this.standings()); this.changed() }
   }
 
   private sendControl(ids: string[], message: Control): void { this.controlDelivery.send(ids, message) }
@@ -964,13 +957,10 @@ export class NearbyRace {
     this.operations.invalidate()
     this.clearTimeout()
     this.course = null
+    this.unlockedCar = undefined
     this.share.reset()
     this.round = 0
-    this.cupTracks = []
-    this.cupTotal = 0
-    this.cupIndex = 0
-    this.cupPoints.clear()
-    this.scoredCupIndex = -1
+    this.cup.reset()
     this.lightingOverride = null
     this.purpose = 'race'
     this.connection.reset()

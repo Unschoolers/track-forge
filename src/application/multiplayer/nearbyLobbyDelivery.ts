@@ -84,7 +84,7 @@ export class NearbyLobbyDelivery {
     if (!this.ports.currentLobby(active, round)) return
     this.ports.record('transfer', { stage: 'packed', chunks: chunks.length, bytes: chunks.reduce((sum, chunk) => sum + chunk.length, 0), recipients: this.ports.guests.size })
     await Promise.all([...this.ports.guests].map(([id, slot]) =>
-      this.deliverLobbyPeer(id, encodeControl({ type: 'prepare', slot, laps: course.laps, lighting: course.lighting, round,
+      this.deliverLobbyPeer(id, encodeControl({ type: 'prepare', slot, laps: course.laps, lighting: course.lighting, weather: course.weather ?? 'clear', ...(course.hostCar ? { hostCar: course.hostCar } : {}), round,
         protocolVersion: NEARBY_WIRE_PROTOCOL_VERSION,
         ...this.ports.cupMetadata() }), active, round, 'prepare')))
     for (const chunk of chunks) {
