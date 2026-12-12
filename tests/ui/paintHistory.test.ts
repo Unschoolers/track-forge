@@ -13,7 +13,7 @@ it('renders exact committed colors and pages older transactions only on demand',
     .mockResolvedValueOnce({ items: [tx(2, { violet: -30 }, 'paint-purchase'), tx(1, {}, 'opening-balance')] })
   const { root, dispose } = createPaintHistory(load, vi.fn())
   await vi.waitFor(() => expect(root.textContent).toContain('Silver +1'))
-  expect(root.textContent).toContain('Cyan +9')
+  expect(root.textContent).toContain('Lime +9')
   expect(load).toHaveBeenCalledOnce()
   root.querySelector<HTMLButtonElement>('[data-action="paint-history-more"]')?.click()
   await vi.waitFor(() => expect(root.textContent).toContain('Violet -30'))
