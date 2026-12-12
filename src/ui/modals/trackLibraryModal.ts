@@ -226,9 +226,7 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
   const summary = createTrackSummary({ path, firstPoint: track.points[0], title: track.name,
     author: track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), environmentId: normalizeTrackEnvironmentId(track.environmentId),
     ...(ghostTime !== undefined ? { ghostTime: `GHOST · ${formatRaceTime(ghostTime)}`, ghostClass: 'track-card-ghost-time' } : {}) })
-  if (track.shortCode) summary.copy.append(element('span', 'track-card-code', `#${track.shortCode}`))
-  if (track.tags?.length) summary.copy.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
-  if (readOnly) summary.copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
+  appendTrackMetadata(summary.copy, track, readOnly)
   appendTrackStatus(summary.copy, select, track, official, validation, context)
   const mastery = validation.ready && isDriverXpCourseLengthEligible(path.totalLength) ? trackMastery(context.state.career, track) : undefined
   if (mastery) summary.copy.append(createMasteryStrip(masteryStars(mastery)))
@@ -238,6 +236,19 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
   if (menu) card.append(menu)
   appendCreatorNextStep(card, track, official, validation, ghostTime, context)
   return card
+}
+
+/** Keep optional discovery and read-only details available without displacing the race identity. */
+function appendTrackMetadata(copy: HTMLElement, track: Track, readOnly: boolean): void {
+  const details = element('details', 'track-card-metadata')
+  const summary = element('summary', 'track-card-metadata-toggle', 'Track details')
+  const content = element('span', 'track-card-metadata-content')
+  if (track.shortCode) content.append(element('span', 'track-card-code', `#${track.shortCode}`))
+  if (track.tags?.length) content.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
+  if (readOnly) content.append(element('span', 'track-card-creator', 'Shared original · read-only'))
+  if (!content.childElementCount) return
+  details.append(summary, content)
+  copy.append(details)
 }
 
 /** The card lens remains the sole optical surface; the next action is a native control. */

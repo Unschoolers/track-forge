@@ -514,7 +514,12 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         ...(item.ghostTime !== undefined ? { ghostTime: 'Ghost · ' + formatGhostTime(item.ghostTime), ghostClass: 'market-ghost-time' } : {}),
         ...(creatorAction ? { authorAction: creatorAction } : {}) })
       if (item.shortCode) summary.copy.append(element('span', 'market-track-code', '#' + item.shortCode))
-      if (item.tags?.length) summary.copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
+      if (item.tags?.length) {
+        const metadata = element('details', 'market-track-metadata')
+        metadata.append(element('summary', 'market-track-metadata-toggle', 'Track details'),
+          element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
+        summary.copy.append(metadata)
+      }
       details.append(summary.preview, summary.copy)
       const actions = element('div', 'market-track-actions')
       const votes = element('div', 'market-votes')
