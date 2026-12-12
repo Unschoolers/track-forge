@@ -300,7 +300,7 @@ export function createNearbyRaceResults(
 ) {
   const firstSnapshot = nearby.snapshot()
   const frame = createModalFrame(firstSnapshot.cup ? 'NEARBY CUP RESULTS' : 'NEARBY RACE RESULTS',
-    result.trackName, undefined, 'results-modal')
+    result.trackName, undefined, 'results-modal nearby-race-results')
   frame.overlay.dataset.modal = 'results'
   const title = frame.overlay.querySelector<HTMLElement>('.modal-title')
   const dialog = frame.overlay.querySelector<HTMLElement>('[role="dialog"]')
@@ -458,7 +458,7 @@ function updateNearbyScoreboard(list: HTMLOListElement, standings: ReturnType<Ne
     topper.title = `${identity.color} ${identity.icon} topper`
     row.append(
       topper,
-      element('strong', undefined, `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
+      element('strong', 'nearby-scoreboard-name', `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
       element('span', undefined, typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'),
     )
     return row

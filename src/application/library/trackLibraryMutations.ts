@@ -29,15 +29,7 @@ export class TrackLibraryMutations {
   dispatch(command: AppCommand): boolean {
     switch (command.type) {
       case 'set-track-tags':
-        if (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'edit') {
-          this.dependencies.transactions.completePersistence(this.library.setTags(command.id, command.tags), result => {
-            if (!result.ok) {
-              this.dependencies.update({ ...this.state, notice: result.message })
-              return
-            }
-            this.dependencies.update({ ...this.state, tracks: this.library.list(), notice: null })
-          })
-        }
+        this.saveTags(command)
         break
       case 'start-track-draft':
         this.dependencies.editor.startDraft()
@@ -75,6 +67,27 @@ export class TrackLibraryMutations {
         return false
     }
     return true
+  }
+
+  private saveTags({ id, tags }: Extract<AppCommand, { type: 'set-track-tags' }>): void {
+    const { overlay, currentTrack } = this.state
+    const fromLibrary = overlay.type === 'track-library' && overlay.purpose === 'edit'
+    const fromEditor = overlay.type === 'editor-menu' && currentTrack?.id === id
+    if (!fromLibrary && !fromEditor) return
+    this.dependencies.transactions.completePersistence(this.library.setTags(id, tags), result => {
+      if (!result.ok) {
+        this.dependencies.update({ ...this.state, notice: result.message })
+        return
+      }
+      // Keep unsaved geometry and names while updating the editor's metadata.
+      const current = this.state.currentTrack
+      this.dependencies.update({
+        ...this.state,
+        currentTrack: current?.id === id ? { ...current, tags } : current,
+        tracks: this.library.list(),
+        notice: fromEditor ? 'Tags saved.' : null,
+      })
+    })
   }
 
   applyTrackMutation(

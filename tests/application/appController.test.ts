@@ -1899,6 +1899,22 @@ describe('AppController', () => {
     expect(controller.snapshot().mode).toBe('race')
   })
 
+  it('saves tags independently and keeps them through the next geometry save', () => {
+    const { controller, trackStore } = setup()
+    const id = asTrackId('created')
+    controller.dispatch({ type: 'start-track-draft' })
+    controller.dispatch({ type: 'save-current-track' })
+    controller.dispatch({ type: 'save-new-track', name: 'City run', tags: ['technical'] })
+    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
+    controller.dispatch({ type: 'open-editor-menu' })
+    controller.dispatch({ type: 'set-track-tags', id, tags: ['bridges'] })
+    expect(trackStore.find(id)).toMatchObject({ tags: ['bridges'], trees: [] })
+    expect(controller.snapshot().currentTrack).toMatchObject({ tags: ['bridges'], trees: [{ x: 4, y: 5 }] })
+    controller.dispatch({ type: 'save-current-track' })
+    expect(trackStore.find(id)).toMatchObject({ tags: ['bridges'], trees: [{ x: 4, y: 5 }] })
+    controller.destroy()
+  })
+
   it('Discard reverts draft geometry and name before opening the race picker', () => {
     const purpose = 'race' as const
     const { controller, trackStore } = setup()

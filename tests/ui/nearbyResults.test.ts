@@ -68,4 +68,18 @@ describe('nearby race result celebration', () => {
     expect(view.querySelector('[data-medal]')).toBeNull()
     cleanup()
   })
+
+  it('separates long nearby racer labels from the live status', () => {
+    const { view, local, update, cleanup } = setup()
+    local.name = 'FreddieMercurycolosal42'
+    local.time = undefined
+    update()
+
+    const row = view.querySelector('.scoreboard-row.player')
+    const name = row?.querySelector('.nearby-scoreboard-name')
+    expect(view.classList.contains('nearby-race-results')).toBe(true)
+    expect(name?.textContent).toContain('FreddieMercurycolosal42 (You)')
+    expect(row?.lastElementChild?.textContent).toBe('RACING…')
+    cleanup()
+  })
 })

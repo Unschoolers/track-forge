@@ -38,6 +38,7 @@ export function createEditorMenuModal(
     readonly save: () => void
     readonly race: () => void
     readonly saveAs: () => void
+    readonly tagEditor?: HTMLElement | undefined
     readonly rename: () => void
     readonly home: () => void
     readonly setRouteKind: (routeKind: RouteKind) => void
@@ -76,6 +77,11 @@ export function createEditorMenuModal(
     secondary,
   )
   if (!readOnly && actions.publish) frame.body.append(button('Publish to marketplace', 'menu-publish', actions.publish))
+  if (!readOnly && actions.tagEditor) {
+    const tags = element('details', 'editor-track-tags')
+    tags.append(element('summary', 'name-label', 'Edit tags'), actions.tagEditor)
+    frame.body.append(tags)
+  }
   if (!readOnly) frame.body.append(settings)
   frame.body.append(button('RETURN HOME', 'editor-home', actions.home, 'button button-danger'))
   return frame.overlay

@@ -101,6 +101,20 @@ function setup(initial = state()) {
 }
 
 describe('modal application flows', () => {
+  it('lets the owner clear saved tags from the editor menu without a rename', () => {
+    const { root, port, host } = setup({
+      ...state({ type: 'editor-menu' }), mode: 'editor', currentTrack: { ...ready, tags: ['technical'] },
+    })
+    root.querySelector<HTMLElement>('.editor-track-tags summary')?.click()
+    const tag = root.querySelector<HTMLButtonElement>('[data-action="tag-ready-technical"]')
+    expect(tag?.getAttribute('aria-pressed')).toBe('true')
+    tag?.click()
+    expect(tag?.getAttribute('aria-pressed')).toBe('false')
+    root.querySelector<HTMLButtonElement>('[data-action="save-tags-ready"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-track-tags', id: ready.id, tags: [] })
+    host.destroy()
+  })
+
   it('mounts Feature Lab only for an authorized account and revokes it in an open Race Setup', () => {
     const ordinary = state({ type: 'race-setup' })
     const { root, port, update, host } = setup(ordinary)
