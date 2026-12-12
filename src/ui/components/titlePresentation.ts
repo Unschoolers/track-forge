@@ -5,7 +5,8 @@ import yellow from '@/assets/title/startup-yellow.webp'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { createTrackPreview } from '@/ui/modals/trackPreview'
 
-const artwork = [blue, red, green, yellow] as const
+export const titleArtworkByCar = { blue, red, green, yellow } as const
+const artwork = Object.values(titleArtworkByCar)
 
 /** Choose exactly once per boot; leave simulation randomness untouched. */
 export function chooseTitleArtwork(random: () => number = Math.random): string {

@@ -1,3 +1,4 @@
+import { adminMetric } from './adminComponents'
 import { createUiSurface, element } from '@/ui/dom'
 
 interface WindowCount { days: 7 | 30 | 90; count: number }
@@ -23,11 +24,7 @@ export function createAnalyticsPanel(request: (body?: Record<string, unknown>) =
   void request().then(value => {
     if (!isCurrent()) return
     const result = decode(value)
-    metrics.replaceChildren(...result.windows.map(({ days, count }) => {
-      const item = createUiSurface('article', 'admin-metric', 'dense')
-      item.append(element('strong', '', String(count)), element('span', 'admin-muted', 'Active players · ' + days + ' days'))
-      return item
-    }))
+    metrics.replaceChildren(...result.windows.map(({ days, count }) => adminMetric('Active players · ' + days + ' days', count)))
     caveat.textContent = result.caveat
     status.textContent = 'Activity summary refreshed.'
   }).catch(error => {
