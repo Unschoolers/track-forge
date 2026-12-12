@@ -25,6 +25,17 @@ it('shows progress and only makes completed unclaimed spray cans redeemable', ()
   expect(close).toHaveBeenCalledOnce()
 })
 
+it('shows an earned quest as a completed reward with its progress retained', () => {
+  const now = Date.UTC(2026, 10, 23)
+  const progressed = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'finished-track' })
+  const ledger = claimQuestReward(progressed, now, { period: 'daily', periodId: progressed.daily.id, reward: 'build' })
+  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn())
+  const row = modal.querySelector('[data-reward-state="redeemed"]')?.closest('.quest-row')
+  expect(row?.querySelector('.reward-status')?.getAttribute('data-reward-state')).toBe('earned')
+  expect(row?.querySelector('.reward-progress-count')?.textContent).toBe('1/1')
+  expect(row?.textContent).toContain('Redeemed')
+})
+
 it('switches periods and opens the separate paint collection without losing the selected period', () => {
   const now = Date.UTC(2026, 10, 23)
   let ledger = newQuestLedger(now)

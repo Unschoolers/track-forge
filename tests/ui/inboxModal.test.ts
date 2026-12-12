@@ -138,7 +138,7 @@ describe('inbox typed events', () => {
 
   it('offers bulk completion even with zero unread when a gift is outstanding', async () => {
     const event = { kind: 'admin-announcement' as const,
-      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed: false }
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 100, claimed: false }
     const gift: InboxMessage = { ...message, readAt: now, event }
     const claimed: InboxMessage = { ...gift, event: { ...event, claimed: true } }
     const list = vi.fn<() => Promise<InboxPage>>()
@@ -151,12 +151,15 @@ describe('inbox typed events', () => {
     const modal = createInboxModal({ list, claim, read, changed, navigate: vi.fn(), current: () => true }, vi.fn())
     const all = modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-read-all"]')
     await vi.waitFor(() => expect(all?.disabled).toBe(false))
+    expect(modal.element.querySelector('.inbox-gift-title')?.textContent).toBe('100-can gift')
+    expect(modal.element.querySelector('.inbox-gift .reward-status-amount')?.textContent).toBe('+100')
+    expect(modal.element.querySelector('.inbox-gift [data-reward-state="claimable"]')).not.toBeNull()
     all?.click()
     expect(all?.disabled).toBe(true)
     await vi.waitFor(() => expect(all?.disabled).toBe(true))
     await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.disabled).toBe(false))
     modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.click()
-    expect(modal.element.textContent).toContain('Gift claimed')
+    expect(modal.element.textContent).toContain('Added to your paint collection')
     expect(claim).toHaveBeenCalledExactlyOnceWith(gift.id, expect.any(AbortSignal))
     expect(read).not.toHaveBeenCalled()
     expect(changed).toHaveBeenLastCalledWith(0)
@@ -190,7 +193,7 @@ describe('inbox typed events', () => {
     expect(modal.element.querySelector<HTMLElement>('.inbox-list')?.hidden).toBe(false)
     expect(modal.element.querySelector('.inbox-row')).toBeNull()
     modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.click()
-    expect(modal.element.textContent).toContain('Gift claimed')
+    expect(modal.element.textContent).toContain('Added to your paint collection')
     expect(claim).toHaveBeenCalledOnce()
     modal.dispose()
   })

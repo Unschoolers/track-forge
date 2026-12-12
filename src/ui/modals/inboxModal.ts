@@ -4,6 +4,7 @@ import { inboxAction } from '@/domain/progression/inbox'
 import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
+import { createRewardStatus } from '@/ui/components/rewardRow'
 import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { formatRaceTime } from '@/ui/format'
 import { racerCardRarity } from '@/domain/progression/racerCards'
@@ -99,7 +100,12 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
       if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
       if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
-        row.append(element('p', 'inbox-description', event.claimed ? 'Gift claimed · ' + event.sprayCans + ' spray cans' : 'Gift · ' + event.sprayCans + ' spray cans'))
+        const gift = element('div', 'inbox-gift')
+        const giftCopy = element('div', 'inbox-gift-copy')
+        giftCopy.append(element('strong', 'inbox-gift-title', `${event.sprayCans}-can gift`),
+          element('p', 'inbox-gift-state', event.claimed ? 'Added to your paint collection' : 'Ready to claim'))
+        gift.append(createRewardStatus(event.sprayCans, event.claimed ? 'earned' : 'claimable'), giftCopy)
+        row.append(gift)
         if (!event.claimed && access.claim) actions.append(button('Claim ' + event.sprayCans + ' spray cans', 'inbox-claim-' + message.id, () => { void claim(message) }))
       }
       if (message.readAt === null) actions.append(button('Mark read', 'inbox-read-' + message.id, () => { void open(message, false) }))
