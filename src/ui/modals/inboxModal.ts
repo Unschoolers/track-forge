@@ -4,6 +4,7 @@ import { inboxAction } from '@/domain/progression/inbox'
 import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
+import { createRewardStatus } from '@/ui/components/rewardRow'
 import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { formatRaceTime } from '@/ui/format'
 import { racerCardRarity } from '@/domain/progression/racerCards'
@@ -80,6 +81,20 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     showRows()
   }
 
+  function appendGift(message: InboxMessage, row: HTMLElement, actions: HTMLElement): void {
+    const { event } = message
+    if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
+      const gift = element('div', 'inbox-gift')
+      gift.append(createRewardStatus(event.sprayCans, event.claimed ? 'earned' : 'claimable', event.claimed ? 'Gift claimed' : 'Spray cans'))
+      row.append(gift)
+      if (!event.claimed && access.claim) {
+        const collect = button('Claim gift', 'inbox-claim-' + message.id, () => { void claim(message) }, 'button button-primary')
+        collect.setAttribute('aria-label', 'Claim ' + event.sprayCans + ' spray cans')
+        actions.append(collect)
+      }
+    }
+  }
+
   function showRows(): void {
     list.replaceChildren()
     const visible = visibleMessages()
@@ -98,10 +113,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
       if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
       if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
-      if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
-        row.append(element('p', 'inbox-description', event.claimed ? 'Gift claimed · ' + event.sprayCans + ' spray cans' : 'Gift · ' + event.sprayCans + ' spray cans'))
-        if (!event.claimed && access.claim) actions.append(button('Claim ' + event.sprayCans + ' spray cans', 'inbox-claim-' + message.id, () => { void claim(message) }))
-      }
+      appendGift(message, row, actions)
       if (message.readAt === null) actions.append(button('Mark read', 'inbox-read-' + message.id, () => { void open(message, false) }))
       row.append(actions)
       list.append(row)
@@ -114,6 +126,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   }
 
   function inboxStatus(visibleCount: number, count: string): string {
+    if (visibleCount && filter === 'new' && unread === 0) return 'Unclaimed gifts'
     if (visibleCount) return count + ' unread'
     if (filter === 'all') return 'No messages yet.'
     if (unread > 0) return count + ' unread · Load more to see older messages.'

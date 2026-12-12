@@ -73,12 +73,17 @@
   background: #17222e; border-bottom: 2px solid var(--car-color);
   font-size: .72rem;
 }
+.race-setup-modal .race-preparation-picker .car-choice-paint {
+  color: #c5d3e0; font-size: .59rem; font-weight: 700; line-height: 1.1;
+  text-transform: none; overflow-wrap: anywhere;
+}
 .race-setup-modal .race-preparation-picker .car-silhouette {
   width: min(100%, 7rem); height: clamp(2rem, 6vw, 3.4rem);
 }
 .race-setup-modal .race-preparation-picker .car-choice.active {
   background: #314354; border-color: var(--car-color);
   box-shadow: inset 0 -2px var(--car-color);
+  outline: 2px solid #8dc9ff; outline-offset: 1px;
 }
 .race-setup-modal .setup-choice.active {
   border-color: #e3edf7; background: #e3edf7; color: #15202b;

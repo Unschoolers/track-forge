@@ -56,13 +56,14 @@
 }
 .modal-overlay .button { min-height: 48px; }
 .modal-overlay :is(.setup-choice, .toggle-button) { border-radius: 999px; }
-.modal-overlay .button-primary,
+.modal-overlay .button-primary { background: var(--menu-control-primary-fill); color: #20130f; }
 .modal-overlay :is(.setup-choice, .toggle-button)[aria-pressed='true'] {
-  border-color: #ffc4a5;
-  background: #ff925c;
-  color: #20130f;
+  border-color: var(--menu-control-selection-border);
+  background: var(--menu-control-selected-fill);
+  color: var(--menu-control-selection-ink);
+  box-shadow: var(--menu-control-rim), 0 0 0 1px var(--menu-control-selection-border);
 }
-.modal-overlay :is(.button, .setup-choice, .toggle-button):disabled { cursor: not-allowed; opacity: .45; }
+.modal-overlay :is(.button, .setup-choice, .toggle-button):disabled { cursor: not-allowed; opacity: .68; }
 @media (prefers-reduced-motion: reduce) {
   .modal-overlay :is(.button, .setup-choice, .toggle-button, .modal-close) { transition: none; }
 }

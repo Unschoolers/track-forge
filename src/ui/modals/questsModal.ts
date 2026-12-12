@@ -1,11 +1,15 @@
+import { createRaceIcon } from '@/ui/components/raceIcon'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
+import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
 import { button, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+
+const questIcons = { build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
 
 function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: QuestReward, claim: (request: QuestClaim) => void): HTMLElement {
   const cans = rewardCans(period, reward)
@@ -17,7 +21,7 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
     : element('span', 'quest-reward-status')
   control.classList.add('quest-reward')
   control.dataset.rewardState = claimed ? 'redeemed' : ready ? 'ready' : 'locked'
-  control.append(createSprayCanIcon(), element('span', 'quest-reward-count', claimed ? '✓' : `+${cans}`))
+  control.append(createRewardStatus(cans, claimed ? 'earned' : ready ? 'claimable' : 'locked'))
   if (ready) {
     control.setAttribute('aria-label', `Redeem ${cans} paint ${cans === 1 ? 'can' : 'cans'} — ${period} ${label}`)
     control.append(element('span', 'quest-reward-caption', 'Claim'))
@@ -139,25 +143,14 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
       const count = progress.counts[kind]
       const row = element('div', 'quest-row')
       const detail = element('div', 'quest-detail')
-      detail.append(element('span', 'quest-label', definition.label))
-      const meter = element('div', 'quest-meter')
-      const bar = element('progress', 'quest-progress')
-      bar.max = rule.target
-      bar.value = count
-      bar.setAttribute('aria-label', `${period} ${definition.label}`)
-      meter.append(bar, element('span', 'quest-count', `${count}/${rule.target}`))
-      detail.append(meter)
-      const glyph = element('span', 'quest-kind-icon', { build: '▧', finish: '⚑', win: '🏆', multiplayer: '♟', ghost: '◉' }[kind])
-      glyph.setAttribute('aria-hidden', 'true')
-      row.append(glyph, detail, rewardControl(progress, period, kind, claim))
+      detail.append(createRewardProgress(definition.label, count, rule.target, `${period} ${definition.label}`))
+      row.append(createRaceIcon(questIcons[kind], 'quest-kind-icon'), detail, rewardControl(progress, period, kind, claim))
       section.append(row)
     }
     const bonus = element('div', 'quest-row quest-bonus')
     const details = element('div', 'quest-detail')
     details.append(element('strong', 'quest-label', 'Completion bonus'), element('span', 'quest-reset', `Complete all five · ${complete}/5`))
-    const glyph = element('span', 'quest-kind-icon', '✦')
-    glyph.setAttribute('aria-hidden', 'true')
-    bonus.append(glyph, details, rewardControl(progress, period, 'bonus', claim))
+    bonus.append(createRaceIcon('bonus', 'quest-kind-icon'), details, rewardControl(progress, period, 'bonus', claim))
     section.append(bonus)
     periods.append(section)
   }
