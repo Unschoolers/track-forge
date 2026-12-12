@@ -281,7 +281,7 @@
 .quest-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 #app .quests-modal .quest-collection-action { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; margin-right: auto; }
 .quest-ready-amount { color: #ffb18a; font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.quest-kind-icon { font-size: 1.1rem; text-align: center; color: #d6e3ee; }
+.quest-kind-icon { width: 1.3rem; height: 1.3rem; justify-self: center; color: #d6e3ee; }
 .quest-overall-progress { width: 100%; height: .4rem; border: 0; border-radius: 99px; accent-color: #86c9a0; }
 .quest-overall-progress::-webkit-progress-bar { background: #dceeff20; border-radius: 99px; }
 .quest-overall-progress::-webkit-progress-value { background: #86c9a0; border-radius: 99px; }

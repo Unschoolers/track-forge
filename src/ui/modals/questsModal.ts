@@ -1,3 +1,4 @@
+import { createRaceIcon } from '@/ui/components/raceIcon'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
@@ -7,6 +8,8 @@ import { claimableRewards, completedQuests, isRewardComplete, pendingQuestReward
 import { button, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+
+const questIcons = { build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
 
 function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: QuestReward, claim: (request: QuestClaim) => void): HTMLElement {
   const cans = rewardCans(period, reward)
@@ -141,17 +144,13 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
       const row = element('div', 'quest-row')
       const detail = element('div', 'quest-detail')
       detail.append(createRewardProgress(definition.label, count, rule.target, `${period} ${definition.label}`))
-      const glyph = element('span', 'quest-kind-icon', { build: '▧', finish: '⚑', win: '🏆', multiplayer: '♟', ghost: '◉' }[kind])
-      glyph.setAttribute('aria-hidden', 'true')
-      row.append(glyph, detail, rewardControl(progress, period, kind, claim))
+      row.append(createRaceIcon(questIcons[kind], 'quest-kind-icon'), detail, rewardControl(progress, period, kind, claim))
       section.append(row)
     }
     const bonus = element('div', 'quest-row quest-bonus')
     const details = element('div', 'quest-detail')
     details.append(element('strong', 'quest-label', 'Completion bonus'), element('span', 'quest-reset', `Complete all five · ${complete}/5`))
-    const glyph = element('span', 'quest-kind-icon', '✦')
-    glyph.setAttribute('aria-hidden', 'true')
-    bonus.append(glyph, details, rewardControl(progress, period, 'bonus', claim))
+    bonus.append(createRaceIcon('bonus', 'quest-kind-icon'), details, rewardControl(progress, period, 'bonus', claim))
     section.append(bonus)
     periods.append(section)
   }

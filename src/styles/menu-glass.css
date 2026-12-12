@@ -126,6 +126,10 @@
   color: var(--menu-control-selection-ink);
   text-shadow: none;
 }
+#app [data-menu-material='static'] button[data-liquid-glass][data-liquid-glass][data-reward-state='ready'] {
+  --lg-tint: rgb(243 201 120 / 90%);
+  border-color: #ffe3a3;
+}
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is([data-menu-action-intent='danger'], .button-danger) {
   --lg-tint: rgb(93 34 49 / 78%);
   border-color: #98606a;
