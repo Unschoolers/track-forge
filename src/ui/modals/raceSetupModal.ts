@@ -164,6 +164,12 @@ function createSoloRaceSetupModal(
     paints: Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped])),
     sections: [settings, lightingSection],
   })
+  const raceContext = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
+  const previewPanel = frame.body.querySelector('.race-flyover-panel')
+  if (raceContext) {
+    raceContext.classList.add('setup-race-context')
+    if (previewPanel) frame.body.insertBefore(raceContext, previewPanel)
+  }
   if (actions.garage) {
     const heading = frame.body.querySelector('.race-preparation-picker > .setup-label')
     if (heading) {
@@ -287,8 +293,12 @@ function createSoloRaceSetupModal(
     const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
     if (meta) {
       const routeLabel = openRoute ? 'Point-to-point · Single run' : 'Circuit'
-      meta.textContent = `${routeLabel} · Difficulty: ${DIFFICULTY_SPECS[state.preferences.difficulty].name}`
-      meta.setAttribute('aria-label', `${routeLabel}. Difficulty: ${DIFFICULTY_SPECS[state.preferences.difficulty].name}`)
+      const difficulty = DIFFICULTY_SPECS[state.preferences.difficulty].name
+      meta.replaceChildren(
+        element('span', 'setup-context-route', routeLabel),
+        element('span', 'setup-context-difficulty', `Difficulty · ${difficulty}`),
+      )
+      meta.setAttribute('aria-label', `${routeLabel}. Difficulty: ${difficulty}`)
     }
     const previousPreview = frame.body.querySelector('.race-flyover-panel')
     if (preview && preview !== previousPreview) {
