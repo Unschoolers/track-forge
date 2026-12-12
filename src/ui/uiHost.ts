@@ -37,7 +37,7 @@ import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, element } from '@/ui/dom'
 import { createEditorExitModal } from '@/ui/modals/editorExitModal'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
 import { createNameModal } from '@/ui/modals/nameModal'
@@ -743,12 +743,7 @@ export class DomUiHost implements UiHost {
   private renderNearbyOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'nearby' }>, close: () => void): HTMLElement | undefined {
     const nearby = this.runtime.nearby
     if (!nearby) {
-      const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
-      const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
-      tracks.setAttribute('aria-label', 'Tracks')
-      tracks.append(element('h3', 'setup-label', 'TRACKS'),
-        button('MARKETPLACE', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
-      frame.body.append(tracks, element('p', 'modal-subtitle', 'Nearby racing and track transfers are unavailable on this device.'))
+      const frame = createModalFrame('Multiplayer', 'Nearby racing is unavailable on this device.', close, 'nearby-race-modal nearby-static-modal')
       frame.footer.append(button('Back', 'nearby-back', close))
       return frame.overlay
     }
@@ -765,12 +760,10 @@ export class DomUiHost implements UiHost {
     return createNearbyRaceModal(nearby, {
       close,
       downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby),
-      openMarket: () => this.controller.dispatch({ type: 'open-track-market' }),
       chooseTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' }),
       configureCup: () => this.controller.dispatch({ type: 'open-cup' }),
       scan: () => this.controller.dispatch({ type: 'scan-nearby' }),
       connectByIp: (ip) => nearby.connectByIp(ip),
-      scanTracks: () => this.controller.dispatch({ type: 'scan-nearby-track' }),
       saveTrack: () => this.controller.dispatch({ type: 'save-nearby-track' }),
       declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
     }, this.runtime.nearbyConnections, flyover)
@@ -779,6 +772,7 @@ export class DomUiHost implements UiHost {
     return createTrackLibraryModal(state, {
       close,
       create: () => this.controller.dispatch({ type: 'start-track-draft' }),
+      ...(this.runtime.nearby ? { receiveNearby: () => this.controller.dispatch({ type: 'scan-nearby-track' }) } : {}),
       discover: this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-track-market' }) : undefined,
       toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
       setTags: (id, tags) => this.controller.dispatch({ type: 'set-track-tags', id, tags }),

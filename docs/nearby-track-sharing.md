@@ -2,7 +2,7 @@
 
 ## Track sharing (Android Nearby Connections)
 
-From Track Library or the Editor menu choose **SHARE → NEARBY**. Choose **EXPORT** instead to open the system file share flow (with a download fallback). Both use the same signed file serializer and include the selected saved ghost when available. New exports use the `.trackforge` extension and a Track Forge MIME type; Android also recognizes older `.trackforge.json` exports. Opening either from a file manager launches Track Forge and imports it through the existing strict file importer. It is added as a new read-only library entry and never replaces an existing track. Opening a file while editing adds it to the library without leaving the editor or replacing its draft. Android drains queued file opens after the welcome/name setup completes and waits for each library write before reading the next item, so rapid opens do not race the controller's busy state. Unreadable, oversized, or invalidly encoded files are reported while later queued files remain eligible; queue overflow reports that files must be reopened. Sending back a completed ghost challenge offers the same choices. This advertises `Track ####`, distinct from the existing `Room ####` race rooms. On a second device open Nearby and choose **RECEIVE TRACK**, select the advertised sender and approve the incoming track.
+From Track Library or the Editor menu choose **SHARE → NEARBY**. Choose **EXPORT** instead to open the system file share flow (with a download fallback). Both use the same signed file serializer and include the selected saved ghost when available. New exports use the `.trackforge` extension and a Track Forge MIME type; Android also recognizes older `.trackforge.json` exports. Opening either from a file manager launches Track Forge and imports it through the existing strict file importer. It is added as a new read-only library entry and never replaces an existing track. Opening a file while editing adds it to the library without leaving the editor or replacing its draft. Android drains queued file opens after the welcome/name setup completes and waits for each library write before reading the next item, so rapid opens do not race the controller's busy state. Unreadable, oversized, or invalidly encoded files are reported while later queued files remain eligible; queue overflow reports that files must be reopened. Sending back a completed ghost challenge offers the same choices. This advertises `Track ####`, distinct from the existing `Room ####` race rooms. On a second device open **Create → Receive Nearby**, select the advertised sender and approve the incoming track.
 
 - This uses the **existing** Nearby transport, compressed track chunker and strict shared-track importer. No Internet service, new Android permissions or second transfer protocol is necessary.
 - Guest devices initiate a share-ready handshake before the sender begins streaming. The sender compresses the track only once and can serve up to three connected guests.
@@ -32,16 +32,16 @@ continues to send geometry independently of the library sharing flow.
 
 ## Hosting a Nearby race
 
-From **Multiplayer → Race**, choose **HOST RACE** (the primary action), then select a race-ready saved or official circuit. Track selection opens the Nearby room directly: it must not enter the single-player race setup or start a solo session. Closing the picker returns to Nearby without advertising a room. **START RACE** in the host lobby is disabled until at least one guest has connected; only the Nearby session may start the multiplayer race. The chosen circuit's lighting and the saved lap preference apply, with a single run for point-to-point courses. The normal **RACE** flow remains single-player.
+From **Multiplayer**, choose **HOST RACE** (the primary action), then select a race-ready saved or official circuit. Track selection opens the Nearby room directly: it must not enter the single-player race setup or start a solo session. Closing the picker returns to Nearby without advertising a room. **PREPARE RACE** in the host lobby is disabled until at least one guest has connected; only the Nearby session may start the multiplayer race. The chosen circuit's lighting and the saved lap preference apply, with a single run for point-to-point courses. The normal **RACE** flow remains single-player.
 
 ## Nearby rematches
 
 The host and guests remain connected after a race; the results screen stays open. Once all racers finish or leave:
 
-1. Host taps **RACE** to start another round on the current track.
-2. Or host taps **SELECT TRACK**, picks a different race-ready circuit from the library, then taps **RACE**.
-3. Guests remain in the results screen until the host prepares the next track. New race scenes and synchronized countdowns replace old results automatically.
-4. **LEAVE** explicitly disconnects: host closes the room for all; a guest disconnects only themselves.
+1. The host opens setup with **Next race** or **Select track**. Both routes show the full host settings before the ready lobby. Back returns to results without disconnecting. Cups follow their scheduled tracks.
+2. The host sets laps (1–10 on circuits), day or night, and clear weather, thunderstorm or snowstorm. **Host car & paint** temporarily matches the host's vehicle and paint. **Free choice** restores individual car selection. Neither changes the garage.
+3. **Prepare race** or **Next Cup race** opens the ready lobby for everyone. All devices must support Nearby race protocol 7. The preparation message carries the weather and optional locked car. The lineup supplies the paint.
+4. Leaving from the race menu or results requires confirmation. Staying returns to the previous screen. Leaving as host closes the room for everyone.
 
 Every new race run (including **RACE AGAIN** on the same track with unchanged lighting) must recreate the Phaser race scene. The scene's create hook reports readiness again, allowing the host to schedule GO only after all rematch participants are armed. Countdown/pose snapshot updates within a run must not recreate the scene.
 

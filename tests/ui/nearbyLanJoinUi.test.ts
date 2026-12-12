@@ -25,7 +25,7 @@ function setup() {
   }
   const actions = {
     close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
-    scanTracks: vi.fn(), saveTrack: vi.fn(), declineTrack: vi.fn(),
+    saveTrack: vi.fn(), declineTrack: vi.fn(),
     downloadDiagnostics: vi.fn(async () => true), connectByIp: vi.fn(),
   }
   return { race, modes, actions }

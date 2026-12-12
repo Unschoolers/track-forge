@@ -161,6 +161,21 @@ it('prepares unique per-racer paint textures at boot, including two different pa
   expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-player-paint-blue-silver')
 })
 
+it('renders the local Nearby player with the host-authoritative shared paint', () => {
+  const { scene, images } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
+    { blue: { equipped: 'cyan', owned: ['cyan'] } },
+    [{ car: 'blue', paint: 'gold' }, { car: 'blue', paint: 'silver', local: true }])
+
+  renderer.beginFrame()
+  renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5)
+  renderer.endFrame()
+
+  expect(images[0]?.texture.key).toBe('trackforge-player-paint-blue-silver')
+  renderer.destroy()
+})
+
 
 it('uses one shared Vintage texture for the local Yellow player, preserving rival bodies and dimensions', () => {
   const { scene, images } = fakeScene()

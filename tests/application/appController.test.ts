@@ -770,6 +770,13 @@ describe('AppController', () => {
       }
       await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true), { interval: 5 })
       h.controller.dispatch({ type: 'nearby-race-again' })
+      expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', rematch: true })
+      expect(guest.snapshot().phase).toBe('racing')
+      h.controller.dispatch({ type: 'close-overlay' })
+      expect(h.controller.snapshot().overlay.type).toBe('results')
+      expect(host.snapshot().canRematch).toBe(true)
+      h.controller.dispatch({ type: 'nearby-race-again' })
+      host.start()
       await vi.waitFor(() => {
         expect(h.controller.snapshot().overlay.type).toBe('nearby')
         expect(g.controller.snapshot().overlay.type).toBe('nearby')
@@ -833,11 +840,21 @@ describe('AppController', () => {
       }
       await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true), { interval: 5 })
 
+      h.controller.dispatch({ type: 'leave-nearby' })
+      expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', confirmLeave: true, leaveReturnTo: 'results' })
+      h.controller.dispatch({ type: 'close-overlay' })
+      expect(h.controller.snapshot().overlay.type).toBe('results')
+
       const alternateTrack = { ...createStarterTrack(asTrackId('rematch-track'), 2), name: 'Rematch Circuit' }
       h.trackStore.tracks.set(alternateTrack.id, alternateTrack)
       h.controller.dispatch({ type: 'nearby-select-next-track' })
       expect(h.controller.snapshot().overlay).toMatchObject({ type: 'track-library', purpose: 'nearby' })
       h.controller.dispatch({ type: 'select-track-for-race', id: alternateTrack.id })
+      expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', rematch: true })
+      expect(host.snapshot().track).toBe(alternateTrack.name)
+      expect(host.setLaps(4)).toBe(true)
+      expect(host.setWeather('snowstorm')).toBe(true)
+      host.start()
       await vi.waitFor(() => {
         expect(h.controller.snapshot().overlay.type).toBe('nearby')
         expect(g.controller.snapshot().overlay.type).toBe('nearby')
@@ -845,6 +862,7 @@ describe('AppController', () => {
       }, { interval: 5 })
       expect(host.snapshot().lobbyTrack?.name).toBe(alternateTrack.name)
       expect(guest.snapshot().lobbyTrack?.name).toBe(alternateTrack.name)
+      expect(guest.snapshot()).toMatchObject({ laps: 4, weather: 'snowstorm' })
     } finally {
       h.controller.destroy()
       g.controller.destroy()
@@ -905,6 +923,22 @@ describe('AppController', () => {
     } finally {
       controller.destroy()
       nearby.destroy()
+    }
+  })
+
+  it('receives shared tracks from Create and restores the library on Back', () => {
+    const network = new NearbyNetwork()
+    const nearby = new NearbyRace(network.endpoint('guest'), () => true)
+    const { controller } = setup(undefined, false, undefined, nearby)
+    try {
+      controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+      controller.dispatch({ type: 'scan-nearby-track' })
+      expect(nearby.snapshot()).toMatchObject({ phase: 'scanning', purpose: 'share' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toMatchObject({ type: 'track-library', purpose: 'edit' })
+      expect(nearby.snapshot().phase).toBe('idle')
+    } finally {
+      controller.destroy()
     }
   })
 
@@ -1010,8 +1044,14 @@ describe('AppController', () => {
       controller.dispatch({ type: 'open-nearby' })
       if (entry === 'rematch') {
         if (!start) throw new Error('Missing start subscription')
-        start({ track, car: 'green', laps: 2, lighting: 'day', gridSlot: 0 })
+        start({ track, car: 'green', laps: 2, lighting: 'day', weather: 'clear', gridSlot: 0 })
         expect(controller.snapshot().mode).toBe('race')
+        controller.dispatch({ type: 'pause-race' })
+        controller.dispatch({ type: 'leave-nearby' })
+        expect(controller.snapshot().overlay).toEqual({ type: 'nearby', confirmLeave: true, leaveReturnTo: 'pause' })
+        controller.dispatch({ type: 'close-overlay' })
+        expect(controller.snapshot().overlay).toEqual({ type: 'pause' })
+        controller.dispatch({ type: 'resume-race' })
         controller.dispatch({ type: 'open-nearby' })
       }
 

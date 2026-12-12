@@ -166,6 +166,10 @@ export class AppNavigation {
 
   private closeCupOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'cup-final' || overlay.type === 'results') {
+      if (this.dependencies.nearbyFlow.activeRace) {
+        this.dependencies.dispatch({ type: 'leave-nearby' })
+        return true
+      }
       this.dependencies.dispatch({ type: 'go-home' })
       return true
     }

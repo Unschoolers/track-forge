@@ -26,7 +26,7 @@ it('offers a diagnostic download after Nearby hosting fails and allows retrying 
     .mockRejectedValueOnce(new Error('Storage unavailable'))
     .mockResolvedValueOnce(true)
   const view = createNearbyRaceModal(nearby, {
-    close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(), scanTracks: vi.fn(), saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
+    close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(), saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
     downloadDiagnostics: download,
   })
   const button = view.querySelector<HTMLButtonElement>('[data-action="nearby-download-diagnostics"]')

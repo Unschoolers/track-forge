@@ -8,10 +8,11 @@ import { isPlayerIdentity, type PlayerIdentity } from '@/application/multiplayer
 import { CLOCK_PROBE_MASK } from './nearbyClock'
 import { Packet } from '@/application/multiplayer/raceWire'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
+import { isWeatherId, type WeatherId } from '@/domain/race/weather'
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
-/** Version 6 requires timed race poses. Enforce before any race starts. */
-export const NEARBY_WIRE_PROTOCOL_VERSION = 6
+/** Version 7 synchronizes weather and host-car setup with timed race poses. */
+export const NEARBY_WIRE_PROTOCOL_VERSION = 7
 // Eight fully named players may exceed 1 KiB in UTF-8 (24 Unicode letters each).
 const MAX_CONTROL_BYTES = 2048
 const encoder = new TextEncoder()
@@ -26,7 +27,7 @@ export interface LobbyPlayer {
 }
 
 export type Control =
-  | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
+  | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; weather?: WeatherId; hostCar?: CarId; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
   | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; skin?: VehicleSkinId; neonColor?: PaintColor; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
   | { type: 'lobby'; round: number; revision: number; players: LobbyPlayer[] }
   | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[]; skins?: (VehicleSkinId | null)[]; neonColors?: (PaintColor | null)[] }
@@ -162,6 +163,8 @@ function validPrepare(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1) &&
     isRaceLapCount(message.laps) &&
     (message.lighting === 'day' || message.lighting === 'night') &&
+    (isWeatherId(message.weather) || (message.weather === undefined && message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION)) &&
+    (message.hostCar === undefined || isCar(message.hostCar)) &&
     validCupMetadata(message.cupIndex, message.cupTotal) &&
     validProtocolVersion(message.protocolVersion)
 }
