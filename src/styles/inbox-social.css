@@ -199,3 +199,6 @@
   .friends-identity { flex-basis: 100%; }
   .friends-row-actions { width: 100%; justify-content: flex-end; }
 }
+@media (max-width: 420px) {
+  .inbox-modal.friends-modal .modal-footer { grid-template-columns: minmax(0, 1fr); }
+}

@@ -5,7 +5,8 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup, createWeeklyCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
-import { PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
+import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
+import { newQuestLedger } from '@/domain/progression/quests'
 
 const officialTrack = OFFICIAL_CIRCUITS[0]?.track
 if (!officialTrack) throw new Error('Missing official circuit for Cup UI test')
@@ -169,6 +170,20 @@ describe('Championship event presentation', () => {
     expect(overlay.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(3)
   })
 
+  it('withholds racer-card artwork and tiers before the Season 1 release week', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 10, 24))
+      const callbacks = actions()
+      const hub = createCupModal(state([]), callbacks)
+      expect(hub.querySelector('.cup-featured-racer')).toBeNull()
+      const event = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+      expect(event.querySelector('.cup-racer-preview')).toBeNull()
+      expect(event.querySelector('.cup-reward-tiers')).toBeNull()
+      expect(event.textContent).toContain('No weekly event')
+    } finally { vi.useRealTimers() }
+  })
+
   it('requires the featured car with Garage tuning and preserves track order and fixes the global leader as opponent', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
@@ -181,7 +196,7 @@ describe('Championship event presentation', () => {
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Blue only')
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Garage tuning allowed')
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).not.toContain('Stock Red')
-      expect(overlay.querySelector('.cup-event-date')?.textContent).toBe('2026-11-30 – 2026-12-06 UTC')
+      expect(overlay.querySelector('.cup-event-date')?.textContent).toBe('Closes 2026-12-07 · 00:00 UTC')
       expect([...overlay.querySelectorAll('.cup-weekly-lineup .cup-track-name')].map(node => node.textContent))
         .toEqual(['Harbor Grid', 'Canyon Run', 'Playroom Clover'])
       expect([...overlay.querySelectorAll('.cup-round-label')].map(node => node.textContent))
@@ -203,6 +218,26 @@ describe('Championship event presentation', () => {
       expect(callbacks.navigate).toHaveBeenLastCalledWith('leaderboard')
     } finally { vi.useRealTimers() }
   })
+
+  it('routes the reward action to racer collection without revealing a card automatically', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 1))
+      const racerCards = vi.fn()
+      const account = { userId: '123', progress: {
+        ledger: newQuestLedger(0), racerCards: [{ week: PODIUM_CUP_START, car: 'blue' as const, rank: 1, entrants: 30, revealed: false }],
+        ownedOutfits: [], equippedOutfits: {}, revision: 1, legacyImported: false,
+      } }
+      const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'weekly' } },
+        { ...actions(), racerCards }, undefined, { account })
+      const rewardAction = overlay.querySelector<HTMLButtonElement>('[data-action="cup-racer-cards"]')
+      expect(rewardAction?.textContent).toBe('Reveal earned cards · 1')
+      expect(overlay.querySelector('.cup-settlement-rules')?.hasAttribute('open')).toBe(false)
+      expect(racerCards).not.toHaveBeenCalled()
+      rewardAction?.click()
+      expect(racerCards).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+  })
 })
 
 
@@ -212,9 +247,11 @@ it('advertises the Vintage skin only during the special event', () => {
     vi.setSystemTime(Date.UTC(2026, 11, 7))
     const initial = { ...state([]), overlay: { type: 'cup' as const, view: 'weekly' as const } }
     const special = createCupModal(initial, actions())
+    const hub = createCupModal(state([]), actions())
     expect(special.textContent).toContain('Vintage Cup')
     expect([...special.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual(['Desert sand', 'Rally', 'Ghostly'])
     expect(special.querySelector('img[alt="Vintage 1920 vehicle skin"]')).not.toBeNull()
+    expect(hub.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Vintage 1920 event car')
     expect(special.textContent).toContain('Top 3 final standings')
     vi.setSystemTime(Date.UTC(2026, 11, 14))
     const standard = createCupModal(initial, actions())
