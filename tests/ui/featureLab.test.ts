@@ -7,7 +7,7 @@ import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START }
 import { expect, it } from 'vitest'
 import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
 import { CAR_IDS } from '@/domain/carId'
-import { CAR_PALETTE, convertPaintCans, createPaintInventory, nextPaintRarity, paintRarity } from '@/domain/progression/carPaint'
+import { addRandomCans, CAR_PALETTE, PAINT_COLORS, convertPaintCans, createPaintInventory, nextPaintRarity, paintRarity } from '@/domain/progression/carPaint'
 import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WEEKLY_EVENTS, compileWeeklyEvents, weeklyCalendar } from '@/domain/race/weeklyEvents'
@@ -273,4 +273,21 @@ it('keeps paint conversions aligned with every featured-car rarity preview witho
     }
   }
   expect(inventory).toEqual(createPaintInventory(100))
+})
+
+it('previews common paint odds that award the swapped Blue and Green colors', () => {
+  const panel = createFeatureLabPanel([])
+  const boost = panel.querySelector('[data-seasonal-feature="paint-boost:featured-paint"]')
+  if (!boost) throw new Error('Missing paint boost preview')
+  for (const [car, expectedColor] of [['blue', 'Lime'], ['green', 'Cyan']] as const) {
+    const control = boost.querySelector<HTMLButtonElement>('[data-action="lab-boost-' + car + '"]')
+    if (!control) throw new Error('Missing featured paint control: ' + car)
+    control.click()
+    const table = boost.querySelector('table[aria-label="' + car[0]?.toUpperCase() + car.slice(1) + ' paint drop rates"]')
+    expect(table?.querySelector('progress')?.value).toBe(68)
+    const inventory = addRandomCans(createPaintInventory(), 1, () => 0, car, true)
+    const common = CAR_PALETTE[car][0]
+    expect(PAINT_COLORS[common].label).toBe(expectedColor)
+    expect(inventory[common]).toBe(1)
+  }
 })
