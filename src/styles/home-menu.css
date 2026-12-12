@@ -77,11 +77,22 @@
   }
 }
 @keyframes home-sync-spin { to { transform: rotate(360deg); } }
-.home-eyebrow {
-  margin: 0 0 .5rem;
-  color: #d5dce3;
-  font: 650 .72rem/1.4 var(--home-mono);
-  letter-spacing: .12em;
+.home-rank {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  margin-top: .6rem;
+  color: #ffd2a6;
+  font: 750 .75rem/1.2 var(--home-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.home-rank::before {
+  content: '';
+  width: 1.25rem;
+  height: .65rem;
+  transform: skew(-20deg);
+  background: repeating-linear-gradient(90deg, var(--home-accent) 0 23%, transparent 23% 34%);
 }
 .home-title {
   display: flex;
@@ -93,7 +104,20 @@
   text-shadow: 0 3px 28px #0008;
 }
 .home-brand-accent { color: var(--home-accent); }
-.home-screen .tf-menu-content { display: grid; align-content: start; overflow: visible; }
+.home-screen .tf-menu-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  gap: .65rem;
+  width: min(100%, 32rem);
+  overflow: visible;
+}
+.home-screen .career-shortcut.tf-menu-action { grid-column: 1 / -1; width: 100%; margin: 0; }
+.home-screen .tf-menu-content .avatar-place-trigger { align-self: center; margin: 0; padding-inline: .85rem; font-size: .8rem; }
+.home-navigation-icon { width: 1.3rem; height: 1.3rem; flex: none; }
+.home-navigation .tf-menu-action { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .25rem; }
+
 .home-track {
   width: min(33rem, 100%);
   padding: .1rem 0 .15rem .85rem;
@@ -177,8 +201,28 @@
     background-position: center, center 65%;
   }
   .home-title { font-size: clamp(1.8rem, 7.5vw, 3.4rem); }
-  .home-header-actions { max-width: 46%; }
+
   .home-screen .tf-menu-actions { justify-self: center; }
+}
+@media (orientation: portrait) and (max-width: 759px) {
+  .tf-menu.home-screen { gap: .65rem; }
+  .home-screen .tf-menu-actions { gap: .5rem; }
+  .home-screen .tf-menu-header { align-items: center; }
+  .home-header-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 48px);
+    max-width: none;
+    gap: .3rem;
+  }
+  .home-header-actions > :only-child { grid-column: 2; }
+  .home-header-actions [data-action='open-updates'] { grid-column: 1 / -1; }
+  .home-title { font-size: clamp(1.55rem, 8.6vw, 3.4rem); }
+  .home-primary-dock { padding: 0; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+  .home-primary-dock > :only-child { grid-column: 1 / -1; }
+  .home-primary-dock .tf-menu-action { height: 100%; padding-inline: .4rem; font-size: .88rem; }
+  .home-race-again-label { font-size: 1.05rem; }
+  .home-play-modes .tf-menu-action { min-height: 46px; }
+  .home-navigation .tf-menu-action { padding: .45rem .2rem; font-size: .77rem; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .tf-menu.home-screen {
