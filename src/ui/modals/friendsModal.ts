@@ -62,7 +62,8 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
   const toolbar = element('div', 'friends-toolbar')
   const summary = element('h3', 'setup-label', 'My friends')
   toolbar.append(summary, refresh)
-  frame.body.append(toolbar, list, form, status)
+  frame.body.append(toolbar, list, status)
+  frame.footer.append(form)
   let expanded: string | undefined
   function controls(): void {
     input.disabled = busy
