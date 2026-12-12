@@ -175,6 +175,20 @@
 .results-modal .scoreboard-row strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .results-modal .scoreboard-row span { flex: none; font-size: .8rem; }
 .results-modal .scoreboard-row.player span { color: var(--menu-ink); font-family: var(--menu-mono); font-weight: 800; }
+.nearby-race-results .scoreboard { min-width: 0; }
+.nearby-race-results .scoreboard-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content;
+  min-width: 0;
+}
+.nearby-race-results .scoreboard-row .nearby-scoreboard-name {
+  white-space: normal;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nearby-race-results .scoreboard-row > span {
+  white-space: nowrap;
+}
 .results-modal .results-details-bar {
   display: flex;
   flex-wrap: wrap;

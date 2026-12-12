@@ -1,3 +1,4 @@
+import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { CareerPresenter } from './careerPresenter'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
@@ -940,6 +941,8 @@ export class DomUiHost implements UiHost {
     }, state.notice)
   }
   private renderEditorMenuOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    const track = state.currentTrack
+    const saved = track && !isSharedTrack(track) && !isSeededTrack(track) && state.tracks.some(item => item.id === track.id)
     return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
       close,
       setRouteKind: (routeKind) =>
@@ -963,6 +966,8 @@ export class DomUiHost implements UiHost {
         this.controller.dispatch({ type: 'race-current-track' }),
       saveAs: () =>
         this.controller.dispatch({ type: 'open-track-name', purpose: 'save-as' }),
+      tagEditor: saved ? createSavedTagEditor(track, tags =>
+        this.controller.dispatch({ type: 'set-track-tags', id: track.id, tags })) : undefined,
       rename: () =>
         this.controller.dispatch({
           type: 'open-track-name',
