@@ -46,9 +46,8 @@ describe('car picker artwork', () => {
 
     expect(yellow?.textContent).toContain('YELLOW')
     expect(yellow?.textContent).toContain('Blue paint')
-    expect(yellow?.getAttribute('aria-label')).toBe('Yellow, Blue paint, selected')
+    expect(yellow?.getAttribute('aria-label')).toBe('Yellow, Blue paint')
     expect(yellow?.getAttribute('aria-pressed')).toBe('true')
-    expect(yellow?.dataset.selected).toBe('true')
     expect(yellow?.querySelector('.setup-mastery-indicator')).toBeNull()
     expect(blue?.getAttribute('aria-pressed')).toBe('false')
     expect(blue?.querySelector('.setup-mastery-indicator')).not.toBeNull()

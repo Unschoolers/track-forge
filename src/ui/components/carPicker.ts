@@ -57,7 +57,6 @@ export function createCarPicker(
     choice.disabled = options.disabled ?? false
     choice.prepend(carArtwork(car, options.vintage ?? false, options.paints?.[car]))
     choice.dataset.car = car
-    choice.dataset.selected = String(car === selected)
     choice.style.setProperty('--car-color', spec.color)
     choice.setAttribute(
       'aria-pressed',
@@ -67,7 +66,7 @@ export function createCarPicker(
     if (paint && paint !== 'factory' && !(car === 'yellow' && options.vintage)) {
       const paintLabel = PAINT_COLORS[paint].label
       choice.append(element('span', 'car-choice-paint', `${paintLabel} paint`))
-      choice.setAttribute('aria-label', `${spec.name}, ${paintLabel} paint${car === selected ? ', selected' : ''}`)
+      choice.setAttribute('aria-label', `${spec.name}, ${paintLabel} paint`)
     }
     const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
     if (ghostLaps?.length) {

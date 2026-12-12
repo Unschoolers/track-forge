@@ -131,8 +131,8 @@
 .career-mastery-car[data-mastered='true'] { border-color:#f2b86b80; background:#e9b56c17; }
 .career-mastery-car[data-mastered='true'] img { opacity:1; }
 .car-choice { position:relative; }
-.setup-mastery-indicator { position:absolute; left:.35rem; top:.35rem; z-index:2; line-height:1; font-size:1.05rem; color:#ffd080; text-shadow:0 1px 3px #12100e,0 0 8px #e7a65065; pointer-events:none; }
-.career-mastery-car .setup-mastery-indicator { left:auto; top:auto; right:-.17rem; bottom:-.15rem; font-size:.85rem; }
+.setup-mastery-indicator { position:absolute; left:.25rem; top:.25rem; z-index:2; display:grid; place-items:center; width:1.25rem; height:1.25rem; border:1px solid #ffd080; border-radius:50%; background:#49371ddd; line-height:1; font-size:.78rem; color:#ffd080; text-shadow:0 1px 3px #12100e; pointer-events:none; }
+.career-mastery-car .setup-mastery-indicator { left:auto; top:auto; right:-.17rem; bottom:-.15rem; width:1.05rem; height:1.05rem; font-size:.68rem; }
 
 
 /* Mastery is painted content, not another optical lens. */
