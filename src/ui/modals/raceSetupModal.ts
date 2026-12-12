@@ -285,7 +285,11 @@ function createSoloRaceSetupModal(
     updateLightingToggle(lightingToggle, lighting)
     if (weatherToggle) updateWeatherToggle(weatherToggle, state.raceWeather ?? DEFAULT_WEATHER)
     const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
-    if (meta) meta.textContent = DIFFICULTY_SPECS[state.preferences.difficulty].name + (openRoute ? ' · Single run' : '')
+    if (meta) {
+      const routeLabel = openRoute ? 'Point-to-point · Single run' : 'Circuit'
+      meta.textContent = `${routeLabel} · Difficulty: ${DIFFICULTY_SPECS[state.preferences.difficulty].name}`
+      meta.setAttribute('aria-label', `${routeLabel}. Difficulty: ${DIFFICULTY_SPECS[state.preferences.difficulty].name}`)
+    }
     const previousPreview = frame.body.querySelector('.race-flyover-panel')
     if (preview && preview !== previousPreview) {
       if (previousPreview) previousPreview.replaceWith(preview)
