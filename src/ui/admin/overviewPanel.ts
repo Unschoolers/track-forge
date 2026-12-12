@@ -1,3 +1,4 @@
+import { adminStatus } from './adminComponents'
 import { titleArtworkByCar } from '@/ui/components/titlePresentation'
 import { isCarId } from '@/domain/carId'
 import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
@@ -6,25 +7,34 @@ import { button, createUiSurface, element } from '@/ui/dom'
 export interface AdminOverviewDestination {
   id: string
   label: string
-  description: string
+  description?: string
+  read?: () => Promise<HTMLElement>
 }
 
 export function createAdminOverviewPanel(
   destinations: readonly AdminOverviewDestination[],
   open: (id: string) => void,
 ): HTMLElement {
-  const panel = createUiSurface('section', 'admin-overview', 'dense')
+  const panel = createUiSurface('section', 'admin-insight-group', 'dense')
   panel.setAttribute('aria-labelledby', 'admin-overview-title')
 
-  const title = element('h2', '', 'Quick actions')
+  const title = element('h2', '', 'Operations')
   title.id = 'admin-overview-title'
   panel.append(title)
 
-  const grid = element('div', 'admin-overview-grid')
+  const grid = element('div', 'admin-insight-grid')
   for (const destination of destinations) {
-    const card = createUiSurface('article', 'admin-overview-card', 'dense')
-    card.append(element('p', 'admin-muted', destination.description))
+    const card = createUiSurface('article', 'admin-overview-card admin-insight', 'dense')
     card.append(button(destination.label, 'admin-overview-' + destination.id, () => open(destination.id), 'tf-menu-action'))
+    if (destination.description) card.append(element('p', 'admin-muted', destination.description))
+    if (destination.read) {
+      const content = element('div', 'admin-insight-value', 'Loading…')
+      content.setAttribute('role', 'status')
+      card.append(content)
+      void destination.read().then(result => content.replaceChildren(result)).catch(error => {
+        content.replaceChildren(adminStatus('Unavailable', 'attention'), element('p', 'admin-muted', error instanceof Error ? error.message : 'Refresh to retry.'))
+      })
+    }
     grid.append(card)
   }
   panel.append(grid)
@@ -33,11 +43,11 @@ export function createAdminOverviewPanel(
 
 /** Reuse the actual moderation request so opening Overview adds no telemetry queries. */
 export function overviewMetrics(now: number, queueMs: number | undefined) {
-  const metrics = [{ label: 'Report queue response', value: queueMs === undefined ? '—' : Math.round(queueMs) + ' ms' }]
+  const metrics: { label: string; value: string; endsAt?: number; now?: number }[] = [{ label: 'Report queue response', value: queueMs === undefined ? '—' : Math.round(queueMs) + ' ms' }]
   const week = weeklyCupId(now)
   if (isWeeklyCupId(week)) {
     const cup = weeklyCup(week)
-    metrics.push({ label: cup.title, value: cup.car })
+    metrics.push({ label: cup.title, value: cup.car, endsAt: cup.endsAt, now })
     const next = weeklyCupId(cup.endsAt)
     if (isWeeklyCupId(next)) {
       const upcoming = weeklyCup(next)
@@ -55,11 +65,13 @@ export function cupSpotlight(metrics: ReturnType<typeof overviewMetrics>, open: 
   image.alt = ''
   image.src = titleArtworkByCar[current.value]
   const copy = element('div')
-  copy.append(element('p', 'admin-kicker', 'CURRENT CUP'),
+  const hours = Math.ceil(((current.endsAt ?? 0) - (current.now ?? 0)) / 3_600_000)
+  const remaining = hours >= 24 ? Math.floor(hours / 24) + 'd ' + hours % 24 + 'h' : hours + 'h'
+  copy.append(element('p', 'admin-kicker', 'CURRENT CUP · ' + remaining + ' LEFT'),
     element('h2', '', current.label),
     element('p', 'admin-car', current.value + ' · Featured car'),
     button('Cup Studio', 'admin-overview-cups', open, 'tf-menu-action'))
   panel.append(image, copy)
-  if (next) panel.append(element('p', 'admin-upcoming', 'Up next · ' + next.label + ' · ' + next.value))
+  if (next) panel.append(element('p', 'admin-upcoming', 'Up next · ' + next.label + ' · ' + next.value.charAt(0).toUpperCase() + next.value.slice(1)))
   return panel
 }

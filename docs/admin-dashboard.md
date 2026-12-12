@@ -29,7 +29,7 @@ The same configured Google subject authorizes a read-only Feature Lab tab. It li
 
 Test owner/non-owner on deployed API and game builds before acceptance. No production settings are changed by this code.
 
-## Admin Studio presentation and release boundary
+## Race Control presentation and release boundary
 
 The standalone owner site uses the shared LiquidGlass.dev material adapter. Persistent navigation separates moderation, Feature Lab and notifications; compact screens use a bottom dock and wide screens a left rail. Dense report, simulation and announcement data and reward artwork are explicitly non-optical. Feature Lab groups the exhaustive seasonal registry into Cosmetics, Events and Economy; previews retain shared production rules and reveal components. The announcement composer opens from history and shows a local message/gift preview; sending still requires the existing explicit confirmation.
 
@@ -47,9 +47,9 @@ Deployment verification: sign in on the real Pages site, close/reopen and reload
 
 ## Overview and operator tools
 
-Overview opens with moderation counts, report queue request time, current and upcoming featured Cup cars, and shortcuts. Cup details follow the bundled calendar and UTC week. Reading the queue does not block navigation. Compact screens scroll the navigation horizontally. Deploy the API before the Pages bundle. All new routes use the existing owner session and exact admin origin.
+Overview opens with moderation counts, report queue request time, current and upcoming featured Cup cars, and shortcuts. Cup details follow the bundled calendar and UTC week. Reading the queue does not block navigation. Compact screens keep Overview, Players and Moderation in the dock. More opens the full navigation. The dashboard loads activity estimates, API health, private drafts, published tracks and announcements independently. Returning within one minute reuses these summaries. Refresh reloads them immediately. Deploy the API before the Pages bundle. All new routes use the existing owner session and exact admin origin.
 
-- Players looks up an exact registered display name or an account ID and shows paint quantities and progression. Name searches keep the underlying account ID private. It cannot grant or change inventory.
+- Players looks up an exact registered display name or an account ID and shows paint quantities and progression. Name searches keep the underlying account ID private. The read-only profile groups equipped finishes, paint inventory, quests, mastery and racer rewards. History shows up to five recorded paint transactions as net can changes. The last recorded connection is a daily UTC presence observation, not an exact last login. Optional presence or ledger failures leave the core player lookup available. Admin history never initializes a wallet.
 - Health measures a round trip to the authenticated API. This does not test every storage dependency.
 - Activity estimates unique accounts over 7, 30 and 90 days from daily presence, progress and enabled device-session timestamps. Accounts pending deletion are excluded. These estimates cannot measure race completion or retention.
 - Marketplace searches published tracks. The selected page and search are scoped to the owner session. Both the game and admin accept catalog cursors up to 8,192 characters. Expanding a listing retrieves the selected revision and uses the moderation preview. Decisions stay in Moderation.

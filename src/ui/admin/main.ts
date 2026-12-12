@@ -1,3 +1,4 @@
+import { overviewInsights } from './overviewInsights'
 import { createAdminNavigation } from './adminNavigation'
 import { adminMetric } from './adminComponents'
 import { createMarketPanel } from './marketPanel'
@@ -13,7 +14,7 @@ import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
-import { createAdminOverviewPanel, cupSpotlight, overviewMetrics } from './overviewPanel'
+import { cupSpotlight, overviewMetrics } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -115,6 +116,7 @@ let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let overviewPanel: HTMLElement | undefined
+let overviewLoadedAt = 0
 let busy = false
 let epoch = 0
 const navigationCoordinator = new AdminNavigationCoordinator<typeof destinations[number]['id']>(tab)
@@ -129,8 +131,7 @@ function renderModerationSummary(): void {
       if (response) stats.append(adminMetric(response.label, response.value))
       stats.append(button('Review reports', 'admin-overview-moderation', () => openDestination('moderation'),
         queue.needsReview ? 'tf-menu-action tf-menu-action--primary' : 'tf-menu-action'))
-      const cup = cupSpotlight(metrics, () => openDestination('cups'))
-      if (cup) summary.append(cup)
+      stats.append(button('Find player', 'admin-overview-players', () => openDestination('players'), 'tf-menu-action'))
     }
     summary.prepend(stats)
   }
@@ -157,11 +158,13 @@ function renderActiveTab(): void {
   if (!authenticated) return
   if (isTool(tab)) { mountTool(tab); return }
   if (tab === 'overview') {
-    overviewPanel ??= createAdminOverviewPanel([
-      { id: 'players', label: 'Find a player', description: 'Check inventory and progress.' },
-      { id: 'market', label: 'Browse tracks', description: 'Inspect published tracks and revisions.' },
-      { id: 'announcements', label: 'Notifications', description: 'Write a message for players.' },
-    ], openDestination)
+    if (!overviewPanel) {
+      overviewLoadedAt = Date.now()
+      overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
+      const cup = cupSpotlight(overviewMetrics(overviewLoadedAt, queueMs), () => openDestination('cups'))
+      if (cup) overviewPanel.append(cup)
+      overviewPanel.append(overviewInsights((route, body) => request(body, route), openDestination))
+    }
     list.append(overviewPanel)
     return
   }
@@ -286,22 +289,25 @@ async function switchTab(next: typeof tab): Promise<void> {
 }
 function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
+  if (!authenticated || authBusy) return Promise.resolve()
+  if (tab === 'overview' && (explicitRefresh || Date.now() - overviewLoadedAt >= 60_000)) {
+    overviewPanel = undefined
+    renderActiveTab()
+  }
   if (isTool(tab)) {
-    if (!authenticated || authBusy) return Promise.resolve()
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
     return Promise.resolve()
   }
-  if (tab === 'lab') {
-    if (!shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) {
-      status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
-      return Promise.resolve()
-    }
-    return loadLab()
-  }
   if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
   if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
-  return loadQueue()
+  if (tab !== 'lab') return loadQueue()
+  return refreshLab(explicitRefresh)
+}
+function refreshLab(explicitRefresh: boolean) {
+  if (shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) return loadLab()
+  status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
+  return Promise.resolve()
 }
 async function loadLab(): Promise<void> {
   if (authBusy || !authenticated) return

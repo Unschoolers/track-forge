@@ -127,10 +127,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin .admin-car { margin-bottom: 1.25rem; color: var(--tf-muted); }
 .admin-car::first-letter { text-transform: uppercase; }
 .admin .admin-upcoming { margin: 0; padding: .8rem 1.5rem; font-size: .875rem; background: #080b10db; color: var(--tf-muted); }
-.admin-overview h2 { font-size: 1.1rem; }
-.admin-overview-grid { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
-.admin-overview-card { display: flex; flex-direction: column-reverse; align-items: start; justify-content: start; gap: .35rem; padding: .8rem 0; }
-.admin-overview-card p { font-size: .9rem; }
 .admin[data-view='signin'] .tf-menu-media { background: linear-gradient(90deg, #080b10 35%, #080b10cc 44%, transparent 85%), url('../../assets/title/startup-blue.webp') right 65% / 65% auto no-repeat; }
 .admin[data-view='signin'] .tf-menu-content { display: grid; align-content: center; justify-items: start; padding-inline: 5%; }
 .admin[data-view='signin'] .admin-page-heading { display: block; }
@@ -150,13 +146,12 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   .admin-brand > strong { font-size: 1rem; }
   .admin-stats { gap: .55rem; }
   .admin-stats .admin-metric + .admin-metric { padding-left: .55rem; }
-  .admin-stats .tf-menu-action { width: 100%; margin-top: .25rem; }
+  .admin-stats:has(button) { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .admin-stats .admin-metric { grid-column: span 2; }
+  .admin-stats .tf-menu-action { grid-column: span 3; font-size: .85rem; padding-inline: .35rem; width: 100%; margin-top: .25rem; }
   .admin-cup-spotlight img { width: 76%; }
   .admin-cup-spotlight::before { background: linear-gradient(90deg, #101925 24%, #101925d9 42%, transparent 85%); }
   .admin .admin-upcoming { padding: .75rem 1rem; font-size: .8rem; }
-  .admin-overview-grid { grid-template-columns: 1fr; gap: 0; }
-  .admin-overview-card { flex-direction: row-reverse; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--color-line); }
-  .admin-overview-card button { flex-shrink: 0; }
   .admin[data-view='signin'] .tf-menu-media { background-size: cover, cover; background-position: center; }
   .admin[data-view='signin'] .tf-menu-content { align-content: end; background: linear-gradient(transparent, #080b10 85%); }
 }
