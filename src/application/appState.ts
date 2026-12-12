@@ -85,7 +85,7 @@ export type AppOverlay =
   | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
   | TrackMarketOverlay
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
-  | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }
+  | { readonly type: 'nearby'; readonly rematch?: true; readonly confirmLeave?: true; readonly leaveReturnTo?: 'pause' | 'results' | 'cup-final'; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined; readonly returnTo: TrackShareReturn }
   | { readonly type: 'editor-menu' }
   | { readonly type: 'editor-exit' }

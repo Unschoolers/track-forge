@@ -38,3 +38,4 @@
 }
 .admin-profile-nav { width: min(calc(100% - .5rem), 27rem); }
 .admin [data-action='admin-player-change'] { justify-self: start; min-height: 44px; font-size: .88rem; }
+.admin-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

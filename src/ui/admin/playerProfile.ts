@@ -59,7 +59,7 @@ export function playerProfile(name: string, id: string | undefined, progress: Pr
     button(label, 'admin-profile-' + label.toLowerCase(), () => show(index), 'tf-menu-action'))
   function show(index: number) {
     panes.forEach((pane, i) => { pane.hidden = i !== index })
-    controls.forEach((control, i) => control.setAttribute('aria-pressed', String(i === index)))
+    controls.forEach((control, i) => { control.setAttribute('aria-pressed', String(i === index)) })
   }
   nav.append(...controls)
   show(0)

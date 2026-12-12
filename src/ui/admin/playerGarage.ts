@@ -15,19 +15,17 @@ export function playerGarage(progress: Record<string, unknown>): HTMLElement {
 
   const garage = record(progress.paintGarage)
   if (garage) {
-    const cars = CAR_IDS.filter(car => record(garage[car]) !== undefined)
-    if (cars.length) {
+    const grid = element('div', 'admin-player-garage__cars')
+    for (const car of CAR_IDS) {
+      const paint = readCarPaint(garage[car])
+      if (paint) grid.append(carCard(car, paint, inventory))
+    }
+    if (grid.childElementCount) {
       const section = createUiSurface('section', 'admin-player-garage__section', 'dense')
-      section.append(element('h3', 'admin-player-garage__heading', 'Paint garage'))
-      const grid = element('div', 'admin-player-garage__cars')
-      for (const car of cars) {
-        const paint = readCarPaint(garage[car])
-        if (paint) grid.append(carCard(car, paint, inventory))
-      }
-      if (grid.childElementCount) { section.append(grid); root.append(section) }
+      section.append(element('h3', 'admin-player-garage__heading', 'Paint garage'), grid)
+      root.append(section)
     }
   }
-
   if (inventory) appendInventory(root, inventory)
   appendSkin(root, progress.vintageSkin)
   if (!root.childElementCount) root.append(element('p', 'admin-muted', 'No garage data available.'))

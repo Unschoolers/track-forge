@@ -1,20 +1,14 @@
 import { isCarId, type CarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
 import { decodeDriverProgress, driverLevel, masteryStars } from '@/domain/progression/driverXp'
-import { QUEST_RULES, type QuestKind, type QuestPeriod } from '@/domain/progression/quests'
-import { RACER_CARD_RARITIES, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
-import { outfitCar } from '@/domain/progression/outfits'
-import { weeklyCup } from '@/domain/race/cupLeaderboard'
+import { QUEST_KINDS, QUEST_RULES, type QuestPeriod } from '@/domain/progression/quests'
+import { RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
+import { isCollectibleOutfit, outfitCar, podiumOutfit } from '@/domain/progression/outfits'
+import { isWeeklyCupId, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { createUiSurface, element } from '@/ui/dom'
 import './playerProgress.css'
 
-const QUESTS: readonly QuestKind[] = ['build', 'finish', 'win', 'multiplayer', 'ghost']
-const QUEST_LABELS: Record<QuestKind, string> = {
-  build: 'Build a track', finish: 'Finish races', win: 'Win races',
-  multiplayer: 'Finish multiplayer races', ghost: 'Beat a ghost',
-}
-const CAR_LABEL: Record<CarId, string> = { blue: 'Blue', red: 'Red', green: 'Green', yellow: 'Yellow' }
 const RECENT_CARDS = 4
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -72,23 +66,23 @@ function questSummary(quests: Record<string, unknown>): HTMLElement {
     if (!counts) continue
     const column = element('div', 'admin-player-quest-period')
     column.append(element('h4', '', period === 'daily' ? 'Daily' : 'Weekly'))
-    for (const kind of QUESTS) {
+    for (const kind of QUEST_KINDS) {
       const count = counts[kind]
       if (!validCount(count)) continue
       const target = QUEST_RULES[kind][period].target
       const row = element('div', 'admin-player-quest-row')
       const labels = element('div')
-      labels.append(element('span', '', QUEST_LABELS[kind]), element('span', 'admin-muted', Math.min(count, target) + ' / ' + target))
+      labels.append(element('span', '', QUEST_RULES[kind].label), element('span', 'admin-muted', Math.min(count, target) + ' / ' + target))
       const meter = element('progress', '')
       meter.max = target
       meter.value = Math.min(count, target)
-      meter.setAttribute('aria-label', QUEST_LABELS[kind] + ' ' + period + ' progress')
+      meter.setAttribute('aria-label', QUEST_RULES[kind].label + ' ' + period + ' progress')
       row.append(labels, meter)
       column.append(row)
     }
     const claimed = Array.isArray(data?.claimed) ? data.claimed.filter(item => typeof item === 'string') : []
-    const complete = QUESTS.filter(kind => validCount(counts[kind]) && counts[kind] >= QUEST_RULES[kind][period].target).length
-    column.append(element('p', 'admin-muted', complete + ' / 5 complete · ' + claimed.length + ' rewards claimed'))
+    const complete = QUEST_KINDS.filter(kind => validCount(counts[kind]) && counts[kind] >= QUEST_RULES[kind][period].target).length
+    column.append(element('p', 'admin-muted', complete + ' / ' + QUEST_KINDS.length + ' complete · ' + claimed.length + ' rewards claimed'))
     grid.append(column)
   }
   section.append(grid)
@@ -102,10 +96,11 @@ function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly un
     const entry = record(item)
     if (!entry || !validCount(entry.week) || !isCarId(entry.car) || !validCount(entry.rank) || !validCount(entry.entrants) ||
         entry.rank < 1 || entry.entrants < entry.rank || typeof entry.revealed !== 'boolean') return []
-    try { weeklyCup(entry.week); return [entry as unknown as RacerCardAward] } catch { return [] }
+    if (!isWeeklyCupId(entry.week)) return []
+    return [{ week: entry.week, car: entry.car, rank: entry.rank, entrants: entry.entrants, revealed: entry.revealed }]
   })
   const cardGrid = createUiSurface('div', 'admin-player-card-grid', 'dense')
-  for (const card of cards.slice(-RECENT_CARDS).reverse()) cardGrid.append(cardTile(card))
+  for (const card of cards.sort((a, b) => b.week - a.week).slice(0, RECENT_CARDS)) cardGrid.append(cardTile(card))
   if (cards.length) {
     const label = cards.length + ' racer card' + (cards.length === 1 ? '' : 's')
     section.append(element('p', 'admin-muted admin-player-collection-count', label + (cards.length > RECENT_CARDS ? ' · latest ' + RECENT_CARDS : '')))
@@ -134,14 +129,14 @@ function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly un
     }
     section.append(seasonSection)
   }
-  const outfits = [...new Set(rawOutfits.filter((id): id is string => typeof id === 'string' && isCarId(id.split(':')[0]) && id !== id.split(':')[0] + ':default'))]
+  const outfits = [...new Set(rawOutfits.filter(isCollectibleOutfit))]
   if (outfits.length) {
     section.append(element('p', 'admin-muted admin-player-collection-count', outfits.length + ' owned outfits'))
     const outfitGrid = createUiSurface('div', 'admin-player-outfit-grid', 'dense')
     for (const id of outfits.slice(0, 8)) {
       const car = outfitCar(id)
       if (!car) continue
-      const rarity = RACER_CARD_RARITIES.find(value => id === car + ':s1-' + value.toLowerCase().replace(' ', '-'))
+      const rarity = RACER_CARD_RARITIES.find(value => id === racerCardOutfit(car, value))
       const art = element('img', 'admin-player-outfit-art')
       art.src = racerArtwork(car, rarity)
       art.alt = CAR_SPECS[car].name + ' racer outfit'
@@ -166,16 +161,14 @@ function cardTile(card: RacerCardAward): HTMLElement {
   art.alt = CAR_SPECS[car].name + ' ' + rarity + ' racer card'
   art.loading = 'lazy'
   tile.append(art, element('span', 'admin-player-card-rarity', rarity), element('strong', '', cup.title),
-    element('span', 'admin-muted', CAR_LABEL[car] + ' · #' + card.rank + ' of ' + card.entrants))
+    element('span', 'admin-muted', CAR_SPECS[car].name + ' · #' + card.rank + ' of ' + card.entrants))
   return tile
 }
 
 function outfitLabel(id: string, car: CarId): string {
-  if (id === car + ':s1-common') return CAR_LABEL[car] + ' Common card'
-  if (id === car + ':s1-rare') return CAR_LABEL[car] + ' Rare card'
-  if (id === car + ':s1-super-rare') return CAR_LABEL[car] + ' Super Rare card'
-  if (id === car + ':s1-legendary') return CAR_LABEL[car] + ' Legendary card'
-  if (id === car + ':podium-racer') return CAR_LABEL[car] + ' Podium racer'
+  const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === id)
+  if (rarity) return CAR_SPECS[car].name + ' ' + rarity + ' card'
+  if (id === podiumOutfit(car)) return CAR_SPECS[car].name + ' Podium racer'
   const suffix = id.slice(car.length + 1)
   return suffix.split('-').map(word => word ? word.charAt(0).toUpperCase() + word.slice(1) : '').join(' ')
 }

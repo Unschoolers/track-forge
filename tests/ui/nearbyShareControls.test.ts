@@ -25,6 +25,38 @@ const result: RaceResult = {
 }
 
 describe('Nearby sharing and rematch controls', () => {
+  it('lets the host configure a rematch before starting it', () => {
+    const setLaps = vi.fn()
+    const setWeather = vi.fn()
+    const start = vi.fn()
+    const nearby = {
+      snapshot: () => ({ phase: 'racing', role: 'host', purpose: 'race', track: 'Figure eight',
+        laps: 3, configurableLaps: 3, lighting: 'day', weather: 'clear', hostCar: null,
+        canRematch: true, error: null }),
+      setLaps, setWeather, start,
+    } as unknown as NearbyRace
+    const modal = createNearbyRaceModal(nearby, {
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
+      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
+      downloadDiagnostics: vi.fn(async () => true),
+    })
+
+    expect(modal.querySelector('[aria-label="Host race settings"]')).not.toBeNull()
+    expect(modal.querySelector('[data-action="nearby-start"]')).not.toBeNull()
+    expect(setLaps).not.toHaveBeenCalled()
+    expect(setWeather).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+
+    modal.querySelector<HTMLButtonElement>('[data-action="nearby-laps-increase"]')?.click()
+    modal.querySelector<HTMLButtonElement>('[data-action="nearby-weather-snowstorm"]')?.click()
+    expect(setLaps).toHaveBeenCalledWith(4)
+    expect(setWeather).toHaveBeenCalledWith('snowstorm')
+    expect(start).not.toHaveBeenCalled()
+
+    modal.querySelector<HTMLButtonElement>('[data-action="nearby-start"]')?.click()
+    expect(start).toHaveBeenCalledOnce()
+  })
+
   it.each(['host', 'guest'] as const)('makes staying the safe default for a %s leaving the lobby', role => {
     const actions = { stay: vi.fn(), leave: vi.fn() }
     const confirmation = createNearbyLeaveConfirmation(role, actions)
@@ -54,7 +86,7 @@ describe('Nearby sharing and rematch controls', () => {
       localSlot: () => 0, selectLobbyCar, setLobbyReady,
     } as unknown as NearbyRace
     const modal = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(), scanTracks: vi.fn(),
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
       saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
       downloadDiagnostics,
     })
@@ -94,7 +126,7 @@ describe('Nearby sharing and rematch controls', () => {
       localSlot: () => localSlot, selectLobbyCar, setLobbyReady,
     } as unknown as NearbyRace
     const modal = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(), scanTracks: vi.fn(),
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
       saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
       downloadDiagnostics: vi.fn(async () => true),
     })
@@ -120,7 +152,7 @@ describe('Nearby sharing and rematch controls', () => {
   it('shows host-selectable Day/Night choices for normal races and Cups', async () => {
     const nearby = new NearbyRace(transport, () => true)
     const actions = {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(), scanTracks: vi.fn(),
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
       saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
       downloadDiagnostics: vi.fn(async () => true),
     }
@@ -134,6 +166,10 @@ describe('Nearby sharing and rematch controls', () => {
       expect(night?.getAttribute('aria-pressed')).toBe('false')
       night?.click()
       expect(nearby.snapshot().lighting).toBe('night')
+      modal.querySelector<HTMLButtonElement>('[data-action="nearby-weather-snowstorm"]')?.click()
+      modal.querySelector<HTMLButtonElement>('[data-action="nearby-cars-host"]')?.click()
+      modal.querySelector<HTMLButtonElement>('[data-action="nearby-laps-increase"]')?.click()
+      expect(nearby.snapshot()).toMatchObject({ weather: 'snowstorm', hostCar: 'blue', laps: 3 })
       nearby.close()
       nearby.hostCup([nearbyTrack, nearbyTrack], 'blue', 2)
       await vi.waitFor(() => expect(nearby.snapshot().phase).toBe('hosting'))
@@ -146,16 +182,14 @@ describe('Nearby sharing and rematch controls', () => {
     }
   })
 
-  it('separates track discovery from race actions and preserves their callbacks', () => {
+  it('keeps Multiplayer focused on racing and preserves host and join actions', () => {
     const nearby = new NearbyRace(transport, () => true)
-    const scanTracks = vi.fn()
     const chooseTrack = vi.fn()
     const configureCup = vi.fn()
     const scan = vi.fn()
-    const openMarket = vi.fn()
     try {
       const modal = createNearbyRaceModal(nearby, {
-        close: vi.fn(), chooseTrack, configureCup, scan, scanTracks, openMarket,
+        close: vi.fn(), chooseTrack, configureCup, scan,
         saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
         downloadDiagnostics: vi.fn(async () => true),
       })
@@ -164,10 +198,9 @@ describe('Nearby sharing and rematch controls', () => {
       expect(modal.textContent).not.toContain('Your topper')
       expect(modal.querySelector('[data-action="nearby-back"]')).not.toBeNull()
       const groups = [...modal.querySelectorAll('.nearby-entry-section')]
-      expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Tracks', 'Race'])
-      expect(groups.map(group => group.getAttribute('data-ui-surface'))).toEqual(['dense', 'dense'])
+      expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Race'])
+      expect(groups.map(group => group.getAttribute('data-ui-surface'))).toEqual(['dense'])
       expect(groups.map(group => [...group.querySelectorAll('button')].map(control => control.dataset.action))).toEqual([
-        ['nearby-receive-track', 'nearby-market'],
         ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan'],
       ])
       const host = modal.querySelector<HTMLButtonElement>('[data-action="nearby-choose-track"]')
@@ -179,10 +212,7 @@ describe('Nearby sharing and rematch controls', () => {
       expect(configureCup).toHaveBeenCalledOnce()
       modal.querySelector<HTMLButtonElement>('[data-action="nearby-scan"]')?.click()
       expect(scan).toHaveBeenCalledOnce()
-      modal.querySelector<HTMLButtonElement>('[data-action="nearby-receive-track"]')?.click()
-      expect(scanTracks).toHaveBeenCalledOnce()
-      modal.querySelector<HTMLButtonElement>('[data-action="nearby-market"]')?.click()
-      expect(openMarket).toHaveBeenCalledOnce()
+      expect(modal.querySelector('[data-action="nearby-receive-track"], [data-action="nearby-market"]')).toBeNull()
     } finally {
       nearby.destroy()
     }
@@ -231,7 +261,7 @@ describe('Nearby sharing and rematch controls', () => {
       }
       const hostResults = createNearbyRaceResults(host, result, hostActions)
       const raceButton = hostResults.element.querySelector<HTMLButtonElement>('[data-action="nearby-race-again"]')
-      expect(raceButton?.textContent).toBe('RACE AGAIN')
+      expect(raceButton?.textContent).toBe('NEXT RACE')
       expect(raceButton?.disabled).toBe(true)
       expect(hostResults.element.querySelector('[data-action="nearby-next-track"]')).not.toBeNull()
       hostResults.element.querySelector<HTMLButtonElement>('[data-action="nearby-leave-room"]')?.click()

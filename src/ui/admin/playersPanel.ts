@@ -31,16 +31,17 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   const form = element('form', 'admin-player-form')
   form.addEventListener('submit', event => { event.preventDefault(); void load() })
   form.append(mode, field, submit)
-  lookup.append(form, element('p', 'admin-muted', 'Exact matches only · Read-only player data'), status)
+  lookup.append(form, element('p', 'admin-muted', 'Exact matches only · Read-only player data'))
   const change = button('Find another player', 'admin-player-change', () => {
     lookup.hidden = false
     change.hidden = true
+    status.classList.remove('admin-sr-only')
     status.textContent = ''
     field.focus()
     field.select()
   }, 'tf-menu-action')
   change.hidden = true
-  root.append(lookup, change, details)
+  root.append(lookup, status, change, details)
   let busy = false
 
   async function load(): Promise<void> {
@@ -61,19 +62,13 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
       const progress = data.progress as Record<string, unknown>
       const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
       const id = mode.value === 'id' && typeof data.id === 'string' ? data.id : undefined
-      const record = element('details', 'admin-record')
-      record.append(element('summary', '', 'Technical details'))
-      for (const [key, label] of [
-        ['quests', 'Quest progress'], ['paintGarage', 'Paint garage'], ['ownedOutfits', 'Owned outfits'],
-        ['equippedOutfits', 'Equipped outfits'], ['vintageSkin', 'Vintage skin'], ['seasonalProgress', 'Seasonal progress'],
-        ['racerCards', 'Racer cards'], ['driverProgress', 'Driver progress'],
-      ] as const) appendSection(record, label, progress[key])
-      details.append(playerProfile(name, id, progress, record))
+      details.append(playerProfile(name, id, progress, technicalDetails(progress)))
       details.hidden = false
       lookup.hidden = true
       change.hidden = false
       if (root.isConnected) change.focus({ preventScroll: true })
       status.textContent = 'Player progress loaded.'
+      status.classList.add('admin-sr-only')
     } catch (error) {
       if (isCurrent()) status.textContent = error instanceof Error ? error.message : 'Player lookup failed.'
     } finally {
@@ -82,6 +77,17 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     }
   }
   return root
+}
+
+function technicalDetails(progress: Record<string, unknown>) {
+  const record = element('details', 'admin-record')
+  record.append(element('summary', '', 'Technical details'))
+  for (const [key, label] of [
+    ['quests', 'Quest progress'], ['paintGarage', 'Paint garage'], ['ownedOutfits', 'Owned outfits'],
+    ['equippedOutfits', 'Equipped outfits'], ['vintageSkin', 'Vintage skin'], ['seasonalProgress', 'Seasonal progress'],
+    ['racerCards', 'Racer cards'], ['driverProgress', 'Driver progress'],
+  ] as const) appendSection(record, label, progress[key])
+  return record
 }
 
 function appendSection(parent: HTMLElement, label: string, value: unknown): void {

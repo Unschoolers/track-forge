@@ -10,7 +10,7 @@ describe('admin overview recent summaries', () => {
       ? { items: Array.from({ length: 4 }, (_, index) => ({ name: `Track ${index}`, author: 'Driver', publishedAt: 1_700_000_000_000, shortCode: 'ABC12', score: 4, hidden: false })) }
       : { items: Array.from({ length: 4 }, (_, index) => ({ title: `Notice ${index}`, body: 'Private message content', createdAt: 1_700_000_000_000, sprayCans: 2, audience: 15, state: 'sent' })) }))
     const open = vi.fn()
-    const panel = overviewRecent(request as never, open)
+    const panel = overviewRecent(request, open)
     await flush()
 
     expect(request).toHaveBeenCalledWith('market', { action: 'list' })
@@ -29,7 +29,7 @@ describe('admin overview recent summaries', () => {
     const request = vi.fn((route: string) => route === 'market'
       ? Promise.reject(new Error('Marketplace offline.'))
       : Promise.resolve({ items: [] }))
-    const panel = overviewRecent(request as never, vi.fn())
+    const panel = overviewRecent(request, vi.fn())
     await flush()
 
     const statuses = panel.querySelectorAll('[role="alert"], [role="status"]')

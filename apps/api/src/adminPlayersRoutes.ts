@@ -1,4 +1,4 @@
-import { app } from '@azure/functions'
+import { app, type InvocationContext } from '@azure/functions'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
@@ -28,6 +28,30 @@ function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readPr
   }
 }
 
+async function playerDetails(config: ReturnType<typeof getConfig>, id: string,
+  stored: NonNullable<Awaited<ReturnType<typeof readProgress>>>, context: InvocationContext) {
+  const progress = readOnlyProgress(stored)
+  const [nameResult, presenceResult, historyResult] = await Promise.allSettled([
+    registeredPlayerName(config, id),
+    readPlayerLastConnectedAt(config, id),
+    readPaintHistoryPage(config, id, (stored.paintSequence ?? 0) + 1, 5),
+  ])
+  if (nameResult.status === 'rejected') throw nameResult.reason
+  let recentPaint: { type: string; at: number; delta: number }[] = []
+  if (historyResult.status === 'fulfilled') {
+    recentPaint = historyResult.value.items.map(transaction => ({ type: transaction.type, at: transaction.timestamp,
+      delta: Object.values(transaction.delta).reduce((total, amount) => total + (amount ?? 0), 0) }))
+  } else {
+    context.error('Player lookup paint history enrichment unavailable.', historyResult.reason instanceof Error ? historyResult.reason.name : 'Unknown error')
+  }
+  const presenceStatus = presenceResult.status === 'fulfilled' ? 'available' : 'unavailable'
+  if (presenceResult.status === 'rejected')
+    context.error('Player lookup presence enrichment unavailable.', presenceResult.reason instanceof Error ? presenceResult.reason.name : 'Unknown error')
+  const enrichedProgress = { ...progress, lastConnectedAt: presenceResult.status === 'fulfilled' ? presenceResult.value : null,
+    recentPaint, optionalData: { presence: presenceStatus, paintHistory: historyResult.status === 'fulfilled' ? 'available' : 'unavailable' } }
+  return { displayName: nameResult.value, progress: enrichedProgress }
+}
+
 export const adminPlayersHandler = createAdminRouteHandler({
   methods: ['POST'],
   errorMessage: 'Player lookup unavailable.',
@@ -50,26 +74,8 @@ export const adminPlayersHandler = createAdminRouteHandler({
     }
     const stored = await readProgress(config, id)
     if (!stored) return response(404, { error: 'Player not found.' }, origin)
-    const progress = readOnlyProgress(stored)
-    const [nameResult, presenceResult, historyResult] = await Promise.allSettled([
-      registeredPlayerName(config, id),
-      readPlayerLastConnectedAt(config, id),
-      readPaintHistoryPage(config, id, (stored.paintSequence ?? 0) + 1, 5),
-    ])
-    if (nameResult.status === 'rejected') throw nameResult.reason
-    let recentPaint: { type: string; at: number; delta: number }[] = []
-    if (historyResult.status === 'fulfilled') {
-      recentPaint = historyResult.value.items.map(transaction => ({ type: transaction.type, at: transaction.timestamp,
-        delta: Object.values(transaction.delta).reduce((total, amount) => total + (amount ?? 0), 0) }))
-    } else {
-      context.error('Player lookup paint history enrichment unavailable.', historyResult.reason instanceof Error ? historyResult.reason.name : 'Unknown error')
-    }
-    const presenceStatus = presenceResult.status === 'fulfilled' ? 'available' : 'unavailable'
-    if (presenceResult.status === 'rejected')
-      context.error('Player lookup presence enrichment unavailable.', presenceResult.reason instanceof Error ? presenceResult.reason.name : 'Unknown error')
-    const enrichedProgress = { ...progress, lastConnectedAt: presenceResult.status === 'fulfilled' ? presenceResult.value : null,
-      recentPaint, optionalData: { presence: presenceStatus, paintHistory: historyResult.status === 'fulfilled' ? 'available' : 'unavailable' } }
-    return response(200, { ...(body.mode === 'id' ? { id } : {}), displayName: nameResult.value, progress: enrichedProgress }, origin)
+    const { displayName, progress } = await playerDetails(config, id, stored, context)
+    return response(200, { ...(body.mode === 'id' ? { id } : {}), displayName, progress }, origin)
   },
 })
 

@@ -36,7 +36,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private readonly skinByTexture = new Map<string, SeasonalVehicleBitmap>()
   private readonly metallic: VehicleMetallicReflections | undefined
 
-  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, nearbyPaints: readonly { car: CarId; paint: PaintChoice }[] = [], private readonly skin?: SeasonalVehicleBitmap, private readonly sun?: RaceSun, private readonly rarityEffects?: PaintRarityEffects, reflectionLight?: MetallicReflectionLight, private readonly neonColor?: PaintColor, nearbySkins: readonly { car: CarId; skin: VehicleSkinId }[] = []) {
+  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, nearbyPaints: readonly { car: CarId; paint: PaintChoice; local?: boolean }[] = [], private readonly skin?: SeasonalVehicleBitmap, private readonly sun?: RaceSun, private readonly rarityEffects?: PaintRarityEffects, reflectionLight?: MetallicReflectionLight, private readonly neonColor?: PaintColor, nearbySkins: readonly { car: CarId; skin: VehicleSkinId }[] = []) {
     this.metallic = reflectionLight?.dynamic ? new VehicleMetallicReflections(scene, reflectionLight) : undefined
     try {
       if (skin) this.skins.set(skin.id, skin)
@@ -53,7 +53,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   }
 
   private stageVehicles(resolve: typeof getVehicleBitmap, garage: PaintGarage | undefined,
-    nearbyPaints: readonly { car: CarId; paint: PaintChoice }[], night: boolean): void {
+    nearbyPaints: readonly { car: CarId; paint: PaintChoice; local?: boolean }[], night: boolean): void {
     const { scene } = this
     for (const car of CAR_IDS) {
       const bitmap = resolve(car)
@@ -80,10 +80,11 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   }
 
   private stagePaints(car: CarId, bitmap: NonNullable<ReturnType<typeof getVehicleBitmap>>, garage: PaintGarage | undefined,
-    nearbyPaints: readonly { car: CarId; paint: PaintChoice }[], night: boolean): void {
+    nearbyPaints: readonly { car: CarId; paint: PaintChoice; local?: boolean }[], night: boolean): void {
     const { scene, metallic } = this
     const equipped = getCarPaint(garage, car).equipped
-    this.playerPaints.set(car, equipped)
+    const playerPaint = nearbyPaints.find(choice => choice.local && choice.car === car)?.paint ?? equipped
+    this.playerPaints.set(car, playerPaint)
     const paints = new Set([equipped, ...nearbyPaints.filter(choice => choice.car === car).map(choice => choice.paint)])
     for (const paint of paints) {
       if (paint === 'factory') continue
@@ -97,7 +98,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
         this.paintKeys.add(paintedKey)
       }
       this.sun?.texture(paintedKey, car)
-      if (paint === equipped) this.playerPaintKeys.set(car, paintedKey)
+      if (paint === playerPaint) this.playerPaintKeys.set(car, paintedKey)
     }
   }
 

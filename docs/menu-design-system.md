@@ -187,7 +187,7 @@ New or materially changed destinations need a captured visual review at 320px po
 
 ### Player hub migration — first slice
 
-Home exposes Discover directly when cloud progress is available. The same marketplace modal and signed import service serve both Discover and the existing Nearby shortcut. Closing Discover (including Android Back) returns to its entry point; it must never open an unrelated lobby. Race Again is the sole primary action when the previous race is available; Race is primary otherwise. Existing Race, Cup, editor, Garage and Nearby routes remain intact. This slice does not introduce community rankings, online dependencies for local racing, or a new routing framework. Validate narrow component and navigation contracts plus 320px portrait and short landscape captures before approving the visual change.
+Home exposes Discover directly when cloud progress is available. The same marketplace modal and signed import service serve Home and the track library. Closing Discover (including Android Back) returns to its entry point; it must never open an unrelated lobby. Race Again is the sole primary action when the previous race is available; Race is primary otherwise. Existing Race, Cup, editor, Garage and Nearby routes remain intact. This slice does not introduce community rankings, online dependencies for local racing, or a new routing framework. Validate narrow component and navigation contracts plus 320px portrait and short landscape captures before approving the visual change.
 
 ### Player hub migration — Play layout
 

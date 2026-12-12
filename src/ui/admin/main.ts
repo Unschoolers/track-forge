@@ -289,26 +289,25 @@ async function switchTab(next: typeof tab): Promise<void> {
 }
 function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
-  if (authenticated && !authBusy && tab === 'overview' && (explicitRefresh || Date.now() - overviewLoadedAt >= 60_000)) {
+  if (!authenticated || authBusy) return Promise.resolve()
+  if (tab === 'overview' && (explicitRefresh || Date.now() - overviewLoadedAt >= 60_000)) {
     overviewPanel = undefined
     renderActiveTab()
   }
   if (isTool(tab)) {
-    if (!authenticated || authBusy) return Promise.resolve()
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
     return Promise.resolve()
   }
-  if (tab === 'lab') {
-    if (!shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) {
-      status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
-      return Promise.resolve()
-    }
-    return loadLab()
-  }
   if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
   if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
-  return loadQueue()
+  if (tab !== 'lab') return loadQueue()
+  return refreshLab(explicitRefresh)
+}
+function refreshLab(explicitRefresh: boolean) {
+  if (shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) return loadLab()
+  status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
+  return Promise.resolve()
 }
 async function loadLab(): Promise<void> {
   if (authBusy || !authenticated) return
