@@ -107,6 +107,15 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     panel.append(row)
     return { attribute, label, minus, plus, value, segments }
   })
+  const tuningDetails = element('details', 'garage-tune-details')
+  tuningDetails.append(element('summary', undefined, 'Numeric details'))
+  const detailRows = new Map<PlayerAttribute, HTMLElement>()
+  for (const attribute of PLAYER_ATTRIBUTES) {
+    const detail = element('p', 'garage-tune-detail')
+    detailRows.set(attribute, detail)
+    tuningDetails.append(detail)
+  }
+  panel.append(tuningDetails, element('p', 'garage-meter-legend', 'Factory points · added points · removed factory points'))
   const modeTabs = element('nav', 'garage-mode-tabs')
   modeTabs.setAttribute('aria-label', 'Garage customization')
   const performanceTab = createMenuAction('Tune', 'garage-performance-tab', () => setTab('performance'))
@@ -366,16 +375,18 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       braking: stats.braking.toFixed(2),
       offroad: `${Math.round(stats.offroad)} u/s`,
     }
-    const descriptions = {
-      speed: 'Configured maximum speed on street',
-      acceleration: 'Configured engine acceleration on street',
-      handling: 'Base tire grip coefficient',
-      braking: 'Base braking traction coefficient',
-      offroad: 'Mean configured maximum speed on dirt, grass and ice',
+    const factoryStats = playerPerformanceValues(selected, DEFAULT_PLAYER_BUILDS[selected])
+    const factoryReadouts = {
+      speed: `${Math.round(factoryStats.speed)} u/s`,
+      acceleration: `${Math.round(factoryStats.acceleration * 10) / 10} u/s²`,
+      handling: factoryStats.handling.toFixed(2),
+      braking: factoryStats.braking.toFixed(2),
+      offroad: `${Math.round(factoryStats.offroad)} u/s`,
     }
     for (const { attribute, label, minus, plus, value, segments } of rows) {
-      label.textContent = `${labels[attribute]} · ${readouts[attribute]}`
-      label.title = descriptions[attribute]
+      label.textContent = labels[attribute]
+      const detail = detailRows.get(attribute)
+      if (detail) detail.textContent = `${labels[attribute]} · Factory ${factoryReadouts[attribute]} · Current ${readouts[attribute]}`
       const points = draft[selected][attribute]
       const factory = DEFAULT_PLAYER_BUILDS[selected][attribute]
       value.textContent = String(points)
@@ -462,8 +473,17 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         const activeAward = awards.find(award => awardOutfit(award) === activeAvatar?.outfitId)
         const activeSeasonal = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === activeAvatar?.outfitId)
         const activeLabel = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) + ' card' : activeSeasonal?.label ?? 'avatar'
-        collectionHeader.append(element('h3', '', spec.name + ' racer collection'),
-          element('p', 'garage-racer-status', activeAvatar ? 'Equipped: ' + CAR_SPECS[activeAvatar.car].name + ' ' + activeLabel : 'No avatar equipped'))
+        const accountAvatar = element('div', 'garage-equipped-avatar')
+        if (activeAvatar) {
+          const portrait = element('img', 'garage-equipped-avatar-art')
+          portrait.src = racerArtwork(activeAvatar.car, activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : undefined)
+          portrait.alt = ''
+          portrait.draggable = false
+          accountAvatar.append(portrait,
+            element('p', 'garage-racer-status', `Equipped account avatar · ${CAR_SPECS[activeAvatar.car].name} ${activeLabel}`),
+            createMenuAction('Clear avatar', 'garage-clear-avatar', () => actions.outfit?.(activeAvatar.car, defaultOutfit(activeAvatar.car))))
+        } else accountAvatar.append(element('p', 'garage-racer-status', 'No avatar equipped'))
+        collectionHeader.append(element('h3', '', spec.name + ' racer collection'), accountAvatar)
         outfitPanel.replaceChildren(collectionHeader)
       }
       renderCollectionHeader()
