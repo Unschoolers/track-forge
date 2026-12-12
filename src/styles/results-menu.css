@@ -432,14 +432,13 @@
 /* One compact shared glass group; no nested optical implementation. */
 .ghost-reaction-picker {
   display: grid;
-  grid-template-columns: repeat(3, minmax(44px, 1fr));
+  grid-template-columns: repeat(4, minmax(44px, 1fr));
   gap: .35rem;
   padding: .35rem;
 }
 .ghost-reaction-picker .button { min-height: 44px; min-width: 0; padding: .25rem; font-size: 1.25rem; }
 .ghost-reaction-picker:has([aria-pressed="true"]) [aria-pressed="false"] { opacity: .8; }
 .ghost-reaction-picker [aria-pressed="true"] { outline: 2px solid var(--menu-accent); outline-offset: -3px; }
-@media (min-width: 380px) { .ghost-reaction-picker { grid-template-columns: repeat(6, minmax(44px, 1fr)); } }
 
 /* Ghost reply: static artwork stays behind the readable, content-only hero. */
 .results-modal.ghost-reply-results {
@@ -469,10 +468,7 @@
 
 /* Reactions are artwork, not additional optical lenses. The dock shares one glass surface. */
 .nearby-reactions { display: grid; gap: .5rem; margin-block: .5rem; }
-.nearby-reaction-dock { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: .2rem; padding: .25rem; }
-@media (max-width: 380px) {
-  .nearby-reaction-dock { grid-template-columns: repeat(3, minmax(44px, 1fr)); }
-}
+.nearby-reaction-dock { display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: .2rem; padding: .25rem; }
 #app .nearby-reaction-dock .button {
   min-width: 44px; min-height: 44px; padding: .15rem; font-size: clamp(1rem, 5vw, 1.65rem);
   font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
@@ -498,3 +494,19 @@
   100% { opacity: 0; transform: translateY(-8px) scale(.9); }
 }
 @media (prefers-reduced-motion: reduce) { .nearby-reaction-pop { animation: none; } }
+.race-reaction {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: middle;
+  pointer-events: none;
+  background: url('../assets/ui/helmet-reactions.webp') 0 var(--reaction-y) / 900% 800% no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .race-reaction { animation: helmet-reaction 900ms steps(9, jump-none) infinite; }
+  .inbox-title .race-reaction { animation-iteration-count: 2; }
+}
+@keyframes helmet-reaction {
+  from { background-position-x: 0%; }
+  to { background-position-x: 100%; }
+}
