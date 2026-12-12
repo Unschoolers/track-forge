@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import type { RaceResult } from '@/application/race/raceSession'
+import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { asTrackId } from '@/domain/model'
 import { createNearbyLeaveConfirmation, createNearbyRaceModal, createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { nearbyTrack } from '../fixtures/nearbyRace'
@@ -217,6 +218,36 @@ describe('Nearby sharing and rematch controls', () => {
     } finally {
       nearby.destroy()
     }
+  })
+
+  it('shows the active transport after the race entry actions and updates its selection', () => {
+    const nearby = new NearbyRace(transport, () => true)
+    let selected: 'android' | 'lan' = 'android'
+    const connections: NearbyConnectionModes = {
+      choices: [
+        { mode: 'android', label: 'ANDROID NEARBY', description: 'Nearby devices · Bluetooth / Wi-Fi Direct' },
+        { mode: 'lan', label: 'LOCAL WI-FI', description: 'Windows + Android · Same Wi-Fi / LAN' },
+      ],
+      current: () => selected,
+      choose: mode => { selected = mode; return true },
+      hostAddress: () => null,
+    }
+    const modal = createNearbyRaceModal(nearby, {
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
+      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
+      downloadDiagnostics: vi.fn(async () => true),
+    }, connections)
+
+    const actions = [...modal.querySelectorAll<HTMLButtonElement>('.nearby-entry-section > button, .nearby-entry-host-actions button')]
+    expect(actions.map(button => button.textContent)).toEqual(['HOST RACE', 'JOIN RACE', 'HOST CUP'])
+    expect(modal.querySelector('.nearby-entry-connection .setup-label')?.textContent).toBe('Transport')
+    const status = modal.querySelector('.nearby-entry-connection [role="status"]')
+    expect(status?.textContent).toContain('Active transport: Android Nearby')
+    expect(modal.querySelector('[data-mode="android"]')?.getAttribute('aria-pressed')).toBe('true')
+    modal.querySelector<HTMLButtonElement>('[data-mode="lan"]')?.click()
+    expect(status?.textContent).toContain('Active transport: Local Wi-Fi')
+    expect(modal.querySelector('[data-mode="lan"]')?.getAttribute('aria-pressed')).toBe('true')
+    nearby.destroy()
   })
 
   it('renders each peer name with its car and falls back only for unnamed racers', () => {

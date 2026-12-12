@@ -23,7 +23,7 @@ it.each([
   { totalXp: 0, nextXp: 500, xp: 0, required: 500, level: 1 },
   { totalXp: 3585, nextXp: 7500, xp: 85, required: 4000, level: 4 },
   { totalXp: 7500, nextXp: 15500, xp: 0, required: 8000, level: 5 },
-])('shows lifetime XP toward level $level while keeping the meter level-relative', ({ totalXp, nextXp, xp, required, level }) => {
+])('shows lifetime XP toward level $level while keeping the meter level-relative', ({ totalXp, nextXp, xp, required }) => {
   const progress = { totalXp, mastery: {}, claimedLevels: [] }
   const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
   const shortcut = createCareerShortcut(progress, vi.fn())
@@ -36,7 +36,7 @@ it.each([
   }
   expect(modal.querySelector('.career-hero')?.textContent).toContain((required - xp).toLocaleString() + ' XP until your next reward')
   expect(modal.querySelector('.career-hero')?.textContent).toContain('LIFETIME XP')
-  expect(modal.querySelector('[data-level="' + level + '"]')?.textContent).toContain(nextXp.toLocaleString() + ' lifetime XP')
+  expect(modal.querySelector('.career-xp-copy')?.textContent).toContain(nextXp.toLocaleString() + ' XP')
 })
 
 it('allows claiming each earned level individually, never locked or claimed nodes', () => {
@@ -54,6 +54,27 @@ it('allows claiming each earned level individually, never locked or claimed node
   expect(handlers.select).toHaveBeenCalledWith('mastery')
   modal.querySelector<HTMLButtonElement>('[data-action="career-more-levels"]')?.click()
   expect(node(9)).not.toBeNull()
+})
+
+it('features the first unclaimed milestone and keeps its earlier rewards reachable', () => {
+  const handlers = actions()
+  const progress = { totalXp: 15500, mastery: {}, claimedLevels: [1, 2, 3, 4] }
+  const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', handlers)
+  const featured = modal.querySelector('.career-next-reward')
+  expect(featured?.textContent).toContain('Level 5 · 25 paint cans')
+  expect(featured?.textContent).toContain('15,500 lifetime XP')
+  featured?.querySelector<HTMLButtonElement>('[data-action="claim-driver-level-5"]')?.click()
+  expect(handlers.claim).toHaveBeenCalledWith(5)
+  expect(modal.querySelector('[data-level="4"]')?.textContent).toContain('Claimed')
+})
+
+it('labels the sample lifetime XP and makes the next 25 can milestone clear', () => {
+  const progress = { totalXp: 8020, mastery: {}, claimedLevels: [1, 2, 3, 4] }
+  const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
+  expect(modal.querySelector('.career-xp-copy')?.textContent).toBe('8,020 / 15,500 XP')
+  expect(modal.querySelector('.career-hero')?.textContent).toContain('LIFETIME XP')
+  expect(modal.querySelector('.career-next-reward')?.textContent).toContain('Level 5 · 25 paint cans')
+  expect(modal.querySelector('.career-next-reward-status')?.textContent).toBe('Locked')
 })
 
 it('displays earned rewards read-only when the account cannot claim', () => {
@@ -82,6 +103,19 @@ it('renders a compact completion meter and opens a suggested race with per-car s
   expect(modal.querySelectorAll('.setup-mastery-indicator')).toHaveLength(3)
   modal.querySelector<HTMLButtonElement>('[data-action="race-mastery-challenge"]')?.click()
   expect(race).toHaveBeenCalledWith(track.id)
+})
+
+it('keeps the recommended mastery race prominent and tucks later objectives away', () => {
+  const track = createStarterTrack(asTrackId('playroom'), 1)
+  const other = createStarterTrack(asTrackId('chapo'), 1)
+  const overview: MasteryOverview = { mastered: 2, total: 36, recommendations: [
+    { track, stars: 4, winningCars: ['blue', 'red', 'green'], goal: 'Win with Yellow', action: 'Race Yellow', bonus: 750, setup: { car: 'yellow', difficulty: 'normal', raceMode: 'normal', raceLaps: 2 } },
+    { track: other, stars: 3, winningCars: ['blue', 'red'], goal: 'Win with Green', action: 'Race Green', bonus: 250, setup: { car: 'green', difficulty: 'normal', raceMode: 'normal', raceLaps: 2 } },
+  ] }
+  const modal = createCareerModal(career, overview, 'mastery', actions())
+  expect(modal.querySelector('.career-mastery-track[data-next-challenge="true"] h4')?.textContent).toBe('Starter Circuit')
+  expect(modal.querySelectorAll('.career-mastery-track')).toHaveLength(2)
+  expect(modal.querySelector('.career-mastery-more')?.hasAttribute('open')).toBe(false)
 })
 
 it('preserves ghost availability alongside a winning-car star', () => {
