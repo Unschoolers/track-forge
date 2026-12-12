@@ -2,13 +2,14 @@ import { app } from '@azure/functions'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
-import { readProgress } from './repository.js'
+import { readPaintHistoryPage, readProgress } from './repository.js'
+import { readPlayerLastConnectedAt } from './playerPresence.js'
 import { resolveChallengeRecipient, registeredPlayerName } from './playerNames.js'
 import { PAINT_COLORS, PAINT_IDS, decodePaintInventory, paintTotal } from '../../../src/domain/progression/carPaint.js'
+import { publicProgress } from './progress.js'
 import { normalizeDisplayName } from '../../../src/domain/track/trackCreator.js'
 
-function readOnlyProgress(progress: Awaited<ReturnType<typeof readProgress>>) {
-  if (!progress) return null
+function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readProgress>>>) {
   const inventory = decodePaintInventory(progress.ledger.inventory)
   if (!inventory || progress.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid player inventory.')
   return {
@@ -23,13 +24,14 @@ function readOnlyProgress(progress: Awaited<ReturnType<typeof readProgress>>) {
     seasonalProgress: progress.seasonalProgress ?? [],
     racerCards: progress.racerCards ?? [],
     driverProgress: progress.driverProgress ?? null,
+    avatarRewards: publicProgress(progress).avatarRewards ?? [],
   }
 }
 
 export const adminPlayersHandler = createAdminRouteHandler({
   methods: ['POST'],
   errorMessage: 'Player lookup unavailable.',
-  handle: async (request, _context, origin) => {
+  handle: async (request, context, origin) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(503, 'Cloud service temporarily unavailable.')
     const body = await readBody(request, 1024)
     if (Object.keys(body).length !== 2 || (body.mode !== 'name' && body.mode !== 'id') || typeof body.value !== 'string')
@@ -48,10 +50,26 @@ export const adminPlayersHandler = createAdminRouteHandler({
     }
     const stored = await readProgress(config, id)
     if (!stored) return response(404, { error: 'Player not found.' }, origin)
-    const displayName = await registeredPlayerName(config, id)
     const progress = readOnlyProgress(stored)
-    if (!progress) return response(404, { error: 'Player not found.' }, origin)
-    return response(200, { ...(body.mode === 'id' ? { id } : {}), displayName, progress }, origin)
+    const [nameResult, presenceResult, historyResult] = await Promise.allSettled([
+      registeredPlayerName(config, id),
+      readPlayerLastConnectedAt(config, id),
+      readPaintHistoryPage(config, id, (stored.paintSequence ?? 0) + 1, 5),
+    ])
+    if (nameResult.status === 'rejected') throw nameResult.reason
+    let recentPaint: { type: string; at: number; delta: number }[] = []
+    if (historyResult.status === 'fulfilled') {
+      recentPaint = historyResult.value.items.map(transaction => ({ type: transaction.type, at: transaction.timestamp,
+        delta: Object.values(transaction.delta).reduce((total, amount) => total + (amount ?? 0), 0) }))
+    } else {
+      context.error('Player lookup paint history enrichment unavailable.', historyResult.reason instanceof Error ? historyResult.reason.name : 'Unknown error')
+    }
+    const presenceStatus = presenceResult.status === 'fulfilled' ? 'available' : 'unavailable'
+    if (presenceResult.status === 'rejected')
+      context.error('Player lookup presence enrichment unavailable.', presenceResult.reason instanceof Error ? presenceResult.reason.name : 'Unknown error')
+    const enrichedProgress = { ...progress, lastConnectedAt: presenceResult.status === 'fulfilled' ? presenceResult.value : null,
+      recentPaint, optionalData: { presence: presenceStatus, paintHistory: historyResult.status === 'fulfilled' ? 'available' : 'unavailable' } }
+    return response(200, { ...(body.mode === 'id' ? { id } : {}), displayName: nameResult.value, progress: enrichedProgress }, origin)
   },
 })
 
