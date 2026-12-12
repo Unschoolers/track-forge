@@ -32,7 +32,15 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   form.addEventListener('submit', event => { event.preventDefault(); void load() })
   form.append(mode, field, submit)
   lookup.append(form, element('p', 'admin-muted', 'Exact matches only · Read-only player data'), status)
-  root.append(lookup, details)
+  const change = button('Find another player', 'admin-player-change', () => {
+    lookup.hidden = false
+    change.hidden = true
+    status.textContent = ''
+    field.focus()
+    field.select()
+  }, 'tf-menu-action')
+  change.hidden = true
+  root.append(lookup, change, details)
   let busy = false
 
   async function load(): Promise<void> {
@@ -62,6 +70,9 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
       ] as const) appendSection(record, label, progress[key])
       details.append(playerProfile(name, id, progress, record))
       details.hidden = false
+      lookup.hidden = true
+      change.hidden = false
+      if (root.isConnected) change.focus({ preventScroll: true })
       status.textContent = 'Player progress loaded.'
     } catch (error) {
       if (isCurrent()) status.textContent = error instanceof Error ? error.message : 'Player lookup failed.'

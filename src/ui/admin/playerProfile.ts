@@ -34,7 +34,8 @@ function identity(name: string, id: string | undefined, progress: Progress) {
 function paintHistory(progress: Progress) {
   const section = createUiSurface('section', 'admin-case admin-history', 'dense')
   section.append(element('h3', '', 'Recent paint activity'))
-  const rows = progress.recentPaint
+  const flags = progress.optionalData as { paintHistory?: string } | undefined
+  const rows = flags?.paintHistory === 'unavailable' ? undefined : progress.recentPaint
   if (!Array.isArray(rows) || !rows.length) {
     section.append(element('p', 'admin-muted', Array.isArray(rows) ? 'No paint activity recorded.' : 'Paint history unavailable.'))
     return section

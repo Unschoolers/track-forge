@@ -31,6 +31,14 @@ async function readPresence(item: ReturnType<ReturnType<typeof cosmosContainer>[
   catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
 }
 
+/** Read one player's daily presence marker without scanning or exposing storage fields. */
+export async function readPlayerLastConnectedAt(config: ApiConfig, userId: string): Promise<number | null> {
+  const row = await readPresence(cosmosContainer(config, 'players').item('inbox-presence', userId));
+  if (!row) return null;
+  validatePresence(row, userId);
+  return row.lastConnectedAt;
+}
+
 /** At most one write per UTC day. Authentication must already have succeeded. */
 export async function notePlayerConnection(config: ApiConfig, userId: string, now: number): Promise<void> {
   const players = cosmosContainer(config, 'players')

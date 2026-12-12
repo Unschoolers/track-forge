@@ -36,3 +36,5 @@
   .admin-history-item time { grid-row: 2; font-size: .82rem; }
   .admin-history-item strong { grid-column: 2; grid-row: 1 / 3; }
 }
+.admin-profile-nav { width: min(calc(100% - .5rem), 27rem); }
+.admin [data-action='admin-player-change'] { justify-self: start; min-height: 44px; font-size: .88rem; }

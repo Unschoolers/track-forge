@@ -4,7 +4,8 @@ import { adminPlayersHandler } from './adminPlayersRoutes.js'
 import { ADMIN_ORIGIN } from './adminIdentity.js'
 import { authorizeModerator } from './adminIdentity.js'
 import { getConfig } from './config.js'
-import { readProgress } from './repository.js'
+import { readPaintHistoryPage, readProgress } from './repository.js'
+import { readPlayerLastConnectedAt } from './playerPresence.js'
 import { registeredPlayerName, resolveChallengeRecipient } from './playerNames.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
 import { HttpError } from './http.js'
@@ -12,7 +13,8 @@ import { HttpError } from './http.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./adminIdentity.js', async importOriginal => ({ ...(await importOriginal<typeof import('./adminIdentity.js')>()), authorizeModerator: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn(() => ({ endpoint: 'test' })) }))
-vi.mock('./repository.js', () => ({ readProgress: vi.fn() }))
+vi.mock('./repository.js', () => ({ readProgress: vi.fn(), readPaintHistoryPage: vi.fn() }))
+vi.mock('./playerPresence.js', () => ({ readPlayerLastConnectedAt: vi.fn() }))
 vi.mock('./playerNames.js', () => ({ registeredPlayerName: vi.fn(), resolveChallengeRecipient: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -28,6 +30,10 @@ const progress = {
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(readProgress).mockResolvedValue(progress)
+  vi.mocked(readPaintHistoryPage).mockResolvedValue({ items: [
+    { id: 'paint:quest:private-source', kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: 2, timestamp: 1_800_000_000_000, type: 'quest-reward', sourceId: 'private-source', delta: { blue: 3 } },
+  ] })
+  vi.mocked(readPlayerLastConnectedAt).mockResolvedValue(1_799_999_999_999)
   vi.mocked(resolveChallengeRecipient).mockResolvedValue('12345')
   vi.mocked(registeredPlayerName).mockResolvedValue('Driver Name')
 })
@@ -39,6 +45,12 @@ it('resolves exact display names and returns counted inventory without exposing 
   expect(response.jsonBody).not.toHaveProperty('id')
   expect(response.jsonBody.progress.inventory.items).toContainEqual({ color: 'blue', label: 'Blue', quantity: 15 })
   expect(resolveChallengeRecipient).toHaveBeenCalledWith(getConfig(), 'Driver Name')
+  expect(response.jsonBody.progress).toMatchObject({ lastConnectedAt: 1_799_999_999_999,
+    recentPaint: [{ type: 'quest-reward', at: 1_800_000_000_000, delta: 3 }],
+    optionalData: { presence: 'available', paintHistory: 'available' } })
+  expect(response.jsonBody.progress.recentPaint[0]).not.toHaveProperty('sourceId')
+  expect(response.jsonBody.progress.recentPaint[0]).not.toHaveProperty('id')
+  expect(readPaintHistoryPage).toHaveBeenCalledWith(getConfig(), '12345', (progress.paintSequence ?? 0) + 1, 5)
 })
 
 it('supports numeric account ID lookup and filters private storage fields', async () => {
@@ -52,10 +64,21 @@ it('supports numeric account ID lookup and filters private storage fields', asyn
 it('requires owner authorization and reports absent names or progress', async () => {
   vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'denied'))
   expect(await adminPlayersHandler(request({ mode: 'id', value: '12345' }), context)).toMatchObject({ status: 403 })
+  expect(readPlayerLastConnectedAt).not.toHaveBeenCalled()
+  expect(readPaintHistoryPage).not.toHaveBeenCalled()
   vi.mocked(resolveChallengeRecipient).mockResolvedValueOnce(null)
   expect(await adminPlayersHandler(request({ mode: 'name', value: 'Missing Name' }), context)).toMatchObject({ status: 404 })
   vi.mocked(readProgress).mockResolvedValueOnce(null)
   expect(await adminPlayersHandler(request({ mode: 'id', value: '98765' }), context)).toMatchObject({ status: 404 })
+})
+
+it('keeps the core lookup available when optional presence or history reads fail', async () => {
+  vi.mocked(readPlayerLastConnectedAt).mockRejectedValueOnce(new Error('presence unavailable'))
+  vi.mocked(readPaintHistoryPage).mockRejectedValueOnce(new Error('history unavailable'))
+  const result = await adminPlayersHandler(request({ mode: 'name', value: 'Driver Name' }), context)
+  expect(result).toMatchObject({ status: 200, jsonBody: { displayName: 'Driver Name', progress: {
+    lastConnectedAt: null, recentPaint: [], optionalData: { presence: 'unavailable', paintHistory: 'unavailable' },
+  } } })
 })
 
 it('rejects invalid IDs, bad origins, and unsupported methods', async () => {
