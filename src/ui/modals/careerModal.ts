@@ -29,6 +29,7 @@ function careerHero(progress: DriverProgressSnapshot): HTMLElement {
   info.append(element('span', 'career-kicker', 'NEXT CHECKPOINT'),
     element('h3', undefined, 'Level ' + (level + 1)),
     createCareerProgressBar(xp, required),
+    element('span', 'career-kicker career-lifetime-label', 'LIFETIME XP'),
     element('p', 'career-xp-copy', formatCareerXp(progress.totalXp, current)),
     element('p', 'career-xp-copy', (required - xp).toLocaleString() + ' XP until your next reward'))
   hero.append(marker, info)
