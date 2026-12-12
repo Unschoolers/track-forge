@@ -25,17 +25,15 @@
 .market-owned-label { display: block; width: 100%; padding: .45rem; font-size: .78rem; color: var(--menu-muted); }
 .market-sort, .market-votes { display: flex; align-items: center; gap: .2rem; }
 .market-sort .setup-choice, .market-votes .setup-choice { min-width: 44px; min-height: 44px; }
-.track-market-modal .market-card { display: grid; grid-template-rows: minmax(0, 1fr) auto; align-content: start; min-height: 13rem; gap: .15rem; }
+.track-market-modal .market-card { display: grid; grid-template-rows: minmax(0, 1fr) auto; align-content: start; min-height: 0; gap: .15rem; }
 .track-library-modal.track-market-modal .market-card-content { cursor: default; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; padding: .45rem .35rem .2rem; }
-.track-market-modal .market-card-content .track-card-copy { align-content: center; grid-template-rows: none; min-width: 0; gap: .22rem; padding: .2rem .25rem; }
-.track-market-modal .market-card .track-preview { height: 5.4rem; padding: .4rem; }
+.track-market-modal .market-card-content .track-card-copy { align-content: start; grid-template-rows: none; min-width: 0; gap: .12rem; padding: .2rem .25rem; }
+.track-market-modal .market-card .track-preview { height: 4.5rem; padding: .4rem; }
 .track-market-modal .market-card-with-safety .track-preview { padding-inline-end: 2.5rem; }
 .track-market-modal .market-card:only-child { grid-column: 1 / -1; }
 .track-library-modal.track-market-modal .market-card:only-child .market-card-content { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); align-items: center; }
-.track-market-modal .market-identity-meta { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .2rem .45rem; min-width: 0; }
 .track-market-modal .market-track-code, .track-market-modal .market-ghost-time, .track-market-modal .market-track-tags { color: var(--menu-muted); font-size: .68rem; line-height: 1.35; overflow-wrap: anywhere; }
 .track-market-modal .market-track-code { color: #fff; font-variant-numeric: tabular-nums; font-weight: 750; letter-spacing: .08em; }
-.track-market-modal .market-ghost-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .track-market-modal .market-preview-unavailable { display: grid; place-items: center; text-align: center; font-size: .7rem; color: var(--menu-muted); }
 .track-market-modal .market-track-actions { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-content: end; align-items: center; gap: .25rem; padding: .25rem .35rem .5rem; }
 .track-market-modal .market-track-actions .tf-menu-action { width: 100%; min-width: 0; padding-inline: .25rem; }
@@ -97,7 +95,6 @@
   .track-library-modal.track-market-modal .market-list { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
   .track-library-modal.track-market-modal .market-card { grid-template-columns: minmax(0, 1fr) minmax(9rem, 27%); grid-template-rows: auto; align-items: center; }
   .track-library-modal.track-market-modal .market-card-content { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); grid-template-rows: auto; align-items: center; }
-  .track-market-modal .market-card { min-height: 0; }
   .track-market-modal .market-card .track-preview { height: 5rem; }
   .track-market-modal .market-card-more { inset-inline-end: auto; inset-inline-start: .25rem; }
   .track-market-modal .market-card-with-safety .track-preview { padding-inline: 2.6rem .4rem; }
