@@ -200,7 +200,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       const grid = element('div', 'garage-neon-grid')
       grid.setAttribute('role', 'group')
       grid.setAttribute('aria-label', 'Neon color')
-      const colors: readonly (PaintColor | undefined)[] = [undefined, 'cyan', 'blue', 'violet', 'magenta', 'red', 'orange', 'yellow', 'green', 'white']
+      const colors: readonly (PaintColor | undefined)[] = [undefined, 'lime', 'cyan', 'blue', 'violet', 'magenta', 'red', 'orange', 'yellow', 'green', 'white']
       for (const color of colors) {
         const name = color ? PAINT_COLORS[color].label : 'Auto'
         const choice = createMenuAction(name, `garage-neon-${color ?? 'auto'}`, () => {

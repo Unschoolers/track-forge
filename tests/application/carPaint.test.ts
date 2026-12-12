@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAR_PALETTE, PAINT_IDS, createPaintInventory, decodePaintGarage, getCarPaint, selectCarPaint } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, PAINT_COLORS, PAINT_IDS, createPaintInventory, decodePaintGarage, getCarPaint, selectCarPaint } from '@/domain/progression/carPaint'
 import { newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
 import { QuestService } from '@/application/progression/questService'
 import { recolorBodyPixels } from '@/presentation/vehiclePaintArt'
@@ -19,6 +19,16 @@ describe('paint shop', () => {
     const purchased = selectCarPaint(undefined, { ...createPaintInventory(), [paint]: cost }, 'blue', paint)
     expect(purchased?.inventory[paint]).toBe(0)
     expect(purchased?.garage.blue?.owned).toContain(paint)
+  })
+
+  it('keeps common unlock IDs while swapping their displayed colors', () => {
+    expect(PAINT_COLORS[CAR_PALETTE.blue[0]].label).toBe('Lime')
+    expect(PAINT_COLORS[CAR_PALETTE.green[0]].label).toBe('Cyan')
+    const garage = { blue: { owned: ['cyan'], equipped: 'cyan' }, green: { owned: ['lime'], equipped: 'lime' } } as const
+    const inventory = createPaintInventory()
+    expect(selectCarPaint(garage, inventory, 'blue', 'cyan')?.inventory).toEqual(inventory)
+    expect(selectCarPaint(garage, inventory, 'green', 'lime')?.inventory).toEqual(inventory)
+    expect(decodePaintGarage(garage)).toEqual(garage)
   })
 
   it('charges once per car and offers free re-equipping and factory reset', () => {
