@@ -58,7 +58,7 @@ it('requires a winning reply to the same signed course and lap count, including 
 it('only accepts preset reaction IDs', () => {
   const event = { kind: 'track-challenge', sender: 'Julien', senderKey: 'a'.repeat(64),
     trackName: 'Rally', revision: 'b'.repeat(64), targetTime: 42 }
-  for (const reaction of ['kiss', 'smile', 'cry', 'angry', 'skull', 'peace']) {
+  for (const reaction of ['kiss', 'smile', 'cry', 'angry', 'skull', 'peace', 'cool', 'taunt']) {
     expect(decodeTrackChallengeEvent({ ...event, reaction })).toEqual({ ...event, reaction })
   }
   expect(decodeTrackChallengeEvent({ ...event, reaction: 'custom text' })).toBeNull()

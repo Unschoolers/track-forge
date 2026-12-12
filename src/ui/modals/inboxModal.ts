@@ -10,7 +10,7 @@ import { racerCardRarity } from '@/domain/progression/racerCards'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 
-import { RACE_REACTIONS } from '@/domain/progression/trackChallenge'
+import { createRaceReaction } from '@/ui/components/raceReaction'
 
 interface InboxAccess {
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
@@ -31,7 +31,7 @@ function copy(message: InboxMessage): { title: string; description: string; acti
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
     case 'admin-announcement': return { title: event.title, description: event.body }
     case 'friend-request': return { title: event.sender + ' wants to be your friend', description: 'Become friends to share track challenges.', action: 'View friend request' }
-    case 'track-challenge': return { title: event.sender + ' challenged you!' + (event.reaction ? ' ' + RACE_REACTIONS[event.reaction] : ''), description: 'Try to beat my score! · ' + event.trackName + ' · Target ' + formatRaceTime(event.targetTime), action: 'Race challenge' }
+    case 'track-challenge': return { title: event.sender + ' challenged you!', description: 'Try to beat my score! · ' + event.trackName + ' · Target ' + formatRaceTime(event.targetTime), action: 'Race challenge' }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
 }
@@ -90,10 +90,11 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       const date = element('time', 'inbox-date', new Date(message.createdAt).toLocaleDateString())
       date.dateTime = new Date(message.createdAt).toISOString()
       const heading = element('h3', 'inbox-title', labels.title)
+      const event = message.event
+      if (event.kind === 'track-challenge' && event.reaction) heading.append(' ', createRaceReaction(event.reaction))
       if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
       row.append(date, heading, element('p', 'inbox-description', labels.description))
       const actions = element('div', 'inbox-actions')
-      const event = message.event
       if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
       if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
       if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
