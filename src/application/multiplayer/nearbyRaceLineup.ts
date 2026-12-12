@@ -18,7 +18,7 @@ interface LocalCosmetics {
 }
 
 /** Construct a single host-authoritative lineup, including unique spawn positions. */
-export function createHostLineup(local: LocalCosmetics & { car: CarId; identity: PlayerIdentity }, guests: ReadonlyMap<string, number>, lobby: NearbyLobby) {
+export function createHostLineup(local: LocalCosmetics & { car: CarId; identity: PlayerIdentity }, guests: ReadonlyMap<string, number>, lobby: NearbyLobby, matchHostCar = false) {
   const cars: (CarId | null)[] = Array(MAX_PLAYERS).fill(null)
   const identities: (PlayerIdentity | null)[] = Array(MAX_PLAYERS).fill(null)
   const names: (string | null)[] = Array(MAX_PLAYERS).fill(null)
@@ -34,9 +34,9 @@ export function createHostLineup(local: LocalCosmetics & { car: CarId; identity:
   for (const [id, slot] of guests) {
     const guest = lobby.peer(id)
     if (!guest) return
-    cars[slot] = guest.car
+    cars[slot] = matchHostCar ? local.car : guest.car
     identities[slot] = guest.identity
-    paints[slot] = guest.paint ?? 'factory'
+    paints[slot] = matchHostCar ? paints[0] : guest.paint ?? 'factory'
     skins[slot] = guest.skin ?? null
     neonColors[slot] = guest.neonColor ?? null
     names[slot] = guest.name ?? null
@@ -62,7 +62,7 @@ export function populateLineupRacers(lineup: RaceLineup, local: LocalCosmetics &
     const neonColor = slot === local.slot ? local.neonColor() : lineup.neonColors?.[slot] ?? undefined
     if (car) racers.set(slot, {
       ghost: new RemoteGhost(car), identity: lineup.identities[slot] ?? DEFAULT_PLAYER_IDENTITY,
-      paint: slot === local.slot ? local.paint(car) : lineup.paints?.[slot] ?? 'factory',
+      paint: lineup.paints?.[slot] ?? (slot === local.slot ? local.paint(car) : 'factory'),
       ...(skin ? { skin } : {}), ...(neonColor ? { neonColor } : {}),
       ...(name ? { name } : {}),
     })

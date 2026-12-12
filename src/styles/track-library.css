@@ -283,6 +283,8 @@
   .track-library-modal .track-card-select { padding: 3.15rem .3rem .3rem; }
   .track-library-modal .track-card-copy { padding: .35rem; }
   .track-library-modal .modal-footer { display: grid; grid-template-columns: 1fr 1.25fr; }
+  .track-library-modal .modal-footer:has([data-action='nearby-receive-track']) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .track-library-modal .modal-footer:has([data-action='nearby-receive-track']) .button { padding-inline: .45rem; font-size: .68rem; }
 }
 @media (prefers-reduced-motion: reduce) { .track-library-modal .track-card { transition: none; } }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

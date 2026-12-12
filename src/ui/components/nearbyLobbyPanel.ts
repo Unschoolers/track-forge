@@ -1,3 +1,4 @@
+import { weatherDefinition } from '@/domain/race/weather'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_SPECS } from '@/domain/config'
 import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
@@ -25,6 +26,7 @@ function lobbyPlayerName(player: LobbySnapshot['lobbyPlayers'][number], local: b
 function lobbyFeedback(snapshot: LobbySnapshot): string {
   if (snapshot.unlockPending) return 'Waiting for the host to unlock your car.'
   if (snapshot.readyPending) return 'Confirming your readiness with the host…'
+  if (snapshot.hostCar) return snapshot.localReady ? 'You’re ready. Waiting for the other players.' : 'Everyone races the host’s car and paint. Confirm when ready.'
   if (snapshot.localReady) return 'You’re ready. Waiting for the other players. Cancel Ready to change your car.'
   return 'Choose your car. The race starts when everyone is ready.'
 }
@@ -34,6 +36,8 @@ function lobbyMetadata(snapshot: LobbySnapshot): string[] {
   const metadata = [
     snapshot.lobbyTrack?.routeKind === 'point-to-point' ? 'Single run' : laps + (laps === 1 ? ' lap' : ' laps'),
     snapshot.lighting === 'night' ? 'Night race' : 'Day race',
+    weatherDefinition(snapshot.weather).label,
+    ...(snapshot.hostCar ? ['Host car'] : []),
     ...(snapshot.cup ? ['Cup ' + (snapshot.cup.index + 1) + '/' + snapshot.cup.total] : []),
   ]
   return metadata
@@ -76,7 +80,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   populateRacePreparation(frame.body, {
     car: snapshot.localCar,
     selectCar: car => nearby.selectLobbyCar(car),
-    carLocked: snapshot.unlockPending || snapshot.localReady,
+    carLocked: Boolean(snapshot.hostCar) || snapshot.unlockPending || snapshot.localReady,
     preview,
     metadata: metadata.join(' · '),
     sections: [rosterPanel],
