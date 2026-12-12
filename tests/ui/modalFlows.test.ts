@@ -699,6 +699,20 @@ it('keeps workshop actions independent and shared originals read-only', () => {
   expect(actions.selectForEdit).toHaveBeenCalledExactlyOnceWith(shared.id)
 })
 
+it('offers Nearby track receiving beside Import only in the editable library', () => {
+  const receiveNearby = vi.fn()
+  const actions = libraryActions({ receiveNearby })
+  const workshop = createTrackLibraryModal(state({ type: 'track-library', purpose: 'edit' }), actions, new TrackGeometryService())
+  const receive = workshop.querySelector<HTMLButtonElement>('[data-action="nearby-receive-track"]')
+  expect(receive?.textContent).toBe('RECEIVE NEARBY')
+  expect(receive?.previousElementSibling?.getAttribute('data-action')).toBe('import-track-file')
+  receive?.click()
+  expect(receiveNearby).toHaveBeenCalledOnce()
+
+  const picker = createTrackLibraryModal(state({ type: 'track-library', purpose: 'race' }), actions, new TrackGeometryService())
+  expect(picker.querySelector('[data-action="nearby-receive-track"]')).toBeNull()
+})
+
 // System tracks are available to everyone and therefore have no share action.
 it('exposes only the unified Share action for personal tracks', () => {
   const seeded = {

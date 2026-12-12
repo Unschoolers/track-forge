@@ -1,4 +1,4 @@
-import { MAX_RACE_LAPS, stepRaceLaps } from '@/domain/race/raceLaps'
+import { createNearbyRaceSettings } from '@/ui/components/nearbyRaceSettings'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
@@ -17,9 +17,9 @@ function nearbyRacerLabel(racer: { readonly slot: number; readonly name?: string
 }
 
 type NearbyModalActions = {
-  close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void; scanTracks: () => void;
+  close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void;
   saveTrack: () => void; declineTrack: () => void; connectByIp: (ip: string) => void;
-  downloadDiagnostics: () => Promise<boolean>; openMarket?: () => void;
+  downloadDiagnostics: () => Promise<boolean>;
 }
 type NearbyModalSnapshot = ReturnType<NearbyRace['snapshot']>
 type NearbyModalContext = {
@@ -73,7 +73,7 @@ export function createNearbyRaceModal(
   const { phase, room, track, error } = snapshot
   const cup = snapshot.cup
   const frame = createModalFrame(phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
-    phase === 'idle' ? 'Race with friends or discover tracks' : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
+    phase === 'idle' ? `Local racing · Up to ${MAX_PLAYERS} players` : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
     actions.close, phase === 'lobby'
       ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
       : 'nearby-race-modal nearby-static-modal')
@@ -84,63 +84,49 @@ export function createNearbyRaceModal(
     frame.body.append(message)
   }
   nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, frame, snapshot })
-  if (phase === 'lobby' || (phase === 'idle' && error)) {
-    const details = element('details', phase === 'lobby' ? 'nearby-lobby-diagnostics' : undefined)
-    details.append(element('summary', 'modal-subtitle', 'Diagnostics'), createDiagnosticsControl(actions.downloadDiagnostics))
-    frame.body.append(details)
+  if (phase === 'lobby' || phase === 'hosting' || (phase === 'idle' && error)) {
+    frame.body.append(diagnosticsDisclosure(actions.downloadDiagnostics))
   } else if (phase !== 'idle') frame.body.append(createDiagnosticsControl(actions.downloadDiagnostics))
   frame.footer.append(button(phase === 'lobby' ? 'LEAVE ROOM' : 'BACK', 'nearby-back', actions.close, phase === 'lobby' ? 'button button-danger' : 'button'))
   return frame.overlay
 }
 
 function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): void {
-      // Layout-only groups keep independent Liquid Glass action lenses.
-      const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
-      tracks.setAttribute('aria-label', 'Tracks')
-      tracks.append(
-        element('h3', 'setup-label', 'TRACKS'),
-        button('RECEIVE NEARBY', 'nearby-receive-track', actions.scanTracks, 'button'),
-      )
-      if (actions.openMarket) tracks.append(button('MARKETPLACE', 'nearby-market', actions.openMarket, 'button'))
-
-      const race = createUiSurface('section', 'nearby-entry-section', 'dense')
-      race.setAttribute('aria-label', 'Race')
-      race.append(element('h3', 'setup-label', 'RACE'),
-        element('p', 'modal-subtitle', `Local multiplayer · Up to ${MAX_PLAYERS} players`))
-      if (connections) {
-        const section = element('div', 'nearby-entry-connection')
-        section.append(element('h4', 'setup-label', 'NEARBY CONNECTION'))
-        const choices = element('div', 'choice-row')
-        choices.setAttribute('role', 'group')
-        choices.setAttribute('aria-label', 'Connection for races and nearby track transfers')
-        const message = element('p', 'modal-subtitle')
-        const updateChoice = () => {
-          const selected = connections.current()
-          for (const node of choices.querySelectorAll<HTMLButtonElement>('button[data-mode]')) {
-            const active = node.dataset.mode === selected
-            node.classList.toggle('active', active)
-            node.setAttribute('aria-pressed', String(active))
-          }
-          message.textContent = connections.choices.find(option => option.mode === selected)?.description ?? ''
-        }
-        for (const option of connections.choices) {
-          const choice = button(option.label, `nearby-mode-${option.mode}`, () => {
-            if (connections.choose(option.mode)) updateChoice()
-          }, 'setup-choice')
-          choice.dataset.mode = option.mode
-          choices.append(choice)
-        }
-        section.append(choices, message)
-        updateChoice()
-        race.append(section)
-      }
-      const hostActions = element('div', 'nearby-entry-host-actions')
-      hostActions.append(
-        button('HOST RACE', 'nearby-choose-track', actions.chooseTrack, 'button button-primary'),
-        button('HOST CUP', 'nearby-host-cup', actions.configureCup, 'button'),
-      )
-      race.append(hostActions, button('FIND A RACE', 'nearby-scan', actions.scan, 'button'))
-      frame.body.append(tracks, race)
+  const race = createUiSurface('section', 'nearby-entry-section', 'dense')
+  race.setAttribute('aria-label', 'Race')
+  const secondary = element('div', 'nearby-entry-host-actions')
+  secondary.append(
+    button('HOST CUP', 'nearby-host-cup', actions.configureCup),
+    button('FIND A RACE', 'nearby-scan', actions.scan),
+  )
+  race.append(button('HOST RACE', 'nearby-choose-track', actions.chooseTrack, 'button button-primary'), secondary)
+  frame.body.append(race)
+  if (!connections) return
+  const section = element('div', 'nearby-entry-connection')
+  section.append(element('h4', 'setup-label', 'Connection'))
+  const choices = element('div', 'choice-row')
+  choices.setAttribute('role', 'group')
+  choices.setAttribute('aria-label', 'Connection for races')
+  const message = element('p', 'modal-subtitle')
+  const updateChoice = () => {
+    const selected = connections.current()
+    for (const node of choices.querySelectorAll<HTMLButtonElement>('button[data-mode]')) {
+      const active = node.dataset.mode === selected
+      node.classList.toggle('selected-connection', active)
+      node.setAttribute('aria-pressed', String(active))
+    }
+    message.textContent = connections.choices.find(option => option.mode === selected)?.description ?? ''
+  }
+  for (const option of connections.choices) {
+    const choice = button(option.label, `nearby-mode-${option.mode}`, () => {
+      if (connections.choose(option.mode)) updateChoice()
+    }, 'setup-choice')
+    choice.dataset.mode = option.mode
+    choices.append(choice)
+  }
+  section.append(choices, message)
+  updateChoice()
+  frame.body.append(section)
 }
 
 function renderNearbyOpening({ frame }: NearbyModalContext): void {
@@ -148,56 +134,26 @@ function renderNearbyOpening({ frame }: NearbyModalContext): void {
 }
 
 function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyModalContext): void {
-  const { track, purpose, players, lighting, canStart, cup, sharedCount } = snapshot
-      if (connections?.current() === 'lan') {
-        const ip = connections.hostAddress()
-        frame.body.append(element('p', 'modal-subtitle',
-          ip ? `JOIN BY IP · Host address: ${ip} · TCP 47832`
-            : 'Local Wi-Fi · Share this device’s Wi-Fi IPv4 address with your friends.'))
-      }
-      frame.body.append(element('p', 'modal-subtitle',
-        `${track} · ${purpose === 'share' ? 'Sharing with' : 'Players'} ${players - 1}/${purpose === 'share' ? 3 : MAX_PLAYERS - 1} nearby friends${cup ? ` · Cup 1/${cup.total}` : ''}`))
-      if (purpose === 'share') {
-        frame.body.append(element('p', 'modal-subtitle',
-          `${sharedCount} friend${sharedCount === 1 ? '' : 's'} saved the track. Keep this screen open to share with more devices.`))
-      } else {
-        const lightingSection = element('section', 'setup-section')
-        lightingSection.append(element('h3', 'setup-label', cup ? 'CUP LIGHTING' : 'RACE LIGHTING'))
-        const choices = element('div', 'choice-row')
-        for (const value of ['day', 'night'] as const) {
-          const choice = button(value.toUpperCase(), `nearby-lighting-${value}`,
-            () => nearby.setLighting(value), `setup-choice${lighting === value ? ' active' : ''}`)
-          choice.setAttribute('aria-pressed', String(lighting === value))
-          choices.append(choice)
-        }
-        lightingSection.append(choices)
-        frame.body.append(lightingSection)
-        if (snapshot.configurableLaps != null) {
-          const section = element('section', 'setup-section')
-          section.append(element('h3', 'setup-label', cup ? 'Cup laps' : 'Laps'))
-          const laps = snapshot.configurableLaps
-          const row = element('div', 'setup-lap-stepper')
-          row.setAttribute('role', 'group')
-          row.setAttribute('aria-label', cup ? 'Cup laps' : 'Race laps')
-          const fewer = button('−', 'nearby-laps-decrease', () => nearby.setLaps(stepRaceLaps(laps, -1)), 'setup-choice setup-lap-step')
-          fewer.setAttribute('aria-label', 'Fewer laps')
-          fewer.disabled = laps <= 1
-          const more = button('+', 'nearby-laps-increase', () => nearby.setLaps(stepRaceLaps(laps, 1)), 'setup-choice setup-lap-step')
-          more.setAttribute('aria-label', 'More laps')
-          more.disabled = laps >= MAX_RACE_LAPS
-          const value = element('output', 'setup-lap-value', String(laps))
-          value.setAttribute('aria-label', laps === 1 ? '1 lap' : `${laps} laps`)
-          value.setAttribute('aria-live', 'polite')
-          row.append(fewer, value, more)
-          section.append(row)
-          frame.body.append(section)
-        }
-        const start = button('PREPARE RACE', 'nearby-start', () => nearby.start(), 'button button-primary')
-        start.disabled = !canStart
-        if (!canStart) frame.body.append(element('p', 'modal-subtitle',
-          players > 1 ? 'Connecting players…' : 'Waiting for at least one nearby player to join.'))
-        frame.footer.append(start)
-      }
+  const { track, purpose, players, canStart, cup, sharedCount } = snapshot
+  if (connections?.current() === 'lan') {
+    const ip = connections.hostAddress()
+    frame.body.append(element('p', 'modal-subtitle',
+      ip ? `JOIN BY IP · Host address: ${ip} · TCP 47832`
+        : 'Local Wi-Fi · Share this device’s Wi-Fi IPv4 address with your friends.'))
+  }
+  frame.body.append(element('p', 'modal-subtitle',
+    `${track} · ${purpose === 'share' ? 'Sharing with' : 'Players'} ${players - 1}/${purpose === 'share' ? 3 : MAX_PLAYERS - 1} nearby friends${cup ? ` · Cup 1/${cup.total}` : ''}`))
+  if (purpose === 'share') {
+    frame.body.append(element('p', 'modal-subtitle',
+      `${sharedCount} friend${sharedCount === 1 ? '' : 's'} saved the track. Keep this screen open to share with more devices.`))
+  } else {
+    frame.body.append(createNearbyRaceSettings(nearby, snapshot))
+    const start = button('PREPARE RACE', 'nearby-start', () => nearby.start(), 'button button-primary')
+    start.disabled = !canStart
+    if (!canStart) frame.body.append(element('p', 'modal-subtitle',
+      players > 1 ? 'Connecting players…' : 'Waiting for at least one nearby player to join.'))
+    frame.footer.append(start)
+  }
 }
 
 function renderNearbyScanning({ frame, nearby, actions, connections, snapshot }: NearbyModalContext): void {
@@ -300,7 +256,7 @@ export function createNearbyRaceResults(
 ) {
   const firstSnapshot = nearby.snapshot()
   const frame = createModalFrame(firstSnapshot.cup ? 'NEARBY CUP RESULTS' : 'NEARBY RACE RESULTS',
-    result.trackName, undefined, 'results-modal')
+    result.trackName, undefined, 'results-modal nearby-race-results')
   frame.overlay.dataset.modal = 'results'
   const title = frame.overlay.querySelector<HTMLElement>('.modal-title')
   const dialog = frame.overlay.querySelector<HTMLElement>('[role="dialog"]')
@@ -314,9 +270,11 @@ export function createNearbyRaceResults(
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const nextTrack = element('p', 'modal-subtitle')
+  const settings = element('div', 'nearby-rematch-settings')
+  let settingsKey = ''
   const cupScores = element('div', 'nearby-cup-scores')
   const race = nearby.snapshot().role === 'host'
-    ? button(firstSnapshot.cup ? 'NEXT CUP RACE' : 'RACE AGAIN', 'nearby-race-again', actions.race, 'button button-primary')
+    ? button(firstSnapshot.cup ? 'NEXT CUP RACE' : 'PREPARE RACE', 'nearby-race-again', actions.race, 'button button-primary')
     : null
   const selectTrack = race
     && !firstSnapshot.cup ? button('SELECT TRACK', 'nearby-next-track', actions.selectTrack, 'button')
@@ -335,10 +293,18 @@ export function createNearbyRaceResults(
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
     updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
+    const key = snapshot.role === 'host' && snapshot.canRematch
+      ? JSON.stringify([snapshot.configurableLaps, snapshot.lighting, snapshot.weather, snapshot.hostCar])
+      : ''
+    if (key !== settingsKey) {
+      settingsKey = key
+      settings.replaceChildren(...(key ? [createNearbyRaceSettings(nearby, snapshot)] : []))
+    }
     updateNearbyScoreboard(list, standings)
   }
   update()
-  frame.body.append(celebration, list, cupScores, reactions.element, status, nextTrack, createDiagnosticsControl(actions.downloadDiagnostics))
+  const diagnostics = diagnosticsDisclosure(actions.downloadDiagnostics)
+  frame.body.append(celebration, list, cupScores, status, nextTrack, settings, reactions.element, diagnostics)
   if (race) frame.footer.append(race)
   if (selectTrack) frame.footer.append(selectTrack)
   frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
@@ -463,6 +429,12 @@ function updateNearbyScoreboard(list: HTMLOListElement, standings: ReturnType<Ne
     )
     return row
   }))
+}
+
+function diagnosticsDisclosure(save: () => Promise<boolean>): HTMLElement {
+  const details = element('details', 'nearby-lobby-diagnostics')
+  details.append(element('summary', 'modal-subtitle', 'Diagnostics'), createDiagnosticsControl(save))
+  return details
 }
 
 function createDiagnosticsControl(save: () => Promise<boolean>): HTMLElement {

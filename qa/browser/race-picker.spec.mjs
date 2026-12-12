@@ -466,7 +466,7 @@ test('nearby entry optics and lobby car cards fit mobile', async ({ page }, test
         hostAddress: () => null,
       }
       const modal = createNearbyRaceModal(nearby, {
-        close: noop, chooseTrack: noop, configureCup: noop, scan: noop, scanTracks: noop,
+        close: noop, chooseTrack: noop, configureCup: noop, scan: noop,
         saveTrack: noop, declineTrack: noop, connectByIp: noop, downloadDiagnostics: async () => true,
       }, connections)
       root.replaceChildren(modal)
@@ -474,7 +474,7 @@ test('nearby entry optics and lobby car cards fit mobile', async ({ page }, test
     })
     try {
     const dialog = page.getByRole('dialog', { name: 'Multiplayer' })
-    for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-receive-track', 'nearby-back']) {
+    for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-back']) {
       const control = dialog.locator(`[data-action="${action}"]`)
       await expect(control).toHaveAttribute('data-liquid-glass', '')
       await expect(control).toHaveCSS('border-top-left-radius', '18px')
@@ -514,7 +514,7 @@ test('nearby entry optics and lobby car cards fit mobile', async ({ page }, test
       const noop = () => undefined
       const nearby = { snapshot: () => snapshot, localSlot: () => 1, selectLobbyCar: noop, setLobbyReady: noop }
       const lobby = createNearbyRaceModal(nearby, {
-        close: noop, chooseTrack: noop, configureCup: noop, scan: noop, scanTracks: noop,
+        close: noop, chooseTrack: noop, configureCup: noop, scan: noop,
         saveTrack: noop, declineTrack: noop, connectByIp: noop, downloadDiagnostics: async () => true,
       })
       document.querySelector('#ui-root').replaceChildren(lobby)

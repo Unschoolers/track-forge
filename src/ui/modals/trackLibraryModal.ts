@@ -21,6 +21,7 @@ export interface TrackLibraryActions {
   readonly publish?: (track: Track) => void
   readonly discover?: (() => void) | undefined
   readonly importFile: (content: string) => void
+  readonly receiveNearby?: () => void
   readonly close: () => void
   readonly create: () => void
   readonly selectForEdit: (id: TrackId) => void
@@ -579,6 +580,7 @@ export function createTrackLibraryModal(
   if (!race) {
     frame.footer.append(
       button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
+      ...(actions.receiveNearby ? [button('RECEIVE NEARBY', 'nearby-receive-track', actions.receiveNearby, 'button')] : []),
       button('＋ NEW TRACK', 'new-track', actions.create, 'button button-primary'),
     )
   } else {
