@@ -5,7 +5,7 @@ export const DAILY_TRACK_CHALLENGE_LIMIT = 20
 export const CHALLENGE_SEND_LIMIT_MESSAGE = `You've reached your daily limit of ${DAILY_TRACK_CHALLENGE_LIMIT} challenges. Try again after midnight UTC.`
 export const CHALLENGE_RECEIVE_LIMIT_MESSAGE = `This friend has reached their daily limit of ${DAILY_TRACK_CHALLENGE_LIMIT} received challenges. Try again after midnight UTC.`
 
-export const RACE_REACTIONS = { kiss: '😘', smile: '😀', cry: '😭', angry: '😡', skull: '💀', peace: '✌️' } as const
+export const RACE_REACTIONS = { kiss: '😘', smile: '😀', cry: '😭', angry: '😡', skull: '💀', peace: '✌️', cool: '😎', taunt: '😜' } as const
 export type RaceReaction = keyof typeof RACE_REACTIONS
 export function isRaceReaction(value: unknown): value is RaceReaction {
   return typeof value === 'string' && Object.hasOwn(RACE_REACTIONS, value)

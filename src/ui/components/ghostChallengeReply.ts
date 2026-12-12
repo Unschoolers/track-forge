@@ -1,3 +1,4 @@
+import { createRaceReaction } from './raceReaction'
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
 import { beatsGhost, matchesChallengeSettings } from '@/domain/track/creatorGhostChallenge'
 import type { RaceResult } from '@/application/race/raceSession'
@@ -68,19 +69,20 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
   const reactions = createUiSurface('div', 'ghost-reaction-picker')
   reactions.setAttribute('role', 'group')
   reactions.setAttribute('aria-label', 'Choose a reaction (required)')
-  const names = { kiss: 'Kiss', smile: 'Smile', cry: 'Cry', angry: 'Angry', skull: 'Skull', peace: 'Peace' }
+  const names = { kiss: 'Kiss', smile: 'Smile', cry: 'Cry', angry: 'Angry', skull: 'Skull', peace: 'Peace', cool: 'Cool', taunt: 'Taunt' }
   const status = element('p', 'modal-subtitle ghost-reply-status')
   status.setAttribute('role', 'status')
   const send = button('', 'share-challenge-result', () => { void submit() }, 'button button-primary')
   const label = element('span', 'ghost-reply-send-label')
   send.append(label)
-  for (const [id, emoji] of Object.entries(RACE_REACTIONS)) {
+  for (const id of Object.keys(RACE_REACTIONS)) {
     if (!isRaceReaction(id)) continue
-    const choice = button(emoji, 'ghost-reaction-' + id, () => {
+    const choice = button('', 'ghost-reaction-' + id, () => {
       if (action.status !== 'ready') return
       action.reaction = action.reaction === id ? undefined : id
       refresh()
     })
+    choice.append(createRaceReaction(id, true))
     choice.setAttribute('aria-label', names[id])
     choice.dataset.reaction = id
     reactions.append(choice)

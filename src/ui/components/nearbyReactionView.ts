@@ -1,3 +1,4 @@
+import { createRaceReaction } from './raceReaction'
 import { REACTION_VISIBLE_MS, type NearbyReactions, type ReceivedReaction } from '@/application/multiplayer/nearbyReactions'
 import { RACE_REACTIONS, isRaceReaction } from '@/domain/progression/trackChallenge'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -29,12 +30,13 @@ export function createNearbyReactionView(
     if (remaining > 0) cooldown = setTimeout(refresh, Math.ceil(remaining))
   }
 
-  for (const [id, emoji] of Object.entries(RACE_REACTIONS)) {
+  for (const id of Object.keys(RACE_REACTIONS)) {
     if (!isRaceReaction(id)) continue
-    const control = button(emoji, 'nearby-reaction-' + id, () => {
+    const control = button('', 'nearby-reaction-' + id, () => {
       if (!reactions.send(id)) return
       refresh()
     })
+    control.append(createRaceReaction(id, true))
     control.setAttribute('aria-label', 'Send ' + id + ' reaction')
     dock.append(control)
     controls.push(control)
@@ -46,7 +48,9 @@ export function createNearbyReactionView(
     if (old) { clearTimeout(old.timer); old.node.remove() }
     const node = element('div', 'nearby-reaction-pop')
     node.dataset.slot = String(event.slot)
-    node.append(element('span', 'nearby-reaction-emoji', RACE_REACTIONS[event.reaction]),
+    const icon = createRaceReaction(event.reaction)
+    icon.classList.add('nearby-reaction-emoji')
+    node.append(icon,
       element('span', 'nearby-reaction-name', label(event.slot)))
     stage.append(node)
     const timer = setTimeout(() => {
