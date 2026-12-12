@@ -5,7 +5,7 @@ import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
@@ -125,7 +125,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   }
   const featured = featuredPaintCar(ledger.weekly.id)
   const featuredLabel = featured.charAt(0).toUpperCase() + featured.slice(1)
-  const weeklyFeature = element('section', 'quest-weekly-feature')
+  const weeklyFeature = createUiSurface('section', 'quest-weekly-feature', 'artwork')
   weeklyFeature.setAttribute('aria-label', 'Weekly paint boost')
   const featuredCar = element('img', 'quest-featured-car')
   featuredCar.src = vehicleBitmapUrl(featured)
