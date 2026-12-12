@@ -85,7 +85,7 @@ export function createNearbyReactionView(
 
   const unsubscribe = reactions.subscribe(receive)
   for (const event of reactions.recent()) receive(event)
-  root.append(stage, dock)
+  root.append(dock)
   refresh()
-  return { element: root, refresh, clear, cleanup: () => { unsubscribe(); clear() } }
+  return { element: root, stage, refresh, clear, cleanup: () => { unsubscribe(); clear() } }
 }
