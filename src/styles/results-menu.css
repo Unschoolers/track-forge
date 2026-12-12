@@ -470,7 +470,7 @@
 .nearby-reactions { display: grid; gap: .5rem; margin-block: .5rem; }
 .nearby-reaction-dock { display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: .2rem; padding: .25rem; }
 #app .nearby-reaction-dock .button {
-  min-width: 44px; min-height: 44px; padding: .15rem; font-size: clamp(2rem, 10vw, 3.3rem);
+  min-width: 44px; min-height: 44px; padding: .15rem; font-size: clamp(3rem, 16vw, 4rem);
   font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
 }
 .nearby-reaction-stage { position: absolute; inset: 0; z-index: 2; display: grid; pointer-events: none; overflow: hidden; }
@@ -485,7 +485,8 @@
 .nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='5'] { grid-area: 2 / 4; }
 .nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='6'] { grid-area: 1 / 3; }
 .nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='7'] { grid-area: 2 / 2; }
-.nearby-reaction-emoji { font-size: clamp(3rem, 16vw, 5.2rem); line-height: 1.1; }
+.nearby-reaction-emoji { font-size: clamp(6rem, 32vw, 9rem); line-height: 1.1; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-emoji { font-size: clamp(4rem, 20vw, 6rem); }
 .nearby-reaction-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; color: var(--menu-ink); text-shadow: 0 1px 5px #000, 0 1px 8px #000; }
 @keyframes nearby-reaction-pop {
   0% { opacity: 0; transform: translateY(10px) scale(.65); }
