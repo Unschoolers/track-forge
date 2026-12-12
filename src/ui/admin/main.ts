@@ -1,3 +1,6 @@
+import { overviewInsights } from './overviewInsights'
+import { createAdminNavigation } from './adminNavigation'
+import { adminMetric } from './adminComponents'
 import { createMarketPanel } from './marketPanel'
 import type { MarketPanelElement } from './marketPanel'
 import { createAnalyticsPanel } from './analyticsPanel'
@@ -11,7 +14,7 @@ import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
-import { createAdminOverviewPanel, overviewMetrics } from './overviewPanel'
+import { cupSpotlight, overviewMetrics } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -22,6 +25,7 @@ import { createModerationPanel, type ModerationCase, type ModerationQueue, type 
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { AdminNavigationCoordinator } from './navigationCoordinator'
+import { AdminDecisionFeedback, AdminPanelCache, shouldLoadFeatureLab } from './lifecycle'
 
 interface GoogleSignIn {
   initialize(config: { client_id: string; auto_select: boolean; callback: (result: { credential?: string }) => void }): void
@@ -36,7 +40,7 @@ layout.root.classList.add('admin')
 app.append(layout.root)
 const heading = element('h1', '', 'Moderation')
 const brand = element('div', 'admin-brand')
-brand.append(element('p', 'admin-kicker', 'TRACK FORGE'), element('strong', '', 'Admin Studio'))
+brand.append(element('p', 'admin-kicker', 'TRACK FORGE'), element('strong', '', 'Race Control'))
 const headerTools = element('div', 'admin-header-tools')
 layout.header.append(brand, headerTools)
 const auth = element('div', 'admin-auth')
@@ -48,10 +52,10 @@ auth.append(googleSlot, authRetry, authHint)
 const status = element('p', 'admin-status', 'Sign in with the owner account.')
 status.setAttribute('role', 'status')
 const summary = createUiSurface('section', 'admin-summary', 'dense')
-const list = element('div')
+const list = element('div', 'admin-workspace')
 const toolbar = element('div', 'admin-actions')
 const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf-menu-action')
-const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 'tf-menu-action')
+const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab(true) }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
 const destinations = [
   { id: 'overview', label: 'Overview', action: 'admin-overview' },
@@ -64,13 +68,11 @@ const destinations = [
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
 ] as const
-const navigation = createUiSurface('nav', 'admin-navigation')
-navigation.setAttribute('aria-label', 'Admin navigation')
-const tabs = destinations.map(destination => {
-  const control = button(destination.label, destination.action, () => { void switchTab(destination.id) }, 'tf-menu-action')
-  navigation.append(control)
-  return { destination, control }
-})
+function openDestination(id: string) {
+  const destination = destinations.find(item => item.id === id)
+  if (destination) void switchTab(destination.id)
+}
+const navigation = createAdminNavigation(destinations, openDestination)
 const account = element('details', 'admin-account')
 const accountLabel = element('summary', 'admin-account-label', 'Account')
 account.append(accountLabel, signout)
@@ -80,7 +82,7 @@ const pageHeader = element('div', 'admin-page-heading')
 pageHeader.append(heading, status)
 toolbar.append(toggle)
 layout.content.append(pageHeader, auth, summary, toolbar, list)
-layout.actions.append(navigation)
+layout.actions.append(navigation.element)
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
 const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undefined
 const sessionClient = endpoint && /^https:\/\/[^/]+$/.test(endpoint) ? new AdminSessionClient(endpoint) : undefined
@@ -92,6 +94,8 @@ let queue: ModerationQueue | undefined
 let showMonitoring = false
 let tab: typeof destinations[number]['id'] = 'overview'
 const tools = { players: createPlayersPanel, health: createHealthPanel, analytics: createAnalyticsPanel, market: createMarketPanel }
+const panelCache = new AdminPanelCache<'players' | 'lab', HTMLElement>()
+const decisionFeedback = new AdminDecisionFeedback()
 let marketPanel: MarketPanelElement | undefined
 function mountTool(id: keyof typeof tools): void {
   const session = epoch
@@ -100,6 +104,8 @@ function mountTool(id: keyof typeof tools): void {
   if (id === 'market') {
     marketPanel ??= createMarketPanel(send, validSession, (content, target) => renderEvidence({ content }, session, target))
     list.replaceChildren(marketPanel)
+  } else if (id === 'players') {
+    list.replaceChildren(panelCache.get('players', () => tools.players(send, validSession)))
   } else {
     list.replaceChildren(tools[id](send, () => validSession() && tab === id))
   }
@@ -110,19 +116,24 @@ let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let overviewPanel: HTMLElement | undefined
+let overviewLoadedAt = 0
 let busy = false
 let epoch = 0
 const navigationCoordinator = new AdminNavigationCoordinator<typeof destinations[number]['id']>(tab)
 function renderModerationSummary(): void {
   summary.replaceChildren()
   if (queue) {
-    const stats: { label: string; value: number | string }[] = [{ label: 'Needs review', value: queue.needsReview }, { label: 'Pending cases', value: queue.total }]
-    if (tab === 'overview') stats.push(...overviewMetrics(Date.now(), queueMs))
-    for (const stat of stats) {
-      const metric = element('div', 'admin-metric')
-      metric.append(element('strong', '', String(stat.value)), element('span', 'admin-muted', stat.label))
-      summary.append(metric)
+    const stats = element('div', 'admin-stats')
+    stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
+    if (tab === 'overview') {
+      const metrics = overviewMetrics(Date.now(), queueMs)
+      const response = metrics[0]
+      if (response) stats.append(adminMetric(response.label, response.value))
+      stats.append(button('Review reports', 'admin-overview-moderation', () => openDestination('moderation'),
+        queue.needsReview ? 'tf-menu-action tf-menu-action--primary' : 'tf-menu-action'))
+      stats.append(button('Find player', 'admin-overview-players', () => openDestination('players'), 'tf-menu-action'))
     }
+    summary.prepend(stats)
   }
 }
 
@@ -134,9 +145,8 @@ function render(): void {
   layout.actions.hidden = !authenticated
   toolbar.hidden = !authenticated || tab !== 'moderation'
   heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
-  for (const { destination, control } of tabs) {
-    control.setAttribute('aria-current', destination.id === tab ? 'page' : 'false')
-  }
+  layout.root.dataset.view = authenticated ? tab : 'signin'
+  navigation.select(tab)
   summary.hidden = !authenticated || (tab !== 'moderation' && tab !== 'overview') || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   toggle.setAttribute('aria-pressed', String(showMonitoring))
@@ -148,16 +158,13 @@ function renderActiveTab(): void {
   if (!authenticated) return
   if (isTool(tab)) { mountTool(tab); return }
   if (tab === 'overview') {
-    overviewPanel ??= createAdminOverviewPanel([
-      { id: 'players', label: 'Players', description: 'Find inventory and progression by display name or account ID.' },
-      { id: 'health', label: 'Health', description: 'Check API availability and request latency.' },
-      { id: 'analytics', label: 'Activity', description: 'Compare active player estimates over 7, 30 and 90 days.' },
-      { id: 'market', label: 'Marketplace', description: 'Search published tracks and inspect revisions.' },
-      { id: 'moderation', label: 'Moderation', description: 'Review reports and manage public content.' },
-      { id: 'lab', label: 'Feature Lab', description: 'Preview seasonal features and simulations.' },
-      { id: 'cups', label: 'Cup Studio', description: 'Review and edit weekly Cup drafts.' },
-      { id: 'announcements', label: 'Notifications', description: 'Compose and send player announcements.' },
-    ], id => { void switchTab(id as typeof destinations[number]['id']) })
+    if (!overviewPanel) {
+      overviewLoadedAt = Date.now()
+      overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
+      const cup = cupSpotlight(overviewMetrics(overviewLoadedAt, queueMs), () => openDestination('cups'))
+      if (cup) overviewPanel.append(cup)
+      overviewPanel.append(overviewInsights((route, body) => request(body, route), openDestination))
+    }
     list.append(overviewPanel)
     return
   }
@@ -170,7 +177,7 @@ function renderActiveTab(): void {
     return
   }
   if (tab === 'lab') {
-    if (seasonalEvents) list.append(createFeatureLabPanel(seasonalEvents))
+    if (seasonalEvents) list.append(panelCache.get('lab', () => createFeatureLabPanel(seasonalEvents ?? [])))
     return
   }
   if (queue) list.append(createModerationPanel(queue, showMonitoring, { inspect: (item, index, target) => { void inspect(item, index, target) }, decide: (item, action) => { void decide(item, action) } }))
@@ -186,6 +193,8 @@ function resetDashboard(message: string): void {
   announcementPanel = undefined
   cupPanel = undefined
   marketPanel = undefined
+  panelCache.clear()
+  decisionFeedback.clear()
   tab = 'overview'
   overviewPanel = undefined
   busy = false
@@ -263,8 +272,9 @@ async function switchTab(next: typeof tab): Promise<void> {
   account.open = false
   tab = next
   navigationCoordinator.select(next)
+  decisionFeedback.clear()
   refresh.disabled = false
-  status.textContent = ''
+  status.textContent = next === 'lab' && seasonalEvents ? 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '') : ''
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
@@ -277,19 +287,32 @@ async function switchTab(next: typeof tab): Promise<void> {
   render()
   if (!isTool(tab)) await refreshTab()
 }
-function refreshTab(): Promise<void> {
+function refreshTab(explicitRefresh = false): Promise<void> {
+  if (explicitRefresh) decisionFeedback.clear()
+  if (!authenticated || authBusy) return Promise.resolve()
+  if (tab === 'overview' && (explicitRefresh || Date.now() - overviewLoadedAt >= 60_000)) {
+    overviewPanel = undefined
+    renderActiveTab()
+  }
   if (isTool(tab)) {
-    if (!authenticated || authBusy) return Promise.resolve()
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
     return Promise.resolve()
   }
-  return tab === 'cups' ? cupPanel?.refresh() ?? Promise.resolve() : tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
+  if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
+  if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
+  if (tab !== 'lab') return loadQueue()
+  return refreshLab(explicitRefresh)
+}
+function refreshLab(explicitRefresh: boolean) {
+  if (shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) return loadLab()
+  status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
+  return Promise.resolve()
+}
 async function loadLab(): Promise<void> {
   if (authBusy || !authenticated) return
   const session = epoch
   const ticket = navigationCoordinator.begin()
-  seasonalEvents = undefined
   refresh.disabled = true
   status.textContent = 'Loading Feature Lab…'
   render()
@@ -298,6 +321,7 @@ async function loadLab(): Promise<void> {
     if (session !== epoch || !navigationCoordinator.isCurrent('lab', ticket)) return
     if (!Array.isArray(result.seasonalEvents)) throw new Error('Invalid Feature Lab response.')
     seasonalEvents = decodeSeasonalQuestFeatures(result.seasonalEvents)
+    panelCache.delete('lab')
     status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
   } catch (error) { if (session === epoch && navigationCoordinator.isCurrent('lab', ticket)) failure(error) }
   finally { if (session === epoch && navigationCoordinator.isCurrent('lab', ticket)) { refresh.disabled = false; render() } }
@@ -308,16 +332,16 @@ async function loadQueue(): Promise<void> {
   const destination = tab === 'moderation' ? 'moderation' : 'overview'
   const ticket = navigationCoordinator.begin()
   refresh.disabled = true
-  status.textContent = 'Refreshing…'
+  status.textContent = decisionFeedback.current || 'Refreshing…'
   try {
     const started = performance.now()
     const next = await request() as ModerationQueue
     if (session !== epoch || !navigationCoordinator.isCurrent(destination, ticket)) return
     queueMs = performance.now() - started
     queue = next
-    status.textContent = rememberWarning || 'Updated ' + new Date().toLocaleTimeString()
+    status.textContent = decisionFeedback.current || rememberWarning || 'Updated ' + new Date().toLocaleTimeString()
     render()
-  } catch (error) { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) failure(error) }
+  } catch (error) { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) status.textContent = decisionFeedback.queueRefreshFailure(error instanceof Error ? error.message : 'Request failed.') }
   finally { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) refresh.disabled = false }
 }
 type ModerationEvidence = { content?: string; name?: string; timeMs?: number; ghosts?: { replay?: { frames?: { x: number; y: number }[] } }[] }
@@ -378,11 +402,20 @@ async function inspect(item: ModerationCase, index: number, target: HTMLElement)
 async function decide(item: ModerationCase, action: Decision): Promise<void> {
   if (busy || !window.confirm(action.replaceAll('-', ' ') + ' — ' + item.title + '? This applies to the reports in this case.')) return
   busy = true
+  decisionFeedback.clear()
   const session = epoch
   try {
     await request({ action, caseId: item.id, lookup: item.lookup })
-    if (session === epoch && tab === 'moderation') status.textContent = 'Decision saved.'
-  } catch (error) { if (session === epoch && tab === 'moderation') failure(error) }
+    if (session === epoch && tab === 'moderation') {
+      decisionFeedback.set('Decision saved.')
+      status.textContent = decisionFeedback.current
+    }
+  } catch (error) {
+    if (session === epoch && tab === 'moderation') {
+      decisionFeedback.set(error instanceof Error ? error.message : 'Request failed.')
+      status.textContent = decisionFeedback.current
+    }
+  }
   finally { if (session === epoch) busy = false }
   if (session === epoch && (tab === 'moderation' || tab === 'overview')) await loadQueue()
 }
@@ -397,6 +430,8 @@ async function startDashboard(): Promise<void> {
   announcementPanel = undefined
   cupPanel = undefined
   marketPanel = undefined
+  panelCache.clear()
+  decisionFeedback.clear()
   tab = 'overview'
   overviewPanel = undefined
   authBusy = false

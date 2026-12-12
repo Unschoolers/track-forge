@@ -98,22 +98,23 @@ export async function listPaintTransactions(config: ApiConfig, userId: string, n
   return readPaintHistoryPage(config, userId, before ?? (progress.paintSequence ?? 0) + 1);
 }
 
-async function readPaintHistoryPage(config: ApiConfig, userId: string, upper: number): Promise<PaintHistoryPage> {
+export async function readPaintHistoryPage(config: ApiConfig, userId: string, upper: number, limit = 25): Promise<PaintHistoryPage> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25) throw new Error('Invalid paint history page size.');
   const result = await withCosmosRetry(() => container(config).items.query<StoredPaintTransaction>({
-    query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sequence < @before ORDER BY c.sequence DESC',
+    query: `SELECT TOP ${limit + 1} * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sequence < @before ORDER BY c.sequence DESC`,
     parameters: [{ name: '@kind', value: 'paint-transaction' }, { name: '@user', value: userId }, { name: '@before', value: upper }],
-  }, { partitionKey: userId, maxItemCount: 26 }).fetchAll());
+  }, { partitionKey: userId, maxItemCount: limit + 1 }).fetchAll());
   const items = result.resources.map(raw => {
     const tx = decodePaintTransaction(raw);
     if (!tx || raw.userId !== userId || tx.sequence >= upper) throw new Error('Invalid paint ledger history.');
     return tx;
   });
-  if (items.length > 26 || items.some((tx, index) => index > 0 && tx.sequence >= (items[index - 1]?.sequence ?? 0))) {
+  if (items.length > limit + 1 || items.some((tx, index) => index > 0 && tx.sequence >= (items[index - 1]?.sequence ?? 0))) {
     throw new Error('Invalid paint ledger order.');
   }
-  const page = items.slice(0, 25);
+  const page = items.slice(0, limit);
   const last = page.at(-1);
-  return { items: page, ...(items.length > 25 && last ? { nextBefore: last.sequence } : {}) };
+  return { items: page, ...(items.length > limit && last ? { nextBefore: last.sequence } : {}) };
 }
 
 /** Read-only audit against one captured snapshot. Never migrate or modify a wallet here. */

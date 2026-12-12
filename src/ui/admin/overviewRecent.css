@@ -1,0 +1,18 @@
+.admin-overview-recent {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+.admin-overview-recent-section { min-width: 0; }
+.admin-overview-recent-section h2 { font-size: 1.05rem; }
+.admin-overview-recent-rows { display: grid; gap: .45rem; }
+.admin-overview-recent-row {
+  min-width: 0;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}
+.admin-overview-recent-row strong { display: block; }
+.admin-overview-recent-row p { margin: .2rem 0; font-size: .84rem; }
+.admin-overview-recent-row time { font-size: .78rem; }
+.admin-overview-recent-section > .tf-menu-action { margin-top: .55rem; }

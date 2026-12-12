@@ -1,12 +1,12 @@
 import { button, createUiSurface, element } from '@/ui/dom'
-import { PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
+import { playerProfile } from './playerProfile'
 
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
 export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean): HTMLElement {
   const root = element('div', 'admin-list')
-  const lookup = createUiSurface('section', 'admin-case', 'dense')
-  lookup.append(element('h2', '', 'Player lookup'), element('p', 'admin-muted', 'Look up an exact display name or account ID. Inventory and progression are read-only.'))
+  const lookup = createUiSurface('section', 'admin-case admin-player-lookup', 'dense')
+  lookup.setAttribute('aria-label', 'Player lookup')
   const field = element('input', 'admin-announcement-input')
   field.type = 'text'
   field.autocomplete = 'off'
@@ -25,14 +25,23 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   })
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
-  const details = createUiSurface('section', 'admin-case', 'dense')
+  const details = createUiSurface('section', 'admin-player-result', 'dense')
   details.hidden = true
   const submit = button('Look up player', 'admin-player-lookup', () => { void load() }, 'tf-menu-action tf-menu-action--primary')
   const form = element('form', 'admin-player-form')
   form.addEventListener('submit', event => { event.preventDefault(); void load() })
   form.append(mode, field, submit)
-  lookup.append(form, status)
-  root.append(lookup, details)
+  lookup.append(form, element('p', 'admin-muted', 'Exact matches only · Read-only player data'))
+  const change = button('Find another player', 'admin-player-change', () => {
+    lookup.hidden = false
+    change.hidden = true
+    status.classList.remove('admin-sr-only')
+    status.textContent = ''
+    field.focus()
+    field.select()
+  }, 'tf-menu-action')
+  change.hidden = true
+  root.append(lookup, status, change, details)
   let busy = false
 
   async function load(): Promise<void> {
@@ -40,7 +49,7 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     if (busy || !isCurrent()) return
     if (!value || value.length > 128) { status.textContent = 'Enter a display name or account ID.'; return }
     busy = true
-    submit.disabled = true
+    submit.disabled = field.disabled = mode.disabled = true
     details.hidden = true
     details.replaceChildren()
     status.textContent = 'Loading player progress…'
@@ -51,45 +60,34 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
       const data = result as Record<string, unknown>
       if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
       const progress = data.progress as Record<string, unknown>
-      details.append(element('h2', '', 'Player progress'))
-      const displayName = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
-      const summary = element('p', 'admin-muted', displayName + (typeof data.id === 'string' ? ' · Account ID: ' + data.id : ''))
-      details.append(summary)
-      appendInventory(details, progress.inventory)
-      for (const [key, label] of [
-        ['quests', 'Quest progress'], ['paintGarage', 'Paint garage'], ['ownedOutfits', 'Owned outfits'],
-        ['equippedOutfits', 'Equipped outfits'], ['vintageSkin', 'Vintage skin'], ['seasonalProgress', 'Seasonal progress'],
-        ['racerCards', 'Racer cards'], ['driverProgress', 'Driver progress'],
-      ] as const) appendSection(details, label, progress[key])
+      const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
+      const id = mode.value === 'id' && typeof data.id === 'string' ? data.id : undefined
+      details.append(playerProfile(name, id, progress, technicalDetails(progress)))
       details.hidden = false
+      lookup.hidden = true
+      change.hidden = false
+      if (root.isConnected) change.focus({ preventScroll: true })
       status.textContent = 'Player progress loaded.'
+      status.classList.add('admin-sr-only')
     } catch (error) {
       if (isCurrent()) status.textContent = error instanceof Error ? error.message : 'Player lookup failed.'
     } finally {
       busy = false
-      submit.disabled = false
+      submit.disabled = field.disabled = mode.disabled = false
     }
   }
   return root
 }
 
-function appendInventory(parent: HTMLElement, value: unknown): void {
-  if (!value || typeof value !== 'object') return
-  const inventory = value as Record<string, unknown>
-  const section = createUiSurface('section', 'admin-case', 'dense')
-  section.append(element('h3', '', 'Paint inventory'))
-  section.append(element('p', '', 'Total · ' + String(inventory.balance ?? 0) + ' cans'))
-  const items = Array.isArray(inventory.items) ? inventory.items : []
-  const list = element('ul', 'admin-player-list')
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue
-    const row = item as Record<string, unknown>
-    if (typeof row.color !== 'string' || !PAINT_IDS.includes(row.color as PaintColor) || typeof row.quantity !== 'number' || row.quantity < 1) continue
-    list.append(element('li', '', String(row.label ?? PAINT_COLORS[row.color as PaintColor].label) + ' · ' + row.quantity))
-  }
-  if (!list.childElementCount) list.append(element('li', '', 'No paint cans'))
-  section.append(list)
-  parent.append(section)
+function technicalDetails(progress: Record<string, unknown>) {
+  const record = element('details', 'admin-record')
+  record.append(element('summary', '', 'Technical details'))
+  for (const [key, label] of [
+    ['quests', 'Quest progress'], ['paintGarage', 'Paint garage'], ['ownedOutfits', 'Owned outfits'],
+    ['equippedOutfits', 'Equipped outfits'], ['vintageSkin', 'Vintage skin'], ['seasonalProgress', 'Seasonal progress'],
+    ['racerCards', 'Racer cards'], ['driverProgress', 'Driver progress'],
+  ] as const) appendSection(record, label, progress[key])
+  return record
 }
 
 function appendSection(parent: HTMLElement, label: string, value: unknown): void {
@@ -101,31 +99,63 @@ function appendSection(parent: HTMLElement, label: string, value: unknown): void
 }
 
 function appendStructuredValue(parent: HTMLElement, value: unknown, depth: number): void {
-  if (depth >= 4) { parent.append(element('p', 'admin-muted', 'Additional nested details omitted.')); return }
+  if (depth >= 4 && value !== null && typeof value === 'object') {
+    const expand = button('Show nested details', 'admin-player-expand-nested', () => {
+      parent.replaceChildren()
+      appendStructuredValue(parent, value, 0)
+    }, 'tf-menu-action')
+    expand.setAttribute('aria-label', 'Show additional nested player details')
+    parent.append(expand)
+    return
+  }
   if (Array.isArray(value)) {
     const list = element('ul', 'admin-player-list')
-    for (const item of value.slice(0, 100)) {
+    parent.append(list)
+    appendProgressivePage(parent, list, value, 'entries', item => {
       const row = element('li')
       appendStructuredValue(row, item, depth + 1)
-      list.append(row)
-    }
-    if (value.length > 100) list.append(element('li', 'admin-muted', (value.length - 100) + ' more entries'))
+      return [row]
+    })
     if (!value.length) list.append(element('li', 'admin-muted', 'None'))
-    parent.append(list)
     return
   }
   if (value && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)
     if (!entries.length) { parent.append(element('p', 'admin-muted', 'None')); return }
     const list = element('dl', 'admin-player-fields')
-    for (const [key, child] of entries.slice(0, 100)) {
-      list.append(element('dt', '', key))
+    parent.append(list)
+    appendProgressivePage(parent, list, entries, 'fields', ([key, child]) => {
+      const term = element('dt', '', key)
       const item = element('dd')
       appendStructuredValue(item, child, depth + 1)
-      list.append(item)
-    }
-    parent.append(list)
+      return [term, item]
+    })
     return
   }
   parent.append(element('span', '', typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Unavailable'))
+}
+
+function appendProgressivePage<T>(
+  parent: HTMLElement,
+  list: HTMLElement,
+  values: readonly T[],
+  label: 'entries' | 'fields',
+  render: (value: T) => HTMLElement[],
+): void {
+  let shown = 0
+  let continuation: HTMLButtonElement | undefined
+  const showNextPage = () => {
+    const end = Math.min(shown + 100, values.length)
+    for (const value of values.slice(shown, end)) list.append(...render(value))
+    shown = end
+    continuation?.remove()
+    continuation = undefined
+    if (shown < values.length) {
+      const next = button(`Show next ${label} (${values.length - shown} remaining)`, `admin-player-more-${label}`, showNextPage, 'tf-menu-action')
+      next.setAttribute('aria-label', `Show next ${label}, ${values.length - shown} remaining`)
+      continuation = next
+      parent.append(next)
+    }
+  }
+  showNextPage()
 }

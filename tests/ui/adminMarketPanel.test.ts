@@ -14,8 +14,7 @@ it('lists metadata and fetches inspection only when expanded', async () => {
   expect(request).toHaveBeenCalledWith({ action: 'list', q: '' })
   expect(request).toHaveBeenCalledTimes(1)
   const disclosure = root.querySelector('details')!
-  disclosure.open = true
-  disclosure.dispatchEvent(new Event('toggle'))
+  disclosure.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await vi.waitFor(() => expect(root.textContent).toContain('{"track":true}'))
   expect(request).toHaveBeenLastCalledWith({ action: 'inspect', trackId: 'id', revision: 'rev' })
 })
@@ -28,6 +27,26 @@ it('ignores results after the admin view is no longer current', async () => {
   resolve({ items: [{ trackId: 'id', revision: 'rev', name: 'Stale', author: 'Driver', publishedAt: 1, score: 0, hidden: false }] })
   await Promise.resolve()
   expect(root.textContent).not.toContain('Stale')
+})
+
+it('allows retry after inspection and preview failures', async () => {
+  const preview = vi.fn().mockRejectedValueOnce(new Error('Preview failed.')).mockResolvedValue(undefined)
+  const request = vi.fn()
+    .mockResolvedValueOnce({ items: [{ trackId: 'id', revision: 'rev', name: 'Harbor', author: 'Driver', publishedAt: 1, score: 2, hidden: false }] })
+    .mockRejectedValueOnce(new Error('Inspection failed.'))
+    .mockResolvedValueOnce({ name: 'Harbor', author: 'Driver', content: '{"track":true}' })
+    .mockResolvedValueOnce({ name: 'Harbor', author: 'Driver', content: '{"track":true}' })
+  const root = createMarketPanel(request, () => true, preview)
+  document.body.append(root)
+  await vi.waitFor(() => expect(root.textContent).toContain('Harbor'))
+  const disclosure = root.querySelector('details')!
+  disclosure.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await vi.waitFor(() => expect(root.textContent).toContain('Inspection failed.'))
+  root.querySelector<HTMLButtonElement>('[data-action="admin-market-inspect-retry"]')?.click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Preview failed.'))
+  root.querySelector<HTMLButtonElement>('[data-action="admin-market-inspect-retry"]')?.click()
+  await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(2))
+  expect(request).toHaveBeenCalledTimes(4)
 })
 
 it('retains the query and current page while detached and refreshes that page', async () => {

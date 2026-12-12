@@ -33,4 +33,54 @@ describe('admin player lookup', () => {
     panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
     await vi.waitFor(() => expect(panel.textContent).toContain('Player not found.'))
   })
+
+  it('progressively reveals deep and over-100 player details', async () => {
+    const manyFields = Object.fromEntries(Array.from({ length: 105 }, (_, index) => [`field-${index + 1}`, index + 1]))
+    const deep = { first: { second: { third: { fourth: { fifth: 'nested value' } } } } }
+    const manyEntries = Array.from({ length: 105 }, (_, index) => `entry-${index + 1}`)
+    const request = vi.fn().mockResolvedValue({ progress: { seasonalProgress: { ...deep, manyFields, manyEntries } } })
+    const panel = createPlayersPanel(request, () => true)
+    const input = panel.querySelector<HTMLInputElement>('input')
+    if (!input) throw new Error('Missing player ID input')
+    input.value = 'player-1'
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
+    await vi.waitFor(() => expect(panel.textContent).toContain('Player progress loaded.'))
+
+    expect(panel.textContent).toContain('Show nested details')
+    expect(panel.textContent).not.toContain('nested value')
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-player-expand-nested"]')?.click()
+    expect(panel.textContent).toContain('nested value')
+
+    const fieldNames = () => Array.from(panel.querySelectorAll('.admin-player-fields dt'), node => node.textContent)
+    expect(fieldNames()).toContain('field-100')
+    expect(fieldNames()).not.toContain('field-101')
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-player-more-fields"]')?.click()
+    expect(fieldNames()).toContain('field-105')
+
+    const entries = () => Array.from(panel.querySelectorAll('.admin-player-list li'), node => node.textContent)
+    expect(entries()).toContain('entry-100')
+    expect(entries()).not.toContain('entry-101')
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-player-more-entries"]')?.click()
+    expect(entries()).toContain('entry-105')
+  })
+})
+
+it('keeps name results private, exposes optional history failures and resets the lookup', async () => {
+  const request = vi.fn().mockResolvedValue({
+    displayName: 'Alex', id: '123456789', progress: { recentPaint: [], optionalData: { paintHistory: 'unavailable' } },
+  })
+  const panel = createPlayersPanel(request, () => true)
+  const input = panel.querySelector('input')
+  if (!input) throw new Error('Missing lookup')
+  input.value = 'Alex'
+  const click = (action: string) => panel.querySelector<HTMLButtonElement>(`[data-action="admin-${action}"]`)?.click()
+  click('player-lookup')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Alex'))
+  expect(panel.textContent).not.toContain('123456789')
+  click('profile-history')
+  expect(panel.querySelector<HTMLElement>('.admin-history')?.hidden).toBe(false)
+  expect(panel.textContent).toContain('Paint history unavailable.')
+  click('player-change')
+  expect(panel.querySelector<HTMLElement>('.admin-player-lookup')?.hidden).toBe(false)
+  expect(request).toHaveBeenCalledOnce()
 })

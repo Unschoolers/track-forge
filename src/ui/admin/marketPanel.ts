@@ -22,7 +22,8 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   let cursor: string | undefined
   let pageCursor: string | undefined
   let query = ''
-  const inspect = async (item: MarketItem, target: HTMLElement) => {
+  const inspect = async (item: MarketItem, target: HTMLElement, detail: HTMLDetailsElement) => {
+    detail.dataset.loaded = 'true'
     target.replaceChildren(element('p', 'admin-muted', 'Loading current publication…'))
     try {
       const value = await request({ action: 'inspect', trackId: item.trackId, revision: item.revision })
@@ -36,7 +37,11 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
         target.append(pre)
       }
     } catch (error) {
-      if (isCurrent()) target.replaceChildren(element('p', 'admin-muted', error instanceof Error ? error.message : 'Inspection unavailable.'))
+      if (!isCurrent()) return
+      detail.dataset.loaded = 'false'
+      const message = error instanceof Error ? error.message : 'Inspection unavailable.'
+      const retry = button('Retry inspection', 'admin-market-inspect-retry', () => { void inspect(item, target, detail) }, 'tf-menu-action')
+      target.replaceChildren(element('p', 'admin-muted', message), retry)
     }
   }
   let sequence = 0
@@ -58,7 +63,11 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
         const summary = element('summary', '', 'Inspect publication')
         const body = element('div')
         detail.append(summary, body)
-        detail.addEventListener('toggle', () => { if (detail.open && !detail.dataset.loaded) { detail.dataset.loaded = 'true'; void inspect(item, body) } })
+        detail.addEventListener('toggle', () => {
+          if (detail.open && detail.dataset.loaded !== 'true') {
+            void inspect(item, body, detail)
+          }
+        })
         card.append(detail)
         results.append(card)
       }

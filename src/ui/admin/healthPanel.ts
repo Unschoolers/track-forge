@@ -1,3 +1,4 @@
+import { adminStatus } from './adminComponents'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 type HealthReply = { status?: unknown; checkedAt?: unknown }
@@ -22,7 +23,7 @@ export function createHealthPanel(request: (body?: Record<string, unknown>) => P
       const latency = Math.max(0, Math.round(performance.now() - started))
       if (!isCurrent()) return
       if (result.status !== 'ok' || typeof result.checkedAt !== 'number' || !Number.isFinite(result.checkedAt)) throw new Error('Invalid health response.')
-      state.textContent = 'API reachable'
+      state.replaceChildren(adminStatus('API reachable', 'healthy'))
       details.textContent = `Latency: ${latency} ms · Last checked: ${new Date(result.checkedAt).toLocaleString()}`
     } catch (error) {
       if (!isCurrent()) return
