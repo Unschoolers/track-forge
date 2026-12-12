@@ -297,6 +297,7 @@ export function createNearbyRaceResults(
   update()
   const diagnostics = diagnosticsDisclosure(actions.downloadDiagnostics)
   frame.body.append(celebration, list, cupScores, status, nextTrack, reactions.element, diagnostics)
+  frame.overlay.append(reactions.stage)
   if (race) frame.footer.append(race)
   if (selectTrack) frame.footer.append(selectTrack)
   frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
