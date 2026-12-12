@@ -8,6 +8,7 @@ import { claimableRewards, completedQuests, isRewardComplete, pendingQuestReward
 import { button, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 
 const questIcons = { build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
 
@@ -24,7 +25,7 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
   control.append(createRewardStatus(cans, claimed ? 'earned' : ready ? 'claimable' : 'locked'))
   if (ready) {
     control.setAttribute('aria-label', `Redeem ${cans} paint ${cans === 1 ? 'can' : 'cans'} — ${period} ${label}`)
-    control.append(element('span', 'quest-reward-caption', 'Claim'))
+    control.append(element('span', 'quest-reward-caption', 'Redeem'))
   } else {
     control.append(element('span', 'quest-reward-caption', claimed ? 'Redeemed' : 'Locked'))
   }
@@ -85,7 +86,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     ready.setAttribute('role', 'status')
     toolbar.append(ready)
     if (pending > 1 && claimAll) {
-      toolbar.append(createMenuAction('Claim all', 'claim-all-quests', () => {
+      toolbar.append(createMenuAction('Redeem all', 'claim-all-quests', () => {
         const requests = (['daily', 'weekly'] as const).flatMap(period =>
           available(period).map(reward => ({ period, periodId: ledger[period].id, reward })))
         claimAll(requests, active)
@@ -124,7 +125,19 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   }
   const featured = featuredPaintCar(ledger.weekly.id)
   const featuredLabel = featured.charAt(0).toUpperCase() + featured.slice(1)
-  questView.append(toolbar, element('p', 'quest-reset', `★ Weekly boost: ${featuredLabel} · Weekly rewards: ${featuredLabel} paints only · Super rare 3% · Daily: all cars`), tabs)
+  const weeklyFeature = element('section', 'quest-weekly-feature')
+  weeklyFeature.setAttribute('aria-label', 'Weekly paint boost')
+  const featuredCar = element('img', 'quest-featured-car')
+  featuredCar.src = vehicleBitmapUrl(featured)
+  featuredCar.alt = `${featuredLabel} car`
+  featuredCar.decoding = 'async'
+  const weeklyCopy = element('div', 'quest-weekly-copy')
+  weeklyCopy.append(element('span', 'quest-weekly-kicker', 'THIS WEEK'),
+    element('strong', undefined, `${featuredLabel} paint boost`),
+    element('span', undefined, 'Weekly rewards: ' + featuredLabel + ' paints only'))
+  weeklyFeature.append(featuredCar, weeklyCopy,
+    element('span', 'quest-daily-eligibility', 'Daily · all cars'))
+  questView.append(toolbar, weeklyFeature, tabs)
   frame.body.append(questView, collectionView)
   if (error) {
     const message = element('p', 'modal-subtitle', error)
@@ -147,7 +160,15 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     overall.max = QUEST_KINDS.length
     overall.value = complete
     overall.setAttribute('aria-label', `${period} quests completed`)
+    const bonus = element('div', 'quest-row quest-bonus')
+    const details = element('div', 'quest-detail')
+    const bonusReady = available(period).includes('bonus')
+    details.append(element('strong', 'quest-label', 'Completion bonus'),
+      element('span', 'quest-reset', complete === 5 && bonusReady ? '5/5 complete · redeem your bonus' : `Complete all five · ${complete}/5`))
+    bonus.append(createRaceIcon('bonus', 'quest-kind-icon'), details, rewardControl(progress, period, 'bonus', claim))
+    if (complete === 5 && bonusReady) bonus.classList.add('quest-bonus--ready')
     section.append(heading, reset, overall)
+    if (complete === 5 && bonusReady) section.append(bonus)
     for (const kind of QUEST_KINDS) {
       const definition = QUEST_RULES[kind]
       const rule = definition[period]
@@ -158,11 +179,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
       row.append(createRaceIcon(questIcons[kind], 'quest-kind-icon'), detail, rewardControl(progress, period, kind, claim))
       section.append(row)
     }
-    const bonus = element('div', 'quest-row quest-bonus')
-    const details = element('div', 'quest-detail')
-    details.append(element('strong', 'quest-label', 'Completion bonus'), element('span', 'quest-reset', `Complete all five · ${complete}/5`))
-    bonus.append(createRaceIcon('bonus', 'quest-kind-icon'), details, rewardControl(progress, period, 'bonus', claim))
-    section.append(bonus)
+    if (!(complete === 5 && bonusReady)) section.append(bonus)
     periods.append(section)
   }
   setPeriod(active)

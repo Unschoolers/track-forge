@@ -24,8 +24,9 @@ function chassisProgress(challenge: MasteryChallenge): HTMLElement {
   return strip
 }
 
-function challengeRow(challenge: MasteryChallenge, readOnly: boolean, race?: (trackId: TrackId) => void): HTMLElement {
+function challengeRow(challenge: MasteryChallenge, readOnly: boolean, race?: (trackId: TrackId) => void, featured = false): HTMLElement {
   const row = createUiSurface('article', 'career-mastery-track', 'dense')
+  if (featured) row.dataset.nextChallenge = 'true'
   const heading = element('div', 'career-mastery-title')
   const stars = createMasteryStrip(challenge.stars)
   stars.classList.add('career-mastery-stars')
@@ -67,7 +68,15 @@ export function createMasteryChallenges(overview: MasteryOverview | undefined, r
     section.append(element('p', 'career-section-caption', overview.total ? 'Every eligible track mastered. Find another course to conquer.' : 'Race a course at least 3,000 units long to begin.'))
     return section
   }
-  section.append(element('h3', 'career-mastery-heading', 'Closest to mastery'))
-  for (const challenge of overview.recommendations) section.append(challengeRow(challenge, readOnly, race))
+  const [next, ...more] = overview.recommendations
+  if (!next) return section
+  section.append(element('h3', 'career-mastery-heading', 'Next objective'))
+  section.append(challengeRow(next, readOnly, race, true))
+  if (more.length) {
+    const disclosure = element('details', 'career-mastery-more')
+    const summary = element('summary', undefined, `More objectives · ${more.length}`)
+    disclosure.append(summary, ...more.map(challenge => challengeRow(challenge, readOnly, race)))
+    section.append(disclosure)
+  }
   return section
 }

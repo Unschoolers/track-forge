@@ -97,7 +97,7 @@ it('shows failed cloud sync with a direct account reconnect action', () => {
 it('shows the same featured car in quests and grouped paint inventory', () => {
   const ledger = newQuestLedger(Date.UTC(2026, 10, 30))
   const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn())
-  expect(modal.textContent).toContain('Weekly boost: Blue')
+  expect(modal.textContent).toContain('Blue paint boost')
   expect(modal.textContent).toContain('Weekly rewards: Blue paints only')
   const group = modal.querySelector('[data-paint-car="blue"]')
   expect(group?.textContent).toContain('Featured')
@@ -105,4 +105,19 @@ it('shows the same featured car in quests and grouped paint inventory', () => {
     .toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
   expect(group?.querySelector('[data-paint-rarity="Super rare"]')?.textContent).toContain('3%')
   expect(modal.querySelector('[data-paint-car="red"] [data-paint-rarity="Super rare"]')?.textContent).toContain('1%')
+  expect(modal.querySelector('.quest-weekly-feature')?.textContent).toContain('Daily · all cars')
+  expect(modal.querySelector('.quest-featured-car')?.getAttribute('alt')).toContain('Blue car')
+})
+
+it('puts an outstanding five of five completion bonus before the quest rows', () => {
+  const now = Date.UTC(2026, 10, 23)
+  let ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'bonus-track' })
+  for (let race = 0; race < 3; race++) ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish', 'win', 'multiplayer', 'ghost'] })
+  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn(), 'daily')
+  const daily = modal.querySelector('.quest-period:not([hidden])')
+  const bonus = daily?.querySelector('.quest-bonus--ready')
+  const firstQuest = daily?.querySelector('.quest-row:not(.quest-bonus)')
+  expect(daily?.querySelector('.quest-period-count')?.textContent).toBe('5/5')
+  expect(bonus?.textContent).toContain('5/5 complete · redeem your bonus')
+  expect(Boolean(bonus && firstQuest && (bonus.compareDocumentPosition(firstQuest) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
 })
