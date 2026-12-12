@@ -20,8 +20,31 @@
 #app .modal-overlay :is(.modal-close, .track-icon-action):not(:where([data-menu-material='static'] *, .track-card *)) { border-radius: 50%; }
 #app .modal-overlay :is(.button-primary, .setup-choice.active, .toggle-button.active, .editor-segmented-button.active):not(:where([data-menu-material='static'] *, .track-card *)) {
   background: var(--menu-control-selected-fill);
-  border-color: #ffc4a5;
+  border-color: var(--menu-control-selection-border);
+  color: var(--menu-control-selection-ink);
+  box-shadow: var(--menu-control-rim), 0 0 0 1px var(--menu-control-selection-border);
+}
+#app .modal-overlay :is(.button-primary, .tf-menu-action--primary):not(:where([data-menu-material='static'] *, .track-card *)) {
+  background: var(--menu-control-primary-fill);
+  border-color: #ffc49f;
   color: #20130f;
+}
+#app .modal-overlay :is(button, input, [tabindex]):focus-visible {
+  outline: 2px solid #b9ddf5;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgb(185 221 245 / 18%);
+}
+#app .modal-overlay :is(button, .tf-menu-action)[aria-busy='true'],
+#app .modal-overlay :is(button, .tf-menu-action)[data-pending='true'] {
+  border-color: var(--menu-control-pending);
+  color: #d9e7f2;
+  cursor: progress;
+}
+#app .modal-overlay :is(button[data-reward-state='ready'], [data-reward-state='ready'] .tf-menu-action) {
+  background: var(--menu-control-reward);
+  border-color: #ffe3a3;
+  color: #241b0d;
+  box-shadow: var(--menu-control-rim), 0 0 0 1px #ffe3a3;
 }
 #app .modal-overlay .button-danger:not(:where([data-menu-material='static'] *, .track-card *)) {
   background: #302028;
@@ -35,8 +58,8 @@
 #app .editor-screen :is(.tool-button, .icon-button, .surface-button, .editor-segmented-button,
   .point-choice, .crossing-choice):is(.active, .accent, [aria-pressed='true']) {
   background: var(--menu-control-selected-fill);
-  border-color: #ffc4a5;
-  color: #20130f;
+  border-color: var(--menu-control-selection-border);
+  color: var(--menu-control-selection-ink);
 }
 #app .editor-screen .icon-button.danger { color: #ffadb3; }
 #app .editor-screen :is(.editor-context-dock, .point-control, .crossing-control,

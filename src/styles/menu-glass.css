@@ -4,6 +4,28 @@
   background-image: linear-gradient(145deg, #070d1655, #080d1680), var(--session-artwork-image, none);
   backdrop-filter: none;
 }
+
+/* Keep the boot/Home session art vivid. Static destinations use the same
+   artwork as atmosphere, with a deeper scrim so content and optical controls
+   remain the visual focus across both bright and dark startup images. */
+#app .modal-overlay:is(.track-library-modal, .track-market-modal, .race-setup-modal, .garage-modal, .cup-modal) {
+  background-color: #080d14;
+  background-image: linear-gradient(145deg, #070d16c2, #080d16d6), var(--session-artwork-image, none);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  backdrop-filter: none;
+}
+@media (max-width: 520px) {
+  #app .modal-overlay:is(.track-library-modal, .track-market-modal, .race-setup-modal, .garage-modal, .cup-modal) {
+    background-image: linear-gradient(0deg, #080d16d6, #080d16a8), var(--session-artwork-image, none);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  #app .modal-overlay:is(.track-library-modal, .track-market-modal, .race-setup-modal, .garage-modal, .cup-modal) {
+    background: #05080d;
+  }
+}
 @media (max-width: 520px) {
   .modal-overlay:is(.options-modal, .results-modal) { background-image: linear-gradient(0deg, #080d1680, #080d1655), var(--session-artwork-image, none); }
 }
@@ -35,6 +57,16 @@
   box-shadow: var(--menu-static-primary-rim);
 }
 #app [data-menu-material='static'] :is([data-menu-action-intent='danger'], .button-danger) { background: #302028; border-color: #98606a; color: #ffadb3; }
+#app [data-menu-material='static'] :is(button[data-reward-state='ready'], [data-reward-state='ready'] .tf-menu-action) {
+  background: var(--menu-static-reward-fill);
+  border-color: #ffe3a3;
+  color: #241b0d;
+  box-shadow: 0 0 0 1px #ffe3a3, 0 3px 8px #0004;
+}
+#app [data-menu-material='static'] :is(button, .tf-menu-action):is([aria-busy='true'], [data-pending='true']) {
+  border-color: var(--menu-control-pending);
+  color: #d9e7f2;
+}
 @supports (backdrop-filter: blur(2px)) {
   #app [data-menu-material='static'] :is(.tf-menu-action, .button, .modal-close):not(:where(.track-card *, .cup-track-row *, [data-liquid-glass-kind='group'][data-liquid-glass] *)) { backdrop-filter: var(--menu-static-action-filter); }
   #app [data-menu-material='static'] [data-liquid-glass-kind='group'][data-liquid-glass] :is(.tf-menu-action, .button, .modal-close) { backdrop-filter: none; }
@@ -64,14 +96,14 @@
   border-color: #a9c8de55;
   box-shadow: var(--menu-static-choice-rim);
 }
-#app [data-menu-material='static'] :is(.setup-choice, .toggle-button):not(:where(.options-tab-list *)).active,
-#app .options-modal .options-tab-list .setup-choice.active {
+#app [data-menu-material='static'] :is(.setup-choice, .toggle-button):not(:where(.options-tab-list *)):is(.active, [aria-pressed='true']),
+#app .options-modal .options-tab-list .setup-choice:is(.active, [aria-pressed='true']) {
   background: var(--menu-static-selection-fill);
-  color: #20130f;
-  border-color: #ffd0ba66;
+  color: var(--menu-control-selection-ink);
+  border-color: var(--menu-control-selection-border);
   box-shadow: var(--menu-static-selection-rim);
 }
-#app .race-setup-modal[data-menu-material] .setup-choice.active { background-color: var(--menu-static-race-selection); color: #15202b; }
+#app .race-setup-modal[data-menu-material] .setup-choice:is(.active, [aria-pressed='true']) { background-color: var(--menu-static-race-selection); color: #15202b; }
 #app .options-modal .options-tab-list { background: var(--menu-static-tabs-fill); }
 
 /* One shared optical layer, with native labels and hit areas above it.
@@ -91,7 +123,7 @@
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is(.modal-close, .options-release-notes-button, .track-icon-action, .tf-menu-icon-action) { border-radius: 50%; }
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is([data-menu-action-intent='primary'], .tf-menu-action--primary, .button-primary) {
   --lg-tint: rgb(255 146 92 / 76%);
-  border-color: #ffe0c580;
+  border-color: #ffc49f;
   text-shadow: none;
 }
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is([data-menu-action-intent='danger'], .button-danger) {
@@ -100,9 +132,9 @@
   color: #ffadb3;
 }
 #app .race-setup-modal [data-liquid-glass][data-liquid-glass].setup-choice.active {
-  --lg-tint: rgb(227 237 247 / 76%);
+  --lg-tint: rgb(185 221 245 / 86%);
   text-shadow: none;
-  border-color: #e3edf7;
+  border-color: var(--menu-control-selection-border);
 }
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass] > lg-panel,
 #title-screen [data-liquid-glass] > lg-panel {
@@ -121,9 +153,11 @@
   --lg-tint: rgb(15 28 41 / 24%);
 }
 /* Group children are paint-only so selection doesn't create nested lenses. */
-#app .options-modal .options-tab-list[data-liquid-glass] .setup-choice.active {
-  background: rgb(255 146 92 / 76%);
-  color: #20130f;
+#app .options-modal .options-tab-list[data-liquid-glass] .setup-choice:is(.active, [aria-pressed='true']) {
+  background: var(--menu-static-selection-fill);
+  color: var(--menu-control-selection-ink);
+  border-color: var(--menu-control-selection-border);
+  box-shadow: var(--menu-static-selection-rim);
   text-shadow: none;
 }
 #app .track-library-modal .track-library-toolbar[data-liquid-glass] .track-library-filter-button.active { text-shadow: none; }
