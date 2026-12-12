@@ -3,7 +3,7 @@ import { createUiSurface, element } from '@/ui/dom'
 
 interface WindowCount { days: 7 | 30 | 90; count: number }
 interface ActivityResponse { windows: WindowCount[]; caveat: string }
-function decode(value: unknown): ActivityResponse {
+export function decodeActivity(value: unknown): ActivityResponse {
   if (!value || typeof value !== 'object') throw new Error('Invalid activity analytics response.')
   const row = value as Partial<ActivityResponse>
   if (!Array.isArray(row.windows) || typeof row.caveat !== 'string') throw new Error('Invalid activity analytics response.')
@@ -23,7 +23,7 @@ export function createAnalyticsPanel(request: (body?: Record<string, unknown>) =
   panel.append(element('h2', '', 'Player activity'), status, metrics, caveat)
   void request().then(value => {
     if (!isCurrent()) return
-    const result = decode(value)
+    const result = decodeActivity(value)
     metrics.replaceChildren(...result.windows.map(({ days, count }) => adminMetric('Active players · ' + days + ' days', count)))
     caveat.textContent = result.caveat
     status.textContent = 'Activity summary refreshed.'

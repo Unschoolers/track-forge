@@ -9,7 +9,7 @@ interface Summary {
   definition: { title: string; date: string; id: string; car: string; extraReward?: { skinId: string; topRank: number } }
   tracks: { name: string; revision: string }[]
 }
-function summary(value: unknown): Summary {
+export function decodeCupSummary(value: unknown): Summary {
   if (!value || typeof value !== 'object') throw new Error('Invalid draft response.')
   const row = value as Partial<Summary>
   if (typeof row.id !== 'string' || !/^[a-f0-9]{64}$/.test(row.id) || !row.definition ||
@@ -116,7 +116,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
       }))
       const draft = { title: title.value, eventId: eventId.value, date: date.value, car: car.value, tracks,
         ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
-      const row = summary(await request({ action: 'preview', draft }))
+      const row = decodeCupSummary(await request({ action: 'preview', draft }))
       if (!current()) return
       prepared = { row, draft }
       review.replaceChildren(draftDetails(row), element('p', 'admin-muted', 'Track readiness validated. Actual test races have not been completed.'))
@@ -180,7 +180,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
     const result = await request() as { items?: unknown }
     if (!current()) return
     if (!Array.isArray(result.items)) throw new Error('Invalid draft list.')
-    const items = result.items.map(summary)
+    const items = result.items.map(decodeCupSummary)
     history.replaceChildren(...items.map(showDraft))
     const scheduled = [...items].sort((a, b) => a.definition.date.localeCompare(b.definition.date) || a.definition.title.localeCompare(b.definition.title))
     schedule.replaceChildren(...scheduled.map(row => {

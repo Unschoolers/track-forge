@@ -1,0 +1,67 @@
+import { menuRacer } from '@/presentation/racerArtwork'
+import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
+import { button, createUiSurface, element } from '@/ui/dom'
+import { playerGarage } from './playerGarage'
+import { playerProgress } from './playerProgress'
+import './playerProfile.css'
+
+type Progress = Record<string, unknown>
+
+function identity(name: string, id: string | undefined, progress: Progress) {
+  const header = createUiSurface('section', 'admin-driver', 'artwork')
+  const ownedOutfits = Array.isArray(progress.ownedOutfits) ? progress.ownedOutfits.filter(item => typeof item === 'string') : []
+  const equippedOutfits = progress.equippedOutfits && typeof progress.equippedOutfits === 'object' ? progress.equippedOutfits : {}
+  const selected = menuRacer({ ownedOutfits, equippedOutfits, avatarRewards: decodeAvatarRewards(progress.avatarRewards, ownedOutfits) ?? [] })
+  const portrait = element('span', 'admin-driver-avatar', Array.from(name.trim())[0]?.toUpperCase() ?? '?')
+  portrait.setAttribute('aria-hidden', 'true')
+  if (selected) {
+    const image = element('img')
+    image.src = selected.artwork
+    image.alt = ''
+    image.addEventListener('error', () => image.remove(), { once: true })
+    portrait.append(image)
+  }
+  const info = element('div')
+  info.append(element('p', 'admin-kicker', 'DRIVER PROFILE'), element('h2', '', name))
+  if (id) info.append(element('p', 'admin-muted', 'Account ID · ' + id))
+  const last = progress.lastConnectedAt
+  const date = typeof last === 'number' && Number.isFinite(last) ? new Date(last) : undefined
+  const seen = date && Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }) + ' UTC' : 'Unavailable'
+  header.append(portrait, info, element('p', 'admin-muted', 'Last recorded connection · ' + seen))
+  return header
+}
+
+function paintHistory(progress: Progress) {
+  const section = createUiSurface('section', 'admin-case admin-history', 'dense')
+  section.append(element('h3', '', 'Recent paint activity'))
+  const rows = progress.recentPaint
+  if (!Array.isArray(rows) || !rows.length) {
+    section.append(element('p', 'admin-muted', Array.isArray(rows) ? 'No paint activity recorded.' : 'Paint history unavailable.'))
+    return section
+  }
+  for (const row of rows) {
+    if (!row || typeof row.type !== 'string' || !Number.isSafeInteger(row.at) || !Number.isSafeInteger(row.delta)) continue
+    const value = element('strong', '', (row.delta > 0 ? '+' : '') + row.delta)
+    const line = element('div', 'admin-history-item')
+    line.append(element('span', '', row.type.replaceAll('-', ' ')), element('time', 'admin-muted', new Date(row.at).toLocaleString()), value)
+    section.append(line)
+  }
+  return section
+}
+
+export function playerProfile(name: string, id: string | undefined, progress: Progress, details: HTMLElement) {
+  const profile = element('div', 'admin-profile')
+  const panes = [playerGarage(progress), playerProgress(progress), paintHistory(progress)]
+  const nav = createUiSurface('nav', 'admin-profile-nav')
+  nav.setAttribute('aria-label', 'Player details')
+  const controls = ['Garage', 'Progress', 'History'].map((label, index) =>
+    button(label, 'admin-profile-' + label.toLowerCase(), () => show(index), 'tf-menu-action'))
+  function show(index: number) {
+    panes.forEach((pane, i) => { pane.hidden = i !== index })
+    controls.forEach((control, i) => control.setAttribute('aria-pressed', String(i === index)))
+  }
+  nav.append(...controls)
+  show(0)
+  profile.append(identity(name, id, progress), nav, ...panes, details)
+  return profile
+}
