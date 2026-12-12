@@ -1,8 +1,8 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
+import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
 import { getVehicleBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
-import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { button, element } from '@/ui/dom'
@@ -62,6 +62,12 @@ export function createCarPicker(
       'aria-pressed',
       String(car === selected),
     )
+    const paint = options.paints?.[car]
+    if (paint && paint !== 'factory' && !(car === 'yellow' && options.vintage)) {
+      const paintLabel = PAINT_COLORS[paint].label
+      choice.append(element('span', 'car-choice-paint', `${paintLabel} paint`))
+      choice.setAttribute('aria-label', `${spec.name}, ${paintLabel} paint`)
+    }
     const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
     if (ghostLaps?.length) {
       appendGhostIndicator(choice, `Ghost available for ${ghostLaps.join(', ')} ${ghostLaps.length === 1 && ghostLaps[0] === 1 ? 'lap' : 'laps'}`)

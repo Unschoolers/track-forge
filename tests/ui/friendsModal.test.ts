@@ -95,6 +95,34 @@ it('prioritizes accepted racers and hides management actions behind a disclosure
   } finally { modal.dispose() }
 })
 
+it('keeps long identities and presence readable and restores focus from the actions disclosure', async () => {
+  const name = 'MaximumLengthRacerName24'
+  const friend: Friend = {
+    id: 'c4311ce9-984a-4f0a-9158-1e7b91a0b307', name, state: 'accepted',
+    lastActiveDay: Math.floor(Date.now() / 86_400_000) - 2,
+    avatar: { car: 'blue', rarity: 'Rare' },
+  }
+  const modal = createFriendsModal({ list: async () => [friend], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  document.body.append(modal.element)
+  try {
+    await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>('[data-action="friend-more-' + friend.id + '"]')?.disabled).toBe(false))
+    const more = modal.element.querySelector<HTMLButtonElement>('[data-action="friend-more-' + friend.id + '"]')
+    expect(modal.element.textContent).toContain(name)
+    expect(modal.element.textContent).toContain('Active 2 days ago')
+    expect(more?.getAttribute('aria-label')).toBe('More actions for ' + name)
+    expect(more?.querySelector('svg[aria-hidden="true"] circle')).not.toBeNull()
+    more?.click()
+    const panel = modal.element.querySelector<HTMLElement>('#friend-actions-' + friend.id)
+    const block = panel?.querySelector<HTMLButtonElement>('[data-action="friend-block-' + friend.id + '"]')
+    expect(panel?.hidden).toBe(false)
+    block?.focus()
+    block?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(panel?.hidden).toBe(true)
+    expect(more?.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(more)
+  } finally { modal.dispose(); modal.element.remove() }
+})
+
 it('refreshes activity on foreground without polling or updating a disposed dialog', async () => {
   const list = vi.fn(async () => [incoming])
   const modal = createFriendsModal({ list, act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())

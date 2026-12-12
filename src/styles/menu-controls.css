@@ -18,7 +18,7 @@
 /* All dialogs inherit the same painted defaults. Static optics enhance these
    controls via the material capability; no per-dialog button skin. */
 #app .modal-overlay :is(.modal-close, .track-icon-action):not(:where([data-menu-material='static'] *, .track-card *)) { border-radius: 50%; }
-#app .modal-overlay :is(.button-primary, .setup-choice.active, .toggle-button.active, .editor-segmented-button.active):not(:where([data-menu-material='static'] *, .track-card *)) {
+#app .modal-overlay :is(.setup-choice.active, .toggle-button.active, .editor-segmented-button.active):not(:where([data-menu-material='static'] *, .track-card *)) {
   background: var(--menu-control-selected-fill);
   border-color: var(--menu-control-selection-border);
   color: var(--menu-control-selection-ink);

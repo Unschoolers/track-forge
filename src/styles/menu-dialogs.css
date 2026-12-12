@@ -56,7 +56,7 @@
 }
 .modal-overlay .button { min-height: 48px; }
 .modal-overlay :is(.setup-choice, .toggle-button) { border-radius: 999px; }
-.modal-overlay .button-primary,
+.modal-overlay .button-primary { background: var(--menu-control-primary-fill); color: #20130f; }
 .modal-overlay :is(.setup-choice, .toggle-button)[aria-pressed='true'] {
   border-color: var(--menu-control-selection-border);
   background: var(--menu-control-selected-fill);

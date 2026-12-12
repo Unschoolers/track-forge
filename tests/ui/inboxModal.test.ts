@@ -138,7 +138,7 @@ describe('inbox typed events', () => {
 
   it('offers bulk completion even with zero unread when a gift is outstanding', async () => {
     const event = { kind: 'admin-announcement' as const,
-      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed: false }
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 100, claimed: false }
     const gift: InboxMessage = { ...message, readAt: now, event }
     const claimed: InboxMessage = { ...gift, event: { ...event, claimed: true } }
     const list = vi.fn<() => Promise<InboxPage>>()
@@ -151,6 +151,9 @@ describe('inbox typed events', () => {
     const modal = createInboxModal({ list, claim, read, changed, navigate: vi.fn(), current: () => true }, vi.fn())
     const all = modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-read-all"]')
     await vi.waitFor(() => expect(all?.disabled).toBe(false))
+    expect(modal.element.textContent).toContain('Unclaimed gifts')
+    expect(modal.element.querySelector('.inbox-gift .reward-status-amount')?.textContent).toBe('+100')
+    expect(modal.element.querySelector('.inbox-gift [data-reward-state="claimable"]')).not.toBeNull()
     all?.click()
     expect(all?.disabled).toBe(true)
     await vi.waitFor(() => expect(all?.disabled).toBe(true))
