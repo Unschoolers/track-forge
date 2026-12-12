@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { createAdminOverviewPanel, overviewMetrics } from '@/ui/admin/overviewPanel'
+import { createAdminOverviewPanel, cupSpotlight, overviewMetrics } from '@/ui/admin/overviewPanel'
 
 describe('admin overview panel', () => {
   it('provides a shortcut for each supplied destination', () => {
@@ -28,4 +28,16 @@ it('rolls the upcoming Cup into the current slot at Monday UTC and distinguishes
   expect(before[2]?.label).toContain('2026-12-14 UTC')
   expect(after[1]?.value).toBe(before[2]?.value)
   expect(after[2]?.label).toContain('2026-12-21 UTC')
+})
+
+it('keeps the current Cup artwork and private studio shortcut tied to the same schedule', () => {
+  const open = vi.fn()
+  const metrics = overviewMetrics(Date.parse('2026-12-14T00:00:00Z'), 65)
+  const spotlight = cupSpotlight(metrics, open)
+  expect(spotlight?.querySelector('h2')?.textContent).toBe(metrics[1]?.label)
+  expect(spotlight?.querySelector('img')?.src).toContain('startup-' + metrics[1]?.value)
+  expect(spotlight?.textContent).toContain(metrics[2]?.label)
+  spotlight?.querySelector('button')?.click()
+  expect(open).toHaveBeenCalledOnce()
+  expect(cupSpotlight(metrics.slice(0, 1), open)).toBeUndefined()
 })

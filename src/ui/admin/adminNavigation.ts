@@ -41,6 +41,24 @@ function icon(id: string): SVGSVGElement {
   return svg
 }
 
+function createNavigationGroup(
+  label: string,
+  destinations: readonly AdminNavigationDestination[],
+  addDestination: (parent: HTMLElement, destination: AdminNavigationDestination) => HTMLButtonElement,
+): HTMLElement {
+  const section = createUiSurface('section', 'admin-nav-group', 'dense')
+  section.setAttribute('aria-label', label)
+  section.append(element('h2', 'admin-nav-group-title', label))
+  const list = createUiSurface('ul', 'admin-nav-list', 'dense')
+  for (const destination of destinations) {
+    const item = element('li')
+    addDestination(item, destination)
+    list.append(item)
+  }
+  section.append(list)
+  return section
+}
+
 export function createAdminNavigation(
   destinations: readonly AdminNavigationDestination[],
   open: (id: string) => void,
@@ -49,7 +67,7 @@ export function createAdminNavigation(
   nav.setAttribute('aria-label', 'Admin navigation')
   const desktop = element('div', 'admin-nav-rail')
   const mobile = element('div', 'admin-nav-mobile')
-  const mobilePanel = element('div', 'admin-nav-mobile-panel')
+  const mobilePanel = createUiSurface('div', 'admin-nav-mobile-panel', 'dense')
   const more = button('More', 'admin-nav-more', () => setExpanded(mobilePanel.hidden === true), 'tf-menu-action admin-nav-more')
   more.prepend(icon('more'))
   more.setAttribute('aria-expanded', 'false')
@@ -74,6 +92,7 @@ export function createAdminNavigation(
     mobilePanel.hidden = !expanded
     more.setAttribute('aria-expanded', String(expanded))
     if (expanded) mobilePanel.querySelector<HTMLButtonElement>('.admin-nav-link')?.focus()
+    else if (mobilePanel.contains(document.activeElement)) more.focus()
   }
 
   function openDestination(id: string): void {
@@ -86,28 +105,8 @@ export function createAdminNavigation(
   for (const group of groups) {
     const members = destinations.filter(destination => group.ids.some(id => id === destination.id))
     if (!members.length) continue
-    const section = element('section', 'admin-nav-group')
-    section.setAttribute('aria-label', group.label)
-    section.append(element('h2', 'admin-nav-group-title', group.label))
-    const list = element('ul', 'admin-nav-list')
-    for (const destination of members) {
-      const item = element('li')
-      addDestination(item, destination)
-      list.append(item)
-    }
-    section.append(list)
-    desktop.append(section)
-    const mobileSection = section.cloneNode(false) as HTMLElement
-    mobileSection.setAttribute('aria-label', group.label)
-    mobileSection.append(element('h2', 'admin-nav-group-title', group.label))
-    const mobileList = element('ul', 'admin-nav-list')
-    for (const destination of members) {
-      const item = element('li')
-      addDestination(item, destination)
-      mobileList.append(item)
-    }
-    mobileSection.append(mobileList)
-    mobilePanel.append(mobileSection)
+    desktop.append(createNavigationGroup(group.label, members, addDestination))
+    mobilePanel.append(createNavigationGroup(group.label, members, addDestination))
   }
 
   for (const id of dockIds) {
@@ -122,7 +121,6 @@ export function createAdminNavigation(
     event.preventDefault()
     event.stopPropagation()
     setExpanded(false)
-    more.focus()
   })
 
   function select(id: string): void {

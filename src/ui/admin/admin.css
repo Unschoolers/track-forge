@@ -41,8 +41,8 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-lab-intro { font-size: .85rem; }
 .admin-lab-feature { min-width: 0; }
 .admin-lab-vehicle-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .75rem; align-items: center; }
-.admin-lab-vehicle { width: 100%; max-height: 8rem; }
-.admin-lab-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-lab-vehicle { display: block; object-fit: contain; width: 100%; max-height: 8rem; }
+.admin-lab-grid { display: grid; gap: .75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .admin .racer-collection-card { min-width: 0; }
 .admin .racer-collection-card .tf-menu-action { width: 100%; font-size: .8rem; padding-inline: .35rem; }
 .admin .racer-collection-art { height: clamp(6rem, 25vw, 10rem); }
@@ -131,7 +131,7 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-overview-grid { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .admin-overview-card { display: flex; flex-direction: column-reverse; align-items: start; justify-content: start; gap: .35rem; padding: .8rem 0; }
 .admin-overview-card p { font-size: .9rem; }
-.admin[data-view='signin'] .tf-menu-media { background: linear-gradient(90deg, #080b10 20%, #080b10cc 44%, transparent 85%), url('../../assets/title/startup-blue.webp') right 65% / 65% auto no-repeat; }
+.admin[data-view='signin'] .tf-menu-media { background: linear-gradient(90deg, #080b10 35%, #080b10cc 44%, transparent 85%), url('../../assets/title/startup-blue.webp') right 65% / 65% auto no-repeat; }
 .admin[data-view='signin'] .tf-menu-content { display: grid; align-content: center; justify-items: start; padding-inline: 5%; }
 .admin[data-view='signin'] .admin-page-heading { display: block; }
 .admin-auth { max-width: 23rem; line-height: 1.55; }
@@ -161,21 +161,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   .admin[data-view='signin'] .tf-menu-content { align-content: end; background: linear-gradient(transparent, #080b10 85%); }
 }
 
-/* One shared glass surface for the whole navigation group. */
-#app .admin .admin-nav-shell .tf-menu-action {
-  border-color: transparent; background: transparent; box-shadow: none; color: var(--tf-muted);
-  font-weight: 550; font-size: .93rem; justify-content: flex-start;
-}
-#app .admin .admin-nav-shell .tf-menu-action:hover { background: #ffffff0d; color: white; }
-#app .admin .admin-nav-shell :is([aria-current='page'], [data-current], [aria-expanded='true']) {
-  color: var(--tf-accent); background: #ff925c1a; font-weight: 700;
-}
-@media (min-width: 760px) {
-  .admin .admin-nav-shell { max-height: 100%; overflow-y: auto; }
-  .admin .tf-menu-actions { grid-template-rows: minmax(0, 1fr); }
-}
-@media (max-width: 759px) {
-  .admin .admin-nav-shell { width: 100%; margin: 0; position: relative; bottom: auto; }
-  #app .admin .admin-nav-mobile > .tf-menu-action { font-size: .7rem; justify-content: center; }
-  .admin .admin-nav-mobile-panel { background: var(--color-panel); border: 1px solid var(--color-line); }
-}
+.admin .admin-category { overflow: clip; }
+#app .admin .admin-category .tf-menu-action { background: transparent; box-shadow: none; border-color: transparent; }
+#app .admin .admin-category [aria-pressed='true'] { background: #ff925c1a; color: var(--tf-accent); }
