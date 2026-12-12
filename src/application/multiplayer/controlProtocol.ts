@@ -27,7 +27,7 @@ export interface LobbyPlayer {
 }
 
 export type Control =
-  | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; weather: WeatherId; hostCar?: CarId; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
+  | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; weather?: WeatherId; hostCar?: CarId; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
   | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; skin?: VehicleSkinId; neonColor?: PaintColor; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
   | { type: 'lobby'; round: number; revision: number; players: LobbyPlayer[] }
   | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[]; skins?: (VehicleSkinId | null)[]; neonColors?: (PaintColor | null)[] }
@@ -163,7 +163,7 @@ function validPrepare(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1) &&
     isRaceLapCount(message.laps) &&
     (message.lighting === 'day' || message.lighting === 'night') &&
-    isWeatherId(message.weather) &&
+    (isWeatherId(message.weather) || (message.weather === undefined && message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION)) &&
     (message.hostCar === undefined || isCar(message.hostCar)) &&
     validCupMetadata(message.cupIndex, message.cupTotal) &&
     validProtocolVersion(message.protocolVersion)

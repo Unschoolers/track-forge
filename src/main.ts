@@ -472,7 +472,7 @@ export function enterGame(): void {
 
 function background(): void {
   if (raceSession.snapshot().setup?.mode === 'nearby' && !raceSession.snapshot().result) {
-    controller.dispatch({ type: 'leave-nearby' })
+    controller.dispatch({ type: 'go-home' })
   } else handleBackground(controller)
 }
 

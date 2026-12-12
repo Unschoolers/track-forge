@@ -70,13 +70,13 @@ export class NearbyGameCoordinator {
     dependencies.nearby?.setNeonColorProvider?.(() => this.state.preferences.neonColor)
     dependencies.nearby?.setSkinProvider?.(car => car === 'yellow' && this.state.quests?.vintageSkin === 'equipped' ? 'yellow:vintage' : undefined)
     dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
-    this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, gridSlot, startsAt }) => {
+    this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, weather, gridSlot, startsAt }) => {
       if (this.state.overlay.type !== 'nearby' &&
           !(this.showingRaceResults)) return
       this.nearbyQuestWinRecorded = false
       if (this.beforeNearbyTrack === undefined) this.beforeNearbyTrack = this.state.currentTrack
       dependencies.raceSession.start(track, {
-        car, laps, lighting, difficulty: this.state.preferences.difficulty, mode: 'nearby',
+        car, laps, lighting, weather, difficulty: this.state.preferences.difficulty, mode: 'nearby',
         gridPositions: gridPositionsForPlayer(gridSlot),
       }, startsAt)
       this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, cup: null, overlay: { type: 'none' }, notice: null })
@@ -126,13 +126,34 @@ export class NearbyGameCoordinator {
     this.dependencies.nearby?.destroy()
   }
 
+  private receiveTrack(): void {
+    if (!this.dependencies.nearby) return
+    if (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'edit') {
+      const returnTo = this.state.overlay
+      this.dependencies.update({ ...this.state, overlay: { type: 'nearby', shareReturnTo: returnTo }, notice: null })
+    }
+    this.scan('share')
+  }
+
+  private requestOrConfirmLeave(): void {
+    if (this.inNearbyRace && this.nearbyOverlay?.confirmLeave) {
+      this.dependencies.dispatch({ type: 'go-home' })
+    } else if (this.inNearbyRace) {
+      const returnTo = this.state.overlay.type === 'pause' || this.state.overlay.type === 'results' || this.state.overlay.type === 'cup-final'
+        ? this.state.overlay.type : undefined
+      this.dependencies.update({ ...this.state, overlay: { type: 'nearby', confirmLeave: true, ...(returnTo ? { leaveReturnTo: returnTo } : {}) } })
+    } else if (this.nearbyOverlay?.confirmLeave) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'none' }, notice: null })
+    }
+  }
+
   dispatchLobby(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-nearby':
         if (this.dependencies.nearby || this.dependencies.hasCloud) this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
         break
       case 'scan-nearby': this.scan(); break
-      case 'scan-nearby-track': this.scan('share'); break
+      case 'scan-nearby-track': this.receiveTrack(); break
       case 'nearby-scene-ready':
         if (this.inNearbyRace) {
           this.dependencies.nearby?.sceneReady()
@@ -149,13 +170,7 @@ export class NearbyGameCoordinator {
           this.dependencies.update({ ...this.state, overlay: { type: 'track-library', purpose: 'nearby' }, ...this.dependencies.librarySnapshot() })
         }
         break
-      case 'leave-nearby':
-        if (this.inNearbyRace) {
-          this.dependencies.dispatch({ type: 'go-home' })
-        } else if (this.nearbyOverlay?.confirmLeave) {
-          this.dependencies.update({ ...this.state, overlay: { type: 'none' }, notice: null })
-        }
-        break
+      case 'leave-nearby': this.requestOrConfirmLeave(); break
       default:
         return false
     }
@@ -209,7 +224,6 @@ export class NearbyGameCoordinator {
   selectNearbyRematch(track: Track): void {
     if (!this.dependencies.nearby?.selectNextTrack(track)) return
     this.dependencies.update({ ...this.state, overlay: { type: 'results' }, notice: null })
-    this.dependencies.nearby.start()
   }
 
   selectNearbyHost(track: Track, available: boolean): void {
@@ -241,7 +255,9 @@ export class NearbyGameCoordinator {
       return true
     }
     if (overlay.confirmLeave) {
-      this.dependencies.update({ ...this.state, overlay: { type: 'nearby' } })
+      const returnTo = overlay.leaveReturnTo === 'results' && this.dependencies.nearby?.snapshot().phase === 'lobby'
+        ? undefined : overlay.leaveReturnTo
+      this.dependencies.update({ ...this.state, overlay: returnTo ? { type: returnTo } : { type: 'nearby' } })
       return true
     }
     const status = this.dependencies.nearby?.snapshot()

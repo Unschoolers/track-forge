@@ -698,26 +698,26 @@ export class NearbyRace {
     if (!fromHost || message.type !== 'prepare' ||
         !(this.phase === 'waiting' && incomingRound === this.round ||
           this.phase === 'racing' && incomingRound === ((this.round + 1) & 0xffff))) return false
-      if (message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION) {
-        this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
-        return true
-      }
-      if (this.phase === 'racing') {
-        this.clearRound()
-        this.round = incomingRound
-        this.poseSync.setRound(this.round)
-        this.progressSync.setRound(this.round)
-      }
-      this.cup.index = message.cupIndex ?? 0
-      this.cup.total = message.cupTotal ?? 0
-      this.slot = message.slot
-      this.unlockedCar ??= this.localCar
-      this.localCar = message.hostCar ?? this.unlockedCar
-      this.prepared = { laps: message.laps, lighting: message.lighting, weather: message.weather,
-        ...(message.hostCar ? { hostCar: message.hostCar } : {}) }
-      this.receiver = new TrackReceiver()
-      this.setPhase('preparing')
-      this.armTimeout('The host did not start the race in time.')
+    if (message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION || !message.weather) {
+      this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
+      return true
+    }
+    if (this.phase === 'racing') {
+      this.clearRound()
+      this.round = incomingRound
+      this.poseSync.setRound(this.round)
+      this.progressSync.setRound(this.round)
+    }
+    this.cup.index = message.cupIndex ?? 0
+    this.cup.total = message.cupTotal ?? 0
+    this.slot = message.slot
+    this.unlockedCar ??= this.localCar
+    this.localCar = message.hostCar ?? this.unlockedCar
+    this.prepared = { laps: message.laps, lighting: message.lighting, weather: message.weather,
+      ...(message.hostCar ? { hostCar: message.hostCar } : {}) }
+    this.receiver = new TrackReceiver()
+    this.setPhase('preparing')
+    this.armTimeout('The host did not start the race in time.')
     return true
   }
 
