@@ -35,6 +35,7 @@ it.each([
     expect(meter?.getAttribute('aria-valuemax')).toBe(String(required))
   }
   expect(modal.querySelector('.career-hero')?.textContent).toContain((required - xp).toLocaleString() + ' XP until your next reward')
+  expect(modal.querySelector('.career-hero')?.textContent).toContain('LIFETIME XP')
   expect(modal.querySelector('[data-level="' + level + '"]')?.textContent).toContain(nextXp.toLocaleString() + ' lifetime XP')
 })
 
@@ -73,6 +74,9 @@ it('renders a compact completion meter and opens a suggested race with per-car s
   const race = vi.fn()
   const modal = createCareerModal(career, overview, 'mastery', { ...actions(), race })
   expect(modal.textContent).toContain('20 / 54 tracks mastered')
+  expect(modal.querySelector('.career-mastery-circuit svg')).not.toBeNull()
+  expect(modal.textContent).toContain('Win with Yellow')
+  expect(modal.querySelectorAll('[data-action="race-mastery-challenge"]')).toHaveLength(1)
   expect(modal.querySelector('.career-hero')).toBeNull()
   expect(modal.querySelectorAll('.career-mastery-car[data-mastered="true"]')).toHaveLength(3)
   expect(modal.querySelectorAll('.setup-mastery-indicator')).toHaveLength(3)

@@ -1,0 +1,14 @@
+.quest-sync-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .55rem;
+  margin: 0;
+  color: #b9c9d8;
+  font-size: .75rem;
+  line-height: 1.4;
+}
+.quest-sync-status strong { color: #ffc09a; }
+.quest-sync-status--error { color: #ffd2c1; }
+.quest-sync-status--error strong { color: #ffb18a; }
+.quest-toolbar .tf-menu-action[data-menu-action-intent='primary'] { min-height: 44px; }

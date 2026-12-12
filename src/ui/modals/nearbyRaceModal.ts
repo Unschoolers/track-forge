@@ -96,8 +96,8 @@ function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): 
   race.setAttribute('aria-label', 'Race')
   const secondary = element('div', 'nearby-entry-host-actions')
   secondary.append(
+    button('JOIN RACE', 'nearby-scan', actions.scan),
     button('HOST CUP', 'nearby-host-cup', actions.configureCup),
-    button('FIND A RACE', 'nearby-scan', actions.scan),
   )
   race.append(button('HOST RACE', 'nearby-choose-track', actions.chooseTrack, 'button button-primary'), secondary)
   frame.body.append(race)

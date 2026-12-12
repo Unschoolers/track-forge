@@ -79,11 +79,19 @@ it('shows cloud reward availability without enabling claims while inventory is s
   const ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'verified' })
   const claim = vi.fn()
   const modal = createQuestsModal({ ledger, error: null, source: 'cloud', readOnly: true }, vi.fn(), claim)
-  expect(modal.textContent).toContain('Cloud quests')
+  expect(modal.textContent).toContain('Syncing account progress')
   const control = modal.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')!
   expect(control.disabled).toBe(true)
   control.click()
   expect(claim).not.toHaveBeenCalled()
+})
+
+it('shows failed cloud sync with a direct account reconnect action', () => {
+  const reconnect = vi.fn()
+  const modal = createQuestsModal({ ledger: newQuestLedger(Date.UTC(2026, 10, 23)), error: 'Account needs reconnect.', source: 'cloud', readOnly: true, unavailable: true }, vi.fn(), vi.fn(), undefined, undefined, undefined, reconnect)
+  expect(modal.querySelector('[role="alert"]')?.textContent).toContain('Quest sync unavailable')
+  modal.querySelector<HTMLButtonElement>('[data-action="quest-reconnect"]')?.click()
+  expect(reconnect).toHaveBeenCalledOnce()
 })
 
 it('shows the same featured car in quests and grouped paint inventory', () => {

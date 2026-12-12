@@ -201,11 +201,12 @@ describe('Nearby sharing and rematch controls', () => {
       expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Race'])
       expect(groups.map(group => group.getAttribute('data-ui-surface'))).toEqual(['dense'])
       expect(groups.map(group => [...group.querySelectorAll('button')].map(control => control.dataset.action))).toEqual([
-        ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan'],
+        ['nearby-choose-track', 'nearby-scan', 'nearby-host-cup'],
       ])
       const host = modal.querySelector<HTMLButtonElement>('[data-action="nearby-choose-track"]')
       expect(host?.textContent).toBe('HOST RACE')
       expect(host?.classList.contains('button-primary')).toBe(true)
+      expect(modal.querySelector('[data-action="nearby-scan"]')?.textContent).toBe('JOIN RACE')
       host?.click()
       expect(chooseTrack).toHaveBeenCalledOnce()
       modal.querySelector<HTMLButtonElement>('[data-action="nearby-host-cup"]')?.click()

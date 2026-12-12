@@ -379,7 +379,7 @@ describe('modal application flows', () => {
 
   it('quick filters all, personal and downloaded tracks in race selection', () => {
     const local = { ...ready, id: asTrackId('personal-track'), name: 'Personal Circuit', origin: 'local' as const }
-    const downloaded = { ...ready, id: asTrackId('downloaded-track'), name: 'Downloaded Circuit', origin: 'imported' as const }
+    const downloaded = { ...ready, id: asTrackId('downloaded-track'), name: 'Downloaded Circuit', origin: 'imported' as const, tags: ['technical', 'jumps'] as const, shortCode: 'AB12C' }
     const seeded = { ...ready, id: asTrackId('official-library-test'), name: 'Official Circuit', origin: 'seeded' as const }
     const initial = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [local, downloaded, seeded] }
     const { root } = setup(initial)
@@ -395,6 +395,11 @@ describe('modal application flows', () => {
     expect(root.querySelectorAll('.track-card')).toHaveLength(1)
     expect(root.querySelector('[data-action="select-race-downloaded-track"]')?.getAttribute('aria-label')).toBe('Race Downloaded Circuit')
     expect(root.textContent).toContain('Shared original · read-only')
+    const metadata = root.querySelector<HTMLDetailsElement>('.track-card-metadata')
+    expect(metadata?.open).toBe(false)
+    expect(metadata?.querySelector('summary')?.textContent).toBe('Track details')
+    expect(metadata?.querySelector('.track-card-tags')?.textContent).toContain('Technical')
+    expect(metadata?.querySelector('.track-card-code')?.textContent).toBe('#AB12C')
 
     root.querySelector<HTMLButtonElement>('[data-action="library-filter-all"]')?.click()
     expect(root.querySelectorAll('.track-card')).toHaveLength(allCount)

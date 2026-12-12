@@ -171,6 +171,7 @@
 #app .cup-featured-art { display: grid; place-items: center; color: var(--cup-accent); }
 #app .cup-featured-art { min-width: 0; gap: .15rem; text-align: center; }
 #app .cup-featured-art .cup-icon { width: 1.6rem; height: 1.6rem; }
+#app .cup-featured-racer { width: min(100%, 8rem); height: clamp(5.5rem, 17vh, 9rem); object-fit: contain; filter: drop-shadow(0 .45rem .7rem #0008); }
 #app .cup-featured-rank { font-size: clamp(.8rem, 3.5vw, 1.1rem); line-height: 1.1; overflow-wrap: anywhere; max-width: 100%; }
 #app .cup-featured-rank.is-ranked { font-size: clamp(1.4rem, 5.5vw, 2.25rem); font-variant-numeric: tabular-nums; }
 #app .cup-featured-rank-label { color: var(--cup-muted); font-size: .7rem; line-height: 1.2; }
@@ -198,8 +199,16 @@
   color: var(--cup-muted); font-variant-numeric: tabular-nums;
 }
 #app .cup-racer-preview {
-  max-height: clamp(6.5rem, 18vh, 10rem);
+  max-height: clamp(8rem, 24vh, 12rem);
+  width: 100%;
+  object-fit: contain;
 }
+#app .cup-reward-tiers { display: grid; gap: .15rem; margin: .05rem 0; padding: 0; list-style: none; }
+#app .cup-reward-tiers li { display: flex; justify-content: space-between; gap: .75rem; color: var(--cup-muted); font-size: .76rem; line-height: 1.35; }
+#app .cup-reward-tiers strong { color: var(--cup-ink); text-align: right; }
+#app .cup-settlement-rules { color: var(--cup-muted); font-size: .74rem; }
+#app .cup-settlement-rules summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--cup-ink); }
+#app .cup-settlement-rules p { margin: 0 0 .2rem; }
 #app .cup-weekly-facts, #app .cup-weekly-lineup {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem;
 }

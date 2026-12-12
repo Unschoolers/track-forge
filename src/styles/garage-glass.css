@@ -280,3 +280,19 @@
 .garage-modal .paint-convert-panel { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; padding: .6rem; margin-top: .5rem; }
 .garage-modal .paint-convert-panel > :is(p, strong) { grid-column: 1 / -1; margin: 0; }
 .garage-modal .paint-convert-panel > button:only-of-type { grid-column: 1 / -1; }
+
+/* Tune remains a compact workbench; configured values sit behind a disclosure. */
+.garage-stat-label { min-width: 0; overflow-wrap: normal; }
+.garage-tune-details { padding-top: .35rem; border-top: 1px solid #a8c9e238; color: #c5d7e7; font-size: .72rem; }
+.garage-tune-details summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; }
+.garage-tune-detail { margin: .2rem 0; font-variant-numeric: tabular-nums; }
+.garage-meter-legend { margin: 0; color: #aebfd0; font-size: .65rem; text-align: center; }
+.garage-equipped-avatar { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
+.garage-equipped-avatar-art { width: 4rem; height: 4.5rem; object-fit: contain; }
+.garage-equipped-avatar .garage-racer-status { margin: 0; }
+.garage-racer-card[data-locked='true'] .garage-racer-art { filter: grayscale(1); }
+@media (max-width: 380px) {
+  .garage-equipped-avatar { grid-template-columns: 3rem minmax(0, 1fr); }
+  .garage-equipped-avatar-art { width: 3rem; height: 3.75rem; }
+  .garage-equipped-avatar .tf-menu-action { grid-column: 1 / -1; justify-self: start; }
+}

@@ -40,9 +40,21 @@ const QUEST_PERIOD_VIEW = {
   weekly: { label: 'Weekly', title: 'Weekly quests', days: 7 },
 } as const
 
+function appendQuestSync(questView: HTMLElement, snapshot: QuestSnapshot, reconnect?: () => void): void {
+  const { error } = snapshot
+  if (snapshot.source === 'cloud') {
+    const status = element('p', 'quest-sync-status' + (error ? ' quest-sync-status--error' : ''))
+    status.setAttribute(error ? 'role' : 'aria-live', error ? 'alert' : 'polite')
+    status.textContent = error ? `Sync issue · ${error}` : snapshot.readOnly ? 'Syncing account progress…' : 'Synced to your account'
+    questView.append(status)
+    if (error && reconnect) questView.append(createMenuAction('Reconnect account', 'quest-reconnect', reconnect))
+  }
+}
+
 export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
   selected?: QuestPeriod, select?: (period: QuestPeriod) => void,
-  claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void): HTMLElement {
+  claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void,
+  reconnect?: () => void): HTMLElement {
   const { ledger, error } = snapshot
   const pending = pendingQuestRewards(ledger)
   const frame = createModalFrame('Quests', '', close, 'quests-modal')
@@ -50,7 +62,11 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   frame.header.querySelector('.modal-subtitle')?.remove()
   frame.overlay.dataset.modal = 'quests'
   if (snapshot.unavailable) {
-    frame.body.append(element('p', 'modal-subtitle', error ?? 'Cloud inventory is unavailable.'))
+    const status = element('p', 'quest-sync-status quest-sync-status--error')
+    status.setAttribute('role', 'alert')
+    status.append(element('strong', undefined, 'Quest sync unavailable'), element('span', undefined, error ?? 'Cloud inventory is unavailable.'))
+    frame.body.append(status)
+    if (reconnect) frame.body.append(createMenuAction('Reconnect account', 'quest-reconnect', reconnect, 'primary'))
     return frame.overlay
   }
   const available = (period: QuestPeriod) => claimableRewards(ledger[period], period)
@@ -110,7 +126,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     tabs.append(tab)
     tabButtons.set(period, tab)
   }
-  if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · gameplay progress is saved to your Google account.'))
+  appendQuestSync(questView, snapshot, reconnect)
   const featured = featuredPaintCar(ledger.weekly.id)
   const featuredLabel = featured.charAt(0).toUpperCase() + featured.slice(1)
   questView.append(toolbar, element('p', 'quest-reset', `★ Weekly boost: ${featuredLabel} · Weekly rewards: ${featuredLabel} paints only · Super rare 3% · Daily: all cars`), tabs)
