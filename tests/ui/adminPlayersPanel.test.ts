@@ -64,3 +64,23 @@ describe('admin player lookup', () => {
     expect(entries()).toContain('entry-105')
   })
 })
+
+it('keeps name results private, exposes optional history failures and resets the lookup', async () => {
+  const request = vi.fn().mockResolvedValue({
+    displayName: 'Alex', id: '123456789', progress: { recentPaint: [], optionalData: { paintHistory: 'unavailable' } },
+  })
+  const panel = createPlayersPanel(request, () => true)
+  const input = panel.querySelector('input')
+  if (!input) throw new Error('Missing lookup')
+  input.value = 'Alex'
+  const click = (action: string) => panel.querySelector<HTMLButtonElement>(`[data-action="admin-${action}"]`)?.click()
+  click('player-lookup')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Alex'))
+  expect(panel.textContent).not.toContain('123456789')
+  click('profile-history')
+  expect(panel.querySelector<HTMLElement>('.admin-history')?.hidden).toBe(false)
+  expect(panel.textContent).toContain('Paint history unavailable.')
+  click('player-change')
+  expect(panel.querySelector<HTMLElement>('.admin-player-lookup')?.hidden).toBe(false)
+  expect(request).toHaveBeenCalledOnce()
+})

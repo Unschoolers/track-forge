@@ -1,0 +1,144 @@
+.admin-player-garage {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-player-garage__section,
+.admin-player-garage__car,
+.admin-player-garage__skin {
+  min-width: 0;
+  padding: 14px;
+  color: #f3f6fc;
+}
+
+.admin-player-garage__inventory-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.admin-player-garage__heading,
+.admin-player-garage__car-name {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.admin-player-garage__total,
+.admin-player-garage__equipped,
+.admin-player-garage__eyebrow {
+  color: #aab9ce;
+  font-size: .78rem;
+}
+
+.admin-player-garage__inventory,
+.admin-player-garage__finishes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: 7px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.admin-player-garage__paint,
+.admin-player-garage__finish {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  color: #e8edf6;
+  font-size: .76rem;
+}
+
+.admin-player-garage__paint-name,
+.admin-player-garage__finish > span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-player-garage__swatch {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 50%;
+  background: var(--paint-swatch, #8993a3);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .22);
+}
+
+.admin-player-garage__cars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.admin-player-garage__car,
+.admin-player-garage__skin {
+  display: grid;
+  grid-template-columns: minmax(86px, 34%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-player-garage__art {
+  display: grid;
+  min-width: 0;
+  min-height: 88px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at center, rgba(77, 117, 171, .24), rgba(9, 14, 22, .55) 72%);
+}
+
+.admin-player-garage__art--skin {
+  background: radial-gradient(ellipse at center, rgba(209, 161, 75, .24), rgba(9, 14, 22, .55) 72%);
+}
+
+.admin-player-garage__vehicle {
+  display: block;
+  width: 100%;
+  max-height: 82px;
+  object-fit: contain;
+}
+
+.admin-player-garage__car-content { min-width: 0; }
+.admin-player-garage__equipped { margin: 5px 0 8px; }
+.admin-player-garage__finishes { grid-template-columns: 1fr; gap: 5px; }
+.admin-player-garage__tag {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(70, 142, 255, .18);
+  color: #aad0ff;
+  font-size: .68rem;
+  font-weight: 700;
+}
+
+.admin-player-garage__eyebrow { margin: 0 0 3px; letter-spacing: .12em; font-size: .62rem; }
+.admin-player-garage__empty { grid-column: 1 / -1; color: #aab9ce; font-size: .78rem; }
+
+@media (max-width: 360px) {
+  .admin-player-garage__section,
+  .admin-player-garage__car,
+  .admin-player-garage__skin { padding: 10px; }
+  .admin-player-garage__car,
+  .admin-player-garage__skin { grid-template-columns: minmax(64px, 27%) minmax(0, 1fr); gap: 8px; }
+  .admin-player-garage__art { min-height: 70px; }
+  .admin-player-garage__vehicle { max-height: 64px; }
+  .admin-player-garage__inventory { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.admin-player-garage__cars { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.admin-player-garage__car { background: var(--color-panel); border-radius: var(--radius-lg); border: 1px solid var(--color-line); }
+.admin-player-garage__finish { padding: .35rem 0; flex-wrap: wrap; }
+.admin-player-garage__section { padding: .3rem; }
+@media (max-width: 990px) {
+  .admin-player-garage__cars { grid-template-columns: minmax(0, 1fr); }
+}
