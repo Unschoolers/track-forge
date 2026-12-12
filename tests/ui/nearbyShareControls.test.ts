@@ -25,6 +25,38 @@ const result: RaceResult = {
 }
 
 describe('Nearby sharing and rematch controls', () => {
+  it('lets the host configure a rematch before starting it', () => {
+    const setLaps = vi.fn()
+    const setWeather = vi.fn()
+    const start = vi.fn()
+    const nearby = {
+      snapshot: () => ({ phase: 'racing', role: 'host', purpose: 'race', track: 'Figure eight',
+        laps: 3, configurableLaps: 3, lighting: 'day', weather: 'clear', hostCar: null,
+        canRematch: true, error: null }),
+      setLaps, setWeather, start,
+    } as unknown as NearbyRace
+    const modal = createNearbyRaceModal(nearby, {
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
+      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
+      downloadDiagnostics: vi.fn(async () => true),
+    })
+
+    expect(modal.querySelector('[aria-label="Host race settings"]')).not.toBeNull()
+    expect(modal.querySelector('[data-action="nearby-start"]')).not.toBeNull()
+    expect(setLaps).not.toHaveBeenCalled()
+    expect(setWeather).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+
+    modal.querySelector<HTMLButtonElement>('[data-action="nearby-laps-increase"]')?.click()
+    modal.querySelector<HTMLButtonElement>('[data-action="nearby-weather-snowstorm"]')?.click()
+    expect(setLaps).toHaveBeenCalledWith(4)
+    expect(setWeather).toHaveBeenCalledWith('snowstorm')
+    expect(start).not.toHaveBeenCalled()
+
+    modal.querySelector<HTMLButtonElement>('[data-action="nearby-start"]')?.click()
+    expect(start).toHaveBeenCalledOnce()
+  })
+
   it.each(['host', 'guest'] as const)('makes staying the safe default for a %s leaving the lobby', role => {
     const actions = { stay: vi.fn(), leave: vi.fn() }
     const confirmation = createNearbyLeaveConfirmation(role, actions)
@@ -229,7 +261,7 @@ describe('Nearby sharing and rematch controls', () => {
       }
       const hostResults = createNearbyRaceResults(host, result, hostActions)
       const raceButton = hostResults.element.querySelector<HTMLButtonElement>('[data-action="nearby-race-again"]')
-      expect(raceButton?.textContent).toBe('PREPARE RACE')
+      expect(raceButton?.textContent).toBe('NEXT RACE')
       expect(raceButton?.disabled).toBe(true)
       expect(hostResults.element.querySelector('[data-action="nearby-next-track"]')).not.toBeNull()
       hostResults.element.querySelector<HTMLButtonElement>('[data-action="nearby-leave-room"]')?.click()

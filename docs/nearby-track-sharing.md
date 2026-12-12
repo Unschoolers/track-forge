@@ -38,7 +38,7 @@ From **Multiplayer**, choose **HOST RACE** (the primary action), then select a r
 
 The host and guests remain connected after a race; the results screen stays open. Once all racers finish or leave:
 
-1. The host can keep the circuit or use **Select track**. Choosing a circuit returns to results for review. Cups follow their scheduled tracks.
+1. The host opens setup with **Next race** or **Select track**. Both routes show the full host settings before the ready lobby. Back returns to results without disconnecting. Cups follow their scheduled tracks.
 2. The host sets laps (1–10 on circuits), day or night, and clear weather, thunderstorm or snowstorm. **Host car & paint** temporarily matches the host's vehicle and paint. **Free choice** restores individual car selection. Neither changes the garage.
 3. **Prepare race** or **Next Cup race** opens the ready lobby for everyone. All devices must support Nearby race protocol 7. The preparation message carries the weather and optional locked car. The lineup supplies the paint.
 4. Leaving from the race menu or results requires confirmation. Staying returns to the previous screen. Leaving as host closes the room for everyone.

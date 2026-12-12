@@ -770,6 +770,13 @@ describe('AppController', () => {
       }
       await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true), { interval: 5 })
       h.controller.dispatch({ type: 'nearby-race-again' })
+      expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', rematch: true })
+      expect(guest.snapshot().phase).toBe('racing')
+      h.controller.dispatch({ type: 'close-overlay' })
+      expect(h.controller.snapshot().overlay.type).toBe('results')
+      expect(host.snapshot().canRematch).toBe(true)
+      h.controller.dispatch({ type: 'nearby-race-again' })
+      host.start()
       await vi.waitFor(() => {
         expect(h.controller.snapshot().overlay.type).toBe('nearby')
         expect(g.controller.snapshot().overlay.type).toBe('nearby')
@@ -843,9 +850,11 @@ describe('AppController', () => {
       h.controller.dispatch({ type: 'nearby-select-next-track' })
       expect(h.controller.snapshot().overlay).toMatchObject({ type: 'track-library', purpose: 'nearby' })
       h.controller.dispatch({ type: 'select-track-for-race', id: alternateTrack.id })
-      expect(h.controller.snapshot().overlay.type).toBe('results')
+      expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', rematch: true })
       expect(host.snapshot().track).toBe(alternateTrack.name)
-      h.controller.dispatch({ type: 'nearby-race-again' })
+      expect(host.setLaps(4)).toBe(true)
+      expect(host.setWeather('snowstorm')).toBe(true)
+      host.start()
       await vi.waitFor(() => {
         expect(h.controller.snapshot().overlay.type).toBe('nearby')
         expect(g.controller.snapshot().overlay.type).toBe('nearby')
@@ -853,6 +862,7 @@ describe('AppController', () => {
       }, { interval: 5 })
       expect(host.snapshot().lobbyTrack?.name).toBe(alternateTrack.name)
       expect(guest.snapshot().lobbyTrack?.name).toBe(alternateTrack.name)
+      expect(guest.snapshot()).toMatchObject({ laps: 4, weather: 'snowstorm' })
     } finally {
       h.controller.destroy()
       g.controller.destroy()

@@ -42,7 +42,6 @@
 .nearby-entry-connection .selected-connection::before { content: '✓ '; }
 .nearby-entry-connection .modal-subtitle { font-size: .8rem; }
 
-.nearby-rematch-settings:empty { display: none; }
 .nearby-rules { display: grid; gap: .7rem; min-width: 0; }
 .nearby-rule { display: grid; gap: .35rem; min-width: 0; }
 .nearby-rule-options, .nearby-rule-laps {

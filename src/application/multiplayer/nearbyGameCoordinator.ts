@@ -113,6 +113,11 @@ export class NearbyGameCoordinator {
       this.leaveFailedRace(status.error)
       return
     }
+    if (overlay.rematch && !status?.canRematch) {
+      const next = status?.phase === 'lobby' ? 'nearby' : 'results'
+      this.dependencies.update({ ...this.state, overlay: { type: next }, notice: null })
+      return
+    }
     // A failed/disconnected initial lobby must not keep a stale confirmation.
     this.dependencies.update(status?.phase === 'idle' && overlay.confirmLeave
       ? { ...this.state, overlay: { type: 'nearby' } }
@@ -160,9 +165,7 @@ export class NearbyGameCoordinator {
         }
         break
       case 'nearby-race-again':
-        if (this.showingRaceResults) {
-          this.dependencies.nearby?.start()
-        }
+        if (this.showingRaceResults && this.dependencies.nearby?.snapshot().canRematch) this.openRematchSetup()
         break
       case 'nearby-select-next-track':
         if (this.showingRaceResults &&
@@ -222,8 +225,11 @@ export class NearbyGameCoordinator {
   }
 
   selectNearbyRematch(track: Track): void {
-    if (!this.dependencies.nearby?.selectNextTrack(track)) return
-    this.dependencies.update({ ...this.state, overlay: { type: 'results' }, notice: null })
+    if (this.dependencies.nearby?.selectNextTrack(track)) this.openRematchSetup()
+  }
+
+  private openRematchSetup(): void {
+    this.dependencies.update({ ...this.state, overlay: { type: 'nearby', rematch: true }, notice: null })
   }
 
   selectNearbyHost(track: Track, available: boolean): void {
@@ -249,6 +255,10 @@ export class NearbyGameCoordinator {
 
   closeNearbyOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type !== 'nearby') return false
+    if (overlay.rematch) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'results' }, notice: null })
+      return true
+    }
     if (overlay.shareReturnTo) {
       this.dependencies.update({ ...this.state, overlay: overlay.shareReturnTo, notice: null })
       if (this.state.mode === 'race') this.dependencies.nearby?.close()

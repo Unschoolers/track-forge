@@ -44,7 +44,7 @@ const nearbyPhaseRenderers: Record<NearbyModalSnapshot['phase'], NearbyPhaseRend
   preparing: renderNearbyPreparing,
   'share-review': renderNearbyShareReview,
   staging: renderNearbyStaging,
-  racing: renderNearbyRacing,
+  racing: context => { if (context.snapshot.canRematch) renderNearbyHosting(context) },
 }
 
 /** A confirmation is part of the existing Nearby overlay, not a room transition. */
@@ -72,7 +72,7 @@ export function createNearbyRaceModal(
   const snapshot = nearby.snapshot()
   const { phase, room, track, error } = snapshot
   const cup = snapshot.cup
-  const frame = createModalFrame(phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
+  const frame = createModalFrame(snapshot.canRematch ? 'Next race' : phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
     phase === 'idle' ? `Local racing · Up to ${MAX_PLAYERS} players` : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
     actions.close, phase === 'lobby'
       ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
@@ -84,7 +84,7 @@ export function createNearbyRaceModal(
     frame.body.append(message)
   }
   nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, frame, snapshot })
-  if (phase === 'lobby' || phase === 'hosting' || (phase === 'idle' && error)) {
+  if (phase === 'lobby' || phase === 'hosting' || snapshot.canRematch || (phase === 'idle' && error)) {
     frame.body.append(diagnosticsDisclosure(actions.downloadDiagnostics))
   } else if (phase !== 'idle') frame.body.append(createDiagnosticsControl(actions.downloadDiagnostics))
   frame.footer.append(button(phase === 'lobby' ? 'LEAVE ROOM' : 'BACK', 'nearby-back', actions.close, phase === 'lobby' ? 'button button-danger' : 'button'))
@@ -135,22 +135,24 @@ function renderNearbyOpening({ frame }: NearbyModalContext): void {
 
 function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyModalContext): void {
   const { track, purpose, players, canStart, cup, sharedCount } = snapshot
-  if (connections?.current() === 'lan') {
+  if (!snapshot.canRematch && connections?.current() === 'lan') {
     const ip = connections.hostAddress()
     frame.body.append(element('p', 'modal-subtitle',
       ip ? `JOIN BY IP · Host address: ${ip} · TCP 47832`
         : 'Local Wi-Fi · Share this device’s Wi-Fi IPv4 address with your friends.'))
   }
-  frame.body.append(element('p', 'modal-subtitle',
-    `${track} · ${purpose === 'share' ? 'Sharing with' : 'Players'} ${players - 1}/${purpose === 'share' ? 3 : MAX_PLAYERS - 1} nearby friends${cup ? ` · Cup 1/${cup.total}` : ''}`))
+  const round = cup ? ' · Cup ' + (cup.index + (snapshot.canRematch ? 2 : 1)) + '/' + cup.total : ''
+  const name = snapshot.canRematch ? cup?.nextTrack ?? track : track
+  const roster = purpose === 'share' ? 'Sharing with ' + (players - 1) + '/3 nearby friends' : players + '/' + MAX_PLAYERS + ' players'
+  frame.body.append(element('p', 'modal-subtitle', `${name} · ${roster}${round}`))
   if (purpose === 'share') {
     frame.body.append(element('p', 'modal-subtitle',
       `${sharedCount} friend${sharedCount === 1 ? '' : 's'} saved the track. Keep this screen open to share with more devices.`))
   } else {
     frame.body.append(createNearbyRaceSettings(nearby, snapshot))
     const start = button('PREPARE RACE', 'nearby-start', () => nearby.start(), 'button button-primary')
-    start.disabled = !canStart
-    if (!canStart) frame.body.append(element('p', 'modal-subtitle',
+    start.disabled = !canStart && !snapshot.canRematch
+    if (start.disabled) frame.body.append(element('p', 'modal-subtitle',
       players > 1 ? 'Connecting players…' : 'Waiting for at least one nearby player to join.'))
     frame.footer.append(start)
   }
@@ -217,7 +219,6 @@ function renderNearbyStaging({ frame }: NearbyModalContext): void {
   frame.body.append(element('p', 'modal-subtitle', 'Loading everyone into the race…'))
 }
 
-function renderNearbyRacing(): void {}
 
 /** Carry lobby-only transient interaction state across roster-driven redraws. */
 export interface NearbyLobbyViewState {
@@ -270,11 +271,9 @@ export function createNearbyRaceResults(
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const nextTrack = element('p', 'modal-subtitle')
-  const settings = element('div', 'nearby-rematch-settings')
-  let settingsKey = ''
   const cupScores = element('div', 'nearby-cup-scores')
   const race = nearby.snapshot().role === 'host'
-    ? button(firstSnapshot.cup ? 'NEXT CUP RACE' : 'PREPARE RACE', 'nearby-race-again', actions.race, 'button button-primary')
+    ? button(firstSnapshot.cup ? 'NEXT CUP RACE' : 'NEXT RACE', 'nearby-race-again', actions.race, 'button button-primary')
     : null
   const selectTrack = race
     && !firstSnapshot.cup ? button('SELECT TRACK', 'nearby-next-track', actions.selectTrack, 'button')
@@ -293,18 +292,11 @@ export function createNearbyRaceResults(
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
     updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
-    const key = snapshot.role === 'host' && snapshot.canRematch
-      ? JSON.stringify([snapshot.configurableLaps, snapshot.lighting, snapshot.weather, snapshot.hostCar])
-      : ''
-    if (key !== settingsKey) {
-      settingsKey = key
-      settings.replaceChildren(...(key ? [createNearbyRaceSettings(nearby, snapshot)] : []))
-    }
     updateNearbyScoreboard(list, standings)
   }
   update()
   const diagnostics = diagnosticsDisclosure(actions.downloadDiagnostics)
-  frame.body.append(celebration, list, cupScores, status, nextTrack, settings, reactions.element, diagnostics)
+  frame.body.append(celebration, list, cupScores, status, nextTrack, reactions.element, diagnostics)
   if (race) frame.footer.append(race)
   if (selectTrack) frame.footer.append(selectTrack)
   frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
