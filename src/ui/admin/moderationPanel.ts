@@ -1,3 +1,4 @@
+import { adminMetric, adminStatus } from './adminComponents'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 export type Decision = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator-suspended'
@@ -37,14 +38,13 @@ function createModerationCase(item: ModerationCase, actions: Parameters<typeof c
   const card = createUiSurface('article', 'admin-case', 'dense')
   const type = item.scope === 'track' ? 'Marketplace track' : item.scope === 'cup-entry' ? 'Cup result' : 'Creator'
   const header = element('div', 'admin-section-heading')
-  const priority = element('span', 'admin-priority', item.priority === 'urgent' ? 'Urgent' : item.priority === 'review' ? 'Review' : 'Monitoring')
+  const priority = adminStatus(item.priority === 'urgent' ? 'Urgent' : item.priority === 'review' ? 'Review' : 'Monitoring', item.priority === 'urgent' ? 'critical' : item.priority === 'review' ? 'attention' : 'neutral')
+  priority.classList.add('admin-priority')
   priority.dataset.priority = item.priority
   header.append(element('span', 'admin-muted', type), priority)
   const metrics = element('div', 'admin-report-metrics')
   for (const metric of [{ label: '24h', value: item.reporters24h }, { label: '7 days', value: item.reporters7d }, { label: 'Total', value: item.reporters }]) {
-    const stat = element('div', 'admin-metric')
-    stat.append(element('strong', '', String(metric.value)), element('span', 'admin-muted', metric.label))
-    metrics.append(stat)
+    metrics.append(adminMetric(metric.label, metric.value))
   }
   card.append(header, element('h2', '', item.title), metrics,
     element('p', 'admin-muted', item.reasons.map(reason => COMMUNITY_REPORT_REASONS.find(([code]) => code === reason)?.[1] ?? reason).join(' · ')),
