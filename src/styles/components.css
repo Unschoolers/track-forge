@@ -203,6 +203,8 @@
   object-fit: contain;
   filter: drop-shadow(0 2px 1px #050a12a8);
 }
+.car-choice-paint { color: var(--color-muted); font-size: .58rem; font-weight: 700; line-height: 1.1; text-transform: none; }
+.car-choice[data-selected='true'] { outline: 2px solid #8dc9ff; outline-offset: 1px; }
 .car-summary { display: grid; gap: .25rem; }
 .car-summary-title { font-size: 1rem; }
 .car-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; }

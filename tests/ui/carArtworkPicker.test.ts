@@ -36,4 +36,21 @@ describe('car picker artwork', () => {
     expect(picker.querySelector<HTMLImageElement>('[data-car="yellow"] .car-silhouette')?.getAttribute('src')).toBe(vehicleBitmapUrl('yellow', true))
     expect(paintArt.createPaintedVehicleBitmap).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps the Yellow model, Blue paint, selection, and mastery achievement distinct', () => {
+    vi.spyOn(bitmapArt, 'getVehicleBitmap').mockReturnValue({} as HTMLImageElement)
+    vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockReturnValue({ toDataURL: () => 'data:image/png;base64,blue' } as HTMLCanvasElement)
+    const picker = createCarPicker('yellow', vi.fn(), { paints: { yellow: 'blue' }, masteredCars: ['blue'] })
+    const yellow = picker.querySelector<HTMLButtonElement>('[data-car="yellow"]')
+    const blue = picker.querySelector<HTMLButtonElement>('[data-car="blue"]')
+
+    expect(yellow?.textContent).toContain('YELLOW')
+    expect(yellow?.textContent).toContain('Blue paint')
+    expect(yellow?.getAttribute('aria-label')).toBe('Yellow, Blue paint, selected')
+    expect(yellow?.getAttribute('aria-pressed')).toBe('true')
+    expect(yellow?.dataset.selected).toBe('true')
+    expect(yellow?.querySelector('.setup-mastery-indicator')).toBeNull()
+    expect(blue?.getAttribute('aria-pressed')).toBe('false')
+    expect(blue?.querySelector('.setup-mastery-indicator')).not.toBeNull()
+  })
 })
