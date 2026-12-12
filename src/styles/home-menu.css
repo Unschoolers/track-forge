@@ -431,6 +431,7 @@
   border-radius: 50%;
   font-size: 1.4rem;
 }
+.friends-modal .social-more-icon { display: block; width: 1.25rem; height: 1.25rem; }
 .friends-secondary { justify-content: flex-end; margin-block-start: .4rem; }
 .friends-modal .friends-search { gap: .4rem; margin: 0; }
 .friends-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
