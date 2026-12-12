@@ -101,31 +101,64 @@ function appendSection(parent: HTMLElement, label: string, value: unknown): void
 }
 
 function appendStructuredValue(parent: HTMLElement, value: unknown, depth: number): void {
-  if (depth >= 4) { parent.append(element('p', 'admin-muted', 'Additional nested details omitted.')); return }
+  if (depth >= 4 && value !== null && typeof value === 'object') {
+    const expand = button('Show nested details', 'admin-player-expand-nested', () => {
+      parent.replaceChildren()
+      appendStructuredValue(parent, value, 0)
+    }, 'tf-menu-action')
+    expand.setAttribute('aria-label', 'Show additional nested player details')
+    parent.append(expand)
+    return
+  }
   if (Array.isArray(value)) {
     const list = element('ul', 'admin-player-list')
-    for (const item of value.slice(0, 100)) {
+    parent.append(list)
+    appendProgressivePage(parent, list, value, 'entries', 'admin-player-more-entries', item => {
       const row = element('li')
       appendStructuredValue(row, item, depth + 1)
-      list.append(row)
-    }
-    if (value.length > 100) list.append(element('li', 'admin-muted', (value.length - 100) + ' more entries'))
+      return [row]
+    })
     if (!value.length) list.append(element('li', 'admin-muted', 'None'))
-    parent.append(list)
     return
   }
   if (value && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)
     if (!entries.length) { parent.append(element('p', 'admin-muted', 'None')); return }
     const list = element('dl', 'admin-player-fields')
-    for (const [key, child] of entries.slice(0, 100)) {
-      list.append(element('dt', '', key))
+    parent.append(list)
+    appendProgressivePage(parent, list, entries, 'fields', 'admin-player-more-fields', ([key, child]) => {
+      const term = element('dt', '', key)
       const item = element('dd')
       appendStructuredValue(item, child, depth + 1)
-      list.append(item)
-    }
-    parent.append(list)
+      return [term, item]
+    })
     return
   }
   parent.append(element('span', '', typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Unavailable'))
+}
+
+function appendProgressivePage<T>(
+  parent: HTMLElement,
+  list: HTMLElement,
+  values: readonly T[],
+  label: string,
+  action: string,
+  render: (value: T) => HTMLElement[],
+): void {
+  let shown = 0
+  let continuation: HTMLButtonElement | undefined
+  const showNextPage = () => {
+    const end = Math.min(shown + 100, values.length)
+    for (const value of values.slice(shown, end)) list.append(...render(value))
+    shown = end
+    continuation?.remove()
+    continuation = undefined
+    if (shown < values.length) {
+      const next = button(`Show next ${label} (${values.length - shown} remaining)`, action, showNextPage, 'tf-menu-action')
+      next.setAttribute('aria-label', `Show next ${label}, ${values.length - shown} remaining`)
+      continuation = next
+      parent.append(next)
+    }
+  }
+  showNextPage()
 }
