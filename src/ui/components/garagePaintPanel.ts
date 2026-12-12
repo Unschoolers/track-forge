@@ -32,6 +32,10 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   const featured = featuredPaintCar(ledger.weekly.id)
   const current = getCarPaint(ledger.paintGarage, car)
   const meta = element('div', 'garage-paint-meta')
+  const equippedLabel = current.equipped === 'factory' ? 'Factory' : PAINT_COLORS[current.equipped].label
+  const equippedStatus = element('span', 'garage-paint-equipped', 'Equipped · ' + equippedLabel)
+  equippedStatus.setAttribute('aria-label', 'Current finish: ' + equippedLabel)
+  equippedStatus.style.setProperty('--paint-swatch', current.equipped === 'factory' ? '#d3e3f1' : PAINT_COLORS[current.equipped].swatch)
   const syncing = snapshot.source === 'cloud' && snapshot.readOnly && error === SYNCING
   const wallet = element('span', 'garage-paint-wallet', syncing ? 'Syncing…' :
     snapshot.source === 'cloud' ? (error || snapshot.readOnly ? 'Cloud inventory' : 'Cloud · Synced') : 'Device inventory')
@@ -39,7 +43,9 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   if (car === featured) {
     const featuredLabel = element('span', 'garage-paint-featured', '★ Featured')
     featuredLabel.title = 'Weekly rewards are for this car.'
-    meta.append(featuredLabel)
+    meta.append(equippedStatus, featuredLabel)
+  } else {
+    meta.append(equippedStatus)
   }
   meta.append(wallet)
   content.append(meta)
