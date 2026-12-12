@@ -11,7 +11,7 @@ function setup(host: boolean) {
     finished: () => true, endpoints: () => ['peer'], now: () => Date.now(), send,
   })
   const view = createNearbyReactionView(reactions, host, slot => 'Racer ' + slot)
-  const receive = (slot: number, reaction: 'skull' | 'smile') =>
+  const receive = (slot: number, reaction: 'skull' | 'smile' | 'taunt') =>
     reactions.receive({ type: 'reaction', slot, round: 1, sequence: 1, reaction }, !host, host ? slot : undefined)
   return { view, receive, send, reactions }
 }
@@ -33,11 +33,11 @@ describe('Nearby reaction presentation', () => {
 
   it('restores the remaining cooldown when a results view is recreated', () => {
     const { view, reactions } = setup(false)
-    expect(reactions.send('kiss')).toBe(true)
+    expect(reactions.send('cool')).toBe(true)
     view.cleanup()
     vi.advanceTimersByTime(1000)
     const recreated = createNearbyReactionView(reactions, false, slot => 'Racer ' + slot)
-    const control = recreated.element.querySelector<HTMLButtonElement>('[data-action="nearby-reaction-kiss"]')
+    const control = recreated.element.querySelector<HTMLButtonElement>('[data-action="nearby-reaction-cool"]')
     expect(control?.disabled).toBe(true)
     vi.advanceTimersByTime(1000)
     expect(control?.disabled).toBe(false)
@@ -46,10 +46,12 @@ describe('Nearby reaction presentation', () => {
 
   it('shows guest reactions simultaneously and sends from one tap', () => {
     const { view, receive, send } = setup(false)
-    receive(0, 'skull')
+    receive(0, 'taunt')
+    expect(view.element.querySelectorAll('.nearby-reaction-dock .race-reaction')).toHaveLength(8)
+    expect(view.element.querySelector('.nearby-reaction-pop [aria-label="taunt"]')).toBeTruthy()
     receive(2, 'smile')
     expect(view.element.querySelectorAll('.nearby-reaction-pop')).toHaveLength(2)
-    const control = view.element.querySelector<HTMLButtonElement>('[data-action="nearby-reaction-kiss"]')
+    const control = view.element.querySelector<HTMLButtonElement>('[data-action="nearby-reaction-cool"]')
     expect(control?.disabled).toBe(false)
     control?.click()
     expect(send).toHaveBeenCalledOnce()

@@ -133,6 +133,10 @@ it('validates cosmetic skin and independent neon color for ready and each lineup
 it('validates bounded post-race reaction IDs, sender slots and sequences', () => {
   const reaction: Control = { type: 'reaction', slot: 7, round: 2, sequence: 1, reaction: 'skull' }
   expect(decodeControl(encodeControl(reaction))).toEqual(reaction)
+  for (const id of ['cool', 'taunt'] as const) {
+    const addedReaction: Control = { ...reaction, reaction: id }
+    expect(decodeControl(encodeControl(addedReaction))).toEqual(addedReaction)
+  }
   for (const invalid of [{ reaction: 'custom' }, { slot: 8 }, { round: undefined }, { sequence: 0 }, { sequence: 65536 }, { text: 'not a preset' }, { sender: 'spoofed' }]) {
     expect(decodeControl(packet({ ...reaction, ...invalid }))).toBeNull()
   }

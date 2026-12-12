@@ -462,7 +462,7 @@ it('requires a reaction and returns Home only after confirmed delivery', async (
   const home = vi.fn()
   const actions = { retry() {}, edit() {}, home, friendChallenge: true, replyChallengeResult: action }
   const modal = createResultsModal(result, actions)
-  expect(modal.querySelectorAll('[data-reaction]')).toHaveLength(6)
+  expect(modal.querySelectorAll('[data-reaction]')).toHaveLength(8)
   expect(modal.querySelector('.modal-footer [data-action="retry-race"], .modal-footer [data-action="results-home"]')).toBeNull()
   const reply = modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]')!
   expect(reply.disabled).toBe(true)
