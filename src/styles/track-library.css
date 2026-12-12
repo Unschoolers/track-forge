@@ -32,9 +32,9 @@
 .track-library-modal .track-library-search-toggle span { display: none; }
 .track-library-modal .track-library-search-toggle[aria-expanded='true'] { background: #e8eff2; color: #141b25; }
 .track-library-modal .track-library-filter { display: flex; justify-self: start; min-width: 0; gap: .15rem; padding: 0; border: 0; border-radius: 999px; background: transparent; }
-.track-library-modal .track-library-filter-button { min-height: 44px; padding: .35rem .65rem; border: 0; border-radius: 999px; background: transparent; color: #c1cad4; font: 650 .8rem/1.2 system-ui, sans-serif; cursor: pointer; }
-.track-library-modal .track-library-filter-button.active { background: rgb(232 239 242 / 76%); color: #141b25; box-shadow: inset 0 1px 1px #fff9; }
-.track-library-modal .track-library-filter-button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-library-filter-button { min-height: 44px; padding: .35rem .65rem; border: 0; border-radius: 999px; background: transparent; color: #c1cad4; font: 650 .8rem/1.2 system-ui, sans-serif; cursor: pointer; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-library-filter-button.active { background: rgb(232 239 242 / 76%); color: #141b25; box-shadow: inset 0 1px 1px #fff9; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-library-filter-button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .track-library-modal .track-library-count { margin: 0; color: #c1cad4; font: 650 .72rem/1.2 var(--menu-mono); white-space: nowrap; }
 .track-library-modal .track-library-discovery { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
 .track-library-modal .track-library-discovery[hidden] { display: none; }
@@ -62,14 +62,14 @@
 .track-library-modal .track-card-code,
 .track-library-modal .track-card-ghost-time,
 .track-library-modal .track-card-tags,
-.track-library-modal .track-card-tag-note { color: #c1cad4; font: 650 .62rem/1.3 var(--menu-mono); }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-note { color: #c1cad4; font: 650 .62rem/1.3 var(--menu-mono); }
 .track-library-modal .track-card-code { color: #ffd09c; }
 .track-library-modal .track-card-overflow[open] .track-card-menu { max-width: min(19rem, calc(100vw - 2rem)); }
-.track-library-modal .track-tag-editor { display: flex; flex-wrap: wrap; gap: .18rem; padding: .25rem; border-top: 1px solid #8393a533; }
-.track-library-modal .track-card-tag-option { min-height: 44px; padding: .3rem .45rem; font-size: .65rem; }
-.track-library-modal .track-card-tag-option:disabled { opacity: .4; }
-.track-library-modal .track-card-tag-note { flex-basis: 100%; padding: .25rem .4rem; }
-.track-library-modal .track-card-tag-save { min-height: 44px; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-tag-editor { display: flex; flex-wrap: wrap; gap: .3rem; padding: .25rem; border-top: 1px solid #8393a533; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-option { min-height: 44px; padding: .3rem .55rem; font-size: .78rem; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-option:disabled { opacity: .4; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-note { flex-basis: 100%; padding: .25rem .4rem; }
+:is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-save { min-height: 44px; }
 .track-library-modal .track-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -318,3 +318,7 @@
 
 /* Official is a secondary scope in the existing inline filter disclosure. */
 .track-library-modal .track-library-discovery [data-action='library-filter-official'] { grid-column: 1 / -1; min-height: 44px; }
+
+.track-tag-editor .name-label { flex-basis: 100%; padding-block: .35rem; }
+.track-tag-editor .track-card-tag-option[aria-pressed="true"]::before { content: '✓ '; }
+.editor-menu-modal .track-tag-editor .track-card-tag-save { flex-basis: 100%; color: var(--menu-accent); }

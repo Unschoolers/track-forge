@@ -1,3 +1,4 @@
+import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { createMasteryStrip, trackMastery } from '@/ui/components/masteryStars'
 import { isDriverXpCourseLengthEligible, masteryStars } from '@/domain/progression/driverXp'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -157,38 +158,6 @@ function matchesTrackLibraryFilters(track: Track, filters: LibraryTrackFilters):
     .toLocaleLowerCase().includes(filters.query)
 }
 
-function createTagEditor(track: Track, actions: TrackLibraryActions, closeMenu: () => void): HTMLElement | undefined {
-  if (!actions.setTags) return undefined
-  const editor = element('div', 'track-tag-editor')
-  editor.setAttribute('role', 'group')
-  editor.setAttribute('aria-label', `Tags for ${track.name}`)
-  const draftTags = new Set(track.tags ?? [])
-  const choices = new Map<TrackTagId, HTMLButtonElement>()
-  const updateChoices = () => choices.forEach((control, id) => {
-    const selected = draftTags.has(id)
-    control.classList.toggle('active', selected)
-    control.setAttribute('aria-pressed', String(selected))
-    control.disabled = !selected && draftTags.size >= 3
-  })
-  for (const tag of TRACK_TAGS) {
-    const control = button(tag.label, `tag-${track.id}-${tag.id}`, () => {
-      if (draftTags.has(tag.id)) draftTags.delete(tag.id)
-      else if (draftTags.size < 3) draftTags.add(tag.id)
-      updateChoices()
-    }, 'track-library-filter-button track-card-tag-option')
-    control.setAttribute('aria-pressed', String(draftTags.has(tag.id)))
-    choices.set(tag.id, control)
-    editor.append(control)
-  }
-  if (track.shortCode) editor.append(element('span', 'track-card-tag-note', 'Republish to update marketplace tags.'))
-  editor.append(button('Save tags', `save-tags-${track.id}`, () => {
-    actions.setTags?.(track.id, [...draftTags])
-    closeMenu()
-  }, 'track-library-filter-button track-card-tag-save'))
-  updateChoices()
-  return editor
-}
-
 function createTrackCardMenu(track: Track, official: boolean, context: TrackCardContext): HTMLElement | undefined {
   if (official || context.choosingNearby) return undefined
   const options = element('details', 'track-card-overflow')
@@ -218,9 +187,12 @@ function createTrackCardMenu(track: Track, official: boolean, context: TrackCard
     remove.setAttribute('aria-label', `Delete ${track.name}`)
     menu.append(remove)
   }
-  if (!context.race && !readOnly && !official) {
-    const editor = createTagEditor(track, context.actions, () => { options.open = false })
-    if (editor) menu.append(editor)
+  const { setTags } = context.actions
+  if (!context.race && !readOnly && setTags) {
+    menu.append(createSavedTagEditor(track, tags => {
+      setTags(track.id, tags)
+      options.open = false
+    }))
   }
   if (!menu.childElementCount) return undefined
   trigger.addEventListener('click', () => {
