@@ -513,7 +513,14 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       const summary = createTrackSummary({ ...(item.preview ? { path: item.preview, environmentId: item.preview.environmentId } : {}), title: item.name, author: item.author,
         ...(item.ghostTime !== undefined ? { ghostTime: 'Ghost · ' + formatGhostTime(item.ghostTime), ghostClass: 'market-ghost-time' } : {}),
         ...(creatorAction ? { authorAction: creatorAction } : {}) })
-      if (item.shortCode) summary.copy.append(element('span', 'market-track-code', '#' + item.shortCode))
+      const identityMeta = element('span', 'market-identity-meta')
+      const ghost = summary.copy.querySelector('.market-ghost-time')
+      if (item.shortCode) identityMeta.append(element('span', 'market-track-code', '#' + item.shortCode))
+      if (ghost) {
+        ghost.textContent = ghost.textContent?.replace(/^Ghost · /, '') ?? ''
+        identityMeta.append(ghost)
+      }
+      if (identityMeta.childElementCount) summary.copy.append(identityMeta)
       if (item.tags?.length) {
         const metadata = element('details', 'market-track-metadata')
         metadata.append(element('summary', 'market-track-metadata-toggle', 'Track details'),
