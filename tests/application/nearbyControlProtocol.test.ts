@@ -17,7 +17,7 @@ const lineup: Control = { type: 'lineup', cars: [...cars], identities, names, po
 describe('nearby eight-player control protocol', () => {
   it('round-trips an eight-player lobby and validates unique starting positions', () => {
     expect(MAX_PLAYERS).toBe(8)
-    expect(NEARBY_WIRE_PROTOCOL_VERSION).toBe(6)
+    expect(NEARBY_WIRE_PROTOCOL_VERSION).toBe(7)
     expect(validLineupPositions(cars, positions)).toBe(true)
     expect(decodeControl(encodeControl(lineup))).toEqual(lineup)
     expect(decodeControl(packet({ ...lineup, positions: [0, 0, 2, 3, 4, 5, 6, 7] }))).toBeNull()
@@ -55,7 +55,7 @@ describe('nearby eight-player control protocol', () => {
 
   it('exchanges control variants, validates slot bounds and keeps old versions explicitly decodable', () => {
     const msgs: Control[] = [
-      { type: 'prepare', slot: 7, laps: 2, lighting: 'night', protocolVersion: 3 },
+      { type: 'prepare', slot: 7, laps: 2, lighting: 'night', weather: 'snowstorm', hostCar: 'yellow', protocolVersion: 3 },
       { type: 'ready', car: 'green', identity, protocolVersion: 3, name: 'Racer 8' },
       { type: 'ready', car: 'red', identity, protocolVersion: 4, accepted: false, choice: 2, round: 9 },
       { type: 'lobby', round: 9, revision: 2, players: [{ slot: 0, car: 'blue', name: null, accepted: true, choice: 1 }, { slot: 1, car: null, name: null, accepted: false, choice: 0 }] },
@@ -69,9 +69,11 @@ describe('nearby eight-player control protocol', () => {
       { type: 'share-offer' }, { type: 'share-ready' }, { type: 'share-result', status: 'saved' },
     ]
     for (const msg of msgs) expect(decodeControl(encodeControl(msg))).toEqual(msg)
-    expect(decodeControl(packet({ type: 'prepare', slot: 1, laps: 2, lighting: 'day' }))).toMatchObject({ type: 'prepare', slot: 1 })
+    expect(decodeControl(packet({ type: 'prepare', slot: 1, laps: 2, lighting: 'day', weather: 'clear' }))).toMatchObject({ type: 'prepare', slot: 1 })
     expect(decodeControl(packet({ type: 'ready', car: 'blue', identity }))).toMatchObject({ type: 'ready' })
-    for (const slot of [-1, 0, 8]) expect(decodeControl(packet({ type: 'prepare', slot, laps: 2, lighting: 'day' }))).toBeNull()
+    for (const slot of [-1, 0, 8]) expect(decodeControl(packet({ type: 'prepare', slot, laps: 2, lighting: 'day', weather: 'clear' }))).toBeNull()
+    expect(decodeControl(packet({ type: 'prepare', slot: 1, laps: 2, lighting: 'day', weather: 'hail' }))).toBeNull()
+    expect(decodeControl(packet({ type: 'prepare', slot: 1, laps: 2, lighting: 'day', weather: 'clear', hostCar: 'invalid' }))).toBeNull()
     expect(decodeControl(packet({ type: 'finish', slot: 8, time: 30 }))).toBeNull()
     expect(decodeControl(packet({ type: 'left', slot: 8 }))).toBeNull()
     expect(decodeControl(packet({ type: 'ranking', round: 9, sequence: 1, order: [0, 0] }))).toBeNull()
@@ -79,12 +81,12 @@ describe('nearby eight-player control protocol', () => {
     expect(decodeControl(packet({ type: 'start', cars: [...cars], delay: 4000, readyAge: 0, round: 9 }))).toBeNull()
     expect(decodeControl(packet({ type: 'start', cars: [...cars], hostStartsAt: -1, round: 9 }))).toBeNull()
     for (const bad of [0, 256, '3', 1.5, null]) {
-      expect(decodeControl(packet({ type: 'prepare', slot: 1, laps: 2, lighting: 'day', protocolVersion: bad }))).toBeNull()
+      expect(decodeControl(packet({ type: 'prepare', slot: 1, laps: 2, lighting: 'day', weather: 'clear', protocolVersion: bad }))).toBeNull()
     }
   })
 
   it('accepts ten-lap preparations and rejects out-of-range race lengths', () => {
-    const prepare = { type: 'prepare', slot: 1, lighting: 'day', laps: 10 } as const
+    const prepare = { type: 'prepare', slot: 1, lighting: 'day', weather: 'thunderstorm', laps: 10 } as const
     expect(decodeControl(encodeControl(prepare))).toEqual(prepare)
     for (const laps of [0, 11, 2.5, '10', null]) {
       expect(decodeControl(packet({ ...prepare, laps }))).toBeNull()

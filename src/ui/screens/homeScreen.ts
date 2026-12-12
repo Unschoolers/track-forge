@@ -1,3 +1,4 @@
+import { createHomeNavigationIcon, type HomeNavigationIconKind } from '@/ui/components/homeNavigationIcon'
 import { createCareerShortcut } from '@/ui/components/careerShortcut'
 import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
 import type { AvatarPlacement } from '@/application/avatarPlacement'
@@ -51,14 +52,17 @@ export function createHomeScreen(
     }
   }
 
-  const eyebrow = element('p', 'home-eyebrow', 'BUILD IT · RACE IT · MASTER IT')
   const title = element('h1', 'home-title')
   title.setAttribute('aria-label', 'Track Forge')
   title.append(element('span', 'home-brand-track', 'TRACK'), element('span', 'home-brand-accent', 'FORGE'))
   const brand = element('div', 'home-brand')
-  brand.append(eyebrow, title)
+  brand.append(title)
   const rank = racer && equippedRacerRank(racer.car, state.quests)
-  if (rank) brand.append(element('span', 'home-eyebrow', 'Racer card · World #' + rank))
+  if (rank) {
+    const badge = element('span', 'home-rank', 'World #' + rank)
+    badge.setAttribute('aria-label', 'Racer card · World #' + rank)
+    brand.append(badge)
+  }
   header.append(brand)
   appendHomeShortcuts(header, state, actions)
 
@@ -116,7 +120,7 @@ function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: 
     )
     primaryDock.append(raceAgain)
   }
-  primaryDock.append(createMenuAction('Race', 'race', actions.race, state.raceAgainTrackName ? 'secondary' : 'primary'))
+  primaryDock.append(createMenuAction(state.raceAgainTrackName ? 'Choose track' : 'Race', 'race', actions.race, state.raceAgainTrackName ? 'secondary' : 'primary'))
 
   // Layout-only grouping of compact controls. The individual actions own their lenses.
   const play = createUiSurface('section', 'home-play', 'dense')
@@ -139,9 +143,14 @@ function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: 
 
   const navigationDock = element('nav', 'home-navigation')
   navigationDock.setAttribute('aria-label', 'Main menu')
-  if (actions.discover) navigationDock.append(createMenuAction('Discover', 'discover', actions.discover))
-  navigationDock.append(createMenuAction('Create', 'editor', actions.edit))
-  if (actions.garage) navigationDock.append(createMenuAction('Garage', 'garage', actions.garage))
+  const addDestination = (label: string, kind: HomeNavigationIconKind, invoke: () => void) => {
+    const control = createMenuAction(label, kind, invoke)
+    control.prepend(createHomeNavigationIcon(kind))
+    navigationDock.append(control)
+  }
+  if (actions.discover) addDestination('Discover', 'discover', actions.discover)
+  addDestination('Create', 'editor', actions.edit)
+  if (actions.garage) addDestination('Garage', 'garage', actions.garage)
   footer.append(play, navigationDock)
 }
 

@@ -72,7 +72,7 @@ export interface RaceSessionPort {
   /** Optional render-only interpolation for display refresh rates above or below 60 Hz. */
   presentationState?(): RaceState | null
   nearbyGhosts?(): readonly GhostPose[]
-  nearbyPaints?(): readonly { car: CarId; paint: PaintChoice }[]
+  nearbyPaints?(): readonly { car: CarId; paint: PaintChoice; local?: boolean }[]
   nearbySkins?(): readonly { car: CarId; skin: import('@/domain/progression/vehicleSkins').VehicleSkinId }[]
   subscribe(listener: (snapshot: RaceSessionSnapshot) => void): Unsubscribe
   destroy(): void
@@ -688,7 +688,7 @@ export class RaceSession implements RaceSessionPort {
       : { ...snapshot, result: { ...result, standings: snapshot.standings, rivalsFinishing } })
   }
 
-  nearbyPaints(): readonly { car: CarId; paint: PaintChoice }[] {
+  nearbyPaints(): readonly { car: CarId; paint: PaintChoice; local?: boolean }[] {
     return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.paintChoices?.() ?? [] : []
   }
 

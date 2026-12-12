@@ -153,7 +153,7 @@ describe('Shared race preparation', () => {
       localSlot: () => 0, selectLobbyCar: vi.fn(), setLobbyReady: vi.fn(),
     } as unknown as NearbyRace
     const multi = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(), scanTracks: vi.fn(),
+      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
       saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(), downloadDiagnostics: vi.fn(async () => true),
     }, undefined, preview())
     for (const modal of [solo, multi]) {

@@ -55,7 +55,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
           edit: () => openLibrary('edit'),
           race: () => openLibrary('race'),
           discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
-          nearby: context.runtime.nearby || context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
+          nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
           raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
           cup: () => context.controller.dispatch({ type: 'open-cup' }),
           resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
