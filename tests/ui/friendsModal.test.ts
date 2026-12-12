@@ -143,14 +143,14 @@ it('refreshes activity on foreground without polling or updating a disposed dial
   }
 })
 
-it('keeps Add a friend labeled and available in the scrollable modal body', async () => {
+it('keeps Add a friend labeled and available in the fixed modal footer', async () => {
   const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
   document.body.append(modal.element)
   try {
     const input = modal.element.querySelector<HTMLInputElement>('#friend-search-name')
     const addButton = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-find"]')
     await vi.waitFor(() => expect(input?.disabled).toBe(false))
-    expect(input?.closest('.modal-body')).not.toBeNull()
+    expect(input?.closest('.modal-footer')).not.toBeNull()
     expect(input?.labels?.[0]?.textContent).toBe('Add a friend')
     expect(addButton?.disabled).toBe(true)
     input?.focus()
