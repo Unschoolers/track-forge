@@ -120,20 +120,22 @@ describe('garage modal', () => {
       return result
     }
     const index = () => control('garage-minus-speed').closest('.garage-stat-row')?.querySelector('.garage-stat-label')?.textContent
-    expect(index()).toBe('Top speed · 337 u/s')
+    expect(index()).toBe('Top speed')
+    expect(modal.querySelector('.garage-tune-details')?.textContent).toContain('Factory 337 u/s · Current 337 u/s')
     expect(control('garage-plus-speed').disabled).toBe(true)
     for (let i = 0; i < 4; i++) control('garage-minus-acceleration').click()
     control('garage-minus-braking').click()
     for (let i = 0; i < 5; i++) control('garage-plus-speed').click()
-    expect(index()).toBe('Top speed · 382 u/s')
+    expect(index()).toBe('Top speed')
+    expect(modal.querySelector('.garage-tune-details')?.textContent).toContain('Factory 337 u/s · Current 382 u/s')
     expect(control('garage-plus-speed').disabled).toBe(true)
     expect(control('garage-plus-braking').disabled).toBe(true)
     control('garage-car-yellow').click()
-    expect(index()).toBe('Top speed · 286 u/s')
+    expect(index()).toBe('Top speed')
     expect(control('garage-plus-speed').disabled).toBe(true)
     expect(control('garage-save').disabled).toBe(false)
     control('garage-car-red').click()
-    expect(index()).toBe('Top speed · 382 u/s')
+    expect(index()).toBe('Top speed')
     control('garage-save').click()
     expect(save).toHaveBeenCalledWith({ ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 10, acceleration: 1, braking: 4 } }, 'red')
     control('garage-reset').click()
@@ -230,16 +232,18 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
   const ledger = { ...newQuestLedger(500), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
   const snapshot = { ledger, error: null, source: 'cloud' as const, ownedOutfits: ['blue:night'], equippedOutfits: { blue: 'blue:default' } }
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, null,
-    { ...snapshot, readOnly: true })
+    { ...snapshot, equippedOutfits: { blue: 'blue:night' }, readOnly: true })
   const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
   control('garage-paint-tab').click()
   expect(control('paint-blue-violet').disabled).toBe(true)
   control('paint-blue-violet').click()
   expect(paint).not.toHaveBeenCalled()
+  control('garage-outfit-tab').click()
+  expect(control('garage-clear-avatar').disabled).toBe(true)
   refreshGarageModal(modal, snapshot, null)
+  control('garage-paint-tab').click()
   expect(control('paint-blue-violet').disabled).toBe(false)
   control('garage-outfit-tab').click()
-  expect(control('garage-outfit-blue:default').disabled).toBe(true)
   control('garage-outfit-blue:night').click()
   expect(outfit).toHaveBeenCalledWith('blue', 'blue:night')
 })
@@ -250,6 +254,7 @@ it('previews the four podium racers and never equips a locked or retired avatar'
     { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] })
   const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
   control('garage-outfit-tab').click()
+  expect(modal.querySelector('.racer-collection')?.textContent).toContain('Cards earned in Weekly Cup events appear here.')
   expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
   expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).toContain('locked')
   expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
@@ -316,7 +321,7 @@ it('reveals an earned Legendary card and keeps the best rank with repeat Cup his
 })
 
 
-it('prioritizes the equipped collectible and opens existing avatars without a new reward reveal', () => {
+it('prioritizes the equipped collectible and shows the account avatar across selected cars', () => {
   const week = PODIUM_CUP_START
   const car = weeklyCup(week).car
   const award = { week, car, rank: 1, entrants: 100, revealed: true }
@@ -328,10 +333,30 @@ it('prioritizes the equipped collectible and opens existing avatars without a ne
       equippedOutfits: { [car]: id }, racerCards: [award] }, true)
   const action = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
   const collection = modal.querySelector('.garage-racer-collection')
-  expect(collection?.firstElementChild?.textContent).toContain('Legendary card')
+  expect(modal.querySelector('.garage-equipped-avatar-art')).not.toBeNull()
+  expect(collection?.textContent).toContain('Equipped account avatar')
+  expect(action('garage-clear-avatar')).not.toBeNull()
+  action('garage-clear-avatar')?.click()
+  expect(outfit).toHaveBeenCalledWith(car, car + ':default')
+  expect(collection?.firstElementChild?.textContent).toContain('racer collection')
   expect(collection?.querySelector('.racer-collection-card[data-equipped="true"]')?.textContent).toContain('Equipped')
   expect(collection?.querySelector('.garage-racer-card[data-compact="true"][data-equipped="false"]')).not.toBeNull()
   expect(action('garage-reveal-racer')).toBeNull()
+  action('garage-car-yellow')?.click()
+  expect(collection?.firstElementChild?.textContent).toContain('Yellow racer collection')
+  expect(collection?.querySelector('.garage-equipped-avatar')?.textContent).toContain('Equipped account avatar')
+})
+
+it('inspects existing racer cards without starting a new reward reveal', () => {
+  const week = PODIUM_CUP_START
+  const car = weeklyCup(week).car
+  const award = { week, car, rank: 1, entrants: 100, revealed: true }
+  const id = awardOutfit(award)
+  const podium = car + ':podium-racer'
+  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null,
+    { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
+      equippedOutfits: { [car]: id }, racerCards: [award] }, true)
+  const action = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
   action('garage-inspect-' + id)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   expect(action('racer-reveal-equip')?.hidden).toBe(true)
@@ -339,8 +364,6 @@ it('prioritizes the equipped collectible and opens existing avatars without a ne
   action('garage-reveal-avatar-' + car)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   action('racer-reveal-flip')?.click()
-  action('garage-outfit-' + car + ':default')?.click()
-  expect(outfit).toHaveBeenCalledWith(car, car + ':default')
 })
 
 it('automatically flips an earned card after mounting, without acknowledging it before Continue', () => {
@@ -422,6 +445,7 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
   }
   control('garage-paint-tab').click()
   const silver = control('paint-blue-silver')
+  expect(modal.querySelector('.garage-paint-equipped')?.textContent).toBe('Equipped · Silver')
   expect(silver.dataset.paintState).toBe('equipped')
   expect(silver.getAttribute('aria-pressed')).toBe('true')
   expect(silver.querySelector('progress')).toBeNull()

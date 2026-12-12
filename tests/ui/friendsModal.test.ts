@@ -142,3 +142,30 @@ it('refreshes activity on foreground without polling or updating a disposed dial
     visibility.mockRestore()
   }
 })
+
+it('keeps Add a friend labeled and available in the fixed modal footer', async () => {
+  const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  document.body.append(modal.element)
+  try {
+    const input = modal.element.querySelector<HTMLInputElement>('#friend-search-name')
+    const addButton = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-find"]')
+    await vi.waitFor(() => expect(input?.disabled).toBe(false))
+    expect(input?.closest('.modal-footer')).not.toBeNull()
+    expect(input?.labels?.[0]?.textContent).toBe('Add a friend')
+    expect(addButton?.disabled).toBe(true)
+    input?.focus()
+    expect(document.activeElement).toBe(input)
+  } finally { modal.dispose(); modal.element.remove() }
+})
+
+it('places the saved ghost requirement with the accepted friends list when challenges are unavailable', async () => {
+  const accepted: Friend = { id: 'd4311ce9-984a-4f0a-9158-1e7b91a0b307', name: 'Fwenk', state: 'accepted' }
+  const modal = createFriendsModal({ list: async () => [accepted], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  try {
+    await vi.waitFor(() => expect(modal.element.querySelector('.friends-row')).not.toBeNull())
+    const row = modal.element.querySelector('.friends-row')
+    const requirement = row?.nextElementSibling
+    expect(requirement?.textContent).toBe('Challenge requires a saved ghost. Choose a track with one to start a challenge.')
+    expect(row?.querySelector('[data-action^="friend-challenge-"]')).toBeNull()
+  } finally { modal.dispose() }
+})

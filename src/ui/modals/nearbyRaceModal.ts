@@ -96,18 +96,19 @@ function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): 
   race.setAttribute('aria-label', 'Race')
   const secondary = element('div', 'nearby-entry-host-actions')
   secondary.append(
+    button('JOIN RACE', 'nearby-scan', actions.scan),
     button('HOST CUP', 'nearby-host-cup', actions.configureCup),
-    button('FIND A RACE', 'nearby-scan', actions.scan),
   )
   race.append(button('HOST RACE', 'nearby-choose-track', actions.chooseTrack, 'button button-primary'), secondary)
   frame.body.append(race)
   if (!connections) return
   const section = element('div', 'nearby-entry-connection')
-  section.append(element('h4', 'setup-label', 'Connection'))
+  section.append(element('h4', 'setup-label', 'Transport'))
   const choices = element('div', 'choice-row')
   choices.setAttribute('role', 'group')
   choices.setAttribute('aria-label', 'Connection for races')
   const message = element('p', 'modal-subtitle')
+  message.setAttribute('role', 'status')
   const updateChoice = () => {
     const selected = connections.current()
     for (const node of choices.querySelectorAll<HTMLButtonElement>('button[data-mode]')) {
@@ -115,7 +116,11 @@ function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): 
       node.classList.toggle('selected-connection', active)
       node.setAttribute('aria-pressed', String(active))
     }
-    message.textContent = connections.choices.find(option => option.mode === selected)?.description ?? ''
+    const activeChoice = connections.choices.find(option => option.mode === selected)
+    const activeTransport = selected === 'lan' ? 'Local Wi-Fi' : 'Android Nearby'
+    message.textContent = activeChoice
+      ? `Active transport: ${activeTransport} · ${activeChoice.description}`
+      : `Active transport: ${activeTransport}`
   }
   for (const option of connections.choices) {
     const choice = button(option.label, `nearby-mode-${option.mode}`, () => {

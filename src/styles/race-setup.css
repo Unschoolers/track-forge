@@ -43,6 +43,15 @@
   padding: 0; margin: 0; color: #b9c6d2; font-size: .78rem;
   font-variant-numeric: tabular-nums;
 }
+.race-setup-modal .setup-race-context {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: .35rem .7rem; color: #d9e4ed; font-size: .76rem; line-height: 1.2;
+}
+.race-setup-modal .setup-context-route { font-weight: 750; }
+.race-setup-modal .setup-context-difficulty {
+  padding: .28rem .55rem; border: 1px solid #b5ccdf55; border-radius: 999px;
+  background: #162534; color: #f2f6fa; font-size: .72rem; font-weight: 700;
+}
 .race-setup-modal .race-preparation-columns,
 .race-setup-modal .race-preparation-sections { gap: .75rem; }
 .race-setup-modal .setup-section {
@@ -136,6 +145,9 @@
   .race-setup-modal .modal-footer { gap: .35rem; }
   .race-setup-modal .modal-footer .button { padding-inline: .55rem; font-size: .8rem; }
 }
+@media (max-width: 520px) and (max-height: 820px) and (orientation: portrait) {
+  .race-setup-modal .race-preparation-picker .car-summary > .modal-subtitle { display: none; }
+}
 @media (min-width: 640px) {
   .race-setup-modal .race-preparation-body:has(> .race-flyover-panel) {
     grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
@@ -158,6 +170,9 @@
   .race-setup-modal .race-flyover { height: clamp(6.25rem, 32svh, 8rem); }
   .race-setup-modal .race-preparation-picker .car-silhouette { height: 2.3rem; }
   .race-setup-modal .race-preparation-picker .car-choice { min-height: 56px; }
+}
+@media (max-height: 600px) {
+  .race-setup-modal .race-flyover-overview { height: clamp(6.5rem, 30svh, 8.5rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   .race-setup-modal :is(.setup-choice, .car-choice, .button) { transition: none; }
@@ -295,6 +310,34 @@
 .race-setup-modal .setup-settings-group .modal-subtitle { margin: 0; font-size: .73rem; }
 .race-setup-modal .setup-lighting-section { padding: 0; border: 0; }
 #app .race-setup-modal .setup-lighting-section .lighting-toggle { min-height: 54px; }
+
+/* The map is artwork; its mastery and marker legend are painted content. */
+.race-setup-modal .race-overview-shell { position: relative; }
+.race-setup-modal .race-flyover-overview { height: clamp(9rem, 24svh, 12rem); }
+.race-setup-modal .race-overview-legend {
+  position: absolute; right: .5rem; bottom: .5rem; z-index: 1;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem .55rem;
+  max-width: calc(100% - 4.5rem); padding: .25rem .45rem;
+  border-radius: 999px; background: #08131bdd; color: #f4f7fa;
+  font-size: .62rem; font-weight: 700; line-height: 1.2; pointer-events: none;
+}
+.race-setup-modal .race-overview-legend-item { display: inline-flex; align-items: center; gap: .25rem; }
+.race-setup-modal .race-overview-legend-dot { width: .45rem; height: .45rem; flex: none; border: 1px solid #101820; border-radius: 50%; }
+.race-setup-modal .race-overview-legend-dot.start { background: #61e7ae; }
+.race-setup-modal .race-overview-legend-dot.checkpoint { background: #ffbc64; }
+.race-setup-modal .map-mastery {
+  position: absolute; inset: .4rem .45rem auto; z-index: 1;
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: .1rem .45rem; padding: .25rem .45rem;
+  border: 1px solid #cad9e235; border-radius: .65rem;
+  background: #0a141fe8; text-align: left; pointer-events: none;
+}
+.race-setup-modal .mastery-map-heading { margin: 0; font: 750 .68rem/1.1 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: .04em; }
+.race-setup-modal .map-mastery .mastery-star-strip { gap: .1rem; }
+.race-setup-modal .map-mastery .mastery-star-slot { flex: 0 0 auto; }
+.race-setup-modal .map-mastery .mastery-star-glyph { font-size: .9rem; }
+.race-setup-modal .map-mastery .mastery-star-label { display: none; }
+.race-setup-modal .map-mastery .mastery-next-goal { display: none; }
 
 /* Layout only: both native buttons retain the shared menu material. */
 .setup-lighting-weather-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(54px, 1fr); gap: .5rem; align-items: stretch; }

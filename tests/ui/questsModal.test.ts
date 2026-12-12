@@ -79,17 +79,25 @@ it('shows cloud reward availability without enabling claims while inventory is s
   const ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'verified' })
   const claim = vi.fn()
   const modal = createQuestsModal({ ledger, error: null, source: 'cloud', readOnly: true }, vi.fn(), claim)
-  expect(modal.textContent).toContain('Cloud quests')
+  expect(modal.textContent).toContain('Syncing account progress')
   const control = modal.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')!
   expect(control.disabled).toBe(true)
   control.click()
   expect(claim).not.toHaveBeenCalled()
 })
 
+it('shows failed cloud sync with a direct account reconnect action', () => {
+  const reconnect = vi.fn()
+  const modal = createQuestsModal({ ledger: newQuestLedger(Date.UTC(2026, 10, 23)), error: 'Account needs reconnect.', source: 'cloud', readOnly: true, unavailable: true }, vi.fn(), vi.fn(), undefined, undefined, undefined, reconnect)
+  expect(modal.querySelector('[role="alert"]')?.textContent).toContain('Quest sync unavailable')
+  modal.querySelector<HTMLButtonElement>('[data-action="quest-reconnect"]')?.click()
+  expect(reconnect).toHaveBeenCalledOnce()
+})
+
 it('shows the same featured car in quests and grouped paint inventory', () => {
   const ledger = newQuestLedger(Date.UTC(2026, 10, 30))
   const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn())
-  expect(modal.textContent).toContain('Weekly boost: Blue')
+  expect(modal.textContent).toContain('Blue paint boost')
   expect(modal.textContent).toContain('Weekly rewards: Blue paints only')
   const group = modal.querySelector('[data-paint-car="blue"]')
   expect(group?.textContent).toContain('Featured')
@@ -97,4 +105,19 @@ it('shows the same featured car in quests and grouped paint inventory', () => {
     .toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
   expect(group?.querySelector('[data-paint-rarity="Super rare"]')?.textContent).toContain('3%')
   expect(modal.querySelector('[data-paint-car="red"] [data-paint-rarity="Super rare"]')?.textContent).toContain('1%')
+  expect(modal.querySelector('.quest-weekly-feature')?.textContent).toContain('Daily · all cars')
+  expect(modal.querySelector('.quest-featured-car')?.getAttribute('alt')).toContain('Blue car')
+})
+
+it('puts an outstanding five of five completion bonus before the quest rows', () => {
+  const now = Date.UTC(2026, 10, 23)
+  let ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'bonus-track' })
+  for (let race = 0; race < 3; race++) ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish', 'win', 'multiplayer', 'ghost'] })
+  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn(), 'daily')
+  const daily = modal.querySelector('.quest-period:not([hidden])')
+  const bonus = daily?.querySelector('.quest-bonus--ready')
+  const firstQuest = daily?.querySelector('.quest-row:not(.quest-bonus)')
+  expect(daily?.querySelector('.quest-period-count')?.textContent).toBe('5/5')
+  expect(bonus?.textContent).toContain('5/5 complete · redeem your bonus')
+  expect(Boolean(bonus && firstQuest && (bonus.compareDocumentPosition(firstQuest) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
 })

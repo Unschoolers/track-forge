@@ -62,7 +62,8 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
   const toolbar = element('div', 'friends-toolbar')
   const summary = element('h3', 'setup-label', 'My friends')
   toolbar.append(summary, refresh)
-  frame.body.append(toolbar, list, form, status)
+  frame.body.append(toolbar, list, status)
+  frame.footer.append(form)
   let expanded: string | undefined
   function controls(): void {
     input.disabled = busy
@@ -175,13 +176,13 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     summary.textContent = 'My friends (' + accepted.length + ')'
     if (accepted.length) list.append(...accepted.map(renderRow))
     else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer below.'))
+    if (!access.challenge && accepted.length)
+      list.append(element('p', 'modal-subtitle', 'Challenge requires a saved ghost. Choose a track with one to start a challenge.'))
     for (const [state, title] of [['incoming', 'Friend requests'], ['outgoing', 'Sent requests']] as const) {
       const group = items.filter(friend => friend.state === state)
       if (group.length) list.append(element('h3', 'setup-label', title + ' (' + group.length + ')'), ...group.map(renderRow))
     }
     status.textContent = ''
-    if (!access.challenge && items.some(friend => friend.state === 'accepted'))
-      list.append(element('p', 'modal-subtitle', 'Choose a track with a saved ghost to send a challenge.'))
   }
   input.addEventListener('input', () => { found = undefined; controls() })
   form.addEventListener('submit', event => { event.preventDefault(); void find() })

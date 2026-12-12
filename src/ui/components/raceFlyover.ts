@@ -27,6 +27,7 @@ export function createRaceFlyover(
   const panel = createUiSurface('div', 'race-flyover-panel', 'live')
   const canvas = element('canvas', 'race-flyover')
   const overview = createTrackPreview(geometry.path, track.points[0], track.environmentId)
+  const overviewShell = element('div', 'race-overview-shell')
   overview.classList.add('race-flyover-overview')
   overview.removeAttribute('aria-hidden')
   overview.setAttribute('role', 'img')
@@ -47,12 +48,23 @@ export function createRaceFlyover(
     const point = geometry.path.points[index]
     if (point) marker(point.x, point.y, `Checkpoint ${i + 1}`, 'checkpoint')
   })
+  const legend = element('div', 'race-overview-legend')
+  const legendMarker = (label: string, kind: string) => {
+    const item = element('span', 'race-overview-legend-item')
+    const dot = element('span', `race-overview-legend-dot ${kind}`)
+    dot.setAttribute('aria-hidden', 'true')
+    item.append(dot, document.createTextNode(label))
+    return item
+  }
+  legend.setAttribute('aria-hidden', 'true')
+  legend.append(legendMarker('Start', 'start'), legendMarker('Checkpoints', 'checkpoint'))
+  overviewShell.append(overview, legend)
   let live = false
   canvas.hidden = true
   const viewToggle = button('View live', 'toggle-race-preview-view', () => {
     live = !live
     canvas.hidden = !live
-    overview.toggleAttribute('hidden', live)
+    overviewShell.toggleAttribute('hidden', live)
     toggle.hidden = !live
     viewToggle.textContent = live ? 'Track map' : 'View live'
     viewToggle.setAttribute('aria-label', live ? 'Show track overview' : 'Show live track preview')
@@ -83,7 +95,7 @@ export function createRaceFlyover(
     setSpeed(playback.speed)
   }, 'race-flyover-toggle')
   toggle.hidden = true
-  panel.append(overview, canvas, viewToggle, toggle)
+  panel.append(overviewShell, canvas, viewToggle, toggle)
 
   function schedule(): void {
     if (frame !== undefined || !visible || document.hidden || !live) return

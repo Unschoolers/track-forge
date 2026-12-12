@@ -499,65 +499,82 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   function canShowCardSafety(): boolean {
     return Boolean(!creator || canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator)
   }
-  function renderCards(): void {
-    list.replaceChildren()
-    for (const item of items) {
-      const row = createUiSurface('article', 'track-card market-card')
-      const details = createUiSurface('div', 'track-card-select market-card-content', 'dense')
-      const creatorAction = !creator ? button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link') : undefined
-      if (creatorAction) {
-        creatorAction.setAttribute('aria-label', 'More circuits by ' + item.author)
-        creatorAction.disabled = busy
-        creatorAction.title = item.author
-      }
-      const summary = createTrackSummary({ ...(item.preview ? { path: item.preview, environmentId: item.preview.environmentId } : {}), title: item.name, author: item.author,
-        ...(item.ghostTime !== undefined ? { ghostTime: 'Ghost · ' + formatGhostTime(item.ghostTime), ghostClass: 'market-ghost-time' } : {}),
-        ...(creatorAction ? { authorAction: creatorAction } : {}) })
-      if (item.shortCode) summary.copy.append(element('span', 'market-track-code', '#' + item.shortCode))
-      if (item.tags?.length) summary.copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
-      details.append(summary.preview, summary.copy)
-      const actions = element('div', 'market-track-actions')
-      const votes = element('div', 'market-votes')
-      votes.setAttribute('role', 'group')
-      votes.setAttribute('aria-label', 'Vote for ' + item.name)
-      for (const [label, value] of [['↑', 1], ['↓', -1]] as const) {
-        const control = button(label, 'market-vote-' + (value === 1 ? 'up-' : 'down-') + item.trackId, () => run(async () => {
-          const next: PublicTrackVote = item.myVote === value ? 0 : value
-          const updated = await marketClient.votePublicTrack!(item.trackId, item.revision, next)
-          if (!current()) throw new Error('Account or screen changed.')
-          const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
-          if (index >= 0) items[index] = updated
-          // Top is server-ranked, not a client sort of a partially loaded page.
-          if (sort === 'top') {
-            await load()
-            pageIndex = 0
-            pageStarts = [undefined]
-          }
-          else status.textContent = ''
-        }), 'setup-choice market-vote')
-        control.setAttribute('aria-label', (value === 1 ? 'Upvote ' : 'Downvote ') + item.name)
-        control.setAttribute('aria-pressed', String(item.myVote === value))
-        control.classList.toggle('active', item.myVote === value)
-        control.disabled = busy || item.isOwner || !marketClient.votePublicTrack
-        if (value === -1) {
-          const score = element('span', 'market-score', String(item.score))
-          score.setAttribute('aria-label', 'Score ' + item.score)
-          votes.append(score)
-        }
-        votes.append(control)
-      }
-      if (!item.isOwner) {
-        actions.append(importAction(item, 'race'), importAction(item, 'save'), votes)
-        if (canShowCardSafety()) {
-          row.classList.add('market-card-with-safety')
-          actions.append(safetyControls(item))
-        }
-      } else {
-        actions.append(element('span', 'market-owned-label', 'Published by you · Score ' + item.score))
-      }
-      row.append(details, actions)
-      list.append(row)
+  function createMarketSummary(item: PublicTrackListing): HTMLElement {
+    const creatorAction = !creator ? button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link') : undefined
+    if (creatorAction) {
+      creatorAction.setAttribute('aria-label', 'More circuits by ' + item.author)
+      creatorAction.disabled = busy
+      creatorAction.title = item.author
     }
+    const summary = createTrackSummary({ ...(item.preview ? { path: item.preview, environmentId: item.preview.environmentId } : {}), title: item.name, author: item.author,
+      ...(item.ghostTime !== undefined ? { ghostTime: 'Ghost · ' + formatGhostTime(item.ghostTime), ghostClass: 'market-ghost-time' } : {}),
+      ...(creatorAction ? { authorAction: creatorAction } : {}) })
+    const identityMeta = element('span', 'market-identity-meta')
+    const ghost = summary.copy.querySelector('.market-ghost-time')
+    if (item.shortCode) identityMeta.append(element('span', 'market-track-code', '#' + item.shortCode))
+    if (ghost) {
+      ghost.textContent = ghost.textContent?.replace(/^Ghost · /, '') ?? ''
+      identityMeta.append(ghost)
+    }
+    if (identityMeta.childElementCount) summary.copy.append(identityMeta)
+    if (item.tags?.length) {
+      const metadata = element('details', 'market-track-metadata')
+      metadata.append(element('summary', 'market-track-metadata-toggle', 'Track details'),
+        element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
+      summary.copy.append(metadata)
+    }
+    const content = createUiSurface('div', 'track-card-select market-card-content', 'dense')
+    content.append(summary.preview, summary.copy)
+    return content
+  }
+  function createMarketVotes(item: PublicTrackListing): HTMLElement {
+    const votes = element('div', 'market-votes')
+    votes.setAttribute('role', 'group')
+    votes.setAttribute('aria-label', 'Vote for ' + item.name)
+    for (const [label, value] of [['↑', 1], ['↓', -1]] as const) {
+      const control = button(label, 'market-vote-' + (value === 1 ? 'up-' : 'down-') + item.trackId, () => run(async () => {
+        const next: PublicTrackVote = item.myVote === value ? 0 : value
+        const updated = await marketClient.votePublicTrack!(item.trackId, item.revision, next)
+        if (!current()) throw new Error('Account or screen changed.')
+        const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
+        if (index >= 0) items[index] = updated
+        // Top is server-ranked, not a client sort of a partially loaded page.
+        if (sort === 'top') {
+          await load()
+          pageIndex = 0
+          pageStarts = [undefined]
+        } else status.textContent = ''
+      }), 'setup-choice market-vote')
+      control.setAttribute('aria-label', (value === 1 ? 'Upvote ' : 'Downvote ') + item.name)
+      control.setAttribute('aria-pressed', String(item.myVote === value))
+      control.classList.toggle('active', item.myVote === value)
+      control.disabled = busy || item.isOwner || !marketClient.votePublicTrack
+      if (value === -1) {
+        const score = element('span', 'market-score', String(item.score))
+        score.setAttribute('aria-label', 'Score ' + item.score)
+        votes.append(score)
+      }
+      votes.append(control)
+    }
+    return votes
+  }
+  function createMarketCard(item: PublicTrackListing): HTMLElement {
+    const row = createUiSurface('article', 'track-card market-card')
+    const actions = element('div', 'market-track-actions')
+    if (item.isOwner) {
+      actions.append(element('span', 'market-owned-label', 'Published by you · Score ' + item.score))
+    } else {
+      actions.append(importAction(item, 'race'), importAction(item, 'save'), createMarketVotes(item))
+      if (canShowCardSafety()) {
+        row.classList.add('market-card-with-safety')
+        actions.append(safetyControls(item))
+      }
+    }
+    row.append(createMarketSummary(item), actions)
+    return row
+  }
+  function renderCards(): void {
+    list.replaceChildren(...items.map(createMarketCard))
   }
   render()
   queueMicrotask(() => run(() => load()))

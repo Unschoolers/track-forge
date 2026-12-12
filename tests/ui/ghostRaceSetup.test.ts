@@ -265,6 +265,22 @@ describe('Ghost Race setup', () => {
     expect(callbacks.close).toHaveBeenCalledOnce()
   })
 
+  it('labels the selected difficulty and distinguishes circuits from point-to-point routes', () => {
+    const callbacks = actions()
+    const circuit = createRaceSetupModal(state, callbacks)
+    const context = circuit.querySelector<HTMLElement>('.race-preparation-meta')
+    expect(context?.querySelector('.setup-context-route')?.textContent).toBe('Circuit')
+    expect(context?.querySelector('.setup-context-difficulty')?.textContent).toBe('Difficulty · Medium')
+    expect(context?.getAttribute('aria-label')).toBe('Circuit. Difficulty: Medium')
+    expect(circuit.querySelector('.race-preparation-body')?.firstElementChild).toBe(context)
+
+    const pointToPoint = createRaceSetupModal({ ...state,
+      currentTrack: { ...track, routeKind: 'point-to-point' },
+    }, callbacks)
+    expect(pointToPoint.querySelector('.setup-context-route')?.textContent).toBe('Point-to-point · Single run')
+    expect(pointToPoint.querySelector('.setup-context-difficulty')?.textContent).toBe('Difficulty · Medium')
+  })
+
   it('skips unavailable Ghost Race without hiding the replay explanation', () => {
     const callbacks = actions()
     const modal = createRaceSetupModal(state, callbacks, null)

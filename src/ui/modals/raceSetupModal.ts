@@ -93,6 +93,15 @@ export function createRaceSetupModal(
   return createSoloRaceSetupModal(initial, actions, availability, flyover, availableSetups, existing)
 }
 
+function addGarageShortcut(body: HTMLElement, garage: Actions['garage']): void {
+  if (!garage) return
+  const heading = body.querySelector('.race-preparation-picker > .setup-label')
+  if (!heading) return
+  const pickerHeader = element('div', 'setup-car-heading')
+  heading.replaceWith(pickerHeader)
+  pickerHeader.append(heading, button('Garage', 'setup-garage', garage, 'button garage-setup-link'))
+}
+
 function createSoloRaceSetupModal(
   initial: AppSnapshot,
   actions: Actions,
@@ -164,14 +173,13 @@ function createSoloRaceSetupModal(
     paints: Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped])),
     sections: [settings, lightingSection],
   })
-  if (actions.garage) {
-    const heading = frame.body.querySelector('.race-preparation-picker > .setup-label')
-    if (heading) {
-      const pickerHeader = element('div', 'setup-car-heading')
-      heading.replaceWith(pickerHeader)
-      pickerHeader.append(heading, button('Garage', 'setup-garage', actions.garage, 'button garage-setup-link'))
-    }
+  const raceContext = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
+  const previewPanel = frame.body.querySelector('.race-flyover-panel')
+  if (raceContext) {
+    raceContext.classList.add('setup-race-context')
+    if (previewPanel) frame.body.insertBefore(raceContext, previewPanel)
   }
+  addGarageShortcut(frame.body, actions.garage)
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
   frame.footer.append(start)
   const rankedEntry = createUiSurface('section', 'setup-section')
@@ -285,7 +293,15 @@ function createSoloRaceSetupModal(
     updateLightingToggle(lightingToggle, lighting)
     if (weatherToggle) updateWeatherToggle(weatherToggle, state.raceWeather ?? DEFAULT_WEATHER)
     const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
-    if (meta) meta.textContent = DIFFICULTY_SPECS[state.preferences.difficulty].name + (openRoute ? ' · Single run' : '')
+    if (meta) {
+      const routeLabel = openRoute ? 'Point-to-point · Single run' : 'Circuit'
+      const difficulty = DIFFICULTY_SPECS[state.preferences.difficulty].name
+      meta.replaceChildren(
+        element('span', 'setup-context-route', routeLabel),
+        element('span', 'setup-context-difficulty', `Difficulty · ${difficulty}`),
+      )
+      meta.setAttribute('aria-label', `${routeLabel}. Difficulty: ${difficulty}`)
+    }
     const previousPreview = frame.body.querySelector('.race-flyover-panel')
     if (preview && preview !== previousPreview) {
       if (previousPreview) previousPreview.replaceWith(preview)

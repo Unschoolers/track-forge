@@ -1,0 +1,204 @@
+/* Inbox and Friends keep the common Liquid Glass frame and controls. Their
+   repeated content is dense list material, never a stack of smaller lenses. */
+.home-quest-badge.inbox-badge { width: auto; min-width: 20px; padding-inline: 3px; }
+.home-quest-badge.inbox-badge[hidden] { display: none; }
+#app .inbox-modal [hidden] { display: none !important; }
+
+.inbox-modal .modal-card { width: min(42rem, 100%); }
+.inbox-modal .modal-body { display: grid; align-content: start; gap: .65rem; min-height: 0; }
+.inbox-modal .modal-subtitle:empty { display: none; }
+.inbox-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(5rem, .7fr);
+  gap: .4rem;
+  margin: 0;
+}
+.inbox-filters .setup-choice { min-width: 0; min-height: 48px; padding-inline: .7rem; }
+.inbox-modal .inbox-status {
+  min-height: 1.2rem;
+  margin: 0;
+  color: var(--menu-muted);
+  font-size: .78rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.inbox-modal .inbox-list { display: grid; align-content: start; gap: 0; min-width: 0; }
+.inbox-modal .inbox-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: .22rem .75rem;
+  min-width: 0;
+  padding: .85rem .15rem;
+  border-bottom: 1px solid rgb(220 239 255 / 12%);
+  background: transparent;
+}
+.inbox-modal .inbox-row[data-unread='true'] {
+  padding-inline-start: .7rem;
+  border-inline-start: 3px solid var(--menu-control-selection-border);
+}
+.inbox-modal .inbox-date {
+  color: var(--menu-muted);
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.inbox-modal .inbox-title {
+  min-width: 0;
+  margin: 0;
+  font-size: .98rem;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+.inbox-modal .inbox-unread {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.25rem;
+  margin-inline-start: .35rem;
+  padding-inline: .4rem;
+  border: 1px solid var(--menu-control-selection-border);
+  border-radius: 999px;
+  color: var(--menu-control-selection-border);
+  font-size: .65rem;
+  font-weight: 750;
+  vertical-align: .08rem;
+}
+.inbox-modal .inbox-description {
+  grid-column: 1 / -1;
+  margin: .12rem 0 .2rem;
+  color: var(--menu-control-ink);
+  font-size: .84rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.inbox-modal .inbox-gift { grid-column: 1 / -1; margin: .15rem 0 .3rem; }
+.inbox-modal .inbox-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  min-width: 0;
+  margin-block-start: .15rem;
+}
+.inbox-modal .inbox-actions > .button { width: auto; min-width: 44px; min-height: 44px; }
+.inbox-modal .inbox-actions summary { min-height: 44px; padding: .65rem .8rem; cursor: pointer; }
+.inbox-modal .inbox-actions details:not([open]) summary { font-size: .8rem; }
+.inbox-modal .inbox-actions details { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.inbox-modal .inbox-actions select { min-height: 44px; max-width: 100%; }
+.inbox-modal .inbox-actions .button-primary { min-width: min(9rem, 100%); }
+.inbox-modal .modal-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: .5rem;
+  padding-block-end: max(1rem, env(safe-area-inset-bottom));
+}
+.inbox-modal .modal-footer .button { width: auto; min-height: 48px; padding-inline: .85rem; }
+.inbox-modal [data-action='inbox-read-all'] { justify-self: stretch; }
+.inbox-modal [data-action='inbox-more'],
+.inbox-modal [data-action='inbox-refresh'] { min-width: 44px; }
+
+.friends-modal .modal-card { width: min(39rem, 100%); }
+.friends-modal .modal-header { padding-block: .85rem; }
+.friends-modal .modal-body {
+  display: grid;
+  align-content: start;
+  gap: .55rem;
+  min-height: 0;
+}
+.friends-modal .modal-subtitle:empty,
+.friends-modal .inbox-status:empty,
+.friends-modal .friends-secondary[hidden],
+.friends-modal .friends-search [hidden] { display: none; }
+.friends-toolbar,
+.friends-row-main,
+.friends-identity {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-width: 0;
+}
+.friends-toolbar { justify-content: space-between; gap: .75rem; }
+.friends-toolbar .setup-label { margin: 0; color: var(--menu-control-ink); font-size: .95rem; }
+.friends-toolbar .button { width: auto; min-height: 44px; padding-inline: .85rem; }
+.friends-modal .inbox-list { gap: 0; }
+.friends-modal .friends-row { padding-block: .7rem; }
+.friends-row-main { flex-wrap: nowrap; justify-content: space-between; }
+.friends-identity { flex: 1 1 12rem; }
+.friends-details { min-width: 0; }
+.friends-details .inbox-title { margin: 0; font-size: .98rem; overflow-wrap: anywhere; }
+.friends-details .inbox-description {
+  margin: .18rem 0 0;
+  color: var(--menu-muted);
+  font-size: .77rem;
+  line-height: 1.35;
+}
+.friends-avatar {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--menu-control-border);
+}
+.friends-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.friends-row-actions { flex: 0 0 auto; align-items: center; margin-inline-start: auto; }
+.friends-row-actions > .button { width: auto; min-height: 44px; padding-inline: .75rem; }
+.friends-modal .friends-more {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.friends-modal .social-more-icon { display: block; width: 1.15rem; height: 1.15rem; }
+.friends-secondary {
+  justify-content: flex-end;
+  margin-block-start: .35rem;
+  padding-block-start: .35rem;
+  border-top: 1px solid rgb(220 239 255 / 10%);
+}
+.friends-secondary > .button { width: auto; min-height: 44px; }
+.friends-challenge-requirement { color: var(--menu-muted); font-size: .78rem; }
+.friends-modal .inbox-status { margin: 0; }
+.friends-modal .friends-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .4rem;
+  margin: 0;
+}
+.friends-search .name-label { margin: 0; color: var(--menu-control-ink); font-size: .8rem; }
+.friends-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; }
+.friends-search-row .name-input { width: 100%; min-width: 0; }
+.friends-search-row .button { width: auto; min-width: 72px; padding-inline: .85rem; }
+.friends-modal .modal-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .3rem;
+  padding-block: .75rem max(.85rem, env(safe-area-inset-bottom));
+}
+.friends-modal .modal-footer .friends-search [data-action='friends-request'] { width: 100%; min-height: 48px; }
+
+@media (max-width: 420px) {
+  .inbox-modal .modal-header,
+  .friends-modal .modal-header { padding: .8rem .9rem .65rem; }
+  .inbox-modal .modal-body,
+  .friends-modal .modal-body { padding: .75rem .9rem; }
+  .inbox-modal .modal-footer { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-inline: .9rem; }
+  .inbox-modal [data-action='inbox-read-all'] { grid-column: 1 / -1; }
+  .friends-modal .modal-footer { padding-inline: .9rem; }
+  .friends-modal .friends-row-main { gap: .4rem; }
+  .friends-modal .friends-identity { flex-basis: 9rem; gap: .45rem; }
+  .friends-modal .friends-details .inbox-title { font-size: .9rem; }
+  .friends-row-actions > .button-primary { max-width: 7.5rem; padding-inline: .5rem; font-size: .76rem; }
+}
+
+@media (max-width: 350px) {
+  .friends-row-main { flex-wrap: wrap; }
+  .friends-identity { flex-basis: 100%; }
+  .friends-row-actions { width: 100%; justify-content: flex-end; }
+}
+@media (max-width: 420px) {
+  .inbox-modal.friends-modal .modal-footer { grid-template-columns: minmax(0, 1fr); }
+}

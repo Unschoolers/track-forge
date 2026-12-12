@@ -133,7 +133,13 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
         element('span', 'cup-format-note', capitalize(weekly.car) + ' only · ' + weekly.trackIds.length + ' solo time trials · Global competition'),
         element('span', 'cup-featured-prize', extraReward ? 'Exclusive ' + VEHICLE_SKINS[extraReward.skinId].label + ' · Top ' + extraReward.topRank : weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week'))
       const art = element('span', 'cup-featured-art')
-      art.append(cupIcon('weekly'), element('strong', 'cup-featured-rank', '—'), element('small', 'cup-featured-rank-label', 'World rank'))
+      if (weekly.special || weekly.week >= PODIUM_CUP_START) {
+        const eventArt = element('img', 'cup-featured-racer')
+        eventArt.src = weekly.special ? skinArtwork['yellow:vintage'] : racerArtwork(weekly.car)
+        eventArt.alt = weekly.special ? 'Vintage 1920 event car' : capitalize(weekly.car) + ' racer card'
+        art.append(eventArt)
+      } else art.append(cupIcon('weekly'))
+      art.append(element('strong', 'cup-featured-rank', '—'), element('small', 'cup-featured-rank-label', 'World rank'))
       const enter = element('span', 'cup-featured-enter', weekly.special ? 'Enter ' + weekly.title : 'Enter World Cup')
       enter.append(element('span', 'cup-chevron', '›'))
       featured.append(copy, art, enter)
@@ -185,18 +191,34 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const reward = createUiSurface('section', 'cup-weekly-reward')
     reward.dataset.featuredCar = weekly.car
     const unread = rewardContext?.account?.progress?.racerCards?.filter(card => !card.revealed).length ?? 0
-    const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
+    const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' · 00:00 UTC'
     const copy = element('div', 'cup-reward-copy')
-    const dateRange = element('span', 'cup-event-date', new Date(weekly.startsAt).toISOString().slice(0, 10) + ' – ' + new Date(weekly.endsAt - 1).toISOString().slice(0, 10) + ' UTC')
+    const deadline = element('span', 'cup-event-date', 'Closes ' + closes)
     const portrait = element('img', 'cup-racer-preview racer-preview')
     portrait.src = racerArtwork(weekly.car)
     portrait.alt = capitalize(weekly.car) + ' racer card'
     copy.append(element('span', 'cup-eyebrow', 'Season 1 cards'),
       element('h3', 'cup-reward-title', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' :
-        'Publish a finish to earn a card. Top 3 · Legendary. Top 5% · Super Rare. Top 25% · Rare. All other finishers · Common. Results settle five minutes after ' + closes + '.'))
-    if (actions.racerCards) copy.append(createMenuAction(unread ? 'Reveal new cards · ' + unread : 'Racer cards', 'cup-racer-cards', actions.racerCards))
-    reward.append(dateRange, copy, portrait)
+      element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' : 'Publish a finish to earn a card. Eligible finishes receive a tier by rank.'))
+    if (weekly.week >= PODIUM_CUP_START) {
+      const tiers = element('ul', 'cup-reward-tiers')
+      for (const [placement, rarity] of [['Top 3', 'Legendary'], ['Top 5%', 'Super Rare'], ['Top 25%', 'Rare'], ['All other finishers', 'Common']]) {
+        const tier = element('li', '', placement)
+        const reward = element('strong', '', rarity)
+        reward.dataset.rarity = rarity
+        tier.append(reward)
+        tiers.append(tier)
+      }
+      const rules = element('details', 'cup-settlement-rules')
+      rules.append(element('summary', '', 'Settlement rules'),
+        element('p', 'cup-format-note', 'Results settle five minutes after the event closes. Published finishes are ranked by exact elapsed time; equal times share rank. Cards arrive after settlement and cloud sync.'))
+      copy.append(tiers, rules)
+    }
+    if (weekly.week >= PODIUM_CUP_START && actions.racerCards) {
+      copy.append(createMenuAction(unread ? 'Reveal earned cards · ' + unread : 'View racer cards', 'cup-racer-cards', actions.racerCards))
+    }
+    reward.append(deadline, copy)
+    if (weekly.week >= PODIUM_CUP_START) reward.append(portrait)
     if (extraReward) {
       const collectible = VEHICLE_SKINS[extraReward.skinId]
       const special = createUiSurface('section', 'cup-weekly-reward')
@@ -207,7 +229,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       skin.alt = collectible.label + ' vehicle skin'
       skin.style.objectFit = 'contain'
       details.append(element('span', 'cup-eyebrow', 'Limited special event'), element('h3', 'cup-reward-title', collectible.label), element('p', 'cup-format-note', 'Top ' + extraReward.topRank + ' final standings unlock this permanent ' + capitalize(collectible.car) + ' vehicle skin, in addition to racer cards. Same vehicle stats.'))
-      special.append(dateRange.cloneNode(true), details, skin)
+      special.append(details, skin)
       frame.body.append(special)
     }
     frame.body.append(reward)

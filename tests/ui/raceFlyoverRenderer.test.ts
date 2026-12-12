@@ -64,7 +64,9 @@ describe('race flyover renderer', () => {
       expect(scheduled).toBeUndefined()
       expect(view.element.querySelectorAll('.race-overview-marker.checkpoint')).toHaveLength(3)
       expect(view.element.querySelector('.race-overview-marker.start')).not.toBeNull()
+      expect(view.element.querySelector('.race-overview-legend')?.textContent).toBe('StartCheckpoints')
       view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')!.click()
+      expect(view.element.querySelector('.race-overview-shell')?.hasAttribute('hidden')).toBe(true)
       const toggle = view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-flyover]')!
       expect(toggle.getAttribute('aria-label')).toBe('Double flyover speed')
       expect(toggle.textContent).toBe('2×')

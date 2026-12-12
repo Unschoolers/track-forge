@@ -32,7 +32,7 @@ describe('inbox typed events', () => {
     const list = vi.fn(async () => ({ items: [old, message], unread: 1 }))
     const modal = createInboxModal({ list, read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
     const select = (filter: string) => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-' + filter + '"]')
-    await vi.waitFor(() => expect(select('new')?.textContent).toBe('New (1)'))
+    await vi.waitFor(() => expect(select('new')?.textContent).toBe('Unread & gifts · 1 unread'))
     expect(select('new')?.getAttribute('aria-pressed')).toBe('true')
     expect(modal.element.textContent).not.toContain('Old news')
     select('all')?.click()
@@ -54,6 +54,24 @@ describe('inbox typed events', () => {
     expect(modal.element.querySelector('.inbox-row')?.getAttribute('data-unread')).toBe('true')
     expect(list).toHaveBeenNthCalledWith(2, old.id, expect.any(AbortSignal))
     modal.dispose()
+  })
+
+  it('loads the next retained page without dropping or duplicating earlier messages', async () => {
+    const older = { ...message, id: now - 1 + ':' + 'b'.repeat(64), readAt: now }
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [message], unread: 1, nextBefore: message.id })
+      .mockResolvedValueOnce({ items: [older], unread: 1 })
+    const modal = createInboxModal({ list, read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const more = () => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-more"]')
+    try {
+      await vi.waitFor(() => expect(more()?.disabled).toBe(false))
+      expect(modal.element.querySelectorAll('.inbox-row')).toHaveLength(1)
+      modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.click()
+      more()?.click()
+      await vi.waitFor(() => expect(modal.element.querySelectorAll('.inbox-row')).toHaveLength(2))
+      expect(list).toHaveBeenNthCalledWith(2, message.id, expect.any(AbortSignal))
+      expect(modal.element.querySelectorAll('.inbox-row [data-action^="inbox-open-"]')).toHaveLength(2)
+    } finally { modal.dispose() }
   })
 
   it('removes a read message from New while preserving it in All', async () => {
@@ -165,6 +183,54 @@ describe('inbox typed events', () => {
     expect(changed).toHaveBeenLastCalledWith(0)
     expect(all?.disabled).toBe(true)
     modal.dispose()
+  })
+
+  it('keeps a read gift in Unread & gifts without presenting zero unread as the status', async () => {
+    const event = { kind: 'admin-announcement' as const,
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Race weekend gift', body: 'A little something for the garage.', sprayCans: 100, claimed: false }
+    const gift: InboxMessage = { ...message, readAt: now, event }
+    const list = vi.fn(async () => ({ items: [gift], unread: 0 }))
+    const modal = createInboxModal({ list, read: vi.fn(), claim: vi.fn(async () => undefined), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const claim = () => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-claim-' + gift.id + '"]')
+    try {
+      await vi.waitFor(() => expect(claim()?.disabled).toBe(false))
+      expect(modal.element.querySelector('[data-action="inbox-filter-new"]')?.textContent).toBe('Unread & gifts')
+      expect(modal.element.querySelector('.inbox-row')?.getAttribute('data-unread')).toBe('false')
+      expect(modal.element.querySelector('.inbox-gift .reward-status-amount')?.textContent).toBe('+100')
+      expect(claim()?.getAttribute('aria-label')).toBe('Claim 100 spray cans')
+      expect(modal.element.querySelectorAll('[data-action="inbox-claim-' + gift.id + '"]')).toHaveLength(1)
+      expect(modal.element.querySelector('.inbox-status')?.textContent).toBe('Unclaimed gifts')
+      expect(modal.element.textContent).not.toContain('0 unread')
+    } finally { modal.dispose() }
+  })
+
+  it('allows a failed gift claim to be retried and ignores duplicate taps while retrying', async () => {
+    const event = { kind: 'admin-announcement' as const,
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Race weekend gift', body: 'A little something for the garage.', sprayCans: 2, claimed: false }
+    const gift: InboxMessage = { ...message, event }
+    const claimed: InboxMessage = { ...gift, readAt: now, event: { ...event, claimed: true } }
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [gift], unread: 1 })
+      .mockResolvedValueOnce({ items: [claimed], unread: 0 })
+    const transaction: PaintTransaction = { id: 'paint:inbox:' + event.announcementId, kind: 'paint-transaction',
+      schemaVersion: 1, economyVersion: 1, sequence: 2, timestamp: now, type: 'inbox-gift',
+      sourceId: 'inbox:' + event.announcementId, delta: { blue: 2 } }
+    const claim = vi.fn<() => Promise<PaintTransaction | void>>()
+      .mockRejectedValueOnce(new Error('Network unavailable'))
+      .mockResolvedValueOnce(transaction)
+    const modal = createInboxModal({ list, claim, read: vi.fn(async () => undefined), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const action = () => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-claim-' + gift.id + '"]')
+    try {
+      await vi.waitFor(() => expect(action()?.disabled).toBe(false))
+      action()?.click()
+      await vi.waitFor(() => expect(modal.element.textContent).toContain('Unable to claim gift. Refresh to retry.'))
+      expect(action()?.disabled).toBe(false)
+      action()?.click()
+      action()?.click()
+      await vi.waitFor(() => expect(modal.element.querySelector('.paint-reward-reveal')).not.toBeNull())
+      expect(claim).toHaveBeenCalledTimes(2)
+      expect(modal.element.querySelector('.paint-reward-reveal')?.textContent).toContain('+2 cans')
+    } finally { modal.dispose() }
   })
 
   it('reveals exact gift colors and returns to the inbox on Continue', async () => {
