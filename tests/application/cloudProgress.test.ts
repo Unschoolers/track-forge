@@ -132,6 +132,26 @@ it('uses the current revision for cosmetic mutations and refreshes after conflic
   expect(client.snapshot()?.progress?.revision).toBe(3)
 })
 
+it('binds a paint conversion acknowledgement to the confirmed price, source and revision', async () => {
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const receipt = (sourceId: string, delta: Record<string, number>) => new Response(JSON.stringify({
+    userId: 'player', progress: { ledger: newQuestLedger(0), revision: 2, ownedOutfits: [], legacyImported: false },
+    transaction: { id: `paint:${sourceId}`, sourceId, kind: 'paint-transaction', type: 'paint-conversion', schemaVersion: 1,
+      economyVersion: 1, sequence: 2, timestamp: 2, delta },
+  }))
+  transport.mockResolvedValueOnce(receipt('convert:blue:cyan:1', { cyan: -100, turquoise: 1 }))
+  await expect(client.convertPaint('blue', 'cyan')).rejects.toThrow('does not match')
+  expect(client.snapshot()?.progress?.revision).toBe(1)
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint-convert',
+    expect.objectContaining({ body: JSON.stringify({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 10 }) }))
+  transport.mockResolvedValueOnce(receipt('convert-v2:blue:cyan:2', { cyan: -10, turquoise: 1 }))
+  await expect(client.convertPaint('blue', 'cyan')).rejects.toThrow('does not match')
+  transport.mockResolvedValueOnce(receipt('convert-v2:blue:cyan:1', { cyan: -10, turquoise: 1 }))
+  await expect(client.convertPaint('blue', 'cyan')).resolves.toMatchObject({ progress: { revision: 2 }, transaction: { delta: { cyan: -10, turquoise: 1 } } })
+})
+
 it('rejects lower revisions and never replaces a newer account snapshot', async () => {
   const transport = vi.fn<typeof fetch>(async () => progressReply(4))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
