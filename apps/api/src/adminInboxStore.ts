@@ -29,7 +29,7 @@ async function get(config: ApiConfig, id: string): Promise<Announcement | undefi
   try {
     const row = (await withCosmosRetry(() => address(config, id).read<Announcement>())).resource
     if (row && (row.kind !== 'admin-announcement' || row.userId !== partition || row.id !== id || !row._etag ||
-        (row.challenge !== undefined && !decodeLiveChallenge(row.challenge)))) throw new Error('Invalid announcement.')
+        (row.challenge !== undefined && (!decodeLiveChallenge(row.challenge) || row.sprayCans !== 0)))) throw new Error('Invalid announcement.')
     return row
   } catch (error) { if (isNotFoundError(error)) return undefined; throw error }
 }
