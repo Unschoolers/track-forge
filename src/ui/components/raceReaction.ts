@@ -1,13 +1,27 @@
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
+import { CAREER_REACTIONS, isCareerReaction } from '@/domain/progression/reactionLoadout'
 import { element } from '@/ui/dom'
+import seriously from '@/assets/ui/reactions/seriously.webp'
+import brakeFailure from '@/assets/ui/reactions/brake-failure.webp'
+import overheated from '@/assets/ui/reactions/overheated.webp'
+import frozen from '@/assets/ui/reactions/frozen.webp'
+import wigglyToes from '@/assets/ui/reactions/wiggly-toes.webp'
+import speedingPolice from '@/assets/ui/reactions/speeding-police.webp'
+import offTheRails from '@/assets/ui/reactions/off-the-rails.webp'
+import trashTalk from '@/assets/ui/reactions/trash-talk.webp'
 
-const rows: Record<RaceReaction, number> = {
-  smile: 0, cry: 1, angry: 2, kiss: 3, skull: 4, peace: 5, cool: 6, taunt: 7,
-}
+const rows = { smile: 0, cry: 1, angry: 2, kiss: 3, skull: 4, peace: 5, cool: 6, taunt: 7 } as const
+const atlases = { seriously, 'brake-failure': brakeFailure, overheated, frozen,
+  'wiggly-toes': wigglyToes, 'speeding-police': speedingPolice, 'off-the-rails': offTheRails,
+  'trash-talk': trashTalk } as const
 
 export function createRaceReaction(id: RaceReaction, decorative = false) {
   const icon = element('span', 'race-reaction')
-  icon.style.setProperty('--reaction-y', (rows[id] * 100 / 7) + '%')
+  if (isCareerReaction(id)) {
+    const { columns } = CAREER_REACTIONS[id]
+    icon.dataset.reactionGrid = String(columns)
+    icon.style.setProperty('--reaction-atlas', 'url("' + atlases[id] + '")')
+  } else icon.style.setProperty('--reaction-y', (rows[id] * 100 / 7) + '%')
   if (decorative) icon.setAttribute('aria-hidden', 'true')
   else {
     icon.setAttribute('role', 'img')
