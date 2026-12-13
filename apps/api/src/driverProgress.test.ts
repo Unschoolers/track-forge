@@ -58,7 +58,8 @@ it('freezes the legacy reaction level before new XP is awarded, including an exi
   const legacy = { totalXp: 8020, mastery: {}, receipts: [], claimedLevels: [10] }
   expect(publicDriverProgress(legacy)).toEqual({ totalXp: 8020, mastery: {}, claimedLevels: [10], legacyReactionLevel: 10 })
   const started = issueDriverRace(legacy, setup, now)
-  const finished = finishDriverRace(started, requireFixture(started.active).id, finish, now + 25000)
+  const active = requireFixture(started.active)
+  const finished = finishDriverRace({ ...legacy, active }, active.id, finish, now + 25000)
   expect(finished).toMatchObject({ totalXp: 8885, claimedLevels: [10], legacyReactionLevel: 10 })
   expect(preserveLegacyReactions({ ...finished, totalXp: 20000 }).legacyReactionLevel).toBe(10)
   const fresh = issueDriverRace(emptyDriverProgress(), setup, now)
