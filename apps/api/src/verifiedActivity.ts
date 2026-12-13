@@ -1,3 +1,4 @@
+import { isCarId } from '../../../src/domain/carId.js'
 import { createHash } from 'node:crypto'
 import { QUEST_KINDS, periodIds, type QuestEvent } from '../../../src/domain/progression/quests.js'
 import { HttpError } from './http.js'
@@ -30,7 +31,7 @@ export function activityReceipt(userId: string, activity: VerifiedActivity, now:
         event.activities.some(kind => !QUEST_KINDS.some(candidate => candidate === kind && candidate !== 'build'))) {
       throw new Error('Invalid verified race activities.')
     }
-    canonical = ['race', [...new Set(event.activities)].sort()]
+    canonical = ['race', [...new Set(event.activities)].sort(), ...(event.car === undefined ? [] : [event.car])]
   } else throw new Error('Invalid verified activity kind.')
   return { id: `activity:${createHash('sha256').update(activity.id).digest('hex')}`, userId,
     kind: 'activity-receipt', occurredAt: activity.occurredAt,
@@ -53,9 +54,9 @@ export function decodeCasualActivity(value: Record<string, unknown>, now: number
   let activity: VerifiedActivity
   if (event.kind === 'build' && typeof event.trackId === 'string') {
     activity = { id: value.id, occurredAt: value.occurredAt, event: { kind: 'build', trackId: event.trackId } }
-  } else if (event.kind === 'race' && Array.isArray(event.activities) && event.activities.length <= 4 &&
+  } else if (event.kind === 'race' && (event.car === undefined || isCarId(event.car)) && Array.isArray(event.activities) && event.activities.length <= 4 &&
       event.activities.every(kind => QUEST_KINDS.some(candidate => candidate === kind && candidate !== 'build'))) {
-    activity = { id: value.id, occurredAt: value.occurredAt, event: { kind: 'race', activities: event.activities } }
+    activity = { id: value.id, occurredAt: value.occurredAt, event: { kind: 'race', activities: event.activities, ...(event.car ? { car: event.car } : {}) } }
   } else throw new HttpError(400, 'Invalid casual activity.')
   try { activityReceipt('validation', activity, now, true) }
   catch { throw new HttpError(400, 'Invalid casual activity.') }
