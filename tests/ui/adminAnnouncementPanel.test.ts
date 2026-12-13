@@ -221,6 +221,6 @@ describe('live challenge announcements', () => {
       action: 'send', challenge, sprayCans: 0,
     }))
     expect(request.mock.calls[1]?.[0]).toMatchObject({ id: expect.any(String), challenge })
-    expect(request.mock.calls[2]?.[0]).toMatchObject({ id: request.mock.calls[1]?.[0]?.id, challenge })
+    expect(request.mock.calls[2]?.[0]).toEqual(request.mock.calls[1]?.[0])
   })
 })
