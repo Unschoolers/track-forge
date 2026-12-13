@@ -1,0 +1,137 @@
+import { button, createUiSurface, element } from '@/ui/dom'
+
+type Send = (route: string, body?: Record<string, unknown>) => Promise<unknown>
+type Plan = { next: string; digest: string; operations: number; counts: Record<string, number> }
+
+function object(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+function ids(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(id))) throw new Error('Invalid migration catalog.')
+  return value
+}
+function counts(value: unknown): Record<string, number> {
+  if (!object(value)) throw new Error('Invalid migration counts.')
+  const result: Record<string, number> = {}
+  for (const [key, count] of Object.entries(value)) {
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid migration count.')
+    result[key] = count
+  }
+  return result
+}
+function decodePlan(value: unknown): Plan | undefined {
+  if (!object(value)) throw new Error('Invalid migration response.')
+  if (value.done === true) return undefined
+  if (value.done !== false || typeof value.next !== 'string' || !value.next || value.next.length > 512 ||
+      typeof value.digest !== 'string' || !/^[a-f0-9]{64}$/.test(value.digest) ||
+      typeof value.operations !== 'number' || !Number.isSafeInteger(value.operations) || value.operations < 0) throw new Error('Invalid migration plan.')
+  return { next: value.next, digest: value.digest, operations: value.operations, counts: counts(value.counts) }
+}
+
+export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTMLElement {
+  const root = createUiSurface('section', 'admin-migrations', 'dense')
+  const select = element('select')
+  select.setAttribute('aria-label', 'Reviewed migration')
+  const history = element('ul', 'admin-migration-history')
+  const output = element('dl', 'admin-migration-counts')
+  const status = element('p', 'admin-status')
+  status.setAttribute('role', 'status')
+  const description = element('p', 'admin-muted', 'Inspect a reviewed migration before applying a batch. A fresh dry run is required after every write.')
+  const controls = element('div', 'admin-actions')
+  let after: string | undefined
+  let plan: Plan | undefined
+  let busy = false
+  let confirmed = false
+  function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); status.textContent = ''; update() }
+  const dry = button('Dry run from start', 'migration-dry-run', () => { reset(); void inspect() }, 'tf-menu-action')
+  const next = button('Next batch (read-only)', 'migration-next', () => {
+    if (!plan || plan.next === after) return
+    after = plan.next
+    void inspect()
+  }, 'tf-menu-action')
+  const apply = button('Review apply', 'migration-apply', () => {
+    if (!plan?.operations || busy) return
+    if (!confirmed) {
+      confirmed = true
+      status.textContent = 'Confirm production write: ' + plan.operations + ' planned operations in this batch.'
+      update()
+      return
+    }
+    void commit()
+  }, 'tf-menu-action tf-menu-action--primary')
+  const cancel = button('Cancel apply', 'migration-cancel', () => { confirmed = false; status.textContent = 'No changes applied.'; update() }, 'tf-menu-action')
+  select.addEventListener('change', reset)
+  function update() {
+    select.disabled = busy
+    dry.disabled = busy || !select.value
+    next.disabled = busy || !plan || plan.next === after || confirmed
+    apply.disabled = busy || !plan?.operations
+    apply.textContent = confirmed ? 'Confirm apply' : 'Review apply'
+    cancel.hidden = !confirmed
+    cancel.disabled = busy
+  }
+  async function run(work: () => Promise<void>) {
+    if (busy || !isCurrent()) return
+    busy = true
+    update()
+    try { await work() }
+    catch (error) {
+      if (isCurrent()) {
+        plan = undefined
+        confirmed = false
+        status.textContent = error instanceof Error ? error.message + ' · Run a fresh dry run.' : 'Migration request failed. Run a fresh dry run.'
+      }
+    } finally { busy = false; if (isCurrent()) update() }
+  }
+  function request(body: Record<string, unknown>) {
+    return send('migrations/' + encodeURIComponent(select.value), { ...body, ...(after === undefined ? {} : { after }) })
+  }
+  function showCounts(data: Record<string, number>) {
+    output.replaceChildren()
+    for (const [key, value] of Object.entries(data)) output.append(element('dt', undefined, key), element('dd', undefined, value.toLocaleString()))
+  }
+  async function loadPlan() {
+    plan = undefined
+    confirmed = false
+    status.textContent = 'Inspecting batch…'
+    const raw = await request({ mode: 'dry-run' })
+    if (!isCurrent()) return
+    plan = decodePlan(raw)
+    if (plan && plan.next === after) throw new Error('Migration cursor did not advance.')
+    showCounts(plan?.counts ?? {})
+    status.textContent = plan ? plan.operations + ' planned operations in this batch. No writes performed.' : 'Scan exhausted. Run from start to verify remaining operations.'
+  }
+  async function inspect() { await run(loadPlan) }
+  async function commit() {
+    const approved = plan
+    if (!approved?.operations || !confirmed) return
+    await run(async () => {
+      plan = undefined
+      confirmed = false
+      const raw = await request({ mode: 'apply', digest: approved.digest })
+      if (!isCurrent()) return
+      if (!object(raw) || raw.done !== false || typeof raw.applied !== 'number' || !Number.isSafeInteger(raw.applied) || raw.applied < 0)
+        throw new Error('Invalid apply response.')
+      const applied = raw.applied
+      await loadPlan()
+      if (isCurrent()) status.textContent = applied + ' operations applied. ' + status.textContent
+    })
+  }
+  controls.append(dry, next, apply, cancel)
+  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, output,
+    element('h3', undefined, 'Completed and retired'), history)
+  update()
+  void run(async () => {
+    const data = await send('migrations')
+    if (!isCurrent()) return
+    if (!object(data)) throw new Error('Invalid migration catalog.')
+    for (const id of ids(data.available)) {
+      const option = element('option', undefined, id)
+      option.value = id
+      select.append(option)
+    }
+    for (const id of ids(data.completed)) history.append(element('li', undefined, id))
+    status.textContent = select.value ? 'Select a migration and run a dry run.' : 'No migrations available.'
+  })
+  return root
+}
