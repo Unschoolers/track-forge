@@ -1,4 +1,4 @@
-import { CAREER_REACTIONS, type CareerReaction } from '@/domain/progression/reactionLoadout'
+import { CAREER_REACTIONS, ownsReaction, type CareerReaction } from '@/domain/progression/reactionLoadout'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import type { AppSnapshot } from '@/application/appState'
 import type { TrackId } from '@/domain/model'
@@ -34,25 +34,26 @@ function careerHero(progress: DriverProgressSnapshot): HTMLElement {
     createCareerProgressBar(xp, required),
     element('span', 'career-kicker career-lifetime-label', 'LIFETIME XP'),
     element('p', 'career-xp-copy', formatCareerXp(progress.totalXp, current)),
-    element('p', 'career-xp-copy', complete ? 'Maximum level reached' : (required - xp).toLocaleString() + ' XP until your next reward'))
+    element('p', 'career-xp-copy', complete ? 'Maximum level reached' : (required - xp).toLocaleString() + ' XP until your next level'))
   hero.append(marker, info)
   return hero
 }
 
-function careerReactionReward(level: number, current: number): HTMLElement | undefined {
+function careerReactionReward(level: number, progress: DriverProgressSnapshot): HTMLElement | undefined {
   const id = (Object.keys(CAREER_REACTIONS) as CareerReaction[]).find(id => CAREER_REACTIONS[id].level === level)
   if (!id) return undefined
   const row = element('span', 'career-reaction-reward')
-  row.append(createRaceReaction(id, true), element('small', undefined, CAREER_REACTIONS[id].label + (current >= level ? ' · Unlocked' : ' · Reaction unlock')))
+  row.append(createRaceReaction(id, true), element('small', undefined, CAREER_REACTIONS[id].label + (ownsReaction(id, progress) ? ' · Unlocked' : ' · Reaction unlock')))
   return row
 }
 
-function rewardNode(level: number, current: number, career: Career, claim: CareerActions['claim']): HTMLElement {
+function rewardNode(level: number, current: number, career: Career, claim: CareerActions['claim'], featuredLabel?: string): HTMLElement {
   const claimed = career.progress.claimedLevels?.includes(level) ?? false
   const ready = !claimed && level <= current
   const node = element('li', 'career-node')
   node.dataset.rewardState = claimed ? 'claimed' : ready ? 'ready' : 'locked'
   node.dataset.level = String(level)
+  if (featuredLabel) node.dataset.featured = 'true'
   const marker = element('span', 'career-node-marker', String(level).padStart(2, '0'))
   const row = createUiSurface('article', 'career-reward-row', 'dense')
   const art = createUiSurface('div', 'career-reward-art', 'artwork')
@@ -60,9 +61,11 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
   cans.append(createSprayCanIcon('cyan'), createSprayCanIcon('silver'), createSprayCanIcon('turquoise'))
   art.append(cans, element('strong', undefined, '×' + driverLevelRewardCans(level - 1, level)))
   const info = element('div', 'career-reward-info')
+  if (featuredLabel) info.append(element('span', 'career-kicker', featuredLabel))
   info.append(element('strong', undefined, 'Paint drop'),
     element('small', undefined, driverLevelThreshold(level).toLocaleString() + ' lifetime XP · random cans'))
-  const reaction = careerReactionReward(level, current)
+  if (claimed && level > current) info.append(element('small', undefined, 'Previously claimed'))
+  const reaction = careerReactionReward(level, career.progress)
   if (reaction) info.append(reaction)
   row.append(art, info)
   if (ready) {
@@ -75,42 +78,31 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
   return node
 }
 
+function milestoneLabel(current: number, pending: number, next: number | undefined, complete: boolean): string {
+  if (complete) return 'Career complete'
+  if (pending || (next !== undefined && next > current + 1)) return 'Next unclaimed reward'
+  return next === undefined ? 'Next checkpoint' : 'Next level reward'
+}
+
 function rewardPath(career: Career, claim: CareerActions['claim']): HTMLElement {
   const current = driverLevel(career.progress.totalXp).level
   const maximum = MAX_DRIVER_LEVEL
   const list = element('ol', 'career-reward-path')
   const pending = claimableDriverLevels(career.progress)
-  const first = pending[0] ?? Math.min(maximum, current + 1)
+  const next = Array.from({ length: maximum - current }, (_, index) => current + index + 1)
+    .find(level => !career.progress.claimedLevels?.includes(level))
+  const first = pending[0] ?? next ?? Math.min(maximum, current + 1)
   const complete = current === maximum && pending.length === 0
   const section = createUiSurface('section', 'career-rewards', 'dense')
-  const reward = createUiSurface('article', 'career-next-reward', 'dense')
-  reward.dataset.rewardState = complete ? 'claimed' : pending.length ? 'ready' : 'locked'
-  const cans = driverLevelRewardCans(first - 1, first)
-  const rewardTitle = complete ? 'Career complete' : pending.length ? 'Next unclaimed reward' : 'Next level reward'
-  const rewardCopy = element('div', 'career-next-reward-copy')
-  rewardCopy.append(element('span', 'career-kicker', rewardTitle),
-    element('strong', undefined, `Level ${first} · ${cans} paint cans`),
-    element('small', undefined, `${driverLevelThreshold(first).toLocaleString()} lifetime XP`))
-  const reaction = careerReactionReward(first, current)
-  if (reaction) rewardCopy.append(reaction)
-  const redeem = pending.length
-    ? createMenuAction('Claim reward', 'claim-driver-level-' + first, () => claim(first), 'primary')
-    : element('span', 'career-next-reward-status', complete ? '✓ Claimed' : 'Locked')
-  if (redeem instanceof HTMLButtonElement) {
-    redeem.disabled = career.readOnly
-    redeem.setAttribute('aria-label', `Claim level ${first} reward of ${cans} paint cans`)
-  }
-  const stack = element('span', 'career-next-reward-art')
-  stack.setAttribute('aria-hidden', 'true')
-  stack.append(createSprayCanIcon('cyan'), createSprayCanIcon('silver'), createSprayCanIcon('turquoise'))
-  reward.append(stack, rewardCopy, redeem)
-  section.append(reward, element('p', 'career-section-caption career-milestone-caption', pending.length ? `${pending.length} earned rewards · earlier milestones remain below` : complete ? 'All Career rewards claimed.' : 'Keep racing to reach the next milestone.'), list)
+  const featuredLabel = milestoneLabel(current, pending.length, next, complete)
+  const caption = pending.length ? `${pending.length} earned rewards available to claim.` : complete ? 'All Career rewards claimed.' : 'Keep racing to reach the next milestone.'
+  section.append(element('p', 'career-section-caption', caption), list)
   const more = createMenuAction('Explore more levels', 'career-more-levels', () => appendLevels(5))
   let displayed = 0
   function appendLevels(count: number): void {
     const end = Math.min(maximum, displayed + count)
     for (let level = displayed + 1; level <= end; level++) {
-      if (level !== first) list.append(rewardNode(level, current, career, claim))
+      list.append(rewardNode(level, current, career, claim, level === first ? featuredLabel : undefined))
     }
     displayed = end
     more.hidden = displayed >= maximum

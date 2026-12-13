@@ -6,7 +6,7 @@ import { playerProgress } from '@/ui/admin/playerProgress'
 describe('admin player progression summary', () => {
   it('renders driver level and accurate daily and weekly quest targets', () => {
     const view = playerProgress({
-      driverProgress: { totalXp: 620, mastery: {} },
+      driverProgress: { totalXp: 1240, mastery: {} },
       quests: {
         daily: { counts: { build: 1, finish: 2, win: 1, multiplayer: 0, ghost: 1 }, claimed: ['build'] },
         weekly: { counts: { build: 2, finish: 9, win: 3, multiplayer: 2, ghost: 1 }, claimed: [] },

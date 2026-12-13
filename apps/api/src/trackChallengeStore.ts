@@ -112,7 +112,7 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
   const { id, content, reaction } = reply
   if (reaction && isCareerReaction(reaction)) {
     const progress = await readProgress(config, sender)
-    if (!ownsReaction(reaction, progress?.driverProgress?.totalXp)) throw new HttpError(403, 'Reaction is locked in Career.')
+    if (!ownsReaction(reaction, progress?.driverProgress)) throw new HttpError(403, 'Reaction is locked in Career.')
   }
   const original = await ownedChallenge(config, sender, id, now)
   await checkDelivery(config, sender, original.owner)

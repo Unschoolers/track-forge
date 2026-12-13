@@ -1,10 +1,9 @@
-import { equippedReactions, ownsReaction, type ReactionLoadoutPreference } from '@/domain/progression/reactionLoadout'
+import { equippedReactions, ownsReaction, type ReactionEntitlement, type ReactionLoadoutPreference } from '@/domain/progression/reactionLoadout'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 
-export interface ReactionLoadoutView {
-  readonly totalXp: number
+export interface ReactionLoadoutView extends ReactionEntitlement {
   readonly equipped: readonly RaceReaction[]
   readonly canEdit: boolean
 }
@@ -17,13 +16,15 @@ export function reactionGarageActions(controller: Pick<UiControllerPort, 'snapsh
     const account = cloud?.snapshot()
     const progress = account?.progress?.driverProgress
     const totalXp = progress?.totalXp ?? 0
-    return { totalXp, equipped: equippedReactions(controller.snapshot().preferences.reactionLoadout, account?.userId, totalXp),
+    const legacyReactionLevel = progress?.legacyReactionLevel ?? 0
+    return { totalXp, legacyReactionLevel, equipped: equippedReactions(controller.snapshot().preferences.reactionLoadout, account?.userId, progress),
       canEdit: Boolean(account && progress) }
   }
   return { read, save(ids) {
     const account = cloud?.snapshot()
-    if (!account?.progress?.driverProgress || ids.length !== 8 || new Set(ids).size !== 8 ||
-        !ids.every(id => ownsReaction(id, account.progress?.driverProgress?.totalXp ?? 0))) return false
+    const progress = account?.progress?.driverProgress
+    if (!account || !progress || ids.length !== 8 || new Set(ids).size !== 8 ||
+        !ids.every(id => ownsReaction(id, progress))) return false
     const reactionLoadout: ReactionLoadoutPreference = { owner: account.userId, ids: [...ids] }
     controller.dispatch({ type: 'set-preferences', preferences: { ...controller.snapshot().preferences, reactionLoadout } })
     return controller.snapshot().preferences.reactionLoadout === reactionLoadout

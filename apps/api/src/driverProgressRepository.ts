@@ -43,8 +43,8 @@ export async function readDriverReceipt(config: ApiConfig, userId: string, raceI
  * The wallet receipt and claimed-level marker commit in the same batch. */
 function applyDriverLevelClaim(player: PlayerProgress, level: number, now: number): PlayerProgress {
   const progress = player.driverProgress ?? emptyDriverProgress()
-  if (level > driverLevel(progress.totalXp).level) throw new HttpError(409, 'Driver level not reached.')
   if (progress.claimedLevels?.includes(level)) return player
+  if (level > driverLevel(progress.totalXp).level) throw new HttpError(409, 'Driver level not reached.')
   const count = driverLevelRewardCans(level - 1, level)
   if (player.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Paint inventory limit reached.')
   const inventory = addRandomCans(player.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
