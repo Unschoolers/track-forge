@@ -157,7 +157,7 @@ describe('inbox typed events', () => {
       expect(decodeInboxMessage(challenge)).toEqual(challenge)
       expect(inboxAction(event)).toEqual({ kind: 'view-quests' })
       expect(modal.element.querySelector('.inbox-event-objective')?.textContent).toBe('Win 3 races')
-      expect(modal.element.querySelector('.inbox-event-reward')?.textContent).toContain('Reward · 1 can · Red car · Super rare · Gold paint')
+      expect(modal.element.querySelector('.inbox-event-reward')?.textContent).toContain('Reward · 1 can · Red · Super rare · Gold paint')
       const action = [...modal.element.querySelectorAll('button')].find(button => button.textContent === 'View event')
       action?.click()
       await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ kind: 'view-quests' }))
