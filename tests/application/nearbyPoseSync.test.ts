@@ -67,7 +67,7 @@ describe('nearby pose synchronizer', () => {
   })
 
   it('keeps each remote racer’s vintage skin and custom neon independent', () => {
-    let now = 1000
+    const now = 1000
     const sync = new NearbyPoseSync(async () => undefined, () => now)
     sync.setStartAt(0)
     const appearanceRacers = new Map<number, PoseRacer>([

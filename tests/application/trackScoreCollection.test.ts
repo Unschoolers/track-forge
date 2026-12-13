@@ -23,7 +23,7 @@ describe('track score lookup', () => {
     const special = createStarterTrack(asTrackId('__proto__'), 1)
     const result = collectTrackScores([special], [], { forTrack: () => [circuit] })
     expect(Object.hasOwn(result, '__proto__')).toBe(true)
-    expect(result['__proto__']).toEqual([circuit])
+    expect(Object.getOwnPropertyDescriptor(result, '__proto__')?.value).toEqual([circuit])
   })
 
   it('does not read scores for absent tracks and keeps legacy circuit scores', () => {

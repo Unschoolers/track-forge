@@ -1,6 +1,6 @@
 import { createRaceReaction } from './raceReaction'
 import { REACTION_VISIBLE_MS, type NearbyReactions, type ReceivedReaction } from '@/application/multiplayer/nearbyReactions'
-import { type RaceReaction } from '@/domain/progression/trackChallenge'
+import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { DEFAULT_REACTION_LOADOUT } from '@/domain/progression/reactionLoadout'
 import { button, createUiSurface, element } from '@/ui/dom'
 

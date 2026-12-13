@@ -33,7 +33,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     const migrationPut = IDBObjectStore.prototype.put
     let migrationFailure
     try {
-      IDBObjectStore.prototype.put = function () {
+      IDBObjectStore.prototype.put = () => {
         throw new DOMException('Injected migration failure', 'QuotaExceededError')
       }
       await IndexedDbTrackRepository.open()
