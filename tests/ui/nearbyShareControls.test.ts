@@ -269,12 +269,14 @@ describe('Nearby sharing and rematch controls', () => {
       race: vi.fn(), selectTrack: vi.fn(), leave: vi.fn(),
       downloadDiagnostics: vi.fn(async () => true),
     })
-    const rows = [...view.element.querySelectorAll('.scoreboard-row')].map(node => node.textContent)
-    expect(rows[0]).toContain('JulienQC · ')
-    expect(rows[1]).toContain('Émile (You) · ')
-    expect(rows[2]).toContain('Player 3 · ')
-    expect(rows[2]).toContain('LEFT')
-    const rivalMarker = view.element.querySelectorAll<HTMLElement>('.scoreboard-row .topper-marker')[2]
+    const tiles = [...view.element.querySelectorAll('.nearby-player-tile')]
+    expect(tiles).toHaveLength(3)
+    expect(tiles.map(tile => tile.querySelector('.nearby-scoreboard-name')?.textContent)).toEqual([
+      '1. JulienQC', '2. Émile (You)', 'Player 3',
+    ])
+    expect(tiles.map(tile => tile.querySelector('.nearby-player-car')?.textContent)).toEqual(['Blue', 'Red', 'Green'])
+    expect(tiles[2]?.querySelector('.nearby-player-time')?.textContent).toBe('LEFT')
+    const rivalMarker = tiles[2]?.querySelector<HTMLElement>('.topper-marker')
     expect(rivalMarker?.style.color).toBe('rgb(255, 103, 159)')
     expect(rivalMarker?.querySelector('svg[fill="currentColor"] path')).not.toBeNull()
     view.cleanup()

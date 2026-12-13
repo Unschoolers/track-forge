@@ -7,16 +7,19 @@ interface ControlDeliveryPorts {
   transport: Pick<NearbyTransport, 'send'>
   resultDelivery: NearbyResultDelivery
   generation(): number
+  reactionRound(): number | undefined
   obsoleteReady(round: number | undefined, choice: number): boolean
   record(event: string, details: Record<string, unknown>): void
   errorKind(error: unknown): string
   fail(message: string, source?: string, error?: unknown): void
 }
 
+type Reaction = Extract<Control, { type: 'reaction' }>
+
 /** Sends reliable control messages, retaining existing generation and lobby-choice guards. */
 export class NearbyControlDelivery {
   private reactionGeneration = -1
-  private readonly reactionInFlight = new Set<string>()
+  private readonly reactionQueues = new Map<string, Map<number, Reaction>>()
 
   constructor(private readonly ports: ControlDeliveryPorts) {}
 
@@ -54,30 +57,47 @@ export class NearbyControlDelivery {
       } else this.ports.fail('A nearby race message could not be sent.')
     })
   }
-  /** Cosmetic traffic never queues behind a stalled peer or delays a rematch. */
-  private sendReaction(ids: string[], message: Extract<Control, { type: 'reaction' }>): void {
+  /** Each peer drains independently; one pending newest reaction per racer. */
+  private sendReaction(ids: string[], message: Reaction): void {
     const generation = this.ports.generation()
     if (generation !== this.reactionGeneration) {
       this.reactionGeneration = generation
-      this.reactionInFlight.clear()
+      this.reactionQueues.clear()
     }
-    const bytes = encodeControl(message)
     for (const id of ids) {
-      if (this.reactionInFlight.has(id)) {
-        this.ports.record('control', { kind: 'reaction', result: 'busy' })
+      const queue = this.reactionQueues.get(id)
+      if (queue) {
+        queue.set(message.slot, message)
+        this.ports.record('control', { kind: 'reaction', result: 'queued' })
         continue
       }
-      this.reactionInFlight.add(id)
-      void Promise.resolve().then(() => {
-        if (this.ports.generation() === generation) return this.ports.transport.send([id], bytes)
-      }).then(() => {
-        if (this.ports.generation() === generation) this.ports.record('control', { kind: 'reaction', result: 'succeeded' })
-      }).catch((error: unknown) => {
-        if (this.ports.generation() === generation) this.ports.record('control', {
-          kind: 'reaction', result: 'failed', error: this.ports.errorKind(error),
-        })
-      }).finally(() => {
-        if (this.reactionGeneration === generation) this.reactionInFlight.delete(id)
+      const pending = new Map<number, Reaction>()
+      this.reactionQueues.set(id, pending)
+      void this.drainReactions(id, message, pending, generation)
+    }
+  }
+
+  private async drainReactions(
+    id: string, first: Reaction, pending: Map<number, Reaction>, generation: number,
+  ): Promise<void> {
+    // Defer native sends, retaining the existing room-generation cancellation boundary.
+    await Promise.resolve()
+    let next: Reaction | undefined = first
+    while (next && generation === this.ports.generation()) {
+      if (next.round === this.ports.reactionRound()) await this.deliverReaction(id, next, generation)
+      next = pending.values().next().value
+      if (next) pending.delete(next.slot)
+    }
+    if (this.reactionQueues.get(id) === pending) this.reactionQueues.delete(id)
+  }
+
+  private async deliverReaction(id: string, message: Reaction, generation: number): Promise<void> {
+    try {
+      await this.ports.transport.send([id], encodeControl(message))
+      if (generation === this.ports.generation()) this.ports.record('control', { kind: 'reaction', result: 'succeeded' })
+    } catch (error: unknown) {
+      if (generation === this.ports.generation()) this.ports.record('control', {
+        kind: 'reaction', result: 'failed', error: this.ports.errorKind(error),
       })
     }
   }
