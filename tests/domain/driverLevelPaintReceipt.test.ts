@@ -23,3 +23,16 @@ it('rejects mismatched rewards, invalid level ranges and malformed source identi
   expect(decodePaintTransaction({ ...receipt, driverLevels: { from: 0, to: 9999 } })).toBeNull()
   expect(decodePaintTransaction({ ...receipt, sourceId: 'quest:daily:1:win' })).toBeNull()
 })
+
+it('retains uncapped historical receipts and validates new capped claims separately', () => {
+  const level6 = { ...receipt, id: 'paint:driver:level:6', sourceId: 'driver:level:6', driverLevels: { from: 5, to: 6 } }
+  const legacy = decodePaintTransaction({ ...level6, delta: { cyan: 30 } })
+  const current = decodePaintTransaction({ ...level6, driverLevels: { ...level6.driverLevels, policy: 2 }, delta: { cyan: 25 } })
+  expect(legacy).not.toBeNull()
+  expect(current?.driverLevels?.policy).toBe(2)
+  if (!legacy || !current) throw new Error('Expected valid receipts.')
+  expect(paintEconomyIssues(legacy)).toEqual([])
+  expect(paintEconomyIssues(current)).toEqual([])
+  expect(decodePaintTransaction({ ...level6, delta: { cyan: 25 } })).toBeNull()
+  expect(decodePaintTransaction({ ...level6, driverLevels: { ...level6.driverLevels, policy: 2 }, delta: { cyan: 30 } })).toBeNull()
+})

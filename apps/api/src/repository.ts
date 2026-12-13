@@ -1,4 +1,4 @@
-import { decodeDriverProgress } from '../../../src/domain/progression/driverXp.js';
+import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../src/domain/progression/driverXp.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
@@ -91,6 +91,7 @@ function entry(current: PlayerProgress, next: PlayerProgress, now: number, comma
     ...(type === 'driver-level-reward' ? { driverLevels: {
       from: command.level - 1,
       to: command.level,
+      policy: DRIVER_REWARD_POLICY,
     } } : {}),
     delta: paintDelta(type === 'opening-balance' ? createPaintInventory() : current.ledger.inventory, next.ledger.inventory),
     ...(type === 'opening-balance' && current.legacyImported ? { legacyImported: true } : {}) };

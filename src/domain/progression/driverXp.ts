@@ -23,27 +23,47 @@ export interface DriverLevel {
   readonly required: number
 }
 
-/** Level zero begins at 0 XP. Each completed level doubles the next cost. */
+export const MAX_DRIVER_LEVEL = 50
+export const DRIVER_REWARD_POLICY = 2
+
+/** Cost to reach a particular level (1-based). */
+export function driverLevelCost(level: number): number {
+  if (!Number.isInteger(level) || level < 1 || level > MAX_DRIVER_LEVEL) throw new RangeError('Invalid driver level.')
+  return Math.min(2000, 500 + 50 * (level - 1))
+}
+
+export function driverLevelThreshold(level: number): number {
+  if (!Number.isInteger(level) || level < 0 || level > MAX_DRIVER_LEVEL) throw new RangeError('Invalid driver level.')
+  let xp = 0
+  for (let next = 1; next <= level; next++) xp += driverLevelCost(next)
+  return xp
+}
+
+/** Lifetime XP remains uncapped; level 50 has a full progress meter. */
 export function driverLevel(totalXp: number): DriverLevel {
   if (!Number.isSafeInteger(totalXp) || totalXp < 0) throw new RangeError('Invalid lifetime XP.')
   let level = 0
   let xp = totalXp
-  let required = 500
-  while (xp >= required) {
+  while (level < MAX_DRIVER_LEVEL) {
+    const required = driverLevelCost(level + 1)
+    if (xp < required) return { level, xp, required }
     xp -= required
-    required *= 2
     level++
   }
-  return { level, xp, required }
+  const required = driverLevelCost(MAX_DRIVER_LEVEL)
+  return { level, xp: required, required }
 }
 
-/** Every crossed level earns its own reward; level zero grants nothing. */
-export function driverLevelRewardCans(previousLevel: number, reachedLevel: number): number {
-  const maxLevel = driverLevel(Number.MAX_SAFE_INTEGER).level
+/** Every newly claimed level uses the capped reward; old receipts keep policy 1. */
+export function driverLevelRewardCans(previousLevel: number, reachedLevel: number, policy: 1 | 2 = DRIVER_REWARD_POLICY): number {
   if (!Number.isInteger(previousLevel) || !Number.isInteger(reachedLevel) ||
-      previousLevel < 0 || reachedLevel < previousLevel || reachedLevel > maxLevel)
+      previousLevel < 0 || reachedLevel < previousLevel || reachedLevel > MAX_DRIVER_LEVEL)
     throw new RangeError('Invalid driver reward levels.')
-  return 5 * (reachedLevel - previousLevel) * (previousLevel + reachedLevel + 1) / 2
+  let cans = 0
+  for (let level = previousLevel + 1; level <= reachedLevel; level++) {
+    cans += policy === 1 ? 5 * level : Math.min(25, 5 * level)
+  }
+  return cans
 }
 
 export interface TrackMastery {
@@ -63,7 +83,7 @@ export interface DriverProgressSnapshot {
 
 export function isDriverRewardLevel(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 &&
-    value <= driverLevel(Number.MAX_SAFE_INTEGER).level
+    value <= MAX_DRIVER_LEVEL
 }
 
 export function claimableDriverLevels(progress: DriverProgressSnapshot): number[] {
