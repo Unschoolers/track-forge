@@ -57,7 +57,7 @@ function liveChallengePreview(feature: SeasonalFeature<'live-challenge'>): HTMLE
   const section = createUiSurface('section', 'admin-case', 'dense')
   section.append(
     element('h3', '', car + ' live challenge'),
-    element('p', '', 'Finish ' + challenge.target + ' races in ' + challenge.durationHours + ' hours'),
+    element('p', '', (challenge.objective === 'win' ? 'Win ' : 'Finish ') + challenge.target + ' races in ' + challenge.durationHours + ' hours'),
     element('p', '', 'Reward: ' + challenge.rewardCount + ' ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'),
     element('p', 'admin-muted', 'Read-only preview · no progress or reward is recorded.'),
   )
