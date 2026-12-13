@@ -527,3 +527,16 @@ it('accepts incoming requests and reuses the challenge flow only for accepted fr
   control(root, 'market-challenge-' + id).click()
   expect(challenge).toHaveBeenCalledWith(accepted)
 })
+
+it('marks only the selected Discover card expanded and clears it on collapse', async () => {
+  const { root } = browse()
+  const action = 'market-safety-' + other.trackId
+  await vi.waitFor(() => expect(control(root, action).disabled).toBe(false))
+  expect(root.querySelectorAll('.market-card-expanded')).toHaveLength(0)
+  control(root, action).click()
+  expect(root.querySelectorAll('.market-card-expanded')).toHaveLength(1)
+  expect(control(root, action).closest('.market-card')?.classList.contains('market-card-expanded')).toBe(true)
+  expect(root.querySelectorAll('.market-card')).toHaveLength(2)
+  control(root, action).click()
+  expect(root.querySelectorAll('.market-card-expanded')).toHaveLength(0)
+})
