@@ -17,7 +17,8 @@
 			},
 			"style": {
 				"useImportType": "error",
-				"useConst": "error"
+				"useConst": "error",
+				"noNonNullAssertion": "error"
 			},
 			"suspicious": {
 				"noProto": "error",
@@ -30,11 +31,5 @@
 			"quoteStyle": "single",
 			"semicolons": "asNeeded"
 		}
-	},
-	"overrides": [
-		{
-			"includes": ["tests/**"],
-			"linter": { "rules": { "style": { "noNonNullAssertion": "error" } } }
-		}
-	]
+	}
 }
