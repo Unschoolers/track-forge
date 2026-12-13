@@ -44,7 +44,7 @@ function eventChallengeDescription(challenge: LiveChallenge): { objective: strin
   const owner = paintOwner(challenge.rewardColor)
   const rarity = paintRarity(owner, challenge.rewardColor)
   const reward = owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'
-  return { objective: verb + ' ' + races + (car ? ' using the ' + car + ' car' : ''), reward }
+  return { objective: verb + ' ' + races + (challenge.car ? ' using the ' + challenge.car + ' car' : ''), reward }
 }
 
 function appendEventChallenge(event: InboxEvent, row: HTMLElement): void {
