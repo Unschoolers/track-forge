@@ -20,6 +20,15 @@ function paintDescription(color: PaintColor): string {
     .filter(Boolean).join(' · ')
 }
 
+export function describeLiveChallenge(challenge: LiveChallenge): string {
+  const objective = challenge.objective === 'finish' ? 'Finish' : 'Win'
+  const selectedCar = challenge.car ? challenge.car[0]?.toUpperCase() + challenge.car.slice(1) + ' car' : 'any car'
+  const color = PAINT_COLORS[challenge.rewardColor].label
+  const earned = paintDescription(challenge.rewardColor)
+  const rarity = earned.split(' · ').at(-1) ?? 'paint'
+  return `${objective} ${challenge.target} races with ${selectedCar} within ${challenge.durationHours} hours. Reward: ${challenge.rewardCount} guaranteed ${rarity} ${color} paint can${challenge.rewardCount === 1 ? '' : 's'}.`
+}
+
 function makeFields() {
   const enabled = element('input')
   enabled.type = 'checkbox'
@@ -135,12 +144,7 @@ export function createLiveChallengeFields() {
     if (!valid) {
       preview.textContent = 'Complete the challenge settings to preview the guaranteed reward.'
     } else {
-      const objective = valid.objective === 'finish' ? 'Finish' : 'Win'
-      const selectedCar = valid.car ? valid.car[0]?.toUpperCase() + valid.car.slice(1) + ' car' : 'any car'
-      const color = PAINT_COLORS[valid.rewardColor].label
-      const earned = paintDescription(valid.rewardColor)
-      const rarity = earned.split(' · ').at(-1) ?? 'paint'
-      preview.textContent = `${objective} ${valid.target} races with ${selectedCar} within ${valid.durationHours} hours. Reward: ${valid.rewardCount} guaranteed ${rarity} ${color} paint can${valid.rewardCount === 1 ? '' : 's'}.`
+      preview.textContent = describeLiveChallenge(valid)
     }
     applyErrors(true)
   }
@@ -174,14 +178,13 @@ export function createLiveChallengeFields() {
 
   function setValue(value: LiveChallenge | undefined) {
     fields.enabled.checked = Boolean(value)
-    if (value) {
-      fields.objective.value = value.objective
-      fields.car.value = value.car ?? ''
-      fields.target.value = String(value.target)
-      fields.durationHours.value = String(value.durationHours)
-      fields.rewardColor.value = value.rewardColor
-      fields.rewardCount.value = String(value.rewardCount)
-    }
+    const challenge = value ?? RED_FURY_CHALLENGE
+    fields.objective.value = challenge.objective
+    fields.car.value = challenge.car ?? ''
+    fields.target.value = String(challenge.target)
+    fields.durationHours.value = String(challenge.durationHours)
+    fields.rewardColor.value = challenge.rewardColor
+    fields.rewardCount.value = String(challenge.rewardCount)
     update()
   }
   return {
