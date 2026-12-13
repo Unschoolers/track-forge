@@ -273,8 +273,8 @@ export function createNearbyRaceResults(
   if (result.playerTime !== null) {
     frame.body.append(element('p', 'modal-subtitle', `Your time · ${formatRaceTime(result.playerTime)}`))
   }
-  const list = element('ol', 'scoreboard')
-  list.setAttribute('aria-live', 'polite')
+  const list = createUiSurface('ol', 'nearby-player-tiles', 'dense')
+  list.setAttribute('aria-label', 'Race standings')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const nextTrack = element('p', 'modal-subtitle')
@@ -285,7 +285,7 @@ export function createNearbyRaceResults(
   const selectTrack = race
     && !firstSnapshot.cup ? button('SELECT TRACK', 'nearby-next-track', actions.selectTrack, 'button')
     : null
-  const reactions = createNearbyReactionView(nearby.reactions, firstSnapshot.role === 'host', slot => {
+  const reactions = createNearbyReactionView(nearby.reactions, slot => {
     const racer = nearby.standings().find(entry => entry.slot === slot)
     return nearbyRacerLabel(racer ?? { slot, local: false })
   }, actions.equippedReactions)
@@ -299,12 +299,12 @@ export function createNearbyRaceResults(
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
     updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
-    updateNearbyScoreboard(list, standings)
+    updateNearbyScoreboard(list, standings, reactions.stageFor)
   }
   update()
   const diagnostics = diagnosticsDisclosure(actions.downloadDiagnostics)
-  frame.body.append(celebration, list, cupScores, status, nextTrack, reactions.element, diagnostics)
-  frame.overlay.append(reactions.stage)
+  frame.body.append(celebration, list, cupScores, status, nextTrack, diagnostics)
+  frame.footer.append(reactions.element)
   if (race) frame.footer.append(race)
   if (selectTrack) frame.footer.append(selectTrack)
   frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
@@ -416,19 +416,50 @@ function guestRaceStatus(snapshot: NearbyModalSnapshot): string {
     ? 'Cup complete! Final scores are ready.' : 'Waiting for the host to choose the next race…'
 }
 
-function updateNearbyScoreboard(list: HTMLOListElement, standings: ReturnType<NearbyRace['standings']>): void {
-  list.replaceChildren(...standings.map(({ slot, car, identity, name, local, time, left }, index) => {
-    const row = element('li', `scoreboard-row${local ? ' player' : ''}`)
-    const label = nearbyRacerLabel({ slot, name, local })
-    const topper = createTopperMarker(identity)
-    topper.title = `${identity.color} ${identity.icon} topper`
-    row.append(
-      topper,
-      element('strong', 'nearby-scoreboard-name', `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
-      element('span', undefined, typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'),
-    )
-    return row
-  }))
+function updateNearbyScoreboard(
+  list: HTMLOListElement,
+  standings: ReturnType<NearbyRace['standings']>,
+  stageFor: (slot: number) => HTMLElement,
+): void {
+  const current = new Map(Array.from(list.children, child => [child.getAttribute('data-slot'), child]))
+  list.dataset.count = String(standings.length)
+  for (const [index, racer] of standings.entries()) {
+    const key = String(racer.slot)
+    const row = current.get(key) ?? createNearbyPlayerTile(racer, stageFor(racer.slot))
+    current.delete(key)
+    updateNearbyPlayerTile(row, racer, index)
+    if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null)
+  }
+  for (const obsolete of current.values()) obsolete.remove()
+}
+
+type NearbyStanding = ReturnType<NearbyRace['standings']>[number]
+
+function createNearbyPlayerTile(racer: NearbyStanding, stage: HTMLElement): HTMLLIElement {
+  const row = element('li', 'nearby-player-tile')
+  row.dataset.slot = String(racer.slot)
+  const topper = createTopperMarker(racer.identity)
+  topper.title = `${racer.identity.color} ${racer.identity.icon} topper`
+  topper.classList.add('nearby-reaction-idle')
+  stage.prepend(topper)
+  row.append(element('strong', 'nearby-scoreboard-name'), stage,
+    element('small', 'nearby-player-car'), element('span', 'nearby-player-time'))
+  return row
+}
+
+function updateNearbyPlayerTile(row: Element, racer: NearbyStanding, index: number): void {
+  const { car, local, time, left } = racer
+  const label = nearbyRacerLabel(racer)
+  const name = row.querySelector('.nearby-scoreboard-name')
+  const carLabel = row.querySelector('.nearby-player-car')
+  const status = row.querySelector('.nearby-player-time')
+  row.classList.toggle('player', local)
+  if (name) {
+    name.textContent = `${typeof time === 'number' ? `${index + 1}. ` : ''}${label}`
+    name.setAttribute('title', label)
+  }
+  if (carLabel) carLabel.textContent = CAR_SPECS[car].name
+  if (status) status.textContent = typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'
 }
 
 function diagnosticsDisclosure(save: () => Promise<boolean>): HTMLElement {
