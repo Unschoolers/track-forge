@@ -86,6 +86,15 @@ describe('roadside turn signs', () => {
     expect(requireFixture(signs[0]).position.y).toBeGreaterThan(0)
   })
 
+  it('tries a wider outside verge when both near verges are obstructed', () => {
+    const path = rightTurn()
+    const near = requireFixture(buildRoadsideTurnSigns(path, false)[0])
+    const farther = requireFixture(buildRoadsideTurnSigns(path, false, position => Math.abs(position.y) <= Math.abs(near.position.y))[0])
+    expect(farther.position.x).toBe(near.position.x)
+    expect(farther.position.y).toBeLessThan(near.position.y)
+    expect(farther.direction).toBe(near.direction)
+  })
+
   it('omits signs when all verges are blocked, flooded or elevated', () => {
     const path = rightTurn()
     expect(buildRoadsideTurnSigns(path, false, () => true)).toEqual([])

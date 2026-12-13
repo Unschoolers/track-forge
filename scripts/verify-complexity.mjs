@@ -53,6 +53,14 @@ const checker = new ESLint({
       },
     },
     {
+      files: apiPaths.map(path => path.endsWith('.ts') ? path : `${path}/**`),
+      rules: {
+        'max-lines-per-function': 'error',
+        'max-depth': 'error',
+        'max-params': 'error',
+      },
+    },
+    {
       files: [
         '**/{test,tests,__tests__,__fixtures__}/**',
         '**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
@@ -102,6 +110,23 @@ if (!probe?.messages.some(message => message.ruleId === 'max-params' && isAdviso
     !probe.messages.some(message => message.ruleId === 'max-nested-callbacks' && !isAdvisory(message)) ||
     probe.messages.some(message => message.fatal)) {
   throw new Error('Quality severity self-check failed.')
+}
+
+// Exercise each promoted rule with the real scoped configuration.
+const strictProbeSource = [
+  'function example(a, b, c, d, e, f) {',
+  'if (a) { if (b) { if (c) { if (d) { return e } } } }',
+  ...Array.from({ length: 81 }, () => 'void 0'),
+  '}',
+].join('\n')
+const strictRules = ['max-lines-per-function', 'max-depth', 'max-params']
+for (const path of apiPaths) {
+  const filePath = path.endsWith('.ts') ? path : `${path}/quality-probe.ts`
+  const [strictProbe] = await checker.lintText(strictProbeSource, { filePath })
+  if (strictProbe?.messages.some(message => message.fatal) ||
+      !strictRules.every(rule => strictProbe?.messages.some(message => message.ruleId === rule && message.severity === 2))) {
+    throw new Error(`Strict quality scope self-check failed: ${filePath}`)
+  }
 }
 
 const results = await checker.lintFiles(files)
