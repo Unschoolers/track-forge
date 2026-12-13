@@ -251,7 +251,7 @@ function createLiveEventsSection(events: readonly LiveEventProgress[] | undefine
   if (redemption) {
     const receipt = element('p', 'live-event-redemption', 'Reward received · +' + redemption.count + ' ' +
       PAINT_COLORS[redemption.color].label + ' paint ' + (redemption.count === 1 ? 'can' : 'cans'))
-    receipt.dataset.eventId = redemption.eventId
+    receipt.dataset.redemptionEventId = redemption.eventId
     receipt.setAttribute('role', 'status')
     section.append(receipt)
   }
