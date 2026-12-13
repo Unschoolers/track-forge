@@ -10,8 +10,11 @@ describe('admin health panel', () => {
     const panel = createHealthPanel(request, () => true)
     await vi.waitFor(() => expect(panel.textContent).toContain('API reachable'))
     expect(request).toHaveBeenCalledWith()
-    expect(panel.textContent).toMatch(/Latency: \d+ ms/)
+    expect(panel.classList.contains('admin-case')).toBe(true)
+    expect(panel.querySelector('.admin-health-metrics')?.children).toHaveLength(2)
+    expect(panel.textContent).toMatch(/\d+ msRound trip/)
     expect(panel.textContent).toContain(new Date(1800000000000).toLocaleString())
+    expect(panel.textContent).toContain('Authenticated API round trip only. Storage dependencies are not checked.')
   })
 
   it('shows a request failure and does not update after the tab is stale', async () => {

@@ -1,36 +1,40 @@
-import { adminStatus } from './adminComponents'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { adminMetric, adminStatus } from './adminComponents'
+import { createUiSurface, element } from '@/ui/dom'
 
-type HealthReply = { status?: unknown; checkedAt?: unknown }
+export async function measureApi(request: () => Promise<unknown>) {
+  const start = performance.now()
+  const data = await request()
+  const roundTrip = Math.max(0, Math.round(performance.now() - start))
+  if (!data || typeof data !== 'object' || !('status' in data) || data.status !== 'ok' ||
+    !('checkedAt' in data) || typeof data.checkedAt !== 'number' || !Number.isFinite(new Date(data.checkedAt).getTime())) {
+    throw new Error('Invalid health response.')
+  }
+  return { roundTrip, checkedAt: new Date(data.checkedAt) }
+}
 
 export function createHealthPanel(request: (body?: Record<string, unknown>) => Promise<unknown>, isCurrent: () => boolean): HTMLElement {
-  const panel = createUiSurface('section', 'admin-health-panel', 'dense')
-  const heading = element('h2', '', 'Service health')
-  const state = element('p', 'admin-health-state', 'Not checked yet.')
+  const panel = createUiSurface('section', 'admin-health-panel admin-case', 'dense')
+  const state = element('p', 'admin-health-state', 'Checking API…')
   state.setAttribute('role', 'status')
-  const details = element('p', 'admin-muted', '')
-  const refresh = button('Check health', 'admin-health-refresh', () => { void check() }, 'tf-menu-action')
-  panel.append(heading, state, details, refresh)
+  const metrics = element('div', 'admin-health-metrics')
+  metrics.append(adminMetric('Round trip', '—'), adminMetric('Last checked', '—'))
+  panel.setAttribute('aria-label', 'API health')
+  panel.append(element('h2', '', 'Service health'), state, metrics,
+    element('p', 'admin-muted', 'Authenticated API round trip only. Storage dependencies are not checked.'))
 
   async function check(): Promise<void> {
     if (!isCurrent()) return
-    refresh.disabled = true
-    state.textContent = 'Checking…'
-    details.textContent = ''
-    const started = performance.now()
     try {
-      const result = await request() as HealthReply
-      const latency = Math.max(0, Math.round(performance.now() - started))
+      const { roundTrip, checkedAt } = await measureApi(request)
       if (!isCurrent()) return
-      if (result.status !== 'ok' || typeof result.checkedAt !== 'number' || !Number.isFinite(result.checkedAt)) throw new Error('Invalid health response.')
       state.replaceChildren(adminStatus('API reachable', 'healthy'))
-      details.textContent = `Latency: ${latency} ms · Last checked: ${new Date(result.checkedAt).toLocaleString()}`
+      metrics.replaceChildren(adminMetric('Round trip', `${roundTrip} ms`),
+        adminMetric('Last checked', checkedAt.toLocaleString()))
     } catch (error) {
       if (!isCurrent()) return
-      state.textContent = error instanceof Error ? error.message : 'Health check failed.'
-      details.textContent = `Last checked: ${new Date().toLocaleString()}`
-    } finally {
-      if (isCurrent()) refresh.disabled = false
+      state.replaceChildren(adminStatus(error instanceof Error ? error.message : 'Health check failed.', 'critical'))
+      metrics.replaceChildren(adminMetric('Round trip', '—'),
+        adminMetric('Last checked', new Date().toLocaleString()))
     }
   }
   void check()
