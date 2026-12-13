@@ -39,7 +39,7 @@ function withPlayer(race: RaceState, changes: Partial<RaceVehicle>): RaceState {
 }
 
 describe('AI catch-up', () => {
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0, 1, 1.999, 2])(
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0, 0.999, 1])(
     'does not assist for an invalid or protected time gap of %s', gap => {
       expect(catchUpBonus(gap)).toBe(0)
     },
@@ -56,18 +56,19 @@ describe('AI catch-up', () => {
     expect(catchUpBonus(fullGapSeconds + 100)).toBeCloseTo(maximumSpeedBonus)
   })
 
-  it('ramps only beyond two seconds and retains the distant-rival cap', () => {
-    expect(catchUpBonus(2)).toBe(0)
-    expect(catchUpBonus(2.01)).toBeGreaterThan(0)
-    expect(catchUpBonus(2.01)).toBeLessThan(0.001)
-    expect(catchUpBonus(5)).toBeCloseTo(1.5)
-    expect(catchUpBonus(100)).toBeLessThanOrEqual(1.5)
+  it.each([[1, 0], [1.5, 0.125], [2, 0.25], [3, 0.5], [4, 0.75], [5, 1], [100, 1]])(
+    'uses the exact linear bonus at a %s second gap', (gap, bonus) => {
+      expect(catchUpBonus(gap)).toBeCloseTo(bonus, 10)
+    },
+  )
+
+  it('caps both engine parameters and never assists a leading rival across laps', () => {
     const { race } = trailingRivals()
     const rival = requireFixture(race.vehicles[2])
     const trailing = { ...rival, lap: 0 }
     const assist = requireFixture(rivalCatchUp(race, trailing))
-    expect(assist.multiplier).toBeLessThanOrEqual(2.5)
-    expect(assist.accelerationMultiplier).toBeLessThanOrEqual(2.5)
+    expect(assist.multiplier).toBeLessThanOrEqual(2)
+    expect(assist.accelerationMultiplier).toBeLessThanOrEqual(2)
     expect(rivalCatchUp(race, { ...rival, lap: 2 })).toBeUndefined()
   })
 
@@ -102,7 +103,7 @@ describe('AI catch-up', () => {
   it('does not assist a rival already ahead or within the catch-up threshold', () => {
     const { race, playerIndex, sampleSpacing } = trailingRivals()
     const far = requireFixture(race.vehicles[2])
-    const close = { ...far, pathIndex: playerIndex - Math.round(350 / sampleSpacing) }
+    const close = { ...far, pathIndex: playerIndex - Math.round(150 / sampleSpacing) }
     const ahead = { ...far, pathIndex: playerIndex + Math.round(70 / sampleSpacing) }
     expect(rivalCatchUp(race, close)).toBeUndefined()
     expect(rivalCatchUp(race, ahead)).toBeUndefined()

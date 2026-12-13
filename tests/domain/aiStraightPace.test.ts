@@ -135,7 +135,7 @@ describe('rival catch-up', () => {
       const race = arranged(reversed)
       const assist = requireFixture(rivalCatchUp(race, requireFixture(race.vehicles[1])))
       expect(assist.multiplier).toBeGreaterThan(1)
-      expect(assist.multiplier).toBeLessThanOrEqual(2.5)
+      expect(assist.multiplier).toBeLessThanOrEqual(2)
       const [player, rival] = run(race, 90)
       expect(requireFixture(rival).speed).toBeGreaterThan(requireFixture(player).speed)
     },
@@ -159,7 +159,7 @@ describe('rival catch-up', () => {
     const almostCaught = {
       ...farBehind,
       vehicles: farBehind.vehicles.map((vehicle) =>
-        vehicle.id === 'ai-1' ? onStraight(farBehind, vehicle, 1_600, 20, 300) : vehicle),
+        vehicle.id === 'ai-1' ? onStraight(farBehind, vehicle, 1_850, 20, 300) : vehicle),
     }
     expect(rivalCatchUp(almostCaught, requireFixture(almostCaught.vehicles[1]))).toBeUndefined()
   })

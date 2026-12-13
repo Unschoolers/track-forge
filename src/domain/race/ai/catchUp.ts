@@ -4,13 +4,13 @@ import { raceProgress } from '@/domain/race/ranking'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import type { SpeedAssist } from '@/domain/race/vehiclePhysics'
 
-/** Every difficulty uses the same quadratic catch-up curve. */
+/** Every difficulty uses the same linear catch-up curve. */
 export function catchUpBonus(gapSeconds: number): number {
   if (!Number.isFinite(gapSeconds) || gapSeconds < AI_CATCH_UP.startGapSeconds) return 0
   const t = clamp((gapSeconds - AI_CATCH_UP.startGapSeconds) /
     (AI_CATCH_UP.fullGapSeconds - AI_CATCH_UP.startGapSeconds), 0, 1)
   return AI_CATCH_UP.initialSpeedBonus +
-    (AI_CATCH_UP.maximumSpeedBonus - AI_CATCH_UP.initialSpeedBonus) * t * t
+    (AI_CATCH_UP.maximumSpeedBonus - AI_CATCH_UP.initialSpeedBonus) * t
 }
 
 /** The assist belongs to each trailing car, not the closest rival as a group. */
