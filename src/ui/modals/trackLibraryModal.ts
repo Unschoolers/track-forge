@@ -159,6 +159,10 @@ function matchesTrackLibraryFilters(track: Track, filters: LibraryTrackFilters):
     .toLocaleLowerCase().includes(filters.query)
 }
 
+function isCompactWorkshop(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(max-width: 700px) and (orientation: portrait)').matches
+}
+
 function createTrackCardMenu(track: Track, official: boolean, context: TrackCardContext): HTMLElement | undefined {
   if (official || context.choosingNearby) return undefined
   const options = element('details', 'track-card-overflow')
@@ -196,9 +200,21 @@ function createTrackCardMenu(track: Track, official: boolean, context: TrackCard
     }))
   }
   if (!menu.childElementCount) return undefined
-  trigger.addEventListener('click', () => {
-    for (const openMenu of context.list.querySelectorAll<HTMLDetailsElement>('.track-card-overflow[open]')) {
+  let scrollBeforeOpen = 0
+  trigger.addEventListener('click', event => {
+    for (const openMenu of context.list.querySelectorAll<HTMLDetailsElement>('details[open]')) {
       if (openMenu !== options) openMenu.open = false
+    }
+    const body = context.list.closest<HTMLElement>('.modal-body')
+    if (context.race || !body || !isCompactWorkshop()) return
+    event.preventDefault()
+    if (options.open) {
+      options.open = false
+      body.scrollTop = scrollBeforeOpen
+    } else {
+      scrollBeforeOpen = body.scrollTop
+      options.open = true
+      body.scrollTop = 0
     }
   })
   options.append(trigger, menu)
@@ -243,6 +259,8 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
 function createTrackMetadata(track: Track, readOnly: boolean): HTMLElement | undefined {
   const details = element('details', 'track-card-metadata')
   const summary = element('summary', 'track-card-metadata-toggle', 'Track details')
+  summary.setAttribute('aria-label', `Track details for ${track.name}`)
+  summary.title = `Track details for ${track.name}`
   const content = element('span', 'track-card-metadata-content')
   if (track.shortCode) content.append(element('span', 'track-card-code', `#${track.shortCode}`))
   if (track.tags?.length) content.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
@@ -482,14 +500,23 @@ export function createTrackLibraryModal(
   const nearbyHosting = state.overlay.purpose === 'nearby-host'
   const cupSelection = state.overlay.purpose === 'cup'
   const choosingNearby = nearbySelection || nearbyHosting
+  function closeLibrary(): void {
+    const openMenu = frame.body.querySelector<HTMLDetailsElement>('.track-card-overflow[open]')
+    if (!race && openMenu && isCompactWorkshop()) {
+      openMenu.querySelector('summary')?.click()
+      return
+    }
+    actions.close()
+  }
   const frame = createModalFrame(
     cupSelection ? 'Add Cup track' : nearbyHosting ? 'Choose a track to host' : nearbySelection ? 'Choose the next track' : race ? 'Choose a track' : 'Creator workshop',
     cupSelection ? 'Choose a track to add to your Cup.' : nearbyHosting ? 'Select a circuit to open your nearby room.'
       : nearbySelection ? 'Pick a track for everyone in the room.'
         : race ? 'Choose a circuit to race.'
           : 'Build a circuit, set a creator time, then publish it.',
-    actions.close,
-    'track-library-modal',
+    closeLibrary,
+    race ? 'track-library-modal' : 'track-library-modal track-workshop-modal',
+    race ? 'back' : 'screen',
   )
   frame.overlay.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
   const favorites = new Set(state.preferences.favoriteTrackIds ?? [])
