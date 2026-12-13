@@ -11,6 +11,16 @@ Before changing code, read [docs/README.md](docs/README.md), [docs/engineering-g
 - Include before/after evidence for performance work; do not equate a lower test count with higher quality.
 - Subagents may work in parallel only on separate files/branches with clear ownership. The integrator reviews and tests each slice before merging.
 
+## Mandatory mobile-first contract
+
+Track Forge is a mobile-first game. Phones and touch input are the primary design and implementation targets; desktop support must not dictate the mobile experience.
+
+- Design and review phone layouts first, including 320px-wide portrait and short landscape, safe areas, readable text, and generously sized touch targets.
+- Every essential interaction must work with taps or touch gestures. Never require hover, mouse-only input, or keyboard focus to discover, preview, or activate functionality. Desktop shortcuts may enhance, not replace, touch behavior.
+- Keep mobile rendering, memory, battery use, and input responsiveness within the existing performance budget. Avoid unnecessary continuous animations and expensive visual effects.
+- Use focused component tests for touch-accessible behavior and regressions. Review affected screens in portrait and landscape on mobile; record actual verification and any device-testing gaps in the PR.
+- Preserve desktop compatibility and accessibility without compromising mobile usability. Follow the shared [menu design system](docs/menu-design-system.md).
+
 ## Mandatory UI material contract
 
 - Read [docs/menu-design-system.md](docs/menu-design-system.md) before any UI change. LiquidGlass.dev is the default, not an optional decoration.
