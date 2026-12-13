@@ -132,7 +132,7 @@ it('shows live event progress and enables claiming only completed unclaimed rewa
       id: 'weekend-sprint',
       title: 'Weekend Sprint',
       startsAt: now - 60_000,
-      challenge: { objective: 'win' as const, car: 'red' as const, target: 3, durationHours: 24, rewardColor: 'gold' as const, rewardCount: 2 },
+      challenge: { objective: 'win' as const, car: null, target: 3, durationHours: 24, rewardColor: 'gold' as const, rewardCount: 2 },
       count: 2,
       claimed: false,
     }
