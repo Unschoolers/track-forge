@@ -12,6 +12,7 @@ function transactionLabel(tx: PaintTransaction): string {
   if (tx.type === 'driver-level-reward') return tx.driverLevels
     ? 'Driver level ' + tx.driverLevels.to
     : 'Driver level reward'
+  if (tx.type === 'live-event-reward') return 'Live challenge reward'
   if (tx.type === 'inbox-gift') return 'Track Forge gift'
   const parts = tx.sourceId.split(':')
   return (parts[1] === 'weekly' ? 'Weekly' : 'Daily') + ' mission · ' + (parts[3] ?? 'reward')
