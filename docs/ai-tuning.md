@@ -5,6 +5,13 @@
 
 All courses use the same dynamic racing-line planner with per-car driving profiles.
 
+Trailing-rival catch-up may increase the engine speed target and acceleration by
+at most 5% (1.05×), across all difficulties. At or ahead of the player's race
+progress no assist is allowed. Difficulty changes the driving policy rather
+than engine power. Garage builds belong only to the player; same-color AI
+rivals remain stock. Validate straight-line parity and the upgraded Green
+versus leading stock Green regression in `tests/domain/aiStraightPace.test.ts`.
+
 | Concern | Authority |
 | --- | --- |
 | Driver difficulty behavior and UI descriptions | `src/domain/config.ts` — `DIFFICULTY_SPECS` |
