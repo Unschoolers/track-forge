@@ -315,10 +315,10 @@ export const AI_OVERTAKE = {
 
 /** One authority for trailing-rival assist; never tune individual cars by track. */
 export const AI_CATCH_UP = {
-  startGapSeconds: 2,
+  startGapSeconds: 1,
   fullGapSeconds: 5,
   initialSpeedBonus: 0,
-  maximumSpeedBonus: 1.5,
+  maximumSpeedBonus: 1,
   cornerTargetBonusScale: 1 / 3,
   referenceSpeedFloorRatio: 0.5,
 } as const
