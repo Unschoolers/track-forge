@@ -65,7 +65,10 @@ export function ghostRetirement(aliases: ReadonlyMap<string, InboxTrackRetiremen
   if (!index) {
     index = new Map()
     for (const row of aliases.values()) {
-      for (const source of Object.keys(row.ghostKeys)) if (!index.has(source)) index.set(source, row)
+      for (const source of Object.keys(row.ghostKeys)) {
+        if (index.has(source)) continue
+        index.set(source, row)
+      }
     }
     ghostIndexes.set(aliases, index)
   }
