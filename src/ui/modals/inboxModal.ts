@@ -1,7 +1,7 @@
 import { completeInbox, hasUnclaimedGift } from '@/application/progression/completeInbox'
 import type { InboxAction, InboxEvent, InboxMessage, InboxPage } from '@/domain/progression/inbox'
 import { inboxAction } from '@/domain/progression/inbox'
-import { PAINT_COLORS, PAINT_IDS, paintRarity, type PaintReward } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity, type PaintReward } from '@/domain/progression/carPaint'
 import type { LiveChallenge } from '@/domain/progression/liveChallenge'
 import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
@@ -41,10 +41,9 @@ function copy(message: InboxMessage): { title: string; description: string; acti
 function eventChallengeDescription(challenge: LiveChallenge): { objective: string; reward: string } {
   const verb = challenge.objective === 'win' ? 'Win' : 'Finish'
   const races = challenge.target + (challenge.target === 1 ? ' race' : ' races')
-  const car = challenge.car
-  const owner = car ? car.charAt(0).toUpperCase() + car.slice(1) + ' car' : 'Any car'
-  const rarity = car ? paintRarity(car, challenge.rewardColor) : undefined
-  const reward = owner + (rarity ? ' · ' + rarity : '') + ' · ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'
+  const owner = paintOwner(challenge.rewardColor)
+  const rarity = paintRarity(owner, challenge.rewardColor)
+  const reward = owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'
   return { objective: verb + ' ' + races + (car ? ' using the ' + car + ' car' : ''), reward }
 }
 
