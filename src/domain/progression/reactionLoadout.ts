@@ -44,7 +44,12 @@ export function equippedReactions(preference: ReactionLoadoutPreference | undefi
   const decoded = decodeReactionLoadout(preference)
   if (!decoded) return [...DEFAULT_REACTION_LOADOUT]
   const available = DEFAULT_REACTION_LOADOUT.filter(id => !decoded.ids.includes(id))
-  return decoded.ids.map(id => ownsReaction(id, totalXp) ? id : available.shift() ?? id)
+  return decoded.ids.map(id => {
+    if (ownsReaction(id, totalXp)) return id
+    const fallback = available.shift()
+    if (!fallback) throw new Error('Reaction loadout has no free replacement slot.')
+    return fallback
+  })
 }
 
 export function replaceReactionSlot(ids: readonly RaceReaction[], index: number, replacement: RaceReaction, totalXp: number): RaceReaction[] | undefined {
