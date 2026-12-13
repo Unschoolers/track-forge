@@ -132,6 +132,41 @@ describe('inbox typed events', () => {
     modal.dispose()
   })
 
+
+  it('shows an event challenge and routes to Quests after marking its inbox message read', async () => {
+    const event: InboxMessage['event'] = {
+      kind: 'admin-announcement',
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307',
+      title: 'Weekend sprint',
+      body: 'Race with the community.',
+      sprayCans: 0,
+      claimed: false,
+      challenge: { objective: 'win', car: null, target: 3, durationHours: 24, rewardColor: 'gold', rewardCount: 1 },
+    }
+    const challenge: InboxMessage = { ...message, event }
+    const readMessage: InboxMessage = { ...challenge, readAt: now + 1 }
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [challenge], unread: 1 })
+      .mockResolvedValueOnce({ items: [readMessage], unread: 0 })
+    const read = vi.fn(async () => undefined)
+    const navigate = vi.fn()
+    const claim = vi.fn(async () => undefined)
+    const modal = createInboxModal({ list, read, navigate, claim, changed: vi.fn(), current: () => true }, vi.fn())
+    try {
+      await vi.waitFor(() => expect(modal.element.textContent).toContain('Live event challenge'))
+      expect(decodeInboxMessage(challenge)).toEqual(challenge)
+      expect(inboxAction(event)).toEqual({ kind: 'view-quests' })
+      expect(modal.element.querySelector('.inbox-event-objective')?.textContent).toBe('Win 3 races')
+      expect(modal.element.querySelector('.inbox-event-reward')?.textContent).toContain('Reward · 1 can · Red car · Super rare · Gold paint')
+      const action = [...modal.element.querySelectorAll('button')].find(button => button.textContent === 'View event')
+      action?.click()
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ kind: 'view-quests' }))
+      expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
+      expect(read.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]!)
+      expect(claim).not.toHaveBeenCalled()
+    } finally { modal.dispose() }
+  })
+
   it('accepts a friend request inline without navigating or granting rewards', async () => {
     const relationshipId = 'b4311ce9-984a-4f0a-9158-1e7b91a0b307'
     const request: InboxMessage = { ...message, event: { kind: 'friend-request', sender: 'MaxRacer', relationshipId } }
