@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { SimulationPool } from './pool.mjs'
-import { STUDY_SCENARIOS } from './scenarios.mjs'
+import { STUDY_SCENARIOS, drivingCasesForScenario } from './scenarios.mjs'
 import { DEFAULT_CARS, generateCandidates } from './candidates.mjs'
 import { metrics, noNewDebt, crossTrackRegressions, compareReliability, compareResults } from './reliabilityScore.mjs'
 
@@ -16,13 +16,9 @@ const bridges = [false, true].map(reverse => ({ id: reverse ? 'bridge-guard-reve
 const scenarios = [...hairpins, ...STUDY_SCENARIOS, ...bridges]
 const pool = new SimulationPool({ workers: 2, scenarios, physicsRevision: process.env.GITHUB_SHA ?? 'local' })
 const matrix = hairpins.flatMap(s => ['easy', 'normal', 'hard'].flatMap(difficulty =>
-  DEFAULT_CARS.flatMap(car => ['solo', 'traffic'].map(mode => ({
-    car, scenarioId: s.id, difficulty, mode, seed: 1, policyKind: 'driving',
-  })))))
+  drivingCasesForScenario(s.id, difficulty, 1)))
 const validation = STUDY_SCENARIOS.flatMap(s => [1, 4331].flatMap(seed =>
-  DEFAULT_CARS.flatMap(car => ['solo', 'traffic'].map(mode => ({
-    car, scenarioId: s.id, difficulty: 'hard', mode, seed, policyKind: 'driving',
-  })))))
+  drivingCasesForScenario(s.id, 'hard', seed)))
 const proposals = [
   { technicalCornerPursuitScale: 0.9 },
   { technicalCornerPursuitScale: 0.85 },
