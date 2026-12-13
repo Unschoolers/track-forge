@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
-import { claimableDriverLevels, decodeDriverProgress, driverLevelThreshold, driverLevelRewardCans, isDriverXpCourseLengthEligible, driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
+import { claimableDriverLevels, decodeDriverProgress, driverLevelCost, driverLevelThreshold, driverLevelRewardCans, isDriverXpCourseLengthEligible, driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
 
 const finish: DriverRaceFacts = {
   car: 'blue', competitiveWin: false, hardDifficulty: false, recoveryFree: false, beatPersonalGhost: false,
@@ -8,7 +8,7 @@ const finish: DriverRaceFacts = {
 
 describe('driver lifetime XP', () => {
   it('keeps each earned reward claimable until its own permanent receipt exists', () => {
-    const progress = { totalXp: 3500, mastery: {}, claimedLevels: [2] }
+    const progress = { totalXp: 7000, mastery: {}, claimedLevels: [2], legacyReactionLevel: 0 }
     expect(claimableDriverLevels(progress)).toEqual([1, 3, 4, 5])
     expect(decodeDriverProgress(progress)).toEqual(progress)
     expect(decodeDriverProgress({ ...progress, claimedLevels: [6] })).toBeUndefined()
@@ -35,16 +35,29 @@ describe('driver lifetime XP', () => {
     expect(() => driverLevelRewardCans(3, 2)).toThrow(RangeError)
   })
 
-  it('increases each level cost by 50, capped at 2000, and preserves lifetime XP', () => {
-    expect(driverLevel(0)).toEqual({ level: 0, xp: 0, required: 500 })
-    expect(driverLevel(499)).toEqual({ level: 0, xp: 499, required: 500 })
-    expect(driverLevel(500)).toEqual({ level: 1, xp: 0, required: 550 })
-    expect(driverLevel(1049)).toEqual({ level: 1, xp: 549, required: 550 })
-    expect(driverLevel(1050)).toEqual({ level: 2, xp: 0, required: 600 })
-    expect(driverLevel(8045)).toEqual({ level: 10, xp: 795, required: 1000 })
-    expect([5,10,15,20,25,30,35,40,45,50].map(driverLevelThreshold)).toEqual([3000,7250,12750,19500,27500,36750,46750,56750,66750,76750])
-    expect(driverLevel(76749).level).toBe(49)
-    expect(driverLevel(Number.MAX_SAFE_INTEGER)).toEqual({ level: 50, xp: 2000, required: 2000 })
+  it('increases every level by 100 XP without a cap and preserves lifetime XP', () => {
+    expect(driverLevel(0)).toEqual({ level: 0, xp: 0, required: 1000 })
+    expect(driverLevel(999)).toEqual({ level: 0, xp: 999, required: 1000 })
+    expect(driverLevel(1000)).toEqual({ level: 1, xp: 0, required: 1100 })
+    expect(driverLevel(2099)).toEqual({ level: 1, xp: 1099, required: 1100 })
+    expect(driverLevel(2100)).toEqual({ level: 2, xp: 0, required: 1200 })
+    expect(driverLevel(8020)).toEqual({ level: 6, xp: 520, required: 1600 })
+    expect(Array.from({ length: 50 }, (_, i) => driverLevelCost(i + 1))).toEqual(Array.from({ length: 50 }, (_, i) => 1000 + i * 100))
+    expect([5,10,15,20,25,30,35,40,45,50].map(driverLevelThreshold)).toEqual([6000,14500,25500,39000,55000,73500,94500,118000,144000,172500])
+    expect(driverLevel(172499).level).toBe(49)
+    expect(driverLevel(Number.MAX_SAFE_INTEGER)).toEqual({ level: 50, xp: 5900, required: 5900 })
+  })
+
+  it('accepts legacy claims above the recalculated level but never offers them again', () => {
+    const progress = { totalXp: 8020, mastery: {}, claimedLevels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }
+    expect(decodeDriverProgress(progress)).toEqual(progress)
+    expect(decodeDriverProgress({ ...progress, legacyReactionLevel: 10 })).toEqual({ ...progress, legacyReactionLevel: 10 })
+    expect(decodeDriverProgress({ ...progress, legacyReactionLevel: 11 })).toBeUndefined()
+    expect(decodeDriverProgress({ ...progress, legacyReactionLevel: 0 })).toBeUndefined()
+    expect(decodeDriverProgress({ ...progress, claimedLevels: [51] })).toBeUndefined()
+    expect(claimableDriverLevels(progress)).toEqual([])
+    expect(claimableDriverLevels({ ...progress, totalXp: 14500 })).toEqual([])
+    expect(claimableDriverLevels({ ...progress, totalXp: 16500 })).toEqual([11])
   })
 
   it('rejects invalid saved experience rather than silently resetting it', () => {
