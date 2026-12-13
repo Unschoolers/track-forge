@@ -1,6 +1,6 @@
-import { CAR_IDS, type CarId } from '@/domain/carId'
+import { CAR_IDS, isCarId } from '@/domain/carId'
 import { decodeLiveChallenge, RED_FURY_CHALLENGE, type LiveChallenge } from '@/domain/progression/liveChallenge'
-import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity, type PaintColor } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, PAINT_IDS, isPaintColor, paintOwner, paintRarity, type PaintColor } from '@/domain/progression/carPaint'
 import { element } from '@/ui/dom'
 
 type ChallengeFields = Readonly<{
@@ -90,8 +90,8 @@ function challengeErrors(fields: ChallengeFields): string[] {
     errors.push('Guaranteed reward quantity must be a whole number from 1 to 100.')
   }
   if (!['finish', 'win'].includes(fields.objective.value)) errors.push('Choose a valid challenge objective.')
-  if (fields.car.value && !CAR_IDS.includes(fields.car.value as CarId)) errors.push('Choose a valid car.')
-  if (!PAINT_IDS.includes(fields.rewardColor.value as PaintColor)) errors.push('Choose a valid reward color.')
+  if (fields.car.value && !isCarId(fields.car.value)) errors.push('Choose a valid car.')
+  if (!isPaintColor(fields.rewardColor.value)) errors.push('Choose a valid reward color.')
   return errors
 }
 
