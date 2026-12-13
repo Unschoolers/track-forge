@@ -1,0 +1,29 @@
+/* Marketplace results are dense catalog content; shared buttons and surface
+   material remain owned by the admin shell and Liquid Glass adapter. */
+.admin-marketplace { display: grid; gap: .65rem; min-width: 0; }
+.admin-market-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .45rem; }
+.admin-market-search { min-width: 0; width: 100%; box-sizing: border-box; }
+.admin-market-search-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.admin-market-search-actions .tf-menu-action { min-width: 0; min-height: 44px; padding-inline: .75rem; }
+.admin-market-list { display: grid; gap: .35rem; min-width: 0; }
+.admin-market-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, auto); align-items: center; gap: .2rem 1rem; min-width: 0; padding: .55rem .75rem; border-bottom: 1px solid var(--color-line); }
+.admin-market-identity { min-width: 0; }
+.admin .admin-market-title { margin: 0; font-size: .98rem; line-height: 1.3; overflow-wrap: anywhere; }
+.admin-market-author { margin: .12rem 0 0; color: var(--color-muted); font-size: .82rem; overflow-wrap: anywhere; }
+.admin-market-metadata { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .2rem .65rem; min-width: 0; color: var(--color-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.admin-market-metadata > * { min-width: 0; overflow-wrap: anywhere; }
+.admin-market-track-id { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-market-hidden { color: var(--tf-accent); font-weight: 700; }
+.admin-market-inspection { grid-column: 1 / -1; border-top: 1px solid var(--color-line); }
+.admin-market-inspection > summary { padding-inline: .25rem; }
+.admin-market-pagination { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .5rem; }
+.admin-market-pagination .tf-menu-action { min-height: 44px; min-width: 0; }
+.admin-market-pagination .tf-menu-action:last-child { justify-self: end; }
+.admin-market-page-label { color: var(--color-muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .admin-market-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .admin-market-search-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-market-row { grid-template-columns: minmax(0, 1fr); gap: .35rem; padding-inline: .55rem; }
+  .admin-market-metadata { justify-content: flex-start; gap: .25rem .55rem; }
+  .admin-market-track-id { max-width: 100%; }
+}
