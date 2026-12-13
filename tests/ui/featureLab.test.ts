@@ -6,6 +6,7 @@ import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START }
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
+import { RED_FURY_CHALLENGE } from '@/domain/progression/liveChallenge'
 import { CAR_IDS } from '@/domain/carId'
 import { addRandomCans, CAR_PALETTE, PAINT_COLORS, convertPaintCans, createPaintInventory, nextPaintRarity, paintRarity } from '@/domain/progression/carPaint'
 import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
@@ -87,6 +88,21 @@ it('renders every registered seasonal feature, simulates real quest rules and Cu
     expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
     control('racer-reveal-flip').click()
   }
+})
+
+it('previews the shared Red Fury live challenge without controls or reward writes', () => {
+  const registered = seasonalFeatureRegistry().find(feature => feature.kind === 'live-challenge')
+  expect(registered?.id).toBe('red-fury-finish-10')
+  expect(registered?.definition).toBe(RED_FURY_CHALLENGE)
+  expect(featureLabCatalog().liveChallenges).toContain(RED_FURY_CHALLENGE)
+
+  const panel = createFeatureLabPanel([])
+  const preview = panel.querySelector<HTMLElement>('[data-seasonal-feature="live-challenge:red-fury-finish-10"]')
+  expect(preview?.textContent).toContain('Red Fury live challenge')
+  expect(preview?.textContent).toContain('Finish 10 races in 72 hours')
+  expect(preview?.textContent).toContain('Reward: 1 Gold paint')
+  expect(preview?.textContent).toContain('Read-only preview')
+  expect(preview?.querySelectorAll('button')).toHaveLength(0)
 })
 
 it('gives every car and rarity identical card and avatar animation behavior', () => {
