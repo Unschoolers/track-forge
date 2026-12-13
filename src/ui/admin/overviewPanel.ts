@@ -1,5 +1,5 @@
 import { adminStatus } from './adminComponents'
-import { titleArtworkByCar } from '@/ui/components/titlePresentation'
+import { cupArtwork } from './cupArtwork'
 import { isCarId } from '@/domain/carId'
 import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -60,10 +60,6 @@ export function overviewMetrics(now: number, queueMs: number | undefined) {
 export function cupSpotlight(metrics: ReturnType<typeof overviewMetrics>, open: () => void) {
   const [, current, next] = metrics
   if (!current || !isCarId(current.value)) return
-  const panel = createUiSurface('section', 'admin-cup-spotlight', 'artwork')
-  const image = element('img')
-  image.alt = ''
-  image.src = titleArtworkByCar[current.value]
   const copy = element('div')
   const hours = Math.ceil(((current.endsAt ?? 0) - (current.now ?? 0)) / 3_600_000)
   const remaining = hours >= 24 ? Math.floor(hours / 24) + 'd ' + hours % 24 + 'h' : hours + 'h'
@@ -71,7 +67,7 @@ export function cupSpotlight(metrics: ReturnType<typeof overviewMetrics>, open: 
     element('h2', '', current.label),
     element('p', 'admin-car', current.value + ' · Featured car'),
     button('Cup Studio', 'admin-overview-cups', open, 'tf-menu-action'))
-  panel.append(image, copy)
+  const panel = cupArtwork(current.value, copy)
   if (next) panel.append(element('p', 'admin-upcoming', 'Up next · ' + next.label + ' · ' + next.value.charAt(0).toUpperCase() + next.value.slice(1)))
   return panel
 }
