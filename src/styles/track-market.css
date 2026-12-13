@@ -109,3 +109,30 @@
 .market-creator-label { min-width: 0; overflow-wrap: anywhere; }
 .market-creator-link { min-height: 44px; min-width: 0; max-width: 100%; padding: .1rem 0; text-align: start; border: 0; background: transparent; color: #fff; text-decoration: underline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .market-creator-link:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+
+/* Expanded cards get their own row. Do not enlarge the card next to them. */
+.track-market-modal .market-card:is(.market-card-expanded, :has(.market-track-metadata[open])) {
+  grid-column: 1 / -1;
+}
+@media (orientation: portrait) {
+  .track-library-modal.track-market-modal .market-card:is(.market-card-expanded, :has(.market-track-metadata[open])) .market-card-content {
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    grid-template-rows: auto;
+    align-items: center;
+  }
+  .track-library-modal.track-market-modal .market-card-expanded .market-card-content { padding-inline-end: 3rem; }
+  .track-market-modal .market-card-expanded .track-preview { padding-inline: .4rem; }
+  .track-market-modal .market-card-expanded .market-safety-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .track-market-modal .market-card-expanded .market-safety-actions > :is(p, select) {
+    grid-column: 1 / -1;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .track-market-modal .market-card-expanded .market-safety-actions .tf-menu-action {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
