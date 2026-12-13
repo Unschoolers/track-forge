@@ -1,3 +1,4 @@
+import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { CareerPresenter } from './careerPresenter'
@@ -618,6 +619,7 @@ export class DomUiHost implements UiHost {
         const after = this.controller.snapshot()
         return after.preferences !== before.preferences && after.notice === 'Garage builds saved.'
       },
+      reactions: reactionGarageActions(this.controller, this.runtime.cloudProgress),
       raceAgain: () => this.controller.dispatch({ type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
       ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car: CarId, color: PaintColor) => this.controller.dispatch({ type: 'convert-car-paint', car, color }) } : {}),
