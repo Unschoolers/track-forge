@@ -60,16 +60,17 @@ interface ReconciliationSources {
 
 /** Every refreshed retirement snapshot gets its own lookup. First matching alias wins. */
 const ghostIndexes = new WeakMap<ReadonlyMap<string, InboxTrackRetirement>, Map<string, InboxTrackRetirement>>()
+function addGhostAliases(index: Map<string, InboxTrackRetirement>, row: InboxTrackRetirement): void {
+  for (const source of Object.keys(row.ghostKeys)) {
+    if (!index.has(source)) index.set(source, row)
+  }
+}
+
 export function ghostRetirement(aliases: ReadonlyMap<string, InboxTrackRetirement>, key: string) {
   let index = ghostIndexes.get(aliases)
   if (!index) {
     index = new Map()
-    for (const row of aliases.values()) {
-      for (const source of Object.keys(row.ghostKeys)) {
-        if (index.has(source)) continue
-        index.set(source, row)
-      }
-    }
+    for (const row of aliases.values()) addGhostAliases(index, row)
     ghostIndexes.set(aliases, index)
   }
   return index.get(key)
