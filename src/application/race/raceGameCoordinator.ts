@@ -64,7 +64,7 @@ export class RaceGameCoordinator {
       this.dependencies.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
       return
     }
-    const questEvent = questEventForRace(result)
+    const questEvent = questEventForRace(result, snapshot.setup?.car)
     if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
       this.lastQuestRunId = snapshot.runId
       this.dependencies.cloud.recordQuestActivity(questEvent)
