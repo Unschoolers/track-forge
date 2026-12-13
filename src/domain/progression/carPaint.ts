@@ -56,7 +56,8 @@ export function paintDropRate(car: CarId, paint: PaintColor, featured: CarId): n
 
 export type PaintInventory = Readonly<Record<PaintColor, number>>
 
-export const PAINT_CONVERSION_COST = 10
+export const PAINT_CONVERSION_V2_COST = 10
+export const PAINT_CONVERSION_COST = PAINT_CONVERSION_V2_COST
 
 /** Only the immediately higher rarity in this car's exclusive palette. */
 export function nextPaintRarity(car: CarId, color: PaintColor): PaintColor | undefined {
