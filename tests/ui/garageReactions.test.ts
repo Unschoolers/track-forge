@@ -8,7 +8,7 @@ import { createRaceReaction } from '@/ui/components/raceReaction'
 it('lets players choose a slot and replace it with an unlocked reaction, not a locked one', () => {
   let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
   const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
-  const panel = createGarageReactionPanel({ read: () => ({ totalXp: 500, equipped, canEdit: true }), save })
+  const panel = createGarageReactionPanel({ read: () => ({ totalXp: 3000, equipped, canEdit: true }), save })
   const control = (id: string) => panel.root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!
   expect(panel.root.querySelectorAll('.garage-reaction-slot')).toHaveLength(8)
   expect(control('equip-reaction-trash-talk').disabled).toBe(true)
