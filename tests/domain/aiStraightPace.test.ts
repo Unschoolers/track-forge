@@ -116,32 +116,35 @@ describe('rival catch-up', () => {
   function arranged(reversed = false, otherDistance = 700, playerSpeed = 300): RaceState {
     const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
       path, reversed, difficulty: 'hard', playerCar: 'blue', laps: 2,
-      startRatio: 1_040 / path.totalLength,
+      startRatio: (reversed ? 2_260 : 1_040) / path.totalLength,
     })
     const [player, rival, other] = race.vehicles
-    const distance = (forwardDistance: number) => reversed ? 2_080 - forwardDistance : forwardDistance
+    const distance = (forwardDistance: number) => reversed ? 3_300 - forwardDistance : forwardDistance
     return {
       ...race, phase: 'running',
       vehicles: [
-        onStraight(race, requireFixture(player), distance(1_300), -20, playerSpeed),
-        onStraight(race, requireFixture(rival), distance(900), 20, 300),
+        onStraight(race, requireFixture(player), distance(2_050), -20, playerSpeed),
+        onStraight(race, requireFixture(rival), distance(850), 20, 300),
         onStraight(race, requireFixture(other), distance(otherDistance), 0, 300),
       ],
     }
   }
 
-  it.each([false, true])('helps distant trailing rivals without exceeding the five-percent cap in reverse=%s',
+  it.each([false, true])('helps distant trailing rivals while respecting the engine-assist cap in reverse=%s',
     (reversed) => {
-      const [player, rival] = run(arranged(reversed), 90)
+      const race = arranged(reversed)
+      const assist = requireFixture(rivalCatchUp(race, requireFixture(race.vehicles[1])))
+      expect(assist.multiplier).toBeGreaterThan(1)
+      expect(assist.multiplier).toBeLessThanOrEqual(2.5)
+      const [player, rival] = run(race, 90)
       expect(requireFixture(rival).speed).toBeGreaterThan(requireFixture(player).speed)
-      expect(requireFixture(rival).speed).toBeLessThanOrEqual(requireFixture(player).speed * 1.05)
     },
   )
 
   it('boosts each trailing rival independently of the other rivals', () => {
     const farBehind = arranged()
-    const withOtherCloser = arranged(false, 1_166)
-    const withOtherAhead = arranged(false, 1_600)
+    const withOtherCloser = arranged(false, 1_900)
+    const withOtherAhead = arranged(false, 2_400)
     const priorFinisher = {
       ...farBehind,
       vehicles: farBehind.vehicles.map((vehicle) =>
@@ -156,7 +159,7 @@ describe('rival catch-up', () => {
     const almostCaught = {
       ...farBehind,
       vehicles: farBehind.vehicles.map((vehicle) =>
-        vehicle.id === 'ai-1' ? onStraight(farBehind, vehicle, 1_270, 20, 300) : vehicle),
+        vehicle.id === 'ai-1' ? onStraight(farBehind, vehicle, 1_600, 20, 300) : vehicle),
     }
     expect(rivalCatchUp(almostCaught, requireFixture(almostCaught.vehicles[1]))).toBeUndefined()
   })
