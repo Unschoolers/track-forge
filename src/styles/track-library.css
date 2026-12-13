@@ -70,7 +70,6 @@
 .track-library-modal .track-card-metadata-toggle::before { content: 'ⓘ'; font: 700 1.15rem/1 system-ui, sans-serif; }
 .track-library-modal .track-card-metadata-toggle:focus-visible { outline: 2px solid var(--menu-accent); outline-offset: 2px; }
 .track-library-modal .track-card-metadata-content { position: absolute; top: calc(100% + .15rem); left: 0; display: grid; gap: .12rem; min-width: 9rem; max-width: min(15rem, calc(100vw - 2rem)); padding: .45rem; border: 1px solid #8ca2b680; border-radius: .65rem; background: #192936ed; overflow-wrap: anywhere; }
-.track-library-modal .track-card-overflow[open] .track-card-menu { max-width: min(19rem, calc(100vw - 2rem)); }
 :is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-tag-editor { display: flex; flex-wrap: wrap; gap: .3rem; padding: .25rem; border-top: 1px solid #8393a533; }
 :is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-option { min-height: 44px; padding: .3rem .55rem; font-size: .78rem; }
 :is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-option:disabled { opacity: .4; }
@@ -96,7 +95,6 @@
 }
 .track-library-modal .track-card.edit { flex-direction: row; }
 .track-library-modal .track-card.creator-track-card { flex-direction: column; }
-.track-library-modal .creator-track-card .track-card-select { flex: 1; }
 .track-library-modal .creator-next-action {
   align-self: stretch;
   min-width: 0;
@@ -109,7 +107,6 @@
 }
 .track-library-modal .track-card:is(:hover, :focus-within) { border-color: #c1cad4; z-index: 2; }
 .track-library-modal .track-card.selected { border-color: #ff925c; box-shadow: inset 0 0 0 1px #ff925c66; }
-.track-library-modal .track-card:has(.track-card-overflow[open]) { z-index: 5; }
 .track-library-modal .track-card-select {
   display: grid;
   grid-template-columns: minmax(5rem, .9fr) minmax(0, 1.1fr);
@@ -125,6 +122,7 @@
   cursor: pointer;
   text-align: left;
 }
+.track-library-modal .creator-track-card .track-card-select { flex: 1; }
 .track-library-modal .track-card-select:disabled { cursor: not-allowed; opacity: .58; }
 .track-library-modal .track-card-select:focus-visible { outline: 2px solid var(--menu-accent); outline-offset: 2px; }
 .track-library-modal .track-card-copy {
@@ -306,9 +304,11 @@
 [data-graphics-quality='low'] .track-library-modal .modal-card { background: #111820f5; }
 .track-library-modal[data-graphics-quality='low'] .track-library-toolbar { background: #202a36; backdrop-filter: none; }
 .track-library-modal[data-graphics-quality='low'] .track-card { background: #1b2733; }
+.track-library-modal .track-card:has(.track-card-overflow[open]) { z-index: 5; }
 .track-library-modal[data-graphics-quality='low'] .track-library-search { background: #202a36; }
 .track-library-modal[data-graphics-quality='low'] .track-library-filter-button.active { background: #e8eff2; }
 .track-library-modal[data-graphics-quality='low'] .track-card-menu { background: #192936; }
+.track-library-modal .track-card-overflow[open] .track-card-menu { max-width: min(19rem, calc(100vw - 2rem)); }
 
 /* One real artwork lens per visible selectable tile; favorite and overflow
    remain native controls above it. Offscreen tiles retain the existing paint. */

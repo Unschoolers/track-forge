@@ -30,7 +30,7 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 - Separate calculations from side effects. Derive state first; dispatch/save/play sound as deliberate outer operations.
 - Keep public functions small enough to reveal their contract; use helper extraction when it improves cohesion or isolates edge cases, not to conceal complexity.
 
-- Once a Biome warning rule has been cleaned repository-wide, explicitly set it to `error` in `biome.json` to prevent regression. Keep unrelated advisory rules unchanged until their own cleanup is verified; do not suppress findings or weaken rule coverage.
+- Once a Biome warning rule has been cleaned repository-wide, explicitly set it to `error` in `biome.json` to prevent regression. Keep unrelated advisory rules unchanged until their own cleanup is verified; do not suppress findings or weaken rule coverage. For incremental stylesheet cleanup, a scoped Biome override may promote the rule to an error for cleaned files; remove that override when the rule becomes an error globally. Preserve responsive, accessibility and Liquid Glass behavior when changing the cascade.
 
 ## Errors, data and safety
 
