@@ -1,8 +1,9 @@
-import { claimableDriverLevels, driverLevel, type DriverLevel, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
+import { claimableDriverLevels, driverLevel, MAX_DRIVER_LEVEL, type DriverLevel, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
-export function formatCareerXp(totalXp: number, { xp, required }: DriverLevel): string {
+export function formatCareerXp(totalXp: number, { level, xp, required }: DriverLevel): string {
+  if (level === MAX_DRIVER_LEVEL) return totalXp.toLocaleString() + ' XP · Max level'
   const nextLifetimeXp = totalXp - xp + required
   return totalXp.toLocaleString() + ' / ' + nextLifetimeXp.toLocaleString() + ' XP'
 }
