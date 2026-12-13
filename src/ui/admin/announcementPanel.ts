@@ -158,7 +158,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   }
   async function start() {
     if (editing) { await saveEdit(editing); return }
-    if (busy || !current() || audience === undefined || audience === 0) return
+    if (busy || !current() || audience === undefined || (audience === 0 && !draftId)) return
     const errors = []
     if (!title.value.trim()) errors.push('Enter a title.')
     if (!body.value.trim()) errors.push('Enter a message.')
