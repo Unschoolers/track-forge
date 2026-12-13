@@ -2,6 +2,7 @@ import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions
 import { HttpError, readBody, response } from './http.js'
 import { migrationFailure } from './migrations/migrationDiagnostics.js'
 import { digest, isDigest } from './trackBackup.js'
+import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { trackLibraryAudit } from './migrations/trackLibraryAudit.js'
 
 import type { DatabaseMigration } from './migrations/migrationContract.js'
@@ -26,12 +27,17 @@ function parseMigrationInput(body: Record<string, unknown>) {
  * the static server-side registry, never code or queries supplied by callers. */
 export async function databaseMigrationHandler(request: HttpRequest, context: InvocationContext,
   registry = migrations) {
+  if (request.headers.get('origin')) return response(403, { error: 'Browser invocation is not allowed.' })
+  return executeMigration(request, context, registry)
+}
+
+async function executeMigration(request: HttpRequest, context: InvocationContext,
+  registry: ReadonlyMap<string, DatabaseMigration>, origin?: string) {
   const started = Date.now()
   let phase = 'validate-request'
   const advance = (name: string) => { phase = name }
   try {
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-    if (request.headers.get('origin')) throw new HttpError(403, 'Browser invocation is not allowed.')
     const input = parseMigrationInput(await readBody(request, 1024))
     const id = request.params.migrationId
     if (!id || !/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw new HttpError(400, 'Invalid migration ID.')
@@ -42,20 +48,20 @@ export async function databaseMigrationHandler(request: HttpRequest, context: In
     const plan = await migration.plan(input.after, advance)
     if (!plan) {
       if (input.mode === 'apply') throw new HttpError(409, 'Migration scope changed; rerun the dry run.')
-      return response(200, { done: true })
+      return response(200, { done: true }, origin)
     }
     advance('validate-plan')
     const approved = digest(JSON.stringify([id, input.after ?? null, plan]))
     if (input.mode === 'dry-run') return response(200, { done: false, next: plan.next, digest: approved,
-      operations: plan.operations, counts: plan.counts })
+      operations: plan.operations, counts: plan.counts }, origin)
     if (approved !== input.digest || plan.operations === 0) throw new HttpError(409, 'Migration plan changed; rerun the dry run.')
     advance('apply-batch')
     const applied = await migration.apply(plan, advance)
-    return response(200, { done: false, next: plan.next, ...applied })
+    return response(200, { done: false, next: plan.next, ...applied }, origin)
   } catch (error) {
     const diagnostic = migrationFailure(error, phase, context.invocationId, Date.now() - started)
     context.error('Database migration stopped', diagnostic)
-    return response(error instanceof HttpError ? error.status : 503, { error: diagnostic.reason, diagnostic })
+    return response(error instanceof HttpError ? error.status : 503, { error: diagnostic.reason, diagnostic }, origin)
   }
 }
 
@@ -63,3 +69,29 @@ export const databaseMigrationRoute: HttpFunctionOptions = {
   methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/{migrationId}', handler: databaseMigrationHandler,
 }
 app.http('trackForgeDatabaseMigration', databaseMigrationRoute)
+
+
+/** Owner session authorization is independent of the existing function-key runner.
+ * Both entrypoints use the same allowlist, dry-run digest and conditional writer. */
+export async function adminMigrationHandler(request: HttpRequest, context: InvocationContext,
+  registry = migrations, authorize = authorizeModerator) {
+  let origin: string | undefined
+  try {
+    if (request.headers.get('origin') !== ADMIN_ORIGIN) throw new HttpError(403, 'Origin not allowed.')
+    origin = ADMIN_ORIGIN
+    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    await authorize(request)
+    if (request.method === 'GET' && !request.params.migrationId) {
+      return response(200, { available: [...registry.keys()], completed: [...completed] }, origin)
+    }
+    return await executeMigration(request, context, registry, origin)
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    context.error('Admin migration authorization failed', error instanceof Error ? error.name : 'Unknown error')
+    return response(503, { error: 'Migration console unavailable.' }, origin)
+  }
+}
+app.http('trackForgeAdminMigrationCatalog', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/admin/migrations', handler: adminMigrationHandler })
+app.http('trackForgeAdminMigrationBatch', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/admin/migrations/{migrationId}', handler: adminMigrationHandler })
