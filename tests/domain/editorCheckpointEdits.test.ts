@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { toggleAuthoredCheckpoint, moveAuthoredCheckpoint } from '@/domain/editor/checkpointEdits'
 import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
@@ -16,7 +17,7 @@ describe('authored editor checkpoint edits', () => {
     expect(toggleAuthoredCheckpoint(checkpoints, 1)).toBeNull()
     const full = Array.from({ length: MAX_RECOVERY_CHECKPOINTS }, (_, index) => index / MAX_RECOVERY_CHECKPOINTS)
     expect(toggleAuthoredCheckpoint(full, 0.999)).toBeNull()
-    expect(toggleAuthoredCheckpoint(full, full[0]!)).toHaveLength(MAX_RECOVERY_CHECKPOINTS - 1)
+    expect(toggleAuthoredCheckpoint(full, requireFixture(full[0]))).toHaveLength(MAX_RECOVERY_CHECKPOINTS - 1)
   })
 
   it('moves a marker and rejects collisions, missing handles and out-of-range destinations', () => {
