@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import type { RoadPath, RoadPathPoint } from '@/domain/track/pathBuilder'
 import { buildRoadsideTurnSigns, TURN_SIGN_RADIUS } from '@/domain/track/roadsideTurnSigns'
@@ -58,7 +59,7 @@ describe('roadside turn signs', () => {
     const path = rightTurn()
     const signs = buildRoadsideTurnSigns(path, false)
     expect(signs).toHaveLength(1)
-    const sign = signs[0]!
+    const sign = requireFixture(signs[0])
     expect(sign.kind).toBe('corner')
     expect(sign.direction).toBe('right')
     expect(sign.position.x).toBeLessThan(200)
@@ -73,8 +74,8 @@ describe('roadside turn signs', () => {
     const signs = buildRoadsideTurnSigns(rightTurn(), true)
     expect(signs).toHaveLength(1)
     expect(signs[0]).toMatchObject({ direction: 'left', kind: 'corner' })
-    expect(signs[0]!.position.y).toBeGreaterThan(40)
-    expect(signs[0]!.tangent.y).toBeCloseTo(-1)
+    expect(requireFixture(signs[0]).position.y).toBeGreaterThan(40)
+    expect(requireFixture(signs[0]).tangent.y).toBeCloseTo(-1)
   })
 
   it('mirrors a left turn and tries the opposite verge if needed', () => {
@@ -82,7 +83,7 @@ describe('roadside turn signs', () => {
     expect(buildRoadsideTurnSigns(left, false)[0]?.direction).toBe('left')
     const signs = buildRoadsideTurnSigns(rightTurn(), false, position => position.y < 0)
     expect(signs).toHaveLength(1)
-    expect(signs[0]!.position.y).toBeGreaterThan(0)
+    expect(requireFixture(signs[0]).position.y).toBeGreaterThan(0)
   })
 
   it('omits signs when all verges are blocked, flooded or elevated', () => {

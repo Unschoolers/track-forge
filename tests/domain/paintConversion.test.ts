@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { CAR_PALETTE, convertPaintCans, createPaintInventory, nextPaintRarity, paintTotal } from '@/domain/progression/carPaint'
 import { decodePaintTransaction } from '@/domain/progression/paintTransaction'
@@ -16,7 +17,7 @@ it('converts exactly one tier within each exclusive car palette, never below 100
       if (!target) expect(converted).toBeNull()
       else {
         expect(converted).toEqual({ ...inventory, [color]: 0, [target]: 101 })
-        expect(paintTotal(converted!)).toBe(1501)
+        expect(paintTotal(requireFixture(converted))).toBe(1501)
       }
     }
   }
@@ -24,12 +25,12 @@ it('converts exactly one tier within each exclusive car palette, never below 100
 })
 
 it('reconciles mixed debit/credit history without misclassifying it as drops or unlocks', () => {
-  const opening = decodePaintTransaction({ id: 'paint:opening', kind: 'paint-transaction', schemaVersion: 1,
-    economyVersion: 1, sequence: 1, timestamp: 1, type: 'opening-balance', sourceId: 'opening', delta: { cyan: 100 } })!
+  const opening = requireFixture(decodePaintTransaction({ id: 'paint:opening', kind: 'paint-transaction', schemaVersion: 1,
+    economyVersion: 1, sequence: 1, timestamp: 1, type: 'opening-balance', sourceId: 'opening', delta: { cyan: 100 } }))
   const conversion = { id: 'paint:convert:blue:cyan:1', kind: 'paint-transaction', schemaVersion: 1,
     economyVersion: 1, sequence: 2, timestamp: 2, type: 'paint-conversion', sourceId: 'convert:blue:cyan:1',
     delta: { cyan: -100, turquoise: 1 } }
-  const decoded = decodePaintTransaction(conversion)!
+  const decoded = requireFixture(decodePaintTransaction(conversion))
   expect(decoded).not.toBeNull()
   expect(decodePaintTransaction({ ...conversion, delta: { cyan: -100, violet: 1 } })).toBeNull()
   expect(decodePaintTransaction({ ...conversion, delta: { cyan: -99, turquoise: 1 } })).toBeNull()

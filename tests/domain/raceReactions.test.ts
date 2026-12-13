@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { CAREER_REACTIONS, DEFAULT_REACTION_LOADOUT, decodeReactionLoadout, equippedReactions, ownsReaction, replaceReactionSlot } from '@/domain/progression/reactionLoadout'
 import { decodeTrackChallengeEvent, isRaceReaction, RACE_REACTIONS } from '@/domain/progression/trackChallenge'
@@ -25,15 +26,15 @@ it('unlocks at exact cumulative XP thresholds without a separate claim', () => {
 })
 it('replaces or swaps slots without duplicates and rejects locked reactions', () => {
   expect(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 2999)).toBeUndefined()
-  const next = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000)!
+  const next = requireFixture(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000))
   expect(next[1]).toBe('seriously')
   expect(next).toHaveLength(8)
   expect(new Set(next).size).toBe(8)
-  const swapped = replaceReactionSlot(next, 0, 'seriously', 3000)!
+  const swapped = requireFixture(replaceReactionSlot(next, 0, 'seriously', 3000))
   expect(swapped.slice(0, 2)).toEqual(['seriously', 'kiss'])
 })
 it('never leaks another account loadout or permits locked reactions from saved preferences', () => {
-  const ids = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000)!
+  const ids = requireFixture(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000))
   const saved = { owner: 'one', ids }
   expect(equippedReactions(saved, 'one', 3000)).toEqual(ids)
   expect(equippedReactions(saved, 'one', 0)).toEqual(DEFAULT_REACTION_LOADOUT)

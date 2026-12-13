@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
@@ -20,7 +21,7 @@ describe('Cup lineup persistence', () => {
     expect(repo.save({ checkpoint, bestPlacement: null, lineup: ['official-playroom-clover'] })).toBe(true)
     const reloaded = repo.load()
     expect(reloaded.lineup).toEqual(['official-playroom-clover'])
-    expect(cupTrackIds(reloaded.checkpoint!)).toEqual(['official-harbor-grid', 'official-canyon-run'])
+    expect(cupTrackIds(requireFixture(reloaded.checkpoint))).toEqual(['official-harbor-grid', 'official-canyon-run'])
     expect(reloaded.checkpoint?.index).toBe(0)
     expect(repo.save({ checkpoint: null, bestPlacement: null, lineup: [] })).toBe(true)
     expect(repo.load().lineup).toEqual([])
