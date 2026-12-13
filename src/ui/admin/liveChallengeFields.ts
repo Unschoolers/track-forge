@@ -1,5 +1,5 @@
 import { CAR_IDS, type CarId } from '@/domain/carId'
-import { decodeLiveChallenge, type LiveChallenge } from '@/domain/progression/liveChallenge'
+import { decodeLiveChallenge, RED_FURY_CHALLENGE, type LiveChallenge } from '@/domain/progression/liveChallenge'
 import { CAR_PALETTE, PAINT_COLORS, PAINT_IDS, PAINT_RARITIES, type PaintColor } from '@/domain/progression/carPaint'
 import { element } from '@/ui/dom'
 
@@ -27,6 +27,7 @@ function makeFields() {
   const objective = element('select', 'admin-announcement-input')
   objective.setAttribute('aria-label', 'Challenge objective')
   objective.append(new Option('Finish races', 'finish'), new Option('Win races', 'win'))
+  objective.value = RED_FURY_CHALLENGE.objective
   const car = element('select', 'admin-announcement-input')
   car.setAttribute('aria-label', 'Required car')
   car.append(new Option('Any car', ''))
@@ -36,25 +37,25 @@ function makeFields() {
   target.min = '1'
   target.max = '100'
   target.step = '1'
-  target.value = '10'
+  target.value = String(RED_FURY_CHALLENGE.target)
   target.setAttribute('aria-label', 'Race target')
   const durationHours = element('input', 'admin-announcement-input')
   durationHours.type = 'number'
   durationHours.min = '1'
   durationHours.max = '720'
   durationHours.step = '1'
-  durationHours.value = '72'
+  durationHours.value = String(RED_FURY_CHALLENGE.durationHours)
   durationHours.setAttribute('aria-label', 'Duration in hours')
   const rewardColor = element('select', 'admin-announcement-input')
   rewardColor.setAttribute('aria-label', 'Guaranteed reward color')
   for (const color of PAINT_IDS) rewardColor.append(new Option(paintDescription(color), color))
-  rewardColor.value = 'gold'
+  rewardColor.value = RED_FURY_CHALLENGE.rewardColor
   const rewardCount = element('input', 'admin-announcement-input')
   rewardCount.type = 'number'
   rewardCount.min = '1'
   rewardCount.max = '100'
   rewardCount.step = '1'
-  rewardCount.value = '1'
+  rewardCount.value = String(RED_FURY_CHALLENGE.rewardCount)
   rewardCount.setAttribute('aria-label', 'Guaranteed reward quantity')
   return { enabled, objective, car, target, durationHours, rewardColor, rewardCount }
 }
@@ -141,7 +142,7 @@ export function createLiveChallengeFields() {
       const rarity = earned.split(' · ').at(-1) ?? 'paint'
       preview.textContent = `${objective} ${valid.target} races with ${selectedCar} within ${valid.durationHours} hours. Reward: ${valid.rewardCount} guaranteed ${rarity} ${color} paint can${valid.rewardCount === 1 ? '' : 's'}.`
     }
-    applyErrors(validationShown)
+    applyErrors(true)
   }
   function applyErrors(show: boolean) {
     for (const [field, error] of errors) {
@@ -163,6 +164,7 @@ export function createLiveChallengeFields() {
       else field.removeAttribute('aria-invalid')
     }
   }
+  fields.car.value = RED_FURY_CHALLENGE.car ?? ''
   fields.enabled.addEventListener('change', () => { update() })
   for (const field of [fields.objective, fields.car, fields.target, fields.durationHours, fields.rewardColor, fields.rewardCount]) {
     field.addEventListener('input', update)
@@ -192,5 +194,9 @@ export function createLiveChallengeFields() {
       return fields.enabled.checked ? challengeErrors(fields) : []
     },
     setValue,
+    setDisabled(value: boolean) {
+      fields.enabled.disabled = value
+      fieldset.disabled = value || !fields.enabled.checked
+    },
   }
 }
