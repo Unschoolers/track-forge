@@ -18,7 +18,7 @@ const PAINT_UNLOCK_COSTS = [80, 50, 30, 15] as const
 
 /** Each paint color belongs to one car palette, independent of the event objective. */
 export function paintOwner(paint: PaintColor): CarId {
-  const owner = CAR_IDS.find(car => CAR_PALETTE[car].includes(paint))
+  const owner = CAR_IDS.find(car => CAR_PALETTE[car].some(color => color === paint))
   if (!owner) throw new Error('Paint color has no owning car palette')
   return owner
 }
