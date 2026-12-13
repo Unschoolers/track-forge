@@ -310,7 +310,9 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   async claimLiveEvent(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim> {
     if (!announcementId(eventId)) throw new Error('Live event unavailable.')
-    return this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
+    const owner = this.account?.userId
+    const epoch = this.generation
+    const result = await this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     }, async response => {
       const raw: unknown = await response.json()
@@ -323,10 +325,12 @@ export class CloudProgressClient implements CloudProgressPort {
           transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount || !progress) {
         throw new Error('Invalid live event claim receipt.')
       }
-      const account = this.account
-      if (account?.progress && account.progress.revision <= progress.revision) this.account = { ...account, progress }
-      return { event, transaction }
+      return { event, transaction, progress }
     }, signal)
+    const account = this.account
+    if (!account || account.userId !== owner || this.generation !== epoch) throw new Error('Account changed.')
+    if (!account.progress || account.progress.revision <= result.progress.revision) this.account = { ...account, progress: result.progress }
+    return { event: result.event, transaction: result.transaction }
   }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   claimDriverLevel(level: number) { return this.request('driver-claim', { level }) }
