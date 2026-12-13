@@ -1,3 +1,8 @@
+/* Static foreground artwork: a soft silhouette shadow and restrained garage tone.
+   No backdrop capture or extra animation loop. */
+.avatar-sticker {
+  filter: drop-shadow(0 .3rem .35rem rgb(0 0 0 / 60%)) brightness(.95) saturate(.92);
+}
 /* Decorative artwork: no lens, no hit testing, no animation loop.
    Position is a fraction of remaining travel, keeping the entire box in bounds. */
 .avatar-sticker, .tf-menu-media > .avatar-sticker {
@@ -20,11 +25,6 @@
   }
 }
 
-/* Static foreground artwork: a soft silhouette shadow and restrained garage tone.
-   No backdrop capture or extra animation loop. */
-.avatar-sticker {
-  filter: drop-shadow(0 .3rem .35rem rgb(0 0 0 / 60%)) brightness(.95) saturate(.92);
-}
 .avatar-placement-active { touch-action: none; }
 .avatar-placement-active .avatar-placement-chrome {
   opacity: 0;
