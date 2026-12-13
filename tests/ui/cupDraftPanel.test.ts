@@ -12,6 +12,9 @@ it('starts private and never exposes a publish action; rejects deletion without 
     const panel = createCupDraftPanel(request, () => true)
     await panel.refresh()
     expect(panel.element.textContent).toContain('Winter Cup')
+    expect(panel.element.textContent).toContain('PRIVATE DRAFT')
+    expect(panel.element.textContent).toContain('Create a Cup')
+    expect(panel.element.querySelector('.admin-cup-draft')).not.toBeNull()
     expect(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-save"]')?.hidden).toBe(true)
     expect(panel.element.querySelector('[data-action="admin-cup-publish"]')).toBeNull()
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-delete"]')?.click()
@@ -35,6 +38,10 @@ it('shows drafts in schedule order and downloads frozen practice tracks in round
     const dates = [...panel.element.querySelectorAll<HTMLElement>('[data-date]')].map(slot => slot.dataset.date)
     expect(dates).toEqual(['2027-01-04', '2027-02-01'])
     expect(panel.element.textContent).toContain('3 frozen exports validated · practice: not recorded')
+    const rounds = [...panel.element.querySelectorAll('.admin-cup-track-order li')]
+    expect(rounds.map(round => [...round.children].map(child => child.textContent).join(' '))).toEqual([
+      'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three', 'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three',
+    ])
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-practice"]')?.click()
     await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(3))
     expect(request).toHaveBeenCalledWith({ action: 'open', id })
@@ -45,4 +52,30 @@ it('shows drafts in schedule order and downloads frozen practice tracks in round
       'round-1-111111111111.trackforge.json', 'round-2-222222222222.trackforge.json', 'round-3-333333333333.trackforge.json',
     ])
   } finally { createUrl.mockRestore(); click.mockRestore() }
+})
+
+it('updates artwork and invalidates a reviewed draft when the featured car changes', async () => {
+  const id = 'a'.repeat(64)
+  const request = vi.fn().mockResolvedValue({
+    id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue' },
+    tracks: ['A', 'B', 'C'].map(name => ({ name, revision: id })),
+  })
+  const { element } = createCupDraftPanel(request, () => true)
+  const car = element.querySelector('select')
+  const image = element.querySelector('img')
+  const save = element.querySelector<HTMLButtonElement>('[data-action="admin-cup-save"]')
+  if (!car || !image || !save) throw new Error('Missing draft controls')
+  const original = image.src
+  for (const field of element.querySelectorAll('input[type=file]')) {
+    Object.defineProperty(field, 'files', { value: [{ size: 2, text: async () => '{}' }] })
+  }
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
+  await vi.waitFor(() => expect(save.hidden).toBe(false))
+  car.value = 'red'
+  car.dispatchEvent(new Event('change'))
+  expect(image.src).not.toBe(original)
+  expect(save.hidden).toBe(true)
+  expect(element.querySelector('.admin-cup-review')?.childElementCount).toBe(0)
+  expect(element.querySelector('[role=status]')?.textContent).toBe('')
+  expect(request).toHaveBeenCalledTimes(1)
 })
