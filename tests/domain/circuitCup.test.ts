@@ -49,3 +49,15 @@ describe('official circuit cup', () => {
     expect(cupPublicationOpen(cup, monday + 7 * 86400000)).toBe(false)
   })
 })
+
+// The stored score owns its tuning, not mutable Garage preferences.
+it('preserves per-round tuning and replaces it on retry', () => {
+  const week = Date.UTC(2026, 10, 30) / 86400000
+  const cup = createSoloWeeklyCup(week)
+  const standings = [{ id: 'player', car: cup.car, player: true, place: 1, finishTime: 10, lap: 1 }]
+  const tuning = { revision: 'garage-v5' as const, allocation: { speed: 8, acceleration: 2, handling: 5, braking: 5, offroad: 5 } }
+  const first = recordCupResult(cup, standings, undefined, tuning)
+  expect(first.rounds[0]?.[0]?.tuning).toEqual(tuning)
+  const retried = recordCupResult(retryCupRace(first), standings, undefined, null)
+  expect(retried.rounds[0]?.[0]?.tuning).toBeNull()
+})

@@ -633,7 +633,7 @@ export class DomUiHost implements UiHost {
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results')
+    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, weeklyCup ? (weeklyCup.round === undefined ? 'weekly-cup' : 'weekly-round') : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results')
   }
   private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
     const { week } = overlay

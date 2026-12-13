@@ -1,3 +1,4 @@
+import type { PlayerTuning } from '@/domain/race/playerTuningSnapshot'
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, isWeeklyCupId, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
@@ -7,7 +8,7 @@ import { randomGridPositions } from '@/domain/race/startGrid'
 
 export const CUP_CIRCUITS = [...OFFICIAL_CIRCUITS]
 
-export interface CupDriver { readonly id: string; readonly label: string; readonly points: number; readonly finishTimeMs?: number }
+export interface CupDriver { readonly id: string; readonly label: string; readonly points: number; readonly finishTimeMs?: number; readonly tuning?: PlayerTuning | null }
 export interface CircuitCup {
   readonly car: CarId
   readonly difficulty: DifficultyId
@@ -105,7 +106,7 @@ export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: numb
 export function createSoloWeeklyCup(week: number, owner?: string, showBestGhost = false): CircuitCup {
   return { ...createWeeklyCup(weeklyCup(week).car, SOLO_CUP_DIFFICULTY, week, owner), solo: true, ...(showBestGhost ? { showBestGhost: true } : {}) }
 }
-export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[], completedAt?: number): CircuitCup {
+export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[], completedAt?: number, tuning?: PlayerTuning | null): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
   const player = standings.find(driver => driver.player)
   if (cup.solo && (standings.length !== 1 || player?.car !== cup.car || player?.finishTime == null || !Number.isFinite(player.finishTime) || player.finishTime <= 0)) return cup
@@ -114,6 +115,7 @@ export function recordCupResult(cup: CircuitCup, standings: readonly RaceStandin
     id: driver.id, label: driver.player ? 'You' : driver.car.toUpperCase(), points: CUP_POINTS[driver.place - 1] ?? 0,
     ...(driver.player && driver.finishTime !== null && Number.isFinite(driver.finishTime) && driver.finishTime > 0
       ? { finishTimeMs: Math.round(driver.finishTime * 1000) } : {}),
+    ...(cup.solo && driver.player && tuning !== undefined ? { tuning } : {}),
   }))] }
 }
 /** Legacy checkpoints without measured round times and custom lineups stay local. */
@@ -126,7 +128,7 @@ export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefin
     ...(cup.weeklyId === undefined ? {} : { week: cup.weeklyId }),
     rounds: cup.rounds.map(round => {
       const player = round.find(driver => driver.id === 'player')
-      return { points: player?.points, timeMs: player?.finishTimeMs }
+      return { points: player?.points, timeMs: player?.finishTimeMs, ...(player?.tuning === undefined ? {} : { tuning: player.tuning }) }
     }),
   })
 }

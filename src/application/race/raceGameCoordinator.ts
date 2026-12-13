@@ -114,7 +114,7 @@ export class RaceGameCoordinator {
   }
 
   private completedRaceCup(snapshot: RaceSessionSnapshot, result: NonNullable<RaceSessionSnapshot['result']>): CircuitCup | null {
-    const cup = this.state.cup ? recordCupResult(this.state.cup, result.standings, this.dependencies.now()) : null
+    const cup = this.state.cup ? recordCupResult(this.state.cup, result.standings, this.dependencies.now(), snapshot.setup ? snapshot.setup.playerTuning ?? null : undefined) : null
     if (!cup?.solo || cup.weeklyId === undefined || cup.rounds.length !== cup.index + 1 || !snapshot.track || !snapshot.setup) return cup
     const track = snapshot.track
     const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, snapshot.setup, true)

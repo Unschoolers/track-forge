@@ -64,7 +64,7 @@ export type OptionsOverlay = {
 }
 
 export type AppOverlay =
-  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string } }
+  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly round?: number } }
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }

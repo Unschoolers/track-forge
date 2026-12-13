@@ -1,3 +1,4 @@
+import { decodeRecordedTuning, type PlayerTuning } from './playerTuningSnapshot.js'
 import { isCarId, type CarId } from '../carId.js'
 import { weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
 export { WEEKLY_CUP_START } from './weeklyEvents.js'
@@ -57,7 +58,7 @@ export function cupBoardFor(trackIds: readonly string[]): FixedCupBoard | undefi
   return (Object.keys(CUP_BOARDS) as FixedCupBoard[]).find(board =>
     CUP_BOARDS[board].length === trackIds.length && CUP_BOARDS[board].every((id, i) => trackIds[i] === id))
 }
-export interface CupRoundScore { readonly points: number; readonly timeMs: number }
+export interface CupRoundScore { readonly points: number; readonly timeMs: number; readonly tuning?: PlayerTuning | null }
 export interface CupSubmission {
   readonly board: CupBoard
   readonly week?: number
@@ -108,7 +109,9 @@ function boundedInteger(value: unknown, minimum: number, maximum: number): value
 function decodeCupRound(value: unknown, solo: boolean): CupRoundScore | undefined {
   if (!object(value) || typeof value.points !== 'number' || !CUP_POINTS.some(p => p === value.points) ||
       !boundedInteger(value.timeMs, 1, MAX_ROUND_MS) || (solo && value.points !== 10)) return undefined
-  return { points: value.points, timeMs: value.timeMs }
+  const tuning = decodeRecordedTuning(value.tuning)
+  if (value.tuning !== undefined && (!solo || tuning === undefined)) return undefined
+  return { points: value.points, timeMs: value.timeMs, ...(tuning === undefined ? {} : { tuning }) }
 }
 
 export function decodeCupSubmission(value: unknown): CupSubmission | undefined {

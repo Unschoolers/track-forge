@@ -134,3 +134,12 @@ it('decodes only recognized public avatar artwork metadata without private ident
     expect(decodeCupLeaderboard({ entries: [invalid], personalBest: invalid })?.entries[0]).toEqual(row)
   }
 })
+
+it('validates optional recorded Weekly Cup builds without inventing legacy metadata', () => {
+  const week = Date.UTC(2026, 10, 30) / 86400000
+  const run = { board: 'weekly-v2', week, difficulty: 'normal', car: weeklyCup(week).car,
+    rounds: [{ points: 10, timeMs: 10000, tuning: null }, { points: 10, timeMs: 20000 },
+      { points: 10, timeMs: 30000, tuning: { revision: 'garage-v5', allocation: { speed: 8, acceleration: 2, handling: 5, braking: 5, offroad: 5 } } }] }
+  expect(decodeCupSubmission(run)).toEqual(run)
+  expect(decodeCupSubmission({ ...run, rounds: [{ ...run.rounds[0], tuning: { revision: 'garage-v5', allocation: { speed: 10, acceleration: 10, handling: 10, braking: 10, offroad: 10 } } }, ...run.rounds.slice(1)] })).toBeUndefined()
+})

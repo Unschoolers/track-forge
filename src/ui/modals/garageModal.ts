@@ -37,8 +37,8 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
-  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: boolean | 'pause' | 'weekly-cup' = false): HTMLElement {
-  const weeklyPreparation = rematch === 'weekly-cup'
+  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: boolean | 'pause' | 'weekly-cup' | 'weekly-round' = false): HTMLElement {
+  const weeklyPreparation = rematch === 'weekly-cup' || rematch === 'weekly-round'
   const tuneOnly = rematch === true || weeklyPreparation
   const frame = createModalFrame(weeklyPreparation ? `Tune ${CAR_SPECS[initialCar].name} Car` : tuneOnly ? 'Tune car' : 'Garage',
     weeklyPreparation ? 'Weekly Cup preparation' : '', requestBack, 'garage-modal', 'screen')
@@ -153,7 +153,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   status.setAttribute('role', 'status')
   const pauseRetry = rematch === 'pause'
   const saveOnStart = pauseRetry || weeklyPreparation
-  const startLabel = weeklyPreparation ? 'Start Weekly Cup' : pauseRetry ? 'Retry' : 'Race again'
+  const startLabel = rematch === 'weekly-round' ? 'Start Next Round' : weeklyPreparation ? 'Start Weekly Cup' : pauseRetry ? 'Retry' : 'Race again'
   let retrySaveRequired = false
   const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, saveOnStart ? 'secondary' : 'primary')
   const raceAgain = createMenuAction(startLabel, weeklyPreparation ? 'start-weekly-cup' : 'garage-race-again', () => {
@@ -334,7 +334,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     raceAgain.hidden = !rematch || activeTab === 'collection' || activeTab === 'history'
     raceAgain.disabled = !saveOnStart && edits > 0
     if (saveOnStart) raceAgain.textContent = edits || retrySaveRequired
-      ? weeklyPreparation ? 'Save & start Weekly Cup' : 'Save & retry'
+      ? weeklyPreparation ? `Save & ${startLabel.charAt(0).toLowerCase()}${startLabel.slice(1)}` : 'Save & retry'
       : startLabel
     status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
       paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')

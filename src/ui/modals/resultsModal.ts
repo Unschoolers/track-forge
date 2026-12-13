@@ -201,7 +201,7 @@ export function createResultsModal(
         frame.body.append(element('p', 'modal-subtitle', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label} · ${driver.points} points`))
       }
     }
-    const next = button('NEXT RACE', 'next-cup-race', action.next, 'button button-primary')
+    const next = button(cup.solo ? 'TUNE & NEXT ROUND' : 'NEXT RACE', 'next-cup-race', action.next, 'button button-primary')
     next.disabled = Boolean(cup.solo && cup.rounds.length <= cup.index)
     frame.footer.append(
       button('LEAVE CUP', 'results-home', actions.home, 'button'),

@@ -211,7 +211,9 @@ break
     if (cup.rounds.length > cup.index && cup.index === cupRoundCount(cup) - 1) {
       this.update({ ...this.state, cup, overlay: { type: 'cup-final' } })
     } else {
-      this.launchCupRace(cup.rounds.length > cup.index ? advanceCup(cup) : cup)
+      const next = cup.rounds.length > cup.index ? advanceCup(cup) : cup
+      if (cup.solo) this.openRoundPreparation(next, 'cup')
+      else this.launchCupRace(next)
     }
   }
 
@@ -267,7 +269,11 @@ case 'cup-discard-publication': {
       this.finishCup(cup, Boolean(command.localOnly))
       return true
     }
-    if (cup.rounds.length > cup.index) this.launchCupRace(advanceCup(cup))
+    if (cup.rounds.length > cup.index) {
+      const next = advanceCup(cup)
+      if (cup.solo) this.openRoundPreparation(next, 'results')
+      else this.launchCupRace(next)
+    }
     return true
   }
 
@@ -326,9 +332,30 @@ case 'cup-discard-publication': {
       weeklyCup: { week, owner } }, notice: null })
   }
 
+  private openRoundPreparation(cup: CircuitCup, returnTo: 'cup' | 'results'): void {
+    if (cup.weeklyId === undefined) return
+    this.update({ ...this.state, overlay: { type: 'garage', returnTo, car: cup.car,
+      weeklyCup: { week: cup.weeklyId, owner: cup.rewardOwner ?? '', round: cup.index } }, notice: null })
+  }
+
+  private confirmRoundPreparation(overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>): void {
+    const preparation = overlay.weeklyCup
+    const cup = overlay.returnTo === 'results' ? this.state.cup : this.state.cupProgress?.checkpoint
+    if (!preparation || !cup?.solo || cup.weeklyId !== preparation.week ||
+        (cup.rewardOwner ?? '') !== preparation.owner) return
+    const next = cup.rounds.length > cup.index ? advanceCup(cup) : cup
+    if (next.index !== preparation.round || next.rounds.length !== next.index) return
+    if (overlay.returnTo === 'cup') {
+      const reason = this.resumeBlockReason(cup)
+      if (reason) { this.update({ ...this.state, notice: reason }); return }
+    }
+    this.launchCupRace(next)
+  }
+
   private confirmWeeklyPreparation(week: number): void {
     const overlay = this.state.overlay
     if (overlay.type !== 'garage' || overlay.weeklyCup?.week !== week || overlay.draft || this.weeklyStart) return
+    if (overlay.weeklyCup.round !== undefined) { this.confirmRoundPreparation(overlay); return }
     if (this.weeklyOwner() !== overlay.weeklyCup.owner) {
       this.update({ ...this.state, notice: 'Account or connection changed. Reopen Cup to enter.' })
       return

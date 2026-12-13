@@ -1,3 +1,4 @@
+import { decodeRecordedTuning } from '@/domain/race/playerTuningSnapshot'
 import { decodeWeeklyLeaderGhost, decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
 import { cupRoundCount, cupTrackIds, completedCupSubmission, cupPublicationKey, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
@@ -24,7 +25,8 @@ function validStoredSoloCup(cup: CircuitCup): boolean {
   const week = cup.weeklyId
   if (cup.solo !== true) {
     return cup.solo === undefined && cup.showBestGhost === undefined &&
-      cup.leaderGhost === undefined && cup.roundGhosts === undefined
+      cup.leaderGhost === undefined && cup.roundGhosts === undefined &&
+      Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.every(driver => driver?.tuning === undefined))
   }
   if (week === undefined || cup.car !== weeklyCup(week).car || cup.difficulty !== SOLO_CUP_DIFFICULTY ||
       !Array.isArray(cup.rounds) || !cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player')) return false
@@ -45,6 +47,7 @@ function validStoredRound(round: CircuitCup['rounds'][number]): boolean {
   return Array.isArray(round) && round.length > 0 && round.length <= 4 &&
     round.every(driver => driver && typeof driver.id === 'string' &&
       typeof driver.label === 'string' && [0, 2, 4, 6, 10].includes(driver.points) &&
+      (driver.tuning === undefined || (driver.id === 'player' && decodeRecordedTuning(driver.tuning) !== undefined)) &&
       (driver.finishTimeMs === undefined || (Number.isSafeInteger(driver.finishTimeMs) && driver.finishTimeMs > 0))) &&
     new Set(round.map(driver => driver.id)).size === round.length &&
     round.some(driver => driver.id === 'player')
