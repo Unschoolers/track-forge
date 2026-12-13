@@ -1,3 +1,5 @@
+import { CAREER_REACTIONS, type CareerReaction } from '@/domain/progression/reactionLoadout'
+import { createRaceReaction } from '@/ui/components/raceReaction'
 import type { AppSnapshot } from '@/application/appState'
 import { type TrackId } from '@/domain/model'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
@@ -37,6 +39,14 @@ function careerHero(progress: DriverProgressSnapshot): HTMLElement {
   return hero
 }
 
+function careerReactionReward(level: number, current: number): HTMLElement | undefined {
+  const id = (Object.keys(CAREER_REACTIONS) as CareerReaction[]).find(id => CAREER_REACTIONS[id].level === level)
+  if (!id) return undefined
+  const row = element('span', 'career-reaction-reward')
+  row.append(createRaceReaction(id, true), element('small', undefined, CAREER_REACTIONS[id].label + (current >= level ? ' · Unlocked' : ' · Reaction unlock')))
+  return row
+}
+
 function rewardNode(level: number, current: number, career: Career, claim: CareerActions['claim']): HTMLElement {
   const claimed = career.progress.claimedLevels?.includes(level) ?? false
   const ready = !claimed && level <= current
@@ -52,6 +62,8 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
   const info = element('div', 'career-reward-info')
   info.append(element('strong', undefined, 'Paint drop'),
     element('small', undefined, driverLevelThreshold(level).toLocaleString() + ' lifetime XP · random cans'))
+  const reaction = careerReactionReward(level, current)
+  if (reaction) info.append(reaction)
   row.append(art, info)
   if (ready) {
     const control = createMenuAction('Claim', 'claim-driver-level-' + level, () => claim(level), 'primary')
@@ -79,6 +91,8 @@ function rewardPath(career: Career, claim: CareerActions['claim']): HTMLElement 
   rewardCopy.append(element('span', 'career-kicker', rewardTitle),
     element('strong', undefined, `Level ${first} · ${cans} paint cans`),
     element('small', undefined, `${driverLevelThreshold(first).toLocaleString()} lifetime XP`))
+  const reaction = careerReactionReward(first, current)
+  if (reaction) rewardCopy.append(reaction)
   const redeem = pending.length
     ? createMenuAction('Claim reward', 'claim-driver-level-' + first, () => claim(first), 'primary')
     : element('span', 'career-next-reward-status', complete ? '✓ Claimed' : 'Locked')

@@ -1,6 +1,7 @@
 import { createRaceReaction } from './raceReaction'
 import { REACTION_VISIBLE_MS, type NearbyReactions, type ReceivedReaction } from '@/application/multiplayer/nearbyReactions'
-import { RACE_REACTIONS, isRaceReaction } from '@/domain/progression/trackChallenge'
+import { type RaceReaction } from '@/domain/progression/trackChallenge'
+import { DEFAULT_REACTION_LOADOUT } from '@/domain/progression/reactionLoadout'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 /** The host uses one stable slot; guests have one independent position per racer. */
@@ -8,6 +9,7 @@ export function createNearbyReactionView(
   reactions: NearbyReactions,
   host: boolean,
   label: (slot: number) => string,
+  equipped: () => readonly RaceReaction[] = () => DEFAULT_REACTION_LOADOUT,
 ) {
   const root = createUiSurface('section', 'nearby-reactions', 'dense')
   const dock = createUiSurface('div', 'nearby-reaction-dock')
@@ -30,10 +32,9 @@ export function createNearbyReactionView(
     if (remaining > 0) cooldown = setTimeout(refresh, Math.ceil(remaining))
   }
 
-  for (const id of Object.keys(RACE_REACTIONS)) {
-    if (!isRaceReaction(id)) continue
+  for (const id of equipped()) {
     const control = button('', 'nearby-reaction-' + id, () => {
-      if (!reactions.send(id)) return
+      if (!equipped().includes(id) || !reactions.send(id)) return
       refresh()
     })
     control.append(createRaceReaction(id, true))

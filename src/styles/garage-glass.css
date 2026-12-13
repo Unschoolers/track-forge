@@ -291,3 +291,24 @@
   .garage-equipped-avatar-art { width: 3rem; height: 3.75rem; }
   .garage-equipped-avatar .garage-avatar-clear { grid-column: 1 / -1; justify-self: start; }
 }
+
+.garage-mode-tabs--reactions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.garage-mode-tabs--reactions:has(> [hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.garage-reaction-section { width: min(100%, 44rem); justify-self: center; min-width: 0; }
+.garage-reactions-panel { display: grid; gap: .6rem; }
+.garage-reactions-panel h3, .garage-reaction-hint { margin: 0; }
+.garage-reaction-hint { color: var(--menu-muted); font-size: .85rem; }
+.garage-reaction-slots, .garage-reaction-collection { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; padding: .3rem; }
+#app .garage-reactions-panel :is(.garage-reaction-slot, .garage-reaction-choice) {
+  display: grid; justify-items: center; align-content: center; gap: .2rem; min-width: 0; padding: .3rem .15rem; white-space: normal; overflow-wrap: anywhere;
+}
+#app .garage-reactions-panel .race-reaction { font-size: clamp(2.25rem, 10vw, 3.75rem); animation: none; }
+#app .garage-reactions-panel .garage-reaction-choice[data-locked='true'] .race-reaction { filter: grayscale(1); }
+#app .garage-reactions-panel .garage-reaction-choice strong { font-size: .72rem; line-height: 1.1; text-align: center; }
+#app .garage-reactions-panel small { font-size: .7rem; }
+#app .garage-reaction-slot[aria-pressed='true'] { outline: 2px solid var(--menu-accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  #app .garage-reactions-panel .garage-reaction-choice:is(:hover, :focus-visible) .race-reaction { animation: helmet-reaction 900ms steps(9, jump-none) infinite; }
+  #app .garage-reactions-panel .garage-reaction-choice:is(:hover, :focus-visible) .race-reaction[data-reaction-grid='3'] { animation: helmet-grid-3 900ms steps(1, end) infinite; }
+  #app .garage-reactions-panel .garage-reaction-choice:is(:hover, :focus-visible) .race-reaction[data-reaction-grid='4'] { animation: helmet-grid-4 1600ms steps(1, end) infinite; }
+}

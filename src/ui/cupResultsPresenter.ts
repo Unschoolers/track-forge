@@ -1,3 +1,4 @@
+import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
@@ -221,6 +222,7 @@ export class CupResultsPresenter {
         race: () => this.controller.dispatch({ type: 'nearby-race-again' }),
         selectTrack: () => this.controller.dispatch({ type: 'nearby-select-next-track' }),
         downloadDiagnostics: () => this.ports.downloadNearbyDiagnostics(nearby, true),
+        equippedReactions: () => reactionGarageActions(this.controller, this.runtime.cloudProgress).read().equipped,
       })
       this.ports.setCleanup(results.cleanup)
       return results.element
@@ -244,7 +246,7 @@ export class CupResultsPresenter {
             result.playerTime === null || result.ghostTime === undefined || !beatsGhost(result.playerTime, result.ghostTime) ||
             !this.inboxReply.matches(track)) return undefined
         const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
-        return challenge ? this.inboxReply.action(track, challenge, result, this.runtime.cloudProgress) : undefined
+        return challenge ? this.inboxReply.action(track, challenge, result, this.runtime.cloudProgress, () => reactionGarageActions(this.controller, this.runtime.cloudProgress).read().equipped) : undefined
       })(),
       shareChallengeResult: (() => {
         const { track, setup } = this.runtime.raceSession.snapshot()

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import { createNearbyReactionView } from '@/ui/components/nearbyReactionView'
 
@@ -11,7 +12,7 @@ function setup(host: boolean) {
     finished: () => true, endpoints: () => ['peer'], now: () => Date.now(), send,
   })
   const view = createNearbyReactionView(reactions, host, slot => 'Racer ' + slot)
-  const receive = (slot: number, reaction: 'skull' | 'smile' | 'taunt') =>
+  const receive = (slot: number, reaction: RaceReaction) =>
     reactions.receive({ type: 'reaction', slot, round: 1, sequence: 1, reaction }, !host, host ? slot : undefined)
   return { view, receive, send, reactions }
 }
@@ -63,4 +64,14 @@ describe('Nearby reaction presentation', () => {
     expect(view.stage.querySelectorAll('.nearby-reaction-pop')).toHaveLength(0)
     view.cleanup()
   })
+})
+
+it('renders a received 16-frame reaction even when the receiver has only free reactions equipped', () => {
+  const { view, receive } = setup(false)
+  expect(view.element.querySelector('[data-action="nearby-reaction-trash-talk"]')).toBeNull()
+  receive(0, 'trash-talk')
+  const icon = view.stage.querySelector('[aria-label="trash-talk"]')
+  expect(icon?.getAttribute('data-reaction-grid')).toBe('4')
+  expect(icon?.classList.contains('race-reaction')).toBe(true)
+  view.cleanup()
 })

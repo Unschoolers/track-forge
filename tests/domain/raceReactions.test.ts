@@ -1,16 +1,42 @@
 import { expect, it } from 'vitest'
+import { CAREER_REACTIONS, DEFAULT_REACTION_LOADOUT, decodeReactionLoadout, equippedReactions, ownsReaction, replaceReactionSlot } from '@/domain/progression/reactionLoadout'
 import { decodeTrackChallengeEvent, isRaceReaction, RACE_REACTIONS } from '@/domain/progression/trackChallenge'
 
-it('preserves the six existing reaction IDs and appends cool and taunt', () => {
-  expect(Object.keys(RACE_REACTIONS)).toEqual(['kiss', 'smile', 'cry', 'angry', 'skull', 'peace', 'cool', 'taunt'])
+it('preserves the eight existing free reaction IDs and appends Career reactions', () => {
+  expect(Object.keys(RACE_REACTIONS)).toEqual([...DEFAULT_REACTION_LOADOUT, ...Object.keys(CAREER_REACTIONS)])
   expect(RACE_REACTIONS).toMatchObject({ cool: '😎', taunt: '😜' })
   expect(isRaceReaction('cool')).toBe(true)
   expect(isRaceReaction('taunt')).toBe(true)
   expect(isRaceReaction('custom')).toBe(false)
 })
 
-it.each(['cool', 'taunt'] as const)('roundtrips %s through challenge metadata decoding', reaction => {
+it.each(['cool', 'taunt', 'trash-talk', 'off-the-rails'] as const)('roundtrips %s through challenge metadata decoding', reaction => {
   const event = { kind: 'track-challenge', sender: 'Julien', senderKey: 'a'.repeat(64), trackName: 'Rally',
     revision: 'b'.repeat(64), targetTime: 42, reaction }
   expect(decodeTrackChallengeEvent(event)).toEqual(event)
+})
+
+it('unlocks at exact cumulative XP thresholds without a separate claim', () => {
+  expect(ownsReaction('smile', 0)).toBe(true)
+  expect(ownsReaction('seriously', 2999)).toBe(false)
+  expect(ownsReaction('seriously', 3000)).toBe(true)
+  expect(ownsReaction('trash-talk', 56749)).toBe(false)
+  expect(ownsReaction('trash-talk', 56750)).toBe(true)
+})
+it('replaces or swaps slots without duplicates and rejects locked reactions', () => {
+  expect(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 2999)).toBeUndefined()
+  const next = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000)!
+  expect(next[1]).toBe('seriously')
+  expect(next).toHaveLength(8)
+  expect(new Set(next).size).toBe(8)
+  const swapped = replaceReactionSlot(next, 0, 'seriously', 3000)!
+  expect(swapped.slice(0, 2)).toEqual(['seriously', 'kiss'])
+})
+it('never leaks another account loadout or permits locked reactions from saved preferences', () => {
+  const ids = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000)!
+  const saved = { owner: 'one', ids }
+  expect(equippedReactions(saved, 'one', 3000)).toEqual(ids)
+  expect(equippedReactions(saved, 'one', 0)).toEqual(DEFAULT_REACTION_LOADOUT)
+  expect(equippedReactions(saved, 'two', 3000)).toEqual(DEFAULT_REACTION_LOADOUT)
+  expect(decodeReactionLoadout({ owner: 'one', ids: Array(8).fill('smile') })).toBeUndefined()
 })
