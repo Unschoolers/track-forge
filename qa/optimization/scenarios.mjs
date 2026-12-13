@@ -1,3 +1,5 @@
+import { DEFAULT_CARS } from './candidates.mjs'
+
 /** Fixed study scenarios; names are QA metadata, not production AI rules. */
 export const STUDY_SCENARIOS = [
   {
@@ -119,3 +121,10 @@ export const BALANCE_SCENARIOS = Object.entries(BALANCE_LAYOUTS).flatMap(([layou
     }
   }),
 )
+
+/** Keep each car's solo and traffic trials adjacent and in canonical order. */
+export function drivingCasesForScenario(scenarioId, difficulty, seed) {
+  return DEFAULT_CARS.flatMap(car => ['solo', 'traffic'].map(mode => ({
+    car, scenarioId, difficulty, mode, seed, policyKind: 'driving',
+  })))
+}
