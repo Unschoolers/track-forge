@@ -13,8 +13,10 @@ import { cosmosContainer } from "./cloudCosmos.js";
 import type { ApiConfig } from "./config.js";
 import { HttpError } from "./http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "./cosmosErrors.js";
-import { createProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
+import { createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import { advanceSeasonal, readSeasonalCatalog } from "./seasonal.js";
+import { eligibleChallengeAnnouncements } from './adminInboxStore.js';
+import { advanceLiveEventProgress } from './liveChallengeProgress.js';
 import { activityReceipt, requireCurrentActivity, type ActivityReceipt, type VerifiedActivity } from "./verifiedActivity.js";
 
 function container(config: ApiConfig) { return cosmosContainer(config, "players"); }
