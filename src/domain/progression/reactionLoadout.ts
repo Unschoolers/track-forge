@@ -3,14 +3,14 @@ import { isRaceReaction, type RaceReaction } from './trackChallenge.js'
 
 export const DEFAULT_REACTION_LOADOUT = ['kiss', 'smile', 'cry', 'angry', 'skull', 'peace', 'cool', 'taunt'] as const
 export const CAREER_REACTIONS = {
-  seriously: { level: 1, label: 'Seriously?', columns: 3 },
-  'brake-failure': { level: 2, label: 'Brake Failure', columns: 3 },
-  overheated: { level: 3, label: 'Overheated', columns: 3 },
-  frozen: { level: 4, label: 'Frozen', columns: 3 },
-  'wiggly-toes': { level: 5, label: 'Wiggly Toes', columns: 3 },
-  'speeding-police': { level: 6, label: 'Speeding Police', columns: 3 },
-  'off-the-rails': { level: 7, label: 'Off the Rails', columns: 4 },
-  'trash-talk': { level: 8, label: 'Trash Talk', columns: 4 },
+  seriously: { level: 5, label: 'Seriously?', columns: 3 },
+  'brake-failure': { level: 10, label: 'Brake Failure', columns: 3 },
+  overheated: { level: 15, label: 'Overheated', columns: 3 },
+  frozen: { level: 20, label: 'Frozen', columns: 3 },
+  'wiggly-toes': { level: 25, label: 'Wiggly Toes', columns: 3 },
+  'speeding-police': { level: 30, label: 'Speeding Police', columns: 3 },
+  'off-the-rails': { level: 35, label: 'Off the Rails', columns: 4 },
+  'trash-talk': { level: 40, label: 'Trash Talk', columns: 4 },
 } as const
 
 export type CareerReaction = keyof typeof CAREER_REACTIONS
