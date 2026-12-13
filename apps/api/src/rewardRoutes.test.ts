@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { rewardHandler } from './rewardRoutes.js'
@@ -66,5 +67,5 @@ it('reports bounded reconciliation timings without changing reward results or CO
   expect(headers.get('Access-Control-Allow-Origin')).toBe(origin)
   expect(headers.get('Access-Control-Expose-Headers')).toBe('Server-Timing')
   expect(headers.get('Server-Timing')).toMatch(/^reward-auth;dur=\d+, reward-podium;dur=\d+, reward-entitlements;dur=\d+, reward-total;dur=\d+$/)
-  expect(vi.mocked(reconcilePodiumCandidates).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(reconcileRewardEntitlements).mock.invocationCallOrder[0]!)
+  expect(vi.mocked(reconcilePodiumCandidates).mock.invocationCallOrder[0]).toBeLessThan(requireFixture(vi.mocked(reconcileRewardEntitlements).mock.invocationCallOrder[0]))
 })

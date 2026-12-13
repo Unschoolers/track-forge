@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest } from '@azure/functions'
 import { adminReviewHandler, authorizeModerator, ADMIN_ORIGIN } from './adminReviewRoutes.js'
@@ -47,9 +48,9 @@ it('uses one case-scoped query and stable evidence identity for inspect across C
     trackId: digest('cup-entry'), cupBoardId: 'weekly-board', kind: 'creator', createdAt: 50,
   }), makeReport('catalog', { trackId: digest('catalog-track') })]
   mocks.pendingForCase.mockResolvedValue(reports)
-  const caseId = moderationCaseId(reports[0]!)
+  const caseId = moderationCaseId(requireFixture(reports[0]))
   mocks.review.mockResolvedValue({ status: 200, jsonBody: { name: 'Synthetic evidence' } })
-  const result = await adminReviewHandler(post({ action: 'inspect', caseId, lookup: moderationLookup(reports[0]!), evidenceIndex: 1 }), context)
+  const result = await adminReviewHandler(post({ action: 'inspect', caseId, lookup: moderationLookup(requireFixture(reports[0])), evidenceIndex: 1 }), context)
   expect(result.status).toBe(200)
   expect(result.headers).toMatchObject({ 'Access-Control-Allow-Origin': ADMIN_ORIGIN })
   expect(mocks.pendingForCase).toHaveBeenCalledTimes(1)
@@ -69,7 +70,7 @@ it('keeps legacy creator and Cup-entry reports together for scoped inspect and d
   const inspect = await adminReviewHandler(post({ action: 'inspect', caseId: moderationCaseId(legacyCreator), lookup, evidenceIndex: 0 }), context)
   expect(inspect.status).toBe(200)
   expect(mocks.review).toHaveBeenCalledTimes(1)
-  expect(['entry-reporter', 'legacy-reporter']).toContain(mocks.review.mock.calls[0]![1].reporter)
+  expect(['entry-reporter', 'legacy-reporter']).toContain(requireFixture(mocks.review.mock.calls[0])[1].reporter)
   mocks.review.mockClear()
   const decision = await adminReviewHandler(post({ action: 'cup-entry-hidden', caseId: moderationCaseId(legacyCreator), lookup }), context)
   expect(decision.status).toBe(204)
@@ -96,7 +97,7 @@ it('retries an interrupted decision for the remaining scoped reports', async () 
   const reports = [makeReport('one', { requestedReview: 'dismissed' }), makeReport('two', { requestedReview: 'dismissed' })]
   mocks.pendingForCase.mockResolvedValue(reports)
   mocks.review.mockResolvedValue({ status: 204 })
-  const body = { action: 'dismissed', caseId: moderationCaseId(reports[0]!), lookup: moderationLookup(reports[0]!) }
+  const body = { action: 'dismissed', caseId: moderationCaseId(requireFixture(reports[0])), lookup: moderationLookup(requireFixture(reports[0])) }
   const result = await adminReviewHandler(post(body), context)
   expect(result.status).toBe(204)
   expect(mocks.pendingForCase).toHaveBeenCalledTimes(1)
@@ -115,7 +116,7 @@ it('pages the full projected list while bounding and reusing title metadata read
     maximumActive = Math.max(maximumActive, active)
     await Promise.resolve()
     active--
-    return { name: 'Synthetic track', author: 'Synthetic creator', revision: reports.find(row => row.trackId === trackId)!.revision, moderated: false }
+    return { name: 'Synthetic track', author: 'Synthetic creator', revision: requireFixture(reports.find(row => row.trackId === trackId)).revision, moderated: false }
   })
   mocks.marketplace.mockReturnValue({ readReviewMetadata })
   const result = await adminReviewHandler(get(), context)

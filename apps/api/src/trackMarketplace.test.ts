@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { digest } from './trackBackup.js'
 import type { Container } from '@azure/cosmos'
@@ -68,7 +69,7 @@ it('browses the exact publishing account rather than creators with identical lab
   expect(page.items.map(item => item.trackId)).toEqual([first.trackId])
   expect(page.items[0]).not.toHaveProperty('userId')
   expect(page.items[0]).not.toHaveProperty('payload')
-  const row = rows.get(first.trackId)!
+  const row = requireFixture(rows.get(first.trackId))
   rows.set(first.trackId, { ...row, moderated: true })
   await expect(marketplace.listByCreator('333', first.trackId)).rejects.toMatchObject({ status: 404 })
   await expect(marketplace.resolveCreator('333', first.trackId)).rejects.toMatchObject({ status: 404 })
@@ -112,7 +113,7 @@ it('authorizes the exact currently visible public revision for a ranked race', a
   suspended.add(creatorSafetyKey('111'))
   await expect(ranked.rankedRevision('222', published.trackId, published.revision)).rejects.toMatchObject({ status: 404 })
   suspended.clear()
-  const row = rows.get(published.trackId)!
+  const row = requireFixture(rows.get(published.trackId))
   rows.set(published.trackId, { ...row, moderated: true })
   await expect(ranked.rankedRevision('222', published.trackId, published.revision)).rejects.toMatchObject({ status: 404 })
   rows.delete(published.trackId)
@@ -373,7 +374,7 @@ it('enforces creator blocks on listing, direct downloads and votes without affec
   await expect(filtered.list('333')).resolves.toEqual({ items: [] })
   await expect(filtered.publish('111', 'local-1', content, 20, 'Trusted Name')).rejects.toMatchObject({ status: 403 })
   suspended.clear()
-  const row = rows.get(listing.trackId)!
+  const row = requireFixture(rows.get(listing.trackId))
   rows.set(listing.trackId, { ...row, moderated: true })
   await expect(filtered.download('333', listing.trackId)).rejects.toMatchObject({ status: 404 })
 })
