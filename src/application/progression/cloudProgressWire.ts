@@ -4,8 +4,10 @@ import { decodeDriverProgress, type DriverProgressSnapshot } from '@/domain/prog
 import { validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
-import { announcementId, type InboxPage } from '@/domain/progression/inbox'
-import { decodeLiveChallenge, type LiveEventProgress } from '@/domain/progression/liveChallenge'
+import type { InboxPage } from '@/domain/progression/inbox'
+import { decodeLiveEvents } from '@/domain/progression/liveEventProgress'
+export { decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
+import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
@@ -321,25 +323,9 @@ function decodeAccountTransaction(raw: unknown, action: string, progress: CloudP
   return transaction
 }
 
-export function decodeLiveEventProgress(value: unknown): LiveEventProgress | null {
-  if (!object(value) || !announcementId(value.id) ||
-      typeof value.title !== 'string' || !value.title.trim() || value.title.length > 100 ||
-      typeof value.startsAt !== 'number' || !Number.isSafeInteger(value.startsAt) || value.startsAt < 0 ||
-      typeof value.count !== 'number' || !Number.isSafeInteger(value.count) || value.count < 0 ||
-      typeof value.claimed !== 'boolean') return null
-  const challenge = decodeLiveChallenge(value.challenge)
-  if (!challenge || value.count > challenge.target) return null
-  return { id: value.id, title: value.title, startsAt: value.startsAt, challenge, count: value.count, claimed: value.claimed }
-}
-
 export function decodeLiveEventList(value: unknown): readonly LiveEventProgress[] {
-  if (!Array.isArray(value)) throw new Error('Invalid live event response.')
-  const events: LiveEventProgress[] = []
-  for (const candidate of value) {
-    const event = decodeLiveEventProgress(candidate)
-    if (!event) throw new Error('Invalid live event response.')
-    events.push(event)
-  }
+  const events = decodeLiveEvents(value)
+  if (!events) throw new Error('Invalid live event response.')
   return events
 }
 
