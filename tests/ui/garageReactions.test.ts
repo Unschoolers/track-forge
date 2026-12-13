@@ -23,3 +23,26 @@ it('uses the same rendering class for legacy, 9-frame and 16-frame reaction art'
   expect(icons.every(icon => icon.classList.contains('race-reaction'))).toBe(true)
   expect(icons.map(icon => icon.dataset.reactionGrid)).toEqual([undefined, '3', '4'])
 })
+
+it('previews only the tapped reaction and restarts playback on repeated taps', () => {
+  let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
+  const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
+  const panel = createGarageReactionPanel({ read: () => ({ totalXp: 3000, equipped, canEdit: true }), save })
+  const control = (id: string) => panel.root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!
+  const playing = () => [...panel.root.querySelectorAll('.garage-reaction-preview')]
+  expect(playing()).toHaveLength(0)
+  control('reaction-slot-3').click()
+  expect(playing()).toEqual([control('reaction-slot-3').querySelector('.race-reaction')])
+  expect(save).not.toHaveBeenCalled()
+  const first = playing()[0]
+  control('reaction-slot-3').click()
+  expect(playing()).toHaveLength(1)
+  expect(playing()[0]).not.toBe(first)
+  control('equip-reaction-seriously').click()
+  expect(playing()).toEqual([control('equip-reaction-seriously').querySelector('.race-reaction')])
+  expect(equipped[3]).toBe('seriously')
+  expect(save).toHaveBeenCalledOnce()
+  control('equip-reaction-trash-talk').click()
+  expect(playing()).toEqual([control('equip-reaction-seriously').querySelector('.race-reaction')])
+  expect(save).toHaveBeenCalledOnce()
+})
