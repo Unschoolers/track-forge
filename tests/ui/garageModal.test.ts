@@ -288,7 +288,7 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
   expect(control('garage-outfit-blue:podium-racer').textContent).toContain('Locked')
   expect(modal.querySelector('[data-reward-kind="avatar"]')).toBeNull()
-  expect(control('garage-outfit-blue:world-cup-racer')).toBeNull()
+  expect(modal.querySelector('[data-action="garage-outfit-blue:world-cup-racer"]')).toBeNull()
   control('garage-car-red').click()
   expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview')).not.toBeNull()
   expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).not.toContain('locked')
@@ -441,7 +441,7 @@ it('shows the locked Vintage body only for Yellow and equips it after cloud owne
   control('garage-vintage-skin').click()
   expect(outfit).toHaveBeenLastCalledWith('yellow', 'yellow:stock-vehicle')
   control('garage-car-blue').click()
-  expect(control('garage-vintage-skin')).toBeNull()
+  expect(modal.querySelector('[data-action="garage-vintage-skin"]')).toBeNull()
 })
 
 it('uses the earned seasonal avatar rarity in the same reveal and never equips an unowned reward', () => {
