@@ -321,7 +321,7 @@ describe('AppController', () => {
     const { controller, raceSession } = setup()
     try {
       controller.dispatch({ type: 'open-cup' })
-      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000 })
+      controller.dispatch({ type: 'prepare-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000 })
       expect(raceSession.start).not.toHaveBeenCalled()
       expect(controller.snapshot().notice).toContain('Connect your Google account')
     } finally { controller.destroy(); vi.useRealTimers() }
@@ -334,7 +334,18 @@ describe('AppController', () => {
     try {
       controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'red', difficulty: 'hard', playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } } } })
       controller.dispatch({ type: 'open-cup' })
-      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000, showBestGhost: true })
+      const week = Date.UTC(2026, 10, 30) / 86400000
+      controller.dispatch({ type: 'start-weekly-cup', week })
+      expect(controller.snapshot().mode).toBe('home')
+      controller.dispatch({ type: 'prepare-weekly-cup', week })
+      expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'cup', car: 'blue', weeklyCup: { week, owner: '123' } })
+      expect(controller.snapshot().cup).toBeFalsy()
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'weekly' })
+      controller.dispatch({ type: 'prepare-weekly-cup', week })
+      const builds = { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } }
+      controller.dispatch({ type: 'save-player-builds', builds, car: 'blue' })
+      controller.dispatch({ type: 'start-weekly-cup', week })
       await vi.waitFor(() => expect(controller.snapshot().cup?.solo).toBe(true))
       const race = raceSession.snapshot()
       expect(race.setup).toMatchObject({ car: 'blue', mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], weeklyGhost: null })

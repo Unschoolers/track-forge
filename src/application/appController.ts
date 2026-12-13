@@ -368,6 +368,7 @@ export class AppController {
       case 'cup-remove-track':
       case 'cup-move-track':
       case 'start-cup':
+      case 'prepare-weekly-cup':
       case 'start-weekly-cup':
       case 'host-nearby-cup':
       case 'resume-cup':

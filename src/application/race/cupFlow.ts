@@ -13,7 +13,7 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
-type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
+type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'prepare-weekly-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
 
 type CupSubmissionRun = NonNullable<ReturnType<typeof completedCupSubmission>>
 interface CupPublicationRequest {
@@ -156,9 +156,12 @@ break
 
   private dispatchStartWeeklyCup(command: CupCommand): boolean {
     switch (command.type) {
+      case 'prepare-weekly-cup':
+        this.openWeeklyPreparation(command.week)
+        break
       case 'start-weekly-cup':
-void this.startWeekly(command.week)
-break
+        this.confirmWeeklyPreparation(command.week)
+        break
       default:
         return false
     }
@@ -303,12 +306,42 @@ case 'cup-discard-publication': {
     return this.dependencies.isOnline() && !cloud?.requiresReconnect?.() ? cloud?.snapshot()?.userId : undefined
   }
 
-  private prepareWeeklyStart(week: number): boolean {
+  private isCurrentWeeklyCup(week: number): boolean {
     if (!isWeeklyCupId(week) || week !== weeklyCupId(Date.now())) {
       this.update({ ...this.state, notice: 'The weekly championship changed. Reopen Cup to start this week.' })
       return false
     }
-    return this.validateCupTracks(weeklyCup(week).trackIds) && this.preserveStoredRewards() && this.preserveCompletedCheckpoint()
+    return true
+  }
+
+  private openWeeklyPreparation(week: number): void {
+    if (this.weeklyStart || this.state.overlay.type !== 'cup' || this.state.mode !== 'home') return
+    const owner = this.weeklyOwner()
+    if (!owner || !this.dependencies.cloud?.weeklyLeaderGhost) {
+      this.update({ ...this.state, notice: 'Connect your Google account in Profile and go online to enter the Weekly Cup.' })
+      return
+    }
+    if (!this.isCurrentWeeklyCup(week)) return
+    this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', car: weeklyCup(week).car,
+      weeklyCup: { week, owner } }, notice: null })
+  }
+
+  private confirmWeeklyPreparation(week: number): void {
+    const overlay = this.state.overlay
+    if (overlay.type !== 'garage' || overlay.weeklyCup?.week !== week || overlay.draft || this.weeklyStart) return
+    if (this.weeklyOwner() !== overlay.weeklyCup.owner) {
+      this.update({ ...this.state, notice: 'Account or connection changed. Reopen Cup to enter.' })
+      return
+    }
+    if (!this.isCurrentWeeklyCup(week)) return
+    // The existing Cup menu owns the loading state, failure feedback and cancellation.
+    this.update({ ...this.state, overlay: { type: 'cup', view: 'weekly' }, notice: null })
+    void this.startWeekly(week)
+  }
+
+  private prepareWeeklyStart(week: number): boolean {
+    return this.isCurrentWeeklyCup(week) && this.validateCupTracks(weeklyCup(week).trackIds) &&
+      this.preserveStoredRewards() && this.preserveCompletedCheckpoint()
   }
 
   private weeklyStartCurrent(controller: AbortController, overlay: AppSnapshot['overlay']): boolean {

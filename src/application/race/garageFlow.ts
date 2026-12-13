@@ -90,7 +90,10 @@ export class GarageFlow {
   private saveBuilds(command: Extract<AppCommand, { type: 'save-player-builds' }>): void {
     const overlay = this.state.overlay
     if (overlay.type !== 'garage') return
-    const builds = createPlayerBuilds(command.builds)
+    if (overlay.weeklyCup && overlay.car !== command.car) return
+    const builds = createPlayerBuilds(overlay.weeklyCup
+      ? { ...createPlayerBuilds(this.state.preferences.playerBuilds), [command.car]: command.builds[command.car] }
+      : command.builds)
     const preferences = { ...this.state.preferences, playerBuilds: builds }
     if (!this.dependencies.preferencesStore.save(preferences)) {
       this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: builds, car: command.car },

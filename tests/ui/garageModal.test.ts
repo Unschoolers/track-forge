@@ -87,6 +87,31 @@ describe('garage modal', () => {
     expect(retry.textContent).toBe('Retry')
   })
 
+  it('prepares only the featured car and starts the Cup only after a successful save', () => {
+    const save = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
+    const start = vi.fn()
+    const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save, raceAgain: start },
+      null, undefined, false, undefined, 'weekly-cup')
+    const control = (id: string) => {
+      const found = modal.querySelector<HTMLButtonElement>(`[data-action="${id}"]`)
+      if (!found) throw new Error('Missing control: ' + id)
+      return found
+    }
+    const launch = control('start-weekly-cup')
+    expect(launch.textContent).toBe('Start Weekly Cup')
+    expect(modal.querySelector('[data-action="garage-car-red"]')).toBeNull()
+    expect(modal.querySelector<HTMLElement>('.garage-mode-tabs')?.hidden).toBe(true)
+    control('garage-minus-braking').click()
+    control('garage-plus-speed').click()
+    expect(launch.textContent).toBe('Save & start Weekly Cup')
+    launch.click()
+    expect(start).not.toHaveBeenCalled()
+    launch.click()
+    expect(save).toHaveBeenLastCalledWith({ ...DEFAULT_PLAYER_BUILDS,
+      yellow: { ...DEFAULT_PLAYER_BUILDS.yellow, speed: 6, braking: 4 } }, 'yellow')
+    expect(start).toHaveBeenCalledOnce()
+  })
+
   it('saves neon immediately without a Done button', () => {
     const neon = vi.fn(() => true)
     const ledger = newQuestLedger(Date.UTC(2026, 10, 23))

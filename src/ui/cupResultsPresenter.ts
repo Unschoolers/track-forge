@@ -174,7 +174,7 @@ export class CupResultsPresenter {
       moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
       start: () => this.controller.dispatch({ type: 'start-cup' }),
       racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
-      startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
+      startWeekly: week => this.controller.dispatch({ type: 'prepare-weekly-cup', week }),
       resume: () => this.controller.dispatch({ type: 'resume-cup' }),
       ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
     }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,

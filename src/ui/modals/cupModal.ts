@@ -330,7 +330,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const start = hosting && actions.hostNearby
       ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
       : view === 'weekly' && weekly && actions.startWeekly
-        ? button(state.weeklyCupLoading ? 'Downloading leader…' : 'Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
+        ? button(state.weeklyCupLoading ? 'Downloading leader…' : 'Prepare for Cup', 'prepare-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
         : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
     start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly || !connected || Boolean(state.weeklyCupLoading)))
     frame.footer.append(start)
