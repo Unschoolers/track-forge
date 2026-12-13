@@ -1,3 +1,4 @@
+import { preserveLegacyReactions } from './driverProgress.js';
 import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../src/domain/progression/driverXp.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
@@ -51,7 +52,8 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
       throw new Error("Invalid Track Forge progress document.");
     }
     validateStoredCollections(resource);
-    return resource;
+    return resource.driverProgress === undefined ? resource :
+      { ...resource, driverProgress: preserveLegacyReactions(resource.driverProgress) };
   } catch (error) {
     if (isNotFoundError(error)) return null;
     throw error;
