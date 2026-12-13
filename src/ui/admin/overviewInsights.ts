@@ -1,3 +1,4 @@
+import { measureApi } from './healthPanel'
 import { createAdminOverviewPanel } from './overviewPanel'
 import { element } from '@/ui/dom'
 import { adminMetric, adminStatus } from './adminComponents'
@@ -32,13 +33,10 @@ export function overviewInsights(request: OverviewRequest, open: (id: string) =>
       return result
     } },
     { label: 'Service health', id: 'health', read: async () => {
-      const start = performance.now()
-      const data = await request('health')
-      if (!data || typeof data !== 'object' || !('status' in data) || data.status !== 'ok' ||
-        !('checkedAt' in data) || typeof data.checkedAt !== 'number' || !Number.isFinite(data.checkedAt)) throw new Error('Invalid health response.')
+      const { roundTrip, checkedAt } = await measureApi(() => request('health'))
       const result = element('div')
       result.append(adminStatus('API reachable', 'healthy'), element('p', 'admin-muted',
-        Math.round(performance.now() - start) + ' ms · ' + new Date(data.checkedAt).toLocaleTimeString()))
+        roundTrip + ' ms · ' + checkedAt.toLocaleTimeString()))
       return result
     } },
     { label: 'Next private draft', id: 'draft', read: async () => upcomingDraft(await request('cup-drafts'), Date.now()) },

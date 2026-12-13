@@ -1,4 +1,3 @@
-import { adminMetric } from './adminComponents'
 import { createUiSurface, element } from '@/ui/dom'
 
 interface WindowCount { days: 7 | 30 | 90; count: number }
@@ -14,19 +13,37 @@ export function decodeActivity(value: unknown): ActivityResponse {
 }
 
 export function createAnalyticsPanel(request: (body?: Record<string, unknown>) => Promise<unknown>, isCurrent: () => boolean): HTMLElement {
-  const panel = createUiSurface('section', 'admin-case', 'dense')
+  const panel = createUiSurface('section', 'admin-case admin-analytics-panel', 'dense')
   panel.setAttribute('aria-label', 'Gameplay activity analytics')
   const status = element('p', 'admin-muted', 'Loading activity…')
   status.setAttribute('role', 'status')
-  const metrics = element('div', 'admin-analytics-metrics')
+  const metrics = element('div', 'admin-analytics-rows')
+  metrics.setAttribute('aria-label', 'Estimated active players by rolling window')
   const caveat = element('p', 'admin-muted')
-  panel.append(element('h2', '', 'Player activity'), status, metrics, caveat)
+  panel.append(element('h2', '', 'Estimated active players'), status, metrics, caveat)
   void request().then(value => {
     if (!isCurrent()) return
     const result = decodeActivity(value)
-    metrics.replaceChildren(...result.windows.map(({ days, count }) => adminMetric('Active players · ' + days + ' days', count)))
+    const scale = Math.max(1, ...result.windows.map(({ count }) => count))
+    metrics.replaceChildren(...result.windows.map(({ days, count }) => {
+      const row = element('div', 'admin-analytics-row')
+      const label = element('span', 'admin-analytics-label', days + ' days')
+      const track = element('div', 'admin-analytics-track')
+      const bar = element('div', 'admin-analytics-bar')
+      const percentage = count / scale * 100
+      bar.style.setProperty('--activity-fill-percent', percentage + '%')
+      bar.setAttribute('role', 'meter')
+      bar.setAttribute('aria-label', 'Estimated active players over ' + days + ' days')
+      bar.setAttribute('aria-valuemin', '0')
+      bar.setAttribute('aria-valuemax', String(scale))
+      bar.setAttribute('aria-valuenow', String(count))
+      track.append(bar)
+      const amount = element('strong', 'admin-analytics-value', String(count))
+      row.append(label, track, amount)
+      return row
+    }))
     caveat.textContent = result.caveat
-    status.textContent = 'Activity summary refreshed.'
+    status.textContent = 'Each period ends today. The same player can appear in all three.'
   }).catch(error => {
     if (!isCurrent()) return
     status.textContent = error instanceof Error ? error.message : 'Activity analytics unavailable.'
