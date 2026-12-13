@@ -302,13 +302,15 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
   }
 
+  function isPaintSubpage(): boolean { return activeTab === 'collection' || activeTab === 'history' }
+
   function updateCollectionTabs(): void {
     performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
-    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || activeTab === 'collection' || activeTab === 'history'))
-    collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection' || activeTab === 'history'))
+    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || isPaintSubpage()))
+    collectionTab.setAttribute('aria-pressed', String(isPaintSubpage()))
     collectionTab.disabled = !paintSnapshot || Boolean(paintSnapshot.unavailable)
-    workspace.hidden = tabs.hidden = layout.hidden = activeTab === 'collection' || activeTab === 'history' || activeTab === 'reactions'
-    collectionPanel.hidden = activeTab !== 'collection' && activeTab !== 'history'
+    workspace.hidden = tabs.hidden = layout.hidden = isPaintSubpage() || activeTab === 'reactions'
+    collectionPanel.hidden = !isPaintSubpage()
     if (activeTab === 'collection' && paintSnapshot) {
       collectionPanel.replaceChildren(paintSnapshot.unavailable
         ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')
@@ -324,6 +326,25 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         historyReturn === 'paint' ? 'Back to appearance' : 'Back to collection')
       collectionPanel.replaceChildren(history.root)
     }
+  }
+
+  function updateReactionPanel(): void {
+    reactionTab.setAttribute('aria-pressed', String(activeTab === 'reactions'))
+    reactionSection.hidden = activeTab !== 'reactions'
+    if (activeTab === 'reactions' && actions.reactions) {
+      if (!reactionPanel) { reactionPanel = createGarageReactionPanel(actions.reactions); reactionSection.append(reactionPanel.root) }
+      else reactionPanel.refresh()
+    }
+  }
+
+  function updateFooter(edits: number): void {
+    reset.hidden = save.hidden = activeTab !== 'performance'
+    save.disabled = edits === 0
+    raceAgain.hidden = !rematch || isPaintSubpage() || activeTab === 'reactions'
+    raceAgain.disabled = !pauseRetry && edits > 0
+    if (pauseRetry) raceAgain.textContent = edits ? 'Save & retry' : 'Retry'
+    status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
+      activeTab === 'reactions' ? '' : paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
   }
 
   function update(): void {
@@ -411,12 +432,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     updateStatRows()
     const edits = CAR_IDS.filter(changed).length
     updateCollectionTabs()
-    reactionTab.setAttribute('aria-pressed', String(activeTab === 'reactions'))
-    reactionSection.hidden = activeTab !== 'reactions'
-    if (activeTab === 'reactions' && actions.reactions) {
-      if (!reactionPanel) { reactionPanel = createGarageReactionPanel(actions.reactions); reactionSection.append(reactionPanel.root) }
-      else reactionPanel.refresh()
-    }
+    updateReactionPanel()
     outfitTab.hidden = false
     outfitTab.setAttribute('aria-pressed', String(activeTab === 'outfits'))
     outfitPanel.hidden = activeTab !== 'outfits'
@@ -581,13 +597,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     layout.classList.toggle('garage-layout--tune', activeTab === 'performance')
     panel.hidden = activeTab !== 'performance'
     paintPanel.hidden = activeTab !== 'paint'
-    reset.hidden = save.hidden = activeTab !== 'performance'
-    save.disabled = edits === 0
-    raceAgain.hidden = !rematch || activeTab === 'collection' || activeTab === 'history' || activeTab === 'reactions'
-    raceAgain.disabled = !pauseRetry && edits > 0
-    if (pauseRetry) raceAgain.textContent = edits ? 'Save & retry' : 'Retry'
-    status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
-      activeTab === 'reactions' ? '' : paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
+    updateFooter(edits)
     modeTabs.hidden = !confirmation.hidden
     if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = reactionSection.hidden = true; frame.footer.hidden = true }
     else frame.footer.hidden = false
