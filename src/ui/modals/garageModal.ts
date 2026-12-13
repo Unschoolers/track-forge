@@ -328,6 +328,18 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     }
   }
 
+  function updateFooter(edits: number): void {
+    reset.hidden = save.hidden = activeTab !== 'performance'
+    save.disabled = edits === 0
+    raceAgain.hidden = !rematch || activeTab === 'collection' || activeTab === 'history'
+    raceAgain.disabled = !saveOnStart && edits > 0
+    if (saveOnStart) raceAgain.textContent = edits || retrySaveRequired
+      ? weeklyPreparation ? 'Save & start Weekly Cup' : 'Save & retry'
+      : startLabel
+    status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
+      paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
+  }
+
   function update(): void {
     paintTab.hidden = collectionTab.hidden = !paintSnapshot
     if (!paintSnapshot && activeTab !== 'performance' && activeTab !== 'outfits') { clearHistory(); activeTab = 'performance' }
@@ -577,15 +589,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     layout.classList.toggle('garage-layout--tune', activeTab === 'performance')
     panel.hidden = activeTab !== 'performance'
     paintPanel.hidden = activeTab !== 'paint'
-    reset.hidden = save.hidden = activeTab !== 'performance'
-    save.disabled = edits === 0
-    raceAgain.hidden = !rematch || activeTab === 'collection' || activeTab === 'history'
-    raceAgain.disabled = !saveOnStart && edits > 0
-    if (saveOnStart) raceAgain.textContent = edits || retrySaveRequired
-      ? weeklyPreparation ? 'Save & start Weekly Cup' : 'Save & retry'
-      : startLabel
-    status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
-      paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
+    updateFooter(edits)
     modeTabs.hidden = tuneOnly || !confirmation.hidden
     if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = true; frame.footer.hidden = true }
     else frame.footer.hidden = false

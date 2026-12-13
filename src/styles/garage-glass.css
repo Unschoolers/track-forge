@@ -133,7 +133,7 @@
 }
 #app .garage-modal .modal-footer:not(:has([data-action='garage-save']:not([hidden]))) { grid-template-columns: 1fr; }
 .garage-save-status { grid-column: 1 / -1; margin: 0; text-align: center; color: var(--menu-muted); font-size: .78rem; }
-.garage-modal [data-action='garage-race-again'] { grid-column: 1 / -1; }
+.garage-modal :is([data-action='garage-race-again'], [data-action='start-weekly-cup']) { grid-column: 1 / -1; }
 .garage-leave-confirmation { display: grid; gap: .65rem; width: min(100%, 28rem); justify-self: center; padding: 1rem; }
 .garage-leave-confirmation h3 { margin: 0; }
 @media (max-width: 640px) and (orientation: portrait) {

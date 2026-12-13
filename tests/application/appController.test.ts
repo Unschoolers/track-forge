@@ -332,7 +332,7 @@ describe('AppController', () => {
     const cloud = { snapshot: () => ({ userId: '123', progress: null }), weeklyLeaderGhost: async () => null } as unknown as CloudProgressPort
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
     try {
-      controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'red', difficulty: 'hard', playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } } } })
+      controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'red', difficulty: 'hard' } })
       controller.dispatch({ type: 'open-cup' })
       const week = Date.UTC(2026, 10, 30) / 86400000
       controller.dispatch({ type: 'start-weekly-cup', week })
@@ -343,8 +343,9 @@ describe('AppController', () => {
       controller.dispatch({ type: 'close-overlay' })
       expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'weekly' })
       controller.dispatch({ type: 'prepare-weekly-cup', week })
-      const builds = { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } }
+      const builds = { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 }, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 8, acceleration: 2 } }
       controller.dispatch({ type: 'save-player-builds', builds, car: 'blue' })
+      expect(controller.snapshot().preferences.playerBuilds?.red).toEqual(DEFAULT_PLAYER_BUILDS.red)
       controller.dispatch({ type: 'start-weekly-cup', week })
       await vi.waitFor(() => expect(controller.snapshot().cup?.solo).toBe(true))
       const race = raceSession.snapshot()

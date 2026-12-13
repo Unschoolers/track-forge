@@ -2,7 +2,7 @@ import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Preferences, PreferencesStore } from '@/application/ports/storage'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
-import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
@@ -92,7 +92,7 @@ export class GarageFlow {
     if (overlay.type !== 'garage') return
     if (overlay.weeklyCup && overlay.car !== command.car) return
     const builds = createPlayerBuilds(overlay.weeklyCup
-      ? { ...createPlayerBuilds(this.state.preferences.playerBuilds), [command.car]: command.builds[command.car] }
+      ? { ...createPlayerBuilds(this.state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS), [command.car]: command.builds[command.car] }
       : command.builds)
     const preferences = { ...this.state.preferences, playerBuilds: builds }
     if (!this.dependencies.preferencesStore.save(preferences)) {
