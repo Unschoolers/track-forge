@@ -31,7 +31,7 @@ export class CareerPresenter {
     const receipt = state.careerRedemption
     if (!receipt) {
       if (previous !== 'career') {
-        const target = overlay.querySelector<HTMLElement>('.career-next-reward')
+        const target = overlay.querySelector<HTMLElement>('.career-node[data-featured="true"]')
         target?.scrollIntoView?.({ block: 'nearest' })
       }
       return undefined
