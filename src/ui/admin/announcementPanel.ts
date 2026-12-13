@@ -66,7 +66,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   }, 'tf-menu-action tf-menu-action--primary')
   const closeComposer = button('Close composer', 'admin-announcements-close', () => {
     if (busy || draftId) return
-    if ((editing || title.value.trim() || body.value.trim() || cans.value !== '0') && !window.confirm('Discard this draft?')) return
+    if ((editing || title.value.trim() || body.value.trim() || cans.value !== '0' || liveChallenge.enabled) && !window.confirm('Discard this draft?')) return
     resetComposer()
     hideComposer()
   }, 'tf-menu-action')
