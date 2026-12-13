@@ -13,7 +13,7 @@ import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
-import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
+import { decodePaintHistory, decodePaintTransaction, paintConversionSourceId, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
@@ -350,7 +350,9 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
   }
   async convertPaint(car: CarId, color: PaintColor) {
-    return this.request('paint-convert', { car, color, expectedRevision: this.revision(), expectedCost: PAINT_CONVERSION_COST })
+    const expectedRevision = this.revision()
+    const sourceId = paintConversionSourceId(car, color, expectedRevision)
+    return this.request('paint-convert', { car, color, expectedRevision, expectedCost: PAINT_CONVERSION_COST }, undefined, sourceId)
   }
   acknowledgeRacerCard(week: number) { return this.request('card-reveal', { week }) }
   async equipOutfit(car: CarId, outfitId: string, revealWeek?: number) {
@@ -924,7 +926,7 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.mode !== 'discover' || action === 'inventory' || Boolean(this.account && !this.account.authOnly)
   }
 
-  private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
+  private async request(action: string, body?: unknown, signal?: AbortSignal, expectedSourceId?: string): Promise<CloudAccount> {
     signal?.throwIfAborted()
     if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
     const token = this.token
@@ -936,7 +938,11 @@ export class CloudProgressClient implements CloudProgressPort {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }, token, generation, async response => {
-      return decodeAccountResponse(response, action, () => this.userId)
+      const account = await decodeAccountResponse(response, action, () => this.userId)
+      if (expectedSourceId !== undefined && (account.transaction?.sourceId !== expectedSourceId || account.transaction.id !== `paint:${expectedSourceId}`)) {
+        throw new Error('Cloud paint conversion receipt does not match the confirmed exchange.')
+      }
+      return account
     }, signal)
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
