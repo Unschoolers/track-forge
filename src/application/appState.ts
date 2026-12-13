@@ -177,6 +177,7 @@ export type AppCommand =
   | { readonly type: 'open-account-welcome' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
   | { readonly type: 'claim-cloud-quests'; readonly claims: readonly QuestClaim[]; readonly period?: QuestPeriod | undefined }
+  | { readonly type: 'claim-live-event'; readonly eventId: string }
   | { readonly type: 'refresh-cloud-gameplay' }
   | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
   | { readonly type: 'convert-car-paint'; readonly car: CarId; readonly color: PaintColor }
