@@ -1,11 +1,13 @@
 import { isCarId } from '../carId.js'
 import { PAINT_CONVERSION_COST, nextPaintRarity, PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
 
-import { driverLevel, driverLevelRewardCans } from './driverXp.js'
+import { MAX_DRIVER_LEVEL, driverLevelRewardCans } from './driverXp.js'
 
 export interface DriverRewardLevels {
   readonly from: number
   readonly to: number
+  /** Absent means the historical uncapped policy. */
+  readonly policy?: 2
 }
 
 const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion', 'driver-level-reward', 'live-event-reward'] as const
@@ -60,8 +62,9 @@ function decodePaintDelta(raw: unknown, type: PaintTransaction['type']): PaintTr
 function decodeDriverRewardLevels(value: unknown): DriverRewardLevels | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const v = value as Record<string, unknown>
-  if (!integerInRange(v.from, 0) || !integerInRange(v.to, v.from + 1, driverLevel(Number.MAX_SAFE_INTEGER).level)) return undefined
-  return { from: v.from, to: v.to }
+  if (!integerInRange(v.from, 0) || !integerInRange(v.to, v.from + 1, MAX_DRIVER_LEVEL)) return undefined
+  if (v.policy !== undefined && v.policy !== 2) return undefined
+  return { from: v.from, to: v.to, ...(v.policy === 2 ? { policy: 2 as const } : {}) }
 }
 
 export function validDriverLevelReward(sourceId: string, delta: PaintTransaction['delta'], levels: unknown): boolean {
@@ -69,7 +72,7 @@ export function validDriverLevelReward(sourceId: string, delta: PaintTransaction
   if (!range || range.from !== range.to - 1 || sourceId !== 'driver:level:' + range.to) return false
   const amounts = Object.values(delta)
   return amounts.every(amount => typeof amount === 'number' && Number.isSafeInteger(amount) && amount > 0) &&
-    amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0) === driverLevelRewardCans(range.from, range.to)
+    amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0) === driverLevelRewardCans(range.from, range.to, range.policy ?? 1)
 }
 
 function decodeRewardMetadata(type: PaintTransactionType, sourceId: string, delta: PaintTransaction['delta'], rawLevels: unknown): Pick<PaintTransaction, 'driverLevels'> | null {
