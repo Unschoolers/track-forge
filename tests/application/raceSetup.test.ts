@@ -21,6 +21,14 @@ describe('race setup policies', () => {
     expect(retuneRaceSetup(tuned, { ...prefs, playerBuilds: DEFAULT_PLAYER_BUILDS })).toEqual(original)
   })
 
+  it('replaces the previous build with the swapped car build without changing race conditions', () => {
+    const original = raceSetupFromPreferences(track, prefs, 'night', () => 0, 'snowstorm')
+    const builds = { ...DEFAULT_PLAYER_BUILDS, green: { ...DEFAULT_PLAYER_BUILDS.green, speed: 6, braking: 4 } }
+    const tuned = retuneRaceSetup(original, { ...prefs, playerBuilds: builds })
+    expect(tuned.playerTuning).toBeDefined()
+    expect(retuneRaceSetup({ ...tuned, car: 'red' }, { ...prefs, playerBuilds: builds })).toEqual({ ...original, car: 'red' })
+  })
+
   it('applies a changed allocation to ranked solo modes and snapshots the selected car', () => {
     const builds = { ...DEFAULT_PLAYER_BUILDS, green: { ...DEFAULT_PLAYER_BUILDS.green, speed: 6, braking: 4 } }
     const changed = { ...prefs, playerBuilds: builds }

@@ -889,7 +889,7 @@ describe('race UI flow', () => {
     expect(controls.snapshot()).toMatchObject({ steering: 0, braking: false })
   })
 
-  it('renders authoritative results with retry and edit actions', () => {
+  it('renders authoritative results with contextual swap and retry actions', () => {
     const { root, controller, updateApp, updateRace } = setup()
     updateRace({
       ...raceSnapshot({ phase: 'finished', elapsed: 62.5 }),
@@ -935,11 +935,15 @@ describe('race UI flow', () => {
     root.querySelector<HTMLButtonElement>('.modal-footer [data-action="results-home"]')?.click()
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'go-home' })
     root.querySelector<HTMLButtonElement>('[data-action="retry-race"]')?.click()
-    root.querySelector<HTMLButtonElement>('[data-action="edit-race-track"]')
-      ?.click()
-
+    expect(root.querySelector('[data-action="edit-race-track"]')).toBeNull()
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'restart-race' })
-    expect(controller.dispatch).toHaveBeenCalledWith({ type: 'open-editor' })
+    const swap = requiredElement(root, '[data-action="swap-car-and-retry"]')
+    expect(swap.classList.contains('button-primary')).toBe(true)
+    swap.click()
+    requiredElement(root, '[data-action="cancel-car-swap"]').click()
+    requiredElement(root, '[data-action="swap-car-and-retry"]').click()
+    requiredElement(root, '[data-action="car-red"]').click()
+    expect(controller.dispatch).toHaveBeenCalledWith({ type: 'swap-car-and-retry', car: 'red' })
   })
 
   it('dispatches Abandon Race from pause instead of Home', () => {

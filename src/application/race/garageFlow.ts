@@ -3,7 +3,7 @@ import type { Preferences, PreferencesStore } from '@/application/ports/storage'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
-import { garagePauseAvailable, garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
+import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
 interface GarageFlowDependencies {
@@ -36,6 +36,10 @@ export class GarageFlow {
         break
       case 'save-player-builds':
         this.saveBuilds(command)
+        break
+      case 'swap-car-and-retry':
+        if (this.state.overlay.type === 'results' && this.canTuneRace('results') &&
+            carSwapAvailable(this.dependencies.raceSession.snapshot())) this.startGarageRematch(this.state.preferences, command.car)
         break
       case 'garage-race-again':
         if (this.canRetryFromGarage()) this.startGarageRematch(this.state.preferences)
@@ -121,13 +125,13 @@ export class GarageFlow {
     this.dependencies.cloud.refreshCloudGameplay()
   }
 
-  private startGarageRematch(preferences: Preferences): void {
+  private startGarageRematch(preferences: Preferences, car?: Preferences['car']): void {
     const race = this.dependencies.raceSession.snapshot()
     if (!race.track || !race.setup) {
       this.dependencies.update({ ...this.state, preferences, notice: 'The previous race is no longer available.' })
       return
     }
-    this.dependencies.raceSession.start(race.track, retuneRaceSetup(race.setup, preferences))
+    this.dependencies.raceSession.start(race.track, retuneRaceSetup(car === undefined ? race.setup : { ...race.setup, car }, preferences))
     this.dependencies.rememberRace()
     this.dependencies.update({ ...this.state, preferences, paused: false, newTimeMedal: null, overlay: { type: 'none' }, notice: null })
   }

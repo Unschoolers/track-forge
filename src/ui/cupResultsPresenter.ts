@@ -11,7 +11,7 @@ import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/compone
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { garageRematchAvailable } from '@/application/race/raceSetup'
+import { carSwapAvailable, garageRematchAvailable } from '@/application/race/raceSetup'
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
 import { updateStandings } from '@/ui/components/scoreboard'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -257,8 +257,10 @@ export class CupResultsPresenter {
       submitRanked: () => this.controller.dispatch({ type: 'submit-ranked-race' }),
       challengeFriend: this.completedFriendChallenge(state),
       changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
-      edit: () => this.controller.dispatch({ type: 'open-editor' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
+      swap: !state.rankedRun && !state.cup && setup && carSwapAvailable(this.runtime.raceSession.snapshot())
+        ? { car: setup.car, masteredCars: trackMastery(state.career, track ?? null)?.winningCars,
+          select: car => this.controller.dispatch({ type: 'swap-car-and-retry', car }) } : undefined,
       garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
