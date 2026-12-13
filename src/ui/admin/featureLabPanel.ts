@@ -53,10 +53,9 @@ function vehiclePreview(feature: SeasonalFeature<'vehicle-skin'>): HTMLElement {
 
 function liveChallengePreview(feature: SeasonalFeature<'live-challenge'>): HTMLElement {
   const challenge = feature.definition
-  const car = challenge.car === null ? 'Any car' : CAR_SPECS[challenge.car].name
   const section = createUiSurface('section', 'admin-case', 'dense')
   section.append(
-    element('h3', '', car + ' live challenge'),
+    element('h3', '', feature.preview.title + ' live challenge'),
     element('p', '', (challenge.objective === 'win' ? 'Win ' : 'Finish ') + challenge.target + ' races in ' + challenge.durationHours + ' hours'),
     element('p', '', 'Reward: ' + challenge.rewardCount + ' ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'),
     element('p', 'admin-muted', 'Read-only preview · no progress or reward is recorded.'),
