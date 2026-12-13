@@ -222,17 +222,16 @@ function advanceTickCheckpointProgressAndRoadRecovery(
   return { vehicles: progressed, missedCheckpoint }
 }
 
-function routeSampleDistance(index: number, reference: number, count: number): number {
+function routeSampleDistance(index: number, reference: number, path: RaceState['path']): number {
   const delta = Math.abs(index - reference)
-  return Math.min(delta, count - delta)
+  return path.closed ? Math.min(delta, path.points.length - delta) : delta
 }
 
 function recoveryArmTransition(state: RaceState, vehicle: RaceVehicle, context: ReturnType<typeof raceVehicleContext>) {
-  const count = state.path.points.length
-  const unrelatedArm = Boolean(vehicle.player && state.path.closed &&
-    routeSampleDistance(vehicle.pathIndex, context.nearest.index, count) > PLAYER_ROUTE_WINDOW)
+  const unrelatedArm = Boolean(vehicle.player &&
+    routeSampleDistance(vehicle.pathIndex, context.nearest.index, state.path) > PLAYER_ROUTE_WINDOW)
   const travelledOnNewArm = vehicle.recoveryReacquiredIndex !== undefined && context.onRoad &&
-    routeSampleDistance(context.nearest.index, vehicle.recoveryReacquiredIndex, count) > PLAYER_ROUTE_WINDOW
+    routeSampleDistance(context.nearest.index, vehicle.recoveryReacquiredIndex, state.path) > PLAYER_ROUTE_WINDOW
   return {
     unrelatedArm,
     progressIndex: unrelatedArm ? vehicle.pathIndex : context.nearest.index,
@@ -291,7 +290,7 @@ function advanceRoadProgress(
     if (vehicle.player) missedCheckpoint = progress.missedCheckpoint
     else if (progress.missedCheckpoint || previous.missedCheckpoint) updated = { ...updated, missedCheckpoint: progress.missedCheckpoint }
   }
-  if (vehicle.player && state.path.closed) {
+  if (vehicle.player) {
     updated = { ...updated, pathIndex: context.nearest.index, pathDistance: context.nearest.point.distance,
       recoveryAnchorIndex: frame.recoveryAnchorIndex, recoveryReacquiredIndex: frame.recoveryReacquiredIndex }
   }

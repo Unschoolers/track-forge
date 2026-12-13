@@ -37,3 +37,7 @@ Gate geometry uses the same centered tangent as the road ribbon, for both painte
 At a sharp bend, the gate span follows the connected local road-support cross-section, not a fixed straight-road half-width. Only contiguous samples in the gate's route window may extend that span; disconnected road arms cannot extend it. The same 10-unit grace is applied to the resulting timing span. Painted stripes use the same cross-section at their visible width.
 
 The Recover HUD action uses a 56 CSS-pixel minimum height and additional responsive spacing above the pedals. Existing paint-only gameplay material, handedness and input bindings remain unchanged.
+
+### Physical road re-entry on open stages
+
+A human car that leaves the followed road can regain physical contact with another reachable road sample on a point-to-point stage, even outside the local route window. The open-stage fallback indexes immutable road samples lazily and only checks neighboring cells; it never changes route association merely because a distant sample is nearest while the car remains on grass. Existing elevation checks still reject an overhead deck. A discontinuous rejoin retains the previous recovery anchor and uses the prior route index for the timing-gate sweep on that tick; subsequent motion on the new road still requires the actual pending gate. No change to gate width, order, missed-gate recovery, rival tuning, or saved format.

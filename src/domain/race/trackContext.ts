@@ -224,7 +224,37 @@ function roadAboveVehicle(
   )
 }
 
-/** Search globally only after the previously followed road is left. */
+// Open stages can be long. Build a lazy, path-owned spatial lookup only when
+// the local road is lost; query just the cells within the support radius.
+type IndexedRoadSample = readonly [number, RoadPath['points'][number]]
+const openRoadContactCells = new WeakMap<RoadPath, Map<string, IndexedRoadSample[]>>()
+
+function roadContactCellKey(x: number, y: number): string { return x + ':' + y }
+
+function* openRoadContactCandidates(path: RoadPath, vehicle: Vector2): Iterable<IndexedRoadSample> {
+  const size = ROAD_GEOMETRY.onRoadRadius
+  let cells = openRoadContactCells.get(path)
+  if (!cells) {
+    cells = new Map()
+    for (const [index, point] of path.points.entries()) {
+      const key = roadContactCellKey(Math.floor(point.x / size), Math.floor(point.y / size))
+      const cell = cells.get(key)
+      if (cell) cell.push([index, point])
+      else cells.set(key, [[index, point]])
+    }
+    openRoadContactCells.set(path, cells)
+  }
+  const x = Math.floor(vehicle.x / size)
+  const y = Math.floor(vehicle.y / size)
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const cell = cells.get(roadContactCellKey(x + dx, y + dy))
+      if (cell) yield* cell
+    }
+  }
+}
+
+/** Search beyond the route window only after the previously followed road is left. */
 function reacquireRoad(
   path: RoadPath,
   vehicle: Pick<RaceVehicle, 'x' | 'y' | 'z'>,
@@ -232,7 +262,8 @@ function reacquireRoad(
 ): NearestPathPoint | undefined {
   let nearest: NearestPathPoint | undefined
   let compatible: NearestPathPoint | undefined
-  for (const [index, point] of path.points.entries()) {
+  const candidates = path.closed ? path.points.entries() : openRoadContactCandidates(path, vehicle)
+  for (const [index, point] of candidates) {
     const distance = Math.hypot(point.x - vehicle.x, point.y - vehicle.y)
     if (!nearest || distance < nearest.distance) {
       nearest = { index, point, distance }
@@ -245,7 +276,7 @@ function reacquireRoad(
       compatible = { index, point, distance }
     }
   }
-  return compatible ?? nearest
+  return compatible ?? (path.closed ? nearest : undefined)
 }
 
 /** Check other crossing arms only when the followed deck is above the car. */
@@ -294,9 +325,9 @@ function resolveRoadContact(path: RoadPath, vehicle: RoadContactVehicle, previou
   let nearest = local
   let roadSurface = path.roadSurface.at(local.index, vehicle)
   if (vehicle.player !== false) {
-    if (path.closed && local.distance > ROAD_GEOMETRY.onRoadRadius) {
+    if (local.distance > ROAD_GEOMETRY.onRoadRadius) {
       const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight)
-      if (reacquired && (reacquired.distance <= ROAD_GEOMETRY.onRoadRadius || local.distance > 72)) {
+      if (reacquired && (reacquired.distance <= ROAD_GEOMETRY.onRoadRadius || (path.closed && local.distance > 72))) {
         nearest = reacquired
         roadSurface = path.roadSurface.at(nearest.index, vehicle)
       }
