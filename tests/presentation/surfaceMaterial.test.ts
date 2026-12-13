@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { applyMaterial, groundSnowBanks, groundSnowDetail, materialPatches, snowContactShadow } from '@/presentation/surfaceMaterial'
 
@@ -8,7 +9,7 @@ describe('shared surface weathering', () => {
     const image = {} as CanvasImageSource
     applyMaterial(context, 'snow', { x: 0, y: 0, width: 256, height: 256 }, { night: false, surface: 'road', snowImage: image })
     expect(drawImage).toHaveBeenCalled()
-    expect(vi.mocked(context.fillRect).mock.invocationCallOrder[0]).toBeLessThan(drawImage.mock.invocationCallOrder[0]!)
+    expect(vi.mocked(context.fillRect).mock.invocationCallOrder[0]).toBeLessThan(requireFixture(drawImage.mock.invocationCallOrder[0]))
     expect(drawImage.mock.calls.every(call => call[0] === image)).toBe(true)
     expect(new Set(drawImage.mock.calls.map(call => `${call[1]}:${call[2]}`)).size).toBe(16)
     expect(drawImage.mock.calls.every(call => call[3] === 128 && call[4] === 128 && call[7] === call[8])).toBe(true)
@@ -31,7 +32,7 @@ describe('shared surface weathering', () => {
     applyMaterial(context as unknown as CanvasRenderingContext2D, 'snow', { x: 0, y: 0, width: 256, height: 256 }, { night: false, surface: 'ground', snowImage: image })
     expect(context.fillRect.mock.calls.length).toBeGreaterThan(1)
     expect(context.createRadialGradient).toHaveBeenCalled()
-    expect(context.fillRect.mock.invocationCallOrder.at(-1)).toBeLessThan(context.drawImage.mock.invocationCallOrder[0]!)
+    expect(context.fillRect.mock.invocationCallOrder.at(-1)).toBeLessThan(requireFixture(context.drawImage.mock.invocationCallOrder[0]))
     expect(alphas.length).toBeGreaterThan(10)
     expect(Math.min(...alphas)).toBeGreaterThanOrEqual(.5)
     expect(Math.max(...alphas)).toBeGreaterThan(.8)

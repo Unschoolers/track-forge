@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { asTrackId } from '@/domain/model'
@@ -146,7 +147,7 @@ describe('single ruleset storage upgrade', () => {
     const { values, storage } = memory()
     const repository = new BrowserPreferencesRepository(storage)
     expect(repository.save({ ...DEFAULT_PREFERENCES, car: 'red', pedalMode: 'manual', favoriteTrackIds: ['favorite'] })).toBe(true)
-    const snapshot = JSON.parse(values.get(STORAGE_KEYS.preferencesSnapshot)!)
+    const snapshot = JSON.parse(requireFixture(values.get(STORAGE_KEYS.preferencesSnapshot)))
     delete snapshot.values[STORAGE_KEYS.pedalMode]
     snapshot.values['trackforge-handling-mode'] = 'simulation'
     values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
