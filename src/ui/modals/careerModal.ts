@@ -43,7 +43,7 @@ function careerReactionReward(level: number, progress: DriverProgressSnapshot): 
   const id = (Object.keys(CAREER_REACTIONS) as CareerReaction[]).find(id => CAREER_REACTIONS[id].level === level)
   if (!id) return undefined
   const row = element('span', 'career-reaction-reward')
-  row.append(createRaceReaction(id, true), element('small', undefined, CAREER_REACTIONS[id].label + (ownsReaction(id, progress.totalXp, progress.legacyReactionLevel) ? ' · Unlocked' : ' · Reaction unlock')))
+  row.append(createRaceReaction(id, true), element('small', undefined, CAREER_REACTIONS[id].label + (ownsReaction(id, progress) ? ' · Unlocked' : ' · Reaction unlock')))
   return row
 }
 
@@ -72,7 +72,7 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
     control.disabled = career.readOnly
     control.setAttribute('aria-label', 'Claim level ' + level + ' reward')
     row.append(control)
-  } else row.append(element('span', 'career-node-status', claimed ? '✓ Claimed' : 'Locked'))
+  } else row.append(element('span', 'career-node-status', claimed ? (level > current ? '✓ Previously claimed' : '✓ Claimed') : 'Locked'))
   node.append(marker, row)
   return node
 }
@@ -87,8 +87,9 @@ function rewardPath(career: Career, claim: CareerActions['claim']): HTMLElement 
   const first = pending[0] ?? next ?? Math.min(maximum, current + 1)
   const complete = current === maximum && pending.length === 0
   const section = createUiSurface('section', 'career-rewards', 'dense')
-  const featuredLabel = complete ? 'Career complete' : pending.length ? 'Next unclaimed reward' : next === undefined ? 'Next checkpoint' : 'Next level reward'
-  section.append(element('p', 'career-section-caption', pending.length ? `${pending.length} earned rewards available to claim.` : complete ? 'All Career rewards claimed.' : 'Keep racing to reach the next milestone. Previously claimed rewards remain claimed.'), list)
+  const featuredLabel = complete ? 'Career complete' : pending.length ? 'Next unclaimed reward' : next === undefined ? 'Next checkpoint' : next > current + 1 ? 'Next unclaimed reward' : 'Next level reward'
+  const caption = pending.length ? `${pending.length} earned rewards available to claim.` : complete ? 'All Career rewards claimed.' : 'Keep racing to reach the next milestone.'
+  section.append(element('p', 'career-section-caption', caption), list)
   const more = createMenuAction('Explore more levels', 'career-more-levels', () => appendLevels(5))
   let displayed = 0
   function appendLevels(count: number): void {
