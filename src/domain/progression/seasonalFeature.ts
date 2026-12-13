@@ -33,7 +33,7 @@ interface SeasonalFeatureTypes {
   'weekly-rotation': { definition: { readonly startWeek: number; readonly firstCycle: readonly CarId[]; readonly cycle: readonly CarId[] }; preview: { readonly mode: 'calendar' } }
   'paint-boost': { definition: { readonly normal: readonly [number, number, number, number]; readonly featured: readonly [number, number, number, number] }; preview: { readonly mode: 'featured-car' } }
   'seasonal-quest': { definition: SeasonalQuestDefinition; preview: { readonly mode: 'activity' } }
-  'live-challenge': { definition: LiveChallenge; preview: { readonly mode: 'read-only' } }
+  'live-challenge': { definition: LiveChallenge; preview: { readonly mode: 'read-only'; readonly title: string } }
 }
 export type SeasonalFeatureKind = keyof SeasonalFeatureTypes
 export type SeasonalFeature<K extends SeasonalFeatureKind = SeasonalFeatureKind> = {
