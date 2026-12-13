@@ -130,7 +130,8 @@ export function createLiveChallengeFields() {
   function update() {
     const active = fields.enabled.checked
     fieldset.hidden = !active
-    fieldset.disabled = !active
+    fieldset.disabled = fields.enabled.disabled || !active
+    for (const field of [fields.objective, fields.car, fields.target, fields.durationHours, fields.rewardColor, fields.rewardCount]) field.disabled = fieldset.disabled
     if (!active) {
       preview.textContent = 'No live challenge attached.'
       applyErrors(false)
@@ -195,7 +196,7 @@ export function createLiveChallengeFields() {
     setValue,
     setDisabled(value: boolean) {
       fields.enabled.disabled = value
-      fieldset.disabled = value || !fields.enabled.checked
+      update()
     },
   }
 }
