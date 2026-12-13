@@ -5,23 +5,25 @@ import { decodePaintTransaction } from '@/domain/progression/paintTransaction'
 import { auditPaintWallet, summarizePaintEconomy } from '@/domain/progression/paintEconomyAudit'
 import { CAR_IDS } from '@/domain/carId'
 
-it('converts exactly one tier within each exclusive car palette, never below 100 or above super rare', () => {
-  const inventory = createPaintInventory(100)
+it('converts exactly one tier within each exclusive car palette, only for unlocked paints with at least 10 cans and never above super rare', () => {
+  const inventory = createPaintInventory(10)
   for (const car of CAR_IDS) {
     const palette = CAR_PALETTE[car]
+    const garage = { [car]: { owned: palette, equipped: 'factory' as const } }
     for (const [index, color] of palette.entries()) {
       const target = palette[index + 1]
       expect(nextPaintRarity(car, color)).toBe(target)
-      expect(convertPaintCans({ ...inventory, [color]: 99 }, car, color)).toBeNull()
-      const converted = convertPaintCans(inventory, car, color)
+      expect(convertPaintCans({ ...inventory, [color]: 9 }, car, color, garage)).toBeNull()
+      expect(convertPaintCans(createPaintInventory(100), car, color, {})).toBeNull()
+      const converted = convertPaintCans(inventory, car, color, garage)
       if (!target) expect(converted).toBeNull()
       else {
-        expect(converted).toEqual({ ...inventory, [color]: 0, [target]: 101 })
-        expect(paintTotal(requireFixture(converted))).toBe(1501)
+        expect(converted).toEqual({ ...inventory, [color]: 0, [target]: 11 })
+        expect(paintTotal(requireFixture(converted))).toBe(151)
       }
     }
   }
-  expect(convertPaintCans(inventory, 'blue', 'rose')).toBeNull()
+  expect(convertPaintCans(inventory, 'blue', 'rose', { blue: { owned: ['rose'], equipped: 'factory' } })).toBeNull()
 })
 
 it('reconciles mixed debit/credit history without misclassifying it as drops or unlocks', () => {
@@ -34,6 +36,10 @@ it('reconciles mixed debit/credit history without misclassifying it as drops or 
   expect(decoded).not.toBeNull()
   expect(decodePaintTransaction({ ...conversion, delta: { cyan: -100, violet: 1 } })).toBeNull()
   expect(decodePaintTransaction({ ...conversion, delta: { cyan: -99, turquoise: 1 } })).toBeNull()
+  const current = requireFixture(decodePaintTransaction({ ...conversion, delta: { cyan: -10, turquoise: 1 } }))
+  expect(auditPaintWallet({ ...createPaintInventory(), cyan: 90, turquoise: 1 }, 2, [current, opening]).matches).toBe(true)
+  expect(summarizePaintEconomy([current])).toMatchObject({ claims: 0, unlocks: 0, issues: {} })
+  expect(decodePaintTransaction({ ...conversion, delta: { cyan: -9, turquoise: 1 } })).toBeNull()
   expect(auditPaintWallet({ ...createPaintInventory(), turquoise: 1 }, 2, [decoded, opening]).matches).toBe(true)
   expect(summarizePaintEconomy([decoded])).toMatchObject({ claims: 0, unlocks: 0, issues: {} })
 })
