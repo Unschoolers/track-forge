@@ -180,3 +180,11 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-analytics-track { height: .65rem; border-radius: 3px; background: var(--color-line); }
 .admin-analytics-bar { height: 100%; width: var(--activity-fill-percent); border-radius: inherit; background: var(--tf-accent); }
 .admin-health-panel > p:last-child, .admin-analytics-panel > p:last-child { font-size: .86rem; max-width: 72ch; line-height: 1.55; }
+
+.admin-migrations { display: grid; gap: .85rem; max-width: 56rem; }
+.admin-migrations h2, .admin-migrations h3, .admin-migrations p { margin: 0; }
+.admin-migrations select { width: 100%; min-height: 44px; padding: .65rem; color: inherit; background: #142435; border: 1px solid #b7d2eb55; border-radius: .75rem; }
+.admin-migration-counts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem 1rem; margin: 0; }
+.admin-migration-counts dt, .admin-migration-counts dd { margin: 0; padding: .4rem; border-bottom: 1px solid #b7d2eb33; }
+.admin-migration-counts dd { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-migration-history { margin: 0; padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
