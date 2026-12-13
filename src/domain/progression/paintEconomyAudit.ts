@@ -2,9 +2,9 @@ import { CAR_IDS, isCarId } from '../carId.js'
 import { CAR_PALETTE, createPaintInventory, featuredPaintCar, isPaintColor, PAINT_IDS, paintDropRate, paintUnlockCost, type PaintInventory } from './carPaint.js'
 import { periodIds, QUEST_REWARDS, rewardCans, type QuestReward } from './quests.js'
 import { announcementId } from './inbox.js'
-import { validDriverLevelReward, validPaintConversion, type PaintTransaction } from './paintTransaction.js'
+import { validLiveEventReward, validDriverLevelReward, validPaintConversion, type PaintTransaction } from './paintTransaction.js'
 
-export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount' | 'conversion-amount' | 'driver-level-amount'
+export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount' | 'conversion-amount' | 'driver-level-amount' | 'live-event-reward'
 export interface PaintEconomyTotals {
   readonly transactions: number
   readonly openings: number
@@ -57,6 +57,10 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
     return issues
   }
   if (tx.sequence === 1) issues.push('opening')
+  if (tx.type === 'live-event-reward') {
+    if (!validLiveEventReward(tx.sourceId, tx.delta)) issues.push('live-event-reward')
+    return issues
+  }
   if (tx.type === 'inbox-gift') {
     if (!validGiftSource(tx.sourceId)) issues.push('gift-source')
     const { total, negative } = rewardDelta(tx)
@@ -131,7 +135,7 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
       continue
     }
     // Gifts, exchanges and driver rewards reconcile the wallet but are not quest drops or unlock purchases.
-    if (tx.type === 'inbox-gift' || tx.type === 'paint-conversion' || tx.type === 'driver-level-reward') continue
+    if (tx.type === 'live-event-reward' || tx.type === 'inbox-gift' || tx.type === 'paint-conversion' || tx.type === 'driver-level-reward') continue
     claims++
     accumulatePaintDelta(earned, tx, 1)
     const source = questSource(tx)
