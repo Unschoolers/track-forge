@@ -6,14 +6,16 @@ import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { hasAcceptedCommunityPolicy, rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import type { Track, CreatorGhostChallenge } from '@/domain/model'
-import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
+import { type RaceReaction } from '@/domain/progression/trackChallenge'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
+import { DEFAULT_REACTION_LOADOUT, ownsReaction, reactionLabel } from '@/domain/progression/reactionLoadout'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 export interface GhostReplyAction {
   reaction: RaceReaction | undefined
   status: 'ready' | 'sending' | 'sent' | 'failed'
   errorMessage?: string
+  equippedReactions?(): readonly RaceReaction[]
   policyAccepted?(): boolean
   send(): Promise<void>
 }
@@ -26,7 +28,7 @@ export class InboxGhostReply {
     return !!track.inboxChallengeOrigin && !!track.signedSource && !!track.creatorChallenge
   }
 
-  action(track: Track, ghost: CreatorGhostChallenge, result: RaceResult, cloud: CloudProgressPort | undefined): GhostReplyAction | undefined {
+  action(track: Track, ghost: CreatorGhostChallenge, result: RaceResult, cloud: CloudProgressPort | undefined, equippedReactions: () => readonly RaceReaction[] = () => DEFAULT_REACTION_LOADOUT): GhostReplyAction | undefined {
     const source = track.inboxChallengeOrigin
     if (!source || !this.matches(track) || !cloud?.replyTrackChallenge) return undefined
     if (!track.creatorChallenge || !matchesChallengeSettings(track.creatorChallenge, ghost) || !beatsGhost(ghost.time, track.creatorChallenge.time)) return undefined
@@ -39,7 +41,7 @@ export class InboxGhostReply {
     let content: string | undefined
     let submittedReaction: RaceReaction | undefined
     const action: GhostReplyAction = {
-      reaction: undefined, status: 'ready',
+      reaction: undefined, status: 'ready', equippedReactions,
       policyAccepted: () => current() && hasAcceptedCommunityPolicy(cloud),
       async send() {
         if (!action.reaction || action.status === 'sending' || action.status === 'sent') return
@@ -47,6 +49,7 @@ export class InboxGhostReply {
         action.status = 'sending'
         try {
           if (!current()) throw new Error('Challenge account changed.')
+          if (!submittedReaction || !ownsReaction(submittedReaction, cloud.snapshot()?.progress?.driverProgress?.totalXp) || !equippedReactions().includes(submittedReaction)) throw new Error('Reaction is not equipped or unlocked.')
           await rememberCommunityPolicy(cloud)
           if (!current()) throw new Error('Challenge account changed.')
           content ??= await serializeSharedTrack(track, ghost)
@@ -69,21 +72,19 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
   const reactions = createUiSurface('div', 'ghost-reaction-picker')
   reactions.setAttribute('role', 'group')
   reactions.setAttribute('aria-label', 'Choose a reaction (required)')
-  const names = { kiss: 'Kiss', smile: 'Smile', cry: 'Cry', angry: 'Angry', skull: 'Skull', peace: 'Peace', cool: 'Cool', taunt: 'Taunt' }
   const status = element('p', 'modal-subtitle ghost-reply-status')
   status.setAttribute('role', 'status')
   const send = button('', 'share-challenge-result', () => { void submit() }, 'button button-primary')
   const label = element('span', 'ghost-reply-send-label')
   send.append(label)
-  for (const id of Object.keys(RACE_REACTIONS)) {
-    if (!isRaceReaction(id)) continue
+  for (const id of action.equippedReactions?.() ?? DEFAULT_REACTION_LOADOUT) {
     const choice = button('', 'ghost-reaction-' + id, () => {
       if (action.status !== 'ready') return
       action.reaction = action.reaction === id ? undefined : id
       refresh()
     })
     choice.append(createRaceReaction(id, true))
-    choice.setAttribute('aria-label', names[id])
+    choice.setAttribute('aria-label', reactionLabel(id))
     choice.dataset.reaction = id
     reactions.append(choice)
   }

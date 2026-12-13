@@ -1,3 +1,5 @@
+import { isCareerReaction, ownsReaction } from '../../../src/domain/progression/reactionLoadout.js'
+import { readProgress } from './repository.js'
 import type { ItemDefinition } from '@azure/cosmos'
 import { INBOX_RETENTION_MS, inboxId } from '../../../src/domain/progression/inbox.js'
 import { DAILY_TRACK_CHALLENGE_LIMIT, CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE, decodeTrackChallengeEvent, type TrackChallengeEvent, type RaceReaction } from '../../../src/domain/progression/trackChallenge.js'
@@ -105,6 +107,10 @@ export async function sendTrackChallenge(config: ApiConfig, sender: string, reci
 }
 
 export async function replyTrackChallenge(config: ApiConfig, sender: string, id: string, content: string, now: number, reaction?: RaceReaction): Promise<void> {
+  if (reaction && isCareerReaction(reaction)) {
+    const progress = await readProgress(config, sender)
+    if (!ownsReaction(reaction, progress?.driverProgress?.totalXp)) throw new HttpError(403, 'Reaction is locked in Career.')
+  }
   const original = await ownedChallenge(config, sender, id, now)
   await checkDelivery(config, sender, original.owner)
   await requireAcceptedFriend(config, sender, original.owner, now)

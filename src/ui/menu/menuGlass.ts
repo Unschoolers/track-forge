@@ -12,7 +12,7 @@ const menuSurfaces = [
   { screen: '.home-screen', backdrop: '.home-artwork', groups: '' },
   { screen: '.track-library-modal', backdrop: '.track-library-modal', groups: '.track-library-toolbar' },
   { screen: '.race-setup-modal', backdrop: '.race-setup-modal', groups: '' },
-  { screen: '.garage-modal', backdrop: '.garage-modal', groups: '.garage-car-tabs, .garage-mode-tabs, .garage-stat-panel, .garage-paint-panel' },
+  { screen: '.garage-modal', backdrop: '.garage-modal', groups: '.garage-car-tabs, .garage-mode-tabs, .garage-stat-panel, .garage-paint-panel, .garage-reaction-slots, .garage-reaction-collection' },
   { screen: '.options-modal', backdrop: '.options-modal', groups: '.options-tab-list' },
   { screen: '.results-modal', backdrop: '.results-modal', groups: '' },
   { screen: '.cup-modal', backdrop: '.cup-modal', groups: '.cup-board-choices, .cup-difficulty' },

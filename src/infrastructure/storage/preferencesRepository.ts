@@ -1,3 +1,4 @@
+import { decodeReactionLoadout } from '@/domain/progression/reactionLoadout'
 import { normalizeAvatarPlacements, type AvatarPlacements } from '@/application/avatarPlacement'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor } from '@/domain/progression/carPaint'
@@ -88,7 +89,7 @@ const SNAPSHOT_KEYS = [
   STORAGE_KEYS.favoriteTrackIds, STORAGE_KEYS.audio, STORAGE_KEYS.musicVolume,
   STORAGE_KEYS.soundEffectsVolume, STORAGE_KEYS.haptics, STORAGE_KEYS.dynamicZoom,
   STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera,
-  STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements,
+  STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
 ] as const
 
 const LEGACY_HANDLING_KEY = 'trackforge-handling-mode'
@@ -105,7 +106,7 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
     const legacy = !Object.hasOwn(record, STORAGE_KEYS.pedalMode) &&
       Object.hasOwn(record, LEGACY_HANDLING_KEY)
     // New optional settings must not invalidate older authoritative snapshots.
-    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements]
+    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout]
     const presentKeys = SNAPSHOT_KEYS.filter(key =>
       !optionalKeys.includes(key) || Object.hasOwn(record, key))
     const keys = legacy ? presentKeys.map(key =>
@@ -174,7 +175,9 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const musicVolume = volume(read(STORAGE_KEYS.musicVolume), legacyAudio ? DEFAULT_MUSIC_VOLUME : 0)
     const soundEffectsVolume = volume(read(STORAGE_KEYS.soundEffectsVolume), legacyAudio ? DEFAULT_SOUND_EFFECTS_VOLUME : 0)
     const playerBuilds = parsePlayerBuilds(read(STORAGE_KEYS.playerBuilds))
+    const reactionLoadout = parseReactionLoadout(read(STORAGE_KEYS.reactionLoadout))
     return {
+      ...(reactionLoadout ? { reactionLoadout } : {}),
       avatarPlacements: parseAvatarPlacements(read(STORAGE_KEYS.avatarPlacements)),
       ...(playerBuilds ? { playerBuilds } : {}),
       ...(isPaintColor(neonColor) ? { neonColor } : {}),
@@ -245,6 +248,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.comfortCamera]: encodeBoolean(preferences.comfortCameraEnabled === true),
       [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
       [STORAGE_KEYS.showFps]: encodeBoolean(preferences.showFps === true),
+      [STORAGE_KEYS.reactionLoadout]: JSON.stringify(decodeReactionLoadout(preferences.reactionLoadout) ?? null),
       [STORAGE_KEYS.avatarPlacements]: JSON.stringify(normalizeAvatarPlacements(preferences.avatarPlacements)),
       [STORAGE_KEYS.neonColor]: isPaintColor(preferences.neonColor) ? preferences.neonColor : '',
       [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? { version: 3, builds: createPlayerBuilds(preferences.playerBuilds) } : null),
@@ -262,4 +266,10 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     if (legacyMirrorFailed) console.warn('Track Forge: legacy preference mirror unavailable; snapshot is saved.')
     return true
   }
+}
+
+function parseReactionLoadout(raw: string | null) {
+  if (!raw || raw.length > 4096) return undefined
+  try { return decodeReactionLoadout(JSON.parse(raw)) }
+  catch (error) { console.warn('Invalid reaction loadout; using defaults.', error); return undefined }
 }

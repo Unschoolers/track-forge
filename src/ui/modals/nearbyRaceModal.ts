@@ -1,3 +1,4 @@
+import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { createNearbyRaceSettings } from '@/ui/components/nearbyRaceSettings'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
@@ -258,6 +259,7 @@ export function createNearbyRaceResults(
     race: () => void
     selectTrack: () => void
     downloadDiagnostics: () => Promise<boolean>
+    equippedReactions?: () => readonly RaceReaction[]
   },
 ) {
   const firstSnapshot = nearby.snapshot()
@@ -286,7 +288,7 @@ export function createNearbyRaceResults(
   const reactions = createNearbyReactionView(nearby.reactions, firstSnapshot.role === 'host', slot => {
     const racer = nearby.standings().find(entry => entry.slot === slot)
     return nearbyRacerLabel(racer ?? { slot, local: false })
-  })
+  }, actions.equippedReactions)
   function update() {
     const snapshot = nearby.snapshot()
     if (snapshot.phase !== 'racing') reactions.clear()

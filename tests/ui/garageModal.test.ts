@@ -487,6 +487,8 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
   control('garage-collection-tab').click()
   const collection = modal.querySelector('.paint-collection')
   expect(collection?.textContent).toContain('2/16 colors unlocked')
+  expect(collection?.querySelector('[data-paint-car="yellow"] .paint-collection-car-name')?.textContent).toBe('Yellow car')
+  expect(collection?.querySelectorAll('.paint-collection-car-art')).toHaveLength(4)
   expect(collection?.querySelectorAll('progress')).toHaveLength(14)
   const item = collection?.querySelector('[data-paint-color="silver"]')
   expect(item?.textContent).toContain('Unlocked')

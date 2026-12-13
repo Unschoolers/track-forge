@@ -517,3 +517,47 @@
 .results-modal .results-swap-footer :is(.results-primary-actions, .results-secondary) { display: grid; }
 .results-modal .results-swap-footer .results-primary-actions > .button-primary { grid-column: 1 / -1; }
 .results-modal .results-swap-footer > .setup-section { min-width: 0; }
+
+/* Career sprites share the existing 1em display box; grid dimensions change only the atlas sampling. */
+.race-reaction[data-reaction-grid] { background-image: var(--reaction-atlas); background-position: 0 0; }
+.race-reaction[data-reaction-grid="3"] { background-size: 300% 300%; }
+@media (prefers-reduced-motion: no-preference) {
+  .race-reaction[data-reaction-grid="3"] { animation: helmet-grid-3 900ms steps(1, end) infinite; }
+  .inbox-title .race-reaction[data-reaction-grid="3"] { animation-iteration-count: 2; }
+}
+@keyframes helmet-grid-3 {
+  0% { background-position: 0% 0%; }
+  11.111111% { background-position: 50% 0%; }
+  22.222222% { background-position: 100% 0%; }
+  33.333333% { background-position: 0% 50%; }
+  44.444444% { background-position: 50% 50%; }
+  55.555556% { background-position: 100% 50%; }
+  66.666667% { background-position: 0% 100%; }
+  77.777778% { background-position: 50% 100%; }
+  88.888889% { background-position: 100% 100%; }
+  100% { background-position: 0 0; }
+}
+.race-reaction[data-reaction-grid="4"] { background-size: 400% 400%; }
+@media (prefers-reduced-motion: no-preference) {
+  .race-reaction[data-reaction-grid="4"] { animation: helmet-grid-4 1600ms steps(1, end) infinite; }
+  .inbox-title .race-reaction[data-reaction-grid="4"] { animation-iteration-count: 2; }
+}
+@keyframes helmet-grid-4 {
+  0% { background-position: 0% 0%; }
+  6.25% { background-position: 33.333333% 0%; }
+  12.5% { background-position: 66.666667% 0%; }
+  18.75% { background-position: 100% 0%; }
+  25% { background-position: 0% 33.333333%; }
+  31.25% { background-position: 33.333333% 33.333333%; }
+  37.5% { background-position: 66.666667% 33.333333%; }
+  43.75% { background-position: 100% 33.333333%; }
+  50% { background-position: 0% 66.666667%; }
+  56.25% { background-position: 33.333333% 66.666667%; }
+  62.5% { background-position: 66.666667% 66.666667%; }
+  68.75% { background-position: 100% 66.666667%; }
+  75% { background-position: 0% 100%; }
+  81.25% { background-position: 33.333333% 100%; }
+  87.5% { background-position: 66.666667% 100%; }
+  93.75% { background-position: 100% 100%; }
+  100% { background-position: 0 0; }
+}
