@@ -906,3 +906,30 @@ it('captures discovery filters and restores the selected page', () => {
   expect(captured).toMatchObject({ environment: 'grass', ghostDuration: 'all', tags: ['technical'], page: 1 })
   expect(modal.querySelector('.track-library-page-label')?.textContent).toBe('2 / 2')
 })
+
+it('returns from portrait Workshop actions to the same library scroll position before leaving', () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+  try {
+    const close = vi.fn()
+    const modal = createTrackLibraryModal(
+      state({ type: 'track-library', purpose: 'edit' }),
+      libraryActions({ close, setTags: vi.fn() }), new TrackGeometryService(),
+    )
+    const body = modal.querySelector<HTMLElement>('.modal-body')
+    const menu = modal.querySelector<HTMLDetailsElement>('.track-card-overflow')
+    const back = modal.querySelector<HTMLButtonElement>('.modal-back')
+    if (!body || !menu || !back) throw new Error('Missing Workshop controls')
+    body.scrollTop = 125
+    menu.querySelector('summary')?.click()
+    expect(menu.open).toBe(true)
+    expect(body.scrollTop).toBe(0)
+    back.click()
+    expect(menu.open).toBe(false)
+    expect(body.scrollTop).toBe(125)
+    expect(close).not.toHaveBeenCalled()
+    back.click()
+    expect(close).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
