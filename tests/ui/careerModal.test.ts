@@ -10,22 +10,22 @@ import { expect, it, vi } from 'vitest'
 import { createCareerModal } from '@/ui/modals/careerModal'
 import { createCareerShortcut } from '@/ui/components/careerShortcut'
 
-const career = { owner: 'player', progress: { totalXp: 1650, mastery: {}, claimedLevels: [2] }, readOnly: false, error: null }
+const career = { owner: 'player', progress: { totalXp: 3300, mastery: {}, claimedLevels: [2] }, readOnly: false, error: null }
 const actions = () => ({ close: vi.fn(), select: vi.fn(), claim: vi.fn() })
 
 it('shows the home level, available reward count and one career navigation action', () => {
   const open = vi.fn()
   const shortcut = createCareerShortcut(career.progress, open)
   expect(shortcut.getAttribute('aria-label')).toBe('Career, level 3, 2 unclaimed rewards')
-  expect(shortcut.querySelector('[role="progressbar"]')?.getAttribute('aria-valuemax')).toBe('650')
+  expect(shortcut.querySelector('[role="progressbar"]')?.getAttribute('aria-valuemax')).toBe('1300')
   shortcut.click()
   expect(open).toHaveBeenCalledOnce()
 })
 
 it.each([
-  { totalXp: 0, nextXp: 500, xp: 0, required: 500, level: 1 },
-  { totalXp: 1735, nextXp: 2300, xp: 85, required: 650, level: 4 },
-  { totalXp: 2300, nextXp: 3000, xp: 0, required: 700, level: 5 },
+  { totalXp: 0, nextXp: 1000, xp: 0, required: 1000, level: 1 },
+  { totalXp: 3470, nextXp: 4600, xp: 170, required: 1300, level: 4 },
+  { totalXp: 4600, nextXp: 6000, xp: 0, required: 1400, level: 5 },
 ])('shows lifetime XP toward level $level while keeping the meter level-relative', ({ totalXp, nextXp, xp, required }) => {
   const progress = { totalXp, mastery: {}, claimedLevels: [] }
   const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
@@ -37,7 +37,7 @@ it.each([
     expect(meter?.getAttribute('aria-valuenow')).toBe(String(xp))
     expect(meter?.getAttribute('aria-valuemax')).toBe(String(required))
   }
-  expect(modal.querySelector('.career-hero')?.textContent).toContain((required - xp).toLocaleString() + ' XP until your next reward')
+  expect(modal.querySelector('.career-hero')?.textContent).toContain((required - xp).toLocaleString() + ' XP until your next level')
   expect(modal.querySelector('.career-hero')?.textContent).toContain('LIFETIME XP')
   expect(modal.querySelector('.career-xp-copy')?.textContent).toContain(nextXp.toLocaleString() + ' XP')
 })
@@ -68,7 +68,7 @@ it('features the first unclaimed milestone and keeps its earlier rewards reachab
   expect(featured?.textContent).toContain('Next unclaimed reward')
   expect(featured?.textContent).toContain('×25')
   expect(modal.querySelectorAll('[data-action="claim-driver-level-5"]')).toHaveLength(1)
-  expect(featured?.textContent).toContain('3,000 lifetime XP')
+  expect(featured?.textContent).toContain('6,000 lifetime XP')
   featured?.querySelector<HTMLButtonElement>('[data-action="claim-driver-level-5"]')?.click()
   expect(handlers.claim).toHaveBeenCalledWith(5)
   expect(modal.querySelector('[data-level="4"]')?.textContent).toContain('Claimed')
@@ -77,20 +77,22 @@ it('features the first unclaimed milestone and keeps its earlier rewards reachab
 it('labels the sample lifetime XP and makes the next 25 can milestone clear', () => {
   const progress = { totalXp: 8020, mastery: {}, claimedLevels: Array.from({ length: 10 }, (_, i) => i + 1) }
   const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
-  expect(modal.querySelector('.career-xp-copy')?.textContent).toBe('8,020 / 8,250 XP')
+  expect(modal.querySelector('.career-xp-copy')?.textContent).toBe('8,020 / 9,100 XP')
   expect(modal.querySelector('.career-hero')?.textContent).toContain('LIFETIME XP')
   const featured = modal.querySelector('.career-node[data-featured="true"]')
   expect(featured?.getAttribute('data-level')).toBe('11')
   expect(featured?.textContent).toContain('Next level reward')
   expect(featured?.textContent).toContain('×25')
   expect(modal.querySelector('.career-node[data-featured="true"] .career-node-status')?.textContent).toBe('Locked')
+  expect(modal.querySelector('[data-level="10"]')?.getAttribute('data-reward-state')).toBe('claimed')
+  expect(modal.querySelector('[data-level="10"] button')).toBeNull()
 })
 
 it.each([
   { totalXp: 0, claimedLevels: [], featured: 1, initialCount: 5 },
-  { totalXp: 8020, claimedLevels: Array.from({ length: 10 }, (_, i) => i + 1), featured: 11, initialCount: 15 },
-  { totalXp: 8250, claimedLevels: Array.from({ length: 10 }, (_, i) => i + 1), featured: 11, initialCount: 16 },
-  { totalXp: 100000, claimedLevels: Array.from({ length: 50 }, (_, i) => i + 1), featured: 50, initialCount: 50 },
+  { totalXp: 8020, claimedLevels: Array.from({ length: 10 }, (_, i) => i + 1), featured: 11, initialCount: 11 },
+  { totalXp: 16500, claimedLevels: Array.from({ length: 10 }, (_, i) => i + 1), featured: 11, initialCount: 16 },
+  { totalXp: 172500, claimedLevels: Array.from({ length: 50 }, (_, i) => i + 1), featured: 50, initialCount: 50 },
 ])('keeps every milestone consecutive and unique at $totalXp XP', ({ totalXp, claimedLevels, featured, initialCount }) => {
   const modal = createCareerModal({ ...career, progress: { totalXp, claimedLevels, mastery: {} } }, undefined, 'rewards', actions())
   const levels = () => Array.from(modal.querySelectorAll<HTMLElement>('.career-reward-path [data-level]'), node => Number(node.dataset.level))
@@ -168,12 +170,12 @@ it.each([{ claimedLevels: [2] }, { claimedLevels: [1, 2, 3] }])('opens at the fe
 })
 
 it('shows completed Career without offering level 51', () => {
-  const progress = { totalXp: 100000, mastery: {}, claimedLevels: Array.from({ length: 50 }, (_, i) => i + 1) }
+  const progress = { totalXp: 172500, mastery: {}, claimedLevels: Array.from({ length: 50 }, (_, i) => i + 1) }
   const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
   expect(modal.querySelector('.career-hero')?.textContent).toContain('Maximum level reached')
   expect(modal.querySelector('.career-node[data-featured="true"]')?.textContent).toContain('Career complete')
   expect(modal.querySelector('[data-action="claim-driver-level-51"]')).toBeNull()
   expect(modal.querySelector('[data-level="51"]')).toBeNull()
   expect(modal.querySelector('.career-node[data-featured="true"] .career-node-status')?.textContent).toContain('Claimed')
-  expect(createCareerShortcut(progress, vi.fn()).textContent).toContain('100,000 XP · Max level')
+  expect(createCareerShortcut(progress, vi.fn()).textContent).toContain('172,500 XP · Max level')
 })
