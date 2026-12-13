@@ -53,3 +53,29 @@ it('shows drafts in schedule order and downloads frozen practice tracks in round
     ])
   } finally { createUrl.mockRestore(); click.mockRestore() }
 })
+
+it('updates artwork and invalidates a reviewed draft when the featured car changes', async () => {
+  const id = 'a'.repeat(64)
+  const request = vi.fn().mockResolvedValue({
+    id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue' },
+    tracks: ['A', 'B', 'C'].map(name => ({ name, revision: id })),
+  })
+  const { element } = createCupDraftPanel(request, () => true)
+  const car = element.querySelector('select')
+  const image = element.querySelector('img')
+  const save = element.querySelector<HTMLButtonElement>('[data-action="admin-cup-save"]')
+  if (!car || !image || !save) throw new Error('Missing draft controls')
+  const original = image.src
+  for (const field of element.querySelectorAll('input[type=file]')) {
+    Object.defineProperty(field, 'files', { value: [{ size: 2, text: async () => '{}' }] })
+  }
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
+  await vi.waitFor(() => expect(save.hidden).toBe(false))
+  car.value = 'red'
+  car.dispatchEvent(new Event('change'))
+  expect(image.src).not.toBe(original)
+  expect(save.hidden).toBe(true)
+  expect(element.querySelector('.admin-cup-review')?.childElementCount).toBe(0)
+  expect(element.querySelector('[role=status]')?.textContent).toBe('')
+  expect(request).toHaveBeenCalledTimes(1)
+})
