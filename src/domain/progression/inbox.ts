@@ -3,6 +3,7 @@ import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId } from '../race/cupLeaderboard.js'
 import { decodeTrackChallengeEvent, type TrackChallengeEvent } from './trackChallenge.js'
 import { decodeFriendRequest, type FriendRequestEvent } from './friends.js'
+import { decodeLiveChallenge, type LiveChallenge } from './liveChallenge.js'
 
 export const INBOX_RETENTION_MS = 90 * 86_400_000
 export const INBOX_PAGE_SIZE = 20
@@ -12,11 +13,12 @@ export type InboxEvent =
   | FriendRequestEvent
   | { readonly kind: 'cup-result'; readonly week: number; readonly car: CarId; readonly rank: number; readonly entrants: number }
   | { readonly kind: 'quest-reward'; readonly receiptId: string; readonly paintCans: number }
-  | { readonly kind: 'admin-announcement'; readonly announcementId: string; readonly title: string; readonly body: string; readonly sprayCans: number; readonly claimed: boolean }
+  | { readonly kind: 'admin-announcement'; readonly announcementId: string; readonly title: string; readonly body: string; readonly sprayCans: number; readonly claimed: boolean; readonly challenge?: LiveChallenge }
 
 export type InboxAction = { readonly kind: 'view-racer-cards'; readonly week: number; readonly car: CarId }
   | { readonly kind: 'view-garage' }
   | { readonly kind: 'view-friends' }
+  | { readonly kind: 'view-quests' }
 
 export interface InboxMessage {
   readonly id: string
@@ -36,7 +38,7 @@ export function inboxAction(event: InboxEvent): InboxAction | undefined {
   switch (event.kind) {
     case 'cup-result': return { kind: 'view-racer-cards', week: event.week, car: event.car }
     case 'quest-reward': return { kind: 'view-garage' }
-    case 'admin-announcement':
+    case 'admin-announcement': return event.challenge ? { kind: 'view-quests' } : undefined
     case 'track-challenge': return undefined
     case 'friend-request': return { kind: 'view-friends' }
   }
@@ -60,7 +62,10 @@ function decodeAnnouncement(v: Record<string, unknown>): InboxEvent | null {
   if (!announcementId(v.announcementId) || typeof v.title !== 'string' || !v.title.trim() || v.title.length > 100 ||
       typeof v.body !== 'string' || !v.body.trim() || v.body.length > 1000 || typeof v.sprayCans !== 'number' ||
       !Number.isInteger(v.sprayCans) || v.sprayCans < 0 || v.sprayCans > 100 || typeof v.claimed !== 'boolean') return null
-  return { kind: 'admin-announcement', announcementId: v.announcementId, title: v.title, body: v.body, sprayCans: v.sprayCans, claimed: v.claimed }
+  const challenge = v.challenge === undefined ? undefined : decodeLiveChallenge(v.challenge)
+  if (v.challenge !== undefined && (!challenge || v.sprayCans !== 0)) return null
+  return { kind: 'admin-announcement', announcementId: v.announcementId, title: v.title, body: v.body, sprayCans: v.sprayCans, claimed: v.claimed,
+    ...(challenge ? { challenge } : {}) }
 }
 
 export function decodeInboxEvent(value: unknown): InboxEvent | null {
