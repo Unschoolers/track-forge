@@ -198,9 +198,9 @@ function liveEventDuration(milliseconds: number): string {
 }
 
 function liveEventObjective(event: LiveEventProgress): string {
-  const verb = event.objective === 'win' ? 'Win' : 'Finish'
-  const races = event.target + (event.target === 1 ? ' race' : ' races')
-  return verb + ' ' + races + (event.car ? ' using the ' + event.car + ' car' : '')
+  const verb = event.challenge.objective === 'win' ? 'Win' : 'Finish'
+  const races = event.challenge.target + (event.challenge.target === 1 ? ' race' : ' races')
+  return verb + ' ' + races + (event.challenge.car ? ' using the ' + event.challenge.car + ' car' : '')
 }
 
 function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) => void) | undefined, now: number): HTMLElement {
@@ -208,19 +208,19 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
   row.dataset.eventId = event.id
   const endsAt = eventEndsAt(event)
   const claimed = event.claimed
-  const complete = event.count >= event.target
+  const complete = event.count >= event.challenge.target
   const claimable = complete && !claimed && now <= endsAt + CLAIM_GRACE_MS
   const expired = now > endsAt + CLAIM_GRACE_MS
   const progress = element('progress', 'live-event-progress')
-  progress.max = event.target
-  progress.value = Math.min(event.count, event.target)
+  progress.max = event.challenge.target
+  progress.value = Math.min(event.count, event.challenge.target)
   progress.setAttribute('aria-label', event.title + ' progress')
   const copy = element('div', 'live-event-copy')
   copy.append(element('h4', 'live-event-title', event.title),
     element('p', 'live-event-objective', liveEventObjective(event)),
-    element('p', 'live-event-reward', 'Reward · ' + event.rewardCount + ' ' + event.rewardColor + ' paint ' +
-      (event.rewardCount === 1 ? 'can' : 'cans')),
-    element('p', 'live-event-progress-label', event.count + '/' + event.target + ' complete'))
+    element('p', 'live-event-reward', 'Reward · ' + event.challenge.rewardCount + ' ' + event.challenge.rewardColor + ' paint ' +
+      (event.challenge.rewardCount === 1 ? 'can' : 'cans')),
+    element('p', 'live-event-progress-label', event.count + '/' + event.challenge.target + ' complete'))
   let status: string
   if (claimed) status = 'Reward claimed'
   else if (claimable) status = 'Reward ready to claim'
