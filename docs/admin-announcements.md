@@ -13,3 +13,17 @@ Recipient claims are verified against their authenticated frozen audience member
 
 ## Verification
 Verify owner/non-owner access, historical audience approximation, recipient deduplication, publication retry and incomplete snapshot isolation, retraction, expiry, account deletion, simultaneous claim and retry, ledger reconciliation and admin/player UI. No production messages sent or Azure settings changed as part of this PR.
+
+## Timed race challenges
+
+In Notifications, choose a challenge, enter a title and description, then select a race objective (finish or win), a car or any car, a target of 1–100 races and a duration of 1–720 hours. Select 1–100 cans of one exact paint. The challenge replaces the immediate gift for this announcement. Check the audience and reward in preview before publishing.
+
+For Red Fury, choose Finish, Red, 10 races, 72 hours and one Gold can. Gold is the Red car's Super rare paint. The paint named Red belongs to a different car. The example in Feature Lab does not publish a challenge.
+
+Publishing starts one shared window for the frozen audience. Players can progress through Quests without opening the inbox. After racing ends, players who reached the target have another 48 hours to claim. A new publication has a new identity and a separate reward, so avoid republishing to retry an uncertain send.
+
+### Verification before a live send
+
+Use test accounts in a non-production environment. Verify an excluded account sees no event, a Blue finish leaves Red Fury unchanged, and a Red finish updates the count. Retry the same activity and confirm it only counted once. After ten finishes, claim from two devices and check the combined inventory increase is one Gold can. Verify a late race cannot increase progress and a completed reward expires after the grace period.
+
+The server checks audience membership, activity receipts, time and reward eligibility. Casual race results remain client-reported under the existing quest trust model. Use these challenges for cosmetic rewards.
