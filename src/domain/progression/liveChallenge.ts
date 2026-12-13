@@ -10,6 +10,18 @@ export interface LiveChallenge {
   readonly rewardCount: number
 }
 
+export const RED_FURY_CHALLENGE_ID = 'red-fury-finish-10'
+
+/** Shared default used by live-event authoring and the read-only Feature Lab preview. */
+export const RED_FURY_CHALLENGE: LiveChallenge = Object.freeze({
+  objective: 'finish',
+  car: 'red',
+  target: 10,
+  durationHours: 72,
+  rewardColor: 'gold',
+  rewardCount: 1,
+})
+
 export interface LiveEvent {
   readonly id: string
   readonly title: string
