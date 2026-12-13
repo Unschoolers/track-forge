@@ -6,7 +6,23 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"preset": "recommended"
+			"preset": "recommended",
+			"complexity": {
+				"useOptionalChain": "error",
+				"useArrowFunction": "error",
+				"noAdjacentSpacesInRegex": "error"
+			},
+			"correctness": {
+				"noUnusedImports": "error"
+			},
+			"style": {
+				"useImportType": "error",
+				"useConst": "error"
+			},
+			"suspicious": {
+				"noProto": "error",
+				"noTemplateCurlyInString": "error"
+			}
 		}
 	},
 	"javascript": {

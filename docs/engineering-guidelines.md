@@ -28,6 +28,8 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 - Separate calculations from side effects. Derive state first; dispatch/save/play sound as deliberate outer operations.
 - Keep public functions small enough to reveal their contract; use helper extraction when it improves cohesion or isolates edge cases, not to conceal complexity.
 
+- Once a Biome warning rule has been cleaned repository-wide, explicitly set it to `error` in `biome.json` to prevent regression. Keep unrelated advisory rules unchanged until their own cleanup is verified; do not suppress findings or weaken rule coverage.
+
 ## Errors, data and safety
 
 - **Never swallow errors to make CI or user-facing failures disappear.** Boundary code may catch malformed input only to return an explicit invalid result or safely skip a *documented* legacy record; include a diagnostic where appropriate.
