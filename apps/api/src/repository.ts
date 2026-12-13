@@ -16,7 +16,8 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import { advanceSeasonal, readSeasonalCatalog } from "./seasonal.js";
 import { eligibleChallengeAnnouncements } from './adminInboxStore.js';
-import { advanceLiveEventProgress } from './liveChallengeProgress.js';
+import { advanceLiveEventProgress, claimLiveEvent, liveEventStatus } from './liveChallengeProgress.js';
+import type { LiveEvent } from '../../../src/domain/progression/liveChallenge.js';
 import { activityReceipt, requireCurrentActivity, type ActivityReceipt, type VerifiedActivity } from "./verifiedActivity.js";
 
 function container(config: ApiConfig) { return cosmosContainer(config, "players"); }
@@ -323,6 +324,20 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     if (await commitReceipt(config, current, receipt, document)) return document;
   }
   throw new HttpError(409, "Activity transaction changed; retry the same activity ID.");
+}
+
+/** Atomic exact paint claim. The account activity receipt and event progress share its partition. */
+export async function claimLiveEventReward(config: ApiConfig, userId: string, event: LiveEvent, now: number) {
+  const sourceId = `event:${event.id}`
+  const result = await changeProgressWithReceipt(config, userId, current => claimLiveEvent(current, event),
+    { type: 'live-event-reward', sourceId }, now)
+  const transaction = result.transaction ?? await readPaintTransaction(config, userId, `paint:${sourceId}`)
+  if (!transaction || transaction.type !== 'live-event-reward' || transaction.sourceId !== sourceId ||
+      transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount ||
+      Object.keys(transaction.delta).length !== 1) throw new Error('Live event reward receipt unavailable or mismatched.')
+  const status = liveEventStatus(result.progress, [event])[0]
+  if (!status?.claimed) throw new Error('Live event claim was not committed.')
+  return { progress: result.progress, event: status, transaction }
 }
 
 /** Future verified event/purchase integration; never directly callable by HTTP clients. */
