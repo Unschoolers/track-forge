@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it, vi } from 'vitest'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { createTrackSigningKey, serializeSignedTrack } from '@/application/library/trackSignature'
@@ -14,7 +15,7 @@ import { decodeTrack } from '@/domain/track/trackCodec'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 
 const id = asTrackId('personal-track')
-const base = decodeTrack({ ...createStarterTrack(id, 100), origin: 'local' }, 100)!
+const base = requireFixture(decodeTrack({ ...createStarterTrack(id, 100), origin: 'local' }, 100))
 function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   let local = initial
   const additional: Track[] = []
@@ -145,7 +146,7 @@ it.each(['score', 'ghost'] as const)('checkpoints %s before transmission and rea
   f.uploadPersonal.mockImplementationOnce(async (sentKind, sentKey, content) => {
     expect(sentKind).toBe(kind)
     expect(sentKey).toBe(key)
-    const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+    const manifest = JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player')))
     expect(manifest.pendingWrites[kind][key]).toBe(await personalHash(content))
     await f.put(content, sentKind, sentKey)
     throw new Error('Lost acknowledgement')
@@ -153,7 +154,7 @@ it.each(['score', 'ghost'] as const)('checkpoints %s before transmission and rea
   await expect(f.reopen().sync(true)).rejects.toThrow('Lost acknowledgement')
   await expect(f.reopen().sync()).resolves.toContain('0 uploaded')
   expect(f.uploadPersonal).toHaveBeenCalledOnce()
-  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  const manifest = JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player')))
   expect(manifest.pendingWrites[kind]).toEqual({})
 })
 
@@ -229,11 +230,11 @@ it('persists verified owner consent before any upload and does not transfer it t
 it('continues safe sync after one item is rejected as too large without acknowledging it', async () => {
   const f = fixture(undefined, 'both')
   const oversizedId = asTrackId('oversized-track')
-  const oversized = decodeTrack({ ...createStarterTrack(oversizedId, 100), origin: 'local', name: 'Oversized' }, 100)!
+  const oversized = requireFixture(decodeTrack({ ...createStarterTrack(oversizedId, 100), origin: 'local', name: 'Oversized' }, 100))
   f.addTrack(oversized)
   f.addTrack(base)
   const conflictId = asTrackId('conflicted-track')
-  const localConflict = decodeTrack({ ...createStarterTrack(conflictId, 100), origin: 'local', name: 'Local version' }, 100)!
+  const localConflict = requireFixture(decodeTrack({ ...createStarterTrack(conflictId, 100), origin: 'local', name: 'Local version' }, 100))
   const cloudConflict = { ...localConflict, name: 'Cloud version' }
   f.addTrack(localConflict)
   await f.put(JSON.stringify(cloudConflict), 'track', conflictId)
@@ -258,7 +259,7 @@ it('continues safe sync after one item is rejected as too large without acknowle
   expect(f.tracks.find(oversizedId)).toEqual(oversized)
   expect(f.tracks.find(conflictId)?.name).toBe('Local version')
   expect(f.uploadPersonal.mock.calls.filter(([, key]) => key === oversizedId)).toHaveLength(1)
-  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  const manifest = JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player')))
   expect(manifest.pendingWrites.track[oversizedId]).toBeUndefined()
   expect(manifest.seen).toHaveLength(3)
 })
@@ -280,7 +281,7 @@ it('preserves an exact legacy replay before acknowledging a matching canonical r
   const f = fixture(canonicalChallengeTrack(legacy))
   await f.put(JSON.stringify(legacy))
   await f.reopen().sync(true, true)
-  expect(f.received.put).toHaveBeenCalledWith({ owner: 'player', trackId: id, messageId: legacy.inboxChallengeOrigin!.id, content: legacy.signedSource })
+  expect(f.received.put).toHaveBeenCalledWith({ owner: 'player', trackId: id, messageId: requireFixture(legacy.inboxChallengeOrigin).id, content: legacy.signedSource })
   expect(f.tracks.save).not.toHaveBeenCalled()
 })
 
@@ -291,7 +292,7 @@ it('restores the replay of a retired row without resurrecting its track', async 
   f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: await createInboxRetirement(legacy, canonical) }))
   await f.put(JSON.stringify(legacy))
   await f.reopen().sync(true, true)
-  expect(f.received.put).toHaveBeenCalledWith({ owner: 'player', trackId: canonical.id, messageId: legacy.inboxChallengeOrigin!.id, content: legacy.signedSource })
+  expect(f.received.put).toHaveBeenCalledWith({ owner: 'player', trackId: canonical.id, messageId: requireFixture(legacy.inboxChallengeOrigin).id, content: legacy.signedSource })
   expect(f.tracks.find(id)).toBeUndefined()
 })
 
@@ -364,7 +365,7 @@ it('downloads records in bounded parallel windows but merges and checkpoints in 
   for (const [index, row] of rows.entries()) {
     expect(f.scores.mergeCloudScores).toHaveBeenNthCalledWith(index + 1, row.key, [])
   }
-  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  const manifest = JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player')))
   expect(manifest.seen).toEqual(rows.map(row => row.id))
 })
 
@@ -381,7 +382,7 @@ it('checkpoints earlier successful reads but does not apply later reads after a 
   expect(f.scores.mergeCloudScores).toHaveBeenCalledTimes(1)
   expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(a.key, [])
   expect(f.downloadPersonal).toHaveBeenCalledTimes(3)
-  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  const manifest = JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player')))
   expect(manifest.seen).toEqual([a.id])
   expect(f.uploadPersonal).not.toHaveBeenCalled()
 })
@@ -505,7 +506,7 @@ it('reconciles unchanged score and ghost versions when the remote retirement gra
   f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: alias }))
   f.setRemoteRetirements([{ key: upstream.id, retirement: remoteProof, sourceHash: await personalHash(JSON.stringify(upstream)), migrated: true }])
   const score = await f.put('[]', 'score', id)
-  const [legacyGhostKey, canonicalGhostKey] = Object.entries(alias.ghostKeys)[0]!
+  const [legacyGhostKey, canonicalGhostKey] = requireFixture(Object.entries(alias.ghostKeys)[0])
   const ghost = await f.put(JSON.stringify(Object.values(f.ghosts.cloudRuns())[0]), 'ghost', legacyGhostKey)
   const sync = f.reopen()
   await sync.sync(true)
@@ -537,14 +538,14 @@ it('rejects an unmigrated retirement rather than silently losing its replay', as
 
 it('overlaps independent ghost uploads with durable pending markers and reconciles uncertain acknowledgements', async () => {
   const f = fixture(undefined, 'ghost')
-  const first = Object.values(f.ghosts.cloudRuns())[0]!
+  const first = requireFixture(Object.values(f.ghosts.cloudRuns())[0])
   const keys = ['first-ghost', 'second-ghost']
   vi.spyOn(f.ghosts, 'cloudRuns').mockReturnValue(Object.fromEntries(keys.map(key => [key, first])))
   let release: (() => void) | undefined
   const gate = new Promise<void>(resolve => { release = resolve })
   const calls = new Set<string>()
   f.uploadPersonal.mockImplementation(async (kind, key, content) => {
-    const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+    const manifest = JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player')))
     expect(manifest.pendingWrites.ghost[key]).toBe(await personalHash(content))
     calls.add(key)
     const item = await f.put(content, kind, key)
@@ -560,19 +561,19 @@ it('overlaps independent ghost uploads with durable pending markers and reconcil
     await vi.waitFor(() => expect(calls.size).toBe(2))
   } finally { release?.() }
   await rejected
-  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  const manifest = JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player')))
   expect(Object.keys(manifest.pendingWrites.ghost).sort()).toEqual(keys)
   await expect(f.reopen().sync(true)).resolves.toContain('0 uploaded')
   expect(f.uploadPersonal).toHaveBeenCalledTimes(2)
-  expect(JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!).pendingWrites.ghost).toEqual({})
+  expect(JSON.parse(requireFixture(f.values.get('trackforge-personal-sync-manifest-v1:player'))).pendingWrites.ghost).toEqual({})
 })
 
 it('restores migrated signed challenge replays without requesting legacy archives, including on a clean device', async () => {
   const legacy = await legacyChallengeForRecovery()
   const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
   const f = fixture(canonical)
-  const content = legacy.signedSource!
-  const reference = { messageId: legacy.inboxChallengeOrigin!.id, hash: await personalHash(content) }
+  const content = requireFixture(legacy.signedSource)
+  const reference = { messageId: requireFixture(legacy.inboxChallengeOrigin).id, hash: await personalHash(content) }
   f.setRemoteRetirements([{ key: legacy.id, sourceHash: await personalHash(JSON.stringify(legacy)),
     retirement: await createInboxRetirement(legacy, canonical), migrated: true, replay: reference }])
   const received: ReceivedChallengeGhost[] = []
