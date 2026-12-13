@@ -19,7 +19,7 @@ import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeProgress } from './cloudProgressWire'
+import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeLiveEventProgress, decodeProgress } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
@@ -318,13 +318,13 @@ export class CloudProgressClient implements CloudProgressPort {
       const event = decodeLiveEventProgress(raw.event)
       const transaction = decodePaintTransaction(raw.transaction)
       const progress = decodeProgress(raw.progress)
-      if (!event || event.id !== eventId || !event.claimed || !transaction || transaction.type !== 'live-event-reward' ||
+      if (!event || event.id !== eventId || !event.claimed || event.count !== event.challenge.target || !transaction || transaction.type !== 'live-event-reward' ||
           transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}` ||
           transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount || !progress) {
         throw new Error('Invalid live event claim receipt.')
       }
       const account = this.account
-      if (account) this.account = { ...account, progress }
+      if (account?.progress && account.progress.revision <= progress.revision) this.account = { ...account, progress }
       return { event, transaction }
     }, signal)
   }
@@ -894,7 +894,7 @@ export class CloudProgressClient implements CloudProgressPort {
     // Ranked session conflicts belong to the proof protocol, not inventory.
     // Preserve typed HTTP and decoding failures so callers can distinguish
     // a retryable claim conflict from a malformed server response.
-    if (preserveProtocolError(path) || isChallengeRoute(path)) throw error
+    if (preserveProtocolError(path) || isChallengeRoute(path) || isLiveEventRoute(path)) throw error
     if (error.category === 'conflict') {
       this.lastInventoryReadAt = null
       throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
@@ -966,6 +966,10 @@ function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Prom
       reject(error)
     })
   })
+}
+
+function isLiveEventRoute(path: string): boolean {
+  return path === 'events' || path.startsWith('events/')
 }
 
 function preserveProtocolError(path: string): boolean {
