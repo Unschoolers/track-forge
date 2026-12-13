@@ -141,3 +141,27 @@ it.each([false, true])('requires the actual circuit gate line in either directio
   expect(crossed.state.missedCheckpoint).toBeUndefined()
   expect(crossed.state.vehicles[0]!.nextSector).toBe(2)
 })
+
+it('restores open-stage asphalt after a distant rejoin without awarding the missed checkpoint', () => {
+  const terrain = createStarterTrack(asTrackId('distant-stage-rejoin'), 1).terrain
+  const path = buildRoadPath([0, 200, 400, 600, 800].map(x => ({ x, y: 0, surface: 'street' as const, curve: 'corner' as const })), terrain, undefined, 'point-to-point')
+  const race = createRace({ path, recoveryCheckpoints: [0.25, 0.5, 0.75], playerCar: 'blue', difficulty: 'normal', laps: 1, routeKind: 'point-to-point' })
+  const player = { ...race.vehicles[0]!, x: 400, y: 80, pathIndex: 0, lastRoadContactIndex: 0, currentSurface: 'grass' as const }
+  const input = { steering: 0, throttle: 0, braking: false }
+  const random = { next: () => 0.5 }
+  movement.x = 400
+  movement.y = 0
+  const rejoin = stepRace({ ...race, phase: 'running', vehicles: [player] }, input, 1 / 60, random)
+  const joined = rejoin.state.vehicles[0]!
+  expect(joined.currentSurface).toBe('street')
+  expect(joined.pathIndex).toBeGreaterThan(12)
+  expect(joined.nextSector).toBe(1)
+  expect(joined.lastRoadContactIndex).toBe(0)
+  expect(joined.recoveryAnchorIndex).toBe(0)
+  expect(rejoin.events).toContainEqual({ type: 'surface-changed', vehicleId: 'player', surface: 'street' })
+  expect(rejoin.events.some(event => event.type === 'gate-crossed' || event.type === 'vehicle-finished')).toBe(false)
+  movement.x = 401
+  const next = stepRace(rejoin.state, input, 1 / 60, random)
+  expect(next.state.vehicles[0]!.nextSector).toBe(1)
+  expect(next.state.missedCheckpoint?.gate).toBe(1)
+})

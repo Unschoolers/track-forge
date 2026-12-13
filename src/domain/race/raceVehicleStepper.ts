@@ -12,8 +12,8 @@ export const PLAYER_ROUTE_WINDOW = 12
 
 export function raceVehicleContext(race: RaceState, vehicle: RaceVehicle, previous?: VehicleStepContext) {
   // A car moves only a few samples per step. Keep the player on its current
-  // road when a nearby return arm is closer; off-road reacquisition remains
-  // available for closed circuits in getVehicleStepContext.
+  // road when a nearby return arm is closer; physical road reacquisition
+  // beyond this window does not by itself advance timing gates.
   const radius = race.routeKind === 'point-to-point' || vehicle.player ? PLAYER_ROUTE_WINDOW : undefined
   return getVehicleStepContext(race.path, vehicle, previous, radius)
 }

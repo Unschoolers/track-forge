@@ -65,3 +65,32 @@ describe('open route endpoints', () => {
     expect(reset.angle).toBeCloseTo(Math.atan2(point.y - behind.y, point.x - behind.x))
   })
 })
+
+it('reacquires distant asphalt after leaving an open route, without snapping to a road while on grass', () => {
+  const targetIndex = path.points.length - 5
+  const target = path.points[targetIndex]!
+  const stale = { ...vehicle, pathIndex: 0, z: 0 }
+  const grass = getVehicleStepContext(path, { ...stale, x: target.x + 100, y: target.y }, undefined, 12)
+  expect(grass.surface).toBe('grass')
+  expect(grass.nearest.index).toBeLessThanOrEqual(12)
+  const rejoined = getVehicleStepContext(path, { ...stale, x: target.x, y: target.y }, undefined, 12)
+  expect(rejoined.onRoad).toBe(true)
+  expect(rejoined.surface).toBe('street')
+  expect(rejoined.nearest.index).toBe(targetIndex)
+  expect(rejoined.surfaceHeight).toBe(0)
+})
+
+it('does not reacquire an overhead stage deck as ground-level asphalt', () => {
+  const bridge = buildRoadPath([
+    { x: 0, y: 0, surface: 'street' },
+    { x: 400, y: 0, surface: 'street', structure: 'overpass' },
+    { x: 1000, y: 0, surface: 'street' },
+    { x: 1200, y: 0, surface: 'street' },
+  ], EMPTY_TERRAIN, undefined, 'point-to-point')
+  const index = bridge.points.findIndex(point => point.x >= 700)
+  const point = bridge.points[index]!
+  const context = getVehicleStepContext(bridge, { ...point, pathIndex: 0, z: 0, grounded: true }, undefined, 12)
+  expect(context.onRoad).toBe(false)
+  expect(context.surface).toBe('grass')
+  expect(context.surfaceHeight).toBe(0)
+})
