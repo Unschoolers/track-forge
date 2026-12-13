@@ -21,6 +21,14 @@ const apiPaths = [
   'src/application/race/ghostReplay.ts',
 ]
 
+const strictQualityPaths = [
+  ...apiPaths,
+  'src/application/race/raceFeedback.ts',
+  'src/application/race/raceResultRecorder.ts',
+  'src/application/race/rankedRaceFlow.ts',
+  'src/application/progression/personalSyncReconciliation.ts',
+]
+
 function sourceFiles(paths = []) {
   return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths], {
     cwd: root,
@@ -53,7 +61,7 @@ const checker = new ESLint({
       },
     },
     {
-      files: apiPaths.map(path => path.endsWith('.ts') ? path : `${path}/**`),
+      files: strictQualityPaths.map(path => path.endsWith('.ts') ? path : `${path}/**`),
       rules: {
         'max-lines-per-function': 'error',
         'max-depth': 'error',
@@ -119,7 +127,7 @@ const strictProbeSource = [
   '}',
 ].join('\n')
 const strictRules = ['max-lines-per-function', 'max-depth', 'max-params']
-for (const path of apiPaths) {
+for (const path of strictQualityPaths) {
   const filePath = path.endsWith('.ts') ? path : `${path}/quality-probe.ts`
   const [strictProbe] = await checker.lintText(strictProbeSource, { filePath })
   if (strictProbe?.messages.some(message => message.fatal) ||
