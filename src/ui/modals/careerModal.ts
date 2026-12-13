@@ -64,6 +64,7 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
   if (featuredLabel) info.append(element('span', 'career-kicker', featuredLabel))
   info.append(element('strong', undefined, 'Paint drop'),
     element('small', undefined, driverLevelThreshold(level).toLocaleString() + ' lifetime XP · random cans'))
+  if (claimed && level > current) info.append(element('small', undefined, 'Previously claimed'))
   const reaction = careerReactionReward(level, career.progress)
   if (reaction) info.append(reaction)
   row.append(art, info)
@@ -72,9 +73,15 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
     control.disabled = career.readOnly
     control.setAttribute('aria-label', 'Claim level ' + level + ' reward')
     row.append(control)
-  } else row.append(element('span', 'career-node-status', claimed ? (level > current ? '✓ Previously claimed' : '✓ Claimed') : 'Locked'))
+  } else row.append(element('span', 'career-node-status', claimed ? '✓ Claimed' : 'Locked'))
   node.append(marker, row)
   return node
+}
+
+function milestoneLabel(current: number, pending: number, next: number | undefined, complete: boolean): string {
+  if (complete) return 'Career complete'
+  if (pending || (next !== undefined && next > current + 1)) return 'Next unclaimed reward'
+  return next === undefined ? 'Next checkpoint' : 'Next level reward'
 }
 
 function rewardPath(career: Career, claim: CareerActions['claim']): HTMLElement {
@@ -87,7 +94,7 @@ function rewardPath(career: Career, claim: CareerActions['claim']): HTMLElement 
   const first = pending[0] ?? next ?? Math.min(maximum, current + 1)
   const complete = current === maximum && pending.length === 0
   const section = createUiSurface('section', 'career-rewards', 'dense')
-  const featuredLabel = complete ? 'Career complete' : pending.length ? 'Next unclaimed reward' : next === undefined ? 'Next checkpoint' : next > current + 1 ? 'Next unclaimed reward' : 'Next level reward'
+  const featuredLabel = milestoneLabel(current, pending.length, next, complete)
   const caption = pending.length ? `${pending.length} earned rewards available to claim.` : complete ? 'All Career rewards claimed.' : 'Keep racing to reach the next milestone.'
   section.append(element('p', 'career-section-caption', caption), list)
   const more = createMenuAction('Explore more levels', 'career-more-levels', () => appendLevels(5))
