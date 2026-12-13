@@ -49,7 +49,7 @@ export class InboxGhostReply {
         action.status = 'sending'
         try {
           if (!current()) throw new Error('Challenge account changed.')
-          if (!submittedReaction || !ownsReaction(submittedReaction, cloud.snapshot()?.progress?.driverProgress?.totalXp, cloud.snapshot()?.progress?.driverProgress?.legacyReactionLevel) || !equippedReactions().includes(submittedReaction)) throw new Error('Reaction is not equipped or unlocked.')
+          if (!submittedReaction || !ownsReaction(submittedReaction, cloud.snapshot()?.progress?.driverProgress) || !equippedReactions().includes(submittedReaction)) throw new Error('Reaction is not equipped or unlocked.')
           await rememberCommunityPolicy(cloud)
           if (!current()) throw new Error('Challenge account changed.')
           content ??= await serializeSharedTrack(track, ghost)
