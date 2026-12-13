@@ -121,14 +121,17 @@ function validTrackMastery(value: unknown): value is TrackMastery {
     typeof value.cleanFinish === 'boolean' && typeof value.beatPersonalGhost === 'boolean'
 }
 
+function validLegacyReactionLevel(value: unknown, totalXp: number): value is number | undefined {
+  return value === undefined || value === 0 || (isDriverRewardLevel(value) && value <= legacyDriverLevel(totalXp))
+}
+
 /** Reject malformed cloud snapshots rather than resetting earned progression. */
 export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | undefined {
   if (!object(value) || typeof value.totalXp !== 'number' || !Number.isSafeInteger(value.totalXp) ||
       value.totalXp < 0 || !object(value.mastery)) return undefined
   const claimed = value.claimedLevels
   const legacyReactionLevel = value.legacyReactionLevel
-  if (legacyReactionLevel !== undefined && legacyReactionLevel !== 0 &&
-      (!isDriverRewardLevel(legacyReactionLevel) || legacyReactionLevel > legacyDriverLevel(value.totalXp))) return undefined
+  if (!validLegacyReactionLevel(legacyReactionLevel, value.totalXp)) return undefined
   const highestClaimable = Math.max(driverLevel(value.totalXp).level, legacyReactionLevel ?? legacyDriverLevel(value.totalXp))
   if (claimed !== undefined && (!Array.isArray(claimed) ||
       !claimed.every(level => isDriverRewardLevel(level) && level <= highestClaimable) ||
