@@ -86,7 +86,8 @@ it('labels the sample lifetime XP and makes the next 25 can milestone clear', ()
   expect(modal.querySelector('.career-node[data-featured="true"] .career-node-status')?.textContent).toBe('Locked')
   expect(modal.querySelector('[data-level="10"]')?.getAttribute('data-reward-state')).toBe('claimed')
   expect(modal.querySelector('[data-level="10"] button')).toBeNull()
-  expect(modal.querySelector('[data-level="10"] .career-node-status')?.textContent).toBe('✓ Previously claimed')
+  expect(modal.querySelector('[data-level="10"] .career-node-status')?.textContent).toBe('✓ Claimed')
+  expect(modal.querySelector('[data-level="10"] .career-reward-info')?.textContent).toContain('Previously claimed')
 })
 
 it.each([
@@ -105,6 +106,15 @@ it.each([
   if (initialCount < 50) more.click()
   expect(levels()).toEqual(expected(Math.min(50, initialCount + 5)))
   expect(more.hidden).toBe(initialCount === 50)
+})
+
+it('still shows the next checkpoint when every reward was claimed before the rebalance', () => {
+  const progress = { totalXp: 80000, mastery: {}, claimedLevels: Array.from({ length: 50 }, (_, i) => i + 1), legacyReactionLevel: 50 }
+  const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
+  expect(modal.querySelector('.career-node[data-featured="true"]')?.getAttribute('data-level')).toBe('32')
+  expect(modal.querySelector('.career-node[data-featured="true"]')?.textContent).toContain('Next checkpoint')
+  expect(modal.querySelector('.career-hero')?.textContent).not.toContain('Maximum level reached')
+  expect(modal.querySelectorAll('[data-action^="claim-driver-level-"]')).toHaveLength(0)
 })
 
 it('displays earned rewards read-only when the account cannot claim', () => {
