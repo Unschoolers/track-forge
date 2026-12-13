@@ -35,6 +35,13 @@ export const CAR_PALETTE = {
 export const PAINT_RARITIES = ['Common', 'Uncommon', 'Rare', 'Super rare'] as const
 const PAINT_UNLOCK_COSTS = [80, 50, 30, 15] as const
 
+/** Each paint color belongs to one car palette, independent of the event objective. */
+export function paintOwner(paint: PaintColor): CarId {
+  const owner = CAR_IDS.find(car => CAR_PALETTE[car].includes(paint))
+  if (!owner) throw new Error('Paint color has no owning car palette')
+  return owner
+}
+
 /** A paint's rarity and unlock price follow its position in the exclusive palette. */
 export function paintUnlockCost(car: CarId, paint: PaintColor): number | undefined {
   const palette: readonly PaintColor[] = CAR_PALETTE[car]
