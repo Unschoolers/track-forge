@@ -5,10 +5,12 @@
 
 All courses use the same dynamic racing-line planner with per-car driving profiles.
 
-Trailing-rival catch-up may increase the engine speed target and acceleration by
-at most 5% (1.05×), across all difficulties. At or ahead of the player's race
-progress no assist is allowed. Difficulty changes the driving policy rather
-than engine power. Garage builds belong only to the player; same-color AI
+Trailing-rival catch-up is disabled when the estimated progress gap is two
+seconds or less, including tied and leading rivals. Beyond two seconds it
+ramps quadratically from zero to the existing maximum bonus of 1.5 (2.5×
+engine speed target and acceleration parameters) at five seconds, across all
+difficulties. Actual speed remains subject to the physics safety limit.
+Difficulty changes the driving policy rather than engine power. Garage builds belong only to the player; same-color AI
 rivals remain stock. Validate straight-line parity and the upgraded Green
 versus leading stock Green regression in `tests/domain/aiStraightPace.test.ts`.
 
