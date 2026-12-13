@@ -8,7 +8,7 @@ export interface DriverRewardLevels {
   readonly to: number
 }
 
-const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion', 'driver-level-reward'] as const
+const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion', 'driver-level-reward', 'live-event-reward'] as const
 export type PaintTransactionType = typeof PAINT_TRANSACTION_TYPES[number]
 
 function isTransactionType(value: unknown): value is PaintTransactionType {
@@ -74,6 +74,7 @@ export function validDriverLevelReward(sourceId: string, delta: PaintTransaction
 
 function decodeRewardMetadata(type: PaintTransactionType, sourceId: string, delta: PaintTransaction['delta'], rawLevels: unknown): Pick<PaintTransaction, 'driverLevels'> | null {
   if (type === 'paint-conversion' && !validPaintConversion(sourceId, delta)) return null
+  if (type === 'live-event-reward' && !validLiveEventReward(sourceId, delta)) return null
   const driverLevels = decodeDriverRewardLevels(rawLevels)
   if (type === 'driver-level-reward' && !validDriverLevelReward(sourceId, delta, driverLevels)) return null
   return driverLevels ? { driverLevels } : {}
@@ -105,6 +106,12 @@ export function validPaintConversion(sourceId: string, delta: PaintTransaction['
       !/^[1-9][0-9]*$/.test(revision) || !Number.isSafeInteger(Number(revision)) || extra.length) return false
   const target = nextPaintRarity(car, color)
   return !!target && Object.keys(delta).length === 2 && delta[color] === -PAINT_CONVERSION_COST && delta[target] === 1
+}
+
+/** A live challenge receipt contains one exact positive paint award for one immutable event. */
+export function validLiveEventReward(sourceId: string, delta: PaintTransaction['delta']): boolean {
+  if (!/^event:[A-Za-z0-9:_-]{1,128}$/.test(sourceId) || Object.keys(delta).length !== 1) return false
+  return Object.values(delta).every(amount => typeof amount === 'number' && Number.isSafeInteger(amount) && amount > 0)
 }
 
 export interface PaintHistoryPage {
