@@ -1,5 +1,5 @@
 import { createRaceIcon } from '@/ui/components/raceIcon'
-import { featuredPaintCar } from '@/domain/progression/carPaint'
+import { featuredPaintCar, paintRarity, PAINT_COLORS } from '@/domain/progression/carPaint'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
@@ -216,18 +216,23 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
   progress.value = Math.min(event.count, event.challenge.target)
   progress.setAttribute('aria-label', event.title + ' progress')
   const copy = element('div', 'live-event-copy')
+  const color = event.challenge.rewardColor
+  const colorLabel = PAINT_COLORS[color].label
+  const car = event.challenge.car
+  const rarity = car ? paintRarity(car, color) : undefined
+  const owner = car ? car.charAt(0).toUpperCase() + car.slice(1) + ' car' : 'Any car'
   copy.append(element('h4', 'live-event-title', event.title),
     element('p', 'live-event-objective', liveEventObjective(event)),
-    element('p', 'live-event-reward', 'Reward · ' + event.challenge.rewardCount + ' ' + event.challenge.rewardColor + ' paint ' +
-      (event.challenge.rewardCount === 1 ? 'can' : 'cans')),
+    element('p', 'live-event-reward', owner + (rarity ? ' · ' + rarity : '') + ' · ' + colorLabel + ' paint'),
     element('p', 'live-event-progress-label', event.count + '/' + event.challenge.target + ' complete'))
   let status: string
   if (claimed) status = 'Reward claimed'
   else if (claimable) status = 'Reward ready to claim'
-  else if (expired) status = complete ? 'Claim window ended' : 'Event ended'
+  else if (complete && expired) status = 'Claim window ended'
   else if (now < event.startsAt) status = 'Starts ' + new Date(event.startsAt).toLocaleString()
-  else if (now > endsAt) status = 'Claim within ' + liveEventDuration(endsAt + CLAIM_GRACE_MS - now)
-  else status = 'Ends in ' + liveEventDuration(endsAt - now)
+  else if (now <= endsAt) status = 'Ends in ' + liveEventDuration(endsAt - now)
+  else if (now <= endsAt + CLAIM_GRACE_MS) status = 'Event ended · claim within ' + liveEventDuration(endsAt + CLAIM_GRACE_MS - now)
+  else status = 'Event ended'
   row.append(copy, progress, element('p', 'live-event-status', status))
   if (claimable && claim) {
     const action = createMenuAction('Claim reward', 'claim-live-event-' + event.id, () => claim(event.id), 'primary')
@@ -307,7 +312,8 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
     periods.append(section)
   }
   questView.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'),
-    createLiveEventsSection(snapshot.liveEvents, snapshot.eventsLoading, snapshot.eventsError, options.onClaimEvent))
+    createLiveEventsSection(snapshot.liveEvents, snapshot.eventsLoading, snapshot.eventsError,
+      snapshot.readOnly ? undefined : options.onClaimEvent))
   if (snapshot.readOnly) {
     for (const control of frame.overlay.querySelectorAll<HTMLButtonElement>('[data-reward-state="ready"], [data-action="claim-all-quests"]')) control.disabled = true
   }
