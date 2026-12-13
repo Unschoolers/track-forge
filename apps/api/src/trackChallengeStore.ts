@@ -24,6 +24,8 @@ type Receipt = Owned & { kind: 'track-challenge-sent' }
 type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: string; expiresAt: number;
   event: TrackChallengeEvent; payload: CompressedContent }
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
+type ChallengePayload = { readonly content: string; readonly reaction?: RaceReaction | undefined }
+type ChallengeReply = ChallengePayload & { readonly id: string }
 
 function messageId(sourceId: string, createdAt: number): string {
   return `${String(createdAt).padStart(13, '0')}:${digest(JSON.stringify(['track-challenge', sourceId]))}`
@@ -103,10 +105,11 @@ async function checkDelivery(config: ApiConfig, sender: string, recipient: strin
 
 export async function sendTrackChallenge(config: ApiConfig, sender: string, recipientName: unknown, content: string, now: number): Promise<void> {
   const recipient = await challengeFriend(config, sender, recipientName, now)
-  await deliverTrackChallenge(config, sender, recipient, content, now)
+  await deliverTrackChallenge(config, sender, recipient, { content }, now)
 }
 
-export async function replyTrackChallenge(config: ApiConfig, sender: string, id: string, content: string, now: number, reaction?: RaceReaction): Promise<void> {
+export async function replyTrackChallenge(config: ApiConfig, sender: string, reply: ChallengeReply, now: number): Promise<void> {
+  const { id, content, reaction } = reply
   if (reaction && isCareerReaction(reaction)) {
     const progress = await readProgress(config, sender)
     if (!ownsReaction(reaction, progress?.driverProgress?.totalXp)) throw new HttpError(403, 'Reaction is locked in Career.')
@@ -117,10 +120,11 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, id:
   const source = decodeContent(original.payload, MAX_TRACK_BYTES)
   if (digest(source) !== original.event.revision) throw new Error('Track challenge content is corrupted.')
   assertWinningChallengeReply(source, content, original.event.targetTime)
-  await deliverTrackChallenge(config, sender, original.owner, content, now, reaction)
+  await deliverTrackChallenge(config, sender, original.owner, reply, now)
 }
 
-async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, content: string, now: number, reaction?: RaceReaction): Promise<void> {
+async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengePayload, now: number): Promise<void> {
+  const { content, reaction } = payload
   const senderName = await registeredPlayerName(config, sender)
   if (!senderName) throw new HttpError(409, 'Choose your registered player name first.')
   if (!recipient || recipient === sender) throw new HttpError(404, 'Player unavailable for challenges.')

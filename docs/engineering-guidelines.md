@@ -19,6 +19,8 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 
 - Maximum cyclomatic complexity is 20 per authored JavaScript or TypeScript function (ESLint classic scoring). `npm run verify:complexity` checks the repository; Frontend CI and `npm run verify` enforce the same limit. Backend CI also runs `npm run verify:complexity -- --api` before packaging, covering API code, shared domain code and shared application sources used by the backend. Fix violations at their behavioral owner without weakening tests or suppressing the rule. Vendored upstream Liquid Glass retains the previous complexity ceiling of 30 so the library can be updated without local metric-driven forks. Tests remain subject to the authored-code ceiling.
 
+- In the backend verification scope (API, domain, and shared application files listed in `scripts/verify-complexity.mjs`), function length, block depth, and parameter-count limits are blocking errors. Preserve the existing test and vendor exemptions. Promote the same rules for other scopes only after fixing their findings.
+
 - Respect strict `tsconfig.json`: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noUnusedLocals`, and typed imports. Avoid `any`, non-null assertions, and `as` on untrusted input.
 - Prefer readonly domain data, small discriminated unions and exhaustive switches. Name types by business meaning (`RaceOutcome`, `TrackValidationResult`) rather than transport details.
 - Keep the source of each invariant singular: `domain/config.ts` / `vehiclePhysicsConfig.ts` for tuning, `trackCodec.ts` for format normalization, `raceWire.ts` for packet layout, `styles/tokens.css` for reusable color/style tokens.

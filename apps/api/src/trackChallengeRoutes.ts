@@ -56,7 +56,7 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
         await sendTrackChallenge(config, owner, command.recipient, command.content, now)
         break
       case 'reply':
-        await replyTrackChallenge(config, owner, command.id, command.content, now, command.reaction)
+        await replyTrackChallenge(config, owner, command, now)
         break
       case 'block':
         await blockChallengeSender(config, owner, command.id, now)
