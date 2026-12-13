@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import type { RaceResult } from '@/application/race/raceSession'
@@ -76,8 +77,8 @@ describe('player names on finish screens', () => {
       newRecord: true,
       playerTime: 40.016,
       standings: [
-        { ...result.standings[0]!, finishTime: 40.016 },
-        { ...result.standings[1]!, finishTime: 41.783 },
+        { ...requireFixture(result.standings[0]), finishTime: 40.016 },
+        { ...requireFixture(result.standings[1]), finishTime: 41.783 },
       ],
       highScores: [{ time: 40.016, car: 'blue' as const, difficulty: 'hard' as const, recordedAt: 10 }],
     }

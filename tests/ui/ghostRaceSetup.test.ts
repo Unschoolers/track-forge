@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
@@ -513,12 +514,12 @@ it('requires a reaction and returns Home only after confirmed delivery', async (
   const modal = createResultsModal(result, actions)
   expect(modal.querySelectorAll('[data-reaction]')).toHaveLength(8)
   expect(modal.querySelector('.modal-footer [data-action="retry-race"], .modal-footer [data-action="results-home"]')).toBeNull()
-  const reply = modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]')!
+  const reply = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]'))
   expect(reply.disabled).toBe(true)
   reply.click()
   expect(send).not.toHaveBeenCalled()
   expect(home).not.toHaveBeenCalled()
-  const skull = modal.querySelector<HTMLButtonElement>('[data-reaction="skull"]')!
+  const skull = requireFixture(modal.querySelector<HTMLButtonElement>('[data-reaction="skull"]'))
   skull.click()
   expect(action.reaction).toBe('skull')
   expect(reply.disabled).toBe(false)
@@ -548,8 +549,8 @@ it('keeps the reaction step open on delivery failure and allows retry with the s
     async send() { this.status = this.status === 'failed' ? 'sent' : 'failed' },
   }
   const modal = createResultsModal(result, { retry() {}, home() {}, replyChallengeResult: action })
-  const reaction = modal.querySelector<HTMLButtonElement>('[data-reaction="smile"]')!
-  const send = modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]')!
+  const reaction = requireFixture(modal.querySelector<HTMLButtonElement>('[data-reaction="smile"]'))
+  const send = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]'))
   reaction.click()
   send.click()
   await vi.waitFor(() => expect(send.textContent).toBe('RETRY SEND'))

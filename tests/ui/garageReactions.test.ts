@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_REACTION_LOADOUT } from '@/domain/progression/reactionLoadout'
@@ -9,7 +10,7 @@ it('lets players choose a slot and replace it with an unlocked reaction, not a l
   let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
   const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
   const panel = createGarageReactionPanel({ read: () => ({ totalXp: 3000, equipped, canEdit: true }), save })
-  const control = (id: string) => panel.root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!
+  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]'))
   expect(panel.root.querySelectorAll('.garage-reaction-slot')).toHaveLength(8)
   expect(control('equip-reaction-trash-talk').disabled).toBe(true)
   control('reaction-slot-3').click()

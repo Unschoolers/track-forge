@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createInboxModal } from '@/ui/modals/inboxModal'
@@ -126,7 +127,7 @@ describe('inbox typed events', () => {
     action?.click()
     await vi.waitFor(() => expect(openChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, revision, expect.any(AbortSignal)))
     expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
-    expect(read.mock.invocationCallOrder[0]).toBeLessThan(openChallenge.mock.invocationCallOrder[0]!)
+    expect(read.mock.invocationCallOrder[0]).toBeLessThan(requireFixture(openChallenge.mock.invocationCallOrder[0]))
     expect(claim).not.toHaveBeenCalled()
     expect(navigate).not.toHaveBeenCalled()
     modal.dispose()
@@ -162,7 +163,7 @@ describe('inbox typed events', () => {
       action?.click()
       await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ kind: 'view-quests' }))
       expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
-      expect(read.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]!)
+      expect(read.mock.invocationCallOrder[0]).toBeLessThan(requireFixture(navigate.mock.invocationCallOrder[0]))
       expect(claim).not.toHaveBeenCalled()
     } finally { modal.dispose() }
   })
