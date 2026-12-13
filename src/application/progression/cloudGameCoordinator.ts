@@ -35,7 +35,7 @@ export class CloudGameCoordinator {
   private readonly accountSync: CloudAccountSync
   private readonly quests: CloudQuestFlow
   private liveEvents: { owner: string; epoch: number | undefined; events: readonly LiveEventProgress[] } | undefined
-  private eventsError: string | null = null
+  private eventsError: { owner: string; epoch: number | undefined; message: string } | undefined
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
 
@@ -201,14 +201,14 @@ export class CloudGameCoordinator {
     const owner = cloud.snapshot()?.userId
     const epoch = cloud.accountEpoch?.()
     if (!owner || !cloud.liveEvents) return
-    this.eventsError = null
+    this.eventsError = undefined
     try {
       const events = await cloud.liveEvents()
       if (cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch) this.liveEvents = { owner, epoch, events }
     } catch (error) {
       if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
       this.liveEvents = undefined
-      this.eventsError = error instanceof Error ? error.message : 'Live events unavailable.'
+      this.eventsError = { owner, epoch, message: error instanceof Error ? error.message : 'Live events unavailable.' }
     }
   }
 
@@ -263,11 +263,13 @@ export class CloudGameCoordinator {
     const cloud = this.dependencies.cloudProgress
     const account = cloud?.snapshot()
     const progress = account?.progress
-    if (!progress) return undefined
+    if (!account || !progress) return undefined
     const cached = this.liveEvents
     const events = cached && cached.owner === account.userId && cached.epoch === cloud?.accountEpoch?.() ? cached.events : undefined
+    const failure = this.eventsError
+    const eventsError = failure?.owner === account.userId && failure.epoch === cloud?.accountEpoch?.() ? failure.message : null
     return { source: 'cloud', ...(events ? { liveEvents: events } : {}),
-      ...(this.state.overlay.type === 'quests' && cloud?.liveEvents ? { eventsLoading: this.cloudBusy && !events, eventsError: this.eventsError } : {}),
+      ...(this.state.overlay.type === 'quests' && cloud?.liveEvents ? { eventsLoading: this.cloudBusy && !events, eventsError } : {}),
       ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
