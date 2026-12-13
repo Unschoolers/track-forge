@@ -14,13 +14,15 @@ import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
+import { announcementId } from '@/domain/progression/inbox'
+import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
+import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeProgress } from './cloudProgressWire'
 
-export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
-export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, personalHash } from './cloudProgressWire'
+export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
+export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
 
 const INVENTORY_FRESH_MS = 5 * 60_000
 
@@ -299,6 +301,33 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   recordActivity(activity: CasualActivity, signal?: AbortSignal) { return this.request('activity', { ...activity, economyProtocol: 1 }, signal) }
+  liveEvents(signal?: AbortSignal): Promise<readonly LiveEventProgress[]> {
+    return this.accountRequest('events', { method: 'GET' }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || !('events' in result)) throw new Error('Invalid live event response.')
+      return decodeLiveEventList(result.liveEvents)
+    }, signal)
+  }
+  async claimLiveEvent(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim> {
+    if (!announcementId(eventId)) throw new Error('Live event unavailable.')
+    return this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }, async response => {
+      const raw: unknown = await response.json()
+      if (!object(raw)) throw new Error('Invalid live event claim response.')
+      const event = decodeLiveEventProgress(raw.event)
+      const transaction = decodePaintTransaction(raw.transaction)
+      const progress = decodeProgress(raw.progress)
+      if (!event || event.id !== eventId || !event.claimed || !transaction || transaction.type !== 'live-event-reward' ||
+          transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}` ||
+          transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount || !progress) {
+        throw new Error('Invalid live event claim receipt.')
+      }
+      const account = this.account
+      if (account) this.account = { ...account, progress }
+      return { event, transaction }
+    }, signal)
+  }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   claimDriverLevel(level: number) { return this.request('driver-claim', { level }) }
   startCareerRace(setup: CareerRaceStart, signal?: AbortSignal) {
