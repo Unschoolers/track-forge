@@ -18,25 +18,25 @@ it.each(['cool', 'taunt', 'trash-talk', 'off-the-rails'] as const)('roundtrips %
 
 it('unlocks at exact cumulative XP thresholds without a separate claim', () => {
   expect(ownsReaction('smile', 0)).toBe(true)
-  expect(ownsReaction('seriously', 499)).toBe(false)
-  expect(ownsReaction('seriously', 500)).toBe(true)
-  expect(ownsReaction('trash-talk', 127499)).toBe(false)
-  expect(ownsReaction('trash-talk', 127500)).toBe(true)
+  expect(ownsReaction('seriously', 2999)).toBe(false)
+  expect(ownsReaction('seriously', 3000)).toBe(true)
+  expect(ownsReaction('trash-talk', 56749)).toBe(false)
+  expect(ownsReaction('trash-talk', 56750)).toBe(true)
 })
 it('replaces or swaps slots without duplicates and rejects locked reactions', () => {
-  expect(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 499)).toBeUndefined()
-  const next = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 500)!
+  expect(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 2999)).toBeUndefined()
+  const next = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000)!
   expect(next[1]).toBe('seriously')
   expect(next).toHaveLength(8)
   expect(new Set(next).size).toBe(8)
-  const swapped = replaceReactionSlot(next, 0, 'seriously', 500)!
+  const swapped = replaceReactionSlot(next, 0, 'seriously', 3000)!
   expect(swapped.slice(0, 2)).toEqual(['seriously', 'kiss'])
 })
 it('never leaks another account loadout or permits locked reactions from saved preferences', () => {
-  const ids = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 500)!
+  const ids = replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 1, 'seriously', 3000)!
   const saved = { owner: 'one', ids }
-  expect(equippedReactions(saved, 'one', 500)).toEqual(ids)
+  expect(equippedReactions(saved, 'one', 3000)).toEqual(ids)
   expect(equippedReactions(saved, 'one', 0)).toEqual(DEFAULT_REACTION_LOADOUT)
-  expect(equippedReactions(saved, 'two', 500)).toEqual(DEFAULT_REACTION_LOADOUT)
+  expect(equippedReactions(saved, 'two', 3000)).toEqual(DEFAULT_REACTION_LOADOUT)
   expect(decodeReactionLoadout({ owner: 'one', ids: Array(8).fill('smile') })).toBeUndefined()
 })
