@@ -1,14 +1,7 @@
 import { isCarId, type CarId } from '../carId.js'
-import { isPaintColor, type PaintColor } from './carPaint.js'
-
-export interface LiveChallenge {
-  readonly objective: 'finish' | 'win'
-  readonly car: CarId | null
-  readonly target: number
-  readonly durationHours: number
-  readonly rewardColor: PaintColor
-  readonly rewardCount: number
-}
+import { isPaintColor, type PaintColor } from './paintColors.js'
+import type { LiveChallenge } from './liveChallengeDefinition.js'
+export type { LiveChallenge } from './liveChallengeDefinition.js'
 
 export const RED_FURY_CHALLENGE_ID = 'red-fury-finish-10'
 
