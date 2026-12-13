@@ -17,7 +17,7 @@ function trailingRivals() {
   const [player, near, far] = base.vehicles
   const sampleSpacing = path.totalLength / path.points.length
   const playerIndex = Math.floor(path.points.length * 0.8)
-  const nearIndex = playerIndex - Math.round(130 / sampleSpacing)
+  const nearIndex = playerIndex - Math.round(450 / sampleSpacing)
   const farIndex = playerIndex - Math.round(550 / sampleSpacing)
   expect(farIndex).toBeGreaterThan(0)
   const race: RaceState = {
@@ -39,8 +39,8 @@ function withPlayer(race: RaceState, changes: Partial<RaceVehicle>): RaceState {
 }
 
 describe('AI catch-up', () => {
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0])(
-    'does not assist for an invalid or non-trailing time gap of %s', gap => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0, 1, 1.999, 2])(
+    'does not assist for an invalid or protected time gap of %s', gap => {
       expect(catchUpBonus(gap)).toBe(0)
     },
   )
@@ -56,21 +56,24 @@ describe('AI catch-up', () => {
     expect(catchUpBonus(fullGapSeconds + 100)).toBeCloseTo(maximumSpeedBonus)
   })
 
-  it('never exceeds the five-percent engine assist contract', () => {
-    expect(catchUpBonus(5)).toBeCloseTo(0.05)
-    expect(catchUpBonus(100)).toBeLessThanOrEqual(0.05)
+  it('ramps only beyond two seconds and retains the distant-rival cap', () => {
+    expect(catchUpBonus(2)).toBe(0)
+    expect(catchUpBonus(2.01)).toBeGreaterThan(0)
+    expect(catchUpBonus(2.01)).toBeLessThan(0.001)
+    expect(catchUpBonus(5)).toBeCloseTo(1.5)
+    expect(catchUpBonus(100)).toBeLessThanOrEqual(1.5)
     const { race } = trailingRivals()
     const rival = requireFixture(race.vehicles[2])
     const trailing = { ...rival, lap: 0 }
     const assist = requireFixture(rivalCatchUp(race, trailing))
-    expect(assist.multiplier).toBeLessThanOrEqual(1.05)
-    expect(assist.accelerationMultiplier).toBeLessThanOrEqual(1.05)
+    expect(assist.multiplier).toBeLessThanOrEqual(2.5)
+    expect(assist.accelerationMultiplier).toBeLessThanOrEqual(2.5)
     expect(rivalCatchUp(race, { ...rival, lap: 2 })).toBeUndefined()
   })
 
   it('increases with the gap but stops increasing at the configured ceiling', () => {
-    expect(catchUpBonus(1)).toBeLessThan(catchUpBonus(2))
-    expect(catchUpBonus(2)).toBeLessThan(catchUpBonus(4))
+    expect(catchUpBonus(2)).toBeLessThan(catchUpBonus(3))
+    expect(catchUpBonus(3)).toBeLessThan(catchUpBonus(4))
     expect(catchUpBonus(5)).toBe(catchUpBonus(100))
   })
 
@@ -99,7 +102,7 @@ describe('AI catch-up', () => {
   it('does not assist a rival already ahead or within the catch-up threshold', () => {
     const { race, playerIndex, sampleSpacing } = trailingRivals()
     const far = requireFixture(race.vehicles[2])
-    const close = { ...far, pathIndex: playerIndex - Math.round(70 / sampleSpacing) }
+    const close = { ...far, pathIndex: playerIndex - Math.round(350 / sampleSpacing) }
     const ahead = { ...far, pathIndex: playerIndex + Math.round(70 / sampleSpacing) }
     expect(rivalCatchUp(race, close)).toBeUndefined()
     expect(rivalCatchUp(race, ahead)).toBeUndefined()
