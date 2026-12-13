@@ -1,7 +1,7 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { announcementId } from '@/domain/progression/inbox'
 import { decodeLiveChallenge, type LiveChallenge } from '@/domain/progression/liveChallenge'
-import { createLiveChallengeFields } from './liveChallengeFields'
+import { createLiveChallengeFields, describeLiveChallenge } from './liveChallengeFields'
 
 interface Announcement {
   id: string; title: string; body: string; sprayCans: number; createdAt: number
@@ -108,12 +108,29 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   function updatePreview() {
     previewTitle.textContent = title.value.trim() || 'Announcement title'
     previewBody.textContent = body.value.trim() || 'Your message appears here.'
+    const hasChallenge = liveChallenge.enabled
     previewGift.classList.toggle('admin-announcement-field-error', !validGiftQuantity())
-    previewGift.textContent = !validGiftQuantity() ? 'Invalid reward: enter 0–100 whole spray cans.' :
-      Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
+    previewGift.textContent = hasChallenge ? 'Live challenge rewards are guaranteed; random spray cans cannot be combined.' :
+      !validGiftQuantity() ? 'Invalid reward: enter 0–100 whole spray cans.' :
+        Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
   }
   for (const field of [title, body, cans]) field.addEventListener('input', () => {
     updatePreview()
+    const errors = validateFields()
+    if (validationAttempted) showValidationSummary(errors)
+  })
+  liveChallenge.element.addEventListener('change', () => {
+    if (liveChallenge.enabled) {
+      cans.value = '0'
+      cans.disabled = true
+    } else {
+      cans.disabled = false
+    }
+    updatePreview()
+    const errors = validateFields()
+    if (validationAttempted) showValidationSummary(errors)
+  })
+  liveChallenge.element.addEventListener('input', () => {
     const errors = validateFields()
     if (validationAttempted) showValidationSummary(errors)
   })
@@ -164,7 +181,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     newAnnouncement.disabled = value
     closeComposer.disabled = value || Boolean(draftId)
     title.disabled = body.disabled = value || Boolean(draftId)
-    cans.disabled = value || Boolean(draftId) || Boolean(editing)
+    cans.disabled = value || Boolean(draftId) || Boolean(editing) || liveChallenge.enabled
+    liveChallenge.setDisabled(value || Boolean(draftId) || Boolean(editing))
     for (const control of history.querySelectorAll('button')) control.disabled = value
   }
   function showRows(items: Announcement[]) {
@@ -174,7 +192,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       const row = createUiSurface('article', 'admin-case', 'dense')
       row.append(element('h3', '', item.title), element('p', 'admin-announcement-body', item.body),
         element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.audience + ' eligible · lazy delivery'),
-        element('p', 'admin-muted', item.sprayCans + ' spray cans per player · ' + item.state))
+        element('p', 'admin-muted', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans + ' random spray cans per player · ' + item.state))
       const menu = element('details', 'admin-row-actions')
       menu.append(element('summary', '', 'Manage announcement'))
       const controls = element('div', 'admin-actions')
@@ -249,6 +267,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     cans.value = '0'
     liveChallenge.setValue(undefined)
     liveChallenge.setDisabled(false)
+    cans.disabled = false
     updatePreview()
     validateFields()
   }
@@ -263,6 +282,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     cans.value = String(item.sprayCans)
     liveChallenge.setValue(item.challenge)
     liveChallenge.setDisabled(true)
+    cans.disabled = true
     composerHeading.textContent = 'Edit sent announcement'
     send.textContent = 'Save changes'
     cancelEdit.hidden = false
