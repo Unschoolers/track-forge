@@ -88,7 +88,9 @@ export class DriverRaceFlow {
 
   private async authorize(run: Run, setup: CareerRaceStart): Promise<void> {
     try {
-      const id = await this.cloud!.startCareerRace!(setup, run.abort.signal)
+      const cloud = this.cloud
+      if (!cloud?.startCareerRace) throw new Error('Career authorization unavailable.')
+      const id = await cloud.startCareerRace(setup, run.abort.signal)
       if (this.current(run) && !run.finished && this.online()) run.raceId = id
     } catch (error) {
       run.authorizationError = error instanceof Error ? error.message : 'Career authorization failed.'

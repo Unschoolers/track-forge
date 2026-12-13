@@ -107,8 +107,13 @@ async function fetchRecovery(deps: RecoveryDependencies, row: PersonalSyncRetire
 export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, remote: readonly PersonalSyncRetirement[]): Promise<void> {
   if (!remote.length) return
   const flattened = flattenInboxRetirements(Object.fromEntries(remote.map(row => [row.key, row.retirement])))
-  for await (const { item: row, value } of settledWindows(remote, 2, row => fetchRecovery(deps, row, flattened[row.key]!))) {
+  const proofFor = (row: PersonalSyncRetirement): InboxTrackRetirement => {
+    const proof = flattened[row.key]
+    if (!proof) throw new Error('Missing flattened track retirement.')
+    return proof
+  }
+  for await (const { item: row, value } of settledWindows(remote, 2, row => fetchRecovery(deps, row, proofFor(row)))) {
     deps.check()
-    await applyMigrated(deps, row, flattened[row.key]!, value)
+    await applyMigrated(deps, row, proofFor(row), value)
   }
 }
