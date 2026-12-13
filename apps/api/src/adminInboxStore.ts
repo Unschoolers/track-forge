@@ -1,5 +1,5 @@
 import { INBOX_RETENTION_MS, announcementId, type InboxEvent } from '../../../src/domain/progression/inbox.js'
-import { decodeLiveChallenge, type LiveChallenge, type LiveEvent } from '../../../src/domain/progression/liveChallenge.js'
+import { CLAIM_GRACE_MS, decodeLiveChallenge, eventEndsAt, type LiveChallenge, type LiveEvent } from '../../../src/domain/progression/liveChallenge.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
@@ -61,9 +61,11 @@ export function announcementEvent(row: Announcement): Extract<InboxEvent, { kind
 /** Live challenges inherit the announcement's frozen, pseudonymous audience snapshot. */
 export async function eligibleChallengeAnnouncements(config: ApiConfig, userId: string, now: number): Promise<LiveEvent[]> {
   const rows = await activeAnnouncements(config, userId, now)
-  return rows.flatMap(row => row.challenge
-    ? [{ id: row.id, title: row.title, startsAt: row.createdAt, challenge: row.challenge }]
-    : [])
+  return rows.flatMap(row => {
+    if (!row.challenge) return []
+    const event: LiveEvent = { id: row.id, title: row.title, startsAt: row.createdAt, challenge: row.challenge }
+    return now <= eventEndsAt(event) + CLAIM_GRACE_MS ? [event] : []
+  })
 }
 export async function liveAnnouncement(config: ApiConfig, id: string, now: number): Promise<Announcement | undefined> {
   const row = await get(config, id)
