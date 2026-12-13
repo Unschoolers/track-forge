@@ -490,7 +490,7 @@ export class RaceSession implements RaceSessionPort {
     const resultState = terminalEvent?.reason === 'water' ? this.withoutPlayerFinish(state) : state
     let result = this.createCurrentResult(resultState, terminalEvent?.reason)
     result = this.updateNearbyFinish(resultState, result, nearby, progress.nearbyFinishTime)
-    if (progress.stepped) routeRaceFeedback(this.dependencies.feedback, resultState, progress.events, input, progress.peakLanding, progress.boostIgnited)
+    if (progress.stepped) routeRaceFeedback(this.dependencies.feedback, resultState, input, progress)
     if (result && !this.current.result) result = this.finishPlayerRun(result, resultState)
     const nextSnapshot = this.buildSnapshot(this.current.track, this.current.setup, resultState, result)
     this.emitPositionChange(nextSnapshot)
