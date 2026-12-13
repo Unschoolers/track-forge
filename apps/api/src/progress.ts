@@ -11,6 +11,7 @@ import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, re
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
 import type { SeasonalProgress } from './seasonalProgress.js';
 import type { AvatarReward } from '../../../src/domain/progression/seasonalFeature.js';
+import { decodeLiveChallenge, type LiveEventProgress } from '../../../src/domain/progression/liveChallenge.js';
 
 export interface PlayerProgress {
   id: "progress";
