@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { awardNearbyCupRound, nearbyCupStandings } from '@/application/multiplayer/nearbyCupScoring'
 
@@ -21,9 +22,9 @@ describe('nearby cup scoring', () => {
       { slot: 3, time: undefined, left: true },
     ]
     const updated = awardNearbyCupRound(ranked, existing)
-    expect([...updated!.entries()]).toEqual([[0, 12], [2, 20]])
+    expect([...requireFixture(updated).entries()]).toEqual([[0, 12], [2, 20]])
     expect([...existing.entries()]).toEqual([[0, 6], [2, 10]])
-    expect(nearbyCupStandings([0, 1, 2, 3], updated!)).toEqual([
+    expect(nearbyCupStandings([0, 1, 2, 3], requireFixture(updated))).toEqual([
       { slot: 2, points: 20 }, { slot: 0, points: 12 },
       { slot: 1, points: 0 }, { slot: 3, points: 0 },
     ])

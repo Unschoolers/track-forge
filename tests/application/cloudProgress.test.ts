@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import { CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE } from '@/domain/progression/trackChallenge'
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
@@ -479,7 +480,7 @@ it('keeps a valid Google ID token and renews only once it expires', async () => 
     expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
     expect(transport).toHaveBeenCalledTimes(3)
     expect(client.needsCredentialRenewal()).toBe(false)
-    expect(client.connectionDiagnostics().credentialExpiresAt).toBeGreaterThan(originalExpiry!)
+    expect(client.connectionDiagnostics().credentialExpiresAt).toBeGreaterThan(requireFixture(originalExpiry))
     expect(client.snapshot()?.userId).toBe('player')
   } finally { clock.mockRestore() }
 })

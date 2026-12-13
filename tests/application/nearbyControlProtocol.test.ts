@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { decodeControl, encodeControl, MAX_PLAYERS, NEARBY_WIRE_PROTOCOL_VERSION, validLineupPositions, type Control } from '@/application/multiplayer/controlProtocol'
 import { Packet } from '@/application/multiplayer/raceWire'
@@ -45,7 +46,7 @@ describe('nearby eight-player control protocol', () => {
   })
 
   it('supports partially occupied eight-slot rooms and never assigns an absent player a pad', () => {
-    const empty = Array.from({ length: MAX_PLAYERS }, (_, index) => index < 2 ? cars[index]! : null)
+    const empty = Array.from({ length: MAX_PLAYERS }, (_, index) => index < 2 ? requireFixture(cars[index]) : null)
     const ids = Array.from({ length: MAX_PLAYERS }, (_, index) => index < 2 ? identity : null)
     const places = Array.from({ length: MAX_PLAYERS }, (_, index) => index < 2 ? index : null)
     const msg: Control = { type: 'lineup', cars: empty, identities: ids, positions: places }

@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -32,7 +33,7 @@ describe('personal-best ghost replay', () => {
   ])('rejects an invalid replay timeline %j on record and load', (...times) => {
     const storage = memory()
     const store = new BrowserGhostRepository(storage)
-    const invalid = times.map((t) => ({ ...frames[0]!, t }))
+    const invalid = times.map((t) => ({ ...requireFixture(frames[0]), t }))
     expect(store.record(track, setup, 1, invalid)).toBe(false)
     storage.set('trackforge-ghost-runs-v2', JSON.stringify({
       [ghostRaceKey(track, setup)]: { car: 'blue', time: 1, frames: invalid },
@@ -83,7 +84,7 @@ describe('personal-best ghost replay', () => {
     const red = { ...setup, car: 'red' as const }
     storage.set('trackforge-ghost-runs-v2', JSON.stringify({
       [ghostRaceKey({ ...track, updatedAt: track.updatedAt + 1 }, setup)]: run('blue', 0.5),
-      [ghostRaceKey({ ...track, start: { ...track.start!, reversed: true } }, setup)]: run('blue', 0.5),
+      [ghostRaceKey({ ...track, start: { ...requireFixture(track.start), reversed: true } }, setup)]: run('blue', 0.5),
       [ghostRaceKey(track, green)]: run('green', 2),
       [ghostRaceKey(track, red)]: run('red', 1),
       [ghostRaceKey(track, setup)]: { car: 'blue', time: 1, frames: [] },
