@@ -5,7 +5,7 @@ import { activeAnnouncements, liveAnnouncement, type Announcement } from './admi
 import { cosmosContainer } from './cloudCosmos.js'
 import { friendRequestEvents } from './friendService.js'
 import { listTrackChallengeEvents } from './trackChallengeStore.js'
-import { INBOX_RETENTION_MS } from '../../../src/domain/progression/inbox.js'
+import { INBOX_RETENTION_MS, inboxAction } from '../../../src/domain/progression/inbox.js'
 import { createProgress } from './progress.js'
 import { weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
@@ -13,7 +13,7 @@ vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./friendService.js', () => ({ friendRequestEvents: vi.fn() }))
 vi.mock('./trackChallengeStore.js', () => ({ listTrackChallengeEvents: vi.fn() }))
 vi.mock('./repository.js', () => ({ readProgress: vi.fn(), readPaintTransaction: vi.fn(), changeProgressWithReceipt: vi.fn() }))
-vi.mock('./adminInboxStore.js', () => ({ activeAnnouncements: vi.fn(), liveAnnouncement: vi.fn(), announcementEvent: (row: Announcement) => ({ kind: 'admin-announcement', announcementId: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans, claimed: false }) }))
+vi.mock('./adminInboxStore.js', () => ({ activeAnnouncements: vi.fn(), liveAnnouncement: vi.fn(), announcementEvent: (row: Announcement) => ({ kind: 'admin-announcement', announcementId: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans, claimed: false, ...(row.challenge ? { challenge: row.challenge } : {}) }) }))
 afterEach(() => vi.resetAllMocks())
 const config = { databaseId: 'trackforge-prod', cosmosEndpoint: 'https://cosmos.example/', googleClientId: 'test' }
 const now = 1_800_000_000_000
@@ -82,6 +82,16 @@ describe('lazy inbox projection and gift authorization', () => {
     expect(store.states[0]).not.toHaveProperty('event')
     expect((await listInbox(config, '123', now + 1000, { announcements: true })).unread).toBe(0)
     expect(store.create).toHaveBeenCalledOnce()
+  })
+  it('projects live challenges only in the frozen audience inbox and routes them to quests', async () => {
+    setup(true)
+    const challenge = { objective: 'win' as const, car: 'blue' as const, target: 2, durationHours: 72, rewardColor: 'violet' as const, rewardCount: 3 }
+    vi.mocked(activeAnnouncements).mockResolvedValue([{ ...broadcast, sprayCans: 0, challenge }])
+    const page = await listInbox(config, '123', now, { announcements: true })
+    const message = page.items[0]
+    expect(message?.event).toMatchObject({ kind: 'admin-announcement', announcementId: broadcastId, challenge })
+    if (!message) throw new Error('Missing live challenge')
+    expect(inboxAction(message.event)).toEqual({ kind: 'view-quests' })
   })
   it('returns the same unread count without page hydration or gift receipt reads', async () => {
     const store = setup(true)

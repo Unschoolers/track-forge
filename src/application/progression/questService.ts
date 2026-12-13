@@ -1,5 +1,6 @@
 import type { RacerCardAward } from '@/domain/progression/racerCards'
-import { paintTotal, selectCarPaint, type PaintChoice } from '@/domain/progression/carPaint'
+import { paintTotal, selectCarPaint, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { CarId } from '@/domain/model'
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
 import type { RaceResult } from '@/application/race/raceSession'
@@ -20,10 +21,14 @@ export interface QuestSnapshot {
   readonly vintageSkin?: import('@/domain/progression/vehicleSkins').VintageSkinState
   readonly ownedOutfits?: readonly string[]
   readonly equippedOutfits?: import('@/domain/progression/outfits').OutfitSelection
+  readonly liveEvents?: readonly LiveEventProgress[]
+  readonly eventsLoading?: boolean
+  readonly eventsError?: string | null
+  readonly liveEventRedemption?: { readonly eventId: string; readonly color: PaintColor; readonly count: number }
 }
 
 /** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */
-export function questEventForRace(result: RaceResult): QuestEvent | null {
+export function questEventForRace(result: RaceResult, car?: CarId): QuestEvent | null {
   if (result.featureLab || result.outcome !== 'finished' || result.playerTime === null ||
       !Number.isFinite(result.playerTime) || result.playerTime <= 0 || result.mode === 'boost-practice') return null
   const activities: Exclude<QuestKind, 'build'>[] = ['finish']
@@ -32,7 +37,7 @@ export function questEventForRace(result: RaceResult): QuestEvent | null {
   if (result.mode === 'nearby') activities.push('multiplayer')
   if (result.mode === 'ghost' && result.ghostTime !== undefined &&
       Number.isFinite(result.ghostTime) && result.ghostTime > result.playerTime) activities.push('ghost')
-  return { kind: 'race', activities }
+  return { kind: 'race', activities, ...(car ? { car } : {}) }
 }
 
 /** Use finalized peer standings, never the solo result's placeholder placement.

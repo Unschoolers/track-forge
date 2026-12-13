@@ -657,7 +657,8 @@ export class DomUiHost implements UiHost {
     return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
       overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
       (claims, period) => this.redeemQuests(claims, period),
-      () => this.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' })) : undefined
+      () => this.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
+      eventId => this.controller.dispatch({ type: 'claim-live-event', eventId })) : undefined
   }
   private renderAccountWelcomeOverlay(close: () => void): HTMLElement | undefined {
     return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close, this.runtime.enableDeviceSync) : undefined

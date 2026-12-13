@@ -1,0 +1,50 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { CLAIM_GRACE_MS, eventEndsAt } from '../../../src/domain/progression/liveChallenge.js'
+import { announcementId } from '../../../src/domain/progression/inbox.js'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
+import { claimLiveEventReward, readPaintTransaction, readProgress } from './repository.js'
+import { publicProgress, refreshProgress } from './progress.js'
+
+export async function liveEventClaimHandler(request: HttpRequest, context: InvocationContext) {
+  let origin: string | undefined
+  try {
+    origin = allowedOrigin(request)
+    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    const eventId = request.params.eventId
+    if (!announcementId(eventId)) throw new HttpError(400, 'Invalid live event ID.')
+    const body = await readBody(request, 1024)
+    if (Object.keys(body).length) throw new HttpError(400, 'Live event claims do not accept client reward data.')
+    const config = getConfig()
+    const userId = await gameUser(request, config.googleClientId)
+    const now = Date.now()
+    const existing = await readPaintTransaction(config, userId, `paint:event:${eventId}`)
+    if (existing) {
+      if (existing.type !== 'live-event-reward' || existing.sourceId !== `event:${eventId}`) throw new HttpError(409, 'Live event receipt mismatch.')
+      const progress = await readProgress(config, userId)
+      if (!progress) throw new Error('Live event claim progress unavailable.')
+      const event = progress.liveEventProgress?.find(item => item.id === eventId && item.claimed)
+      return response(200, { ...(event ? { event } : {}), transaction: existing,
+        progress: publicProgress(refreshProgress(progress, now)) }, origin)
+    }
+    const event = (await eligibleChallengeAnnouncements(config, userId, now)).find(candidate => candidate.id === eventId)
+    if (!event) throw new HttpError(404, 'Live event unavailable.')
+    if (now > eventEndsAt(event) + CLAIM_GRACE_MS) throw new HttpError(409, 'Live event claim window expired.')
+    const result = await claimLiveEventReward(config, userId, event, now)
+    return response(200, { event: result.event, transaction: result.transaction,
+      progress: publicProgress(refreshProgress(result.progress, now)) }, origin)
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    context.error('Track Forge live event claim failed', error instanceof Error ? error.name : 'Unknown error')
+    return response(500, { error: 'Track Forge live event claim unavailable.' }, origin)
+  }
+}
+
+app.http('trackForgeLiveEventClaim', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/events/{eventId}/claim', handler: liveEventClaimHandler,
+})

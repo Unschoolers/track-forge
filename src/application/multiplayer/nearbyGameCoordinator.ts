@@ -288,7 +288,8 @@ export class NearbyGameCoordinator {
         this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing' ||
         !isNearbyQuestWin(nearby.standings())) return false
     this.nearbyQuestWinRecorded = true
-    this.dependencies.recordQuestActivity({ kind: 'race', activities: ['win'] })
+    const car = this.dependencies.raceSession.snapshot().setup?.car
+    this.dependencies.recordQuestActivity({ kind: 'race', activities: ['win'], ...(car ? { car } : {}) })
     return true
   }
 

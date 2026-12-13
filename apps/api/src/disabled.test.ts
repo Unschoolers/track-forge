@@ -4,11 +4,13 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { handler, sessionHandler, connectivityHandler } from './index.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
+import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
 import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('./adminInboxStore.js', async importOriginal => ({ ...await importOriginal<typeof import('./adminInboxStore.js')>(), eligibleChallengeAnnouncements: vi.fn() }))
 vi.mock('./repository.js', () => ({
   readProgress: vi.fn(), ensurePaintLedger: vi.fn(), changeProgressWithReceipt: vi.fn(), listPaintTransactions: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(), commitVerifiedActivity: vi.fn(),
 }))
@@ -82,7 +84,11 @@ it('returns an empty event catalog when no events are configured', async () => {
   vi.mocked(gameUser).mockResolvedValue('123')
   vi.mocked(readProgress).mockResolvedValue(null)
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
-  expect((await handler('events')(request, {} as InvocationContext)).jsonBody).toEqual({ events: [] })
+  vi.mocked(eligibleChallengeAnnouncements).mockResolvedValue([])
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  expect((await handler('events')(request, context)).jsonBody).toEqual({ events: [], liveEvents: [] })
+  expect(eligibleChallengeAnnouncements).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number))
+  expect(context.error).not.toHaveBeenCalled()
 })
 
 it('keeps deployment CORS restricted to native WebView origins, with desktop opt-in', async () => {

@@ -1,3 +1,4 @@
+import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { QuestService } from '@/application/progression/questService'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import type { PersonalSync } from '@/application/progression/personalSync'
@@ -2350,12 +2351,24 @@ describe('scenery persistence', () => {
 })
 
 describe('cloud gameplay inventory', () => {
-  function cloudFixture() {
+  function cloudFixture(liveEvent?: LiveEventProgress) {
     let ledger = advanceQuests({ ...newQuestLedger(500), balance: 100,
       inventory: { ...createPaintInventory(), violet: 100 } }, 500, { kind: 'build', trackId: 'verified' })
     let revision = 1
     const transport = vi.fn<typeof fetch>(async (url, init) => {
       let transaction: unknown
+      if (String(url).endsWith('/events')) return new Response(JSON.stringify({ events: [], liveEvents: liveEvent ? [liveEvent] : [] }))
+      if (liveEvent && String(url).endsWith('/events/' + liveEvent.id + '/claim')) {
+        const { rewardColor, rewardCount } = liveEvent.challenge
+        ledger = { ...ledger, balance: ledger.balance + rewardCount, inventory: { ...ledger.inventory, [rewardColor]: ledger.inventory[rewardColor] + rewardCount } }
+        revision++
+        const sourceId = 'event:' + liveEvent.id
+        liveEvent = { ...liveEvent, claimed: true }
+        return new Response(JSON.stringify({ event: liveEvent,
+          progress: { ledger, revision, ownedOutfits: [], legacyImported: true },
+          transaction: { id: 'paint:' + sourceId, kind: 'paint-transaction', type: 'live-event-reward',
+            schemaVersion: 1, economyVersion: 1, sequence: 3, sourceId, timestamp: 500, delta: { [rewardColor]: rewardCount } } }))
+      }
       if (String(url).endsWith('/paint')) {
         const body = JSON.parse(String(init?.body))
         const selection = selectCarPaint(ledger.paintGarage, ledger.inventory, body.car, body.choice)
@@ -2430,6 +2443,26 @@ describe('cloud gameplay inventory', () => {
     await cloud.signOut()
     controller.dispatch({ type: 'close-overlay' })
     expect(controller.snapshot().quests).toBeUndefined()
+  })
+
+  it('opens the live challenge from Inbox and presents only its committed exact paint receipt', async () => {
+    const event: LiveEventProgress = { id: '12345678-1234-4234-8234-123456789abc', title: 'Red Fury', startsAt: 500,
+      challenge: { objective: 'finish', car: 'red', target: 10, durationHours: 72, rewardColor: 'gold', rewardCount: 1 },
+      count: 10, claimed: false }
+    const { cloud, transport, quests, save } = cloudFixture(event)
+    await cloud.signIn()
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-inbox' })
+    controller.dispatch({ type: 'open-inbox-action', action: { kind: 'view-quests' } })
+    expect(controller.snapshot().overlay.type).toBe('quests')
+    await vi.waitFor(() => expect(controller.snapshot().quests).toMatchObject({ liveEvents: [event], readOnly: false }))
+    controller.dispatch({ type: 'claim-live-event', eventId: event.id })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.liveEvents?.[0]?.claimed).toBe(true))
+    expect(controller.snapshot().questRedemption).toEqual([{ color: 'gold', count: 1 }])
+    expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(1)
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/events/' + event.id + '/claim'))).toHaveLength(1)
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('hides missions on network loss and rejects direct offline reward commands', async () => {

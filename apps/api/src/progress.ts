@@ -11,6 +11,7 @@ import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, re
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
 import type { SeasonalProgress } from './seasonalProgress.js';
 import type { AvatarReward } from '../../../src/domain/progression/seasonalFeature.js';
+import type { LiveEventProgress } from '../../../src/domain/progression/liveChallenge.js';
 
 export interface PlayerProgress {
   id: "progress";
@@ -25,11 +26,14 @@ export interface PlayerProgress {
   activityWeek: number;
   activityIds: string[];
   seasonalProgress?: SeasonalProgress[];
+  liveEventProgress?: LiveEventProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
   driverProgress?: DriverProgress;
   communityPolicyAcceptance?: { version: string; acceptedAt: number };
 }
+
+export { decodeLiveEvents as decodeLiveEventProgress } from '../../../src/domain/progression/liveEventProgress.js'
 
 export function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

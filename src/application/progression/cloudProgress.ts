@@ -14,13 +14,15 @@ import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
+import { announcementId } from '@/domain/progression/inbox'
+import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
+import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeLiveEventProgress, decodeProgress } from './cloudProgressWire'
 
-export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
-export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, personalHash } from './cloudProgressWire'
+export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
+export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
 
 const INVENTORY_FRESH_MS = 5 * 60_000
 
@@ -299,6 +301,37 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   recordActivity(activity: CasualActivity, signal?: AbortSignal) { return this.request('activity', { ...activity, economyProtocol: 1 }, signal) }
+  liveEvents(signal?: AbortSignal): Promise<readonly LiveEventProgress[]> {
+    return this.accountRequest('events', { method: 'GET' }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || !('events' in result)) throw new Error('Invalid live event response.')
+      return decodeLiveEventList(result.liveEvents)
+    }, signal)
+  }
+  async claimLiveEvent(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim> {
+    if (!announcementId(eventId)) throw new Error('Live event unavailable.')
+    const owner = this.account?.userId
+    const epoch = this.generation
+    const result = await this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }, async response => {
+      const raw: unknown = await response.json()
+      if (!object(raw)) throw new Error('Invalid live event claim response.')
+      const event = decodeLiveEventProgress(raw.event)
+      const transaction = decodePaintTransaction(raw.transaction)
+      const progress = decodeProgress(raw.progress)
+      if (!event || event.id !== eventId || !event.claimed || event.count !== event.challenge.target || !transaction || transaction.type !== 'live-event-reward' ||
+          transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}` ||
+          transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount || !progress) {
+        throw new Error('Invalid live event claim receipt.')
+      }
+      return { event, transaction, progress }
+    }, signal)
+    const account = this.account
+    if (!account || account.userId !== owner || this.generation !== epoch) throw new Error('Account changed.')
+    if (!account.progress || account.progress.revision <= result.progress.revision) this.account = { ...account, progress: result.progress }
+    return { event: result.event, transaction: result.transaction }
+  }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   claimDriverLevel(level: number) { return this.request('driver-claim', { level }) }
   startCareerRace(setup: CareerRaceStart, signal?: AbortSignal) {
@@ -865,7 +898,7 @@ export class CloudProgressClient implements CloudProgressPort {
     // Ranked session conflicts belong to the proof protocol, not inventory.
     // Preserve typed HTTP and decoding failures so callers can distinguish
     // a retryable claim conflict from a malformed server response.
-    if (preserveProtocolError(path) || isChallengeRoute(path)) throw error
+    if (preserveProtocolError(path) || isChallengeRoute(path) || isLiveEventRoute(path)) throw error
     if (error.category === 'conflict') {
       this.lastInventoryReadAt = null
       throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
@@ -937,6 +970,10 @@ function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Prom
       reject(error)
     })
   })
+}
+
+function isLiveEventRoute(path: string): boolean {
+  return path === 'events' || path.startsWith('events/')
 }
 
 function preserveProtocolError(path: string): boolean {

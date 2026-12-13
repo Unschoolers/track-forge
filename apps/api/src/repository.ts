@@ -13,8 +13,11 @@ import { cosmosContainer } from "./cloudCosmos.js";
 import type { ApiConfig } from "./config.js";
 import { HttpError } from "./http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "./cosmosErrors.js";
-import { createProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
+import { createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import { advanceSeasonal, readSeasonalCatalog } from "./seasonal.js";
+import { eligibleChallengeAnnouncements } from './adminInboxStore.js';
+import { advanceLiveEventProgress, claimLiveEvent, liveEventStatus } from './liveChallengeProgress.js';
+import type { LiveEvent } from '../../../src/domain/progression/liveChallenge.js';
 import { activityReceipt, requireCurrentActivity, type ActivityReceipt, type VerifiedActivity } from "./verifiedActivity.js";
 
 function container(config: ApiConfig) { return cosmosContainer(config, "players"); }
@@ -32,6 +35,7 @@ type StoredProgress = PlayerProgress & { _etag?: string };
 function validateStoredCollections(resource: StoredProgress): void {
   if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
   if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
+  if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
   if (resource.racerCards !== undefined) {
     const cards = decodeRacerCardAwards(resource.racerCards);
     if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
@@ -73,7 +77,7 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string; level: number };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'live-event-reward'; sourceId: string } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string; level: number };
 
 type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
 
@@ -279,6 +283,7 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     ...(communityPolicyAcceptance === undefined ? {} : { communityPolicyAcceptance }),
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
+    ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }) };
 }
@@ -312,11 +317,27 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
     const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
-    const next = advanceSeasonal(quest, catalog, activity.occurredAt, activity.event);
+    const seasonal = advanceSeasonal(quest, catalog, activity.occurredAt, activity.event);
+    const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
+    const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
     const document = nextDocument(current, next);
     if (await commitReceipt(config, current, receipt, document)) return document;
   }
   throw new HttpError(409, "Activity transaction changed; retry the same activity ID.");
+}
+
+/** Atomic exact paint claim. The account activity receipt and event progress share its partition. */
+export async function claimLiveEventReward(config: ApiConfig, userId: string, event: LiveEvent, now: number) {
+  const sourceId = `event:${event.id}`
+  const result = await changeProgressWithReceipt(config, userId, current => claimLiveEvent(current, event),
+    { type: 'live-event-reward', sourceId }, now)
+  const transaction = result.transaction ?? await readPaintTransaction(config, userId, `paint:${sourceId}`)
+  if (!transaction || transaction.type !== 'live-event-reward' || transaction.sourceId !== sourceId ||
+      transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount ||
+      Object.keys(transaction.delta).length !== 1) throw new Error('Live event reward receipt unavailable or mismatched.')
+  const status = liveEventStatus(result.progress, [event])[0]
+  if (!status?.claimed) throw new Error('Live event claim was not committed.')
+  return { progress: result.progress, event: status, transaction }
 }
 
 /** Future verified event/purchase integration; never directly callable by HTTP clients. */

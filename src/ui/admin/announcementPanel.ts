@@ -1,10 +1,12 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { announcementId } from '@/domain/progression/inbox'
 import './announcement.css'
+import { decodeLiveChallenge, type LiveChallenge } from '@/domain/progression/liveChallenge'
+import { createLiveChallengeFields, describeLiveChallenge } from './liveChallengeFields'
 
 interface Announcement {
   id: string; title: string; body: string; sprayCans: number; createdAt: number
-  state: 'sending' | 'sent'; audience: number; delivered: number
+  state: 'sending' | 'sent'; audience: number; delivered: number; challenge?: LiveChallenge
 }
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
@@ -14,12 +16,15 @@ function count(value: unknown): value is number {
 function decodeRow(value: unknown): Announcement {
   if (!value || typeof value !== 'object') throw new Error('Invalid announcement.')
   const row = value as Record<string, unknown>
+  const challenge = row.challenge === undefined ? undefined : decodeLiveChallenge(row.challenge)
+  if (row.challenge !== undefined && !challenge) throw new Error('Invalid announcement challenge.')
   if (!announcementId(row.id) || typeof row.title !== 'string' || typeof row.body !== 'string' ||
       !count(row.sprayCans) || row.sprayCans > 100 || !count(row.createdAt) ||
       (row.state !== 'sending' && row.state !== 'sent') || !count(row.audience) || !count(row.delivered) ||
       row.delivered > row.audience) throw new Error('Invalid announcement.')
   return { id: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans,
-    createdAt: row.createdAt, state: row.state, audience: row.audience, delivered: row.delivered }
+    createdAt: row.createdAt, state: row.state, audience: row.audience, delivered: row.delivered,
+    ...(challenge ? { challenge } : {}) }
 }
 function decodeList(value: unknown): { audience: number; items: Announcement[] } {
   if (!value || typeof value !== 'object') throw new Error('Invalid announcement list.')
@@ -62,10 +67,11 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   }, 'tf-menu-action tf-menu-action--primary')
   const closeComposer = button('Close composer', 'admin-announcements-close', () => {
     if (busy || draftId) return
-    if ((editing || title.value.trim() || body.value.trim() || cans.value !== '0') && !window.confirm('Discard this draft?')) return
+    if ((editing || title.value.trim() || body.value.trim() || cans.value !== '0' || liveChallenge.enabled) && !window.confirm('Discard this draft?')) return
     resetComposer()
     hideComposer()
   }, 'tf-menu-action')
+  const liveChallenge = createLiveChallengeFields()
   const preview = createUiSurface('section', 'admin-message-preview admin-announcement-preview', 'dense')
   const previewTitle = element('strong')
   const previewBody = element('p', 'admin-announcement-body')
@@ -95,7 +101,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       if (visible) field.setAttribute('aria-invalid', 'true')
       else field.removeAttribute('aria-invalid')
     }
-    return errors.flatMap(([, message]) => message ? [message] : [])
+    return [...errors.flatMap(([, message]) => message ? [message] : []), ...liveChallenge.validate(false)]
   }
   function showValidationSummary(errors: string[]) {
     setStatus(errors.length ? 'Cannot ' + (editing ? 'save changes' : 'send announcement') + '. ' + errors.join(' ') : '', errors.length > 0)
@@ -103,12 +109,29 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   function updatePreview() {
     previewTitle.textContent = title.value.trim() || 'Announcement title'
     previewBody.textContent = body.value.trim() || 'Your message appears here.'
+    const hasChallenge = liveChallenge.enabled
     previewGift.classList.toggle('admin-announcement-field-error', !validGiftQuantity())
-    previewGift.textContent = !validGiftQuantity() ? 'Invalid reward: enter 0–100 whole spray cans.' :
-      Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
+    previewGift.textContent = hasChallenge ? 'Live challenge rewards are guaranteed; random spray cans cannot be combined.' :
+      !validGiftQuantity() ? 'Invalid reward: enter 0–100 whole spray cans.' :
+        Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
   }
   for (const field of [title, body, cans]) field.addEventListener('input', () => {
     updatePreview()
+    const errors = validateFields()
+    if (validationAttempted) showValidationSummary(errors)
+  })
+  liveChallenge.element.addEventListener('change', () => {
+    if (liveChallenge.enabled) {
+      cans.value = '0'
+      cans.disabled = true
+    } else {
+      cans.disabled = false
+    }
+    updatePreview()
+    const errors = validateFields()
+    if (validationAttempted) showValidationSummary(errors)
+  })
+  liveChallenge.element.addEventListener('input', () => {
     const errors = validateFields()
     if (validationAttempted) showValidationSummary(errors)
   })
@@ -129,6 +152,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   const composeFields = element('div', 'admin-announcement-fields')
   composeFields.append(label('Title', title), label('Message', body), label('Spray cans per player (optional, max 100)', cans),
     element('p', 'admin-muted admin-announcement-help', 'Random cans use normal rarity rules. Players claim gifts in their inbox.'))
+  composeFields.append(liveChallenge.element)
   compose.append(composerHeading, composeFields, preview)
   updatePreview()
   validateFields()
@@ -163,7 +187,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     newAnnouncement.disabled = value
     closeComposer.disabled = value || Boolean(draftId)
     title.disabled = body.disabled = value || Boolean(draftId)
-    cans.disabled = value || Boolean(draftId) || Boolean(editing)
+    cans.disabled = value || Boolean(draftId) || Boolean(editing) || liveChallenge.enabled
+    liveChallenge.setDisabled(value || Boolean(draftId) || Boolean(editing))
     for (const control of history.querySelectorAll('button')) control.disabled = value
   }
   function showRows(items: Announcement[]) {
@@ -176,7 +201,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       summary.append(element('div', '', ''), element('span', 'admin-announcement-state', delivery))
       summary.firstElementChild?.append(element('h3', '', item.title), element('p', 'admin-muted', new Date(item.createdAt).toLocaleString()))
       row.append(summary, element('p', 'admin-announcement-body admin-announcement-history-body', item.body),
-        element('p', 'admin-muted admin-announcement-gift', item.sprayCans ? item.sprayCans + ' spray cans per player' : 'No gift attached'))
+        element('p', 'admin-muted admin-announcement-gift', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans ? item.sprayCans + ' spray cans per player' : 'No gift attached'))
       const menu = element('details', 'admin-row-actions')
       menu.append(element('summary', '', 'Manage announcement'))
       const controls = element('div', 'admin-actions')
@@ -211,10 +236,11 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     if (errors.length) return
     validationAttempted = false
     const sprayCans = Number(cans.value)
-    if (!draftId && !window.confirm('Send to approximately ' + audience + ' players' + (sprayCans ? ' with ' + sprayCans + ' cans each (' + audience * sprayCans + ' total)' : '') + '?')) return
+    const challenge = liveChallenge.getValue()
+    if (!draftId && !window.confirm('Send to approximately ' + audience + ' players' + (sprayCans ? ' with ' + sprayCans + ' cans each (' + audience * sprayCans + ' total)' : '') + (challenge ? ' with a live challenge' : '') + '?')) return
     draftId ??= crypto.randomUUID()
     await publish({ id: draftId, title: title.value.trim(), body: body.value.trim(), sprayCans,
-      createdAt: Date.now(), state: 'sending', audience, delivered: 0 })
+      createdAt: Date.now(), state: 'sending', audience, delivered: 0, ...(challenge ? { challenge } : {}) })
   }
   async function publish(item: Announcement) {
     if (busy || !current()) return
@@ -223,7 +249,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     try {
       let next = item
       do {
-        next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans }))
+        next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans,
+          ...(item.challenge ? { challenge: item.challenge } : {}) }))
         if (!current()) return
         setStatus('Delivering ' + next.delivered + '/' + next.audience + '…')
       } while (next.state === 'sending')
@@ -247,6 +274,9 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     cancelEdit.hidden = true
     title.value = body.value = ''
     cans.value = '0'
+    liveChallenge.setValue(undefined)
+    liveChallenge.setDisabled(false)
+    cans.disabled = false
     updatePreview()
     validateFields()
   }
@@ -259,13 +289,16 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     title.value = item.title
     body.value = item.body
     cans.value = String(item.sprayCans)
+    liveChallenge.setValue(item.challenge)
+    liveChallenge.setDisabled(true)
+    cans.disabled = true
     composerHeading.textContent = 'Edit sent announcement'
     send.textContent = 'Save changes'
     cancelEdit.hidden = false
     showComposer()
     updatePreview()
     validateFields()
-    setStatus('Only the text changes. Recipients and gifts stay unchanged.')
+    setStatus('Only the text changes. Recipients, gifts and challenge rules stay unchanged.')
     setBusy(false)
     title.focus()
   }

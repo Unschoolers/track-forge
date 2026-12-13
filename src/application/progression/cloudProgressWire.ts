@@ -5,6 +5,9 @@ import { validRetirement, type InboxTrackRetirement } from '@/application/librar
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { InboxPage } from '@/domain/progression/inbox'
+import { decodeLiveEvents } from '@/domain/progression/liveEventProgress'
+export { decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
+import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
@@ -52,6 +55,8 @@ export interface CloudAccount {
   readonly progress: CloudProgress | null
   readonly transaction?: PaintTransaction
 }
+
+export interface LiveEventClaim { readonly event: LiveEventProgress; readonly transaction: PaintTransaction }
 
 export interface CupBoardContext { readonly board: CupBoard; readonly difficulty: DifficultyId; readonly week?: number }
 export type CupMutationAction = 'publish' | 'withdraw' | 'claim-reward'
@@ -254,6 +259,8 @@ export interface CloudProgressPort {
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }>
   downloadReceivedReplay?(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
+  liveEvents?(signal?: AbortSignal): Promise<readonly LiveEventProgress[]>
+  claimLiveEvent?(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
   restoreTrackBackup?(trackId: string, revision: string): Promise<string>
@@ -314,6 +321,12 @@ function decodeAccountTransaction(raw: unknown, action: string, progress: CloudP
   const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : action === 'paint-convert' ? 'paint-conversion' : action === 'driver-claim' ? 'driver-level-reward' : undefined
   if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
   return transaction
+}
+
+export function decodeLiveEventList(value: unknown): readonly LiveEventProgress[] {
+  const events = decodeLiveEvents(value)
+  if (!events) throw new Error('Invalid live event response.')
+  return events
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
@@ -440,7 +453,7 @@ function decodeOptionalCareer(value: unknown): Pick<CloudProgress, 'driverProgre
 }
 
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
-function decodeProgress(value: unknown): CloudProgress | null | undefined {
+export function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
   if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
       !validProgressRevision(value.revision) || typeof value.legacyImported !== 'boolean') return undefined

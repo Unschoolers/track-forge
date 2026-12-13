@@ -1,3 +1,4 @@
+import type { CarId } from '../carId.js'
 import { addRandomCans, createPaintInventory, featuredPaintCar, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
 
 import { QUEST_KINDS, type QuestKind } from './questKinds.js'
@@ -41,7 +42,7 @@ export interface QuestClaim {
 
 export type QuestEvent =
   | { readonly kind: 'build'; readonly trackId: string }
-  | { readonly kind: 'race'; readonly activities: readonly Exclude<QuestKind, 'build'>[] }
+  | { readonly kind: 'race'; readonly car?: CarId; readonly activities: readonly Exclude<QuestKind, 'build'>[] }
 
 export function periodIds(now: number): Record<QuestPeriod, number> {
   const day = Math.floor(now / DAY_MS)

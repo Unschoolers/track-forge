@@ -1,5 +1,5 @@
 import { createRaceIcon } from '@/ui/components/raceIcon'
-import { featuredPaintCar } from '@/domain/progression/carPaint'
+import { featuredPaintCar, paintRarity, paintOwner, PAINT_COLORS } from '@/domain/progression/carPaint'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
@@ -9,6 +9,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { CLAIM_GRACE_MS, eventEndsAt, type LiveEventProgress } from '@/domain/progression/liveChallenge'
 
 const questIcons = { build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
 
@@ -46,6 +47,7 @@ interface QuestModalOptions {
   readonly select?: ((period: QuestPeriod) => void) | undefined
   readonly claimAll?: ((requests: readonly QuestClaim[], period: QuestPeriod) => void) | undefined
   readonly reconnect?: (() => void) | undefined
+  readonly onClaimEvent?: ((eventId: string) => void) | undefined
 }
 
 function createUnavailableQuestView(frame: ReturnType<typeof createModalFrame>, error: string | null, reconnect?: () => void): HTMLElement {
@@ -189,6 +191,91 @@ function appendQuestSyncStatus(view: HTMLElement, snapshot: QuestSnapshot, recon
   if (snapshot.error && reconnect) view.append(createMenuAction('Reconnect account', 'quest-reconnect', reconnect))
 }
 
+function liveEventDuration(milliseconds: number): string {
+  const hours = Math.max(0, Math.ceil(milliseconds / 3_600_000))
+  if (hours < 24) return hours + (hours === 1 ? ' hour' : ' hours')
+  const days = Math.ceil(hours / 24)
+  return days + (days === 1 ? ' day' : ' days')
+}
+
+function liveEventObjective(event: LiveEventProgress): string {
+  const verb = event.challenge.objective === 'win' ? 'Win' : 'Finish'
+  const races = event.challenge.target + (event.challenge.target === 1 ? ' race' : ' races')
+  return verb + ' ' + races + (event.challenge.car ? ' using the ' + event.challenge.car + ' car' : '')
+}
+
+function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) => void) | undefined, now: number): HTMLElement {
+  const row = createUiSurface('article', 'live-event-row', 'dense')
+  row.dataset.eventId = event.id
+  const endsAt = eventEndsAt(event)
+  const claimed = event.claimed
+  const complete = event.count >= event.challenge.target
+  const claimable = complete && !claimed && now <= endsAt + CLAIM_GRACE_MS
+  const expired = now > endsAt + CLAIM_GRACE_MS
+  const progress = element('progress', 'live-event-progress')
+  progress.max = event.challenge.target
+  progress.value = Math.min(event.count, event.challenge.target)
+  progress.setAttribute('aria-label', event.title + ' progress')
+  const copy = element('div', 'live-event-copy')
+  const color = event.challenge.rewardColor
+  const colorLabel = PAINT_COLORS[color].label
+  const owner = paintOwner(color)
+  const rarity = paintRarity(owner, color)
+  copy.append(element('h4', 'live-event-title', event.title),
+    element('p', 'live-event-objective', liveEventObjective(event)),
+    element('p', 'live-event-reward', event.challenge.rewardCount + ' × ' + owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + colorLabel + ' paint'),
+    element('p', 'live-event-progress-label', event.count + '/' + event.challenge.target + ' complete'))
+  let status: string
+  if (claimed) status = 'Reward claimed'
+  else if (complete && expired) status = 'Claim window ended'
+  else if (complete && now > endsAt) status = 'Reward ready · claim within ' + liveEventDuration(endsAt + CLAIM_GRACE_MS - now)
+  else if (claimable) status = 'Reward ready to claim'
+  else if (now < event.startsAt) status = 'Starts ' + new Date(event.startsAt).toLocaleString()
+  else if (now <= endsAt) status = 'Ends in ' + liveEventDuration(endsAt - now)
+  else status = 'Event ended'
+  row.append(copy, progress, element('p', 'live-event-status', status))
+  if (claimable && claim) {
+    const action = createMenuAction('Claim reward', 'claim-live-event-' + event.id, () => claim(event.id), 'primary')
+    action.setAttribute('aria-label', 'Claim event reward: ' + event.title)
+    row.append(action)
+  }
+  return row
+}
+
+function createLiveEventsSection(events: readonly LiveEventProgress[] | undefined, loading: boolean | undefined,
+  error: string | null | undefined, claim: ((eventId: string) => void) | undefined,
+  redemption: QuestSnapshot['liveEventRedemption']): HTMLElement {
+  const section = createUiSurface('section', 'quest-live-events', 'dense')
+  section.setAttribute('aria-label', 'Live events')
+  section.append(element('h3', 'quest-live-events-title', 'Events'))
+  if (redemption) {
+    const receipt = element('p', 'live-event-redemption', 'Reward received · +' + redemption.count + ' ' +
+      PAINT_COLORS[redemption.color].label + ' paint ' + (redemption.count === 1 ? 'can' : 'cans'))
+    receipt.dataset.redemptionEventId = redemption.eventId
+    receipt.setAttribute('role', 'status')
+    section.append(receipt)
+  }
+  if (error) {
+    const status = element('p', 'quest-live-events-error', error)
+    status.setAttribute('role', 'alert')
+    section.append(status)
+    return section
+  }
+  if (loading) {
+    const status = element('p', 'quest-live-events-status', 'Loading live events…')
+    status.setAttribute('role', 'status')
+    section.append(status)
+    return section
+  }
+  if (!events?.length) {
+    section.append(element('p', 'quest-live-events-status', 'No live events right now.'))
+    return section
+  }
+  const now = Date.now()
+  for (const event of events) section.append(createLiveEventRow(event, claim, now))
+  return section
+}
+
 function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
   options: QuestModalOptions): HTMLElement {
   const { ledger, error } = snapshot
@@ -232,7 +319,9 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
     tabs.addSection(period, section)
     periods.append(section)
   }
-  questView.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'))
+  questView.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'),
+    createLiveEventsSection(snapshot.liveEvents, snapshot.eventsLoading, snapshot.eventsError,
+      snapshot.readOnly ? undefined : options.onClaimEvent, snapshot.liveEventRedemption))
   if (snapshot.readOnly) {
     for (const control of frame.overlay.querySelectorAll<HTMLButtonElement>('[data-reward-state="ready"], [data-action="claim-all-quests"]')) control.disabled = true
   }
@@ -243,6 +332,6 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
 export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
   selected?: QuestPeriod, select?: (period: QuestPeriod) => void,
   claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void,
-  reconnect?: () => void): HTMLElement {
-  return renderQuestModal(snapshot, close, claim, { selected, select, claimAll, reconnect })
+  reconnect?: () => void, onClaimEvent?: (eventId: string) => void): HTMLElement {
+  return renderQuestModal(snapshot, close, claim, { selected, select, claimAll, reconnect, onClaimEvent })
 }
