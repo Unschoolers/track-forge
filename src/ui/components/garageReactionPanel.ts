@@ -32,12 +32,12 @@ export function createGarageReactionPanel(actions: ReactionGarageActions) {
     }
     for (const id of Object.keys(RACE_REACTIONS)) {
       if (!isRaceReaction(id)) continue
-      const owned = ownsReaction(id, view.totalXp)
+      const owned = ownsReaction(id, view.totalXp, view.legacyReactionLevel)
       const equipped = view.equipped.includes(id)
       const detail = !owned && isCareerReaction(id) ? 'Level ' + CAREER_REACTIONS[id].level : equipped ? 'Equipped' : 'Unlocked'
       const control = createMenuAction('', 'equip-reaction-' + id, () => {
         const latest = actions.read()
-        const next = replaceReactionSlot(latest.equipped, selected, id, latest.totalXp)
+        const next = replaceReactionSlot(latest.equipped, selected, id, latest.totalXp, latest.legacyReactionLevel)
         if (!latest.canEdit || !next || !actions.save(next)) error = 'Reaction selection could not be saved.'
         else error = ''
         refresh()
