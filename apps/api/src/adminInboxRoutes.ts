@@ -18,7 +18,7 @@ async function handleAnnouncementCommand(request: HttpRequest, config: ReturnTyp
     return response(200, await editAnnouncement(config, body.id, copy, { title: body.previousTitle, body: body.previousBody }, now), origin)
   }
   if (body.action !== 'send') throw new HttpError(400, 'Invalid announcement action.')
-  const copy = announcementCopy(body.title, body.body, body.sprayCans ?? 0)
+  const copy = announcementCopy(body.title, body.body, body.sprayCans ?? 0, body.challenge)
   return response(200, await sendAnnouncement(config, body.id, copy, now), origin)
 }
 
