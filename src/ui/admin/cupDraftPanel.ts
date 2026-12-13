@@ -96,7 +96,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
   updateSkins()
   const rounds = element('fieldset', 'admin-cup-rounds')
   rounds.append(element('legend', '', '3 · Add tracks in race order'))
-  files.forEach((file, index) => rounds.append(field('Round ' + (index + 1) + ' · Track Forge export', file)))
+  files.forEach((file, index) => { rounds.append(field('Round ' + (index + 1) + ' · Track Forge export', file)) })
   form.append(
     element('h3', 'admin-cup-step', '1 · Name the event'),
     field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
