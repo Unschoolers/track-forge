@@ -1,11 +1,11 @@
-import { paintTotal, type PaintColor } from '../../../src/domain/progression/carPaint.js'
-import { eventEndsAt, type LiveEvent, type LiveEventProgress } from '../../../src/domain/progression/liveChallenge.js'
+import { paintTotal } from '../../../src/domain/progression/carPaint.js'
+import { CLAIM_GRACE_MS, eventEndsAt, type LiveEvent, type LiveEventProgress } from '../../../src/domain/progression/liveChallenge.js'
 import type { VerifiedActivity } from './verifiedActivity.js'
 import type { PlayerProgress } from './progress.js'
 import { HttpError } from './http.js'
 
 function sameEvent(left: LiveEvent, right: LiveEvent): boolean {
-  return left.id === right.id && left.title === right.title && left.startsAt === right.startsAt &&
+  return left.id === right.id && left.startsAt === right.startsAt &&
     left.challenge.objective === right.challenge.objective && left.challenge.car === right.challenge.car &&
     left.challenge.target === right.challenge.target && left.challenge.durationHours === right.challenge.durationHours &&
     left.challenge.rewardColor === right.challenge.rewardColor && left.challenge.rewardCount === right.challenge.rewardCount
@@ -33,9 +33,10 @@ export function liveEventStatus(current: PlayerProgress | null, events: readonly
 
 /** Activity identity is committed atomically by the caller's existing account receipt. */
 export function advanceLiveEventProgress(current: PlayerProgress, events: readonly LiveEvent[], activity: VerifiedActivity, now: number): PlayerProgress {
-  if (activity.event.kind !== 'race') return current
-  let progress = current.liveEventProgress ?? []
-  let changed = false
+  const before = current.liveEventProgress ?? []
+  let progress = before.filter(event => now <= eventEndsAt(event) + CLAIM_GRACE_MS)
+  let changed = progress.length !== before.length
+  if (activity.event.kind !== 'race') return changed ? { ...current, liveEventProgress: progress } : current
   for (const event of events) {
     const endsAt = eventEndsAt(event)
     if (now < event.startsAt || now >= endsAt || activity.occurredAt < event.startsAt ||
