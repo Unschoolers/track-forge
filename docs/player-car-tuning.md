@@ -169,3 +169,7 @@ Ordinary solo races, including private friend challenges and public creator ghos
 ### Post-race actions
 
 Ordinary solo results offer Swap Car & Retry (primary after a win; Retry primary after a defeat). The existing car picker marks course wins and restarts the exact event with the selected car's saved build. Locked ghost challenges, cups, ranked submissions, nearby and practice modes do not offer car swapping. Tune Car opens the existing garage in current-car, performance-only mode; Home and Race Setup still offer the full garage. No track editing action is exposed in race results.
+
+### Weekly Cup preparation
+
+The Weekly Cup entry action opens the existing Tune screen with only the event's featured car. Starting with the saved build requires one tap; edited builds are saved atomically before starting, and failed saves prevent entry. Back returns to the Weekly Cup details without replacing a checkpoint. The confirmed start validates the week/account and reuses the existing leader download and race launch. Classic and Custom Cups retain stock-car behavior.

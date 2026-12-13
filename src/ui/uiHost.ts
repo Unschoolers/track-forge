@@ -612,6 +612,7 @@ export class DomUiHost implements UiHost {
   }
 
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
+    const weeklyCup = overlay.weeklyCup
     return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
       close, save: (builds, car) => {
         const before = this.controller.snapshot()
@@ -620,7 +621,7 @@ export class DomUiHost implements UiHost {
         return after.preferences !== before.preferences && after.notice === 'Garage builds saved.'
       },
       reactions: reactionGarageActions(this.controller, this.runtime.cloudProgress),
-      raceAgain: () => this.controller.dispatch({ type: 'garage-race-again' }),
+      raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
       ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car: CarId, color: PaintColor) => this.controller.dispatch({ type: 'convert-car-paint', car, color }) } : {}),
       neon: color => {
@@ -634,7 +635,7 @@ export class DomUiHost implements UiHost {
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results')
+    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results')
   }
   private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
     const { week } = overlay

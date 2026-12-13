@@ -209,8 +209,8 @@ describe('Championship event presentation', () => {
       expect(overlay.querySelector('.cup-ghost-choice input')).toBeNull()
       expect(overlay.querySelector('.cup-ghost-choice')?.textContent).toContain('Global leader ghost')
       const disconnected = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
-      expect(disconnected.querySelector<HTMLButtonElement>('[data-action="start-weekly-cup"]')?.disabled).toBe(true)
-      const start = overlay.querySelector<HTMLButtonElement>('[data-action="start-weekly-cup"]')
+      expect(disconnected.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.disabled).toBe(true)
+      const start = overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')
       expect(start?.disabled).toBe(false)
       start?.click()
       expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000)
@@ -277,7 +277,7 @@ describe('Weekly Cup settlement feedback', () => {
       expect(notice?.textContent).toContain('Finalizing results')
       expect(notice?.textContent).toContain('Eligible published finishes')
       expect(notice?.querySelector('button')).toBeNull()
-      expect(overlay.querySelector<HTMLButtonElement>(view ? '[data-action="start-weekly-cup"]' : '[data-action="cup-select-weekly"]')?.disabled).toBe(false)
+      expect(overlay.querySelector<HTMLButtonElement>(view ? '[data-action="prepare-weekly-cup"]' : '[data-action="cup-select-weekly"]')?.disabled).toBe(false)
     } finally { vi.useRealTimers() }
   })
 
