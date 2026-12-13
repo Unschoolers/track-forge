@@ -264,18 +264,24 @@ export class CloudGameCoordinator {
     const account = cloud?.snapshot()
     const progress = account?.progress
     if (!account || !progress) return undefined
-    const cached = this.liveEvents
-    const events = cached && cached.owner === account.userId && cached.epoch === cloud?.accountEpoch?.() ? cached.events : undefined
-    const failure = this.eventsError
-    const eventsError = failure?.owner === account.userId && failure.epoch === cloud?.accountEpoch?.() ? failure.message : null
-    return { source: 'cloud', ...(events ? { liveEvents: events } : {}),
-      ...(this.state.overlay.type === 'quests' && cloud?.liveEvents ? { eventsLoading: this.cloudBusy && !events, eventsError } : {}),
+    return { source: 'cloud', ...this.liveEventPresentation(cloud, account.userId),
       ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
       ...(progress.avatarRewards ? { avatarRewards: progress.avatarRewards } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }
+  }
+
+  private liveEventPresentation(cloud: CloudProgressPort | undefined, owner: string): Pick<QuestSnapshot, 'liveEvents' | 'eventsLoading' | 'eventsError'> {
+    const epoch = cloud?.accountEpoch?.()
+    const cached = this.liveEvents
+    const events = cached && cached.owner === owner && cached.epoch === epoch ? cached.events : undefined
+    const failure = this.eventsError
+    const eventsError = failure?.owner === owner && failure.epoch === epoch ? failure.message : null
+    const inQuests = this.dependencies.snapshot()?.overlay.type === 'quests'
+    return { ...(events ? { liveEvents: events } : {}),
+      ...(inQuests && cloud?.liveEvents ? { eventsLoading: this.cloudBusy && !events, eventsError } : {}) }
   }
 
   subscribeCloudSync(listener: () => void): Unsubscribe {
