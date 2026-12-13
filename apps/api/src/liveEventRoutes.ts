@@ -5,7 +5,7 @@ import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
-import { claimLiveEventReward, readProgress } from './repository.js'
+import { claimLiveEventReward } from './repository.js'
 import { publicProgress, refreshProgress } from './progress.js'
 
 export async function liveEventClaimHandler(request: HttpRequest, context: InvocationContext) {
