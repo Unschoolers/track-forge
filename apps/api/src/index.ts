@@ -23,6 +23,7 @@ import './trackMarketplaceRoutes.js'
 import './adminReviewRoutes.js'
 import './adminFeatureLabRoutes.js'
 import './adminInboxRoutes.js'
+import './liveEventRoutes.js'
 import './adminSessionRoutes.js'
 import './adminCupDraftRoutes.js'
 import { isFeatureLabOwner } from './adminIdentity.js'
@@ -38,6 +39,8 @@ import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestCl
 
 import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
+import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
+import { liveEventStatus } from './liveChallengeProgress.js'
 
 type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy'
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
@@ -107,13 +110,21 @@ export function handler(action: Action) {
       const userId = await gameUser(request, config.googleClientId)
       const now = Date.now()
       if (action === 'events') {
-        return response(200, { events: seasonalStatus(await readProgress(config, userId), readSeasonalCatalog(), now) }, origin)
+        const progress = await readProgress(config, userId)
+        const liveEvents = await eligibleChallengeAnnouncements(config, userId, now)
+        return response(200, { events: seasonalStatus(progress, readSeasonalCatalog(), now),
+          liveEvents: liveEventStatus(progress, liveEvents) }, origin)
       }
       if (action === 'paint-history') {
         return response(200, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
       const { progress, transaction } = await resolveProgress(action, request, config, userId, now)
-      return response(200, progressionResponse(userId, progress, transaction, now), origin)
+      const body = progressionResponse(userId, progress, transaction, now)
+      if (action === 'activity') {
+        const liveEvents = await eligibleChallengeAnnouncements(config, userId, now)
+        return response(200, { ...body, liveEvents: liveEventStatus(progress, liveEvents) }, origin)
+      }
+      return response(200, body, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
