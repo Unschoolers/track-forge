@@ -6,16 +6,11 @@ import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
 import type { RaceResult } from '@/application/race/raceSession'
 import { createNearbyReactionView } from '@/ui/components/nearbyReactionView'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
-import { CAR_SPECS } from '@/domain/config'
 import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
-import { createTopperMarker } from '@/ui/components/playerTopperPicker'
-
-function nearbyRacerLabel(racer: { readonly slot: number; readonly name?: string | undefined; readonly local: boolean }): string {
-  return racer.name ? `${racer.name}${racer.local ? ' (You)' : ''}` : racer.local ? 'You' : `Player ${racer.slot + 1}`
-}
+import { createNearbyStandings, nearbyRacerLabel } from '@/ui/components/nearbyStandings'
 
 type NearbyModalActions = {
   close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void;
@@ -273,8 +268,6 @@ export function createNearbyRaceResults(
   if (result.playerTime !== null) {
     frame.body.append(element('p', 'modal-subtitle', `Your time · ${formatRaceTime(result.playerTime)}`))
   }
-  const list = createUiSurface('ol', 'nearby-player-tiles', 'dense')
-  list.setAttribute('aria-label', 'Race standings')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const nextTrack = element('p', 'modal-subtitle')
@@ -289,6 +282,7 @@ export function createNearbyRaceResults(
     const racer = nearby.standings().find(entry => entry.slot === slot)
     return nearbyRacerLabel(racer ?? { slot, local: false })
   }, actions.equippedReactions)
+  const list = createNearbyStandings(reactions.stageFor)
   function update() {
     const snapshot = nearby.snapshot()
     if (snapshot.phase !== 'racing') reactions.clear()
@@ -299,11 +293,11 @@ export function createNearbyRaceResults(
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
     updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
-    updateNearbyScoreboard(list, standings, reactions.stageFor)
+    list.update(standings)
   }
   update()
   const diagnostics = diagnosticsDisclosure(actions.downloadDiagnostics)
-  frame.body.append(celebration, list, cupScores, status, nextTrack, diagnostics)
+  frame.body.append(celebration, list.element, cupScores, status, nextTrack, diagnostics)
   frame.footer.append(reactions.element)
   if (race) frame.footer.append(race)
   if (selectTrack) frame.footer.append(selectTrack)
@@ -414,52 +408,6 @@ function hostRaceStatus(snapshot: NearbyModalSnapshot): string {
 function guestRaceStatus(snapshot: NearbyModalSnapshot): string {
   return snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1
     ? 'Cup complete! Final scores are ready.' : 'Waiting for the host to choose the next race…'
-}
-
-function updateNearbyScoreboard(
-  list: HTMLOListElement,
-  standings: ReturnType<NearbyRace['standings']>,
-  stageFor: (slot: number) => HTMLElement,
-): void {
-  const current = new Map(Array.from(list.children, child => [child.getAttribute('data-slot'), child]))
-  list.dataset.count = String(standings.length)
-  for (const [index, racer] of standings.entries()) {
-    const key = String(racer.slot)
-    const row = current.get(key) ?? createNearbyPlayerTile(racer, stageFor(racer.slot))
-    current.delete(key)
-    updateNearbyPlayerTile(row, racer, index)
-    if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null)
-  }
-  for (const obsolete of current.values()) obsolete.remove()
-}
-
-type NearbyStanding = ReturnType<NearbyRace['standings']>[number]
-
-function createNearbyPlayerTile(racer: NearbyStanding, stage: HTMLElement): HTMLLIElement {
-  const row = element('li', 'nearby-player-tile')
-  row.dataset.slot = String(racer.slot)
-  const topper = createTopperMarker(racer.identity)
-  topper.title = `${racer.identity.color} ${racer.identity.icon} topper`
-  topper.classList.add('nearby-reaction-idle')
-  stage.prepend(topper)
-  row.append(element('strong', 'nearby-scoreboard-name'), stage,
-    element('small', 'nearby-player-car'), element('span', 'nearby-player-time'))
-  return row
-}
-
-function updateNearbyPlayerTile(row: Element, racer: NearbyStanding, index: number): void {
-  const { car, local, time, left } = racer
-  const label = nearbyRacerLabel(racer)
-  const name = row.querySelector('.nearby-scoreboard-name')
-  const carLabel = row.querySelector('.nearby-player-car')
-  const status = row.querySelector('.nearby-player-time')
-  row.classList.toggle('player', local)
-  if (name) {
-    name.textContent = `${typeof time === 'number' ? `${index + 1}. ` : ''}${label}`
-    name.setAttribute('title', label)
-  }
-  if (carLabel) carLabel.textContent = CAR_SPECS[car].name
-  if (status) status.textContent = typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'
 }
 
 function diagnosticsDisclosure(save: () => Promise<boolean>): HTMLElement {

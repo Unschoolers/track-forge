@@ -474,7 +474,11 @@
 }
 
 /* One shared glass picker; player tiles and sprites are dense content and artwork. */
-.nearby-reactions { grid-column: 1 / -1; min-width: 0; }
+/* The shared modal footer is flex, so a grid-column declaration alone
+   cannot reserve a full row for the picker. */
+.results-modal.nearby-race-results .modal-footer { flex-wrap: wrap; }
+.results-modal.nearby-race-results .modal-footer > .button { flex: 1 1 0; min-width: 0; }
+.nearby-reactions { flex: 0 0 100%; min-width: 0; container-type: inline-size; }
 .nearby-reaction-dock { display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: .2rem; padding: .2rem; }
 #app .nearby-reaction-dock .button {
   min-width: 44px; min-height: 44px; padding: .1rem; font-size: 1.8rem;
@@ -498,7 +502,7 @@
   font-size: clamp(2.6rem, 11vw, 3.75rem);
 }
 .nearby-reaction-idle { opacity: .8; }
-@media (min-width: 440px) {
+@container (min-width: 390px) {
   .nearby-reaction-dock { grid-template-columns: repeat(8, minmax(44px, 1fr)); }
 }
 @media (min-width: 640px) and (max-height: 500px) {

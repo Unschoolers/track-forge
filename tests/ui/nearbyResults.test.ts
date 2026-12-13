@@ -36,7 +36,7 @@ function setup(outcome: RaceResult['outcome'] = 'finished', playerCount = 2) {
     leave: () => undefined, race: () => undefined, selectTrack: () => undefined,
     downloadDiagnostics: async () => true,
   })
-  return { view: modal.element, local, rival, nearby, update: () => changed(), cleanup: modal.cleanup }
+  return { view: modal.element, local, rival, racers, nearby, update: () => changed(), cleanup: modal.cleanup }
 }
 
 describe('nearby race result celebration', () => {
@@ -100,5 +100,19 @@ it('keeps all eight reaction stages attached to their racer across standings upd
   expect(view.querySelector('.nearby-reaction-stage[data-slot="1"]')).toBe(stage)
   expect(stage?.querySelector('.nearby-reaction-pop')).toBe(active)
   expect(view.querySelector('.modal-footer .nearby-reaction-dock')).toBeTruthy()
+  cleanup()
+})
+
+it('reuses a reaction stage without duplicating its idle topper when a slot returns', () => {
+  const { view, rival, racers, update, cleanup } = setup()
+  const stage = view.querySelector('.nearby-reaction-stage[data-slot="1"]')
+  expect(stage?.querySelectorAll('.nearby-reaction-idle')).toHaveLength(1)
+  racers.splice(1, 1)
+  update()
+  expect(view.querySelector('.nearby-player-tile[data-slot="1"]')).toBeNull()
+  racers.push(rival)
+  update()
+  expect(view.querySelector('.nearby-reaction-stage[data-slot="1"]')).toBe(stage)
+  expect(stage?.querySelectorAll('.nearby-reaction-idle')).toHaveLength(1)
   cleanup()
 })
