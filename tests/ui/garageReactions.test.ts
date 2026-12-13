@@ -47,3 +47,14 @@ it('previews only the tapped reaction and restarts playback on repeated taps', (
   expect(playing()).toEqual([control('equip-reaction-seriously').querySelector('.race-reaction')])
   expect(save).toHaveBeenCalledOnce()
 })
+
+it('lets a downgraded player equip a grandfathered reaction without unlocking later ones', () => {
+  let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
+  const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
+  const panel = createGarageReactionPanel({ read: () => ({ totalXp: 8020, legacyReactionLevel: 10, equipped, canEdit: true }), save })
+  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>('[data-action="equip-reaction-' + id + '"]'))
+  expect(control('brake-failure').disabled).toBe(false)
+  expect(control('overheated').disabled).toBe(true)
+  control('brake-failure').click()
+  expect(equipped[0]).toBe('brake-failure')
+})
