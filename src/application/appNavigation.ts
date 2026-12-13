@@ -118,6 +118,10 @@ export class AppNavigation {
 
   private openInboxAction(action: Extract<AppCommand, { type: 'open-inbox-action' }>['action']): void {
     if (this.state.mode !== 'home' || this.state.overlay.type !== 'inbox') return
+    if (action.kind === 'view-quests') {
+      this.dependencies.dispatch({ type: 'open-quests' })
+      return
+    }
     if (action.kind === 'view-friends') {
       this.dependencies.update({ ...this.state, overlay: { type: 'friends' }, notice: null })
       return
