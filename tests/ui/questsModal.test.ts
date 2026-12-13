@@ -101,7 +101,17 @@ it('shows the same featured car in quests and grouped paint inventory', () => {
   expect(modal.textContent).toContain('Blue paint boost')
   expect(modal.textContent).toContain('Weekly rewards: Blue paints only')
   const group = modal.querySelector('[data-paint-car="blue"]')
-  expect(group?.textContent).toContain('Featured')
+  expect(group?.textContent).toContain('Featured this week')
+  const sections = Array.from(modal.querySelectorAll<HTMLElement>('[data-paint-car]'))
+  expect(sections.map(section => section.getAttribute('aria-label')))
+    .toEqual(['Blue car', 'Red car', 'Green car', 'Yellow car'])
+  for (const section of sections) {
+    expect(section.querySelector('.paint-collection-car-name')?.textContent).toBe(section.getAttribute('aria-label'))
+    expect(section.querySelector('img.paint-collection-car-art')?.getAttribute('src')).toBeTruthy()
+    expect(section.querySelectorAll('[data-paint-rarity]')).toHaveLength(4)
+  }
+  expect(modal.querySelectorAll('.paint-collection-featured')).toHaveLength(1)
+  expect(group?.querySelector('.paint-collection-featured')?.textContent).toContain('Featured this week')
   expect(Array.from(group?.querySelectorAll('[data-paint-rarity]') ?? []).map(item => item.getAttribute('data-paint-rarity')))
     .toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
   expect(group?.querySelector('[data-paint-rarity="Super rare"]')?.textContent).toContain('3%')

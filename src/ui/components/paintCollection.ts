@@ -1,6 +1,7 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, nextPaintRarity, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
+import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
 
@@ -15,10 +16,17 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
   const groups: HTMLElement[] = []
   const conversion = convert ? createConversionSelection(convert) : undefined
   for (const car of CAR_IDS) {
-    const group = createUiSurface('section', 'paint-collection-car', 'dense')
-    const label = car.charAt(0).toUpperCase() + car.slice(1)
+    const group = createUiSurface('section', 'paint-collection-car')
+    const label = car.charAt(0).toUpperCase() + car.slice(1) + ' car'
     group.dataset.paintCar = car
-    group.append(element('h4', 'paint-collection-heading', car === featured ? `${label} · ★ Featured` : label))
+    group.setAttribute('aria-label', label)
+    const heading = element('h4', 'paint-collection-heading')
+    const artwork = element('img', 'paint-collection-car-art')
+    artwork.src = vehicleBitmapUrl(car)
+    artwork.alt = ''
+    heading.append(artwork, element('span', 'paint-collection-car-name', label))
+    if (car === featured) heading.append(element('span', 'paint-collection-featured', '★ Featured this week'))
+    group.append(heading)
     const grid = element('div', 'paint-collection-grid')
     for (const color of CAR_PALETTE[car]) {
       const owned = getCarPaint(ledger.paintGarage, car).owned.includes(color)
@@ -32,7 +40,7 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
     groups.push(group)
   }
   section.append(element('h3', 'paint-collection-heading', `${unlocked}/${PAINT_IDS.length} colors unlocked`),
-    element('p', 'modal-subtitle', 'Daily rewards: all cars. Weekly: featured car. Odds per car.'))
+    element('p', 'modal-subtitle', 'Daily rewards: all cars. Weekly rewards: featured car only. Odds shown per car.'))
   if (convert) section.append(element('p', 'modal-subtitle', `Tap a paint with ${PAINT_CONVERSION_COST} or more cans to convert to the next rarity.`))
   section.append(...groups)
   return section
@@ -57,8 +65,8 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
   item.append(createSprayCanIcon(color), element('strong', undefined, entry.label),
     element('span', 'paint-collection-rarity', `${paintRarity(car, color)} · ${paintDropRate(car, color, featured)}%`))
   if (owned) {
-    item.append(element('span', 'paint-collection-owned', '✓ Unlocked'),
-      element('span', 'paint-collection-count', `${count} ${count === 1 ? 'can' : 'cans'}`))
+    item.append(element('span', 'paint-collection-count', `${count} ${count === 1 ? 'can' : 'cans'}`),
+      element('span', 'paint-collection-owned', '✓ Unlocked'))
   } else {
     const meter = element('progress', 'paint-collection-progress')
     meter.max = cost
