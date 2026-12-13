@@ -297,14 +297,16 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
   }
 
+  function isPaintSubpage(): boolean { return activeTab === 'collection' || activeTab === 'history' }
+
   function updateCollectionTabs(): void {
     performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
-    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || activeTab === 'collection' || activeTab === 'history'))
-    collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection' || activeTab === 'history'))
+    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || isPaintSubpage()))
+    collectionTab.setAttribute('aria-pressed', String(isPaintSubpage()))
     collectionTab.disabled = !paintSnapshot || Boolean(paintSnapshot.unavailable)
-    workspace.hidden = layout.hidden = activeTab === 'collection' || activeTab === 'history'
+    workspace.hidden = layout.hidden = isPaintSubpage()
     tabs.hidden = tuneOnly || workspace.hidden
-    collectionPanel.hidden = activeTab !== 'collection' && activeTab !== 'history'
+    collectionPanel.hidden = !isPaintSubpage()
     if (activeTab === 'collection' && paintSnapshot) {
       collectionPanel.replaceChildren(paintSnapshot.unavailable
         ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')

@@ -15,7 +15,7 @@ import { carSwapAvailable, garageRematchAvailable } from '@/application/race/rac
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
 import { updateStandings } from '@/ui/components/scoreboard'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
-import type { Track, CreatorGhostChallenge } from '@/domain/model'
+import type { CarId, Track, CreatorGhostChallenge } from '@/domain/model'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
 interface CupResultsPorts {
@@ -258,9 +258,7 @@ export class CupResultsPresenter {
       challengeFriend: this.completedFriendChallenge(state),
       changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
-      swap: !state.rankedRun && !state.cup && setup && carSwapAvailable(this.runtime.raceSession.snapshot())
-        ? { car: setup.car, masteredCars: trackMastery(state.career, track ?? null)?.winningCars,
-          select: car => this.controller.dispatch({ type: 'swap-car-and-retry', car }) } : undefined,
+      swap: this.swapAction(state),
       garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
@@ -275,6 +273,13 @@ export class CupResultsPresenter {
       }))
     }
     return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
+  }
+
+  private swapAction(state: AppSnapshot) {
+    const race = this.runtime.raceSession.snapshot()
+    if (state.rankedRun || state.cup || !race.setup || !carSwapAvailable(race)) return undefined
+    return { car: race.setup.car, masteredCars: trackMastery(state.career, race.track ?? null)?.winningCars,
+      select: (car: CarId) => this.controller.dispatch({ type: 'swap-car-and-retry', car }) }
   }
 
   private appendMasteryResult(modal: HTMLElement, state: AppSnapshot): void {

@@ -38,8 +38,7 @@ export class GarageFlow {
         this.saveBuilds(command)
         break
       case 'swap-car-and-retry':
-        if (this.state.overlay.type === 'results' && this.canTuneRace('results') &&
-            carSwapAvailable(this.dependencies.raceSession.snapshot())) this.startGarageRematch(this.state.preferences, command.car)
+        this.swapCarAndRetry(command.car)
         break
       case 'garage-race-again':
         if (this.canRetryFromGarage()) this.startGarageRematch(this.state.preferences)
@@ -79,6 +78,13 @@ export class GarageFlow {
         return false
     }
     return true
+  }
+
+  private swapCarAndRetry(car: Preferences['car']): void {
+    if (this.state.overlay.type !== 'results' || !this.canTuneRace('results')) return
+    const race = this.dependencies.raceSession.snapshot()
+    if (!carSwapAvailable(race)) return
+    this.startGarageRematch(this.state.preferences, car)
   }
 
   private saveBuilds(command: Extract<AppCommand, { type: 'save-player-builds' }>): void {
