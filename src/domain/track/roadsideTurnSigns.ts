@@ -124,6 +124,17 @@ interface PlacementContext {
   readonly available: (position: Vector2) => boolean
 }
 
+/** Try the outside verge first at each distance, then the inside verge. */
+function findVergePosition(origin: Vector2, heading: Vector2, side: number, available: PlacementContext['available']): Vector2 | undefined {
+  for (const offset of VERGE_OFFSETS) {
+    for (const verge of [-side, side]) {
+      const position = { x: origin.x - heading.y * offset * verge, y: origin.y + heading.x * offset * verge }
+      if (available(position)) return position
+    }
+  }
+  return undefined
+}
+
 function placeSign(context: PlacementContext, run: TurnRun, kind: TurnSignKind, previousEnd: number): RoadsideTurnSign | undefined {
   const { path, points, available } = context
   const side = Math.sign(run.angle)
@@ -135,12 +146,8 @@ function placeSign(context: PlacementContext, run: TurnRun, kind: TurnSignKind, 
     if (origin.structure !== 'surface') continue
     const heading = tangent(points, index, path.closed)
     if (Math.hypot(heading.x, heading.y) < 0.5) continue
-    for (const offset of VERGE_OFFSETS) {
-      for (const verge of [-side, side]) {
-        const position = { x: origin.x - heading.y * offset * verge, y: origin.y + heading.x * offset * verge }
-        if (available(position)) return { position, tangent: heading, direction: side > 0 ? 'right' : 'left', kind }
-      }
-    }
+    const position = findVergePosition(origin, heading, side, available)
+    if (position) return { position, tangent: heading, direction: side > 0 ? 'right' : 'left', kind }
   }
   return undefined
 }
