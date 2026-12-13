@@ -1,5 +1,5 @@
-import { isCarId, type CarId } from '../carId.js'
-import { isPaintColor, type PaintColor } from './paintColors.js'
+import { isCarId } from '../carId.js'
+import { isPaintColor } from './paintColors.js'
 import type { LiveChallenge } from './liveChallengeDefinition.js'
 export type { LiveChallenge } from './liveChallengeDefinition.js'
 
