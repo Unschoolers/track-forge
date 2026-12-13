@@ -1,7 +1,7 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { CAR_PALETTE, convertPaintCans, createPaintInventory, nextPaintRarity, paintTotal } from '@/domain/progression/carPaint'
-import { decodePaintTransaction } from '@/domain/progression/paintTransaction'
+import { decodePaintTransaction, paintConversionSourceId } from '@/domain/progression/paintTransaction'
 import { auditPaintWallet, summarizePaintEconomy } from '@/domain/progression/paintEconomyAudit'
 import { CAR_IDS } from '@/domain/carId'
 
@@ -36,7 +36,12 @@ it('reconciles mixed debit/credit history without misclassifying it as drops or 
   expect(decoded).not.toBeNull()
   expect(decodePaintTransaction({ ...conversion, delta: { cyan: -100, violet: 1 } })).toBeNull()
   expect(decodePaintTransaction({ ...conversion, delta: { cyan: -99, turquoise: 1 } })).toBeNull()
-  const current = requireFixture(decodePaintTransaction({ ...conversion, delta: { cyan: -10, turquoise: 1 } }))
+  const sourceId = paintConversionSourceId('blue', 'cyan', 1)
+  expect(sourceId).toBe('convert-v2:blue:cyan:1')
+  const current = requireFixture(decodePaintTransaction({ ...conversion, id: `paint:${sourceId}`, sourceId, delta: { cyan: -10, turquoise: 1 } }))
+  expect(decodePaintTransaction({ ...conversion, delta: { cyan: -10, turquoise: 1 } })).toBeNull()
+  expect(decodePaintTransaction({ ...current, delta: { cyan: -100, turquoise: 1 } })).toBeNull()
+  expect(decodePaintTransaction({ ...current, delta: { cyan: -10, violet: 1 } })).toBeNull()
   expect(auditPaintWallet({ ...createPaintInventory(), cyan: 90, turquoise: 1 }, 2, [current, opening]).matches).toBe(true)
   expect(summarizePaintEconomy([current])).toMatchObject({ claims: 0, unlocks: 0, issues: {} })
   expect(decodePaintTransaction({ ...conversion, delta: { cyan: -9, turquoise: 1 } })).toBeNull()
