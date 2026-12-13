@@ -1,6 +1,7 @@
 import type { CarId } from '../carId.js'
 import type { WeeklyEventDefinition } from '../race/weeklyEventDefinition.js'
 import type { QuestKind } from './questKinds.js'
+import type { LiveChallenge } from './liveChallenge.js'
 
 export const RACER_CARD_RARITIES = ['Common', 'Rare', 'Super Rare', 'Legendary'] as const
 export type RacerCardRarity = typeof RACER_CARD_RARITIES[number]
@@ -32,6 +33,7 @@ interface SeasonalFeatureTypes {
   'weekly-rotation': { definition: { readonly startWeek: number; readonly firstCycle: readonly CarId[]; readonly cycle: readonly CarId[] }; preview: { readonly mode: 'calendar' } }
   'paint-boost': { definition: { readonly normal: readonly [number, number, number, number]; readonly featured: readonly [number, number, number, number] }; preview: { readonly mode: 'featured-car' } }
   'seasonal-quest': { definition: SeasonalQuestDefinition; preview: { readonly mode: 'activity' } }
+  'live-challenge': { definition: LiveChallenge; preview: { readonly mode: 'read-only' } }
 }
 export type SeasonalFeatureKind = keyof SeasonalFeatureTypes
 export type SeasonalFeature<K extends SeasonalFeatureKind = SeasonalFeatureKind> = {
@@ -52,6 +54,7 @@ export function visitSeasonalFeature<Result>(feature: SeasonalFeature, adapters:
     case 'weekly-rotation': return adapters['weekly-rotation'](feature)
     case 'paint-boost': return adapters['paint-boost'](feature)
     case 'seasonal-quest': return adapters['seasonal-quest'](feature)
+    case 'live-challenge': return adapters['live-challenge'](feature)
   }
   const unsupported: never = feature
   throw new Error('Unregistered seasonal feature: ' + String(unsupported))
