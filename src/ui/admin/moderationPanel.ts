@@ -32,7 +32,7 @@ export function createModerationPanel(queue: ModerationQueue, showMonitoring: bo
   const visible = queue.items.filter(item => showMonitoring || item.priority !== 'monitor')
   if (!visible.length) panel.append(element('p', 'admin-empty', showMonitoring ? 'No pending reports.' : 'Nothing needs your attention.'))
   for (const item of visible) panel.append(createModerationCase(item, actions))
-  if (queue.total > queue.items.length) panel.append(element('p', 'admin-muted', 'Showing first 50 prioritized cases. Resolve cases and refresh to see more.'))
+  if (queue.total > queue.items.length) panel.append(element('p', 'admin-muted', 'More cases are pending. Resolve cases and refresh to see more.'))
   return panel
 }
 

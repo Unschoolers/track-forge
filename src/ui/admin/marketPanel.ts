@@ -29,6 +29,7 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   results.setAttribute('role', 'list')
   const pagination = element('nav', 'admin-market-pagination')
   pagination.setAttribute('aria-label', 'Marketplace pages')
+  pagination.hidden = true
   const pageLabel = element('span', 'admin-market-page-label', 'Page 1')
   const previous = button('Previous', 'admin-market-previous', () => { const back = pageHistory.at(-1); if (pageHistory.length) void load(back, 'previous') }, 'tf-menu-action')
   previous.type = 'button'
@@ -111,6 +112,7 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
         card.append(detail)
         results.append(card)
       }
+      pagination.hidden = !cursor && !pageHistory.length
       previous.disabled = pageHistory.length === 0
       nextButton.disabled = !cursor
       pageLabel.textContent = `Page ${pageNumber}`

@@ -25,3 +25,5 @@
   .admin-market-row { grid-template-columns: minmax(0, 1fr); gap: .35rem; padding-inline: .55rem; }
   .admin-market-metadata { justify-content: flex-start; gap: .25rem .55rem; }
 }
+.admin-market-pagination[hidden] { display: none; }
+.admin-market-code { color: var(--color-text); font-weight: 700; letter-spacing: .06em; }
