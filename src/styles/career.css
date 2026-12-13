@@ -53,14 +53,10 @@
   width: 2.6rem; height: 2.6rem; border: 1px solid #697988; border-radius: 50%;
   background: #1a2531; color: #b5c1d0; font: italic 800 1rem/1 'Track Forge Title',system-ui,sans-serif;
 }
-.career-node[data-reward-state='claimed'] .career-node-marker { border-color: #b68a70; background: #3b302a; color: #ebbd98; }
-.career-node[data-reward-state='ready'] .career-node-marker { background: #ffae7c; border-color: #ffd8bf; color: #21160f; box-shadow: 0 0 18px #ff94583d; }
 .career-reward-row {
   display: grid; grid-template-columns: 3rem minmax(0,1fr) auto; align-items: center; gap: .65rem;
   min-height: 70px; padding: .6rem .7rem; border: 1px solid #54667855; border-radius: .85rem; background: #192431;
 }
-.career-node[data-reward-state='ready'] .career-reward-row { background: linear-gradient(110deg,#453023,#202b35 75%); border-color: #ee9d687d; }
-.career-node[data-reward-state='locked'] .career-reward-row { background: #131c26; }
 .career-reward-art { display: grid; justify-items: center; gap: .15rem; color: #ffd0a9; }
 .career-reward-art .quest-can-icon { width: 26px; height: 30px; }
 .career-reward-art strong { font: 800 .78rem/1 ui-monospace,monospace; }
@@ -91,15 +87,17 @@
 .career-hero-level strong { text-shadow: 0 0 25px #ff9a4e44; }
 .career-node { grid-template-columns: 3rem minmax(0,1fr); }
 .career-node-marker { width:3rem; height:3rem; border-radius:.75rem; transform:rotate(-5deg); box-shadow:inset 0 1px #ffffff19; }
+.career-node[data-reward-state='claimed'] .career-node-marker { border-color: #b68a70; background: #3b302a; color: #ebbd98; }
+.career-node[data-reward-state='ready'] .career-node-marker { background: #ffae7c; border-color: #ffd8bf; color: #21160f; box-shadow: 0 0 18px #ff94583d; }
 .career-node:not(:last-child)::after { left:1.5rem; width:8px; border-inline:1px solid #818b9b44; background:repeating-linear-gradient(to bottom,#b9c7d95c 0 8px,#19242e 8px 19px); }
 .career-node[data-reward-state='claimed']::after { background:repeating-linear-gradient(to bottom,#ffb27c 0 8px,#523d32 8px 19px); }
 .career-reward-row { grid-template-columns:4.5rem minmax(0,1fr) auto; min-height:94px; }
+.career-node[data-reward-state='ready'] .career-reward-row { background: linear-gradient(110deg,#453023,#202b35 75%); border-color: #ee9d687d; }
+.career-node[data-reward-state='locked'] .career-reward-row { background: #131c26; }
 .career-node[data-reward-state='ready'] .career-reward-row { background:radial-gradient(ellipse at 8% 50%,#bf784d49,transparent 62%),linear-gradient(115deg,#492e23,#192735 75%); border-color:#f9ab75a0; box-shadow:inset 0 1px #ffd4b329,0 4px 18px #0003; }
 .career-node[data-reward-state='locked'] .career-reward-art { filter:saturate(.25); opacity:.65; }
 .career-can-stack { position:relative; width:4.2rem; height:2.9rem; display:flex; align-items:center; justify-content:center; }
 .career-can-stack .quest-can-icon { flex:none; width:1.75rem; height:2.5rem; margin-inline:-.22rem; transform:rotate(-13deg) translateY(3px); }
-.career-can-stack .quest-can-icon:nth-child(2) { z-index:1; transform:translateY(-3px) scale(1.1); }
-.career-can-stack .quest-can-icon:nth-child(3) { transform:rotate(13deg) translateY(3px); }
 .career-reward-art strong { color:#ffe1be; font-size:.9rem; }
 .career-node[data-reward-state='ready'] .career-node-marker { box-shadow:0 0 20px #ff9a5b70,inset 0 1px #fff7; }
 .career-result-xp { border-left:3px solid #ffad75; margin:0 0 .6rem; padding:.5rem .75rem; color:#ffe0bb; font-weight:700; font-size:.85rem; }
@@ -129,6 +127,8 @@
 }
 .career-next-reward-art { display:flex; justify-content:center; align-items:center; }
 .career-next-reward-art .quest-can-icon { width:1.4rem; height:2rem; margin-inline:-.2rem; transform:rotate(-9deg); }
+.career-can-stack .quest-can-icon:nth-child(2) { z-index:1; transform:translateY(-3px) scale(1.1); }
+.career-can-stack .quest-can-icon:nth-child(3) { transform:rotate(13deg) translateY(3px); }
 .career-next-reward-art .quest-can-icon:nth-child(2) { transform:translateY(-3px); }
 .career-next-reward-copy { display:grid; gap:.15rem; min-width:0; }
 .career-next-reward-copy strong { color:#ffe0c0; font-size:.88rem; }
@@ -136,16 +136,15 @@
 .career-next-reward .tf-menu-action { min-height:44px; padding-inline:.75rem; }
 .career-next-reward-status { color:#b8c4d0; font-size:.75rem; }
 .career-milestone-caption { margin-top:.2rem; }
+.career-mastery-track { position:relative; display:grid; gap:.5rem; padding:.85rem 0; border-bottom:1px solid #8293aa3a; }
 .career-mastery-track[data-next-challenge='true'] {
   margin:.15rem -.25rem 0; padding:.85rem .7rem; border:1px solid #efa97483; border-radius:1rem;
   background:radial-gradient(ellipse at 85% 0%,#b86d3940,transparent 62%),linear-gradient(115deg,#35271f,#182632 78%);
 }
-.career-mastery-track[data-next-challenge='true'] .career-mastery-action .tf-menu-action { min-width:7.5rem; }
 .career-mastery-more { border-top:1px solid #8293aa3a; }
 .career-mastery-more summary { padding:.65rem .2rem; color:#cad6e1; font-size:.78rem; font-weight:700; cursor:pointer; }
 .career-mastery-more .career-mastery-track { margin-inline:.2rem; }
 .career-mastery-heading { margin:.35rem 0 0; font:italic 800 1.15rem/1.1 'Track Forge Title',system-ui,sans-serif; }
-.career-mastery-track { position:relative; display:grid; gap:.5rem; padding:.85rem 0; border-bottom:1px solid #8293aa3a; }
 .career-mastery-track:first-of-type { border-top:1px solid #8293aa3a; }
 .career-mastery-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
 .career-mastery-title h4 { font:italic 750 1.12rem/1.2 'Track Forge Title',system-ui,sans-serif; margin:0; overflow-wrap:anywhere; }
@@ -153,6 +152,7 @@
 .career-mastery-action { display:flex; gap:.65rem; align-items:center; justify-content:space-between; }
 .career-mastery-bonus { color:#ffc595; font-size:.75rem; font-weight:700; }
 .career-mastery-action .tf-menu-action { min-height:44px; min-width:104px; }
+.career-mastery-track[data-next-challenge='true'] .career-mastery-action .tf-menu-action { min-width:7.5rem; }
 .career-mastery-cars { display:flex; gap:.55rem; align-items:center; }
 .career-mastery-car { position:relative; display:grid; place-items:center; min-width:2.6rem; height:2.4rem; border-radius:.4rem; background:#b5c4d011; border:1px solid #7a8c9d36; }
 .career-mastery-car img { width:2rem; height:1.65rem; object-fit:contain; opacity:.45; }
@@ -167,20 +167,20 @@
 .mastery-star-strip { display:flex; justify-content:center; align-items:flex-start; gap:clamp(.18rem,1.5vw,.6rem); min-width:0; }
 .mastery-star-slot { display:grid; flex:1 1 0; justify-items:center; min-width:0; text-align:center; gap:.12rem; }
 .mastery-star-glyph { display:block; font:900 clamp(1.65rem,7vw,2.75rem)/1 system-ui,sans-serif; color:#364654; -webkit-text-stroke:1px #8596a7; }
-.mastery-star-slot[data-earned='true'] .mastery-star-glyph { color:#ffcb62; -webkit-text-stroke:1px #ffedb0; text-shadow:0 2px #9d5921,0 0 12px #ffbd5470; }
 .mastery-star-label { font:700 .64rem/1.2 system-ui,sans-serif; color:#dbe5ef; overflow-wrap:anywhere; }
 .map-mastery { padding:.55rem .65rem .45rem; background:linear-gradient(180deg,#25323e,#101c27); text-align:center; }
 .mastery-map-heading { display:block; margin-bottom:.3rem; color:#ffe0a3; font:italic 800 .8rem/1.2 'Track Forge Title',system-ui,sans-serif; letter-spacing:.08em; }
 .mastery-next-goal { color:#d6e1eb; margin:.35rem 0 0; font-size:.72rem; line-height:1.35; text-align:center; }
 .mastery-star-compact { justify-content:flex-start; gap:.13rem; width:max-content; max-width:100%; }
 .mastery-star-compact .mastery-star-glyph { font-size:.85rem; -webkit-text-stroke:.45px #8596a7; text-shadow:none; }
-.mastery-star-compact .mastery-star-slot[data-earned='true'] .mastery-star-glyph { -webkit-text-stroke:.45px #ffedb0; text-shadow:none; }
 .mastery-result { display:grid; gap:.35rem; padding:.75rem .5rem; text-align:center; background:radial-gradient(ellipse at 50% 25%,#99612645,transparent 75%); }
 .mastery-result-heading { color:#ffdb8b; font:italic 900 clamp(1.15rem,5vw,1.65rem)/1.15 'Track Forge Title',system-ui,sans-serif; }
 .mastery-result .mastery-star-compact { justify-self:center; }
 .mastery-unlock-strip { justify-self:center; max-width:100%; }
 .mastery-unlock-strip .mastery-star-slot { position:relative; flex:0 1 auto; }
 .mastery-unlock-strip .mastery-star-glyph { font-size:clamp(2.3rem,11vw,4.6rem); }
+.mastery-star-slot[data-earned='true'] .mastery-star-glyph { color:#ffcb62; -webkit-text-stroke:1px #ffedb0; text-shadow:0 2px #9d5921,0 0 12px #ffbd5470; }
+.mastery-star-compact .mastery-star-slot[data-earned='true'] .mastery-star-glyph { -webkit-text-stroke:.45px #ffedb0; text-shadow:none; }
 .mastery-result-xp { margin:0; color:#ffe1bd; font:800 1rem/1.2 system-ui,sans-serif; }
 .mastery-skip { justify-self:center; min-height:44px; padding:.25rem .7rem; font-size:.72rem; }
 .mastery-animating .mastery-star-slot[data-animate='true'] .mastery-star-glyph { animation:mastery-star-impact .48s cubic-bezier(.16,.85,.35,1.2) var(--mastery-delay) both; }
