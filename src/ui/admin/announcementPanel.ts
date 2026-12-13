@@ -192,7 +192,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       const row = createUiSurface('article', 'admin-case', 'dense')
       row.append(element('h3', '', item.title), element('p', 'admin-announcement-body', item.body),
         element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.audience + ' eligible · lazy delivery'),
-        element('p', 'admin-muted', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans + ' random spray cans per player · ' + item.state))
+        element('p', 'admin-muted', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans + ' spray cans per player · random · ' + item.state))
       const menu = element('details', 'admin-row-actions')
       menu.append(element('summary', '', 'Manage announcement'))
       const controls = element('div', 'admin-actions')
