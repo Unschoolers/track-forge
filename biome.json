@@ -27,6 +27,12 @@
 			}
 		}
 	},
+	"overrides": [
+		{
+			"includes": ["src/styles/career.css", "src/styles/cup-glass.css", "src/styles/editor-dialog-glass.css", "src/styles/race-setup.css", "src/styles/track-library.css"],
+			"linter": { "rules": { "style": { "noDescendingSpecificity": "error" } } }
+		}
+	],
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "single",

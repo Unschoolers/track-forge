@@ -83,6 +83,11 @@
 #app .cup-chevron { color: var(--cup-muted); font-size: 1.5rem; text-align: center; }
 #app .cup-utility-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #app .cup-utility-list .cup-destination { grid-template-columns: 1.45rem minmax(0, 1fr); gap: .4rem; }
+#app .cup-mode-grid .cup-destination {
+  grid-template-columns: minmax(0, 1fr) 1rem;
+  gap: .25rem .35rem; align-content: start; min-height: 5.2rem;
+  padding: .6rem; border: 1px solid #dbeafe20; border-radius: .85rem; background: #17222ee8;
+}
 #app .cup-utility-list .cup-destination:only-child { grid-column: 1 / -1; }
 #app .cup-utility-list .cup-destination-art { background: transparent; }
 #app .cup-utility-list .cup-chevron { display: none; }
@@ -141,6 +146,9 @@
 #app .cup-rank-own { border-color: var(--cup-accent); }
 #app .cup-board-more > summary { cursor: pointer; padding: .65rem 0; }
 
+#app .cup-featured {
+  width: 100%; text-align: left; font: inherit; cursor: pointer; touch-action: manipulation;
+}
 #app .cup-modal .cup-featured, #app .cup-modal .cup-weekly-reward {
   min-width: 0;
   display: grid;
@@ -155,9 +163,6 @@
     repeating-linear-gradient(125deg, transparent 0 16px, #ffffff09 16px 18px),
     color-mix(in srgb, var(--cup-accent) 23%, #111c2b);
   color: var(--cup-ink);
-}
-#app .cup-featured {
-  width: 100%; text-align: left; font: inherit; cursor: pointer; touch-action: manipulation;
 }
 #app .cup-featured:active { filter: brightness(1.12); }
 #app .cup-featured-copy, #app .cup-reward-copy { display: grid; gap: .35rem; min-width: 0; }
@@ -184,11 +189,6 @@
 #app .cup-mode-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .45rem; overflow: visible; background: transparent;
-}
-#app .cup-mode-grid .cup-destination {
-  grid-template-columns: minmax(0, 1fr) 1rem;
-  gap: .25rem .35rem; align-content: start; min-height: 5.2rem;
-  padding: .6rem; border: 1px solid #dbeafe20; border-radius: .85rem; background: #17222ee8;
 }
 #app .cup-mode-grid .cup-destination-art { grid-column: 1; justify-self: start; width: 3.25rem; background: transparent; }
 #app .cup-mode-grid .cup-destination-copy { grid-column: 1 / -1; grid-row: 2; }
@@ -267,13 +267,13 @@
 #app .cup-modal[data-menu-material="static"] :is(.cup-weekly-facts, .cup-weekly-lineup-surface)[data-liquid-glass] {
   padding: .2rem;
 }
+#app .cup-leaderboard .cup-track-row { gap: .45rem; }
 #app .cup-modal[data-menu-material="static"] .cup-weekly-facts[data-liquid-glass] > .cup-weekly-fact,
 #app .cup-modal[data-menu-material="static"] .cup-weekly-lineup-surface[data-liquid-glass] > .cup-weekly-lineup > .cup-track-row {
   background: rgb(15 28 41 / 24%);
   border-color: rgb(219 234 254 / 14%);
 }
 
-#app .cup-leaderboard .cup-track-row { gap: .45rem; }
 #app .cup-leaderboard .cup-track-name { flex: 1 1 0; min-width: 0; }
 #app .cup-leaderboard .cup-racer-name {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
