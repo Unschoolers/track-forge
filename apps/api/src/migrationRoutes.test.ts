@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { databaseMigrationHandler, databaseMigrationRoute } from './migrationRoutes.js'
+import { adminMigrationHandler, databaseMigrationHandler, databaseMigrationRoute } from './migrationRoutes.js'
+import { ADMIN_ORIGIN } from './adminIdentity.js'
+import { HttpError } from './http.js'
 import type { DatabaseMigration } from './migrations/migrationContract.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -18,7 +20,7 @@ function fixture() {
   }
   const registry = new Map<string, DatabaseMigration>([['test-migration', migration]])
   const invoke = (body: unknown, id?: string, origin?: string) => databaseMigrationHandler(request(body, id, origin), context, registry)
-  return { plan, migration, invoke }
+  return { plan, migration, invoke, registry }
 }
 
 it('registers a function-key authenticated POST route', () => {
@@ -85,4 +87,21 @@ it('reports the failing phase and Cosmos status without exposing private details
     activityId: '22222222-2222-2222-2222-222222222222', invocationId: context.invocationId } })
   expect(JSON.stringify(result.jsonBody)).not.toContain('private account')
   expect(f.migration.apply).not.toHaveBeenCalled()
+})
+
+it('requires the owner session and approved origin for admin migrations', async () => {
+  const f = fixture()
+  const deny = vi.fn(async () => { throw new HttpError(403, 'Administrator access required.') })
+  const allow = vi.fn(async () => {})
+  expect((await adminMigrationHandler(request({ mode: 'dry-run' }, undefined, ADMIN_ORIGIN), context, f.registry, deny)).status).toBe(403)
+  expect((await adminMigrationHandler(request({ mode: 'dry-run' }, undefined, 'https://example.com'), context, f.registry, allow)).status).toBe(403)
+  expect(allow).not.toHaveBeenCalled()
+  expect(f.migration.plan).not.toHaveBeenCalled()
+  const dry = await adminMigrationHandler(request({ mode: 'dry-run' }, undefined, ADMIN_ORIGIN), context, f.registry, allow)
+  expect(dry.status).toBe(200)
+  expect((await adminMigrationHandler(request({ mode: 'apply', digest: 'b'.repeat(64) }, undefined, ADMIN_ORIGIN), context, f.registry, allow)).status).toBe(409)
+  expect(f.migration.apply).not.toHaveBeenCalled()
+  const digest = (dry.jsonBody as { digest: string }).digest
+  expect((await adminMigrationHandler(request({ mode: 'apply', digest }, undefined, ADMIN_ORIGIN), context, f.registry, allow)).status).toBe(200)
+  expect(f.migration.apply).toHaveBeenCalledOnce()
 })
