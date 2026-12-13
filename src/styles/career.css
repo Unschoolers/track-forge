@@ -101,6 +101,8 @@
 .career-node[data-reward-state='locked'] .career-reward-art { filter:saturate(.25); opacity:.65; }
 .career-can-stack { position:relative; width:4.2rem; height:2.9rem; display:flex; align-items:center; justify-content:center; }
 .career-can-stack .quest-can-icon { flex:none; width:1.75rem; height:2.5rem; margin-inline:-.22rem; transform:rotate(-13deg) translateY(3px); }
+.career-can-stack .quest-can-icon:nth-child(2) { z-index:1; transform:translateY(-3px) scale(1.1); }
+.career-can-stack .quest-can-icon:nth-child(3) { transform:rotate(13deg) translateY(3px); }
 .career-reward-art strong { color:#ffe1be; font-size:.9rem; }
 .career-node[data-reward-state='ready'] .career-node-marker { box-shadow:0 0 20px #ff9a5b70,inset 0 1px #fff7; }
 .career-result-xp { border-left:3px solid #ffad75; margin:0 0 .6rem; padding:.5rem .75rem; color:#ffe0bb; font-weight:700; font-size:.85rem; }
