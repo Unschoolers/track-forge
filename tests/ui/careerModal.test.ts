@@ -81,11 +81,12 @@ it('labels the sample lifetime XP and makes the next 25 can milestone clear', ()
   expect(modal.querySelector('.career-hero')?.textContent).toContain('LIFETIME XP')
   const featured = modal.querySelector('.career-node[data-featured="true"]')
   expect(featured?.getAttribute('data-level')).toBe('11')
-  expect(featured?.textContent).toContain('Next level reward')
+  expect(featured?.textContent).toContain('Next unclaimed reward')
   expect(featured?.textContent).toContain('×25')
   expect(modal.querySelector('.career-node[data-featured="true"] .career-node-status')?.textContent).toBe('Locked')
   expect(modal.querySelector('[data-level="10"]')?.getAttribute('data-reward-state')).toBe('claimed')
   expect(modal.querySelector('[data-level="10"] button')).toBeNull()
+  expect(modal.querySelector('[data-level="10"] .career-node-status')?.textContent).toBe('✓ Previously claimed')
 })
 
 it.each([
