@@ -1,5 +1,5 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
-import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, nextPaintRarity, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, eligiblePaintConversionTarget, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
@@ -31,8 +31,8 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
     for (const color of CAR_PALETTE[car]) {
       const owned = getCarPaint(ledger.paintGarage, car).owned.includes(color)
       if (owned) unlocked++
-      const target = nextPaintRarity(car, color)
-      const select = conversion && target && ledger.inventory[color] >= PAINT_CONVERSION_COST
+      const target = eligiblePaintConversionTarget(ledger.paintGarage, ledger.inventory, car, color)
+      const select = conversion && target
         ? () => conversion.select(group, car, color, target) : undefined
       grid.append(createPaintCollectionTile(ledger, car, color, featured, owned, select))
     }
@@ -41,7 +41,7 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
   }
   section.append(element('h3', 'paint-collection-heading', `${unlocked}/${PAINT_IDS.length} colors unlocked`),
     element('p', 'modal-subtitle', 'Daily rewards: all cars. Weekly rewards: featured car only. Odds shown per car.'))
-  if (convert) section.append(element('p', 'modal-subtitle', `Tap a paint with ${PAINT_CONVERSION_COST} or more cans to convert to the next rarity.`))
+  if (convert) section.append(element('p', 'modal-subtitle', `Unlock a paint, then convert ${PAINT_CONVERSION_COST} spare cans into 1 can of the next rarity.`))
   section.append(...groups)
   return section
 }
@@ -75,7 +75,7 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
     item.append(element('span', 'paint-collection-count', `${count}/${cost}`), meter)
     if (count >= cost) item.append(element('span', 'paint-collection-owned', 'Ready to unlock'))
   }
-  if (select) item.append(element('span', 'paint-collection-owned', 'Convert available'))
+  if (select) item.append(element('span', 'paint-collection-owned', `Convert ${PAINT_CONVERSION_COST} → 1`))
   return item
 }
 

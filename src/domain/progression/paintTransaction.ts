@@ -1,5 +1,5 @@
-import { isCarId } from '../carId.js'
-import { PAINT_CONVERSION_COST, nextPaintRarity, PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
+import { isCarId, type CarId } from '../carId.js'
+import { PAINT_CONVERSION_V2_COST, nextPaintRarity, PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
 
 import { MAX_DRIVER_LEVEL, driverLevelRewardCans } from './driverXp.js'
 
@@ -102,13 +102,22 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
 }
 
 
-/** A conversion receipt binds the selected color and pre-mutation revision. */
+// Receipt identity includes the policy so a retry cannot acknowledge a different price.
+const CONVERSION_PREFIX = 'convert-v2'
+const CONVERSION_COST_BY_PREFIX = new Map([['convert', 100], [CONVERSION_PREFIX, PAINT_CONVERSION_V2_COST]])
+
+export function paintConversionSourceId(car: CarId, color: PaintColor, revision: number): string {
+  return `${CONVERSION_PREFIX}:${car}:${color}:${revision}`
+}
+
+/** A conversion receipt binds the selected color, pre-mutation revision and price policy. */
 export function validPaintConversion(sourceId: string, delta: PaintTransaction['delta']): boolean {
   const [prefix, car, color, revision, ...extra] = sourceId.split(':')
-  if (prefix !== 'convert' || !isCarId(car) || !isPaintColor(color) || !revision ||
+  const cost = prefix === undefined ? undefined : CONVERSION_COST_BY_PREFIX.get(prefix)
+  if (cost === undefined || !isCarId(car) || !isPaintColor(color) || !revision ||
       !/^[1-9][0-9]*$/.test(revision) || !Number.isSafeInteger(Number(revision)) || extra.length) return false
   const target = nextPaintRarity(car, color)
-  return !!target && Object.keys(delta).length === 2 && delta[color] === -PAINT_CONVERSION_COST && delta[target] === 1
+  return !!target && Object.keys(delta).length === 2 && delta[color] === -cost && delta[target] === 1
 }
 
 /** A live challenge receipt contains one exact positive paint award for one immutable event. */

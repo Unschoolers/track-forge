@@ -88,7 +88,8 @@ export function equipPaint(current: PlayerProgress, body: unknown): PlayerProgre
 }
 
 export function decodePaintConversion(body: Record<string, unknown>) {
-  if (Object.keys(body).length !== 3 || !isCarId(body.car) || !isPaintColor(body.color) ||
+  if (body.expectedCost !== PAINT_CONVERSION_COST) throw new HttpError(409, 'Paint conversion price changed. Update your game and retry.');
+  if (Object.keys(body).length !== 4 || !isCarId(body.car) || !isPaintColor(body.color) ||
       !nextPaintRarity(body.car, body.color) || typeof body.expectedRevision !== 'number' ||
       !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1)
     throw new HttpError(400, 'Invalid paint conversion.');
@@ -97,8 +98,8 @@ export function decodePaintConversion(body: Record<string, unknown>) {
 
 export function exchangePaint(current: PlayerProgress, command: ReturnType<typeof decodePaintConversion>): PlayerProgress {
   requireRevision(current, command);
-  const inventory = convertPaintCans(current.ledger.inventory, command.car, command.color);
-  if (!inventory) throw new HttpError(409, `You need ${PAINT_CONVERSION_COST} matching paint cans to convert.`);
+  const inventory = convertPaintCans(current.ledger.inventory, command.car, command.color, current.ledger.paintGarage);
+  if (!inventory) throw new HttpError(409, `Unlock the source paint and collect ${PAINT_CONVERSION_COST} matching cans to convert.`);
   return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } };
 }
 
