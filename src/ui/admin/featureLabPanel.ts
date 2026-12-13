@@ -1,4 +1,4 @@
-import { CAR_PALETTE, PAINT_RARITIES, paintDropRate } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, PAINT_COLORS, PAINT_RARITIES, paintDropRate } from '@/domain/progression/carPaint'
 import { seasonalFeatureRegistry, isFeatureLabSkin } from '@/domain/progression/featureLab'
 import { visitSeasonalFeature, type SeasonalFeature, type SeasonalFeatureAdapters } from '@/domain/progression/seasonalFeature'
 import { advanceSeasonalQuestCount, seasonalAvatarReward } from '@/domain/progression/seasonalQuest'
@@ -48,6 +48,19 @@ function vehiclePreview(feature: SeasonalFeature<'vehicle-skin'>): HTMLElement {
   const details = element('details')
   details.append(element('summary', '', 'How to test-drive'), element('p', 'admin-muted', 'In the game, sign in with this Google account and open Race setup → Admin Feature Lab.'))
   section.append(row, details)
+  return section
+}
+
+function liveChallengePreview(feature: SeasonalFeature<'live-challenge'>): HTMLElement {
+  const challenge = feature.definition
+  const car = challenge.car === null ? 'Any car' : CAR_SPECS[challenge.car].name
+  const section = createUiSurface('section', 'admin-case', 'dense')
+  section.append(
+    element('h3', '', car + ' live challenge'),
+    element('p', '', 'Finish ' + challenge.target + ' races in ' + challenge.durationHours + ' hours'),
+    element('p', '', 'Reward: ' + challenge.rewardCount + ' ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'),
+    element('p', 'admin-muted', 'Read-only preview · no progress or reward is recorded.'),
+  )
   return section
 }
 
@@ -189,6 +202,7 @@ function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
       return section
     },
     'weekly-cup': feature => cupPreview(feature, reveal),
+    'live-challenge': liveChallengePreview,
     'weekly-rotation': rotationPreview,
     'paint-boost': paintBoostPreview,
     'seasonal-quest': feature => questPreview(feature, reveal),
@@ -198,7 +212,7 @@ function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
 type LabCategory = 'Cosmetics' | 'Events' | 'Economy'
 const labCategories: Record<SeasonalFeature['kind'], LabCategory> = {
   'vehicle-skin': 'Cosmetics', 'racer-card': 'Cosmetics', 'podium-avatar': 'Cosmetics',
-  'weekly-cup': 'Events', 'weekly-rotation': 'Events', 'seasonal-quest': 'Events', 'paint-boost': 'Economy',
+  'weekly-cup': 'Events', 'weekly-rotation': 'Events', 'seasonal-quest': 'Events', 'live-challenge': 'Events', 'paint-boost': 'Economy',
 }
 
 export function createFeatureLabPanel(quests: readonly SeasonalFeature<'seasonal-quest'>[]): HTMLElement {
