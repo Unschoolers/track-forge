@@ -23,7 +23,7 @@ export function createGarageReactionPanel(actions: ReactionGarageActions) {
     slots.replaceChildren()
     collection.replaceChildren()
     for (const [index, id] of view.equipped.entries()) {
-      const control = createMenuAction('', 'reaction-slot-' + index, () => { selected = index; error = ''; refresh(); focus('reaction-slot-' + index) })
+      const control = createMenuAction('', 'reaction-slot-' + index, () => { selected = index; error = ''; refresh(); preview('reaction-slot-' + index) })
       control.classList.add('garage-reaction-slot')
       control.append(createRaceReaction(id, true), element('small', undefined, String(index + 1)))
       control.setAttribute('aria-label', 'Slot ' + (index + 1) + ': ' + reactionLabel(id))
@@ -41,7 +41,7 @@ export function createGarageReactionPanel(actions: ReactionGarageActions) {
         if (!latest.canEdit || !next || !actions.save(next)) error = 'Reaction selection could not be saved.'
         else error = ''
         refresh()
-        focus('equip-reaction-' + id)
+        preview('equip-reaction-' + id)
       })
       control.classList.add('garage-reaction-choice')
       control.dataset.locked = String(!owned)
@@ -52,8 +52,10 @@ export function createGarageReactionPanel(actions: ReactionGarageActions) {
     }
     status.textContent = error || (!view.canEdit ? 'Connect your Career account to customize reactions.' : 'Replacing slot ' + (selected + 1) + ' · choose an unlocked reaction. Changes save automatically.')
   }
-  function focus(id: string) {
-    root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')?.focus({ preventScroll: true })
+  function preview(id: string) {
+    const control = root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')
+    control?.focus({ preventScroll: true })
+    control?.querySelector('.race-reaction')?.classList.add('garage-reaction-preview')
   }
   root.append(element('h3', undefined, 'Equipped reactions'), slots, status,
     element('h3', undefined, 'Collection'), collection)
