@@ -3,8 +3,10 @@ import { authorizeDriverRace, recordDriverFinish, readDriverReceipt, claimDriver
 import type { PlayerProgress } from './progress.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js'
 import { acceptCommunityPolicy, claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from './progress.js'
-import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
+import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, claimLiveEventReward, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
 import { periodIds } from '../../../src/domain/progression/quests.js'
+import { audienceMember, ANNOUNCEMENT_PARTITION } from './announcementAudience.js'
+import type { LiveEvent } from '../../../src/domain/progression/liveChallenge.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
 
 const fake = vi.hoisted(() => {
@@ -40,8 +42,21 @@ const fake = vi.hoisted(() => {
     return { result: [{ statusCode: 201 }, { statusCode: 200 }] }
   }
   const rewardReadGate = { wait: undefined as (() => Promise<void>) | undefined }
-  const query = (spec: { parameters: { name: string; value: unknown }[] }, options: { partitionKey: string }) => ({
+  const query = (spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { partitionKey: string }) => ({
     fetchAll: async () => {
+      if (options.partitionKey === 'admin-announcements-v1') {
+        const now = Number(spec.parameters.find(p => p.name === '@now')?.value)
+        const rows = [...receipts.values()].filter(r => r.userId === options.partitionKey && Number(r.expiresAt) > now)
+        if (spec.query.includes('SELECT VALUE c.snapshotId')) {
+          const member = spec.parameters.find(p => p.name === '@member')?.value
+          return { resources: rows.filter(r => r.kind === 'announcement-audience' && Array.isArray(r.members) && r.members.includes(member)).map(r => r.snapshotId) }
+        }
+        if (spec.query.includes('c.snapshotId')) {
+          const snapshots = spec.parameters.find(p => p.name === '@snapshots')?.value
+          return { resources: rows.filter(r => r.kind === 'admin-announcement' && r.state === 'sent' && Array.isArray(snapshots) && snapshots.includes(r.snapshotId)) }
+        }
+        throw Error('Unexpected announcement query')
+      }
       if (spec.parameters.some(p => p.name === '@kind' && p.value === 'reward-entitlement')) await rewardReadGate.wait?.()
       const before = Number(spec.parameters.find(p => p.name === '@before')?.value)
       const user = spec.parameters.find(p => p.name === '@user')?.value
@@ -393,4 +408,38 @@ it('overlaps the two read-only reward integrity listings', async () => {
     fake.rewardReadGate.wait = undefined
   }
   expect(await pending).toMatchObject({ sampled: 0, pending: 0, inventoryRevision: 1 })
+})
+
+it('commits eligible live race progress and exactly one concurrent paint reward in the account partition', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const event: LiveEvent = {
+    id: '12345678-1234-4234-8234-123456789abc', title: 'Red Fury', startsAt: now,
+    challenge: { objective: 'finish', car: 'red', target: 2, durationHours: 72, rewardColor: 'gold', rewardCount: 1 },
+  }
+  const snapshotId = 'frozen-audience'
+  const expiresAt = now + 90 * 86400000
+  await fake.create({ id: 'audience-chunk', userId: ANNOUNCEMENT_PARTITION, kind: 'announcement-audience',
+    snapshotId, members: [audienceMember('111')], expiresAt })
+  await fake.create({ id: event.id, userId: ANNOUNCEMENT_PARTITION, kind: 'admin-announcement',
+    snapshotId, state: 'sent', createdAt: now, expiresAt, title: event.title, challenge: event.challenge })
+  await initializeProgress(config, '111', now)
+  await initializeProgress(config, '222', now)
+  const race = (id: string, car: 'red' | 'blue') => ({ id, occurredAt: now, event: { kind: 'race', car, activities: ['finish'] } as const })
+  await commitVerifiedActivity(config, '111', now, race('wrong-car', 'blue'))
+  await commitVerifiedActivity(config, '222', now, race('excluded', 'red'))
+  await Promise.all([
+    commitVerifiedActivity(config, '111', now, race('red-1', 'red')),
+    commitVerifiedActivity(config, '111', now, race('red-1', 'red')),
+  ])
+  expect((await readProgress(config, '111'))?.liveEventProgress?.[0]?.count).toBe(1)
+  expect((await readProgress(config, '222'))?.liveEventProgress).toBeUndefined()
+  await expect(claimLiveEventReward(config, '111', event, now)).rejects.toThrow('not complete')
+  await commitVerifiedActivity(config, '111', now, race('red-2', 'red'))
+  const results = await Promise.all([
+    claimLiveEventReward(config, '111', event, now),
+    claimLiveEventReward(config, '111', event, now),
+  ])
+  expect(results.map(result => result.transaction.id)).toEqual([`paint:event:${event.id}`, `paint:event:${event.id}`])
+  expect((await readProgress(config, '111'))?.ledger.inventory.gold).toBe(1)
+  expect((await readProgress(config, '111'))?.liveEventProgress?.[0]?.claimed).toBe(true)
 })
