@@ -334,9 +334,13 @@ export function decodeLiveEventProgress(value: unknown): LiveEventProgress | nul
 
 export function decodeLiveEventList(value: unknown): readonly LiveEventProgress[] {
   if (!Array.isArray(value) || value.length > 16) throw new Error('Invalid live event response.')
-  const events = value.map(decodeLiveEventProgress)
-  if (events.some(event => event === null)) throw new Error('Invalid live event response.')
-  return events as LiveEventProgress[]
+  const events: LiveEventProgress[] = []
+  for (const candidate of value) {
+    const event = decodeLiveEventProgress(candidate)
+    if (!event) throw new Error('Invalid live event response.')
+    events.push(event)
+  }
+  return events
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
