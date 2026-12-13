@@ -47,6 +47,7 @@ interface QuestModalOptions {
   readonly select?: ((period: QuestPeriod) => void) | undefined
   readonly claimAll?: ((requests: readonly QuestClaim[], period: QuestPeriod) => void) | undefined
   readonly reconnect?: (() => void) | undefined
+  readonly onClaimEvent?: ((eventId: string) => void) | undefined
 }
 
 function createUnavailableQuestView(frame: ReturnType<typeof createModalFrame>, error: string | null, reconnect?: () => void): HTMLElement {
