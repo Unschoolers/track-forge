@@ -104,7 +104,8 @@ export function flattenInboxRetirements(rows: Record<string, InboxTrackRetiremen
     while (Object.hasOwn(rows, resolved.canonicalId)) {
       if (seen.has(resolved.canonicalId)) throw new Error('Track retirement cycle.')
       seen.add(resolved.canonicalId)
-      const next = rows[resolved.canonicalId]!
+      const next = rows[resolved.canonicalId]
+      if (!next) throw new Error('Missing canonical track retirement.')
       if (next.owner !== row.owner || next.layoutHash !== row.layoutHash || next.fingerprint !== row.fingerprint) throw new Error('Incompatible track retirement chain.')
       const ghostKeys = Object.fromEntries(Object.entries(resolved.ghostKeys).map(([source, target]) => [source, next.ghostKeys[target] ?? target]))
       resolved = { ...resolved, canonicalId: next.canonicalId, ghostKeys }

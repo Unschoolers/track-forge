@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import {
   appendDrawPoint,
@@ -130,8 +131,8 @@ describe('editor geometry', () => {
 
   it('rejects arithmetic overflow even when all six input coordinates are finite', () => {
     const extreme = [
-      { ...segment[0]!, x: -1e308 },
-      { ...segment[1]!, x: -1e308, y: 100 },
+      { ...requireFixture(segment[0]), x: -1e308 },
+      { ...requireFixture(segment[1]), x: -1e308, y: 100 },
     ]
     // Subtracting opposite finite extremes produces Infinity; multiplying
     // that by a zero-width x-axis produces NaN (Infinity * 0).
@@ -158,8 +159,8 @@ describe('editor geometry', () => {
     })
     expect(segment[0]?.id).toBe('start')
     expect(segment[1]?.id).toBe('end')
-    expect(planPointInsertion([points[0]!, points[0]!], 0, { x: 0, y: 0 })).toBeNull()
-    expect(planPointInsertion([segment[0]!, { ...segment[0]!, id: 'duplicate' }], 0, { x: 10, y: 0 })).toBeNull()
+    expect(planPointInsertion([requireFixture(points[0]), requireFixture(points[0])], 0, { x: 0, y: 0 })).toBeNull()
+    expect(planPointInsertion([requireFixture(segment[0]), { ...requireFixture(segment[0]), id: 'duplicate' }], 0, { x: 10, y: 0 })).toBeNull()
   })
 
   it('snaps a closed loop and expands content around its bounds center', () => {

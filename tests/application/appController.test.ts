@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { QuestService } from '@/application/progression/questService'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
@@ -194,7 +195,7 @@ describe('AppController', () => {
     const { controller, raceSession, preferencesStore } = setup(undefined, true)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'start-race' })
-    const before = raceSession.snapshot().setup!
+    const before = requireFixture(raceSession.snapshot().setup)
     raceSession.advance(3.7, { steering: 0, throttle: 1, braking: false })
     raceSession.advance(0.02, { steering: 0, throttle: 1, braking: false })
     expect(controller.snapshot().overlay.type).toBe('results')
@@ -244,7 +245,7 @@ describe('AppController', () => {
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'start-race' })
     const before = raceSession.snapshot()
-    const car = before.setup!.car
+    const car = requireFixture(before.setup).car
     controller.dispatch({ type: 'open-garage', returnTo: 'pause' })
     expect(controller.snapshot().overlay.type).toBe('none')
     controller.dispatch({ type: 'pause-race' })
@@ -1157,7 +1158,7 @@ describe('AppController', () => {
     expect(controller.snapshot().overlay.type).toBe('none')
     expect(controller.snapshot().preferences.displayName).toBe('Julien QC')
     expect(controller.snapshot().currentTrack?.creator).toEqual({ id: 'local-user-123', name: 'Julien QC' })
-    expect(trackStore.find(id!)?.raceRevision).toBe(previousRevision)
+    expect(trackStore.find(requireFixture(id))?.raceRevision).toBe(previousRevision)
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
     controller.dispatch({ type: 'open-player-name' })
     expect(controller.snapshot().overlay).toEqual({ type: 'player-name', returnTo: { type: 'options', returnTo: 'home' } })
@@ -1167,7 +1168,7 @@ describe('AppController', () => {
     controller.dispatch({ type: 'open-player-name' })
     controller.dispatch({ type: 'set-player-name', name: 'Racer QC' })
     expect(controller.snapshot().overlay.type).toBe('options')
-    expect(trackStore.find(id!)?.creator).toEqual({ id: 'local-user-123', name: 'Racer QC' })
+    expect(trackStore.find(requireFixture(id))?.creator).toEqual({ id: 'local-user-123', name: 'Racer QC' })
     expect(preferencesStore.save).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Racer QC', creatorId: 'local-user-123' }))
   })
 
@@ -2438,7 +2439,7 @@ describe('cloud gameplay inventory', () => {
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
     const week = Date.UTC(2026, 10, 30) / 86400000
     vi.spyOn(cloud, 'snapshot').mockReturnValue({
-      ...account, progress: { ...account.progress!, racerCards: [
+      ...account, progress: { ...requireFixture(account.progress), racerCards: [
         { week, car: 'blue', rank: 3, entrants: 100, revealed: false },
       ] },
     })
@@ -2468,7 +2469,7 @@ describe('cloud gameplay inventory', () => {
     controller.dispatch({ type: 'close-overlay' })
     controller.dispatch({ type: 'open-quests' })
     await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-    const periodId = controller.snapshot().quests!.ledger.daily.id
+    const periodId = requireFixture(controller.snapshot().quests).ledger.daily.id
     controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
     await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
     expect(controller.snapshot().questRedemption).toEqual([{ color: 'cyan', count: 10 }])

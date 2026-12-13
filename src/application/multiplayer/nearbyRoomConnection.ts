@@ -1,4 +1,5 @@
 import { MAX_PLAYERS, type Control } from './controlProtocol'
+import type { NearbyOperation, NearbyOperationOutcome } from './nearbyOperationQueue'
 import type { NearbyEvent, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
 
 /** No DNS, public addresses, loopback, multicast or metacharacters from untrusted input. */
@@ -21,7 +22,7 @@ interface RoomConnectionPorts {
   setError(error: string | null): void
   armTimeout(message: string): void
   clearTimeout(): void
-  perform(operation: string, action: () => Promise<void | 'skipped' | 'failed'>, active: number): void
+  perform(operation: string, action: NearbyOperation, active: number): void
   record(event: string, details?: Record<string, unknown>): void
   errorKind(error: unknown): string
   changed(): void
@@ -120,7 +121,7 @@ export class NearbyRoomConnection {
     if (incomingGuest || invitedHost) {
       this.pendingPairs.add(id)
       this.ports.record('pairing_auto_accept')
-      this.ports.perform('respond', async () => {
+      this.ports.perform('respond', async (): Promise<NearbyOperationOutcome> => {
         // On LAN, a guest can disappear between the incoming pairing
         // event and the queued host acceptance command. This is a
         // per-peer failure, not a reason to close the host's entire room.

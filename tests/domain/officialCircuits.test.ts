@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { createRace } from '@/domain/race/raceFactory'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
@@ -32,7 +33,7 @@ describe('checkpoint-authored official circuits', () => {
       }
       expect(track.scenery?.length).toBeGreaterThanOrEqual(8)
       for (const prop of track.scenery ?? []) {
-        expect(sceneryKindBelongsToEnvironment(prop.kind, track.environmentId!)).toBe(true)
+        expect(sceneryKindBelongsToEnvironment(prop.kind, requireFixture(track.environmentId))).toBe(true)
         expect(nearestPathPoint(path, prop)?.distance).toBeGreaterThan(120)
         expect(terrainKindAt(track.terrain, prop)).not.toBe('water')
       }
@@ -85,7 +86,7 @@ describe('checkpoint-authored official circuits', () => {
   })
 
   it('keeps user layouts without authored checkpoints incomplete', () => {
-    const track = OFFICIAL_CIRCUITS[0]!.track
+    const track = requireFixture(OFFICIAL_CIRCUITS[0]).track
     const path = buildRoadPath(track.points, track.terrain)
     expect(validateTrack({ ...track, recoveryCheckpoints: [] }, path.totalLength)).toMatchObject({
       ready: false, code: 'missing-checkpoints',

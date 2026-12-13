@@ -23,9 +23,9 @@
 .inbox-gift .reward-status { display: flex; gap: .4rem; min-height: 44px; padding-inline: .35rem; background: transparent; box-shadow: none; }
 #app .quests-modal .quest-reward { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: .1rem .25rem; min-width: 0; min-height: 48px; padding: .3rem; border-radius: 16px; font: 700 .85rem/1.1 var(--menu-control-font); }
 #app .quests-modal .quest-reward .reward-status { display: contents; min-height: 0; padding: 0; color: inherit; background: transparent; box-shadow: none; }
+.inbox-gift .reward-status-label { grid-column: auto; font-size: .85rem; }
 #app .quests-modal .quest-reward .reward-status-label { display: none; }
 #app .quests-modal .quest-reward .reward-status-amount { color: inherit; font-size: .85rem; }
 .quest-reward-status[data-reward-state='redeemed'] { color: #a3e4ba; }
 .quest-reward-status[data-reward-state='locked'] { color: #b9c8d4; }
 .quest-reward .quest-can-icon { color: inherit; }
-.inbox-gift .reward-status-label { grid-column: auto; font-size: .85rem; }

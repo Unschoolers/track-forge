@@ -27,9 +27,15 @@ interface TurnRun {
   readonly angle: number
 }
 
+function requiredAt<T>(values: readonly T[], index: number): T {
+  const value = values[index]
+  if (value === undefined) throw new Error('Missing roadside turn sign sample.')
+  return value
+}
+
 function sample(points: readonly RoadPathPoint[], index: number, closed: boolean): RoadPathPoint {
   const count = points.length
-  return points[closed ? ((index % count) + count) % count : Math.max(0, Math.min(count - 1, index))]!
+  return requiredAt(points, closed ? ((index % count) + count) % count : Math.max(0, Math.min(count - 1, index)))
 }
 
 function tangent(points: readonly RoadPathPoint[], index: number, closed: boolean): Vector2 {
@@ -43,7 +49,7 @@ function headingChanges(points: readonly RoadPathPoint[], closed: boolean): numb
   const headings = points.map((_, index) => tangent(points, index, closed))
   return headings.map((b, index) => {
     if (!closed && index === 0) return 0
-    const a = headings[(index + headings.length - 1) % headings.length]!
+    const a = requiredAt(headings, (index + headings.length - 1) % headings.length)
     const angle = Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
     return Math.abs(angle) >= CURVATURE_NOISE ? angle : 0
   })
@@ -53,13 +59,13 @@ function detectRuns(changes: readonly number[], closed: boolean): TurnRun[] {
   // Start at a direction boundary so a bend crossing the circuit seam is
   // grouped once, not split into two misleading signs.
   const boundary = closed ? changes.findIndex((angle, index) =>
-    Math.sign(angle) !== Math.sign(changes[(index + changes.length - 1) % changes.length]!)) : 0
+    Math.sign(angle) !== Math.sign(requiredAt(changes, (index + changes.length - 1) % changes.length))) : 0
   const start = Math.max(0, boundary)
   const result: TurnRun[] = []
   let run: TurnRun | undefined
   for (let offset = 0; offset < changes.length; offset++) {
     const index = start + offset
-    const angle = changes[index % changes.length]!
+    const angle = requiredAt(changes, index % changes.length)
     if (run && Math.sign(run.angle) !== Math.sign(angle)) {
       if (Math.abs(run.angle) >= MIN_TURN) result.push(run)
       run = undefined
@@ -156,12 +162,12 @@ export function buildRoadsideTurnSigns(
     signs.every(sign => Math.hypot(sign.position.x - position.x, sign.position.y - position.y) >= TURN_SIGN_RADIUS * 2)
   const context = { path, points, available }
   for (let i = 0; i < runs.length; i++) {
-    const run = runs[i]!
+    const run = requiredAt(runs, i)
     const next = runs[i + 1]
     const chicane = next && next.start - run.end <= 8 && Math.sign(next.angle) !== Math.sign(run.angle) &&
       turnKind(run.angle) !== 'hairpin' && turnKind(next.angle) !== 'hairpin'
     // Do not advertise this bend from before a different, earlier bend.
-    const previousEnd = runs[i - 1]?.end ?? (path.closed ? runs[runs.length - 1]!.end - points.length : -1)
+    const previousEnd = runs[i - 1]?.end ?? (path.closed ? requiredAt(runs, runs.length - 1).end - points.length : -1)
     const sign = placeSign(context, run, chicane ? 'chicane' : turnKind(run.angle), previousEnd)
     if (sign) {
       signs.push(sign)

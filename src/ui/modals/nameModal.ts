@@ -1,7 +1,7 @@
 import type { AppSnapshot } from '@/application/appState'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
-import { type TrackTagId } from '@/domain/track/trackDiscovery'
+import type { TrackTagId } from '@/domain/track/trackDiscovery'
 
 import { createTagPicker } from '@/ui/components/trackTags'
 

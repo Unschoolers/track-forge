@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
 import { CUP_BOARDS, CUP_RANKING, weeklyCupBonusCans, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
@@ -120,7 +121,7 @@ it('keeps solo weekly results separate and rejects AI categories or incomplete r
   expect(createSoloWeeklyCup(WEEKLY_CUP_START + 7).car).toBe('yellow')
   const next = createSoloWeeklyCup(WEEKLY_CUP_START + 7)
   expect(recordCupResult(next, [player])).toBe(next)
-  expect(decodeCupSubmission({ ...run, rounds: [{ points: 6, timeMs: 1000 }, ...run!.rounds.slice(1)] })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, rounds: [{ points: 6, timeMs: 1000 }, ...requireFixture(run).rounds.slice(1)] })).toBeUndefined()
 })
 
 

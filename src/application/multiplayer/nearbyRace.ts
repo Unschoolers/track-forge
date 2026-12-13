@@ -2,7 +2,7 @@ import { isRaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { EventBus } from '@/application/eventBus'
-import { NearbyOperationQueue } from './nearbyOperationQueue'
+import { NearbyOperationQueue, type NearbyOperation } from './nearbyOperationQueue'
 import { NearbyTrackShare } from './nearbyTrackShare'
 import { NearbyLobby } from './nearbyLobby'
 import { NearbyRosterDelivery } from './nearbyRosterDelivery'
@@ -924,7 +924,7 @@ export class NearbyRace {
     return this.operations.invalidate()
   }
 
-  private perform(operation: string, action: () => Promise<void | 'skipped' | 'failed'>, active: number, complete?: () => void): void {
+  private perform(operation: string, action: NearbyOperation, active: number, complete?: () => void): void {
     this.operations.perform(active, action, () => {
       this.record('operation', { operation, result: 'started' })
     }, (outcome) => {

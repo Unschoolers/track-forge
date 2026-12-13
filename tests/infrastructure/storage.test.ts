@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { randomPlayerIdentity } from '@/application/multiplayer/playerIdentity'
@@ -54,7 +55,7 @@ it('decodes one stable ghost bank once, isolates references, and observes other 
     { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
     { t: 1, x: 1, y: 0, angle: 0, z: 0, structureRunId: null },
   ]
-  const fasterFrames = [frames[0]!, { ...frames[1]!, t: 0.8 }]
+  const fasterFrames = [requireFixture(frames[0]), { ...requireFixture(frames[1]), t: 0.8 }]
   const firstWriter = new BrowserGhostRepository(storage)
   expect(firstWriter.record(track, setup, 1, frames)).toBe(true)
 
@@ -78,7 +79,7 @@ it('decodes one stable ghost bank once, isolates references, and observes other 
   if (!returnedFrame) throw new Error('Expected first ghost frame')
   returnedFrame.x = 900
   const cloudRuns = reader.cloudRuns() as unknown as Record<string, { frames: { x: number }[] }>
-  cloudRuns[ghostRaceKey(track, setup)]!.frames[0]!.x = 901
+  requireFixture(requireFixture(cloudRuns[ghostRaceKey(track, setup)]).frames[0]).x = 901
   const oneCloudRun = reader.cloudRun(ghostRaceKey(track, setup))
   expect(oneCloudRun?.frames[0]?.x).toBe(0)
   expect(reader.cloudRun('missing-cloud-ghost')).toBeNull()
@@ -119,7 +120,7 @@ it('keeps its cached ghost snapshot unchanged after a quota write failure', () =
     { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
     { t: 1, x: 1, y: 0, angle: 0, z: 0, structureRunId: null },
   ]
-  const fasterFrames = [frames[0]!, { ...frames[1]!, t: 0.8 }]
+  const fasterFrames = [requireFixture(frames[0]), { ...requireFixture(frames[1]), t: 0.8 }]
   expect(repository.record(track, setup, 1, frames)).toBe(true)
   const old = storage.get('trackforge-ghost-runs-v2')
   quota = (old?.length ?? 0) - 1
@@ -619,7 +620,7 @@ it('bounds local scenery decoding and drops invalid positions, kinds, and revisi
     environmentId: 'unknown', raceRevision: -1,
     scenery: [{ kind: 'invalid', x: 0, y: 0 }, { ...valid, x: 10_000_001 }, ...Array.from({ length: 255 }, () => valid)],
   }]))
-  const loaded = new BrowserTrackRepository(storage).find(track.id)!
+  const loaded = requireFixture(new BrowserTrackRepository(storage).find(track.id))
   expect(loaded.environmentId).toBe('grass')
   expect(loaded.scenery).toHaveLength(254)
   expect(loaded.scenery?.[0]).toEqual(valid)

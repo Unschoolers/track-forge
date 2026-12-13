@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
@@ -15,16 +16,16 @@ it('offers conversion only on eligible My Paints tiles and spends only after Yes
   action('garage-collection-tab')?.click()
   expect(action('paint-convert-select-violet')).toBeNull()
   expect(action('paint-convert-select-silver')).toBeNull()
-  action('paint-convert-select-cyan')!.click()
+  requireFixture(action('paint-convert-select-cyan')).click()
   expect(action('paint-convert-open')).not.toBeNull()
   expect(modal.textContent).toContain('100 Lime cans → 1 Turquoise can')
-  action('paint-convert-open')!.click()
+  requireFixture(action('paint-convert-open')).click()
   expect(modal.textContent).toContain('Are you sure?')
-  action('paint-convert-no')!.click()
+  requireFixture(action('paint-convert-no')).click()
   expect(convert).not.toHaveBeenCalled()
-  action('paint-convert-select-cyan')!.click()
-  action('paint-convert-open')!.click()
-  action('paint-convert-yes')!.click()
+  requireFixture(action('paint-convert-select-cyan')).click()
+  requireFixture(action('paint-convert-open')).click()
+  requireFixture(action('paint-convert-yes')).click()
   expect(convert).toHaveBeenCalledExactlyOnceWith('blue', 'cyan')
   refreshGarageModal(modal, { ...snapshot, readOnly: true }, null)
   expect(action('paint-convert-select-cyan')).toBeNull()

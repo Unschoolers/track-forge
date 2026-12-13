@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -167,7 +168,7 @@ describe('release notes shortcut', () => {
     try {
       const overlay = showAvailableUpdate('android-build-535-1')
       await vi.waitFor(() => expect(overlay.querySelector('[data-action="view-release-notes"]')).not.toBeNull())
-      const icon = overlay.querySelector<HTMLButtonElement>('[data-action="view-release-notes"]')!
+      const icon = requireFixture(overlay.querySelector<HTMLButtonElement>('[data-action="view-release-notes"]'))
       expect(icon.querySelector('svg path')).not.toBeNull()
       expect(icon.getAttribute('aria-label')).toBe('View release notes')
       icon.click()
@@ -285,7 +286,7 @@ describe('options category navigation', () => {
       expect(tab.getAttribute('aria-controls')).toBeTruthy()
     }
 
-    const controls = modal.querySelector<HTMLButtonElement>('[data-action="options-tab-controls"]')!
+    const controls = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="options-tab-controls"]'))
     controls.click()
     expect(controls.getAttribute('aria-selected')).toBe('true')
     expect(modal.querySelector('[data-options-tab="controls"]')?.hasAttribute('hidden')).toBe(false)
@@ -313,14 +314,14 @@ it('places the optional account exclusively in the home Options profile tab', ()
   const overlay = createOptionsModal(state, actions, { initialTab: 'updates', cloudProgress })
   document.body.replaceChildren(overlay)
   expect(overlay.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
-  overlay.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')!.click()
+  requireFixture(overlay.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')).click()
   expect(overlay.querySelector('[data-options-tab="profile"] [data-action="cloud-google-sign-in"]')).toBeNull()
-  overlay.querySelector<HTMLButtonElement>('[data-options-tab="profile"] [data-action="cloud-account-menu"]')!.click()
+  requireFixture(overlay.querySelector<HTMLButtonElement>('[data-options-tab="profile"] [data-action="cloud-account-menu"]')).click()
   expect(overlay.querySelector('[data-options-tab="profile"] [data-action="cloud-google-sign-in"]')).not.toBeNull()
   expect(requestCredential).not.toHaveBeenCalled()
   expect(transport).not.toHaveBeenCalled()
   const paused = createOptionsModal({ ...state, overlay: { type: 'options', returnTo: 'race' } }, actions, { cloudProgress })
-  paused.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')!.click()
+  requireFixture(paused.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')).click()
   expect(paused.querySelector('[data-action="cloud-account-menu"]')).toBeNull()
 })
 
@@ -334,7 +335,7 @@ it('shows the saved profile name as text with an accessible edit icon', () => {
   overlay.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')?.click()
   expect(overlay.querySelector('.options-display-name')?.textContent).toBe('Racer QC')
   expect(overlay.querySelector('input[name="player-name"]')).toBeNull()
-  const edit = overlay.querySelector<HTMLButtonElement>('[data-action="edit-player-name"]')!
+  const edit = requireFixture(overlay.querySelector<HTMLButtonElement>('[data-action="edit-player-name"]'))
   expect(edit.getAttribute('aria-label')).toBe('Change player name')
   expect(edit.querySelector('svg')).not.toBeNull()
   edit.click()
@@ -358,7 +359,7 @@ it('keeps debug card previews and manual track backups out of Profile even for a
   } as unknown as AppSnapshot, {
     close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn(),
   }, { cloudProgress })
-  modal.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')!.click()
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')).click()
   expect(modal.querySelector('[data-action="cloud-account-menu"]')).not.toBeNull()
   expect(modal.querySelector('[data-action="edit-player-name"]')).not.toBeNull()
   expect(modal.querySelector('[data-action="racer-reveal-preview"]')).toBeNull()

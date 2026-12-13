@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { SnowTrailSampler, rearSnowWheels, snowTrailChunks, type TrackVehicle } from '@/presentation/snowTrails'
 
@@ -15,8 +16,8 @@ describe('persistent snow tracks', () => {
     const drift = sampler.sample({ ...car, id: 'rival', x: 10, slip: 60, braking: true }, snow, .05)
     expect(normal).toHaveLength(2)
     expect(drift).toHaveLength(2)
-    expect(drift[0]!.width).toBeGreaterThan(normal[0]!.width)
-    expect(drift[0]!.strength).toBeGreaterThan(normal[0]!.strength)
+    expect(requireFixture(drift[0]).width).toBeGreaterThan(requireFixture(normal[0]).width)
+    expect(requireFixture(drift[0]).strength).toBeGreaterThan(requireFixture(normal[0]).strength)
   })
   it('breaks trails at airborne, structure, dry/water and recovery transitions', () => {
     const sampler = new SnowTrailSampler()

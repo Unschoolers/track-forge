@@ -1,7 +1,7 @@
 import { CAREER_REACTIONS, type CareerReaction } from '@/domain/progression/reactionLoadout'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 import type { AppSnapshot } from '@/application/appState'
-import { type TrackId } from '@/domain/model'
+import type { TrackId } from '@/domain/model'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
 import { createMasteryChallenges } from '@/ui/components/masteryChallenges'
 import { claimableDriverLevels, driverLevel, driverLevelRewardCans, driverLevelThreshold, MAX_DRIVER_LEVEL, MAX_DRIVER_MASTERY_COURSES, type DriverProgressSnapshot } from '@/domain/progression/driverXp'

@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { expect, it, vi } from 'vitest'
 import { moderationCaseId, moderationCases, moderationLookup } from './moderationTriage.js'
 import { cosmosPublicContentSafety, type Report } from './publicContentSafety.js'
@@ -29,7 +30,7 @@ it('fetches projected pending pages explicitly and groups reports across a page 
   mocks.query.mockReturnValueOnce(feed)
 
   const reports = await cosmosPublicContentSafety(config).pendingAll()
-  const [query] = mocks.query.mock.calls[0]!
+  const [query] = requireFixture(mocks.query.mock.calls[0])
   const cases = moderationCases(reports, 300)
 
   expect(feed.fetchNext).toHaveBeenCalledTimes(2)
@@ -45,7 +46,7 @@ it('queries the full content identity predicate and excludes legacy rows from sh
   const contentFeed = iterator([[]])
   mocks.query.mockReturnValueOnce(contentFeed)
   await cosmosPublicContentSafety(config).pendingForCase(moderationLookup(legacyCreator))
-  const [contentQuery] = mocks.query.mock.calls.at(-1)!
+  const [contentQuery] = requireFixture(mocks.query.mock.calls.at(-1))
   expect(contentQuery.query).toContain('(c.kind != @creatorKind OR c.cupLegacy = true)')
   expect(contentQuery.parameters).toContainEqual({ name: '@trackId', value: cupEntry.trackId })
   expect(contentQuery.parameters).toContainEqual({ name: '@revision', value: cupEntry.revision })
@@ -54,7 +55,7 @@ it('queries the full content identity predicate and excludes legacy rows from sh
   const creatorFeed = iterator([[]])
   mocks.query.mockReturnValueOnce(creatorFeed)
   await cosmosPublicContentSafety(config).pendingForCase({ scope: 'creator', creatorKey: cupEntry.creatorKey })
-  const [creatorQuery] = mocks.query.mock.calls.at(-1)!
+  const [creatorQuery] = requireFixture(mocks.query.mock.calls.at(-1))
   expect(creatorQuery.query).toContain('c.kind = @creatorKind AND c.creatorKey = @creatorKey')
   expect(creatorQuery.query).toContain('(NOT IS_DEFINED(c.cupLegacy) OR c.cupLegacy = false)')
 })
@@ -65,7 +66,7 @@ it('reads only Cup title and revision metadata for list titles', async () => {
   const container = { items: { query } } as never
   const metadata = await readCupReviewMetadata(container, digest('board'), row.id)
   expect(metadata).toEqual(row)
-  expect(cupRevision(metadata!)).toBe(digest(JSON.stringify(['cup-entry', row.id, row._etag])))
-  expect(query.mock.calls[0]![0].query).toContain('SELECT TOP 1 c.id,c.kind,c.name,c._etag')
-  expect(query.mock.calls[0]![0].query).not.toContain('ghosts')
+  expect(cupRevision(requireFixture(metadata))).toBe(digest(JSON.stringify(['cup-entry', row.id, row._etag])))
+  expect(requireFixture(query.mock.calls[0])[0].query).toContain('SELECT TOP 1 c.id,c.kind,c.name,c._etag')
+  expect(requireFixture(query.mock.calls[0])[0].query).not.toContain('ghosts')
 })

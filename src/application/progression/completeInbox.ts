@@ -4,8 +4,8 @@ import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 interface InboxCompletionAccess {
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
-  claim?(id: string, signal: AbortSignal): Promise<PaintTransaction | void>
-  claimed?(transaction: PaintTransaction | void): void
+  claim?(id: string, signal: AbortSignal): Promise<PaintTransaction | undefined>
+  claimed?(transaction: PaintTransaction | undefined): void
   current(): boolean
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { generatePassingCandidates } from './passingCandidates.mjs'
-import { assessCandidate, trialKey } from './score.mjs'
+import { trialKey } from './score.mjs'
 
 const baseline = {
   triggerDistanceScale: 1, passSpeedAdvantage: 0,

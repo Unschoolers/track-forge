@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { serializeTrack } from '@/infrastructure/export/trackExport'
 import { describe, expect, it } from 'vitest'
 import { asTrackId, type CreatorGhostChallenge, type Track } from '@/domain/model'
@@ -92,10 +93,10 @@ describe('shareable track challenges', () => {
     expect(parseTrackImport('not json').ok).toBe(false)
     expect(parseTrackImport(JSON.stringify({ format: 'other', track })).ok).toBe(false)
     expect(parseTrackImport(exported({
-      ...track, points: [{ ...track.points[0]!, x: Number.POSITIVE_INFINITY }],
+      ...track, points: [{ ...requireFixture(track.points[0]), x: Number.POSITIVE_INFINITY }],
     })).ok).toBe(false)
     expect(parseTrackImport(exported({
-      ...track, points: Array.from({ length: 2001 }, () => track.points[0]!),
+      ...track, points: Array.from({ length: 2001 }, () => requireFixture(track.points[0])),
     })).ok).toBe(false)
   })
   it('rejects tiny files that would expand into millions of road samples', () => {

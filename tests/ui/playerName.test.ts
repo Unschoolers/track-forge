@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
@@ -12,7 +13,7 @@ describe('first-time player name', () => {
     } as AppSnapshot, submit)
     document.body.replaceChildren(modal)
     expect(modal.querySelector('[data-action="close-dialog"]')).toBeNull()
-    const input = modal.querySelector<HTMLInputElement>('#player-name-input')!
+    const input = requireFixture(modal.querySelector<HTMLInputElement>('#player-name-input'))
     input.value = '<script>'
     modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')?.click()
     expect(submit).not.toHaveBeenCalled()
@@ -32,7 +33,7 @@ it('prefills the existing name in a cancelable rename dialog without changing it
     overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: 'home' } },
     preferences: { displayName: 'Racer QC' }, notice: null,
   } as AppSnapshot, submit, close)
-  const input = modal.querySelector<HTMLInputElement>('#player-name-input')!
+  const input = requireFixture(modal.querySelector<HTMLInputElement>('#player-name-input'))
   expect(input.value).toBe('Racer QC')
   expect(input.placeholder).toBe('Enter your nickname')
   modal.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()

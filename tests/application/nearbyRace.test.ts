@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment node
 import { assert, describe, expect, it, vi } from 'vitest'
 import { LOBBY_DELIVERY_TIMEOUT_MS, NearbyRace, type NearbyEvent, type NearbyStart, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
@@ -648,15 +649,15 @@ describe('Nearby Arcade', () => {
       network.endpoint(index === 0 ? 'host' : `guest-${index}`),
       () => true,
     ))
-    const host = devices[0]!
+    const host = requireFixture(devices[0])
     const starts = new Map<number, NearbyStart>()
     const car = ['blue', 'red', 'green', 'yellow'] as const
     devices.forEach((device, index) => { device.onStart(start => { starts.set(index, start) }) })
     try {
       await hostRaceRoom(host)
       for (let index = 1; index < devices.length; index++) {
-        const guest = devices[index]!
-        guest.scan(car[index % car.length]!)
+        const guest = requireFixture(devices[index])
+        guest.scan(requireFixture(car[index % car.length]))
         await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
         guest.connect('host')
         await vi.waitFor(() => {
@@ -670,13 +671,13 @@ describe('Nearby Arcade', () => {
       expect([...starts.values()].map(start => start.gridSlot).sort((a,b)=>a-b))
         .toEqual([0,1,2,3,4,5,6,7])
       const locations = [...starts.entries()].map(([index, start]) => {
-        expect(devices[index]!.standings()).toHaveLength(8)
+        expect(requireFixture(devices[index]).standings()).toHaveLength(8)
         const stage = createRace({
-          path, laps: 2, difficulty: 'normal', playerCar: car[index % car.length]!,
+          path, laps: 2, difficulty: 'normal', playerCar: requireFixture(car[index % car.length]),
           gridPositions: gridPositionsForPlayer(start.gridSlot),
         })
         expect(stage.vehicles).toHaveLength(4)
-        const player = stage.vehicles[0]!
+        const player = requireFixture(stage.vehicles[0])
         return [player.x, player.y].map(v => v.toFixed(2)).join(',')
       })
       expect(new Set(locations).size).toBe(8)
@@ -684,19 +685,19 @@ describe('Nearby Arcade', () => {
       await vi.waitFor(() => expect(devices.every(device => device.snapshot().phase === 'racing')).toBe(true), { interval: 5 })
       const posePackets = devices.map((_, index) => {
         const stage = createRace({
-          path, laps: 2, difficulty: 'normal', playerCar: car[index % car.length]!,
-          gridPositions: gridPositionsForPlayer(starts.get(index)!.gridSlot),
+          path, laps: 2, difficulty: 'normal', playerCar: requireFixture(car[index % car.length]),
+          gridPositions: gridPositionsForPlayer(requireFixture(starts.get(index)).gridSlot),
         })
-        return stage.vehicles[0]!
+        return requireFixture(stage.vehicles[0])
       })
-      for (let index = 1; index < devices.length; index++) devices[index]!.update(posePackets[index]!)
+      for (let index = 1; index < devices.length; index++) requireFixture(devices[index]).update(requireFixture(posePackets[index]))
       await vi.waitFor(() => expect(host.diagnostics()).resolves.toMatchObject({ poseCounts: { received: 7 } }), { interval: 5 })
-      host.update(posePackets[0]!)
+      host.update(requireFixture(posePackets[0]))
       await vi.waitFor(() => {
         const broadcasts = network.packets.filter(msg => msg.from === 'host' && msg.bytes[0] === Packet.PoseBatch)
         expect(broadcasts).toHaveLength(1)
         expect(broadcasts[0]?.to).toHaveLength(7)
-        expect(decodePoseBatch(broadcasts[0]!.bytes)).toHaveLength(8)
+        expect(decodePoseBatch(requireFixture(broadcasts[0]).bytes)).toHaveLength(8)
       }, { interval: 5 })
     } finally {
       devices.forEach(device => { device.destroy() })
@@ -819,8 +820,8 @@ describe('Nearby Arcade', () => {
       expect(hostBatches).toHaveLength(2)
       expect(hostBatches.map(({ bytes }) => bytes.byteLength)).toEqual([1 + POSE_BYTES, 1 + 4 * POSE_BYTES])
       expect(hostBatches.every(({ from, to }) => from === 'host' && to.length === 3)).toBe(true)
-      expect(decodePoseBatch(hostBatches[1]!.bytes)?.map(({ slot }) => slot)).toEqual([0, 1, 2, 3])
-      expect(decodePoseBatch(hostBatches[1]!.bytes)?.map(({ sampleTimeMs }) => sampleTimeMs)).toEqual([-3967, -4000, -4000, -4000])
+      expect(decodePoseBatch(requireFixture(hostBatches[1]).bytes)?.map(({ slot }) => slot)).toEqual([0, 1, 2, 3])
+      expect(decodePoseBatch(requireFixture(hostBatches[1]).bytes)?.map(({ sampleTimeMs }) => sampleTimeMs)).toEqual([-3967, -4000, -4000, -4000])
 
       // Exports identify the actual race roster and packet quality without
       // leaking Nearby connection IDs or requiring packet-level logging.
@@ -845,22 +846,22 @@ describe('Nearby Arcade', () => {
         ({ ...makeCar(car, index * 10), lap: index === 0 ? 0 : 1 }))
       time += 200
       devices.forEach((device, index) => {
-        device.update(progressCars[index]!, progressState)
+        device.update(requireFixture(progressCars[index]), progressState)
       })
       await vi.waitFor(() => {
-        expect(host.livePosition(progressCars[0]!, progressState)).toMatchObject({ position: 4, vehicleCount: 4 })
-        expect(red.livePosition(progressCars[1]!, progressState)).toMatchObject({ position: 1, vehicleCount: 4 })
+        expect(host.livePosition(requireFixture(progressCars[0]), progressState)).toMatchObject({ position: 4, vehicleCount: 4 })
+        expect(red.livePosition(requireFixture(progressCars[1]), progressState)).toMatchObject({ position: 1, vehicleCount: 4 })
       }, { interval: 5 })
       const progressCount = network.packets.filter(({ bytes }) => bytes[0] === Packet.Progress).length
       expect(progressCount).toBeGreaterThanOrEqual(4)
 
       time += 200
-      const leadingHost = { ...progressCars[0]!, lap: 1 }
+      const leadingHost = { ...requireFixture(progressCars[0]), lap: 1 }
       host.update(leadingHost, progressState)
       await vi.waitFor(() => {
-        expect(red.livePosition(progressCars[1]!, progressState)?.position).toBe(2)
+        expect(red.livePosition(requireFixture(progressCars[1]), progressState)?.position).toBe(2)
         expect(host.livePosition(leadingHost, progressState)?.position).toBe(1)
-        expect(new Set(setups.map(({ device }, index) => device.livePosition(progressCars[index]!, progressState)?.position)).size).toBe(4)
+        expect(new Set(setups.map(({ device }, index) => device.livePosition(requireFixture(progressCars[index]), progressState)?.position)).size).toBe(4)
       }, { interval: 5 })
 
 
@@ -874,11 +875,11 @@ describe('Nearby Arcade', () => {
       expect(JSON.stringify(trace)).not.toMatch(/guest-1|guest-2|guest-3/)
 
       time += 20_000
-      red.update(progressCars[1]!, progressState)
+      red.update(requireFixture(progressCars[1]), progressState)
       await vi.waitFor(async () => expect(await red.diagnostics()).toMatchObject({
         synchronization: { clockAudit: { offsetDriftMs: 0, roundTripMs: 0 }, clockAuditFailures: 0 },
       }), { interval: 5 })
-      expect(red.synchronizedElapsed()).toBeCloseTo(host.synchronizedElapsed()!)
+      expect(red.synchronizedElapsed()).toBeCloseTo(requireFixture(host.synchronizedElapsed()))
       red.finish(40.125)
       host.finish(42)
       time += 50
@@ -948,7 +949,7 @@ describe('Nearby Arcade', () => {
     for (const { name, device } of participants) {
       device.onStart((start) => { starts.set(name, start) })
     }
-    const host = participants[0]!.device
+    const host = requireFixture(participants[0]).device
     try {
       host.host({ track, laps: 1, lighting: 'day', car: 'blue' })
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })

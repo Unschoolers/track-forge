@@ -567,15 +567,17 @@ export class DomUiHost implements UiHost {
     }
     const list = cloud.inbox.bind(cloud)
     const read = cloud.markInboxRead.bind(cloud)
+    const downloadChallenge = cloud.downloadTrackChallenge?.bind(cloud)
+    const importChallenge = this.controller.importInboxChallenge?.bind(this.controller)
     const current = () => this.mounted && this.controller.snapshot().mode === 'home' &&
       this.controller.snapshot().overlay.type === 'inbox' &&
       cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
     const modal = createInboxModal({
       list, read, current,
       ...(cloud.claimInboxGift ? { claim: cloud.claimInboxGift.bind(cloud) } : {}),
-      ...(cloud.downloadTrackChallenge && this.controller.importInboxChallenge ? { openChallenge: async (id, revision, signal) => {
-        const content = await cloud.downloadTrackChallenge!(id, revision, signal)
-        if (current() && !signal.aborted) await this.controller.importInboxChallenge!(content, owner, epoch, () => current() && !signal.aborted, id)
+      ...(downloadChallenge && importChallenge ? { openChallenge: async (id, revision, signal) => {
+        const content = await downloadChallenge(id, revision, signal)
+        if (current() && !signal.aborted) await importChallenge(content, owner, epoch, () => current() && !signal.aborted, id)
       } } : {}),
       ...(cloud.blockChallengeSender ? { blockChallenge: cloud.blockChallengeSender.bind(cloud) } : {}),
       ...(cloud.reportChallengeSender ? { reportChallenge: cloud.reportChallengeSender.bind(cloud) } : {}),
@@ -613,6 +615,8 @@ export class DomUiHost implements UiHost {
 
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
     const weeklyCup = overlay.weeklyCup
+    const cloud = this.runtime.cloudProgress
+    const history = cloud?.paintHistory?.bind(cloud)
     return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
       close, save: (builds, car) => {
         const before = this.controller.snapshot()
@@ -633,7 +637,7 @@ export class DomUiHost implements UiHost {
       },
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
-      ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
+      ...(history ? { history } : {}),
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
     }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results')
   }
@@ -693,7 +697,7 @@ export class DomUiHost implements UiHost {
     frame.body.append(element('p', 'modal-subtitle', 'Sharing includes a signed, read-only track file.'))
     const send = button('NEARBY', 'share-nearby', () =>
       this.controller.dispatch({ type: 'send-nearby-track', track, challenge }), 'button button-primary')
-    send.disabled = !nearby || nearby.snapshot().phase !== 'idle'
+    send.disabled = nearby?.snapshot().phase !== 'idle'
     frame.body.append(send)
     if (send.disabled) frame.body.append(element('p', 'modal-subtitle', 'Nearby is unavailable right now.'))
     frame.body.append(button('EXPORT', 'share-export', () => {

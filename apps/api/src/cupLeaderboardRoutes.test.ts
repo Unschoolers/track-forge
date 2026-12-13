@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { cupLeaderboardHandler } from './cupLeaderboardRoutes.js'
@@ -225,7 +226,7 @@ it('migrates old points-ranked records without rewriting them and preserves exac
   ] })
   expect([...f.rows.entries()]).toEqual(before)
   // Same displayed score (16,666) but the 1ms improvement must still win.
-  const row = [...f.rows.values()].find(r => r.name === 'Old runner-up')!
+  const row = requireFixture([...f.rows.values()].find(r => r.name === 'Old runner-up'))
   row.timeMs = 60001
   row.rankKey += 1
   await f.publish('Faster by one millisecond', 2, 20000)
@@ -271,7 +272,7 @@ it('retires participation claims and registers only published podium candidates 
 it('returns exact rank outside the top 25 and shares rank for exact ties', async () => {
   const f = setup()
   await f.publish('Me', 10, 30000)
-  const mine = [...f.rows.values()][0]!
+  const mine = requireFixture([...f.rows.values()][0])
   for (let i = 0; i < 40; i++) {
     const id = 'seed-' + i
     f.rows.set(id, { ...mine, id, name: id, timeMs: i < 30 ? 10000 + i : i < 33 ? 90000 : 100000 + i })
@@ -298,7 +299,7 @@ it('invalidates wrong-car weekly records and lets slower eligible times replace 
   } as unknown as HttpRequest, context)
   expect((await weekly('POST', 'red')).status).toBe(400)
   expect((await weekly('POST')).status).toBe(200)
-  const old = [...f.rows.values()][0]!
+  const old = requireFixture([...f.rows.values()][0])
   old.car = 'red'
   const other = { ...old, id: 'legacy-other', car: 'green' }
   f.rows.set(other.id, other)
@@ -324,7 +325,7 @@ it('reports and blocks the viewed entry without changing real world ranks', asyn
   vi.mocked(gameUser).mockResolvedValue('222')
   await f.publish('Viewer', 10, 20000)
   const before = await f.read()
-  const target = (before.jsonBody as { entries: { moderation: { entryId: string; revision: string } }[] }).entries[0]!.moderation
+  const target = requireFixture((before.jsonBody as { entries: { moderation: { entryId: string; revision: string } }[] }).entries[0]).moderation
   const post = (body: unknown) => cupLeaderboardHandler(request('POST', body), context)
   expect((await post({ action: 'report', ...target, revision: 'a'.repeat(64), kind: 'cup-entry', reason: 'harassment' })).status).toBe(409)
   expect(f.report).not.toHaveBeenCalled()
@@ -345,7 +346,7 @@ it('reports and blocks the viewed entry without changing real world ranks', asyn
 it('moderates the legacy entry without guessing the account behind an old rank', async () => {
   const f = setup()
   await f.publish('Historic Name', 10, 10000)
-  const row = [...f.rows.values()][0]!
+  const row = requireFixture([...f.rows.values()][0])
   delete row.creatorKey
   vi.mocked(gameUser).mockResolvedValue('222')
   const target = { entryId: row.id, revision: cupRevision(row) }
@@ -377,8 +378,8 @@ it('hides the reviewed Weekly leader replay on every read without changing podiu
     name: 'Weekly Leader', run: { board: 'weekly-v2', week, difficulty: 'normal', car,
       rounds: trackIds.map(() => ({ points: 10, timeMs: 20000 })) }, ghosts })
   expect(publish.status, JSON.stringify(publish.jsonBody)).toBe(200)
-  const row = [...f.rows.values()][0]!
-  const records = vi.mocked(cosmosContainer).mock.results[0]!.value
+  const row = requireFixture([...f.rows.values()][0])
+  const records = requireFixture(vi.mocked(cosmosContainer).mock.results[0]).value
   const revision = cupRevision(row)
   await expect(hideCupContent(records, row.leaderboardId, row.id, 'a'.repeat(64))).rejects.toMatchObject({ status: 409 })
   vi.mocked(gameUser).mockResolvedValue('222')

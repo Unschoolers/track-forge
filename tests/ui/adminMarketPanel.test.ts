@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { createMarketPanel } from '@/ui/admin/marketPanel'
@@ -13,7 +14,7 @@ it('lists metadata and fetches inspection only when expanded', async () => {
   await vi.waitFor(() => expect(root.textContent).toContain('Harbor'))
   expect(request).toHaveBeenCalledWith({ action: 'list', q: '' })
   expect(request).toHaveBeenCalledTimes(1)
-  const disclosure = root.querySelector('details')!
+  const disclosure = requireFixture(root.querySelector('details'))
   disclosure.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await vi.waitFor(() => expect(root.textContent).toContain('{"track":true}'))
   expect(request).toHaveBeenLastCalledWith({ action: 'inspect', trackId: 'id', revision: 'rev' })
@@ -39,7 +40,7 @@ it('allows retry after inspection and preview failures', async () => {
   const root = createMarketPanel(request, () => true, preview)
   document.body.append(root)
   await vi.waitFor(() => expect(root.textContent).toContain('Harbor'))
-  const disclosure = root.querySelector('details')!
+  const disclosure = requireFixture(root.querySelector('details'))
   disclosure.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await vi.waitFor(() => expect(root.textContent).toContain('Inspection failed.'))
   root.querySelector<HTMLButtonElement>('[data-action="admin-market-inspect-retry"]')?.click()
@@ -85,7 +86,7 @@ it('clears a search and preserves the displayed page when a page request fails',
   document.body.append(root)
   await vi.waitFor(() => expect(root.textContent).toContain('Harbor'))
   expect(root.textContent).not.toContain('secret-id')
-  root.querySelector<HTMLInputElement>('.admin-market-search')!.value = 'harbor'
+  requireFixture(root.querySelector<HTMLInputElement>('.admin-market-search')).value = 'harbor'
   root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }))
   await vi.waitFor(() => expect(root.textContent).toContain('Page unavailable.'))
   expect(root.textContent).toContain('Harbor')

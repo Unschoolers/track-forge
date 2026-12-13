@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { describe, expect, it } from 'vitest'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
@@ -21,7 +22,7 @@ describe('durable preferences snapshot', () => {
     const store = new FailingStore()
     const repo = new BrowserPreferencesRepository(store)
     expect(repo.save({ ...repo.load(), car: 'red' })).toBe(true)
-    const snapshot = JSON.parse(store.get(STORAGE_KEYS.preferencesSnapshot)!) as { values: Record<string, string> }
+    const snapshot = JSON.parse(requireFixture(store.get(STORAGE_KEYS.preferencesSnapshot))) as { values: Record<string, string> }
     delete snapshot.values[STORAGE_KEYS.avatarPlacements]
     store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
     store.values.set(STORAGE_KEYS.car, 'green')

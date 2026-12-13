@@ -46,7 +46,7 @@ it('stops before any further write when the originating account changes during a
   let current = true
   const pending = gift('b', null)
   const list = vi.fn(async () => ({ items: [pending, gift('a', null)], unread: 2 }))
-  const claim = vi.fn(async () => { current = false })
+  const claim = vi.fn(async () => { current = false; return undefined })
   const read = vi.fn(async () => undefined)
   await expect(completeInbox({ list, claim, read, current: () => current }, new AbortController().signal))
     .rejects.toThrow('Inbox account or screen changed')

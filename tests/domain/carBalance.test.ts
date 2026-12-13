@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { asTrackId, type CarId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -13,7 +14,7 @@ const path = buildRoadPath(track.points, track.terrain)
 
 describe('Red grass handling', () => {
   const grass: VehicleStepContext = {
-    nearest: { index: 0, point: path.points[0]!, distance: 90 },
+    nearest: { index: 0, point: requireFixture(path.points[0]), distance: 90 },
     onRoad: false, onCurb: false, surface: 'grass',
     tangent: { x: 1, y: 0 }, normal: { x: 0, y: 1 },
     surfaceHeight: 0, grade: 0, structureRunId: null,

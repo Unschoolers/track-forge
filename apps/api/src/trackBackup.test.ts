@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { expect, it, vi } from 'vitest'
 import { describeBackup, digest, TrackBackups, MAX_TRACK_CHARS, type TrackBackupRevision } from './trackBackup.js'
 import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
@@ -6,7 +7,7 @@ const track = (name = 'City Harbor') => JSON.stringify({ format: 'trackforge-tra
   track: { id: 'local-1', name, points: [{ x: 0, y: 0 }, { x: 100, y: 50 }] }, signature: { value: 'preserve' } })
 function fixture() {
   const rows = new Map<string, { metadata: TrackBackupRevision; content: string }>()
-  const readContent = vi.fn((key: string) => rows.get(key)!.content)
+  const readContent = vi.fn((key: string) => requireFixture(rows.get(key)).content)
   const create = vi.fn(async (metadata: TrackBackupRevision, content: string) => {
     const key = metadata.trackId + ':' + metadata.revision
     if (!rows.has(key)) rows.set(key, { metadata, content })
@@ -55,7 +56,7 @@ it('retries an atomic create after failure and detects corrupted payloads', asyn
   expect(rows.size).toBe(0)
   const saved = await store.save('111', track(), 2)
   expect(rows.size).toBe(1)
-  rows.get(saved.trackId + ':' + saved.revision)!.content = 'corrupt'
+  requireFixture(rows.get(saved.trackId + ':' + saved.revision)).content = 'corrupt'
   await expect(store.restore('111', saved.trackId, saved.revision)).rejects.toThrow('corrupted')
 })
 

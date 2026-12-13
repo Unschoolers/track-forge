@@ -24,6 +24,18 @@ describe('NearbyOperationQueue', () => {
     expect(events).toEqual(['old start', 'stop', 'new start', 'new action', 'new done'])
   })
 
+  it('preserves skipped and failed outcomes while normalizing void success', async () => {
+    const queue = new NearbyOperationQueue()
+    const outcomes: unknown[] = []
+    for (const outcome of ['skipped', 'failed', undefined] as const) {
+      await new Promise<void>((resolve, reject) => {
+        queue.perform(queue.generation, async () => outcome, () => {},
+          value => { outcomes.push(value); resolve() }, reject)
+      })
+    }
+    expect(outcomes).toEqual(['skipped', 'failed', undefined])
+  })
+
   it('reports a current failure and keeps later operations runnable', async () => {
     const queue = new NearbyOperationQueue()
     const error = new Error('native failed')

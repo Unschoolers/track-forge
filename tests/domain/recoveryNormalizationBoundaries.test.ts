@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { MAX_RECOVERY_CHECKPOINTS, normalizeRecoveryCheckpoints, resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -27,6 +28,6 @@ describe('imported recovery checkpoint normalization', () => {
     const path = buildRoadPath(track.points, track.terrain)
     const indices = resolveRecoveryCheckpoints(path, [0.75, 0.25, 0.25, Number.NaN])
     expect(indices).toHaveLength(2)
-    expect(indices[0]).toBeLessThan(indices[1]!)
+    expect(indices[0]).toBeLessThan(requireFixture(indices[1]))
   })
 })

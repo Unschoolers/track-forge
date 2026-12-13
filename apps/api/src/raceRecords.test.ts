@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { expect, it, vi } from 'vitest'
 import { generateKeyPairSync } from 'node:crypto'
 import { VerifiedGhostSigner, verifyGhostCertificate } from './verifiedGhostCertificate.js'
@@ -94,10 +95,10 @@ it('detects corrupted ghosts and invalid verifier output', async () => {
   for (const key of blobs.keys()) blobs.set(key, 'corrupt')
   await expect(service.ghost('111', track.trackId, track.revision, board)).rejects.toThrow('corrupted')
   const good = race(42)
-  expect(() => describeVerifiedRace({ ...good, frames: [{ ...good.frames[0]!, t: 1 }, good.frames[1]!] }, now)).toThrow('full race')
+  expect(() => describeVerifiedRace({ ...good, frames: [{ ...requireFixture(good.frames[0]), t: 1 }, requireFixture(good.frames[1])] }, now)).toThrow('full race')
   expect(() => describeVerifiedRace({ ...good, timeMicros: -1 }, now)).toThrow()
-  expect(() => describeVerifiedRace({ ...good, frames: [...good.frames, good.frames[1]!] }, now)).toThrow('frame')
-  expect(() => describeVerifiedRace({ ...good, frames: [{ ...good.frames[0]!, x: Infinity }, good.frames[1]!] }, now)).toThrow('frame')
+  expect(() => describeVerifiedRace({ ...good, frames: [...good.frames, requireFixture(good.frames[1])] }, now)).toThrow('frame')
+  expect(() => describeVerifiedRace({ ...good, frames: [{ ...requireFixture(good.frames[0]), x: Infinity }, requireFixture(good.frames[1])] }, now)).toThrow('frame')
   expect(describeVerifiedRace(good, now).record.ghostDigest).toBe(digest(describeVerifiedRace(good, now).content))
 })
 
@@ -121,7 +122,7 @@ it('allows only server-authorized stock public runs and rechecks access before p
   await expect(service.commitPublic({ ...publicRace, category: { ...publicRace.category, build: digest('tuned') } }, now, authorize, signer)).rejects.toMatchObject({ status: 400 })
   const changed = vi.fn(async () => {}).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Publication withdrawn'))
   await expect(service.commitPublic({ ...publicRace, sessionId: 'server-session-0002', timeMicros: 38_000_000, frames: [
-    publicRace.frames[0]!, { ...publicRace.frames[1]!, t: 38 },
+    requireFixture(publicRace.frames[0]), { ...requireFixture(publicRace.frames[1]), t: 38 },
   ] }, now, changed, signer)).rejects.toThrow('Publication withdrawn')
   expect([...rows.values()][0]?.timeMicros).toBe(39_000_000)
   expect(createBlob).toHaveBeenCalledTimes(2)

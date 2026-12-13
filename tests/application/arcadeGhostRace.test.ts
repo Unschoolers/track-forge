@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
@@ -182,7 +183,7 @@ describe('Arcade ghost racing', () => {
   })
   it('holds the pre-recovery position until the exact recovery timestamp', () => {
     const run = { car: 'blue' as const, time: 1,
-      frames: [frames[0]!, { ...frames[1]!, cut: true }] }
+      frames: [requireFixture(frames[0]), { ...requireFixture(frames[1]), cut: true }] }
     expect(ghostPoseAt(run, 0.5)?.x).toBe(0)
     expect(ghostPoseAt(run, 1)?.x).toBe(100)
   })
@@ -223,8 +224,8 @@ describe('Arcade ghost racing', () => {
     for (let frame = 0; frame < 300 * 60 + 1; frame++) race.advance(1 / 60, input)
     const saved = store.load(track, manual)
     expect(saved).not.toBeNull()
-    expect(saved!.frames.length).toBeLessThanOrEqual(MAX_GHOST_FRAMES)
-    expect(saved!.frames.at(-1)?.t).toBeCloseTo(300)
+    expect(requireFixture(saved).frames.length).toBeLessThanOrEqual(MAX_GHOST_FRAMES)
+    expect(requireFixture(saved).frames.at(-1)?.t).toBeCloseTo(300)
   })
   it('uses separate open-route ghosts and falls back to solo Time Trial', () => {
     const store = new BrowserGhostRepository(memory())
@@ -283,11 +284,11 @@ it('reapplies the signed friend setup at session start and restart', () => {
   race.setPaused(true)
   expect(garagePauseAvailable(race.snapshot())).toBe(true)
   const builds = { ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 6, braking: 4 } }
-  const tuned = retuneRaceSetup(before.setup!, {
+  const tuned = retuneRaceSetup(requireFixture(before.setup), {
     car: 'green', difficulty: 'easy', raceLaps: 3, raceMode: 'normal',
     audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true, playerBuilds: builds,
   })
-  race.start(before.track!, tuned)
+  race.start(requireFixture(before.track), tuned)
   expect(race.snapshot().setup).toEqual({ ...expected, playerTuning: tuned.playerTuning })
   expect(race.snapshot().setup?.playerTuning?.allocation).toEqual(builds.red)
   expect(race.snapshot().track?.inboxChallengeOrigin).toEqual(shared.inboxChallengeOrigin)

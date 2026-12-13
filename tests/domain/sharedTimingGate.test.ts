@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { advanceArcadeTimingGate } from '@/domain/race/arcadeTimingGate'
@@ -25,7 +26,7 @@ describe('shared checkpoint authority', () => {
     if (!fixture) throw new Error('Missing hairpin fixture')
     const road = prepareLanePath(fixture)
     const race = createRace({ path: road, playerCar: 'blue', difficulty: 'normal', laps: 1, recoveryCheckpoints: [0.25, 0.5, 0.75] })
-    const car = race.vehicles[0]!
+    const car = requireFixture(race.vehicles[0])
     // Actual lane-check failure, seven to twelve samples before Start.
     const before = { ...car, player: false, x: -290.30348985865214, y: -119.33487130584501, pathIndex: 444, nextSector: 4 }
     const after = { ...before, x: -289.07875102012434, y: -121.47788609288719 }
@@ -39,15 +40,15 @@ describe('shared checkpoint authority', () => {
     if (!fixture) throw new Error('Missing hairpin fixture')
     const road = prepareLanePath(fixture)
     const race = createRace({ path: road, playerCar: 'green', difficulty: 'normal', laps: 1, reversed, recoveryCheckpoints: [0.25, 0.5, 0.75] })
-    const car = race.vehicles[0]!
+    const car = requireFixture(race.vehicles[0])
     const span = roadGateSpan(road, 0, ROAD_GEOMETRY.onRoadRadius)
     expect(span.max).toBeGreaterThan(ROAD_GEOMETRY.onRoadRadius)
     const frames = reversed
       ? [{ x: -275.7530557507991, y: -126.74597995916382, pathIndex: 4 }, { x: -277.1709238643195, y: -125.0302176685622, pathIndex: 3 }]
       : [{ x: -278.75285549920636, y: -128.19263200717364, pathIndex: 445 }, { x: -276.9226688519395, y: -129.86613431269626, pathIndex: 445 }]
     for (const player of [false, true]) {
-      const before = { ...car, player, ...frames[0]!, nextSector: 4 }
-      const after = { ...before, ...frames[1]! }
+      const before = { ...car, player, ...requireFixture(frames[0]), nextSector: 4 }
+      const after = { ...before, ...requireFixture(frames[1]) }
       const result = advanceArcadeTimingGate(race, before, after, { elapsed: 18, onRoad: !reversed, wasOnRoad: () => !reversed })
       expect(result.vehicle.finishedAt).toBe(18)
       expect(result.missedCheckpoint).toBeUndefined()
@@ -56,8 +57,8 @@ describe('shared checkpoint authority', () => {
 
   it.each([false, true])('uses identical swept crossing and missed-gate rules for every car (reversed=%s)', reversed => {
     const race = createRace({ path, playerCar: 'yellow', difficulty: 'hard', laps: 2, reversed, recoveryCheckpoints: [0.125, 0.5, 0.875] })
-    const gate = race.timingGates![0]!
-    const { center: a, tangent } = roadGateGeometry(path, gate)!
+    const gate = requireFixture(requireFixture(race.timingGates)[0])
+    const { center: a, tangent } = requireFixture(roadGateGeometry(path, gate))
     const tx = tangent.x * (reversed ? -1 : 1)
     const ty = tangent.y * (reversed ? -1 : 1)
     const at = (along: number, offset: number) => ({ x: a.x + tx * along - ty * offset, y: a.y + ty * along + tx * offset })
@@ -104,8 +105,8 @@ describe('shared checkpoint authority', () => {
   it('keeps rival countdowns independent and returns a missed rival before its gate', () => {
     const stage = buildRoadPath([street(0, 0), street(800, 0)], EMPTY_TERRAIN, undefined, 'point-to-point')
     const race = createRace({ path: stage, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'hard', laps: 1, recoveryCheckpoints: [0.5] })
-    const gate = race.timingGates![0]!
-    const x = stage.points[gate]!.x
+    const gate = requireFixture(requireFixture(race.timingGates)[0])
+    const x = requireFixture(stage.points[gate]).x
     const [player, rival, clean] = race.vehicles
     if (!player || !rival || !clean) throw new Error('Missing fixture')
     const before = { ...rival, x: x - 2, y: 65, pathIndex: gate }
@@ -121,9 +122,9 @@ describe('shared checkpoint authority', () => {
     expect(missed.events.some(e => e.type === 'gate-crossed' && e.vehicleId === rival.id)).toBe(false)
     // Back on the road, but already on the wrong side of the stripe.
     motion.set(rival.id, { x: x + 20, y: 0 })
-    const pending = missed.state.vehicles[1]!
+    const pending = requireFixture(missed.state.vehicles[1])
     const expired = stepRace({ ...missed.state, vehicles: missed.state.vehicles.map(v => v.id === rival.id
-      ? { ...pending, x: x + 10, y: 0, missedCheckpoint: { ...pending.missedCheckpoint!, remainingSeconds: 0.01 } } : v) }, input, 1 / 60, random)
+      ? { ...pending, x: x + 10, y: 0, missedCheckpoint: { ...requireFixture(pending.missedCheckpoint), remainingSeconds: 0.01 } } : v) }, input, 1 / 60, random)
     expect(expired.events).toContainEqual(expect.objectContaining({ type: 'vehicle-recovered', reason: 'missed-checkpoint', vehicleId: rival.id }))
     expect(expired.state.vehicles[1]?.pathIndex).toBeLessThan(gate)
     expect(expired.state.vehicles[1]?.nextSector).toBe(1)

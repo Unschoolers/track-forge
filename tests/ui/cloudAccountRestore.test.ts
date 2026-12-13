@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { CloudProgressClient, type CloudProgressPort, type CloudSyncInfo, type CloudAccount, type CloudConnectionDiagnostics } from '@/application/progression/cloudProgress'
@@ -31,16 +32,16 @@ it('offers explicit same-account reconnect to returning players without opening 
   expect(root.querySelector('[role="status"]')?.textContent).toBe('Reconnect required')
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(google.requestCredential).not.toHaveBeenCalled()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')).click()
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain('Connected'))
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.querySelector('[data-action="cloud-sign-out"]')).not.toBeNull()
   expect(root.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
   expect(client.snapshot()?.userId).toBe('player')
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(google.requestCredential).toHaveBeenCalledOnce()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-sign-out"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-sign-out"]')).click()
   await vi.waitFor(() => expect(client.canRestore()).toBe(false))
   expect(root.querySelector('[data-action="cloud-reconnect"]')).toBeNull()
 })
@@ -48,7 +49,7 @@ it('offers explicit same-account reconnect to returning players without opening 
 it('leaves offline players alone', () => {
   const { root, google, transport } = mount(null)
   expect(root.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.querySelector('[data-action="cloud-google-sign-in"]')).not.toBeNull()
   expect(root.querySelector('[data-action="cloud-sign-out"]')).toBeNull()
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
@@ -78,7 +79,7 @@ it('shows one compact row when synced, with only Disconnect and Diagnostics in t
   const { root, control } = connectedPanel()
   await vi.waitFor(() => expect(root.textContent).toContain('Connected · Synced'))
   expect(root.querySelectorAll('button')).toHaveLength(1)
-  control('cloud-account-menu')!.click()
+  requireFixture(control('cloud-account-menu')).click()
   expect(control('cloud-sign-out')?.textContent).toBe('Disconnect')
   expect(control('cloud-diagnostics')).not.toBeNull()
   expect(control('cloud-device-sync')).toBeNull()
@@ -88,11 +89,11 @@ it('shows one compact row when synced, with only Disconnect and Diagnostics in t
 it('offers Sync only after a failure and exports diagnostics without credentials or account identifiers', async () => {
   const { root, control, sync } = connectedPanel('HTTP 503; Bearer private-token')
   await vi.waitFor(() => expect(root.textContent).toContain('Connected · Sync failed'))
-  control('cloud-account-menu')!.click()
+  requireFixture(control('cloud-account-menu')).click()
   expect(control('cloud-device-sync')?.textContent).toBe('Sync')
-  control('cloud-diagnostics')!.click()
+  requireFixture(control('cloud-diagnostics')).click()
   expect(root.querySelector('details')?.open).toBe(false)
-  const report = JSON.parse(root.querySelector('pre')!.textContent!)
+  const report = JSON.parse(requireFixture(requireFixture(root.querySelector('pre')).textContent))
   expect(report).toMatchObject({ inventoryRevision: 7, pendingActivities: 0, lastError: 'HTTP 503; Bearer [redacted]' })
   expect(JSON.stringify(report)).not.toContain('private-google-subject')
   expect(JSON.stringify(report)).not.toContain('private-token')
@@ -127,11 +128,11 @@ it('does not report a connected account as synced when its credentials require r
 it('preserves explicit first-time device upload consent', async () => {
   const { root, control, sync } = connectedPanel(null, false)
   await vi.waitFor(() => expect(root.textContent).toContain('Sync not enabled'))
-  control('cloud-account-menu')!.click()
+  requireFixture(control('cloud-account-menu')).click()
   expect(control('cloud-device-sync')?.textContent).toBe('Enable sync')
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   try {
-    control('cloud-device-sync')!.click()
+    requireFixture(control('cloud-device-sync')).click()
     expect(confirm).toHaveBeenCalledOnce()
     expect(sync).not.toHaveBeenCalled()
   } finally { confirm.mockRestore() }
@@ -145,11 +146,11 @@ it('offers a direct setup action that opens diagnostics with inventory initializ
   document.body.append(root)
 
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe('Connected · Setup required'))
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.textContent).toContain('Connected · Setup required')
   expect(root.querySelector('[data-action="cloud-complete-setup"]')?.textContent).toBe('Complete setup')
 
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-complete-setup"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-complete-setup"]')).click()
 
   expect(root.querySelector('[data-action="cloud-diagnostics"]')).toBeNull()
   expect(root.querySelector('[data-action="cloud-import"]')).toBeNull()
@@ -192,17 +193,17 @@ it('updates a mounted Profile on background sync completion without remounting o
 it('distinguishes a server outage and retries without opening Google again', async () => {
   const { root, client, transport, google } = mount('player')
   for (let i = 0; i < 3; i++) transport.mockResolvedValueOnce(new Response('', { status: 503 }))
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')).click()
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe('Cloud server temporarily unavailable'))
   expect(client.canRestore()).toBe(true)
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.querySelector('[data-action="cloud-reconnect"]')?.textContent).toBe('Retry connection')
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-diagnostics"]')!.click()
-  expect(JSON.parse(root.querySelector('pre')!.textContent!).connection.lastAccountFailure).toEqual({ route: 'session', status: 503 })
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-close-diagnostics"]')!.click()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-diagnostics"]')).click()
+  expect(JSON.parse(requireFixture(requireFixture(root.querySelector('pre')).textContent)).connection.lastAccountFailure).toEqual({ route: 'session', status: 503 })
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-close-diagnostics"]')).click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')).click()
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain('Connected'))
   expect(google.requestCredential).toHaveBeenCalledOnce()
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
@@ -218,9 +219,9 @@ it('enables private sync for the verified owner in the same explicit Connect act
   const disable = vi.fn()
   const root = createCloudProgressPanel(client, undefined, undefined, disable, undefined, undefined, undefined, enable)
   document.body.append(root)
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.textContent).toContain('Connecting enables private sync')
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-google-sign-in"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-google-sign-in"]')).click()
   await vi.waitFor(() => expect(enable).toHaveBeenCalledExactlyOnceWith('new-player'))
   expect(signIn).toHaveBeenCalledOnce()
   expect(disable).toHaveBeenCalledBefore(signIn)
@@ -236,8 +237,8 @@ it('does not re-enable opted-out device sync on same-account reconnect', async (
     () => ({ enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0 }),
     undefined, undefined, enable)
   document.body.append(root)
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')).click()
   await vi.waitFor(() => expect(root.textContent).toContain('Connected'))
   expect(enable).not.toHaveBeenCalled()
   expect(sync).not.toHaveBeenCalled()
@@ -248,7 +249,7 @@ it('distinguishes a completed sync with a scheduled follow-up from unsynchronize
   const { root, control } = connectedPanel(null, true, { startupFollowupPending: true })
   expect(root.querySelector('[role="status"]')?.textContent).toBe('Connected · Sync scheduled')
   expect(root.textContent).toContain('Automatic sync resumes at home when online.')
-  control('cloud-account-menu')!.click()
+  requireFixture(control('cloud-account-menu')).click()
   expect(control('cloud-device-sync')).toBeNull()
   const pending = connectedPanel(null, true, { startupFollowupPending: true, pendingActivities: 2 })
   expect(pending.root.querySelector('[role="status"]')?.textContent).toBe('Connected · Pending sync')
@@ -279,7 +280,7 @@ it('shows a retryable scheduled connection rather than asking for Google reconne
   await expect(client.restore(abort.signal)).rejects.toThrow('Startup deadline')
   const root = createCloudProgressPanel(client, undefined)
   expect(root.querySelector('[role="status"]')?.textContent).toBe('Connection scheduled')
-  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   const retry = root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')
   expect(retry?.textContent).toBe('Retry connection')
   retry?.click()
@@ -297,7 +298,7 @@ it('requires confirmation before requesting deletion, reports acceptance, and di
   const root = createCloudProgressPanel(client, undefined, undefined, disable, () => ({
     enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0,
   }))
-  const click = (id: string) => root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!.click()
+  const click = (id: string) => requireFixture(root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')).click()
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
   try {
     click('cloud-account-menu')
@@ -315,7 +316,7 @@ it('requires confirmation before requesting deletion, reports acceptance, and di
 
 it('does not show an unsupported account deletion action', () => {
   const { root, control } = connectedPanel()
-  control('cloud-account-menu')!.click()
+  requireFixture(control('cloud-account-menu')).click()
   expect(root.querySelector('[data-action="cloud-delete-account"]')).toBeNull()
 })
 

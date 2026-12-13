@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { chunkRaceTerrain, chunkSpatialItems, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
 
@@ -91,13 +92,13 @@ it('skips culling scans while a moving or rotating camera stays inside its safe 
   const visible = { left: -100, top: -100, right: 100, bottom: 100 }
   const window = terrainVisibilityWindow(visible)
   expect(window).toEqual({ left: -164, top: -164, right: 164, bottom: 164 })
-  expect(terrainVisibilityWindow({ left: -150, top: -120, right: 110, bottom: 125 }, window!)).toBeNull()
+  expect(terrainVisibilityWindow({ left: -150, top: -120, right: 110, bottom: 125 }, requireFixture(window))).toBeNull()
   const entering = { left: 119, right: 130, top: 30, bottom: 60 }
-  expect(terrainChunkVisible(entering, window!)).toBe(true)
+  expect(terrainChunkVisible(entering, requireFixture(window))).toBe(true)
   const shifted = { left: -90, top: -120, right: 200, bottom: 150 }
-  const expanded = terrainVisibilityWindow(shifted, window!)
+  const expanded = terrainVisibilityWindow(shifted, requireFixture(window))
   expect(expanded).toEqual({ left: -154, top: -184, right: 264, bottom: 214 })
-  expect(terrainChunkVisible({ left: 199, right: 208, top: 10, bottom: 20 }, expanded!)).toBe(true)
+  expect(terrainChunkVisible({ left: 199, right: 208, top: 10, bottom: 20 }, requireFixture(expanded))).toBe(true)
   // Invalid viewport bounds preserve the old conservative render-all behavior.
   expect(terrainChunkVisible({ left: 1000, right: 1010, top: 1000, bottom: 1010 },
     { left: Number.NaN, top: 0, right: 10, bottom: 10 })).toBe(true)

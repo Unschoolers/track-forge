@@ -22,7 +22,8 @@ export class IndexedDbReceivedChallengeGhostRepository implements ReceivedChalle
       request.onupgradeneeded = event => {
         const store = event.oldVersion === 0
           ? request.result.createObjectStore(STORE, { keyPath: ['owner', 'trackId', 'messageId'] })
-          : request.transaction!.objectStore(STORE)
+          : request.transaction?.objectStore(STORE)
+        if (!store) throw new Error('Missing received ghost upgrade transaction.')
         if (event.oldVersion === 0) store.createIndex(TRACK_INDEX, ['owner', 'trackId'])
         store.createIndex(COURSE_INDEX, 'trackId')
       }

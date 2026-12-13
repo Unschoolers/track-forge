@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { expect, it } from 'vitest'
 import { DRIVER_SESSION_MS, driverReceipt, emptyDriverProgress, finishDriverRace, issueDriverRace, publicDriverProgress, type DriverRaceSetup } from './driverProgress.js'
 
@@ -45,10 +46,10 @@ it('limits repeatable XP across a rolling hour without reducing mastery bonuses'
   for (let index = 0; index < 20; index++) {
     const start = now + index * 30_000
     const issued = issueDriverRace(progress, setup, start)
-    progress = finishDriverRace(issued, issued.active!.id, finish, start + 25_000)
+    progress = finishDriverRace(issued, requireFixture(issued.active).id, finish, start + 25_000)
   }
   expect(progress.totalXp).toBe(2750)
   const start = now + 3600_000 + 30_000
   const issued = issueDriverRace(progress, setup, start)
-  expect(finishDriverRace(issued, issued.active!.id, finish, start + 25_000).totalXp).toBe(2865)
+  expect(finishDriverRace(issued, requireFixture(issued.active).id, finish, start + 25_000).totalXp).toBe(2865)
 })

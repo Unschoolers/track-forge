@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { expect, it } from 'vitest'
 import { moderationCases, moderationLookup } from './moderationTriage.js'
 import type { Report } from './publicContentSafety.js'
@@ -31,7 +32,7 @@ it('groups catalog and Cup creator reports, keeps urgent cases first, and gives 
   const cases = moderationCases([ordinary, catalog, cup], now)
   expect(cases).toHaveLength(2)
   expect(cases[0]).toMatchObject({ priority: 'urgent', reporters: 2, scope: 'creator' })
-  expect(moderationLookup(cases[0]!.members[0]!)).toEqual({ scope: 'creator', creatorKey: 'a'.repeat(64) })
+  expect(moderationLookup(requireFixture(requireFixture(cases[0]).members[0]))).toEqual({ scope: 'creator', creatorKey: 'a'.repeat(64) })
   expect(cases.map(item => item.id)).toEqual(moderationCases([cup, ordinary, catalog], now).map(item => item.id))
 })
 it('keeps stale revisions as separate content cases and preserves requested decisions for retry triage', () => {

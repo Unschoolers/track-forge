@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import {
   editorPointerRenderChanges,
@@ -40,11 +41,11 @@ describe('editor render invalidation', () => {
     const key = (points: readonly {x: number; y: number}[], closed = false) =>
       hillRoadInfluenceKey(terrain, { points, closed })
     expect(key(far)).toBe('')
-    expect(key([{ x: 1000, y: 1100 }, far[1]!])).toBe('')
+    expect(key([{ x: 1000, y: 1100 }, requireFixture(far[1])])).toBe('')
     const original = key([...near, ...far])
     expect(original).not.toBe('')
-    expect(key([...near, far[0]!, { x: 1200, y: 1100 }])).toBe(original)
-    expect(key([{ x: -20, y: 5 }, near[1]!, ...far])).not.toBe(original)
+    expect(key([...near, requireFixture(far[0]), { x: 1200, y: 1100 }])).toBe(original)
+    expect(key([{ x: -20, y: 5 }, requireFixture(near[1]), ...far])).not.toBe(original)
     expect(key(far)).not.toBe(original)
     expect(key([...near, ...far], true)).not.toBe(original)
     expect(hillRoadInfluenceKey({ ...terrain, cells: [{ column: 0, row: 0, kind: 'water' }] }, { points: near, closed: false })).toBe('')

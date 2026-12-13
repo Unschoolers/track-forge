@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { DriverRaceFlow } from '@/application/progression/driverRaceFlow'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
@@ -83,7 +84,7 @@ describe('Career race authorization', () => {
       f.session.advance(30, input)
       expect(f.session.snapshot().telemetry).toMatchObject({ phase: 'countdown', countdown: initial, waitingForStart: true, elapsed: 0 })
       await f.allow()
-      await vi.waitFor(() => expect(f.flow.isStartPending(f.session.snapshot().runId!)).toBe(false))
+      await vi.waitFor(() => expect(f.flow.isStartPending(requireFixture(f.session.snapshot().runId))).toBe(false))
       f.session.advance(1, input)
       expect(f.session.snapshot().telemetry.countdown).toBeLessThan(initial)
       expect(f.session.snapshot().telemetry.waitingForStart).toBe(false)
@@ -115,7 +116,7 @@ describe('Career race authorization', () => {
     try {
       f.session.start(track, setup)
       await f.allow()
-      await vi.waitFor(() => expect(f.flow.isStartPending(f.session.snapshot().runId!)).toBe(false))
+      await vi.waitFor(() => expect(f.flow.isStartPending(requireFixture(f.session.snapshot().runId))).toBe(false))
       f.disconnect()
       f.flow.observe(f.terminal())
       expect(f.flow.status()).toMatchObject({ kind: 'unavailable' })

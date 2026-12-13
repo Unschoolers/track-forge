@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup, createWeeklyCup, recordCupResult, advanceCup, cupStandings, retryCupRace, CUP_CIRCUITS, cupRoundCount, cupTrackIds, cupPublicationOpen } from '@/application/race/circuitCup'
@@ -9,7 +10,7 @@ describe('official circuit cup', () => {
     expect(CUP_CIRCUITS.map(({ track }) => track.id)).toEqual(ids)
   })
   it('freezes a custom lineup and advances through its exact number of rounds', () => {
-    const tracks = [OFFICIAL_CIRCUITS[0]!.track.id, OFFICIAL_CIRCUITS[1]!.track.id]
+    const tracks = [requireFixture(OFFICIAL_CIRCUITS[0]).track.id, requireFixture(OFFICIAL_CIRCUITS[1]).track.id]
     const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
     let cup = createCup('blue', 'normal', tracks)
     expect(cupTrackIds(cup)).toEqual(tracks)
@@ -22,7 +23,7 @@ describe('official circuit cup', () => {
   })
   it('rejects an empty or oversized cup sequence', () => {
     expect(() => createCup('blue', 'normal', [])).toThrow()
-    expect(() => createCup('blue', 'normal', Array(13).fill(OFFICIAL_CIRCUITS[0]!.track.id))).toThrow()
+    expect(() => createCup('blue', 'normal', Array(13).fill(requireFixture(OFFICIAL_CIRCUITS[0]).track.id))).toThrow()
   })
   it('records each race only once and advances through the fixed order', () => {
     let cup = createCup()
