@@ -4,6 +4,7 @@ import type { PersonalSync } from './personalSync'
 import type { CloudActivityQueue } from './cloudActivityQueue'
 import type { CloudRewardQueue } from './cloudRewardQueue'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from './cloudProgress'
+import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { QuestSnapshot } from './questService'
 import { AutomaticCloudSync } from './automaticCloudSync'
 import { CloudAccountSync, type CloudAccountSyncHistory } from './cloudAccountSync'
@@ -33,6 +34,8 @@ export class CloudGameCoordinator {
   private readonly automatic: AutomaticCloudSync
   private readonly accountSync: CloudAccountSync
   private readonly quests: CloudQuestFlow
+  private liveEvents: { owner: string; epoch: number | undefined; events: readonly LiveEventProgress[] } | undefined
+  private eventsError: string | null = null
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
 
@@ -108,6 +111,9 @@ export class CloudGameCoordinator {
         break
       case 'claim-cloud-quests':
         if (this.canClaimQuests()) this.quests.claimCloudQuests(command.claims, command.period)
+        break
+      case 'claim-live-event':
+        if (this.canClaimQuests()) this.claimLiveEvent(command.eventId)
         break
       case 'claim-quest':
         if (this.canClaimQuests()) this.quests.claimCloudQuests([command.claim], command.claim.period)
@@ -191,6 +197,42 @@ export class CloudGameCoordinator {
     this.refreshCloudGameplay()
   }
 
+  private async loadLiveEvents(cloud: CloudProgressPort): Promise<void> {
+    const owner = cloud.snapshot()?.userId
+    const epoch = cloud.accountEpoch?.()
+    if (!owner || !cloud.liveEvents) return
+    this.eventsError = null
+    try {
+      const events = await cloud.liveEvents()
+      if (cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch) this.liveEvents = { owner, epoch, events }
+    } catch (error) {
+      if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
+      this.liveEvents = undefined
+      this.eventsError = error instanceof Error ? error.message : 'Live events unavailable.'
+    }
+  }
+
+  private claimLiveEvent(eventId: string): void {
+    this.runCloudMutation(async cloud => {
+      const owner = cloud.snapshot()?.userId
+      const epoch = cloud.accountEpoch?.()
+      if (!owner || !cloud.claimLiveEvent) throw new Error('Live event rewards unavailable.')
+      const { event, transaction } = await cloud.claimLiveEvent(eventId)
+      if (this.dependencies.isDestroyed() || cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
+      const cached = this.liveEvents
+      if (cached?.owner === owner && cached.epoch === epoch) {
+        this.liveEvents = { ...cached, events: cached.events.map(item => item.id === event.id ? event : item) }
+      }
+      if (this.state.overlay.type === 'quests') {
+        const receipt = PAINT_IDS.flatMap(color => {
+          const count = transaction.delta[color] ?? 0
+          return count > 0 ? [{ color, count }] : []
+        })
+        this.dependencies.update({ ...this.state, questRedemption: receipt })
+      }
+    })
+  }
+
   hasFeatureLab(): boolean {
     return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.featureLab === true
   }
@@ -218,9 +260,15 @@ export class CloudGameCoordinator {
 
   gameplayQuests(): QuestSnapshot | undefined {
     if (!this.economyAvailable()) return undefined
-    const progress = this.dependencies.cloudProgress?.snapshot()?.progress
+    const cloud = this.dependencies.cloudProgress
+    const account = cloud?.snapshot()
+    const progress = account?.progress
     if (!progress) return undefined
-    return { source: 'cloud', ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
+    const cached = this.liveEvents
+    const events = cached && cached.owner === account.userId && cached.epoch === cloud?.accountEpoch?.() ? cached.events : undefined
+    return { source: 'cloud', ...(events ? { liveEvents: events } : {}),
+      ...(this.state.overlay.type === 'quests' && cloud?.liveEvents ? { eventsLoading: this.cloudBusy && !events, eventsError: this.eventsError } : {}),
+      ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
@@ -376,6 +424,7 @@ export class CloudGameCoordinator {
     if (this.automatic.isWaiting()) return
     this.runCloudMutation(async cloud => {
       await this.accountSync.synchronizeAccount(cloud, false, undefined, undefined, false, reuseFresh)
+      if (this.state.overlay.type === 'quests') await this.loadLiveEvents(cloud)
     }, true)
   }
 
