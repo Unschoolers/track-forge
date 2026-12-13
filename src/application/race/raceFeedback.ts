@@ -57,14 +57,18 @@ function routePlayerAudio(feedback: FeedbackPort, player: RaceState['vehicles'][
   })
 }
 
+interface RaceFeedbackStep {
+  readonly events: ReturnType<RaceStep>['events']
+  readonly peakLanding: number
+  readonly boostIgnited?: boolean
+}
+
 /** Translate race state/events to continuous and one-shot feedback commands. */
 export function routeRaceFeedback(
   feedback: FeedbackPort,
   state: RaceState,
-  events: ReturnType<RaceStep>['events'],
   input: DriverInput,
-  peakLanding: number,
-  boostIgnited = false,
+  { events, peakLanding, boostIgnited = false }: RaceFeedbackStep,
 ): void {
     const player = state.vehicles.find((vehicle) => vehicle.player)
     if (player) {
