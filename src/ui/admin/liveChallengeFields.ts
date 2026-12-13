@@ -129,14 +129,12 @@ export function createLiveChallengeFields() {
   fieldset.append(objectiveField, carField, targetField, durationField, colorField, countField, notice, preview)
   root.append(toggleLabel, fieldset)
 
-  let validationShown = false
   function update() {
     const active = fields.enabled.checked
     fieldset.hidden = !active
     fieldset.disabled = !active
     if (!active) {
       preview.textContent = 'No live challenge attached.'
-      validationShown = false
       applyErrors(false)
       return
     }
@@ -192,8 +190,8 @@ export function createLiveChallengeFields() {
     get enabled() { return fields.enabled.checked },
     getValue: () => fields.enabled.checked ? readChallenge(fields) : undefined,
     validate(showErrors = true) {
-      validationShown = showErrors
       update()
+      if (showErrors) applyErrors(true)
       return fields.enabled.checked ? challengeErrors(fields) : []
     },
     setValue,
