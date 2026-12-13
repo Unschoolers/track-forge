@@ -51,7 +51,7 @@ export function plannedApexCut(
   const count = path.points.length
   if (!path.closed && (targetIndex < 4 || targetIndex >= count - 4)) return none
   const point = path.points[targetIndex]
-  if (!point || point.structure !== 'surface' || point.surface !== 'street' ||
+  if (point?.structure !== 'surface' || point.surface !== 'street' ||
       speed > CUT_LIMITS[difficulty].speed) return none
 
   // The inside must be established at the prospective apex, not inferred

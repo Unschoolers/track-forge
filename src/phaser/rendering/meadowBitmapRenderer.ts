@@ -153,7 +153,7 @@ export class BitmapTileUploadScheduler {
     // A new visible request may displace speculative prepared work.
     const pending = this.prepared
     const live = pending && this.requests.get(this.requestId(pending.request))
-    const next = live && live.owner.wants(live.key) && live.priority <= best.priority ? live : best
+    const next = live?.owner.wants(live.key) && live.priority <= best.priority ? live : best
     const canvas = this.takePrepared(next)
     if (canvas) {
       if (next.owner.isPrepared?.(next.tile) === false) {

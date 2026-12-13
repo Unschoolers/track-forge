@@ -30,7 +30,7 @@ it.each(['domain', 'application'] as const)('keeps %s imports within their inten
       if (!spec) continue
       const target = spec.startsWith('@/') ? resolve(sourceRoot, spec.slice(2))
         : spec.startsWith('.') ? resolve(dirname(file), spec) : null
-      if (!target || !target.startsWith(sourceRoot + sep)) continue
+      if (!target?.startsWith(sourceRoot + sep)) continue
       if (!allowedRoots.some(root => target === root || target.startsWith(root + sep))) {
         violations.push(`${relative(sourceRoot, file)} imports ${spec}`)
       }

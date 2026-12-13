@@ -693,7 +693,7 @@ export class DomUiHost implements UiHost {
     frame.body.append(element('p', 'modal-subtitle', 'Sharing includes a signed, read-only track file.'))
     const send = button('NEARBY', 'share-nearby', () =>
       this.controller.dispatch({ type: 'send-nearby-track', track, challenge }), 'button button-primary')
-    send.disabled = !nearby || nearby.snapshot().phase !== 'idle'
+    send.disabled = nearby?.snapshot().phase !== 'idle'
     frame.body.append(send)
     if (send.disabled) frame.body.append(element('p', 'modal-subtitle', 'Nearby is unavailable right now.'))
     frame.body.append(button('EXPORT', 'share-export', () => {
