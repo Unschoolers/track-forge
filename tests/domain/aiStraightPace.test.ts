@@ -91,7 +91,8 @@ describe('upgraded Green against a leading stock Green', () => {
       allocation: { speed: 10, acceleration: 10, handling: 2, braking: 2, offroad: 1 },
     })
     const race = createRace({ path, playerCar: 'green', playerPhysics, reversed,
-      difficulty: 'hard', laps: 1, recoveryCheckpoints: [0.25, 0.5, 0.75] })
+      difficulty: 'hard', laps: 1, startRatio: reversed ? 3_100 / path.totalLength : 0,
+      recoveryCheckpoints: [0.25, 0.5, 0.75] })
     const [player, rival] = race.vehicles
     const distance = (forward: number) => reversed ? 3_100 - forward : forward
     const leading: RaceState = {
