@@ -210,6 +210,23 @@ describe('DomUiHost', () => {
     }
   })
 
+  it('dispatches a live event claim from the production Quests overlay', () => {
+    const { root, port, update, host } = setup()
+    const now = Date.now()
+    const id = '12345678-1234-4234-8234-123456789abc'
+    try {
+      update({ ...snapshot('home'), overlay: { type: 'quests' }, quests: { ledger: newQuestLedger(now), error: null, source: 'cloud',
+        liveEvents: [{ id, title: 'Red Fury', startsAt: now - 1000, challenge: {
+          objective: 'finish', car: 'red', target: 10, durationHours: 72, rewardColor: 'gold', rewardCount: 1,
+        }, count: 10, claimed: false }] } })
+      const claim = root.querySelector<HTMLButtonElement>('[data-action="claim-live-event-' + id + '"]')
+      expect(claim).not.toBeNull()
+      claim?.click()
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'claim-live-event', eventId: id })
+      expect(root.querySelector('.paint-reward-reveal')).toBeNull()
+    } finally { host.destroy() }
+  })
+
   it('celebrates only a committed paint claim, after the modal is rebuilt', () => {
     const { root, port, update, host } = setup()
     const now = Date.UTC(2026, 10, 23)
