@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { driverRaceAward, emptyTrackMastery, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../src/domain/progression/driverXp.js'
+import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../src/domain/progression/driverXp.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import type { DifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from './httpError.js'
@@ -50,11 +50,19 @@ export interface DriverProgress extends DriverProgressSnapshot {
 }
 
 export function emptyDriverProgress(): DriverProgress {
-  return { totalXp: 0, mastery: {}, receipts: [] }
+  return { totalXp: 0, mastery: {}, receipts: [], legacyReactionLevel: 0 }
+}
+
+/** Capture the old entitlement once, before any XP can be earned on the new curve. */
+export function preserveLegacyReactions(progress: DriverProgress): DriverProgress {
+  return progress.legacyReactionLevel === undefined
+    ? { ...progress, legacyReactionLevel: legacyDriverLevel(progress.totalXp) }
+    : progress
 }
 
 export function publicDriverProgress(progress: DriverProgress): DriverProgressSnapshot {
   return { totalXp: progress.totalXp, mastery: progress.mastery,
+    legacyReactionLevel: preserveLegacyReactions(progress).legacyReactionLevel ?? 0,
     ...(progress.claimedLevels === undefined ? {} : { claimedLevels: progress.claimedLevels }) }
 }
 
@@ -62,7 +70,7 @@ export function issueDriverRace(progress: DriverProgress, setup: DriverRaceSetup
   if (!setup.masteryEligible) throw new HttpError(400, 'Course is not eligible for Career XP.')
   if (!validDriverCourse(setup.course)) throw new HttpError(400, 'Invalid course identity.')
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid race authorization time.')
-  return { ...progress, active: { ...setup, id: randomUUID(), issuedAt: now, expiresAt: now + DRIVER_SESSION_MS } }
+  return { ...preserveLegacyReactions(progress), active: { ...setup, id: randomUUID(), issuedAt: now, expiresAt: now + DRIVER_SESSION_MS } }
 }
 
 /** Read-only receipt lookup for reconciliation. It cannot create XP. */
