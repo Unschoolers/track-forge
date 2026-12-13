@@ -1,9 +1,11 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { announcementId } from '@/domain/progression/inbox'
+import { decodeLiveChallenge, type LiveChallenge } from '@/domain/progression/liveChallenge'
+import { createLiveChallengeFields } from './liveChallengeFields'
 
 interface Announcement {
   id: string; title: string; body: string; sprayCans: number; createdAt: number
-  state: 'sending' | 'sent'; audience: number; delivered: number
+  state: 'sending' | 'sent'; audience: number; delivered: number; challenge?: LiveChallenge
 }
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
@@ -13,12 +15,15 @@ function count(value: unknown): value is number {
 function decodeRow(value: unknown): Announcement {
   if (!value || typeof value !== 'object') throw new Error('Invalid announcement.')
   const row = value as Record<string, unknown>
+  const challenge = row.challenge === undefined ? undefined : decodeLiveChallenge(row.challenge)
+  if (row.challenge !== undefined && !challenge) throw new Error('Invalid announcement challenge.')
   if (!announcementId(row.id) || typeof row.title !== 'string' || typeof row.body !== 'string' ||
       !count(row.sprayCans) || row.sprayCans > 100 || !count(row.createdAt) ||
       (row.state !== 'sending' && row.state !== 'sent') || !count(row.audience) || !count(row.delivered) ||
       row.delivered > row.audience) throw new Error('Invalid announcement.')
   return { id: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans,
-    createdAt: row.createdAt, state: row.state, audience: row.audience, delivered: row.delivered }
+    createdAt: row.createdAt, state: row.state, audience: row.audience, delivered: row.delivered,
+    ...(challenge ? { challenge } : {}) }
 }
 function decodeList(value: unknown): { audience: number; items: Announcement[] } {
   if (!value || typeof value !== 'object') throw new Error('Invalid announcement list.')
@@ -65,6 +70,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     resetComposer()
     hideComposer()
   }, 'tf-menu-action')
+  const liveChallenge = createLiveChallengeFields()
   const preview = createUiSurface('section', 'admin-message-preview', 'dense')
   const previewTitle = element('strong')
   const previewBody = element('p', 'admin-announcement-body')
@@ -94,7 +100,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       if (visible) field.setAttribute('aria-invalid', 'true')
       else field.removeAttribute('aria-invalid')
     }
-    return errors.flatMap(([, message]) => message ? [message] : [])
+    return [...errors.flatMap(([, message]) => message ? [message] : []), ...liveChallenge.validate(false)]
   }
   function showValidationSummary(errors: string[]) {
     setStatus(errors.length ? 'Cannot ' + (editing ? 'save changes' : 'send announcement') + '. ' + errors.join(' ') : '', errors.length > 0)
@@ -128,7 +134,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   compose.append(composerHeading,
     label('Title', title), label('Message', body), label('Spray cans per player (optional, max 100)', cans),
     element('p', 'admin-muted', 'Players receive random cans using the normal rarity rules. Gifts must be claimed in their inbox.'),
-    preview)
+    liveChallenge.element, preview)
   updatePreview()
   validateFields()
   const composerActions = element('div', 'admin-actions')
@@ -203,10 +209,11 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     if (errors.length) return
     validationAttempted = false
     const sprayCans = Number(cans.value)
-    if (!draftId && !window.confirm('Send to approximately ' + audience + ' players' + (sprayCans ? ' with ' + sprayCans + ' cans each (' + audience * sprayCans + ' total)' : '') + '?')) return
+    const challenge = liveChallenge.getValue()
+    if (!draftId && !window.confirm('Send to approximately ' + audience + ' players' + (sprayCans ? ' with ' + sprayCans + ' cans each (' + audience * sprayCans + ' total)' : '') + (challenge ? ' with a live challenge' : '') + '?')) return
     draftId ??= crypto.randomUUID()
     await publish({ id: draftId, title: title.value.trim(), body: body.value.trim(), sprayCans,
-      createdAt: Date.now(), state: 'sending', audience, delivered: 0 })
+      createdAt: Date.now(), state: 'sending', audience, delivered: 0, ...(challenge ? { challenge } : {}) })
   }
   async function publish(item: Announcement) {
     if (busy || !current()) return
@@ -215,7 +222,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     try {
       let next = item
       do {
-        next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans }))
+        next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans,
+          ...(item.challenge ? { challenge: item.challenge } : {}) }))
         if (!current()) return
         setStatus('Delivering ' + next.delivered + '/' + next.audience + '…')
       } while (next.state === 'sending')
@@ -239,6 +247,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     cancelEdit.hidden = true
     title.value = body.value = ''
     cans.value = '0'
+    liveChallenge.setValue(undefined)
+    liveChallenge.setDisabled(false)
     updatePreview()
     validateFields()
   }
@@ -251,13 +261,15 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     title.value = item.title
     body.value = item.body
     cans.value = String(item.sprayCans)
+    liveChallenge.setValue(item.challenge)
+    liveChallenge.setDisabled(true)
     composerHeading.textContent = 'Edit sent announcement'
     send.textContent = 'Save changes'
     cancelEdit.hidden = false
     showComposer()
     updatePreview()
     validateFields()
-    setStatus('Only the text changes. Recipients and gifts stay unchanged.')
+    setStatus('Only the text changes. Recipients, gifts and challenge rules stay unchanged.')
     setBusy(false)
     title.focus()
   }
