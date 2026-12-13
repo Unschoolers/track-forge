@@ -5,6 +5,7 @@ import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 
 export interface ReactionLoadoutView {
   readonly totalXp: number
+  readonly legacyReactionLevel?: number
   readonly equipped: readonly RaceReaction[]
   readonly canEdit: boolean
 }
@@ -17,13 +18,14 @@ export function reactionGarageActions(controller: Pick<UiControllerPort, 'snapsh
     const account = cloud?.snapshot()
     const progress = account?.progress?.driverProgress
     const totalXp = progress?.totalXp ?? 0
-    return { totalXp, equipped: equippedReactions(controller.snapshot().preferences.reactionLoadout, account?.userId, totalXp),
+    const legacyReactionLevel = progress?.legacyReactionLevel ?? 0
+    return { totalXp, legacyReactionLevel, equipped: equippedReactions(controller.snapshot().preferences.reactionLoadout, account?.userId, totalXp, legacyReactionLevel),
       canEdit: Boolean(account && progress) }
   }
   return { read, save(ids) {
     const account = cloud?.snapshot()
     if (!account?.progress?.driverProgress || ids.length !== 8 || new Set(ids).size !== 8 ||
-        !ids.every(id => ownsReaction(id, account.progress?.driverProgress?.totalXp ?? 0))) return false
+        !ids.every(id => ownsReaction(id, account.progress?.driverProgress?.totalXp ?? 0, account.progress?.driverProgress?.legacyReactionLevel))) return false
     const reactionLoadout: ReactionLoadoutPreference = { owner: account.userId, ids: [...ids] }
     controller.dispatch({ type: 'set-preferences', preferences: { ...controller.snapshot().preferences, reactionLoadout } })
     return controller.snapshot().preferences.reactionLoadout === reactionLoadout
