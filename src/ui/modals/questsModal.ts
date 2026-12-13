@@ -223,7 +223,7 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
   const rarity = paintRarity(owner, color)
   copy.append(element('h4', 'live-event-title', event.title),
     element('p', 'live-event-objective', liveEventObjective(event)),
-    element('p', 'live-event-reward', owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + colorLabel + ' paint'),
+    element('p', 'live-event-reward', event.challenge.rewardCount + ' × ' + owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + colorLabel + ' paint'),
     element('p', 'live-event-progress-label', event.count + '/' + event.challenge.target + ' complete'))
   let status: string
   if (claimed) status = 'Reward claimed'
