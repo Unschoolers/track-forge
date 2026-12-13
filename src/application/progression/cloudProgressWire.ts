@@ -19,11 +19,12 @@ import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/c
 import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/trackDiscovery'
 import type { RewardIntegrity, WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
+import { isCarId } from '@/domain/carId'
 import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import type { CloudHttpDiagnostics } from './cloudHttp'
-import { decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
-import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
+import { decodePaintTransaction, paintConversionSourceId, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
+import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
@@ -300,7 +301,7 @@ export function buildCloudAccount(action: string, discover: boolean, { value, us
     ...(transaction ? { transaction } : {}) }
 }
 
-export async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined) {
+export async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined, requestBody?: unknown) {
   const value: unknown = await response.json()
   if (!object(value) || typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
     throw new Error('Invalid cloud account response.')
@@ -312,7 +313,18 @@ export async function decodeAccountResponse(response: Response, action: string, 
   const progress = decodeProgress(value.progress)
   if (progress === undefined) throw new Error('Invalid cloud inventory response.')
   const transaction = decodeAccountTransaction(value.transaction, action, progress)
+  if (action === 'paint-convert') validateConversionAcknowledgement(requestBody, progress, transaction)
   return { value, userId: value.userId, progress, transaction }
+}
+
+function validateConversionAcknowledgement(body: unknown, progress: CloudProgress | null, transaction: PaintTransaction | undefined): void {
+  if (!object(body) || !isCarId(body.car) || !isPaintColor(body.color) || typeof body.expectedRevision !== 'number') {
+    throw new Error('Invalid paint conversion request context.')
+  }
+  const sourceId = paintConversionSourceId(body.car, body.color, body.expectedRevision)
+  if (!progress || progress.revision <= body.expectedRevision || transaction?.sourceId !== sourceId || transaction.id !== `paint:${sourceId}`) {
+    throw new Error('Cloud paint conversion receipt does not match the confirmed exchange.')
+  }
 }
 
 function decodeAccountTransaction(raw: unknown, action: string, progress: CloudProgress | null): PaintTransaction | undefined {
