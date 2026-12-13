@@ -567,6 +567,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       actions.append(importAction(item, 'race'), importAction(item, 'save'), createMarketVotes(item))
       if (canShowCardSafety()) {
         row.classList.add('market-card-with-safety')
+        row.classList.toggle('market-card-expanded', safetyItem === item.trackId)
         actions.append(safetyControls(item))
       }
     }
