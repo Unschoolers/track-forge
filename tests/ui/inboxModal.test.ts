@@ -251,7 +251,7 @@ describe('inbox typed events', () => {
     const transaction: PaintTransaction = { id: 'paint:inbox:' + event.announcementId, kind: 'paint-transaction',
       schemaVersion: 1, economyVersion: 1, sequence: 2, timestamp: now, type: 'inbox-gift',
       sourceId: 'inbox:' + event.announcementId, delta: { blue: 2 } }
-    const claim = vi.fn<() => Promise<PaintTransaction | void>>()
+    const claim = vi.fn<() => Promise<PaintTransaction | undefined>>()
       .mockRejectedValueOnce(new Error('Network unavailable'))
       .mockResolvedValueOnce(transaction)
     const modal = createInboxModal({ list, claim, read: vi.fn(async () => undefined), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
