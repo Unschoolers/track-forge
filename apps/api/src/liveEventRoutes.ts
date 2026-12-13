@@ -5,7 +5,7 @@ import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
-import { claimLiveEventReward } from './repository.js'
+import { claimLiveEventReward, readPaintTransaction, readProgress } from './repository.js'
 import { publicProgress, refreshProgress } from './progress.js'
 
 export async function liveEventClaimHandler(request: HttpRequest, context: InvocationContext) {
@@ -22,6 +22,15 @@ export async function liveEventClaimHandler(request: HttpRequest, context: Invoc
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const now = Date.now()
+    const existing = await readPaintTransaction(config, userId, `paint:event:${eventId}`)
+    if (existing) {
+      if (existing.type !== 'live-event-reward' || existing.sourceId !== `event:${eventId}`) throw new HttpError(409, 'Live event receipt mismatch.')
+      const progress = await readProgress(config, userId)
+      if (!progress) throw new Error('Live event claim progress unavailable.')
+      const event = progress.liveEventProgress?.find(item => item.id === eventId && item.claimed)
+      return response(200, { ...(event ? { event } : {}), transaction: existing,
+        progress: publicProgress(refreshProgress(progress, now)) }, origin)
+    }
     const event = (await eligibleChallengeAnnouncements(config, userId, now)).find(candidate => candidate.id === eventId)
     if (!event) throw new HttpError(404, 'Live event unavailable.')
     if (now > eventEndsAt(event) + CLAIM_GRACE_MS) throw new HttpError(409, 'Live event claim window expired.')
