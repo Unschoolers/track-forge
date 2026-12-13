@@ -95,6 +95,9 @@
 .career-node[data-reward-state='ready'] .career-reward-row { background: linear-gradient(110deg,#453023,#202b35 75%); border-color: #ee9d687d; }
 .career-node[data-reward-state='locked'] .career-reward-row { background: #131c26; }
 .career-node[data-reward-state='ready'] .career-reward-row { background:radial-gradient(ellipse at 8% 50%,#bf784d49,transparent 62%),linear-gradient(115deg,#492e23,#192735 75%); border-color:#f9ab75a0; box-shadow:inset 0 1px #ffd4b329,0 4px 18px #0003; }
+.career-node[data-featured='true'] .career-reward-row { border-color: #eeb477; }
+.career-node[data-featured='true'] .career-node-marker { border-color: #eeb477; color: #ffe0bc; }
+.career-node[data-featured='true'][data-reward-state='ready'] .career-node-marker { color: #21160f; }
 .career-node[data-reward-state='locked'] .career-reward-art { filter:saturate(.25); opacity:.65; }
 .career-can-stack { position:relative; width:4.2rem; height:2.9rem; display:flex; align-items:center; justify-content:center; }
 .career-can-stack .quest-can-icon { flex:none; width:1.75rem; height:2.5rem; margin-inline:-.22rem; transform:rotate(-13deg) translateY(3px); }
@@ -108,8 +111,6 @@
   .career-reward-row { grid-template-columns:3.35rem minmax(0,1fr) auto; min-height:84px; }
   .career-can-stack { width:3.3rem; }
   .career-can-stack .quest-can-icon { width:1.4rem; height:2rem; }
-  .career-next-reward { grid-template-columns:2.8rem minmax(0,1fr); }
-  .career-next-reward .tf-menu-action,.career-next-reward-status { grid-column:2; justify-self:start; }
 }
 
 /* Mastery: one destination at a time, not a second statistics dashboard. */
@@ -120,22 +121,6 @@
 .career-mastery-circuit svg { width:100%; height:100%; overflow:visible; }
 .career-mastery-circuit path { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
 .career-mastery-circuit circle { fill:#18232e; stroke:currentColor; stroke-width:1.5; }
-.career-next-reward {
-  display:grid; grid-template-columns:3.6rem minmax(0,1fr) auto; align-items:center;
-  gap:.7rem; padding:.75rem; border:1px solid #eea87580; border-radius:1rem;
-  background:radial-gradient(ellipse at 8% 50%,#bd744943,transparent 70%),linear-gradient(110deg,#3d2a22,#182631 75%);
-}
-.career-next-reward-art { display:flex; justify-content:center; align-items:center; }
-.career-next-reward-art .quest-can-icon { width:1.4rem; height:2rem; margin-inline:-.2rem; transform:rotate(-9deg); }
-.career-can-stack .quest-can-icon:nth-child(2) { z-index:1; transform:translateY(-3px) scale(1.1); }
-.career-can-stack .quest-can-icon:nth-child(3) { transform:rotate(13deg) translateY(3px); }
-.career-next-reward-art .quest-can-icon:nth-child(2) { transform:translateY(-3px); }
-.career-next-reward-copy { display:grid; gap:.15rem; min-width:0; }
-.career-next-reward-copy strong { color:#ffe0c0; font-size:.88rem; }
-.career-next-reward-copy small { color:#c4cdd7; font-size:.7rem; font-variant-numeric:tabular-nums; }
-.career-next-reward .tf-menu-action { min-height:44px; padding-inline:.75rem; }
-.career-next-reward-status { color:#b8c4d0; font-size:.75rem; }
-.career-milestone-caption { margin-top:.2rem; }
 .career-mastery-track { position:relative; display:grid; gap:.5rem; padding:.85rem 0; border-bottom:1px solid #8293aa3a; }
 .career-mastery-track[data-next-challenge='true'] {
   margin:.15rem -.25rem 0; padding:.85rem .7rem; border:1px solid #efa97483; border-radius:1rem;
