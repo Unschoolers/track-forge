@@ -20,8 +20,8 @@ export function isCareerReaction(id: RaceReaction): id is CareerReaction {
 export function reactionLabel(id: RaceReaction): string {
   return isCareerReaction(id) ? CAREER_REACTIONS[id].label : id.charAt(0).toUpperCase() + id.slice(1)
 }
-export function ownsReaction(id: RaceReaction, totalXp = 0): boolean {
-  return !isCareerReaction(id) || driverLevel(totalXp).level >= CAREER_REACTIONS[id].level
+export function ownsReaction(id: RaceReaction, totalXp = 0, legacyReactionLevel = 0): boolean {
+  return !isCareerReaction(id) || Math.max(driverLevel(totalXp).level, legacyReactionLevel) >= CAREER_REACTIONS[id].level
 }
 
 export interface ReactionLoadoutPreference {
@@ -38,23 +38,23 @@ export function decodeReactionLoadout(value: unknown): ReactionLoadoutPreference
   return { owner, ids: [...ids] }
 }
 
-/** Local preference is never an entitlement. Every read is filtered by current account XP. */
-export function equippedReactions(preference: ReactionLoadoutPreference | undefined, owner: string | undefined, totalXp = 0): RaceReaction[] {
+/** Local preference is never an entitlement. Every read is filtered by current account XP and grandfathered unlocks. */
+export function equippedReactions(preference: ReactionLoadoutPreference | undefined, owner: string | undefined, totalXp = 0, legacyReactionLevel = 0): RaceReaction[] {
   if (!owner || preference?.owner !== owner) return [...DEFAULT_REACTION_LOADOUT]
   const decoded = decodeReactionLoadout(preference)
   if (!decoded) return [...DEFAULT_REACTION_LOADOUT]
   const available = DEFAULT_REACTION_LOADOUT.filter(id => !decoded.ids.includes(id))
   return decoded.ids.map(id => {
-    if (ownsReaction(id, totalXp)) return id
+    if (ownsReaction(id, totalXp, legacyReactionLevel)) return id
     const fallback = available.shift()
     if (!fallback) throw new Error('Reaction loadout has no free replacement slot.')
     return fallback
   })
 }
 
-export function replaceReactionSlot(ids: readonly RaceReaction[], index: number, replacement: RaceReaction, totalXp: number): RaceReaction[] | undefined {
+export function replaceReactionSlot(ids: readonly RaceReaction[], index: number, replacement: RaceReaction, totalXp: number, legacyReactionLevel = 0): RaceReaction[] | undefined {
   if (!Number.isInteger(index) || index < 0 || index >= ids.length || ids.length !== DEFAULT_REACTION_LOADOUT.length ||
-      new Set(ids).size !== ids.length || !ids.every(isRaceReaction) || !ownsReaction(replacement, totalXp)) return undefined
+      new Set(ids).size !== ids.length || !ids.every(isRaceReaction) || !ownsReaction(replacement, totalXp, legacyReactionLevel)) return undefined
   const next = [...ids]
   const previous = next[index]
   if (!previous) return undefined
