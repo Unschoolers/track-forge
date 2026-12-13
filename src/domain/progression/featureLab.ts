@@ -4,7 +4,12 @@ import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, racerCardOutfit } from './rac
 import { VEHICLE_SKIN_FEATURES, type VehicleSkinId } from './vehicleSkins.js'
 import { WEEKLY_EVENT_FEATURES, WEEKLY_ROTATION_FEATURE } from '../race/weeklyEvents.js'
 import { PODIUM_AVATAR_FEATURE } from './outfits.js'
+import { RED_FURY_CHALLENGE, RED_FURY_CHALLENGE_ID } from './liveChallenge.js'
 import type { SeasonalFeature, SeasonalFeatureKind } from './seasonalFeature.js'
+
+const LIVE_CHALLENGE_FEATURES = [
+  { kind: 'live-challenge', id: RED_FURY_CHALLENGE_ID, definition: RED_FURY_CHALLENGE, preview: { mode: 'read-only' } },
+] as const satisfies readonly SeasonalFeature<'live-challenge'>[]
 
 /** The registry assembles authoritative production definitions, not a second seasonal catalog. */
 export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'seasonal-quest'>[] = []): readonly SeasonalFeature[] {
@@ -16,6 +21,7 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
     'weekly-rotation': [WEEKLY_ROTATION_FEATURE],
     'paint-boost': [WEEKLY_PAINT_BOOST_FEATURE],
     'seasonal-quest': quests,
+    'live-challenge': LIVE_CHALLENGE_FEATURES,
   } satisfies { [K in SeasonalFeatureKind]: readonly SeasonalFeature<K>[] }
   const features: SeasonalFeature[] = Object.values(sources).flat()
   const ids = new Set<string>()
@@ -36,6 +42,7 @@ export function featureLabCatalog() {
       id: id as VehicleSkinId, ...VEHICLE_SKIN_FEATURES[id].definition, ...VEHICLE_SKIN_FEATURES[id].preview,
     })),
     weeklyEvents: WEEKLY_EVENT_FEATURES.map(feature => feature.definition),
+    liveChallenges: LIVE_CHALLENGE_FEATURES.map(feature => feature.definition),
   }
 }
 
