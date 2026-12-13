@@ -4,10 +4,14 @@ import { createMigrationsPanel } from '@/ui/admin/migrationsPanel'
 
 it('requires a fresh dry run and explicit confirmation before applying a batch', async () => {
   const digest = 'a'.repeat(64)
+  let applied = false
   const send = vi.fn(async (route: string, body?: Record<string, unknown>) => {
     if (route === 'migrations') return { available: ['test-migration'], completed: ['retired-migration'] }
-    if (body?.mode === 'apply') return { done: false, next: 'cursor', applied: 1, counts: { updated: 1 } }
-    return { done: false, next: 'cursor', digest, operations: send.mock.calls.some(call => call[1]?.mode === 'apply') ? 0 : 1, counts: { pending: 1 } }
+    if (body?.mode === 'apply') {
+      applied = true
+      return { done: false, next: 'cursor', applied: 1, counts: { updated: 1 } }
+    }
+    return { done: false, next: 'cursor', digest, operations: applied ? 0 : 1, counts: { pending: applied ? 0 : 1 } }
   })
   const panel = createMigrationsPanel(send, () => true)
   const control = (id: string) => panel.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!
