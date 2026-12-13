@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import type { AppSnapshot } from '@/application/appState'
+import { CareerPresenter } from '@/ui/careerPresenter'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { createCarPicker } from '@/ui/components/carPicker'
@@ -126,4 +128,16 @@ it('preserves ghost availability alongside a winning-car star', () => {
   expect(blue?.getAttribute('aria-description')).toContain('Ghost available')
   expect(blue?.getAttribute('aria-description')).toContain('Won a race')
   expect(picker.querySelector('[data-car="yellow"] .setup-mastery-indicator')).toBeNull()
+})
+
+it.each([{ claimedLevels: [2] }, { claimedLevels: [1, 2, 3] }])('opens at the featured reward only on entry (%j)', ({ claimedLevels }) => {
+  const modal = createCareerModal({ ...career, progress: { ...career.progress, claimedLevels } }, undefined, 'rewards', actions())
+  const featured = modal.querySelector<HTMLElement>('.career-next-reward')!
+  featured.scrollIntoView = vi.fn()
+  const presenter = new CareerPresenter()
+  const state = { overlay: { type: 'career', owner: career.owner, tab: 'rewards' } } as AppSnapshot
+  presenter.attach(modal, state, 'none', undefined)
+  expect(featured.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+  presenter.attach(modal, state, 'career', undefined)
+  expect(featured.scrollIntoView).toHaveBeenCalledOnce()
 })
