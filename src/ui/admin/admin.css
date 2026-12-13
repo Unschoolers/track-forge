@@ -47,8 +47,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-category .tf-menu-action { min-width: 0; padding: .45rem .15rem; font-size: .83rem; }
 .admin-lab-intro { font-size: .85rem; }
 .admin-lab-feature { min-width: 0; }
-.admin-lab-vehicle-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .75rem; align-items: center; }
-.admin-lab-vehicle { display: block; object-fit: contain; width: 100%; max-height: 8rem; }
 .admin-lab-grid { display: grid; gap: .75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .admin .racer-collection-card { min-width: 0; }
 .admin .racer-collection-card .tf-menu-action { width: 100%; font-size: .8rem; padding-inline: .35rem; }
@@ -62,10 +60,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-lab-rates td:last-child { width: 42%; }
 .admin-lab-rates progress, .admin-quest-progress { width: 100%; accent-color: var(--tf-accent); }
 .admin .admin-empty { text-align: center; color: var(--tf-muted); }
-@media (min-width: 760px) {
-  .admin-lab-grid { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-  .admin-lab-vehicle-row { grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); }
-}
 
 .admin-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
 .admin-section-heading h2 { font-size: 1.1rem; }
@@ -181,7 +175,7 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-health-metrics .admin-metric { align-content: end; gap: .35rem; }
 .admin-health-metrics strong { font-size: clamp(1.8rem, 3vw, 2.5rem); letter-spacing: -.035em; }
 .admin-health-metrics .admin-metric:last-child strong { font-size: 1.1rem; letter-spacing: normal; }
-.admin-analytics-row { display: grid; align-items: center; grid-template-columns: 4.4rem minmax(0, 1fr) 4ch; gap: .75rem; }
+.admin-analytics-row { display: grid; align-items: center; grid-template-columns: 4.4rem minmax(0, 1fr) minmax(4ch, max-content); gap: .75rem; }
 .admin-analytics-value { font-size: 1.3rem; text-align: right; }
 .admin-analytics-track { height: .65rem; border-radius: 3px; background: var(--color-line); }
 .admin-analytics-bar { height: 100%; width: var(--activity-fill-percent); border-radius: inherit; background: var(--tf-accent); }

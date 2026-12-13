@@ -24,7 +24,7 @@ it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
   expect(panel.querySelectorAll('[data-action^="lab-reveal-"]')).toHaveLength(catalog.cards.length)
   for (const event of WEEKLY_EVENTS) {
     expect(panel.textContent).toContain(event.title)
-    for (const track of event.trackIds) expect(panel.textContent).toContain(track)
+    for (const track of event.trackIds) expect(panel.querySelector('[data-track-id="' + track + '"]')).not.toBeNull()
     if (event.extraReward) expect(isFeatureLabSkin(event.extraReward.skinId)).toBe(true)
   }
   for (const card of catalog.cards) {
@@ -38,6 +38,20 @@ it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
     panel.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
     expect(panel.querySelector('.racer-reveal-card')).toBeNull()
   }
+})
+
+it('makes the vehicle artwork the lead preview and keeps category and simulation actions explicit', () => {
+  const panel = createFeatureLabPanel([])
+  const skin = panel.querySelector<HTMLElement>('[data-seasonal-feature^="vehicle-skin:"]')
+  const artwork = skin?.querySelector<HTMLImageElement>('.admin-lab-skin-art')
+  expect(skin?.querySelector('.admin-lab-skin-artwork')).not.toBeNull()
+  expect(artwork?.getAttribute('src')).toMatch(/\.(png|webp|avif)(\?|$)/)
+  expect(artwork?.alt).toBeTruthy()
+  expect(skin?.querySelector('summary')?.textContent).toBe('Test-drive this skin')
+  expect(panel.querySelector<HTMLButtonElement>('[data-action="lab-category-cosmetics"]')?.getAttribute('aria-pressed')).toBe('true')
+  const cup = panel.querySelector<HTMLButtonElement>('[data-action^="lab-cup-"]')
+  expect(cup?.textContent).toMatch(/^Simulate #/)
+  expect(cup?.getAttribute('aria-label')).toContain('Simulate place 1 in ')
 })
 
 it('renders every registered seasonal feature, simulates real quest rules and Cup placement', () => {
@@ -168,8 +182,8 @@ it('previews the standard weekly lineup in order, including rotation wraparound'
   for (let offset = 0; offset < tracks.length * (WEEKLY_EVENTS.length + 1) && seen.size < tracks.length; offset++) {
     const date = new Date((WEEKLY_CUP_START + offset * 7) * 86_400_000).toISOString().slice(0, 10)
     if (!specialDates.has(date)) {
-      const expected = [0, 1, 2].map(step => tracks[(offset + step) % tracks.length]).join(' · ')
-      expect(rotation.querySelector('p')?.textContent).toContain(expected)
+      const expected = [0, 1, 2].map(step => tracks[(offset + step) % tracks.length])
+      expect([...rotation.querySelectorAll<HTMLElement>('[data-track-id]')].map(row => row.dataset.trackId)).toEqual(expected)
       seen.add(offset % tracks.length)
     }
     next.click()
