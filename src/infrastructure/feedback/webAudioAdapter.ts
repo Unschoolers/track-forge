@@ -99,6 +99,13 @@ export class BrowserToneSink implements ToneSink {
     this.output = output
     this.resume()
 
+    const noiseBuffer = this.createNoiseBuffer(context)
+    this.startEngine(context, output, noiseBuffer)
+    this.startRoadAndSlip(context, output, noiseBuffer)
+    this.startRival(context, output)
+  }
+
+  private createNoiseBuffer(context: AudioContext): AudioBuffer {
     const noiseBuffer = context.createBuffer(
       1,
       context.sampleRate * 2,
@@ -112,7 +119,10 @@ export class BrowserToneSink implements ToneSink {
       noiseSeed = (Math.imul(noiseSeed, 1_664_525) + 1_013_904_223) >>> 0
       noise[index] = (noiseSeed / 0x1_00_00_00_00) * 2 - 1
     }
+    return noiseBuffer
+  }
 
+  private startEngine(context: AudioContext, output: GainNode, noiseBuffer: AudioBuffer): void {
     this.engine = context.createOscillator()
     this.enginePulse = context.createOscillator()
     const engineCoreGain = context.createGain()
@@ -160,7 +170,9 @@ export class BrowserToneSink implements ToneSink {
     this.engine.start()
     this.enginePulse.start()
     this.engineNoise.start()
+  }
 
+  private startRoadAndSlip(context: AudioContext, output: GainNode, noiseBuffer: AudioBuffer): void {
     this.road = context.createBufferSource()
     this.road.buffer = noiseBuffer
     this.road.loop = true
@@ -185,7 +197,9 @@ export class BrowserToneSink implements ToneSink {
     this.slipGain.gain.value = 0
     this.slip.connect(this.slipFilter).connect(this.slipGain).connect(output)
     this.slip.start()
+  }
 
+  private startRival(context: AudioContext, output: GainNode): void {
     this.rival = context.createOscillator()
     this.rival.type = 'sawtooth'
     this.rivalGain = context.createGain()
