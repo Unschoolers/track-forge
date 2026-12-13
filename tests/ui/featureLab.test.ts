@@ -290,7 +290,7 @@ it('keeps paint conversions aligned with every featured-car rarity preview witho
       expect(rates.map(rate => rate.value)).toEqual(car === featured ? [68, 20, 9, 3] : [70, 20, 9, 1])
       for (const [index, color] of CAR_PALETTE[car].entries()) {
         const target = nextPaintRarity(car, color)
-        const converted = convertPaintCans(inventory, car, color)
+        const converted = convertPaintCans(inventory, car, color, { [car]: { owned: [color], equipped: 'factory' } })
         if (index === rates.length - 1) {
           expect(target).toBeUndefined()
           expect(converted).toBeNull()
@@ -298,7 +298,7 @@ it('keeps paint conversions aligned with every featured-car rarity preview witho
         }
         if (!target) throw new Error('Missing next rarity')
         expect(rates[index + 1]?.getAttribute('aria-label')).toBe(paintRarity(car, target) + ' drop chance')
-        expect(converted).toEqual({ ...inventory, [color]: 0, [target]: 101 })
+        expect(converted).toEqual({ ...inventory, [color]: 90, [target]: 101 })
       }
     }
   }
