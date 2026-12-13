@@ -27,6 +27,7 @@ const strictQualityPaths = [
   'src/application/race/raceResultRecorder.ts',
   'src/application/race/rankedRaceFlow.ts',
   'src/application/progression/personalSyncReconciliation.ts',
+  'src/infrastructure/feedback/webAudioAdapter.ts',
 ]
 
 function sourceFiles(paths = []) {
