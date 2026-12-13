@@ -148,6 +148,7 @@ export class NearbyRace {
     })
     this.controlDelivery = new NearbyControlDelivery({
       transport, resultDelivery: this.resultDelivery, generation: () => this.generation,
+      reactionRound: () => this.phase === 'racing' ? this.round : undefined,
       obsoleteReady: (round, choice) => round !== this.round || this.phase !== 'lobby' ||
         choice < this.lobby.localChoice || this.lobby.acknowledgedChoice(this.slot, choice),
       record: (event, details) => this.record(event, details), errorKind: nearbyErrorKind,
