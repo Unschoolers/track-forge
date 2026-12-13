@@ -107,7 +107,7 @@
 
 .market-creator-scope { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem; }
 .market-creator-label { min-width: 0; overflow-wrap: anywhere; }
-.market-creator-link { min-height: 44px; min-width: 0; max-width: 100%; padding: .1rem 0; text-align: start; border: 0; background: transparent; color: #fff; text-decoration: underline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.market-creator-link { min-height: 44px; min-width: 0; max-width: 100%; padding: .1rem 0; text-align: start; border: 0; background: transparent; color: #fff; text-decoration: underline; white-space: normal; overflow-wrap: anywhere; }
 .market-creator-link:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 
 /* Expanded cards get their own row. Do not enlarge the card next to them. */
