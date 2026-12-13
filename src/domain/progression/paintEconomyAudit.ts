@@ -48,7 +48,7 @@ function meanUnlockAge(openingAt: number | undefined, purchaseTimes: readonly nu
   return purchaseTimes.reduce((sum, time) => sum + (time - openingAt), 0) / purchaseTimes.length
 }
 
-/** Version 1 checks use the version 1 economy rules. New rules require a new version. */
+/** Historical rules remain fixed; changed reward and conversion policies identify their version in the receipt. */
 export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
   const issues: PaintEconomyIssue[] = []
   if (tx.id !== 'paint:' + tx.sourceId) issues.push('identity')
