@@ -227,11 +227,11 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
     element('p', 'live-event-progress-label', event.count + '/' + event.challenge.target + ' complete'))
   let status: string
   if (claimed) status = 'Reward claimed'
-  else if (claimable) status = 'Reward ready to claim'
   else if (complete && expired) status = 'Claim window ended'
+  else if (complete && now > endsAt) status = 'Reward ready · claim within ' + liveEventDuration(endsAt + CLAIM_GRACE_MS - now)
+  else if (claimable) status = 'Reward ready to claim'
   else if (now < event.startsAt) status = 'Starts ' + new Date(event.startsAt).toLocaleString()
   else if (now <= endsAt) status = 'Ends in ' + liveEventDuration(endsAt - now)
-  else if (now <= endsAt + CLAIM_GRACE_MS) status = 'Event ended · claim within ' + liveEventDuration(endsAt + CLAIM_GRACE_MS - now)
   else status = 'Event ended'
   row.append(copy, progress, element('p', 'live-event-status', status))
   if (claimable && claim) {
