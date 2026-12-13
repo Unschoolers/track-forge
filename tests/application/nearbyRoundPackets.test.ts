@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { NearbyPoseSync, type PoseRacer } from '@/application/multiplayer/nearbyPoseSync'
 import { NearbyProgressSync } from '@/application/multiplayer/nearbyProgressSync'
@@ -60,8 +61,8 @@ describe('Nearby rematch packet round isolation', () => {
     const send = vi.fn(async (_recipients: string[], packet: Uint8Array) => { packets.push(packet) })
     const sync = new NearbyProgressSync(send, () => 100)
     sync.setRound(4)
-    expect(sync.receive(decodeProgress(encodeProgress(1, 65535, 10, 3))!)).toBe(false)
-    expect(sync.receive(decodeProgress(encodeProgress(1, 0, 12, 4))!)).toBe(true)
+    expect(sync.receive(requireFixture(decodeProgress(encodeProgress(1, 65535, 10, 3))))).toBe(false)
+    expect(sync.receive(requireFixture(decodeProgress(encodeProgress(1, 0, 12, 4))))).toBe(true)
     sync.relay(encodeProgress(1, 65535, 10, 3), ['guest'])
     expect(send).not.toHaveBeenCalled()
     sync.relay(encodeProgress(1, 0, 12, 4), ['guest'])

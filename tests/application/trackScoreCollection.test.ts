@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import type { ScoreEntry } from '@/application/ports/storage'
 import { collectTrackScores } from '@/application/race/trackScoreCollection'
@@ -8,7 +9,7 @@ const local = createStarterTrack(asTrackId('same-id'), 1)
 const official = { ...local, routeKind: 'point-to-point' as const }
 const circuit: ScoreEntry = { car: 'blue', difficulty: 'normal', recordedAt: 1, time: 20,
   category: { course: 'v2:test', laps: 2, mode: 'normal', routeKind: 'circuit' } }
-const open: ScoreEntry = { ...circuit, category: { ...circuit.category!, routeKind: 'point-to-point' } }
+const open: ScoreEntry = { ...circuit, category: { ...requireFixture(circuit.category), routeKind: 'point-to-point' } }
 
 describe('track score lookup', () => {
   it('reads each unique track id once, using official route metadata for id collisions', () => {

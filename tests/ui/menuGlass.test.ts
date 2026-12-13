@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
@@ -15,7 +16,7 @@ function setup(quality = 'medium') {
   vi.stubGlobal('CSS', { supports: () => true })
   const media = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }
   vi.stubGlobal('matchMedia', () => media)
-  return { root, screen: root.querySelector<HTMLElement>('.home-screen')!, button: root.querySelector('button')!, media }
+  return { root, screen: requireFixture(root.querySelector<HTMLElement>('.home-screen')), button: requireFixture(root.querySelector('button')), media }
 }
 
 afterEach(() => {
@@ -63,7 +64,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.className = 'title-screen'
     screen.innerHTML = '<img id="title-artwork" alt=""><button class="title-screen__start">Tap to start</button><div class="title-screen__circuit">Last played</div>'
     root.append(screen)
-    const start = screen.querySelector('button')!
+    const start = requireFixture(screen.querySelector('button'))
     const click = vi.fn()
     start.addEventListener('click', click)
     const cleanup = attachMenuGlass(root, screen, async () => undefined)
@@ -93,7 +94,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.innerHTML = '<button class="title-screen__start" hidden>Tap to start</button><div class="title-screen__circuit" hidden></div>'
     root.append(screen)
     const cleanup = attachMenuGlass(screen, screen, async () => undefined)
-    const start = screen.querySelector('button')!
+    const start = requireFixture(screen.querySelector('button'))
     await Promise.resolve()
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
     start.hidden = false
@@ -261,9 +262,9 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.innerHTML = '<nav class="options-tab-list"><button class="setup-choice">Updates</button></nav><section class="options-tab-panel"><div class="options-update-actions"><button class="button">Check</button><button class="button options-release-notes-button" hidden>Notes</button></div><section class="options-download-panel"></section></section>'
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, async () => undefined)
-    const check = screen.querySelector('.options-update-actions .button')!
-    const notes = screen.querySelector<HTMLButtonElement>('.options-release-notes-button')!
-    const downloadPanel = screen.querySelector('.options-download-panel')!
+    const check = requireFixture(screen.querySelector('.options-update-actions .button'))
+    const notes = requireFixture(screen.querySelector<HTMLButtonElement>('.options-release-notes-button'))
+    const downloadPanel = requireFixture(screen.querySelector('.options-download-panel'))
     await vi.waitFor(() => expect(check.querySelector('lg-panel')).not.toBeNull())
     const originalLens = check.querySelector('lg-panel')
     expect(notes.querySelector('lg-panel')).toBeNull()
@@ -272,7 +273,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     await vi.waitFor(() => expect(downloadPanel.querySelectorAll('lg-panel')).toHaveLength(2))
     expect(notes.querySelector('lg-panel')?.getAttribute('radius')).toBe('capsule')
     expect(check.querySelector('lg-panel')).toBe(originalLens)
-    const install = downloadPanel.querySelector('.button-primary')!
+    const install = requireFixture(downloadPanel.querySelector('.button-primary'))
     downloadPanel.replaceChildren()
     await vi.waitFor(() => expect(install.querySelector('lg-panel')).toBeNull())
     expect(check.querySelector('lg-panel')).toBe(originalLens)
@@ -312,7 +313,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelector('.cup-destination > lg-panel')).not.toBeNull()
     expect(screen.querySelector('.cup-board-choices > lg-panel')).not.toBeNull()
     expect(screen.querySelector('.setup-choice lg-panel, .cup-track-row lg-panel')).toBeNull()
-    const difficulty = screen.querySelector<HTMLElement>('.cup-difficulty')!
+    const difficulty = requireFixture(screen.querySelector<HTMLElement>('.cup-difficulty'))
     difficulty.hidden = false
     await vi.waitFor(() => expect(difficulty.querySelector('lg-panel')).not.toBeNull())
     cleanup()
@@ -357,7 +358,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     screen.innerHTML = '<button class="button">Back</button><details><summary>Diagnostics</summary><button class="button">Download</button></details>'
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, async () => undefined)
-    const details = screen.querySelector('details')!
+    const details = requireFixture(screen.querySelector('details'))
     await vi.waitFor(() => expect(screen.querySelector(':scope > button > lg-panel')).not.toBeNull())
     expect(details.querySelector('lg-panel')).toBeNull()
     details.open = true
