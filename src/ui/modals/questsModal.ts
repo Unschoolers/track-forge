@@ -243,10 +243,18 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
 }
 
 function createLiveEventsSection(events: readonly LiveEventProgress[] | undefined, loading: boolean | undefined,
-  error: string | null | undefined, claim: ((eventId: string) => void) | undefined): HTMLElement {
+  error: string | null | undefined, claim: ((eventId: string) => void) | undefined,
+  redemption: QuestSnapshot['liveEventRedemption']): HTMLElement {
   const section = createUiSurface('section', 'quest-live-events', 'dense')
   section.setAttribute('aria-label', 'Live events')
   section.append(element('h3', 'quest-live-events-title', 'Events'))
+  if (redemption) {
+    const receipt = element('p', 'live-event-redemption', 'Reward received · +' + redemption.count + ' ' +
+      PAINT_COLORS[redemption.color].label + ' paint ' + (redemption.count === 1 ? 'can' : 'cans'))
+    receipt.dataset.eventId = redemption.eventId
+    receipt.setAttribute('role', 'status')
+    section.append(receipt)
+  }
   if (error) {
     const status = element('p', 'quest-live-events-error', error)
     status.setAttribute('role', 'alert')
@@ -313,7 +321,7 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
   }
   questView.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'),
     createLiveEventsSection(snapshot.liveEvents, snapshot.eventsLoading, snapshot.eventsError,
-      snapshot.readOnly ? undefined : options.onClaimEvent))
+      snapshot.readOnly ? undefined : options.onClaimEvent, snapshot.liveEventRedemption))
   if (snapshot.readOnly) {
     for (const control of frame.overlay.querySelectorAll<HTMLButtonElement>('[data-reward-state="ready"], [data-action="claim-all-quests"]')) control.disabled = true
   }
