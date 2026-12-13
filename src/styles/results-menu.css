@@ -511,3 +511,9 @@
   from { background-position-x: 0%; }
   to { background-position-x: 100%; }
 }
+
+/* The contextual action stays full width; the other controls form two-column rows. */
+.results-modal .results-swap-footer { grid-template-columns: minmax(0, 1fr); }
+.results-modal .results-swap-footer :is(.results-primary-actions, .results-secondary) { display: grid; }
+.results-modal .results-swap-footer .results-primary-actions > .button-primary { grid-column: 1 / -1; }
+.results-modal .results-swap-footer > .setup-section { min-width: 0; }

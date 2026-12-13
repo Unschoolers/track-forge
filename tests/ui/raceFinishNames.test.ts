@@ -15,7 +15,7 @@ const result: RaceResult = {
     { id: 'ai-1', car: 'red', player: false, place: 2, finishTime: 43, lap: 1 },
   ],
 }
-const actions = { retry: vi.fn(), edit: vi.fn(), home: vi.fn() }
+const actions = { retry: vi.fn(), home: vi.fn() }
 
 describe('player names on finish screens', () => {
   it('shows an abandoned result without a celebration, record or friend challenge', () => {
@@ -95,7 +95,7 @@ describe('player names on finish screens', () => {
     expect(screen.querySelector('.results-history')).toBeNull()
     expect(body?.querySelector('[data-action="results-home"]')).toBeNull()
     expect(footer?.querySelector('[data-action="results-home"]')).not.toBeNull()
-    expect(footer?.querySelector('[data-action="edit-race-track"]')).not.toBeNull()
+    expect(footer?.querySelector('[data-action="edit-race-track"]')).toBeNull()
     expect(footer?.querySelector('[data-action="retry-race"]')).not.toBeNull()
     expect(footer?.querySelector('[data-action="change-track"]')).toBeNull()
     expect(screen.querySelector('.modal-header [data-action="change-track"]')).not.toBeNull()
