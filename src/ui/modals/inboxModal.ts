@@ -1,7 +1,8 @@
 import { completeInbox, hasUnclaimedGift } from '@/application/progression/completeInbox'
-import type { InboxAction, InboxMessage, InboxPage } from '@/domain/progression/inbox'
+import type { InboxAction, InboxEvent, InboxMessage, InboxPage } from '@/domain/progression/inbox'
 import { inboxAction } from '@/domain/progression/inbox'
-import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, PAINT_IDS, paintRarity, type PaintReward } from '@/domain/progression/carPaint'
+import type { LiveChallenge } from '@/domain/progression/liveChallenge'
 import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRewardStatus } from '@/ui/components/rewardRow'
@@ -30,11 +31,32 @@ function copy(message: InboxMessage): { title: string; description: string; acti
   const event = message.event
   switch (event.kind) {
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
-    case 'admin-announcement': return { title: event.title, description: event.body }
+    case 'admin-announcement': return { title: event.title, description: event.body, ...(event.challenge ? { action: 'View event' } : {}) }
     case 'friend-request': return { title: event.sender + ' wants to be your friend', description: 'Become friends to share track challenges.', action: 'View friend request' }
     case 'track-challenge': return { title: event.sender + ' challenged you!', description: 'Try to beat my score! · ' + event.trackName + ' · Target ' + formatRaceTime(event.targetTime), action: 'Race challenge' }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
+}
+
+function eventChallengeDescription(challenge: LiveChallenge): { objective: string; reward: string } {
+  const verb = challenge.objective === 'win' ? 'Win' : 'Finish'
+  const races = challenge.target + (challenge.target === 1 ? ' race' : ' races')
+  const car = challenge.car
+  const owner = car ? car.charAt(0).toUpperCase() + car.slice(1) + ' car' : 'Any car'
+  const rarity = car ? paintRarity(car, challenge.rewardColor) : undefined
+  const reward = owner + (rarity ? ' · ' + rarity : '') + ' · ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'
+  return { objective: verb + ' ' + races + (car ? ' using the ' + car + ' car' : ''), reward }
+}
+
+function appendEventChallenge(event: InboxEvent, row: HTMLElement): void {
+  if (event.kind !== 'admin-announcement' || !event.challenge) return
+  const details = eventChallengeDescription(event.challenge)
+  const card = createUiSurface('div', 'inbox-event-challenge', 'dense')
+  card.append(element('strong', 'inbox-event-kicker', 'Live event challenge'),
+    element('p', 'inbox-event-objective', details.objective),
+    element('p', 'inbox-event-reward', 'Reward · ' + event.challenge.rewardCount + ' can' +
+      (event.challenge.rewardCount === 1 ? '' : 's') + ' · ' + details.reward))
+  row.append(card)
 }
 
 export function createInboxModal(access: InboxAccess, close: () => void) {
@@ -109,6 +131,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       if (event.kind === 'track-challenge' && event.reaction) heading.append(' ', createRaceReaction(event.reaction))
       if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
       row.append(date, heading, element('p', 'inbox-description', labels.description))
+      appendEventChallenge(event, row)
       const actions = element('div', 'inbox-actions')
       if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
       if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
