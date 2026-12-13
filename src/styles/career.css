@@ -188,3 +188,7 @@
 @keyframes mastery-star-impact { 0% { opacity:.15; transform:translateY(-18px) scale(.35) rotate(-25deg); } 55% { opacity:1; transform:scale(1.18) rotate(6deg); } 100% { opacity:1; transform:none; } }
 @keyframes mastery-star-spark { 0%,100% { opacity:0; transform:scale(.5); } 45% { opacity:.8; transform:scale(2.2); } }
 @media (prefers-reduced-motion: reduce) { .mastery-animating .mastery-star-slot[data-animate='true'] .mastery-star-glyph,.mastery-animating .mastery-star-slot[data-animate='true']::after { animation:none; } }
+
+.career-reaction-reward { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.career-reaction-reward .race-reaction { flex: none; font-size: 2rem; animation: none; }
+.career-reaction-reward small { overflow-wrap: anywhere; }
