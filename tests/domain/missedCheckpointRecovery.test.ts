@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { advanceArcadeTimingGate } from '@/domain/race/arcadeTimingGate'
 import { createRace } from '@/domain/race/raceFactory'
@@ -22,7 +23,7 @@ describe('missed timing gate recovery', () => {
     if (!point || !player) throw new Error('Missing checkpoint fixture')
     const before = { ...player, x: point.x, y: point.y + 90, pathIndex: index }
     const after = { ...before, x: before.x + 2 }
-    expect(crossesRoadGate(path, before, after, race.timingGates![0]!, { roadRadius: Infinity })).toBe(false)
+    expect(crossesRoadGate(path, before, after, requireFixture(requireFixture(race.timingGates)[0]), { roadRadius: Infinity })).toBe(false)
     const result = advanceArcadeTimingGate(race, before, after, { elapsed: 6, onRoad: false, wasOnRoad: () => false })
 
     expect(result.vehicle.nextSector).toBe(1)
@@ -73,7 +74,7 @@ describe('missed timing gate recovery', () => {
     const firstGateProgress = pendingGateProgress(race, 1)
     const afterGate = atProgress(Math.floor(firstGateProgress) + 5)
     const later = atProgress(Math.floor(firstGateProgress) + 6)
-    const gatePosition = race.timingGates![0]!
+    const gatePosition = requireFixture(requireFixture(race.timingGates)[0])
     expect(crossesRoadGate(path, afterGate, later, gatePosition, { roadRadius: Infinity, reversed })).toBe(false)
     const missed = advanceArcadeTimingGate(race, afterGate, later, { elapsed: 6, onRoad: false, wasOnRoad: () => false })
     expect(missed.vehicle.nextSector).toBe(1)

@@ -9,7 +9,7 @@ export function decodeActivity(value: unknown): ActivityResponse {
   const windows = row.windows.filter((item): item is WindowCount => !!item &&
     (item.days === 7 || item.days === 30 || item.days === 90) && Number.isSafeInteger(item.count) && item.count >= 0)
   if (windows.length !== 3 || new Set(windows.map(item => item.days)).size !== 3) throw new Error('Invalid activity analytics response.')
-  return { windows: [7, 30, 90].map(days => windows.find(item => item.days === days)!), caveat: row.caveat }
+  return { windows: windows.sort((a, b) => a.days - b.days), caveat: row.caveat }
 }
 
 export function createAnalyticsPanel(request: (body?: Record<string, unknown>) => Promise<unknown>, isCurrent: () => boolean): HTMLElement {

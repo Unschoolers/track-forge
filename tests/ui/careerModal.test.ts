@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import type { AppSnapshot } from '@/application/appState'
 import { CareerPresenter } from '@/ui/careerPresenter'
@@ -132,7 +133,7 @@ it('preserves ghost availability alongside a winning-car star', () => {
 
 it.each([{ claimedLevels: [2] }, { claimedLevels: [1, 2, 3] }])('opens at the featured reward only on entry (%j)', ({ claimedLevels }) => {
   const modal = createCareerModal({ ...career, progress: { ...career.progress, claimedLevels } }, undefined, 'rewards', actions())
-  const featured = modal.querySelector<HTMLElement>('.career-next-reward')!
+  const featured = requireFixture(modal.querySelector<HTMLElement>('.career-next-reward'))
   featured.scrollIntoView = vi.fn()
   const presenter = new CareerPresenter()
   const state = { overlay: { type: 'career', owner: career.owner, tab: 'rewards' } } as AppSnapshot

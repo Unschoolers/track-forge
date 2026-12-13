@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { CloudProgressClient, type CloudAccount, type CloudProgressPort } from '@/application/progression/cloudProgress'
@@ -16,7 +17,7 @@ function mount() {
   const close = vi.fn()
   const root = createAccountWelcomeModal(client, close)
   document.body.append(root)
-  const click = (action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click()
+  const click = (action: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)).click()
   return { root, requestCredential, transport, close, click }
 }
 
@@ -40,8 +41,8 @@ it('keeps offline play available if sign-in fails', async () => {
 
 it('uses modal buttons with painted primary and secondary fallbacks, and supports retry after cancellation', async () => {
   const { root, click, requestCredential, close } = mount()
-  const primary = root.querySelector<HTMLButtonElement>('[data-action="welcome-google-sign-in"]')!
-  const secondary = root.querySelector<HTMLButtonElement>('[data-action="welcome-play-offline"]')!
+  const primary = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-google-sign-in"]'))
+  const secondary = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-play-offline"]'))
   expect(primary.classList.contains('button-primary')).toBe(true)
   expect(primary.classList.contains('button')).toBe(true)
   expect(secondary.classList.contains('button')).toBe(true)
@@ -67,7 +68,7 @@ it('enables private sync after welcome sign-in and inventory setup, before retur
   const close = vi.fn()
   const root = createAccountWelcomeModal(client, close, enable)
   document.body.append(root)
-  root.querySelector<HTMLButtonElement>('[data-action="welcome-google-sign-in"]')!.click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-google-sign-in"]')).click()
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(initialize).toHaveBeenCalledOnce()
   expect(enable).toHaveBeenCalledExactlyOnceWith('player')

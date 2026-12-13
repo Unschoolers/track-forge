@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import type { Container } from '@azure/cosmos'
 import { expect, it } from 'vitest'
 import { FRIEND_REQUEST_MS } from '../../../src/domain/progression/friends.js'
@@ -49,8 +50,8 @@ function store() {
 it('commits mutual pending edges exactly once under crossing and concurrent requests, then requires recipient consent', async () => {
   const { container } = store()
   await Promise.all([mutateFriendship(container, '111', '222', now, { action: 'request' }), mutateFriendship(container, '222', '111', now, { action: 'request' })])
-  const a = (await friendEdges(container, '111', now))[0]!
-  const b = (await friendEdges(container, '222', now))[0]!
+  const a = requireFixture((await friendEdges(container, '111', now))[0])
+  const b = requireFixture((await friendEdges(container, '222', now))[0])
   expect(a.id).toBe(b.id)
   expect([a.state, b.state].sort()).toEqual(['incoming', 'outgoing'])
   const sender = a.state === 'outgoing' ? '111' : '222'
@@ -67,7 +68,7 @@ it('commits mutual pending edges exactly once under crossing and concurrent requ
 it('rejects stale accept after expiry and a replacement request, and limits new requests', async () => {
   const { container } = store()
   await mutateFriendship(container, '111', '222', now, { action: 'request' })
-  const old = (await friendEdges(container, '111', now))[0]!
+  const old = requireFixture((await friendEdges(container, '111', now))[0])
   const later = now + FRIEND_REQUEST_MS
   expect(await friendEdges(container, '222', later)).toEqual([])
   await mutateFriendship(container, '111', '222', later, { action: 'request' })

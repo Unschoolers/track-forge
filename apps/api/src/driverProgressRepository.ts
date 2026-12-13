@@ -59,7 +59,7 @@ export async function claimDriverLevel(config: ApiConfig, userId: string, level:
   const result = await changeProgressWithReceipt(config, userId, player => applyDriverLevelClaim(player, level, now),
     { type: 'driver-level-reward', sourceId, level }, now)
   const transaction = result.transaction ?? await readPaintTransaction(config, userId, 'paint:' + sourceId)
-  if (!transaction || transaction.type !== 'driver-level-reward' || !result.progress.driverProgress?.claimedLevels?.includes(level))
+  if (transaction?.type !== 'driver-level-reward' || !result.progress.driverProgress?.claimedLevels?.includes(level))
     throw new Error('Driver reward receipt unavailable.')
   return { progress: result.progress, transaction }
 }

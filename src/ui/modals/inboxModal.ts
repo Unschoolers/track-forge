@@ -17,7 +17,7 @@ import { createRaceReaction } from '@/ui/components/raceReaction'
 interface InboxAccess {
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
-  claim?(id: string, signal: AbortSignal): Promise<PaintTransaction | void>
+  claim?(id: string, signal: AbortSignal): Promise<PaintTransaction | undefined>
   openChallenge?(id: string, revision: string, signal: AbortSignal): Promise<void>
   blockChallenge?(id: string, signal: AbortSignal): Promise<void>
   reportChallenge?(id: string, reason: CommunityReportReason, signal: AbortSignal): Promise<void>

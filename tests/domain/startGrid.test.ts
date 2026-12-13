@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { createRace } from '@/domain/race/raceFactory'
@@ -35,8 +36,8 @@ describe('starting grids', () => {
     expect(shuffled.vehicles.map((racer) => racer.id)).toEqual(fixed.vehicles.map((racer) => racer.id))
     expect(shuffled.vehicles.map((racer) => racer.car)).toEqual(fixed.vehicles.map((racer) => racer.car))
     for (const [index, pad] of [3, 0, 1, 2].entries()) {
-      expect(shuffled.vehicles[index]?.x).toBeCloseTo(fixed.vehicles[pad]!.x)
-      expect(shuffled.vehicles[index]?.y).toBeCloseTo(fixed.vehicles[pad]!.y)
+      expect(shuffled.vehicles[index]?.x).toBeCloseTo(requireFixture(fixed.vehicles[pad]).x)
+      expect(shuffled.vehicles[index]?.y).toBeCloseTo(requireFixture(fixed.vehicles[pad]).y)
     }
     expect(shuffled.cameraHints.target).toEqual({
       x: shuffled.vehicles[0]?.x, y: shuffled.vehicles[0]?.y,
@@ -53,8 +54,8 @@ describe('starting grids', () => {
     const reference = createRace(base)
     for (let pad = 0; pad < 4; pad++) {
       expect(spots[pad]).toMatchObject({ id: 'player', player: true, car: 'red' })
-      expect(spots[pad]?.x).toBeCloseTo(reference.vehicles[pad]!.x)
-      expect(spots[pad]?.y).toBeCloseTo(reference.vehicles[pad]!.y)
+      expect(spots[pad]?.x).toBeCloseTo(requireFixture(reference.vehicles[pad]).x)
+      expect(spots[pad]?.y).toBeCloseTo(requireFixture(reference.vehicles[pad]).y)
     }
   })
 
@@ -65,7 +66,7 @@ describe('starting grids', () => {
       expect(race.vehicles).toHaveLength(4)
       const player = race.vehicles[0]
       expect(player).toBeDefined()
-      return `${player!.x.toFixed(2)},${player!.y.toFixed(2)}`
+      return `${requireFixture(player).x.toFixed(2)},${requireFixture(player).y.toFixed(2)}`
     })
     expect(new Set(points).size).toBe(8)
   })
@@ -74,7 +75,7 @@ describe('starting grids', () => {
     const first = createCup('blue', 'hard')
     expect(cupGridPositions(first, () => 0)).toEqual([1, 2, 3, 0])
     const standings = ['player', 'ai-1', 'ai-2', 'ai-3'].map((id, index) => ({
-      id, car: (['blue', 'red', 'green', 'yellow'] as const)[index]!,
+      id, car: requireFixture((['blue', 'red', 'green', 'yellow'] as const)[index]),
       player: id === 'player', place: index + 1, finishTime: index + 20,
       lap: 1,
     })) satisfies RaceStanding[]

@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { CarId } from '@/domain/model'
@@ -47,7 +48,7 @@ function drive(
     surfaceGrip: 1,
   }
   const context = {
-    nearest: { index: 0, point: start!, distance: 0 },
+    nearest: { index: 0, point: requireFixture(start), distance: 0 },
     onRoad: true,
     onCurb: false,
     surface,

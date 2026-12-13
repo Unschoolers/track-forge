@@ -43,6 +43,10 @@
 .racer-reveal-card[data-rarity='Legendary'] .racer-reveal-foil {
   background: linear-gradient(118deg, transparent 27%, #ffb48b52 38%, #fff29cbb 45%, #9bebffb0 51%, #d497ff88 56%, transparent 68%);
 }
+.racer-reveal-card[data-rarity='Common'] .racer-reveal-foil { opacity: .32; }
+.racer-reveal-card[data-rarity='Super Rare'] .racer-reveal-foil {
+  background: linear-gradient(120deg, transparent 33%, #a37aff55 43%, #76e9ff99 48%, #ee8eff77 54%, transparent 64%);
+}
 .racer-reveal-card[data-revealed='true'] .racer-reveal-foil { transform: translateX(8%); }
 .racer-reveal-card[data-revealed='true'][data-instant='false'] .racer-reveal-foil { animation: racer-foil-sweep .88s .35s both; }
 @keyframes racer-foil-sweep { from { transform: translateX(-55%); } to { transform: translateX(8%); } }
@@ -71,10 +75,6 @@
 .racer-profile-icon { width: 2.5rem; height: 2.5rem; border-radius: 50%; object-fit: cover; object-position: center 12%; }
 
 .racer-reveal-card[data-rarity='Common'] { --foil-edge: #74b2eb; }
-.racer-reveal-card[data-rarity='Common'] .racer-reveal-foil { opacity: .32; }
-.racer-reveal-card[data-rarity='Super Rare'] .racer-reveal-foil {
-  background: linear-gradient(120deg, transparent 33%, #a37aff55 43%, #76e9ff99 48%, #ee8eff77 54%, transparent 64%);
-}
 .racer-reveal-front::after {
   position: absolute;
   inset: 0;

@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } from '@/application/library/trackSignature'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
@@ -51,8 +52,8 @@ describe('inbox challenge track migration v1', () => {
   })
   it('does not retire an altered layout or a regular file import', async () => {
     const { tracks } = await fixtures()
-    const first = tracks[0]!
-    const second = tracks[1]!
+    const first = requireFixture(tracks[0])
+    const second = requireFixture(tracks[1])
     const { inboxChallengeOrigin, ...file } = second
     void inboxChallengeOrigin
     const altered = { ...second, start: { ratio: 0.2, reversed: true } }
@@ -83,16 +84,16 @@ function memoryStorage() {
 
 it('consolidates real score and ghost banks before deleting the source track rows', async () => {
   const { tracks } = await fixtures()
-  const first = tracks[0]!
-  const second = tracks[1]!
-  const third = tracks[2]!
+  const first = requireFixture(tracks[0])
+  const second = requireFixture(tracks[1])
+  const third = requireFixture(tracks[2])
   const storage = memoryStorage()
   const scores = new BrowserScoreRepository(storage)
   const ghosts = new BrowserGhostRepository(storage)
   const category = { course: courseIdentity(first), laps: 1, mode: 'ghost' as const }
   scores.record(first.id, { car: 'blue', difficulty: 'normal', time: 8, recordedAt: 1, category })
   scores.record(second.id, { car: 'blue', difficulty: 'normal', time: 5, recordedAt: 2, category })
-  expect(ghosts.record(first, { car: 'blue', laps: 1 }, 8, [ghost.frames[0]!, { ...ghost.frames[1]!, t: 8 }])).toBe(true)
+  expect(ghosts.record(first, { car: 'blue', laps: 1 }, 8, [requireFixture(ghost.frames[0]), { ...requireFixture(ghost.frames[1]), t: 8 }])).toBe(true)
   expect(ghosts.record(second, { car: 'blue', laps: 1 }, 5, ghost.frames)).toBe(true)
   let saved = [...tracks]
   const retire = vi.fn(async (rewrites: readonly Track[], retired: readonly Track[]) => {
@@ -130,11 +131,11 @@ it('consolidates real score and ghost banks before deleting the source track row
 
 it('selects different exact ghosts without changing the canonical track', async () => {
   const { tracks } = await fixtures()
-  const canonical = canonicalChallengeTrack(tracks[0]!)
-  const incoming = tracks[1]!
+  const canonical = canonicalChallengeTrack(requireFixture(tracks[0]))
+  const incoming = requireFixture(tracks[1])
   const found = await findCanonicalChallengeTrack(incoming, [canonical])
   expect(found?.id).toBe(canonical.id)
-  const selected = selectReceivedChallenge(canonical, incoming, incoming.inboxChallengeOrigin!)
+  const selected = selectReceivedChallenge(canonical, incoming, requireFixture(incoming.inboxChallengeOrigin))
   expect(selected.id).toBe(canonical.id)
   expect(selected.creatorChallenge?.car).toBe('red')
   expect(selected.inboxChallengeOrigin).toEqual(incoming.inboxChallengeOrigin)
@@ -155,24 +156,24 @@ it('assigns the same canonical ID across devices and distinct IDs to changed lay
 
 it('reopens the exact signed challenge after restart without choosing a different ghost', async () => {
   const { tracks } = await fixtures()
-  const canonical = canonicalChallengeTrack(tracks[0]!)
-  const source = tracks[1]!
-  const selected = selectReceivedChallenge(canonical, source, source.inboxChallengeOrigin!)
-  const race = { trackId: canonical.id, course: courseIdentity(canonical), setup: friendChallengeSetup(selected)!, challenge: source.inboxChallengeOrigin! }
-  const rows = tracks.map(track => ({ owner: track.inboxChallengeOrigin!.owner, messageId: track.inboxChallengeOrigin!.id,
-    trackId: canonical.id, content: (track.signedChallengeSource ?? track.signedSource)! }))
+  const canonical = canonicalChallengeTrack(requireFixture(tracks[0]))
+  const source = requireFixture(tracks[1])
+  const selected = selectReceivedChallenge(canonical, source, requireFixture(source.inboxChallengeOrigin))
+  const race = { trackId: canonical.id, course: courseIdentity(canonical), setup: requireFixture(friendChallengeSetup(selected)), challenge: requireFixture(source.inboxChallengeOrigin) }
+  const rows = tracks.map(track => ({ owner: requireFixture(track.inboxChallengeOrigin).owner, messageId: requireFixture(track.inboxChallengeOrigin).id,
+    trackId: canonical.id, content: requireFixture((track.signedChallengeSource ?? track.signedSource)) }))
   const store = { list: async () => rows, put: async () => undefined }
   expect((await restoreLastChallenge(race, canonical, store)).creatorChallenge?.car).toBe('red')
   await expect(restoreLastChallenge({ ...race, challenge: { ...race.challenge, owner: 'other' } }, canonical, store)).rejects.toThrow('evicted')
-  await expect(restoreLastChallenge(race, canonical, { ...store, list: async () => [rows[0]!] })).rejects.toThrow('evicted')
+  await expect(restoreLastChallenge(race, canonical, { ...store, list: async () => [requireFixture(rows[0])] })).rejects.toThrow('evicted')
   await expect(restoreLastChallenge({ ...race, setup: { ...race.setup, car: 'blue' } }, canonical, store)).rejects.toThrow('conditions changed')
 })
 
 it('converges previously canonical IDs independently of device order during account sync', async () => {
   const { tracks } = await fixtures()
-  const a = canonicalChallengeTrack(tracks[0]!)
-  const b = canonicalChallengeTrack(tracks[1]!)
-  const c = { ...canonicalChallengeTrack(tracks[2]!), id: await canonicalInboxTrackId(tracks[2]!) }
+  const a = canonicalChallengeTrack(requireFixture(tracks[0]))
+  const b = canonicalChallengeTrack(requireFixture(tracks[1]))
+  const c = { ...canonicalChallengeTrack(requireFixture(tracks[2])), id: await canonicalInboxTrackId(requireFixture(tracks[2])) }
   for (const rows of [[a,b,c], [c,b,a]]) {
     const merges = await planInboxChallengeTrackMigration(rows, undefined, 'account')
     expect(merges.map(merge => merge.canonical.id)).toEqual([c.id, c.id])
@@ -183,16 +184,16 @@ it('converges previously canonical IDs independently of device order during acco
 
 it('honors a server-pinned canonical ID even when a deterministic ID exists', async () => {
   const { tracks } = await fixtures()
-  const pinned = canonicalChallengeTrack(tracks[0]!)
-  const other = { ...canonicalChallengeTrack(tracks[1]!), id: await canonicalInboxTrackId(tracks[1]!) }
-  const merges = await planInboxChallengeTrackMigration([other, pinned, tracks[2]!], undefined, 'account', new Set([pinned.id]))
-  expect(merges.map(merge => [merge.duplicate.id, merge.canonical.id])).toEqual([[other.id, pinned.id], [tracks[2]!.id, pinned.id]])
+  const pinned = canonicalChallengeTrack(requireFixture(tracks[0]))
+  const other = { ...canonicalChallengeTrack(requireFixture(tracks[1])), id: await canonicalInboxTrackId(requireFixture(tracks[1])) }
+  const merges = await planInboxChallengeTrackMigration([other, pinned, requireFixture(tracks[2])], undefined, 'account', new Set([pinned.id]))
+  expect(merges.map(merge => [merge.duplicate.id, merge.canonical.id])).toEqual([[other.id, pinned.id], [requireFixture(tracks[2]).id, pinned.id]])
 })
 
 it('releases a provisional reverse alias before applying a server-pinned retirement', async () => {
   const { tracks } = await fixtures()
-  const a = canonicalChallengeTrack(tracks[0]!)
-  const b = canonicalChallengeTrack(tracks[1]!)
+  const a = canonicalChallengeTrack(requireFixture(tracks[0]))
+  const b = canonicalChallengeTrack(requireFixture(tracks[1]))
   const storage = memoryStorage()
   const local = await createInboxRetirement(a, b, 'account')
   const remote = await createInboxRetirement(b, a, 'account')
@@ -208,40 +209,40 @@ it('stores new retirements once per owner while preserving legacy journals', asy
   const { tracks } = await fixtures()
   const [a,b] = tracks
   const storage = memoryStorage()
-  const local = await createInboxRetirement(a!, b!)
+  const local = await createInboxRetirement(requireFixture(a), requireFixture(b))
   const other = { ...local, owner: 'other' }
   storage.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ previous: local }))
-  saveInboxRetirements(storage, [[a!.id, local], [a!.id, other]])
-  expect(readAccountInboxRetirements(storage, 'account')[a!.id]).toEqual(local)
-  expect(readAccountInboxRetirements(storage, 'other')[a!.id]).toEqual(other)
+  saveInboxRetirements(storage, [[requireFixture(a).id, local], [requireFixture(a).id, other]])
+  expect(readAccountInboxRetirements(storage, 'account')[requireFixture(a).id]).toEqual(local)
+  expect(readAccountInboxRetirements(storage, 'other')[requireFixture(a).id]).toEqual(other)
   expect(readAccountInboxRetirements(storage, 'account').previous).toEqual(local)
-  expect(JSON.parse(storage.get(INBOX_RETIREMENTS_KEY)!)).toEqual({ previous: local })
+  expect(JSON.parse(requireFixture(storage.get(INBOX_RETIREMENTS_KEY)))).toEqual({ previous: local })
 })
 
 it('will not create a retirement proof for identical geometry signed by an unrelated author', async () => {
   const { tracks } = await fixtures()
   const unrelatedKeys = await createTrackSigningKey()
   const other = await imported(await serializeSignedTrack({ ...original, creatorChallenge: ghost }, async () => unrelatedKeys), 'd', 40)
-  await expect(createInboxRetirement(tracks[0]!, canonicalChallengeTrack(other))).rejects.toThrow('unverified course')
+  await expect(createInboxRetirement(requireFixture(tracks[0]), canonicalChallengeTrack(other))).rejects.toThrow('unverified course')
 })
 
 it('reuses a marketplace original for a received challenge instead of creating another copy', async () => {
   const { tracks } = await fixtures()
-  const marketplace = { ...tracks[0]!, shortCode: 'KRV04' }
+  const marketplace = { ...requireFixture(tracks[0]), shortCode: 'KRV04' }
   const { inboxChallengeOrigin: _origin, ...download } = marketplace
   void _origin
-  const canonical = canonicalChallengeTrack(tracks[1]!)
-  expect((await findCanonicalChallengeTrack(tracks[2]!, [canonical, download]))?.id).toBe(download.id)
+  const canonical = canonicalChallengeTrack(requireFixture(tracks[1]))
+  expect((await findCanonicalChallengeTrack(requireFixture(tracks[2]), [canonical, download]))?.id).toBe(download.id)
   expect(await createInboxRetirement(canonical, download, 'account')).toMatchObject({ canonicalId: download.id })
   await expect(createInboxRetirement(download, canonical, 'account')).rejects.toThrow('unverified course')
 })
 
 it('retires unmarked signed copies only in an explicitly scoped account and preserves the owned original', async () => {
   const { tracks } = await fixtures()
-  const { inboxChallengeOrigin: _origin, ...download } = tracks[0]!
+  const { inboxChallengeOrigin: _origin, ...download } = requireFixture(tracks[0])
   void _origin
   await expect(createInboxRetirement(download, original)).rejects.toThrow('unverified course')
   expect(await createInboxRetirement(download, original, 'account')).toMatchObject({ owner: 'account', canonicalId: original.id })
-  await expect(createInboxRetirement(tracks[1]!, original, 'other')).rejects.toThrow('unverified course')
+  await expect(createInboxRetirement(requireFixture(tracks[1]), original, 'other')).rejects.toThrow('unverified course')
   await expect(createInboxRetirement(download, { ...original, id: asTrackId('fork') }, 'account')).rejects.toThrow('unverified course')
 })

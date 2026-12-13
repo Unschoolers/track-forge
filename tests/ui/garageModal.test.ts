@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
@@ -49,7 +50,7 @@ describe('garage modal', () => {
     const close = vi.fn()
     const raceAgain = vi.fn()
     const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, null, undefined, false, undefined, true)
-    const control = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
+    const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
     expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
     expect(modal.querySelector('[data-action="garage-car-blue"]')).toBeNull()
     expect(modal.querySelector<HTMLElement>('.garage-mode-tabs')?.hidden).toBe(true)
@@ -71,7 +72,7 @@ describe('garage modal', () => {
     const save = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
     const raceAgain = vi.fn()
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, raceAgain }, null, undefined, false, undefined, 'pause')
-    const control = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
+    const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
     const retry = control('garage-race-again')
     expect(retry.textContent).toBe('Retry')
     control('garage-minus-braking').click()
@@ -260,7 +261,7 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
   const snapshot = { ledger, error: null, source: 'cloud' as const, ownedOutfits: ['blue:night'], equippedOutfits: { blue: 'blue:default' } }
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, null,
     { ...snapshot, equippedOutfits: { blue: 'blue:night' }, readOnly: true })
-  const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
+  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]'))
   control('garage-paint-tab').click()
   expect(control('paint-blue-violet').disabled).toBe(true)
   control('paint-blue-violet').click()
@@ -279,7 +280,7 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   const outfit = vi.fn()
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, null,
     { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] })
-  const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
+  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]'))
   control('garage-outfit-tab').click()
   expect(modal.querySelector('.racer-collection')?.textContent).toContain('Cards earned in Weekly Cup events appear here.')
   expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
@@ -287,7 +288,7 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
   expect(control('garage-outfit-blue:podium-racer').textContent).toContain('Locked')
   expect(modal.querySelector('[data-reward-kind="avatar"]')).toBeNull()
-  expect(control('garage-outfit-blue:world-cup-racer')).toBeNull()
+  expect(modal.querySelector('[data-action="garage-outfit-blue:world-cup-racer"]')).toBeNull()
   control('garage-car-red').click()
   expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview')).not.toBeNull()
   expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).not.toContain('locked')
@@ -404,12 +405,12 @@ it('automatically flips an earned card after mounting, without acknowledging it 
   try {
     const card = reveal.querySelector('.racer-reveal-card')
     expect(card?.getAttribute('data-revealed')).toBe('false')
-    frames.shift()!(0)
-    frames.shift()!(16)
+    requireFixture(frames.shift())(0)
+    requireFixture(frames.shift())(16)
     expect(card?.getAttribute('data-revealed')).toBe('true')
     expect(card?.getAttribute('data-instant')).toBe('false')
     expect(close).not.toHaveBeenCalled()
-    reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')!.click()
+    requireFixture(reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')).click()
     expect(close).toHaveBeenCalledOnce()
   } finally {
     reveal.remove()
@@ -422,7 +423,7 @@ it('shows the locked Vintage body only for Yellow and equips it after cloud owne
   const outfit = vi.fn()
   const snapshot = { ledger: newQuestLedger(0), error: null, source: 'cloud' as const }
   const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn(), outfit, paint: vi.fn() }, null, snapshot)
-  const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
+  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]'))
   control('garage-paint-tab').click()
   expect(control('garage-vintage-skin').disabled).toBe(true)
   expect(control('garage-vintage-skin').textContent).toContain('Locked · Vintage Cup top 3')
@@ -440,7 +441,7 @@ it('shows the locked Vintage body only for Yellow and equips it after cloud owne
   control('garage-vintage-skin').click()
   expect(outfit).toHaveBeenLastCalledWith('yellow', 'yellow:stock-vehicle')
   control('garage-car-blue').click()
-  expect(control('garage-vintage-skin')).toBeNull()
+  expect(modal.querySelector('[data-action="garage-vintage-skin"]')).toBeNull()
 })
 
 it('uses the earned seasonal avatar rarity in the same reveal and never equips an unowned reward', () => {
@@ -531,7 +532,7 @@ it('uses a screen Back button and protects dirty tuning drafts from accidental n
   const close = vi.fn()
   const save = vi.fn(() => true)
   const screen = createGarageModal(undefined, 'blue', { close, save })
-  const control = (action: string) => screen.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
+  const control = (action: string) => requireFixture(screen.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   expect(screen.querySelector('[role="dialog"]')).toBeNull()
   expect(screen.querySelector('.modal-header')?.firstElementChild).toBe(control('close-dialog'))
   expect(control('close-dialog').getAttribute('aria-label')).toBe('Back')

@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 // @vitest-environment jsdom
 
@@ -320,17 +321,17 @@ describe('DomUiHost', () => {
     const { root, update, host } = setup('race', undefined, undefined, nearby, { ...runtime, frameDiagnostics })
     try {
       update({ ...snapshot('race'), overlay: { type: 'results' } })
-      const button = root.querySelector<HTMLButtonElement>('[data-action="nearby-download-diagnostics"]')!
+      const button = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="nearby-download-diagnostics"]'))
       button.click()
       await vi.waitFor(() => expect(button.disabled).toBe(false))
       expect(save).toHaveBeenCalledTimes(1)
-      expect(JSON.parse(save.mock.calls[0]![0].content)).toMatchObject({ ...network, performance })
+      expect(JSON.parse(requireFixture(save.mock.calls[0])[0].content)).toMatchObject({ ...network, performance })
       expect(frameDiagnostics).toHaveBeenCalledOnce()
       phase = 'preparing'
       button.click()
       await vi.waitFor(() => expect(button.disabled).toBe(false))
       expect(save).toHaveBeenCalledTimes(2)
-      expect(JSON.parse(save.mock.calls[1]![0].content)).toMatchObject({ ...network, performance: null })
+      expect(JSON.parse(requireFixture(save.mock.calls[1])[0].content)).toMatchObject({ ...network, performance: null })
       expect(frameDiagnostics).toHaveBeenCalledOnce()
     } finally {
       host.destroy()
@@ -652,7 +653,7 @@ describe('DomUiHost', () => {
       finishDiagnostics({ version: 2 })
       await vi.waitFor(() => expect(download.disabled).toBe(false))
       expect(download.parentElement?.textContent).toContain('Diagnostic report saved.')
-      lobby.lobbyPlayers[0]!.accepted = true
+      requireFixture(lobby.lobbyPlayers[0]).accepted = true
       update(overlay)
       expect(root.querySelector('.race-flyover')).toBe(preview)
       expect(root.querySelector('.nearby-lobby-count')?.textContent).toBe('1/2 READY')

@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment node
 import { assert, describe, expect, it } from 'vitest'
 import {
@@ -120,7 +121,7 @@ describe('Nearby wire and track transfer contracts', () => {
         expect(ghost.receive(packet, nextPacket, sentAt)).toBe(true)
         sentAt += POSE_PERIOD_MS
         nextPacket += now < 3500 || now > 5000 ? POSE_PERIOD_MS :
-          [149, 17, 17, 17, 17, 17, 33][jitterIndex++ % 7]!
+          requireFixture([149, 17, 17, 17, 17, 17, 33][jitterIndex++ % 7])
       }
       const pose = ghost.pose(now)
       assert(pose)

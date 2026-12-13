@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { NearbyProgressSync } from '@/application/multiplayer/nearbyProgressSync'
 import { decodePose, decodeProgress, encodePose, encodeProgress, Packet, POSE_BYTES, PROGRESS_BYTES } from '@/application/multiplayer/raceWire'
@@ -36,8 +37,8 @@ describe('nearby progress telemetry', () => {
     producer.update(0, 32, ['host'])
     expect(sent).toHaveLength(2)
     const consumer = new NearbyProgressSync(async () => undefined, () => now)
-    const newest = decodeProgress(sent[1]!)
-    const oldest = decodeProgress(sent[0]!)
+    const newest = decodeProgress(requireFixture(sent[1]))
+    const oldest = decodeProgress(requireFixture(sent[0]))
     expect(newest && consumer.receive(newest)).toBe(true)
     expect(consumer.latest(0)).toBe(32)
     expect(oldest && consumer.receive(oldest)).toBe(false)
@@ -46,8 +47,8 @@ describe('nearby progress telemetry', () => {
     expect(consumer.latest(0)).toBeNull()
     consumer.reset()
     expect(consumer.latest(0)).toBeNull()
-    expect(consumer.receive(decodeProgress(encodeProgress(0, 65_535, 8))!)).toBe(true)
-    expect(consumer.receive(decodeProgress(encodeProgress(0, 0, 9))!)).toBe(true)
+    expect(consumer.receive(requireFixture(decodeProgress(encodeProgress(0, 65_535, 8))))).toBe(true)
+    expect(consumer.receive(requireFixture(decodeProgress(encodeProgress(0, 0, 9))))).toBe(true)
     expect(consumer.latest(0)).toBe(9)
   })
 
@@ -75,14 +76,14 @@ describe('nearby progress telemetry', () => {
     expect(sent).toHaveLength(2)
     expect(sent[0]?.ids).toEqual(['guest-1', 'guest-2', 'guest-3'])
     expect(sent[1]?.ids).toEqual(['guest-2', 'guest-3'])
-    expect(decodeProgress(sent[1]!.packet)?.progress).toBe(10)
+    expect(decodeProgress(requireFixture(sent[1]).packet)?.progress).toBe(10)
     unlock?.()
     await Promise.resolve()
     await Promise.resolve()
     now = 302
     sync.update(0, 3, ['guest-1', 'guest-2', 'guest-3'])
     expect(sent).toHaveLength(3)
-    expect(decodeProgress(sent[2]!.packet)?.progress).toBe(3)
+    expect(decodeProgress(requireFixture(sent[2]).packet)?.progress).toBe(3)
   })
 
 

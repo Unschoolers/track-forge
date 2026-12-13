@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
@@ -94,7 +95,7 @@ describe('Nearby sharing and rematch controls', () => {
     const details = modal.querySelector<HTMLDetailsElement>('.nearby-lobby-diagnostics')
     expect(details?.open).toBe(false)
     expect(details?.querySelector('summary')?.textContent).toBe('Diagnostics')
-    details!.open = true
+    requireFixture(details).open = true
     details?.querySelector<HTMLButtonElement>('[data-action="nearby-download-diagnostics"]')?.click()
     expect(downloadDiagnostics).toHaveBeenCalledOnce()
     await vi.waitFor(() => expect(details?.textContent).toContain('Diagnostic report saved.'))

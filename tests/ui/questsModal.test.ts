@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
@@ -81,7 +82,7 @@ it('shows cloud reward availability without enabling claims while inventory is s
   const claim = vi.fn()
   const modal = createQuestsModal({ ledger, error: null, source: 'cloud', readOnly: true }, vi.fn(), claim)
   expect(modal.textContent).toContain('Syncing account progress')
-  const control = modal.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')!
+  const control = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]'))
   expect(control.disabled).toBe(true)
   control.click()
   expect(claim).not.toHaveBeenCalled()

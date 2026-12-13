@@ -56,7 +56,7 @@ function garageModePresentation(mode: GarageMode, car: CarId) {
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions },
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions },
   notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: GarageMode = false): HTMLElement {
   const { weeklyPreparation, tuneOnly, saveOnStart, title: modeTitle, subtitle, startLabel, startAction, saveStyle, startStyle } = garageModePresentation(rematch, initialCar)
   const frame = createModalFrame(modeTitle, subtitle, requestBack, 'garage-modal', 'screen')

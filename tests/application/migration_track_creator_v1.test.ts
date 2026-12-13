@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { courseIdentity } from '@/application/race/raceRecords'
@@ -63,16 +64,16 @@ describe('one-time track creator release migration', () => {
 
     const seeded = tracks.find(builtIn.id)
     expect(seeded).toMatchObject({ id: builtIn.id, origin: 'seeded', creator: TRACK_FORGE_CREATOR })
-    expect(isSeededTrack(seeded!)).toBe(true)
-    expect(tracks.find(official!.id)).toMatchObject({ creator: TRACK_FORGE_CREATOR, origin: 'seeded' })
+    expect(isSeededTrack(requireFixture(seeded))).toBe(true)
+    expect(tracks.find(requireFixture(official).id)).toMatchObject({ creator: TRACK_FORGE_CREATOR, origin: 'seeded' })
     for (const track of [userTrack, editedStarter]) {
       expect(tracks.find(track.id)?.creator).toEqual({ id: 'local-player-id-123', name: 'Player' })
       expect(tracks.find(track.id)?.origin).toBe('local')
-      expect(isSeededTrack(tracks.find(track.id)!)).toBe(false)
+      expect(isSeededTrack(requireFixture(tracks.find(track.id)))).toBe(false)
     }
     expect(tracks.find(oldImported.id)?.creator).toBeUndefined()
     expect(tracks.find(oldImported.id)?.origin).toBe('imported')
-    expect(courseIdentity(tracks.find(userTrack.id)!)).toBe(beforeCourse)
+    expect(courseIdentity(requireFixture(tracks.find(userTrack.id)))).toBe(beforeCourse)
     expect(tracks.find(userTrack.id)?.raceRevision).toBe(12345)
     expect(tracks.find(userTrack.id)?.updatedAt).toBe(34)
     expect(preferences.load().creatorId).toBe('local-player-id-123')

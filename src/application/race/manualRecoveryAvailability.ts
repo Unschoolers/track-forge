@@ -6,7 +6,7 @@ export const MANUAL_RECOVERY_COOLDOWN_SECONDS = 1
 
 export function canRequestManualRecovery(snapshot: RaceSessionSnapshot): boolean {
   const state = snapshot.state
-  if (!state || state.phase !== 'running' || state.paused) return false
+  if (state?.phase !== 'running' || state.paused) return false
   const player = state.vehicles.find(vehicle => vehicle.player)
   return !!player && player.finishedAt === null &&
     state.tick >= (snapshot.recoveryCooldownUntilTick ?? 0) &&

@@ -55,6 +55,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   }
   const accountId = owner
   const marketClient = client
+  const listPublicTracks = client.listPublicTracks.bind(client)
+  const downloadPublicTrack = client.downloadPublicTrack.bind(client)
   const toolbar = createUiSurface('div', 'market-toolbar')
   const tabs = element('div', 'market-sort')
   tabs.setAttribute('role', 'group')
@@ -100,7 +102,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       })
   }
   const load = async (next?: string) => {
-    const page = await client.listPublicTracks!(next, sort, searchQuery, { ...filters, ...(creator ? { creatorOf: creator.trackId } : {}) })
+    const page = await listPublicTracks(next, sort, searchQuery, { ...filters, ...(creator ? { creatorOf: creator.trackId } : {}) })
     if (!current()) throw new Error('Account or screen changed.')
     items.splice(0, items.length, ...page.items)
     cursor = page.cursor
@@ -294,7 +296,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     if (busy) return
     if (blockedCreators) { blockedCreators = undefined; render(); return }
     run(async () => {
-      blockedCreators = await marketClient.listBlockedCreators!()
+      if (!marketClient.listBlockedCreators) throw new Error('Blocked creators unavailable.')
+      blockedCreators = await marketClient.listBlockedCreators()
       status.textContent = ''
     })
   })
@@ -312,8 +315,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       const label = friend === undefined ? 'Check friendship' : friend === null ? 'Add friend' :
         friend.state === 'incoming' ? 'Accept request' : friend.state === 'outgoing' ? 'Request sent' : 'Already friends'
       const action = createMenuAction(label, 'market-friend-' + item.trackId, () => run(async () => {
-        if (friend?.state === 'incoming') await marketClient.actOnFriend!(friend.id, 'accept')
-        creatorFriend = await marketClient.creatorFriend!(item.trackId, friend === null)
+        if (!marketClient.actOnFriend || !marketClient.creatorFriend) throw new Error('Friend actions unavailable.')
+        if (friend?.state === 'incoming') await marketClient.actOnFriend(friend.id, 'accept')
+        creatorFriend = await marketClient.creatorFriend(item.trackId, friend === null)
         status.textContent = creatorFriend?.state === 'outgoing' ? 'Friend request sent.' : ''
       }))
       action.disabled = busy || friend?.state === 'outgoing' || friend?.state === 'accepted'
@@ -345,7 +349,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       render()
       list.querySelector<HTMLElement>('[data-action="market-safety-' + item.trackId + '"]')?.focus()
       if (!expanded && canUseFriends()) run(async refreshCatalog => {
-        creatorFriend = await marketClient.creatorFriend!(item.trackId)
+        if (!marketClient.creatorFriend) throw new Error('Creator friendship unavailable.')
+        creatorFriend = await marketClient.creatorFriend(item.trackId)
         status.textContent = ''
         refreshCatalog()
       }, true)
@@ -394,7 +399,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           const code = COMMUNITY_REPORT_REASONS.find(([value]) => value === reason.value)?.[0]
           if (!code) return
           run(async () => {
-            await marketClient.reportPublicTrack!(item.trackId, item.revision, kind, code)
+            if (!marketClient.reportPublicTrack) throw new Error('Track reporting unavailable.')
+            await marketClient.reportPublicTrack(item.trackId, item.revision, kind, code)
             safetyItem = undefined
             reportKind = undefined
             status.textContent = 'Report sent for review.'
@@ -407,7 +413,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     }
     if (marketClient.blockPublicCreator) {
       const block = createMenuAction('Block creator', 'market-block-' + item.trackId, () => run(async () => {
-        await marketClient.blockPublicCreator!(item.trackId)
+        if (!marketClient.blockPublicCreator) throw new Error('Creator blocking unavailable.')
+        await marketClient.blockPublicCreator(item.trackId)
         items.length = 0
         safetyItem = undefined
         reportKind = undefined
@@ -448,8 +455,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       if (!blockedCreators.length) blockedPanel.append(element('p', 'modal-subtitle', 'No blocked creators.'))
       for (const creator of blockedCreators) {
         const unblock = createMenuAction('Unblock ' + creator.name, 'market-unblock-' + creator.key, () => run(async () => {
-          await marketClient.unblockPublicCreator!(creator.key)
-          blockedCreators = await marketClient.listBlockedCreators!()
+          if (!marketClient.unblockPublicCreator || !marketClient.listBlockedCreators) throw new Error('Blocked creators unavailable.')
+          await marketClient.unblockPublicCreator(creator.key)
+          blockedCreators = await marketClient.listBlockedCreators()
           pageIndex = 0
           pageStarts = [undefined]
           await load()
@@ -467,7 +475,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   }
   function importAction(item: PublicTrackListing, intent: 'race' | 'save'): HTMLButtonElement {
     const invoke = () => run(async refreshCatalog => {
-        const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
+        const downloaded = await downloadPublicTrack(item.trackId)
         if (!current()) throw new Error('Download cancelled because the account or screen changed.')
         if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
         if (downloaded.revision !== item.revision) {
@@ -534,7 +542,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     for (const [label, value] of [['↑', 1], ['↓', -1]] as const) {
       const control = button(label, 'market-vote-' + (value === 1 ? 'up-' : 'down-') + item.trackId, () => run(async () => {
         const next: PublicTrackVote = item.myVote === value ? 0 : value
-        const updated = await marketClient.votePublicTrack!(item.trackId, item.revision, next)
+        if (!marketClient.votePublicTrack) throw new Error('Track voting unavailable.')
+        const updated = await marketClient.votePublicTrack(item.trackId, item.revision, next)
         if (!current()) throw new Error('Account or screen changed.')
         const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
         if (index >= 0) items[index] = updated
@@ -599,6 +608,9 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
     frame.body.append(status)
     return frame.overlay
   }
+  const findPublicTrack = client.findPublicTrack.bind(client)
+  const publishPublicTrack = client.publishPublicTrack.bind(client)
+  const unpublishPublicTrack = client.unpublishPublicTrack.bind(client)
   const info = createUiSurface('section', 'market-publication-info')
   const state = element('h3', 'market-track-title', 'Publication status')
   info.append(state, element('p', 'modal-subtitle', 'Publishing makes a signed read-only copy of this track and its creator ghost available to the community.'))
@@ -620,7 +632,7 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
       .finally(() => { busy = false; if (current()) render() })
   }
   const load = async () => {
-    const item = await client.findPublicTrack!(track.id)
+    const item = await findPublicTrack(track.id)
     if (!current()) throw new Error('Account or screen changed.')
     published = item
     if (item?.shortCode) await onPublishedCode?.(item.shortCode)
@@ -634,7 +646,7 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
     if (!current()) throw new Error('Account or screen changed.')
     const content = await serializeSharedTrack(track, ghost)
     if (!current()) throw new Error('Account or screen changed.')
-    const listing = await client.publishPublicTrack!(track.id, content, COMMUNITY_POLICY_VERSION)
+    const listing = await publishPublicTrack(track.id, content, COMMUNITY_POLICY_VERSION)
     if (!current()) throw new Error('Account or screen changed.')
     if (listing.shortCode) status.textContent = 'Published · #' + listing.shortCode
     if (listing.shortCode) await onPublishedCode?.(listing.shortCode)
@@ -642,7 +654,7 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
   }), 'primary')
   const unpublish = button('Unpublish', 'publication-unpublish', () => run(async () => {
     if (!published) return
-    await client.unpublishPublicTrack!(published.trackId)
+    await unpublishPublicTrack(published.trackId)
     if (!current()) throw new Error('Account or screen changed.')
     published = null
     status.textContent = 'Unpublished. Downloaded copies remain in other players’ libraries.'

@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -59,7 +60,7 @@ describe('nearby pose synchronizer', () => {
     expect(host.receive(encodePose(1, 0, 0, rival, 0, 980), false, 1, 0, localRacers)).toBe(true)
     host.update(player, 0, null, ['guest'], localRacers)
     await flush()
-    expect(decodePoseBatch(sent[0]!)?.map(p => [p.slot, p.sampleTimeMs])).toEqual([[1, 980], [0, 1000]])
+    expect(decodePoseBatch(requireFixture(sent[0]))?.map(p => [p.slot, p.sampleTimeMs])).toEqual([[1, 980], [0, 1000]])
     expect(localRacers.get(1)?.ghost.presentationDiagnostics().meanSampleAgeMs).toBe(20)
     now += 100
     host.reset()
@@ -67,7 +68,7 @@ describe('nearby pose synchronizer', () => {
   })
 
   it('keeps each remote racer’s vintage skin and custom neon independent', () => {
-    let now = 1000
+    const now = 1000
     const sync = new NearbyPoseSync(async () => undefined, () => now)
     sync.setStartAt(0)
     const appearanceRacers = new Map<number, PoseRacer>([
@@ -135,14 +136,14 @@ describe('nearby pose synchronizer', () => {
     // Mixed 120/60/40/30 Hz render intervals, representative of mobile vsync.
     const gaps = [8.3, 25, 16.7, 25, 8.3, 33.3, 8.4, 8.3]
     for (let i = 0; i < 600; i++) {
-      now += gaps[i % gaps.length]!
+      now += requireFixture(gaps[i % gaps.length])
       sync.update(player, 1, 'host', ['host'], racers)
       await flush()
     }
     const rate = sentAt.length / (now / 1000)
     expect(rate).toBeGreaterThan(28)
     expect(rate).toBeLessThanOrEqual(30.2)
-    expect(sentAt.slice(1).every((at, i) => at - sentAt[i]! >= 1000 / 60)).toBe(true)
+    expect(sentAt.slice(1).every((at, i) => at - requireFixture(sentAt[i]) >= 1000 / 60)).toBe(true)
     const beforeStall = sentAt.length
     now += 1000
     sync.update(player, 1, 'host', ['host'], racers)
@@ -224,20 +225,20 @@ it('relays active guests after the host finishes without generating a local pose
   sync.setStartAt(0)
   sync.update(player, 0, null, ['guest'], localRacers)
   await flush()
-  localRacers.get(0)!.time = 1
+  requireFixture(localRacers.get(0)).time = 1
   now = 140
   sync.receive(encodePose(1, 1, 0, rival, 0, now), false, 1, 0, localRacers)
   sync.relayRemaining(['guest'], localRacers)
   await flush()
-  expect(decodePoseBatch(packets[1]!)?.map(p => p.slot)).toEqual([1])
+  expect(decodePoseBatch(requireFixture(packets[1]))?.map(p => p.slot)).toEqual([1])
   sync.relayRemaining(['guest'], localRacers)
   expect(packets).toHaveLength(2)
   now = 180
   sync.receive(encodePose(1, 2, 0, rival, 0, now), false, 1, 0, localRacers)
   sync.relayRemaining(['guest'], localRacers)
   await flush()
-  expect(decodePoseBatch(packets[2]!)?.map(p => [p.slot, p.sequence])).toEqual([[1, 2]])
-  localRacers.get(1)!.time = 2
+  expect(decodePoseBatch(requireFixture(packets[2]))?.map(p => [p.slot, p.sequence])).toEqual([[1, 2]])
+  requireFixture(localRacers.get(1)).time = 2
   now = 220
   sync.relayRemaining(['guest'], localRacers)
   expect(packets).toHaveLength(3)

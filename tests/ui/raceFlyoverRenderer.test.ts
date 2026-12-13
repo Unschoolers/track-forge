@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -50,7 +51,7 @@ describe('race flyover renderer', () => {
     const playback: RaceFlyoverPlayback = { elapsedSeconds: 0 }
     const view = createRaceFlyover(track, geometry, 'blue', 'day', true, playback)
     try {
-      const preview = view.element.querySelector('canvas')!
+      const preview = requireFixture(view.element.querySelector('canvas'))
       Object.defineProperties(preview, {
         clientWidth: { value: 320 }, clientHeight: { value: 150 },
       })
@@ -65,9 +66,9 @@ describe('race flyover renderer', () => {
       expect(view.element.querySelectorAll('.race-overview-marker.checkpoint')).toHaveLength(3)
       expect(view.element.querySelector('.race-overview-marker.start')).not.toBeNull()
       expect(view.element.querySelector('.race-overview-legend')?.textContent).toBe('StartCheckpoints')
-      view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')!.click()
+      requireFixture(view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')).click()
       expect(view.element.querySelector('.race-overview-shell')?.hasAttribute('hidden')).toBe(true)
-      const toggle = view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-flyover]')!
+      const toggle = requireFixture(view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-flyover]'))
       expect(toggle.getAttribute('aria-label')).toBe('Double flyover speed')
       expect(toggle.textContent).toBe('2×')
       frame(0)
@@ -111,7 +112,7 @@ describe('race flyover renderer', () => {
     readCells.mockClear()
     const view = createRaceFlyover(track, geometry, 'blue', 'day', false, { elapsedSeconds: 0, speed: 0 })
     try {
-      const preview = view.element.querySelector('canvas')!
+      const preview = requireFixture(view.element.querySelector('canvas'))
       Object.defineProperties(preview, { clientWidth: { value: 320 }, clientHeight: { value: 150 } })
       document.body.append(view.element)
       const frame = () => {
@@ -121,7 +122,7 @@ describe('race flyover renderer', () => {
         callback(0)
       }
       expect(scheduled).toBeUndefined()
-      view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')!.click()
+      requireFixture(view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')).click()
       frame()
       expect(readCells).toHaveBeenCalled()
       readCells.mockClear()

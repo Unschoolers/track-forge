@@ -31,7 +31,7 @@ it('keeps production available during routine deployment and checks readiness af
 it('verifies the same backend dependencies on PRs and main, but deploys only on main', () => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
   const pathList = (event: string) => {
-    const section = workflow.split('  ' + event + ':\n')[1]?.split(/\n  [a-z_]+:/)[0] ?? ''
+    const section = workflow.split('  ' + event + ':\n')[1]?.split(/\n {2}[a-z_]+:/)[0] ?? ''
     return section.split('\n').filter(line => line.startsWith('      - ')).sort()
   }
   const push = pathList('push')
@@ -74,9 +74,9 @@ it('packages both service entry points from a single clean runtime installation'
 it('runs migrations only from main using the existing deployment identity and a runtime-scoped key', () => {
   const workflow = readFileSync('.github/workflows/database-migrations.yml', 'utf8')
   expect(workflow).toContain('workflow_dispatch:')
-  expect(workflow).not.toMatch(/^  (push|pull_request|schedule):/m)
+  expect(workflow).not.toMatch(/^ {2}(push|pull_request|schedule):/m)
   expect(workflow).toContain('default: false')
-  expect(workflow).toContain('MIGRATION_ID: ${{ inputs.migration }}')
+  expect(workflow).toContain(`MIGRATION_ID: \${{ inputs.migration }}`)
   expect(workflow).toContain('run-database-migration.mjs')
   expect(workflow).toContain("if: github.ref == 'refs/heads/main'")
   expect(workflow).toContain('environment: azure-prod')

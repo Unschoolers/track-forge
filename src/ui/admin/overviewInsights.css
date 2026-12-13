@@ -15,8 +15,8 @@
 .admin .admin-cup-spotlight .admin-car { margin-bottom: .8rem; }
 @media (max-width: 1020px) {
   .admin-insight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .admin-insight:first-child { grid-column: 1 / -1; }
   .admin-insight { padding: .8rem; }
+  .admin-insight:first-child { grid-column: 1 / -1; }
   .admin-activity-counts { justify-content: start; gap: 2rem; }
 }
 @media (max-width: 450px) {

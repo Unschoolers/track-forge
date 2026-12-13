@@ -26,10 +26,12 @@ function board(graphics: Phaser.GameObjects.Graphics, sign: RoadsideTurnSign, si
     { x: -size, y: -size }, { x: size, y: -size },
     { x: size, y: size }, { x: -size, y: size },
   ].map(point => signPoint(sign, { x: point.x + offset, y: point.y + offset }))
+  const [first, ...remaining] = corners
+  if (!first) throw new Error('Missing turn sign board corner.')
   graphics.fillStyle(color, 1)
   graphics.beginPath()
-  graphics.moveTo(corners[0]!.x, corners[0]!.y)
-  for (const point of corners.slice(1)) graphics.lineTo(point.x, point.y)
+  graphics.moveTo(first.x, first.y)
+  for (const point of remaining) graphics.lineTo(point.x, point.y)
   graphics.closePath()
   graphics.fillPath()
 }
@@ -42,11 +44,16 @@ export function paintRoadsideTurnSign(graphics: Phaser.GameObjects.Graphics, sig
   const mirror = sign.direction === 'right' ? 1 : -1
   const points = ARROW_PATHS[sign.kind].map(point => ({ x: point.x * mirror, y: point.y }))
   graphics.lineStyle(4, 0x27271e, 1)
-  for (let i = 1; i < points.length; i++) {
-    const a = signPoint(sign, points[i - 1]!), b = signPoint(sign, points[i]!)
-    graphics.lineBetween(a.x, a.y, b.x, b.y)
+  let previous: Vector2 | undefined
+  for (const point of points) {
+    if (previous) {
+      const a = signPoint(sign, previous), b = signPoint(sign, point)
+      graphics.lineBetween(a.x, a.y, b.x, b.y)
+    }
+    previous = point
   }
-  const tip = points[points.length - 1]!, tail = points[points.length - 2]!
+  const tip = points.at(-1), tail = points.at(-2)
+  if (!tip || !tail) throw new Error('Missing turn sign arrow endpoints.')
   const length = Math.hypot(tip.x - tail.x, tip.y - tail.y)
   const dx = (tip.x - tail.x) / length, dy = (tip.y - tail.y) / length
   const a = signPoint(sign, tip)

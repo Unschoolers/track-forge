@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it, vi } from 'vitest'
 import { MasteryRecommendations } from '@/application/progression/masteryRecommendations'
 import { courseIdentity } from '@/application/race/raceRecords'
@@ -23,11 +24,11 @@ const get = vi.fn((course: Pick<Track, 'points'>) => ({
 
 it('counts distinct eligible courses and recommends only ten closest unfinished tracks', () => {
   const library = Array.from({ length: 125 }, (_, index) => track(index))
-  const completed = library[0]!
-  const near = library[1]!
-  const ghost = library[2]!
-  const partial = library[3]!
-  const short = library[99]!
+  const completed = requireFixture(library[0])
+  const near = requireFixture(library[1])
+  const ghost = requireFixture(library[2])
+  const partial = requireFixture(library[3])
+  const short = requireFixture(library[99])
   const projection = new MasteryRecommendations({ get }, () => [{ car: 'red', laps: 3 }])
   const mastery = {
     [courseIdentity(completed)]: complete,

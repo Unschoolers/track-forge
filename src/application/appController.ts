@@ -469,9 +469,9 @@ export class AppController {
   }
 
   private update(state: AppSnapshot): void {
-    const origin = state.currentTrack?.inboxChallengeOrigin
-    const canonical = origin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
-      ? this.dependencies.trackStore.find(state.currentTrack!.id) : undefined
+    const track = state.currentTrack
+    const canonical = track?.inboxChallengeOrigin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
+      ? this.dependencies.trackStore.find(track.id) : undefined
     const normalizedEditor = normalizeEditorPresentation(this.state, canonical ? { ...state, currentTrack: canonical } : state)
     const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home'
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'

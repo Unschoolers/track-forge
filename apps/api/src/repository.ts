@@ -333,7 +333,7 @@ export async function claimLiveEventReward(config: ApiConfig, userId: string, ev
   const result = await changeProgressWithReceipt(config, userId, current => claimLiveEvent(current, event),
     { type: 'live-event-reward', sourceId }, now)
   const transaction = result.transaction ?? await readPaintTransaction(config, userId, `paint:${sourceId}`)
-  if (!transaction || transaction.type !== 'live-event-reward' || transaction.sourceId !== sourceId ||
+  if (transaction?.type !== 'live-event-reward' || transaction.sourceId !== sourceId ||
       transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount ||
       Object.keys(transaction.delta).length !== 1) throw new Error('Live event reward receipt unavailable or mismatched.')
   const status = liveEventStatus(result.progress, [event])[0]

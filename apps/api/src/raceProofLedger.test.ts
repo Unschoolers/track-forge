@@ -37,7 +37,7 @@ it('binds one canonical proof, prevents concurrent claims and returns an identic
   ])
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
   const claimed = results.find(result => result.status === 'fulfilled')
-  if (!claimed || claimed.value.status !== 'verify') throw new Error('Missing successful claim.')
+  if (claimed?.value.status !== 'verify') throw new Error('Missing successful claim.')
   await expect(service.claim('111', session.sessionId, proof(session, [[121, 0, 1, 0, 0]]), now + 4000)).rejects.toMatchObject({ status: 409 })
   await service.finish('111', session.sessionId, claimed.value.leaseId, now + 5000, receipt)
   await service.finish('111', session.sessionId, claimed.value.leaseId, now + 5000, receipt)
