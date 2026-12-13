@@ -52,7 +52,7 @@ function createModerationCase(item: ModerationCase, actions: ModerationActions):
   for (const reason of reasonLabels) reasons.append(element('li', '', reason))
 
   const metrics = element('div', 'admin-report-metrics admin-moderation-metrics')
-  for (const metric of [{ label: 'Reports · 24h', value: item.reporters24h }, { label: 'Reports · 7d', value: item.reporters7d }, { label: 'All reports', value: item.reporters }]) {
+  for (const metric of [{ label: '24h', value: item.reporters24h }, { label: '7 days', value: item.reporters7d }, { label: 'All time', value: item.reporters }]) {
     metrics.append(adminMetric(metric.label, metric.value))
   }
   const oldest = element('p', 'admin-muted admin-moderation-oldest', 'Oldest report · ' + new Date(item.oldest).toLocaleString())
@@ -69,7 +69,7 @@ function createModerationCase(item: ModerationCase, actions: ModerationActions):
   decisions.open = item.requested.length > 0
   decisions.append(element('summary', '', 'Choose a moderation action'))
   const tools = element('div', 'admin-actions admin-moderation-action-list')
-  const options: { action: Decision; label: string }[] = [{ action: 'dismissed', label: 'Dismiss reports' }]
+  const options: { action: Decision; label: string }[] = [{ action: 'dismissed', label: 'Dismiss all reports' }]
   if (item.scope === 'track') options.push({ action: 'track-hidden', label: 'Hide track' })
   if (item.scope === 'cup-entry') options.push({ action: 'cup-entry-hidden', label: 'Hide racer identity' })
   if (item.canSuspend) options.push({ action: 'creator-suspended', label: 'Suspend creator' })
@@ -85,6 +85,6 @@ function createModerationCase(item: ModerationCase, actions: ModerationActions):
     retry.setAttribute('role', 'status')
     card.append(retry)
   }
-  card.append(heading, reasons, metrics, oldest, evidenceTools, evidence, decisions)
+  card.append(heading, reasons, element('span', 'admin-moderation-type', 'Distinct reporters'), metrics, oldest, evidenceTools, evidence, decisions)
   return card
 }

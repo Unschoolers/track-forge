@@ -23,3 +23,18 @@ it('exposes only safe decisions for legacy Cup rows and locks a retry to its ori
   expect(panel.querySelector<HTMLButtonElement>('[data-action="admin-dismissed"]')?.disabled).toBe(true)
   expect(panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-entry-hidden"]')?.disabled).toBe(false)
 })
+
+it('puts report evidence ahead of the safe action disclosure and forwards its target', () => {
+  const inspect = vi.fn()
+  const panel = createModerationPanel({ items: [{ ...example, priority: 'urgent', evidenceCount: 2 }], total: 1, needsReview: 1 }, false, { inspect, decide: vi.fn() })
+  const card = panel.querySelector<HTMLElement>('.admin-moderation-case')
+  const inspectButton = panel.querySelector<HTMLButtonElement>('[data-action="admin-inspect"]')
+  const evidence = panel.querySelector<HTMLElement>('.admin-moderation-evidence')
+  expect(card?.querySelector('.admin-moderation-heading [data-priority="urgent"]')).not.toBeNull()
+  expect(card?.querySelector('.admin-moderation-reasons')?.textContent).toContain('Spam')
+  expect(panel.textContent).toContain('2 evidence items')
+  expect(inspectButton).not.toBeNull()
+  if (!inspectButton || !evidence) throw new Error('Missing evidence review controls')
+  inspectButton.click()
+  expect(inspect).toHaveBeenCalledWith(expect.objectContaining({ id: 'case' }), 0, evidence)
+})

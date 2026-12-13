@@ -51,14 +51,16 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
       const value = await request({ action: 'inspect', trackId: item.trackId, revision: item.revision })
       if (!isCurrent()) return
       const payload = value as { name?: string; author?: string; content?: string }
+      if (payload.content && preview) {
+        target.replaceChildren()
+        await preview(payload.content, target)
+        return
+      }
+      target.replaceChildren(element('h3', '', payload.name ?? item.name), element('p', 'admin-muted', payload.author ?? item.author))
       if (payload.content) {
-        if (preview) { await preview(payload.content, target); return }
-        target.replaceChildren(element('h3', '', payload.name ?? item.name), element('p', 'admin-muted', payload.author ?? item.author))
         const pre = element('pre', 'admin-market-source', payload.content)
         pre.tabIndex = 0
         target.append(pre)
-      } else {
-        target.replaceChildren(element('h3', '', payload.name ?? item.name), element('p', 'admin-muted', payload.author ?? item.author))
       }
     } catch (error) {
       if (!isCurrent()) return
