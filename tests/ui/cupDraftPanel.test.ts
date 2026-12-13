@@ -12,6 +12,9 @@ it('starts private and never exposes a publish action; rejects deletion without 
     const panel = createCupDraftPanel(request, () => true)
     await panel.refresh()
     expect(panel.element.textContent).toContain('Winter Cup')
+    expect(panel.element.textContent).toContain('PRIVATE DRAFT')
+    expect(panel.element.textContent).toContain('Create a Cup')
+    expect(panel.element.querySelector('.admin-cup-draft')).not.toBeNull()
     expect(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-save"]')?.hidden).toBe(true)
     expect(panel.element.querySelector('[data-action="admin-cup-publish"]')).toBeNull()
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-delete"]')?.click()
@@ -35,6 +38,10 @@ it('shows drafts in schedule order and downloads frozen practice tracks in round
     const dates = [...panel.element.querySelectorAll<HTMLElement>('[data-date]')].map(slot => slot.dataset.date)
     expect(dates).toEqual(['2027-01-04', '2027-02-01'])
     expect(panel.element.textContent).toContain('3 frozen exports validated · practice: not recorded')
+    const rounds = [...panel.element.querySelectorAll('.admin-cup-track-order li')]
+    expect(rounds.map(round => [...round.children].map(child => child.textContent).join(' '))).toEqual([
+      'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three', 'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three',
+    ])
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-practice"]')?.click()
     await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(3))
     expect(request).toHaveBeenCalledWith({ action: 'open', id })

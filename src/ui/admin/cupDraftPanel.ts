@@ -1,7 +1,9 @@
+import { draftArtwork } from './cupArtwork'
 import { CAR_IDS } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { button, createUiSurface, element } from '@/ui/dom'
+import './cupDraft.css'
 
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
 interface Summary {
@@ -30,20 +32,25 @@ function option(label: string, value: string) {
   return node
 }
 function draftDetails(row: Summary) {
-  const detail = createUiSurface('section', 'admin-case', 'dense')
+  const detail = createUiSurface('section', 'admin-case admin-cup-draft', 'dense')
   const date = new Date(row.definition.date + 'T00:00:00Z')
   detail.append(element('h3', '', row.definition.title),
-    element('p', 'admin-muted', 'Private draft · ' + row.definition.car + ' · ' + row.definition.date + ' 00:00 UTC'),
+    element('p', 'admin-cup-private-badge', 'PRIVATE DRAFT'),
+    element('p', 'admin-muted', row.definition.car + ' · ' + row.definition.date + ' · 00:00 UTC'),
     element('p', '', 'Local start: ' + date.toLocaleString()),
     element('p', '', 'Standard ranked card and podium rewards' + (row.definition.extraReward ? ' · Top ' + row.definition.extraReward.topRank + ': ' + row.definition.extraReward.skinId : '')))
-  const list = element('ol')
-  for (const track of row.tracks) list.append(element('li', '', track.name))
+  const list = element('ol', 'admin-cup-track-order')
+  row.tracks.forEach((track, index) => {
+    const item = element('li')
+    item.append(element('span', 'admin-muted', 'ROUND ' + (index + 1)), element('strong', '', track.name))
+    list.append(item)
+  })
   detail.append(list, element('p', 'admin-muted', 'Revision ' + row.id.slice(0, 12)))
   return detail
 }
 export function createCupDraftPanel(request: Request, current: () => boolean) {
-  const panel = element('div', 'admin-list')
-  const form = createUiSurface('section', 'admin-case', 'dense')
+  const panel = element('div', 'admin-list admin-cup-studio')
+  const form = createUiSurface('section', 'admin-case admin-cup-composer', 'dense')
   const title = element('input', 'admin-announcement-input')
   title.maxLength = 80
   const eventId = element('input', 'admin-announcement-input')
@@ -63,12 +70,16 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
   })
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
-  const review = element('div')
+  const review = element('div', 'admin-cup-review')
   const history = element('div', 'admin-list')
-  const schedule = element('div', 'admin-list')
   let busy = false
   let prepared: { row: Summary; draft: Record<string, unknown> } | undefined
-  function resetReview() { prepared = undefined; review.replaceChildren(); save.hidden = true }
+  function resetReview() {
+    if (prepared) status.textContent = ''
+    prepared = undefined
+    review.replaceChildren()
+    save.hidden = true
+  }
   function updateSkins() {
     skin.replaceChildren(option('No extra skin', ''), ...Object.entries(VEHICLE_SKINS)
       .filter(([, definition]) => definition.car === car.value).map(([id, definition]) => option(definition.label, id)))
@@ -83,13 +94,19 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
   car.addEventListener('change', updateSkins)
   skin.addEventListener('change', () => { rank.disabled = !skin.value })
   updateSkins()
-  form.append(element('h2', '', 'Create a Cup draft'),
+  const rounds = element('fieldset', 'admin-cup-rounds')
+  rounds.append(element('legend', '', '3 · Add tracks in race order'))
+  files.forEach((file, index) => rounds.append(field('Round ' + (index + 1) + ' · Track Forge export', file)))
+  form.append(
+    element('h3', 'admin-cup-step', '1 · Name the event'),
     field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
+    element('h3', 'admin-cup-step', '2 · Set the schedule and featured car'),
     field('Start date (Monday UTC)', date), field('Featured vehicle', car),
-    ...files.map((file, index) => field('Round ' + (index + 1) + ' · Track Forge export', file)),
+    rounds, element('h3', 'admin-cup-step', '4 · Optional podium reward'),
     field('Extra podium skin', skin), field('Podium placement', rank), preview, review, save)
-  panel.append(element('p', 'admin-muted', 'Private staging. No player can see or race these drafts. Publishing is not enabled until the game supports private testing and versioned Cups.'),
-    status, form, element('h2', '', 'Draft schedule'), schedule, element('h2', '', 'Saved private drafts'), history)
+  const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
+  historySection.append(element('h2', '', 'Draft schedule'), history)
+  panel.append(draftArtwork(title, car), form, status, historySection)
   function setBusy(value: boolean) {
     busy = value
     for (const control of controls) control.disabled = value
@@ -106,6 +123,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
   }
   async function validateDraft() {
     resetReview()
+    status.textContent = ''
     await run(async () => {
       const selected = files.map(file => file.files?.[0])
       if (selected.some(file => !file)) throw new Error('Choose three exported tracks.')
@@ -145,6 +163,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
   }
   function showDraft(row: Summary) {
     const detail = draftDetails(row)
+    detail.dataset.date = row.definition.date
+    detail.append(element('p', 'admin-cup-readiness', '3 frozen exports validated · practice: not recorded'))
     const actions = element('div', 'admin-actions')
     for (const [index, track] of row.tracks.entries()) {
       actions.append(button('Download round ' + (index + 1), 'admin-cup-download-' + index, () => { void run(async () => {
@@ -181,18 +201,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
     if (!current()) return
     if (!Array.isArray(result.items)) throw new Error('Invalid draft list.')
     const items = result.items.map(decodeCupSummary)
+    items.sort((a, b) => a.definition.date.localeCompare(b.definition.date) || a.definition.title.localeCompare(b.definition.title))
     history.replaceChildren(...items.map(showDraft))
-    const scheduled = [...items].sort((a, b) => a.definition.date.localeCompare(b.definition.date) || a.definition.title.localeCompare(b.definition.title))
-    schedule.replaceChildren(...scheduled.map(row => {
-      const slot = createUiSurface('article', 'admin-case', 'dense')
-      slot.dataset.date = row.definition.date
-      slot.append(element('time', 'admin-muted', row.definition.date + ' · Monday UTC'),
-        element('h3', '', row.definition.title),
-        element('p', '', 'Track readiness: 3 frozen exports validated · practice: not recorded'),
-        element('p', 'admin-muted', row.tracks.map((track, index) => (index + 1) + '. ' + track.name).join(' → ')))
-      return slot
-    }))
-    if (!scheduled.length) schedule.append(element('p', 'admin-empty', 'No scheduled drafts.'))
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
   return { element: panel, refresh: () => run(load) }
