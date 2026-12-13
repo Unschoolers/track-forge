@@ -4,10 +4,24 @@ import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { DEFAULT_REACTION_LOADOUT } from '@/domain/progression/reactionLoadout'
 import { button, createUiSurface, element } from '@/ui/dom'
 
-/** The host uses one stable slot; guests have one independent position per racer. */
+interface ReactionSlot {
+  readonly stage: HTMLElement
+  pending: ReceivedReaction | undefined
+  timer: ReturnType<typeof setTimeout> | undefined
+  active: HTMLElement | undefined
+}
+
+function createReactionSlot(slot: number): ReactionSlot {
+  const stage = createUiSurface('div', 'nearby-reaction-stage', 'artwork')
+  stage.dataset.slot = String(slot)
+  stage.setAttribute('aria-live', 'polite')
+  stage.setAttribute('aria-relevant', 'additions')
+  return { stage, pending: undefined, timer: undefined, active: undefined }
+}
+
+/** One independent, bounded playback queue per racer, for hosts and guests alike. */
 export function createNearbyReactionView(
   reactions: NearbyReactions,
-  host: boolean,
   label: (slot: number) => string,
   equipped: () => readonly RaceReaction[] = () => DEFAULT_REACTION_LOADOUT,
 ) {
@@ -15,13 +29,8 @@ export function createNearbyReactionView(
   const dock = createUiSurface('div', 'nearby-reaction-dock')
   dock.setAttribute('role', 'group')
   dock.setAttribute('aria-label', 'Send a race reaction')
-  const stage = createUiSurface('div', 'nearby-reaction-stage', 'artwork')
-  stage.dataset.layout = host ? 'host' : 'guest'
-  stage.setAttribute('aria-live', 'polite')
-  stage.setAttribute('aria-relevant', 'additions')
   const controls: HTMLButtonElement[] = []
-  const pending = new Map<number, ReceivedReaction>()
-  const visible = new Map<number, { node: HTMLElement; timer: ReturnType<typeof setTimeout> }>()
+  const slots = new Map<number, ReactionSlot>()
   let cooldown: ReturnType<typeof setTimeout> | undefined
 
   function refresh(): void {
@@ -37,56 +46,63 @@ export function createNearbyReactionView(
       if (!equipped().includes(id) || !reactions.send(id)) return
       refresh()
     })
-    control.append(createRaceReaction(id, true))
+    const icon = createRaceReaction(id, true)
+    icon.classList.add('nearby-reaction-static')
+    control.append(icon)
     control.setAttribute('aria-label', 'Send ' + id + ' reaction')
     dock.append(control)
     controls.push(control)
   }
 
-  function show(event: ReceivedReaction): void {
-    const key = host ? 0 : event.slot
-    const old = visible.get(key)
-    if (old) { clearTimeout(old.timer); old.node.remove() }
+  function slotFor(slot: number): ReactionSlot {
+    const existing = slots.get(slot)
+    if (existing) return existing
+    const created = createReactionSlot(slot)
+    slots.set(slot, created)
+    return created
+  }
+
+  function advance(slot: ReactionSlot): void {
+    const event = slot.pending
+    if (slot.active || !event) return
+    slot.pending = undefined
     const node = element('div', 'nearby-reaction-pop')
     node.dataset.slot = String(event.slot)
     const icon = createRaceReaction(event.reaction)
     icon.classList.add('nearby-reaction-emoji')
-    node.append(icon,
-      element('span', 'nearby-reaction-name', label(event.slot)))
-    stage.append(node)
-    const timer = setTimeout(() => {
+    node.setAttribute('aria-label', label(event.slot) + ': ' + event.reaction)
+    node.append(icon)
+    slot.stage.append(node)
+    slot.active = node
+    slot.timer = setTimeout(() => {
       node.remove()
-      visible.delete(key)
-      if (host) advance()
+      slot.active = undefined
+      slot.timer = undefined
+      advance(slot)
     }, REACTION_VISIBLE_MS)
-    visible.set(key, { node, timer })
-  }
-
-  function advance(): void {
-    if (visible.size) return
-    const next = pending.values().next().value
-    if (!next) return
-    pending.delete(next.slot)
-    show(next)
   }
 
   function receive(event: ReceivedReaction): void {
-    if (host) {
-      pending.set(event.slot, event)
-      advance()
-    } else show(event)
+    const slot = slotFor(event.slot)
+    slot.pending = event
+    advance(slot)
   }
 
   function clear(): void {
     clearTimeout(cooldown)
-    pending.clear()
-    for (const { node, timer } of visible.values()) { clearTimeout(timer); node.remove() }
-    visible.clear()
+    for (const slot of slots.values()) {
+      clearTimeout(slot.timer)
+      slot.active?.remove()
+      slot.timer = undefined
+      slot.active = undefined
+      slot.pending = undefined
+    }
   }
 
   const unsubscribe = reactions.subscribe(receive)
   for (const event of reactions.recent()) receive(event)
   root.append(dock)
   refresh()
-  return { element: root, stage, refresh, clear, cleanup: () => { unsubscribe(); clear() } }
+  return { element: root, stageFor: (slot: number) => slotFor(slot).stage, refresh, clear,
+    cleanup: () => { unsubscribe(); clear(); slots.clear() } }
 }

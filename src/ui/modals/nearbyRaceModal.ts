@@ -6,16 +6,11 @@ import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
 import type { RaceResult } from '@/application/race/raceSession'
 import { createNearbyReactionView } from '@/ui/components/nearbyReactionView'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
-import { CAR_SPECS } from '@/domain/config'
 import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
-import { createTopperMarker } from '@/ui/components/playerTopperPicker'
-
-function nearbyRacerLabel(racer: { readonly slot: number; readonly name?: string | undefined; readonly local: boolean }): string {
-  return racer.name ? `${racer.name}${racer.local ? ' (You)' : ''}` : racer.local ? 'You' : `Player ${racer.slot + 1}`
-}
+import { createNearbyStandings, nearbyRacerLabel } from '@/ui/components/nearbyStandings'
 
 type NearbyModalActions = {
   close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void;
@@ -273,8 +268,6 @@ export function createNearbyRaceResults(
   if (result.playerTime !== null) {
     frame.body.append(element('p', 'modal-subtitle', `Your time · ${formatRaceTime(result.playerTime)}`))
   }
-  const list = element('ol', 'scoreboard')
-  list.setAttribute('aria-live', 'polite')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const nextTrack = element('p', 'modal-subtitle')
@@ -285,10 +278,11 @@ export function createNearbyRaceResults(
   const selectTrack = race
     && !firstSnapshot.cup ? button('SELECT TRACK', 'nearby-next-track', actions.selectTrack, 'button')
     : null
-  const reactions = createNearbyReactionView(nearby.reactions, firstSnapshot.role === 'host', slot => {
+  const reactions = createNearbyReactionView(nearby.reactions, slot => {
     const racer = nearby.standings().find(entry => entry.slot === slot)
     return nearbyRacerLabel(racer ?? { slot, local: false })
   }, actions.equippedReactions)
+  const list = createNearbyStandings(reactions.stageFor)
   function update() {
     const snapshot = nearby.snapshot()
     if (snapshot.phase !== 'racing') reactions.clear()
@@ -299,12 +293,12 @@ export function createNearbyRaceResults(
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
     updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
-    updateNearbyScoreboard(list, standings)
+    list.update(standings)
   }
   update()
   const diagnostics = diagnosticsDisclosure(actions.downloadDiagnostics)
-  frame.body.append(celebration, list, cupScores, status, nextTrack, reactions.element, diagnostics)
-  frame.overlay.append(reactions.stage)
+  frame.body.append(celebration, list.element, cupScores, status, nextTrack, diagnostics)
+  frame.footer.append(reactions.element)
   if (race) frame.footer.append(race)
   if (selectTrack) frame.footer.append(selectTrack)
   frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
@@ -414,21 +408,6 @@ function hostRaceStatus(snapshot: NearbyModalSnapshot): string {
 function guestRaceStatus(snapshot: NearbyModalSnapshot): string {
   return snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1
     ? 'Cup complete! Final scores are ready.' : 'Waiting for the host to choose the next race…'
-}
-
-function updateNearbyScoreboard(list: HTMLOListElement, standings: ReturnType<NearbyRace['standings']>): void {
-  list.replaceChildren(...standings.map(({ slot, car, identity, name, local, time, left }, index) => {
-    const row = element('li', `scoreboard-row${local ? ' player' : ''}`)
-    const label = nearbyRacerLabel({ slot, name, local })
-    const topper = createTopperMarker(identity)
-    topper.title = `${identity.color} ${identity.icon} topper`
-    row.append(
-      topper,
-      element('strong', 'nearby-scoreboard-name', `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
-      element('span', undefined, typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'),
-    )
-    return row
-  }))
 }
 
 function diagnosticsDisclosure(save: () => Promise<boolean>): HTMLElement {
