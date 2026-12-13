@@ -29,7 +29,7 @@ export const DRIVER_REWARD_POLICY = 2
 /** Cost to reach a particular level (1-based). */
 export function driverLevelCost(level: number): number {
   if (!Number.isInteger(level) || level < 1 || level > MAX_DRIVER_LEVEL) throw new RangeError('Invalid driver level.')
-  return Math.min(2000, 500 + 50 * (level - 1))
+  return 1000 + 100 * (level - 1)
 }
 
 export function driverLevelThreshold(level: number): number {
@@ -78,7 +78,22 @@ export const MAX_DRIVER_MASTERY_COURSES = 4096
 export interface DriverProgressSnapshot {
   readonly totalXp: number
   readonly claimedLevels?: readonly number[]
+  /** Highest reaction milestone reached before the XP curve changed. */
+  readonly legacyReactionLevel?: number
   readonly mastery: Readonly<Record<string, TrackMastery>>
+}
+
+/** Only used to grandfather existing reaction entitlements; never awards XP or paint. */
+export function legacyDriverLevel(totalXp: number): number {
+  let level = 0
+  let remaining = totalXp
+  while (level < MAX_DRIVER_LEVEL) {
+    const cost = Math.min(2000, 500 + 50 * level)
+    if (remaining < cost) break
+    remaining -= cost
+    level++
+  }
+  return level
 }
 
 export function isDriverRewardLevel(value: unknown): value is number {
@@ -112,8 +127,11 @@ export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | u
       value.totalXp < 0 || !object(value.mastery)) return undefined
   const claimed = value.claimedLevels
   if (claimed !== undefined && (!Array.isArray(claimed) ||
-      !claimed.every(level => isDriverRewardLevel(level) && level <= driverLevel(value.totalXp as number).level) ||
+      !claimed.every(level => isDriverRewardLevel(level) && level <= legacyDriverLevel(value.totalXp as number)) ||
       new Set(claimed).size !== claimed.length)) return undefined
+  const legacyReactionLevel = value.legacyReactionLevel
+  if (legacyReactionLevel !== undefined && legacyReactionLevel !== 0 &&
+      (!isDriverRewardLevel(legacyReactionLevel) || legacyReactionLevel > legacyDriverLevel(value.totalXp))) return undefined
   const entries = Object.entries(value.mastery)
   if (entries.length > MAX_DRIVER_MASTERY_COURSES) return undefined
   const mastery: Record<string, TrackMastery> = {}
@@ -121,7 +139,8 @@ export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | u
     if (!validDriverCourse(course) || !validTrackMastery(progress)) return undefined
     mastery[course] = progress
   }
-  return { totalXp: value.totalXp, mastery, ...(claimed === undefined ? {} : { claimedLevels: claimed }) }
+  return { totalXp: value.totalXp, mastery, ...(claimed === undefined ? {} : { claimedLevels: claimed }),
+    ...(legacyReactionLevel === undefined ? {} : { legacyReactionLevel }) }
 }
 
 export function emptyTrackMastery(): TrackMastery {
