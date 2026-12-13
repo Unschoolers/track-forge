@@ -1,6 +1,6 @@
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { decodeLiveChallenge, RED_FURY_CHALLENGE, type LiveChallenge } from '@/domain/progression/liveChallenge'
-import { CAR_PALETTE, PAINT_COLORS, PAINT_IDS, PAINT_RARITIES, type PaintColor } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity, type PaintColor } from '@/domain/progression/carPaint'
 import { element } from '@/ui/dom'
 
 type ChallengeFields = Readonly<{
@@ -14,18 +14,16 @@ type ChallengeFields = Readonly<{
 }>
 
 function paintDescription(color: PaintColor): string {
-  const car = CAR_IDS.find(id => CAR_PALETTE[id].includes(color))
-  const rarity = car ? PAINT_RARITIES[CAR_PALETTE[car].indexOf(color)] : undefined
-  return [PAINT_COLORS[color].label, car && rarity ? car[0]?.toUpperCase() + car.slice(1) + ' car' : undefined, rarity]
-    .filter(Boolean).join(' · ')
+  const car = paintOwner(color)
+  const name = car[0]?.toUpperCase() + car.slice(1)
+  return `${name} • ${paintRarity(car, color)} • ${PAINT_COLORS[color].label}`
 }
 
 export function describeLiveChallenge(challenge: LiveChallenge): string {
   const objective = challenge.objective === 'finish' ? 'Finish' : 'Win'
   const selectedCar = challenge.car ? challenge.car[0]?.toUpperCase() + challenge.car.slice(1) + ' car' : 'any car'
   const color = PAINT_COLORS[challenge.rewardColor].label
-  const earned = paintDescription(challenge.rewardColor)
-  const rarity = earned.split(' · ').at(-1) ?? 'paint'
+  const rarity = paintRarity(paintOwner(challenge.rewardColor), challenge.rewardColor)
   return `${objective} ${challenge.target} races with ${selectedCar} within ${challenge.durationHours} hours. Reward: ${challenge.rewardCount} guaranteed ${rarity} ${color} paint can${challenge.rewardCount === 1 ? '' : 's'}.`
 }
 
