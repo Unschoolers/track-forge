@@ -65,7 +65,10 @@
 :is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-note { color: #c1cad4; font: 650 .62rem/1.3 var(--menu-mono); }
 .track-library-modal .track-card-code { color: #ffd09c; }
 .track-library-modal .track-card-metadata { position: absolute; z-index: 3; top: .3rem; left: 3.1rem; min-width: 0; color: #c1cad4; font: 650 .6rem/1.3 var(--menu-mono); }
-.track-library-modal .track-card-metadata-toggle { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 .4rem; border-radius: 999px; background: #172432e8; cursor: pointer; }
+.track-library-modal .track-card-metadata-toggle { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; cursor: pointer; font-size: 0; list-style: none; }
+.track-library-modal .track-card-metadata-toggle::-webkit-details-marker { display: none; }
+.track-library-modal .track-card-metadata-toggle::before { content: 'ⓘ'; font: 700 1.15rem/1 system-ui, sans-serif; }
+.track-library-modal .track-card-metadata-toggle:focus-visible { outline: 2px solid var(--menu-accent); outline-offset: 2px; }
 .track-library-modal .track-card-metadata-content { position: absolute; top: calc(100% + .15rem); left: 0; display: grid; gap: .12rem; min-width: 9rem; max-width: min(15rem, calc(100vw - 2rem)); padding: .45rem; border: 1px solid #8ca2b680; border-radius: .65rem; background: #192936ed; overflow-wrap: anywhere; }
 .track-library-modal .track-card-overflow[open] .track-card-menu { max-width: min(19rem, calc(100vw - 2rem)); }
 :is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-tag-editor { display: flex; flex-wrap: wrap; gap: .3rem; padding: .25rem; border-top: 1px solid #8393a533; }
@@ -329,3 +332,40 @@
 .track-tag-editor .name-label { flex-basis: 100%; padding-block: .35rem; }
 .track-tag-editor .track-card-tag-option[aria-pressed="true"]::before { content: '✓ '; }
 .editor-menu-modal .track-tag-editor .track-card-tag-save { flex-basis: 100%; color: var(--menu-accent); }
+
+/* Portrait disclosures live in the grid, never in a narrow anchored popup.
+   Workshop actions temporarily become the entire existing destination body. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .track-library-modal:not(.track-market-modal) .track-card:has(.track-card-overflow[open], .track-card-metadata[open]) {
+    grid-column: 1 / -1;
+    flex-direction: column;
+  }
+  .track-library-modal .track-card-overflow[open],
+  .track-library-modal .track-card-metadata[open] { position: static; }
+  .track-library-modal .track-card-overflow[open] > .track-menu-trigger { position: absolute; top: .3rem; right: .3rem; }
+  .track-library-modal .track-card-metadata[open] > .track-card-metadata-toggle { position: absolute; top: .3rem; left: 3.1rem; }
+  .track-library-modal .track-card-overflow[open] .track-card-menu,
+  .track-library-modal .track-card-metadata-content {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    margin: .25rem .45rem .45rem;
+    box-shadow: none;
+  }
+  .track-library-modal .track-card-overflow[open] .track-card-menu { padding: .45rem; }
+  .track-library-modal .track-tag-editor { min-width: 0; gap: .4rem; }
+  .track-library-modal .track-card-tag-option { flex: 1 1 7rem; white-space: normal; overflow-wrap: anywhere; }
+  .track-library-modal .track-card-tag-save { flex-basis: 100%; color: var(--menu-accent); }
+  .track-library-modal .track-list { align-items: start; }
+  .track-library-modal .track-library-toolbar { min-width: 0; }
+  .track-workshop-modal:has(.track-card-overflow[open]) :is(.track-library-toolbar, .track-library-pager, .modal-footer) { display: none; }
+  .track-workshop-modal:has(.track-card-overflow[open]) .track-library-content { grid-template-rows: auto; }
+  .track-workshop-modal:has(.track-card-overflow[open]) .track-list > .track-card:not(:has(.track-card-overflow[open])) { display: none; }
+  .track-workshop-modal .track-card:has(.track-card-overflow[open]) .track-card-select {
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    grid-template-rows: auto;
+    align-items: center;
+  }
+  .track-workshop-modal .track-card:has(.track-card-overflow[open]) .track-preview { height: 6rem; }
+}
