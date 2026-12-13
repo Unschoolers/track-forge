@@ -30,5 +30,11 @@
 			"quoteStyle": "single",
 			"semicolons": "asNeeded"
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": ["tests/**"],
+			"linter": { "rules": { "style": { "noNonNullAssertion": "error" } } }
+		}
+	]
 }
