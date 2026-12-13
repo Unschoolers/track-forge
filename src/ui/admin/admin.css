@@ -166,3 +166,9 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin .admin-category { overflow: clip; }
 #app .admin .admin-category .tf-menu-action { background: transparent; box-shadow: none; border-color: transparent; }
 #app .admin .admin-category [aria-pressed='true'] { background: #ff925c1a; color: var(--tf-accent); }
+
+.admin-live-challenge > .admin-announcement-field { display: flex; align-items: center; gap: .65rem; min-height: 44px; }
+.admin-live-challenge input[type='checkbox'] { width: 24px; height: 24px; accent-color: var(--tf-accent); }
+.admin-live-challenge-fields { min-inline-size: 0; margin: .8rem 0; padding: .65rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); }
+.admin-live-challenge-fields legend { padding-inline: .3rem; font-weight: 700; }
+.admin-live-challenge-preview { color: var(--color-muted); overflow-wrap: anywhere; }
