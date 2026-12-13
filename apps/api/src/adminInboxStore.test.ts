@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { announcementCopy, editAnnouncement, activeAnnouncements, retractAnnouncement, sendAnnouncement, type Announcement } from './adminInboxStore.js'
+import { announcementCopy, editAnnouncement, activeAnnouncements, eligibleChallengeAnnouncements, retractAnnouncement, sendAnnouncement, type Announcement } from './adminInboxStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { activePlayerIds } from './playerPresence.js'
 import { audienceMember, type AudienceChunk } from './announcementAudience.js'
@@ -39,6 +39,24 @@ describe('owner announcements', () => {
     expect(announcementCopy(' Hello ', ' News ', 5)).toEqual({ title: 'Hello', body: 'News', sprayCans: 5 })
     for (const quantity of [-1, 101, 1.5, '5']) expect(() => announcementCopy('Hi', 'News', quantity)).toThrow()
     expect(() => announcementCopy(' ', 'News', 0)).toThrow()
+  })
+  it('validates live challenge attachments and requires no spray cans', () => {
+    const challenge = { objective: 'finish', car: null, target: 3, durationHours: 48, rewardColor: 'blue', rewardCount: 2 }
+    expect(announcementCopy('Live event', 'Finish three races.', 0, challenge)).toMatchObject({ challenge })
+    expect(() => announcementCopy('Live event', 'Finish three races.', 1, challenge)).toThrow('Live challenges cannot include spray cans')
+    expect(() => announcementCopy('Live event', 'Finish three races.', 0, { ...challenge, durationHours: 0 })).toThrow('valid live challenge')
+  })
+  it('projects only frozen-audience live challenges and stops after claim grace', async () => {
+    const store = setup()
+    const challenge = { objective: 'finish' as const, car: null, target: 3, durationHours: 48, rewardColor: 'blue' as const, rewardCount: 2 }
+    vi.mocked(activePlayerIds).mockResolvedValue(['123'])
+    await sendAnnouncement(config, id, { title: 'Live event', body: 'Finish three races.', sprayCans: 0, challenge }, now)
+    expect(await eligibleChallengeAnnouncements(config, '123', now + 1)).toEqual([
+      { id, title: 'Live event', startsAt: now, challenge },
+    ])
+    expect(await eligibleChallengeAnnouncements(config, '789', now + 1)).toEqual([])
+    expect(await eligibleChallengeAnnouncements(config, '123', now + 48 * 3_600_000 + 48 * 3_600_000 + 1)).toEqual([])
+    expect(store.deliveries.size).toBe(1)
   })
   it('edits only the shared content without rewriting recipients or renewing expiry', async () => {
     const store = setup()
