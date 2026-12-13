@@ -12,7 +12,7 @@ export interface ReactionGarageActions {
   read(): ReactionLoadoutView
   save(ids: readonly RaceReaction[]): boolean
 }
-export function reactionGarageActions(controller: UiControllerPort, cloud: CloudProgressPort | undefined): ReactionGarageActions {
+export function reactionGarageActions(controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>, cloud: CloudProgressPort | undefined): ReactionGarageActions {
   const read = () => {
     const account = cloud?.snapshot()
     const progress = account?.progress?.driverProgress
