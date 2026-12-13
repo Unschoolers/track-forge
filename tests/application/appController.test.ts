@@ -217,6 +217,28 @@ describe('AppController', () => {
     expect(raceSession.snapshot().result).toBeNull()
   })
 
+  it('swaps the completed solo race car and applies its saved build without reopening setup', () => {
+    const { controller, raceSession } = setup(undefined, true)
+    onTestFinished(() => controller.destroy())
+    const car = controller.snapshot().preferences.car === 'red' ? 'green' : 'red'
+    const builds = { ...DEFAULT_PLAYER_BUILDS, [car]: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS[car], 'braking', 'handling') }
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    controller.dispatch({ type: 'save-player-builds', builds, car })
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'start-race' })
+    const before = raceSession.snapshot()
+    controller.dispatch({ type: 'swap-car-and-retry', car })
+    expect(raceSession.snapshot().setup).toEqual(before.setup)
+    raceSession.advance(3.7, { steering: 0, throttle: 1, braking: false })
+    raceSession.advance(0.02, { steering: 0, throttle: 1, braking: false })
+    expect(controller.snapshot().overlay.type).toBe('results')
+    controller.dispatch({ type: 'swap-car-and-retry', car })
+    expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' } })
+    expect(raceSession.snapshot().track).toEqual(before.track)
+    expect(raceSession.snapshot().setup).toEqual({ ...before.setup, car, playerTuning: { revision: 'garage-v5', allocation: builds[car] } })
+    expect(raceSession.snapshot().result).toBeNull()
+  })
+
   it('retunes a paused race without publishing a DNF and keeps it paused on save failure', () => {
     const { controller, raceSession, preferencesStore } = setup(undefined, true)
     onTestFinished(() => controller.destroy())

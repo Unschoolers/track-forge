@@ -52,6 +52,14 @@ export function garageRematchAvailable(race: RaceSessionSnapshot | undefined): b
     !race.setup.previewSkin && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
 }
 
+/** Swapping cannot change the identity of a locked ghost, cup or ranked run. */
+export function carSwapAvailable(race: RaceSessionSnapshot): boolean {
+  return garageRematchAvailable(race) && Boolean(race.track && race.setup &&
+    !friendChallengeSetup(race.track) && !race.track.inboxChallengeOrigin &&
+    race.setup.weeklyGhost === undefined &&
+    (race.setup.mode === undefined || race.setup.mode === 'normal' || race.setup.mode === 'time-trial'))
+}
+
 /** Solo retries include friend ghosts: their race conditions stay frozen while the local build can change. */
 export function garagePauseAvailable(race: RaceSessionSnapshot): boolean {
   return Boolean(race.track && race.setup && !race.result && !race.setup.previewSkin &&

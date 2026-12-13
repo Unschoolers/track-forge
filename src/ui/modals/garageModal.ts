@@ -40,10 +40,11 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions },
   notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: boolean | 'pause' = false): HTMLElement {
-  const frame = createModalFrame('Garage', '', requestBack, 'garage-modal', 'screen')
+  const tuneOnly = rematch === true
+  const frame = createModalFrame(tuneOnly ? 'Tune car' : 'Garage', '', requestBack, 'garage-modal', 'screen')
   let paintSnapshot = initialPaint
   let neonColor = initialNeon
-  let activeTab: GarageTab = showCards ? 'outfits' : 'performance'
+  let activeTab: GarageTab = showCards && !tuneOnly ? 'outfits' : 'performance'
   let history: ReturnType<typeof createPaintHistory> | undefined
   let historyReturn: 'paint' | 'collection' = 'collection'
   function clearHistory(): void { history?.dispose(); history = undefined }
@@ -56,6 +57,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const choices = new Map<CarId, HTMLButtonElement>()
   const choiceStates = new Map<CarId, HTMLElement>()
   for (const car of CAR_IDS) {
+    if (tuneOnly && car !== initialCar) continue
     const choice = button(CAR_SPECS[car].name, 'garage-car-' + car, () => { selected = car; update() }, 'garage-car-choice')
     choice.style.setProperty('--car-color', CAR_SPECS[car].color)
     const image = element('img')
@@ -202,6 +204,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     return PLAYER_ATTRIBUTES.some(attribute => draft[car][attribute] !== saved[car][attribute])
   }
   function setTab(tab: GarageTab): void {
+    if (tuneOnly && tab !== 'performance') return
     if (tab !== 'history') clearHistory()
     activeTab = tab
     update()
@@ -309,7 +312,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || isPaintSubpage()))
     collectionTab.setAttribute('aria-pressed', String(isPaintSubpage()))
     collectionTab.disabled = !paintSnapshot || Boolean(paintSnapshot.unavailable)
-    workspace.hidden = tabs.hidden = layout.hidden = isPaintSubpage() || activeTab === 'reactions'
+    workspace.hidden = layout.hidden = isPaintSubpage() || activeTab === 'reactions'
+    tabs.hidden = tuneOnly || workspace.hidden
     collectionPanel.hidden = !isPaintSubpage()
     if (activeTab === 'collection' && paintSnapshot) {
       collectionPanel.replaceChildren(paintSnapshot.unavailable
@@ -598,7 +602,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     panel.hidden = activeTab !== 'performance'
     paintPanel.hidden = activeTab !== 'paint'
     updateFooter(edits)
-    modeTabs.hidden = !confirmation.hidden
+    modeTabs.hidden = tuneOnly || !confirmation.hidden
     if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = reactionSection.hidden = true; frame.footer.hidden = true }
     else frame.footer.hidden = false
     if (activeTab === 'paint') updatePaintPanel()

@@ -47,7 +47,7 @@ describe('Shared race preparation', () => {
   it('distinguishes local finish, explicit submission, failure and server receipt', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name, playerPlace: 1,
       playerTime: 2.1, newRecord: true, standings: [], highScores: [] }
-    const callbacks = { retry: vi.fn(), edit: vi.fn(), home: vi.fn(), submitRanked: vi.fn() }
+    const callbacks = { retry: vi.fn(), home: vi.fn(), submitRanked: vi.fn() }
     expect(createResultsModal(result, callbacks).querySelector('.ranked-result-status')).toBeNull()
     const ready = createResultsModal(result, { ...callbacks, ranked: { kind: 'ready' } })
     expect(ready.querySelector('.ranked-result-status')?.textContent).not.toContain('Server verified')
@@ -340,17 +340,17 @@ describe('Ghost Race setup', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [] }
     const raceBestGhost = vi.fn()
-    const modal = createResultsModal(result, { retry() {}, edit() {}, home() {}, raceBestGhost })
+    const modal = createResultsModal(result, { retry() {}, home() {}, raceBestGhost })
     modal.querySelector<HTMLButtonElement>('[data-action="race-best-ghost"]')?.click()
     expect(raceBestGhost).toHaveBeenCalledOnce()
-    expect(createResultsModal(result, { retry() {}, edit() {}, home() {} }).querySelector('[data-action="race-best-ghost"]')).toBeNull()
+    expect(createResultsModal(result, { retry() {}, home() {} }).querySelector('[data-action="race-best-ghost"]')).toBeNull()
   })
   it('keeps retry and sharing the challenge time together after a completed run', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [], ghostTime: 62 }
     const shareChallengeResult = vi.fn()
     const retry = vi.fn()
-    const actions = { retry, edit() {}, home() {}, shareChallengeResult }
+    const actions = { retry, home() {}, shareChallengeResult }
     const modal = createResultsModal(result, actions)
     modal.querySelector<HTMLButtonElement>('.results-primary-actions [data-action="retry-race"]')?.click()
     modal.querySelector<HTMLButtonElement>('.results-primary-actions [data-action="share-challenge-result"]')?.click()
@@ -367,7 +367,7 @@ describe('Ghost Race setup', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
     const challengeFriend = vi.fn()
-    const actions = { retry() {}, edit() {}, home() {}, challengeFriend }
+    const actions = { retry() {}, home() {}, challengeFriend }
     const render = (run: RaceResult, callbacks = actions) => createResultsModal(run, callbacks)
     render(result).querySelector<HTMLButtonElement>('[data-action="challenge-friend"]')?.click()
     expect(challengeFriend).toHaveBeenCalledOnce()
@@ -383,7 +383,7 @@ describe('Ghost Race setup', () => {
     const garage = vi.fn()
     const home = vi.fn()
     const changeTrack = vi.fn()
-    const actions = { retry() {}, edit() {}, home, garage, changeTrack }
+    const actions = { retry() {}, home, garage, changeTrack }
     const modal = createResultsModal(result, actions)
     const back = modal.querySelector<HTMLButtonElement>('.modal-header [data-action="change-track"]')
     expect(back).toBe(modal.querySelector('.modal-header')?.firstElementChild)
@@ -398,7 +398,7 @@ describe('Ghost Race setup', () => {
     homeButton?.click()
     expect(home).toHaveBeenCalledOnce()
     expect(changeTrack).toHaveBeenCalledOnce()
-    const withoutGarage = createResultsModal(result, { retry() {}, edit() {}, home, changeTrack })
+    const withoutGarage = createResultsModal(result, { retry() {}, home, changeTrack })
     expect(withoutGarage.querySelector('[data-action="results-garage"]')).toBeNull()
     expect(withoutGarage.querySelectorAll('[data-action="results-home"]')).toHaveLength(1)
     expect(withoutGarage.querySelector('.modal-header [data-action="change-track"]')).not.toBeNull()
@@ -408,7 +408,7 @@ describe('Ghost Race setup', () => {
       playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
     const raceBestGhost = vi.fn()
     const shareChallengeResult = vi.fn()
-    const callbacks = { retry() {}, edit() {}, home() {}, raceBestGhost, shareChallengeResult }
+    const callbacks = { retry() {}, home() {}, raceBestGhost, shareChallengeResult }
     const primary = (run: RaceResult, available = callbacks) => {
       const modal = createResultsModal(run, available)
       const buttons = modal.querySelectorAll<HTMLButtonElement>('.results-footer .button-primary')
@@ -422,13 +422,31 @@ describe('Ghost Race setup', () => {
     expect(primary({ ...result, ghostTime: 61 })).toBe('retry-race')
     expect(primary({ ...result, outcome: 'water', playerTime: null })).toBe('retry-race')
     expect(primary({ ...result, mode: 'boost-practice' })).toBe('retry-race')
-    const noGhost = createResultsModal(result, { retry() {}, edit() {}, home() {} })
+    const noGhost = createResultsModal(result, { retry() {}, home() {} })
     expect(noGhost.querySelector('.results-footer .button-primary')?.getAttribute('data-action')).toBe('retry-race')
   })
+  it('promotes swap on victory and retry on defeat even with a new personal record', () => {
+    const result: RaceResult = { mode: 'normal', outcome: 'finished', trackId: track.id, trackName: track.name,
+      playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
+    const select = vi.fn()
+    const actions = { retry: vi.fn(), home: vi.fn(), raceBestGhost: vi.fn(), garage: vi.fn(),
+      swap: { car: 'blue' as const, masteredCars: ['blue' as const], select } }
+    const victory = createResultsModal(result, actions)
+    expect(victory.querySelector('.results-footer .button-primary')?.getAttribute('data-action')).toBe('swap-car-and-retry')
+    expect(victory.querySelector('[data-action="results-garage"]')?.textContent).toBe('TUNE CAR')
+    victory.querySelector<HTMLButtonElement>('[data-action="swap-car-and-retry"]')?.click()
+    expect(victory.querySelector('[data-action="car-blue"] .setup-mastery-indicator')).not.toBeNull()
+    victory.querySelector<HTMLButtonElement>('[data-action="car-green"]')?.click()
+    expect(select).toHaveBeenCalledWith('green')
+    const defeat = createResultsModal({ ...result, playerPlace: 2 }, actions)
+    expect(defeat.querySelector('.results-footer .button-primary')?.getAttribute('data-action')).toBe('retry-race')
+    expect(defeat.querySelector('[data-action="swap-car-and-retry"]')).not.toBeNull()
+  })
+
   it('states Boost Practice is unranked without showing record or ghost save prompts', () => {
     const result: RaceResult = { mode: 'boost-practice', outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [] }
-    const modal = createResultsModal(result, { retry() {}, edit() {}, home() {}, exportRace: vi.fn() })
+    const modal = createResultsModal(result, { retry() {}, home() {}, exportRace: vi.fn() })
     expect(modal.querySelector('.results-finish-time strong')?.textContent).toBe('01:01.000')
     expect(modal.textContent).toContain('UNRANKED · BOOST ENABLED')
     expect(modal.textContent).toContain('NO RECORD OR GHOST SAVED')
@@ -440,15 +458,15 @@ describe('Ghost Race setup', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false,
       standings: [], highScores: [], ghostTime: 62.345, ghostSaved: true, savedGhostTime: 61 }
-    const modal = createResultsModal(result, { retry() {}, edit() {}, home() {} })
+    const modal = createResultsModal(result, { retry() {}, home() {} })
     expect(modal.querySelector('.results-finish-time strong')?.textContent).toBe('01:01.000')
     expect(modal.textContent).toContain('GHOST BEATEN')
     expect(modal.textContent).toContain('BEST GHOST SAVED')
     expect(modal.querySelector('.race-finish-medal')).toBeNull()
-    expect(createResultsModal({ ...result, playerTime: 63 }, { retry() {}, edit() {}, home() {} }).textContent)
+    expect(createResultsModal({ ...result, playerTime: 63 }, { retry() {}, home() {} }).textContent)
       .toContain('GHOST WINS')
     expect(createResultsModal({ ...result, ghostSaved: false, ghostSaveFailed: true,
-      savedGhostTime: 62.345 }, { retry() {}, edit() {}, home() {} }).textContent)
+      savedGhostTime: 62.345 }, { retry() {}, home() {} }).textContent)
       .toContain('Replay could not be saved on this device.')
   })
   it('offers single-run modes and falls back from an unavailable ghost', () => {
@@ -469,7 +487,7 @@ describe('Ghost Race setup', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [],
       routeKind: 'point-to-point', splits: [{ lap: 0, gate: 1, time: 15 }, { lap: 0, gate: 4, time: 61 }] }
-    const modal = createResultsModal(result, { retry() {}, edit() {}, home() {} })
+    const modal = createResultsModal(result, { retry() {}, home() {} })
     document.body.append(modal)
     expect(modal.querySelectorAll('.results-splits-detail-row')).toHaveLength(0)
     modal.querySelector<HTMLButtonElement>('[data-action="open-race-splits"]')?.click()
@@ -491,7 +509,7 @@ it('requires a reaction and returns Home only after confirmed delivery', async (
   }
   const send = vi.spyOn(action, 'send')
   const home = vi.fn()
-  const actions = { retry() {}, edit() {}, home, friendChallenge: true, replyChallengeResult: action }
+  const actions = { retry() {}, home, friendChallenge: true, replyChallengeResult: action }
   const modal = createResultsModal(result, actions)
   expect(modal.querySelectorAll('[data-reaction]')).toHaveLength(8)
   expect(modal.querySelector('.modal-footer [data-action="retry-race"], .modal-footer [data-action="results-home"]')).toBeNull()
@@ -529,7 +547,7 @@ it('keeps the reaction step open on delivery failure and allows retry with the s
     reaction: undefined, status: 'ready',
     async send() { this.status = this.status === 'failed' ? 'sent' : 'failed' },
   }
-  const modal = createResultsModal(result, { retry() {}, edit() {}, home() {}, replyChallengeResult: action })
+  const modal = createResultsModal(result, { retry() {}, home() {}, replyChallengeResult: action })
   const reaction = modal.querySelector<HTMLButtonElement>('[data-reaction="smile"]')!
   const send = modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]')!
   reaction.click()
@@ -547,7 +565,7 @@ it.each([62, 63])('offers only retry and Home after a tied or lost friend challe
   const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
     playerPlace: 2, playerTime, newRecord: false, standings: [], highScores: [], ghostTime: 62 }
   const retry = vi.fn(), home = vi.fn()
-  const modal = createResultsModal(result, { friendChallenge: true, retry, home, edit: vi.fn(),
+  const modal = createResultsModal(result, { friendChallenge: true, retry, home,
     garage: vi.fn(), raceBestGhost: vi.fn(), challengeFriend: vi.fn(), changeTrack: vi.fn() })
   const buttons = Array.from(modal.querySelectorAll<HTMLButtonElement>('button'))
   expect(buttons.map(button => button.dataset.action)).toEqual(['retry-race', 'results-home'])

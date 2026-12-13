@@ -512,6 +512,12 @@
   to { background-position-x: 100%; }
 }
 
+/* The contextual action stays full width; the other controls form two-column rows. */
+.results-modal .results-swap-footer { grid-template-columns: minmax(0, 1fr); }
+.results-modal .results-swap-footer :is(.results-primary-actions, .results-secondary) { display: grid; }
+.results-modal .results-swap-footer .results-primary-actions > .button-primary { grid-column: 1 / -1; }
+.results-modal .results-swap-footer > .setup-section { min-width: 0; }
+
 /* Career sprites share the existing 1em display box; grid dimensions change only the atlas sampling. */
 .race-reaction[data-reaction-grid] { background-image: var(--reaction-atlas); background-position: 0 0; }
 .race-reaction[data-reaction-grid="3"] { background-size: 300% 300%; }

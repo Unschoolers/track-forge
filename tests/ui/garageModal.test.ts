@@ -51,6 +51,8 @@ describe('garage modal', () => {
     const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, null, undefined, false, undefined, true)
     const control = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
     expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
+    expect(modal.querySelector('[data-action="garage-car-blue"]')).toBeNull()
+    expect(modal.querySelector<HTMLElement>('.garage-mode-tabs')?.hidden).toBe(true)
     expect(control('garage-save').textContent).toBe('Save')
     expect(control('garage-race-again').disabled).toBe(false)
     control('garage-minus-braking').click()
@@ -460,6 +462,8 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
   control('garage-collection-tab').click()
   const collection = modal.querySelector('.paint-collection')
   expect(collection?.textContent).toContain('2/16 colors unlocked')
+  expect(collection?.querySelector('[data-paint-car="yellow"] .paint-collection-car-name')?.textContent).toBe('Yellow car')
+  expect(collection?.querySelectorAll('.paint-collection-car-art')).toHaveLength(4)
   expect(collection?.querySelectorAll('progress')).toHaveLength(14)
   const item = collection?.querySelector('[data-paint-color="silver"]')
   expect(item?.textContent).toContain('Unlocked')

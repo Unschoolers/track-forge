@@ -38,7 +38,7 @@ describe('hidden race diagnostics entry', () => {
     const exportRace = vi.fn()
     const diagnosticsOpened = vi.fn()
     const modal = createResultsModal(result, {
-      retry: vi.fn(), edit: vi.fn(), home: vi.fn(), exportRace, diagnosticsOpened,
+      retry: vi.fn(), home: vi.fn(), exportRace, diagnosticsOpened,
     })
     document.body.append(modal)
     const target = modal.querySelector<HTMLElement>('[data-action="race-diagnostics"]')
@@ -64,7 +64,7 @@ describe('hidden race diagnostics entry', () => {
   it('cancels scrolling, multitouch and cancelled holds without opening the advanced panel', () => {
     vi.useFakeTimers()
     const modal = createResultsModal(result, {
-      retry: vi.fn(), edit: vi.fn(), home: vi.fn(), exportRace: vi.fn(),
+      retry: vi.fn(), home: vi.fn(), exportRace: vi.fn(),
     })
     document.body.append(modal)
     const target = modal.querySelector<HTMLElement>('[data-action="race-diagnostics"]')
@@ -90,7 +90,7 @@ describe('hidden race diagnostics entry', () => {
       allocation: { ...DEFAULT_PLAYER_BUILDS.red, speed: 10, braking: 1, acceleration: 4 } })
     const modal = createResultsModal({ ...result, mode: 'ghost', ghostTime: 42, playerTuning, ghostPlayerTuning,
       standings: [{ id: 'player', car: 'red', player: true, place: 1, finishTime: 40.483, lap: 1 }] },
-    { retry: vi.fn(), edit: vi.fn(), home: vi.fn(), exportRace: vi.fn() })
+    { retry: vi.fn(), home: vi.fn(), exportRace: vi.fn() })
     const builds = modal.querySelector<HTMLDetailsElement>('.results-builds')
     expect(builds?.querySelector('summary')?.textContent).toBe('CAR BUILDS')
     expect(builds?.open).toBe(false)
@@ -104,7 +104,7 @@ describe('hidden race diagnostics entry', () => {
   })
   it('keeps export available for non-record races and via keyboard', () => {
     const modal = createResultsModal({ ...result, ghostSaved: false }, {
-      retry: vi.fn(), edit: vi.fn(), home: vi.fn(), exportRace: vi.fn(),
+      retry: vi.fn(), home: vi.fn(), exportRace: vi.fn(),
     })
     document.body.append(modal)
     const target = modal.querySelector<HTMLElement>('[data-action="race-diagnostics"]')
