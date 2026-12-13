@@ -102,13 +102,16 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
 }
 
 
+// Previously committed conversions spent 100 cans; both prices remain auditable.
+const LEGACY_PAINT_CONVERSION_COST = 100
+
 /** A conversion receipt binds the selected color and pre-mutation revision. */
 export function validPaintConversion(sourceId: string, delta: PaintTransaction['delta']): boolean {
   const [prefix, car, color, revision, ...extra] = sourceId.split(':')
   if (prefix !== 'convert' || !isCarId(car) || !isPaintColor(color) || !revision ||
       !/^[1-9][0-9]*$/.test(revision) || !Number.isSafeInteger(Number(revision)) || extra.length) return false
   const target = nextPaintRarity(car, color)
-  return !!target && Object.keys(delta).length === 2 && delta[color] === -PAINT_CONVERSION_COST && delta[target] === 1
+  return !!target && Object.keys(delta).length === 2 && (delta[color] === -PAINT_CONVERSION_COST || delta[color] === -LEGACY_PAINT_CONVERSION_COST) && delta[target] === 1
 }
 
 /** A live challenge receipt contains one exact positive paint award for one immutable event. */
