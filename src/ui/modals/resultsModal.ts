@@ -1,3 +1,5 @@
+import { createCarPicker } from '@/ui/components/carPicker'
+import type { CarId } from '@/domain/model'
 import { createGhostReplyControls, type GhostReplyAction } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
@@ -27,7 +29,7 @@ interface ResultsActions {
   readonly exportRace?: (() => void) | undefined
   readonly diagnosticsOpened?: (() => void) | undefined
   readonly changeTrack?: () => void
-  readonly edit: () => void
+  readonly swap?: { readonly car: CarId; readonly masteredCars?: readonly CarId[] | undefined; readonly select: (car: CarId) => void } | undefined
   readonly home: () => void
   readonly garage?: (() => void) | undefined
 }
@@ -272,7 +274,7 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   const completed = isCompletedRace(result)
   const won = isWinningGhostResult(result)
   const shareChallengeResult = won ? actions.shareChallengeResult : undefined
-  const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost))
+  const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost), Boolean(actions.swap))
   const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
   const retry = button('RETRY', 'retry-race', actions.retry, emphasis('retry'))
   const share = (shareChallengeResult
@@ -280,15 +282,44 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   const ghost = actions.raceBestGhost
     ? button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, emphasis('ghost')) : undefined
   const secondary = element('div', 'results-secondary')
-  arrangeRaceActions({ primary, secondary }, nextAction, { share, ghost, retry })
-  primary.append(button('HOME', 'results-home', actions.home, 'button'))
-  secondary.append(button('EDIT TRACK', 'edit-race-track', actions.edit, 'button'))
-  if (actions.garage) secondary.append(button('GARAGE', 'results-garage', actions.garage, 'button'))
+  const home = button('HOME', 'results-home', actions.home, 'button')
+  const tune = actions.garage ? button('TUNE CAR', 'results-garage', actions.garage, 'button') : undefined
+  if (actions.swap) {
+    appendSwapActions(frame, primary, secondary, actions.swap, { retry, ghost, home, tune }, nextAction, emphasis('swap'))
+  } else {
+    arrangeRaceActions({ primary, secondary }, nextAction, { share, ghost, retry })
+    primary.append(home)
+    if (tune) secondary.append(tune)
+  }
   if (actions.challengeFriend && completed && result.mode !== 'boost-practice' && !share) {
     frame.body.append(button('CHALLENGE A FRIEND', 'challenge-friend', actions.challengeFriend, 'button'))
   }
   // All navigation stays fixed even when the results body needs to scroll.
-  frame.footer.append(primary, secondary)
+  frame.footer.append(primary)
+  if (secondary.childElementCount) frame.footer.append(secondary)
+}
+
+function appendSwapActions(
+  frame: ModalFrame, primary: HTMLElement, secondary: HTMLElement, swap: NonNullable<ResultsActions['swap']>,
+  controls: { retry: HTMLElement; ghost: HTMLElement | undefined; home: HTMLElement; tune: HTMLElement | undefined },
+  nextAction: NextRaceAction, className: string,
+): void {
+  frame.footer.classList.add('results-swap-footer')
+  const open = button('SWAP CAR & RETRY', 'swap-car-and-retry', () => {
+    const picker = createCarPicker(swap.car, swap.select, { masteredCars: swap.masteredCars })
+    picker.querySelector('.car-summary')?.remove()
+    const cancel = button('CANCEL', 'cancel-car-swap', () => {
+      frame.footer.replaceChildren(primary, secondary)
+      open.focus()
+    }, 'button')
+    frame.footer.replaceChildren(picker, cancel)
+    picker.querySelector<HTMLButtonElement>('.car-choice:not(.active)')?.focus()
+  }, className)
+  const ordered = nextAction === 'swap' ? [open, controls.retry, controls.ghost]
+    : nextAction === 'ghost' ? [controls.ghost, controls.retry, open] : [controls.retry, open, controls.ghost]
+  for (const control of ordered) if (control) primary.append(control)
+  if (controls.tune) secondary.append(controls.tune)
+  secondary.append(controls.home)
 }
 
 function showFriendChallengeHero(frame: ModalFrame): void {
@@ -359,14 +390,15 @@ function isCompletedRace(result: RaceResult): boolean {
   return result.outcome === 'finished' && result.playerTime !== null && !result.featureLab
 }
 
-type NextRaceAction = 'retry' | 'share' | 'ghost'
+type NextRaceAction = 'retry' | 'share' | 'ghost' | 'swap'
 
 /** Only recommend actions that this completed run can actually support. */
-function nextRaceAction(result: RaceResult, canShare: boolean, canRaceGhost: boolean): NextRaceAction {
+function nextRaceAction(result: RaceResult, canShare: boolean, canRaceGhost: boolean, canSwap: boolean): NextRaceAction {
   if (result.outcome !== 'finished' || result.playerTime === null || result.featureLab || result.mode === 'boost-practice') return 'retry'
   if (result.ghostTime !== undefined) {
     return canShare && beatsGhost(result.playerTime, result.ghostTime) ? 'share' : 'retry'
   }
+  if (canSwap && result.mode !== 'time-trial') return result.playerPlace === 1 ? 'swap' : 'retry'
   return canRaceGhost && result.newRecord ? 'ghost' : 'retry'
 }
 

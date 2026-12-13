@@ -1,6 +1,8 @@
 # Database migrations
 
-Use the existing **Database migrations** GitHub Actions workflow on main. Supply a reviewed migration ID, leave Apply unchecked for the dry run, review its counts, then dispatch with Apply checked. Run another dry run before retiring a completed implementation.
+Use **Admin → Operations → Migrations** for owner-authorized migration batches. The catalog is supplied by the reviewed server registry; completed IDs are shown separately. Start with a read-only dry run, inspect aggregate counts, then use Review apply and Confirm apply for the current batch. After each successful apply the console replans the same cursor; proceed to the next batch when no operations remain. Read-only scans may advance without writing. A scan reaching exhaustion does not by itself certify that all operations were applied: run from the start again and verify zero pending/blocked operations before retiring code. Refresh or reenter the console to restart after any error. No raw queries or function keys are exposed in the browser.
+
+The existing **Database migrations** GitHub Actions workflow on main remains the fallback; do not run both operators concurrently. Supply a reviewed migration ID, leave Apply unchecked for the dry run, review its counts, then dispatch with Apply checked. Run another dry run before retiring a completed implementation.
 
 No new Azure roles, repository secrets or credentials are needed. The protected production job reuses Azure OIDC, retrieves and masks the function-specific default key, and verifies anonymous access is rejected. It shares the production API deployment concurrency group.
 
@@ -20,8 +22,10 @@ No new Azure roles, repository secrets or credentials are needed. The protected 
 | track-library-repair-v2 | [Run 48234451263](https://github.com/Unschoolers/track-forge/actions/runs/48234451263) | 8 applied, 0 pending or blocked |
 | track-archives-v1 | [Run 48718516489](https://github.com/Unschoolers/track-forge/actions/runs/48718516489) | 14 applied, 0 pending; [final dry run](https://github.com/Unschoolers/track-forge/actions/runs/48718894126) confirmed 0 pending |
 
-The read-only diagnostic `track-library-audit-v1` is currently registered. Run it with Apply unchecked to count active and retired private track IDs, signed-course duplicate groups (including unmarked imports), possible owned/import layout matches, and missing retirement targets. The possible layout matches are not proof of ownership or authorization to merge. It does not write data. The retired ID returns HTTP 410. A new migration requires only a reviewed implementation and registration, followed by API deployment; the workflow does not need another credential or dedicated script.
+The read-only diagnostic `track-library-audit-v1` is currently registered. Run it with Apply unchecked to count active and retired private track IDs, signed-course duplicate groups (including unmarked imports), possible owned/import layout matches, and missing retirement targets. The possible layout matches are not proof of ownership or authorization to merge. It does not write data. Retired IDs return HTTP 410. A new migration requires only a reviewed implementation and registration, followed by API deployment; the workflow does not need another credential or dedicated script.
 
 ## Completed track archive migrations
 
 The repair and archive conversion implementations have been retired after their verified production runs. Retired-ID fences, alias remapping and signed replay synchronization remain active.
+
+The Admin console uses the existing owner session, exact Admin origin check and the same plan/digest executor as the function-key workflow. Each apply is independently authorized; no client-side bypass, arbitrary migration ID execution, automatic writes or persistent browser run history. The API registry must still be updated by a reviewed deployment. Career's 50-level progression change needs no migration registration because levels are derived from unchanged lifetime XP.

@@ -1,3 +1,4 @@
+import { createMigrationsPanel } from './migrationsPanel'
 import { overviewInsights } from './overviewInsights'
 import { createAdminNavigation } from './adminNavigation'
 import { adminMetric } from './adminComponents'
@@ -61,6 +62,7 @@ const destinations = [
   { id: 'overview', label: 'Overview', action: 'admin-overview' },
   { id: 'players', label: 'Players', action: 'admin-players' },
   { id: 'health', label: 'Health', action: 'admin-health' },
+  { id: 'migrations', label: 'Migrations', action: 'admin-migrations' },
   { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
@@ -93,14 +95,16 @@ let queueMs: number | undefined
 let queue: ModerationQueue | undefined
 let showMonitoring = false
 let tab: typeof destinations[number]['id'] = 'overview'
-const tools = { players: createPlayersPanel, health: createHealthPanel, analytics: createAnalyticsPanel, market: createMarketPanel }
+const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
+  return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
+}, players: createPlayersPanel, health: createHealthPanel, analytics: createAnalyticsPanel, market: createMarketPanel }
 const panelCache = new AdminPanelCache<'players' | 'lab', HTMLElement>()
 const decisionFeedback = new AdminDecisionFeedback()
 let marketPanel: MarketPanelElement | undefined
 function mountTool(id: keyof typeof tools): void {
   const session = epoch
   const send = (body?: Record<string, unknown>) => request(body, id)
-  const validSession = () => authenticated && session === epoch
+  const validSession = () => authenticated && session === epoch && !authBusy
   if (id === 'market') {
     marketPanel ??= createMarketPanel(send, validSession, (content, target) => renderEvidence({ content }, session, target))
     list.replaceChildren(marketPanel)

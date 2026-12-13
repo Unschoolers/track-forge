@@ -51,6 +51,8 @@ describe('garage modal', () => {
     const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, null, undefined, false, undefined, true)
     const control = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
     expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
+    expect(modal.querySelector('[data-action="garage-car-blue"]')).toBeNull()
+    expect(modal.querySelector<HTMLElement>('.garage-mode-tabs')?.hidden).toBe(true)
     expect(control('garage-save').textContent).toBe('Save')
     expect(control('garage-race-again').disabled).toBe(false)
     control('garage-minus-braking').click()
