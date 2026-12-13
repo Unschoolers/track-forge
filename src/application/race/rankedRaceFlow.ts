@@ -27,6 +27,11 @@ type ActiveRun = {
 type Cloud = Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'issueRankedRace' | 'submitRankedRace' |
   'issueOwnedGhostRace' | 'submitOwnedGhostRace' | 'backupTrack'>
 type Session = Pick<RaceSessionPort, 'snapshot' | 'startProofCapture' | 'proofCaptureResult'>
+interface CaptureSource {
+  readonly track: Track
+  readonly source: string
+  readonly owned: boolean
+}
 
 function retryableSubmission(error: unknown): boolean {
   if (!(error instanceof CloudHttpError)) return false
@@ -62,7 +67,7 @@ export class RankedRaceFlow {
   async begin(track: Track, publication: RankedPublication, car: CarId, isCurrent: () => boolean): Promise<void> {
     const source = track.signedChallengeSource ?? track.signedSource
     if (!isSharedTrack(track) || !source) throw new Error('Select a signed public circuit while connected.')
-    await this.beginCapture(track, source, car, isCurrent, false, async () => publication)
+    await this.beginCapture({ track, source, owned: false }, car, isCurrent, async () => publication)
   }
 
   /** Use one exact pre-race export. Do not re-sign or regenerate it after
@@ -70,7 +75,7 @@ export class RankedRaceFlow {
   async beginOwned(track: Track, originalContent: string, car: CarId, isCurrent: () => boolean): Promise<void> {
     const backup = this.cloud.backupTrack
     if (isSharedTrack(track) || isSeededTrack(track) || !backup || !originalContent) throw new Error('Select an owned track while connected.')
-    await this.beginCapture(track, originalContent, car, isCurrent, true, async (owner, current) => {
+    await this.beginCapture({ track, source: originalContent, owned: true }, car, isCurrent, async (owner, current) => {
       const revision = await personalHash(originalContent)
       const trackId = await personalHash(JSON.stringify([owner, track.id]))
       if (!current()) throw new Error('Race selection changed.')
@@ -97,7 +102,7 @@ export class RankedRaceFlow {
     return { issue, start }
   }
 
-  private async beginCapture(track: Track, source: string, car: CarId, isCurrent: () => boolean, owned: boolean,
+  private async beginCapture({ track, source, owned }: CaptureSource, car: CarId, isCurrent: () => boolean,
     prepare: (owner: string, current: () => boolean) => Promise<RankedPublication>): Promise<void> {
     if (this.operation || this.active) throw new Error('Another ranked race is active.')
     const { issue, start } = this.capturePorts(owned)

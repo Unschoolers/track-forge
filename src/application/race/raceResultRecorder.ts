@@ -47,10 +47,10 @@ function recordPlayerTime(
   scoreStore: ScoreStore,
   track: Track,
   setup: RaceSetup,
-  category: ReturnType<typeof raceCategory>,
-  playerTime: number | null,
+  result: { category: ReturnType<typeof raceCategory>; playerTime: number | null },
   now: () => number,
 ): boolean {
+  const { category, playerTime } = result
   if (playerTime === null) return true
   return scoreStore.record(track.id, {
     time: playerTime,
@@ -96,7 +96,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
     const comparable = (score: ScoreEntry) => sameCategory(score, category, setup)
     const previousBestTime = bestComparableTime(scoreStore.forTrack(track.id), comparable)
     const recordCandidate = isNewRecord(playerTime, previousBestTime)
-    const scoreSaved = recordPlayerTime(scoreStore, track, setup, category, playerTime, now)
+    const scoreSaved = recordPlayerTime(scoreStore, track, setup, { category, playerTime }, now)
     return {
       ...identity, ...timing,
       mode: setup.mode ?? 'normal',

@@ -78,13 +78,14 @@ it('routes only player curb events and tracks the nearest rival for feedback', (
   const feedback = { handle: report } as unknown as FeedbackPort
   const vehicles = [{ ...player, x: 0, y: 0, angle: 0, finishedAt: null, speed: 100 },
     { ...rival, x: 50, y: 0, finishedAt: null, speed: 70 }]
-  routeRaceFeedback(feedback, { ...state, vehicles }, [
+  routeRaceFeedback(feedback, { ...state, vehicles }, { throttle: 1, steering: 0.3, braking: false }, { events: [
     { type: 'curb-hit', vehicleId: 'ai-1', speed: 50 },
     { type: 'curb-hit', vehicleId: player.id, speed: 40 },
-  ], { throttle: 1, steering: 0.3, braking: false }, 0.4)
+  ], peakLanding: 0.4, boostIgnited: true })
   const messages = report.mock.calls.map(([event]) => event)
   expect(messages).toContainEqual(expect.objectContaining({ type: 'rival', proximity: 0.8 }))
   expect(messages).toContainEqual({ type: 'curb', speed: 40 })
   expect(messages).toContainEqual({ type: 'landing', strength: 0.4 })
+  expect(messages).toContainEqual({ type: 'boost-ignition' })
   expect(messages.filter((event) => event.type === 'curb')).toHaveLength(1)
 })
