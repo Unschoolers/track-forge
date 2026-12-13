@@ -8,11 +8,14 @@ import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 
 type Racer = ReturnType<NearbyRace['standings']>[number]
 
-function setup(outcome: RaceResult['outcome'] = 'finished') {
+function setup(outcome: RaceResult['outcome'] = 'finished', playerCount = 2) {
   const local: Racer = { slot: 0, car: 'blue', identity: DEFAULT_PLAYER_IDENTITY,
     name: undefined, local: true, time: outcome === 'finished' ? 42 : null, left: false }
   const rival: Racer = { slot: 1, car: 'red', identity: DEFAULT_PLAYER_IDENTITY,
     name: undefined, local: false, time: undefined, left: false }
+  const racers = [local, rival, ...Array.from({ length: playerCount - 2 }, (_, index): Racer => ({
+    ...rival, slot: index + 2, name: 'Racer ' + (index + 2), time: 50 + index,
+  }))]
   let changed: () => void = () => undefined
   const nearby = {
     reactions: new NearbyReactions({
@@ -21,7 +24,7 @@ function setup(outcome: RaceResult['outcome'] = 'finished') {
     }),
     snapshot: () => ({ role: 'host', track: 'Test Rally', phase: 'racing',
       canRematch: rival.time !== undefined }),
-    standings: () => [local, rival].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.slot - b.slot),
+    standings: () => [...racers].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.slot - b.slot),
     subscribe: (listener: () => void) => { changed = listener; return () => { changed = () => undefined } },
   } as unknown as NearbyRace
   const result: RaceResult = {
@@ -33,7 +36,7 @@ function setup(outcome: RaceResult['outcome'] = 'finished') {
     leave: () => undefined, race: () => undefined, selectTrack: () => undefined,
     downloadDiagnostics: async () => true,
   })
-  return { view: modal.element, local, rival, update: () => changed(), cleanup: modal.cleanup }
+  return { view: modal.element, local, rival, racers, nearby, update: () => changed(), cleanup: modal.cleanup }
 }
 
 describe('nearby race result celebration', () => {
@@ -75,11 +78,41 @@ describe('nearby race result celebration', () => {
     local.time = undefined
     update()
 
-    const row = view.querySelector('.scoreboard-row.player')
+    const row = view.querySelector('.nearby-player-tile.player')
     const name = row?.querySelector('.nearby-scoreboard-name')
     expect(view.classList.contains('nearby-race-results')).toBe(true)
     expect(name?.textContent).toContain('FreddieMercurycolosal42 (You)')
     expect(row?.lastElementChild?.textContent).toBe('RACING…')
     cleanup()
   })
+})
+
+it('keeps all eight reaction stages attached to their racer across standings updates', () => {
+  const { view, rival, nearby, update, cleanup } = setup('finished', 8)
+  expect(view.querySelectorAll('.nearby-player-tile')).toHaveLength(8)
+  const stage = view.querySelector('.nearby-reaction-stage[data-slot="1"]')
+  nearby.reactions.receive({ type: 'reaction', slot: 1, round: 0, sequence: 1, reaction: 'angry' }, false, 1)
+  const active = stage?.querySelector('.nearby-reaction-pop')
+  expect(active).toBeTruthy()
+  rival.time = 38
+  update()
+  expect(view.querySelector('.nearby-player-tile')?.getAttribute('data-slot')).toBe('1')
+  expect(view.querySelector('.nearby-reaction-stage[data-slot="1"]')).toBe(stage)
+  expect(stage?.querySelector('.nearby-reaction-pop')).toBe(active)
+  expect(view.querySelector('.modal-footer .nearby-reaction-dock')).toBeTruthy()
+  cleanup()
+})
+
+it('reuses a reaction stage without duplicating its idle topper when a slot returns', () => {
+  const { view, rival, racers, update, cleanup } = setup()
+  const stage = view.querySelector('.nearby-reaction-stage[data-slot="1"]')
+  expect(stage?.querySelectorAll('.nearby-reaction-idle')).toHaveLength(1)
+  racers.splice(1, 1)
+  update()
+  expect(view.querySelector('.nearby-player-tile[data-slot="1"]')).toBeNull()
+  racers.push(rival)
+  update()
+  expect(view.querySelector('.nearby-reaction-stage[data-slot="1"]')).toBe(stage)
+  expect(stage?.querySelectorAll('.nearby-reaction-idle')).toHaveLength(1)
+  cleanup()
 })
