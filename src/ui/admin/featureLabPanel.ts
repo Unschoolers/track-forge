@@ -40,7 +40,7 @@ function rewardTile(reward: RewardReveal, id: string, reveal: Reveal): HTMLEleme
 function vehiclePreview(feature: SeasonalFeature<'vehicle-skin'>): HTMLElement {
   if (!isFeatureLabSkin(feature.id)) throw new Error('Missing skin preview adapter: ' + feature.id)
   const section = createUiSurface('section', 'admin-lab-skin', 'dense')
-  const row = element('div', 'admin-lab-skin-hero')
+  const row = createUiSurface('div', 'admin-lab-skin-hero', 'artwork')
   const info = element('div', 'admin-lab-skin-copy')
   info.append(element('p', 'admin-kicker', 'SEASONAL VEHICLE'))
   info.append(element('h3', '', feature.definition.label), element('p', '', feature.preview.description))
