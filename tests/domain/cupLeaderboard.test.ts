@@ -143,3 +143,10 @@ it('validates optional recorded Weekly Cup builds without inventing legacy metad
   expect(decodeCupSubmission(run)).toEqual(run)
   expect(decodeCupSubmission({ ...run, rounds: [{ ...run.rounds[0], tuning: { revision: 'garage-v5', allocation: { speed: 10, acceleration: 10, handling: 10, braking: 10, offroad: 10 } } }, ...run.rounds.slice(1)] })).toBeUndefined()
 })
+
+it('exposes only coherent public round scores and drops mismatched metadata', () => {
+  const row = { name: 'Racer', car: 'blue', points: 30, timeMs: 60000, mine: true,
+    rounds: [{ points: 10, timeMs: 10000, tuning: null }, { points: 10, timeMs: 20000 }, { points: 10, timeMs: 30000 }] }
+  expect(decodeCupLeaderboard({ entries: [row], personalBest: row })?.entries[0]?.rounds).toEqual(row.rounds)
+  expect(decodeCupLeaderboard({ entries: [{ ...row, timeMs: 60001 }], personalBest: null })?.entries[0]?.rounds).toBeUndefined()
+})

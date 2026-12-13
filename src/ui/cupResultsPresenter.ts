@@ -1,3 +1,4 @@
+import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, type PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
 import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
@@ -71,11 +72,19 @@ export class CupResultsPresenter {
   ) {}
 
   private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot): HTMLElement {
-    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v2')
+    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v2', (car, allocation) => this.copyCupBuild(car, allocation))
     modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.ports.getCleanup()
     this.ports.setCleanup(() => { panel.cleanup(); previous?.() })
     return modal
+  }
+
+  private copyCupBuild(car: CarId, allocation: PlayerStatAllocation): boolean {
+    if (!window.confirm('Replace your saved ' + car + ' car build with this recorded build?')) return false
+    const preferences = this.controller.snapshot().preferences
+    const playerBuilds = createPlayerBuilds({ ...preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS, [car]: allocation })
+    this.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, playerBuilds } })
+    return this.controller.snapshot().preferences.playerBuilds === playerBuilds
   }
 
   private publishCompletedCup(index?: number): void {

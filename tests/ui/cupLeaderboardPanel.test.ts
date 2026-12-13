@@ -316,3 +316,24 @@ it('uses a dedicated portrait for every car and both artwork variants', () => {
   }
   expect(urls.size).toBe(8)
 })
+
+it('opens recorded round builds from a player row and copies only known builds', async () => {
+  const rounds = [{ points: 10, timeMs: 10000, tuning: null }, { points: 10, timeMs: 20000 },
+    { points: 10, timeMs: 30000, tuning: { revision: 'garage-v5', allocation: { speed: 8, acceleration: 2, handling: 5, braking: 5, offroad: 5 } } }]
+  const row = { name: 'Racer', car: 'blue', points: 30, timeMs: 60000, mine: false, rounds }
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: null })) } as unknown as CloudProgressPort
+  const copy = vi.fn(() => true)
+  const panel = createCupLeaderboardPanel(cloud, 'normal', 'weekly-v2', copy)
+  await vi.waitFor(() => expect(panel.element.querySelector('[data-action="cup-player-performance"]')).not.toBeNull())
+  const trigger = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-player-performance"]')!
+  trigger.click()
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(panel.element.textContent).toContain('Factory build')
+  expect(panel.element.textContent).toContain('Build unavailable')
+  expect(panel.element.querySelector('[data-action="cup-copy-build-1"]')).toBeNull()
+  panel.element.querySelector<HTMLButtonElement>('[data-action="cup-copy-build-2"]')?.click()
+  expect(copy).toHaveBeenCalledWith('blue', rounds[2]?.tuning?.allocation)
+  trigger.click()
+  expect(panel.element.querySelector('.cup-player-performance-panel')).toBeNull()
+  panel.cleanup()
+})

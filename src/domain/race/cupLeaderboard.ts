@@ -75,6 +75,7 @@ export interface CupBoardEntry {
   readonly mine: boolean
   readonly moderation?: CupEntryModeration
   readonly avatar?: CupRacerAvatar
+  readonly rounds?: readonly CupRoundScore[]
 }
 export interface CupEntryModeration { readonly entryId: string; readonly revision: string }
 export interface RankedCupEntry extends CupBoardEntry { readonly rank: number }
@@ -150,6 +151,18 @@ function isDigest(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 }
 
+/** Small public score projection; never expose replay frames or private account data. */
+export function decodePublicCupRounds(value: unknown, totalMs: number): readonly CupRoundScore[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 4) return undefined
+  const rounds: CupRoundScore[] = []
+  for (const raw of value) {
+    const round = decodeCupRound(raw, true)
+    if (!round) return undefined
+    rounds.push(round)
+  }
+  return rounds.reduce((sum, round) => sum + round.timeMs, 0) === totalMs ? rounds : undefined
+}
+
 function decodeEntry(value: unknown): CupBoardEntry | undefined {
   if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || !boundedInteger(value.points, 0, 40) || !boundedInteger(value.timeMs, 1, 4 * MAX_ROUND_MS) || typeof value.mine !== 'boolean') return undefined
   const target = value.moderation
@@ -158,7 +171,8 @@ function decodeEntry(value: unknown): CupBoardEntry | undefined {
   const rawAvatar = value.avatar
   const rarity = object(rawAvatar) ? RACER_CARD_RARITIES.find(tier => tier === rawAvatar.rarity) : undefined
   const avatar = object(rawAvatar) && isCarId(rawAvatar.car) && rarity ? { car: rawAvatar.car, rarity } : undefined
-  return { ...(moderation ? { moderation } : {}), ...(avatar ? { avatar } : {}), name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
+  const rounds = decodePublicCupRounds(value.rounds, value.timeMs)
+  return { ...(moderation ? { moderation } : {}), ...(avatar ? { avatar } : {}), ...(rounds ? { rounds } : {}), name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
 }
 export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined {
   if (!object(value) || !Array.isArray(value.entries) || value.entries.length > 25) return undefined

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
-import { createCup, createWeeklyCup, recordCupResult, advanceCup, cupStandings, retryCupRace, CUP_CIRCUITS, cupRoundCount, cupTrackIds, cupPublicationOpen } from '@/application/race/circuitCup'
+import { createCup, createWeeklyCup, createSoloWeeklyCup, recordCupResult, advanceCup, cupStandings, retryCupRace, CUP_CIRCUITS, cupRoundCount, cupTrackIds, cupPublicationOpen } from '@/application/race/circuitCup'
 
 describe('official circuit cup', () => {
   it('offers each official circuit once in the default Cup', () => {

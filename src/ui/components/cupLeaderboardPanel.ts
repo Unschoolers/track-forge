@@ -1,3 +1,4 @@
+import { createCupPlayerPerformance, type CopyCupBuild } from './cupPlayerPerformance'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 import type { DifficultyId } from '@/domain/model'
 import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type FixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
@@ -71,7 +72,7 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
 
 /** Browse public boards. CupFlow owns result publication. */
 export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, difficulty: DifficultyId,
-  initialBoard: FixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD) {
+  initialBoard: FixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD, copy?: CopyCupBuild) {
   const root = element('section', 'cup-leaderboard')
   root.append(element('h3', 'cup-lineup-heading', 'Global leaderboard'),
     element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
@@ -261,9 +262,21 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
     }
   }
+  function togglePerformance(row: HTMLElement, entry: CupBoardEntry, trigger: HTMLElement) {
+    if (!currentAccount() || active || safetyBusy) return
+    const existing = row.querySelector('.cup-player-performance-panel')
+    for (const panel of root.querySelectorAll('.cup-player-performance-panel')) panel.remove()
+    for (const control of root.querySelectorAll('[data-action="cup-player-performance"]')) control.setAttribute('aria-expanded', 'false')
+    if (existing || !isWeeklyCupId(week)) return
+    row.append(createCupPlayerPerformance(entry, weeklyCup(week).trackIds, copy))
+    trigger.setAttribute('aria-expanded', 'true')
+  }
   function rowFor(entry: CupBoardEntry, rank: number) {
     const row = element('li', 'cup-track-row' + (entry.mine ? ' cup-rank-own' : ''))
-    const identity = element('span', 'cup-track-name')
+    const identity = board === SOLO_WEEKLY_BOARD
+      ? button('', 'cup-player-performance', () => togglePerformance(row, entry, identity), 'cup-track-name cup-player-link')
+      : element('span', 'cup-track-name')
+    if (identity instanceof HTMLButtonElement) identity.setAttribute('aria-expanded', 'false')
     const name = rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '')
     identity.title = name
     identity.append(element('span', 'cup-racer-name', name), element('small', 'cup-racer-car', ' · ' + entry.car))

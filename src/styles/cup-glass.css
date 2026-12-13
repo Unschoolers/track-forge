@@ -306,3 +306,14 @@
 #app .cup-community-safety[hidden] { display: none; }
 #app .cup-community-safety > summary { cursor: pointer; min-block-size: 44px; line-height: 44px; }
 #app .cup-community-safety > .cup-safety-panel { margin-block-start: .4rem; }
+
+/* Standings remain compact; expanded round details use the shared dense surface. */
+#app .cup-leaderboard .cup-player-link { text-align: start; min-height: 44px; color: inherit; cursor: pointer; }
+#app .cup-leaderboard .cup-player-link[aria-expanded='true'] { color: var(--cup-accent, #f0a275); }
+#app .cup-leaderboard .cup-track-row:has(.cup-player-performance-panel) { flex-wrap: wrap; }
+.cup-player-performance-panel { flex: 1 0 100%; min-width: 0; display: grid; gap: .6rem; padding: .5rem; }
+.cup-round-build { display: grid; gap: .35rem; padding: .65rem; }
+.cup-round-build > :is(h4, p) { margin: 0; }
+.cup-build-stats { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .3rem .55rem; margin: 0; font-size: .8rem; }
+.cup-build-stats dd { display: flex; align-items: center; gap: .35rem; margin: 0; font-variant-numeric: tabular-nums; }
+.cup-build-stats meter { width: 100%; min-width: 0; }

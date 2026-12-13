@@ -11,7 +11,7 @@ import { cupIdentityHidden, cupRevision, legacyCupCreator, readCupContent, type 
 import { digest, isDigest } from './trackBackup.js'
 import { cupPlayerName } from './playerNames.js'
 import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
-import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { CUP_RANKING, cupScore, decodeCupSubmission, decodePublicCupRounds, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
 
@@ -25,14 +25,17 @@ interface CupRecord extends CupContent {
   timeMs: number
   rankKey: number
   ghosts?: readonly WeeklyRoundGhost[]
+  rounds?: CupSubmission['rounds']
   _etag?: string
 }
 type CupRankRecord = Omit<Pick<CupRecord, 'id' | 'leaderboardId' | 'kind' | 'car' | 'timeMs' | '_etag'>, 'kind'> & { kind: string }
-const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs'
+const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs, c.rounds'
 function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEntry['avatar']): CupBoardEntry {
   const mine = row.id === id
+  const rounds = hidden ? undefined : decodePublicCupRounds(row.rounds, row.timeMs)
   return { name: hidden ? 'Hidden racer' : row.name, car: row.car, points: row.points, timeMs: row.timeMs, mine,
     ...(!hidden && avatar ? { avatar } : {}),
+    ...(rounds ? { rounds } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
 function readCupCategory(query: HttpRequest['query'], now: number) {
@@ -209,7 +212,7 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   // Register discovery before publishing so a successful result cannot lose its settlement path.
   if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
   const registeredName = await cupPlayerName(config, userId, name)
-  const candidate: CupRecord = { id, leaderboardId, userId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
+  const candidate: CupRecord = { id, leaderboardId, userId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(run.board === SOLO_WEEKLY_BOARD ? { rounds: run.rounds } : {}), ...(ghosts ? { ghosts } : {}) }
   await saveCupCandidate(store, candidate)
   // Eligibility is durable; cosmetics unlock after rollover through reward reconciliation.
 }

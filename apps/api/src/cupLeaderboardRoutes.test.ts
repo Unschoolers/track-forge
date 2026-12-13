@@ -425,3 +425,24 @@ it('reads equipped revealed avatars live, verifies old owners, and masks blocked
   expect(hidden.jsonBody).not.toMatchObject({ entries: [{ avatar: expect.anything() }, {}] })
   expect(vi.mocked(readProgress).mock.calls.some(([, owner]) => owner === '111')).toBe(false)
 })
+
+it('stores round builds with the winning result and hides them from blocked viewers', async () => {
+  const f = setup()
+  const week = weeklyCupId(Date.now())
+  const event = weeklyCup(week)
+  const invoke = (method: string, body?: unknown) => cupLeaderboardHandler({
+    method, headers: new Headers(), query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week) }),
+    text: async () => JSON.stringify(body),
+  } as unknown as HttpRequest, context)
+  const rounds = event.trackIds.map(() => ({ points: 10, timeMs: 20000, tuning: null }))
+  const publish = (scores: unknown) => invoke('POST', { action: 'publish', name: 'Racer', policyVersion: COMMUNITY_POLICY_VERSION,
+    run: { board: SOLO_WEEKLY_BOARD, week, difficulty: 'normal', car: event.car, rounds: scores } })
+  expect((await publish(rounds)).status).toBe(200)
+  expect((await publish(rounds.map(round => ({ ...round, timeMs: 30000 })))).status).toBe(200)
+  expect((await invoke('GET')).jsonBody).toMatchObject({ entries: [{ rounds }] })
+  vi.mocked(gameUser).mockResolvedValue('222')
+  f.blocks.set('222', [{ key: creatorSafetyKey('111'), name: 'Racer' }])
+  const hidden = (await invoke('GET')).jsonBody as { entries: Record<string, unknown>[] }
+  expect(hidden.entries[0]).toMatchObject({ name: 'Hidden racer' })
+  expect(hidden.entries[0]).not.toHaveProperty('rounds')
+})
