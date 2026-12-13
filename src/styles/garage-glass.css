@@ -308,7 +308,7 @@
 #app .garage-reactions-panel small { font-size: .7rem; }
 #app .garage-reaction-slot[aria-pressed='true'] { outline: 2px solid var(--menu-accent); outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {
-  #app .garage-reactions-panel .garage-reaction-choice:is(:hover, :focus-visible) .race-reaction { animation: helmet-reaction 900ms steps(9, jump-none) infinite; }
-  #app .garage-reactions-panel .garage-reaction-choice:is(:hover, :focus-visible) .race-reaction[data-reaction-grid='3'] { animation: helmet-grid-3 900ms steps(1, end) infinite; }
-  #app .garage-reactions-panel .garage-reaction-choice:is(:hover, :focus-visible) .race-reaction[data-reaction-grid='4'] { animation: helmet-grid-4 1600ms steps(1, end) infinite; }
+  #app .garage-reactions-panel .race-reaction.garage-reaction-preview { animation: helmet-reaction 900ms steps(9, jump-none) 1; }
+  #app .garage-reactions-panel .race-reaction.garage-reaction-preview[data-reaction-grid='3'] { animation: helmet-grid-3 900ms steps(1, end) 1; }
+  #app .garage-reactions-panel .race-reaction.garage-reaction-preview[data-reaction-grid='4'] { animation: helmet-grid-4 1600ms steps(1, end) 1; }
 }
