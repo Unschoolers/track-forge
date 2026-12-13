@@ -7,7 +7,8 @@ import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit,
 import { periodIds } from '../../../src/domain/progression/quests.js'
 import { audienceMember, ANNOUNCEMENT_PARTITION } from './announcementAudience.js'
 import type { LiveEvent } from '../../../src/domain/progression/liveChallenge.js'
-import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
+import { createPaintInventory, paintTotal } from '../../../src/domain/progression/carPaint.js'
+import { paintConversionSourceId } from '../../../src/domain/progression/paintTransaction.js'
 
 const fake = vi.hoisted(() => {
   const documents = new Map<string, PlayerProgress & { _etag: string }>()
@@ -305,7 +306,7 @@ it('converts atomically, deduplicates retries and rejects stale or locked exchan
   const exchange = (color: string, expectedRevision: number) => {
     const command = decodePaintConversion({ car: 'blue', color, expectedRevision, expectedCost: 10 })
     return changeProgressWithReceipt(config, '111', current => exchangePaint(current, command),
-      { type: 'paint-conversion', sourceId: `convert:blue:${color}:${expectedRevision}` }, now)
+      { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) }, now)
   }
   const results = await Promise.all([exchange('cyan', 1), exchange('cyan', 1)])
   expect(results[0].transaction).toEqual(results[1].transaction)
@@ -322,10 +323,24 @@ it('converts atomically, deduplicates retries and rejects stale or locked exchan
   expect((await inspectPaintWallet(config, '111'))?.matches).toBe(true)
 })
 
+it('does not acknowledge a historical conversion as a new ten-can exchange', async () => {
+  await initializeProgress(config, '111', now, { ...legacy, paintGarage: { blue: { owned: ['cyan'], equipped: 'cyan' } } })
+  const historical = await changeProgressWithReceipt(config, '111', current => {
+    const inventory = { ...current.ledger.inventory, cyan: 0, turquoise: 101 }
+    return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
+  }, { type: 'paint-conversion', sourceId: 'convert:blue:cyan:1' }, now)
+  expect(historical.transaction?.delta).toEqual({ cyan: -100, turquoise: 1 })
+  const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 10 })
+  await expect(changeProgressWithReceipt(config, '111', current => exchangePaint(current, command),
+    { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) }, now)).rejects.toMatchObject({ status: 409 })
+  expect(await readProgress(config, '111')).toMatchObject({ revision: 2, ledger: { inventory: { cyan: 0, turquoise: 101 } } })
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true })
+})
+
 it('returns the exact conversion receipt when a competing request commits between receipt and progress reads', async () => {
   await initializeProgress(config, '111', now, { ...legacy, paintGarage: { blue: { owned: ['cyan'], equipped: 'cyan' } } })
   const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1, expectedCost: 10 })
-  const economy = { type: 'paint-conversion', sourceId: 'convert:blue:cyan:1' } as const
+  const economy = { type: 'paint-conversion', sourceId: paintConversionSourceId(command.car, command.color, command.expectedRevision) } as const
   const exchange = () => changeProgressWithReceipt(config, '111', current => exchangePaint(current, command), economy, now)
   const originalItem = fake.item
   let intercepted = false
