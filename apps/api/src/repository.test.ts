@@ -365,8 +365,13 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(0)
   await expect(claimDriverLevel(config, '111', 2, now + 25_000)).rejects.toMatchObject({ status: 409 })
   await expect(claimDriverLevel(config, '222', 1, now + 25_000)).rejects.toMatchObject({ status: 409 })
-  const claims = await Promise.all([claimDriverLevel(config, '111', 1, now + 25_000),
-    claimDriverLevel(config, '111', 1, now + 25_000)])
+  await expect(claimDriverLevel(config, '111', 1, now + 25_000)).rejects.toMatchObject({ status: 409 })
+  const second = await authorizeDriverRace(config, '111', {
+    course: 'v3:0123456789abcdee', masteryEligible: true, car: 'blue', difficulty: 'hard', mode: 'normal', personalGhost: false,
+  }, now + 30_000)
+  await recordDriverFinish(config, '111', second.id, finish, now + 55_000)
+  const claims = await Promise.all([claimDriverLevel(config, '111', 1, now + 55_000),
+    claimDriverLevel(config, '111', 1, now + 55_000)])
   expect(claims[0].transaction).toEqual(claims[1].transaction)
   expect((await claimDriverLevel(config, '111', 1, now + 86400000)).transaction).toEqual(claims[0].transaction)
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(5)
@@ -376,9 +381,39 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
     type: 'driver-level-reward', driverLevels: { from: 0, to: 1 },
   })
   expect(await inspectPaintWallet(config, '111')).toMatchObject({ complete: true, matches: true, totals: { issues: {} } })
-  await commitVerifiedActivity(config, '111', now + 26_000, verifiedWin('unrelated-quest'))
-  expect((await readProgress(config, '111'))?.driverProgress?.totalXp).toBe(865)
+  await commitVerifiedActivity(config, '111', now + 56_000, verifiedWin('unrelated-quest'))
+  expect((await readProgress(config, '111'))?.driverProgress?.totalXp).toBe(1730)
   expect((await readProgress(config, '222'))?.driverProgress).toBeUndefined()
+})
+
+it('preserves a legacy claim and its receipt across the rebalance and re-earning the level', async () => {
+  await initializeProgress(config, '111', now)
+  await changeProgress(config, '111', current => ({
+    ...current, driverProgress: { totalXp: 2100, mastery: {}, receipts: [], legacyReactionLevel: 0 },
+  }), undefined, now)
+  const original = await claimDriverLevel(config, '111', 2, now)
+  const stored = fake.documents.get('111')
+  if (!stored) throw new Error('Missing test account.')
+  // Simulate a pre-rebalance account: the same permanent receipt was earned under the old curve.
+  fake.documents.set('111', { ...stored, driverProgress: {
+    totalXp: 1650, mastery: {}, receipts: [], claimedLevels: [2],
+  } })
+  const downgraded = await readProgress(config, '111')
+  expect(downgraded?.driverProgress).toMatchObject({ totalXp: 1650, claimedLevels: [2], legacyReactionLevel: 3 })
+  const retry = await claimDriverLevel(config, '111', 2, now + 1)
+  expect(retry.transaction).toEqual(original.transaction)
+  expect(retry.progress.ledger.balance).toBe(10)
+  await expect(claimDriverLevel(config, '111', 3, now + 1)).rejects.toMatchObject({ status: 409 })
+  const ticket = await authorizeDriverRace(config, '111', {
+    course: 'v3:0123456789abcdef', masteryEligible: true, car: 'blue', difficulty: 'hard', mode: 'normal', personalGhost: false,
+  }, now + 30_000)
+  await recordDriverFinish(config, '111', ticket.id, {
+    elapsedMs: 20_000, competitiveWin: true, recoveryFree: true, ghostBeaten: false,
+  }, now + 55_000)
+  const regained = await claimDriverLevel(config, '111', 2, now + 56_000)
+  expect(regained.transaction).toEqual(original.transaction)
+  expect(regained.progress.ledger.balance).toBe(10)
+  expect(regained.progress.driverProgress).toMatchObject({ totalXp: 2515, claimedLevels: [2], legacyReactionLevel: 3 })
 })
 
 it('remembers versioned consent per account without adding paint transactions', async () => {
