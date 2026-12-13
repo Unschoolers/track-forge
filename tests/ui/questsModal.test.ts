@@ -141,16 +141,19 @@ it('shows live event progress and enables claiming only completed unclaimed rewa
     const claimEvent = vi.fn()
     const modal = createQuestsModal({
       ledger: newQuestLedger(now), error: null, liveEvents: [liveEvent, completed, claimed],
+      liveEventRedemption: { eventId: 'weekend-sprint', color: 'gold', count: 1 },
     }, vi.fn(), vi.fn(), undefined, undefined, undefined, undefined, claimEvent)
     expect(modal.querySelectorAll('.live-event-row')).toHaveLength(3)
     expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('Win 3 races')
     expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('2/3 complete')
-    expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('Red car · Super rare · Gold paint')
+    expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('Red · Super rare · Gold paint')
     expect(modal.querySelectorAll('[data-action^="claim-live-event-"]')).toHaveLength(1)
     modal.querySelector<HTMLButtonElement>('[data-action="claim-live-event-weekend-sprint"]')?.click()
     expect(claimEvent).toHaveBeenCalledExactlyOnceWith('weekend-sprint')
     expect(modal.querySelectorAll('.live-event-status')[1]?.textContent).toBe('Reward ready to claim')
     expect(modal.querySelectorAll('.live-event-status')[2]?.textContent).toBe('Reward claimed')
+    expect(modal.querySelector('.live-event-redemption')?.textContent).toBe('Reward received · +1 Gold paint can')
+    expect(modal.querySelector('.live-event-redemption')?.getAttribute('role')).toBe('status')
   } finally {
     vi.useRealTimers()
   }
