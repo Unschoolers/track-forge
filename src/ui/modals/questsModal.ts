@@ -1,5 +1,5 @@
 import { createRaceIcon } from '@/ui/components/raceIcon'
-import { featuredPaintCar, paintRarity, PAINT_COLORS } from '@/domain/progression/carPaint'
+import { featuredPaintCar, paintRarity, paintOwner, PAINT_COLORS } from '@/domain/progression/carPaint'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
@@ -219,12 +219,11 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
   const copy = element('div', 'live-event-copy')
   const color = event.challenge.rewardColor
   const colorLabel = PAINT_COLORS[color].label
-  const car = event.challenge.car
-  const rarity = car ? paintRarity(car, color) : undefined
-  const owner = car ? car.charAt(0).toUpperCase() + car.slice(1) + ' car' : 'Any car'
+  const owner = paintOwner(color)
+  const rarity = paintRarity(owner, color)
   copy.append(element('h4', 'live-event-title', event.title),
     element('p', 'live-event-objective', liveEventObjective(event)),
-    element('p', 'live-event-reward', owner + (rarity ? ' · ' + rarity : '') + ' · ' + colorLabel + ' paint'),
+    element('p', 'live-event-reward', owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + colorLabel + ' paint'),
     element('p', 'live-event-progress-label', event.count + '/' + event.challenge.target + ' complete'))
   let status: string
   if (claimed) status = 'Reward claimed'
