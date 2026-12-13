@@ -25,10 +25,27 @@ export interface PlayerProgress {
   activityWeek: number;
   activityIds: string[];
   seasonalProgress?: SeasonalProgress[];
+  liveEventProgress?: LiveEventProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
   driverProgress?: DriverProgress;
   communityPolicyAcceptance?: { version: string; acceptedAt: number };
+}
+
+export function decodeLiveEventProgress(value: unknown): LiveEventProgress[] | null {
+  if (!Array.isArray(value) || value.length > 128) return null
+  const events: LiveEventProgress[] = []
+  for (const raw of value) {
+    if (!object(raw) || typeof raw.id !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(raw.id) ||
+        typeof raw.title !== 'string' || !raw.title.trim() || raw.title.length > 100 ||
+        typeof raw.startsAt !== 'number' || !Number.isSafeInteger(raw.startsAt) || raw.startsAt < 0 ||
+        typeof raw.count !== 'number' || !Number.isSafeInteger(raw.count) || raw.count < 0 ||
+        typeof raw.claimed !== 'boolean') return null
+    const challenge = decodeLiveChallenge(raw.challenge)
+    if (!challenge || raw.count > challenge.target || events.some(event => event.id === raw.id)) return null
+    events.push({ id: raw.id, title: raw.title, startsAt: raw.startsAt, challenge, count: raw.count, claimed: raw.claimed })
+  }
+  return events
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
