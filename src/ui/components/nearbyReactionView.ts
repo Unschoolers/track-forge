@@ -11,6 +11,14 @@ interface ReactionSlot {
   active: HTMLElement | undefined
 }
 
+function createReactionSlot(slot: number): ReactionSlot {
+  const stage = createUiSurface('div', 'nearby-reaction-stage', 'artwork')
+  stage.dataset.slot = String(slot)
+  stage.setAttribute('aria-live', 'polite')
+  stage.setAttribute('aria-relevant', 'additions')
+  return { stage, pending: undefined, timer: undefined, active: undefined }
+}
+
 /** One independent, bounded playback queue per racer, for hosts and guests alike. */
 export function createNearbyReactionView(
   reactions: NearbyReactions,
@@ -49,11 +57,7 @@ export function createNearbyReactionView(
   function slotFor(slot: number): ReactionSlot {
     const existing = slots.get(slot)
     if (existing) return existing
-    const stage = createUiSurface('div', 'nearby-reaction-stage', 'artwork')
-    stage.dataset.slot = String(slot)
-    stage.setAttribute('aria-live', 'polite')
-    stage.setAttribute('aria-relevant', 'additions')
-    const created: ReactionSlot = { stage, pending: undefined, timer: undefined, active: undefined }
+    const created = createReactionSlot(slot)
     slots.set(slot, created)
     return created
   }

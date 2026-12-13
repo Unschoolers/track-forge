@@ -38,6 +38,22 @@ describe('Nearby reaction presentation', () => {
     for (const stage of stages) expect(stage.querySelectorAll('.nearby-reaction-pop')).toHaveLength(0)
   })
 
+  it('keeps only the newest pending reaction for a racer and cancels playback on cleanup', () => {
+    const { view, receive } = setup(false)
+    const stage = view.stageFor(0)
+    receive(0, 'skull')
+    receive(0, 'smile', 2)
+    receive(0, 'taunt', 3)
+    expect(stage.querySelector('[aria-label="skull"]')).not.toBeNull()
+    vi.advanceTimersByTime(3000)
+    expect(stage.querySelector('[aria-label="taunt"]')).not.toBeNull()
+    expect(stage.querySelector('[aria-label="smile"]')).toBeNull()
+    receive(0, 'peace', 4)
+    view.cleanup()
+    vi.advanceTimersByTime(6000)
+    expect(stage.querySelector('.nearby-reaction-pop')).toBeNull()
+  })
+
   it('restores the remaining cooldown when a results view is recreated', () => {
     const { view, reactions } = setup(false)
     expect(reactions.send('cool')).toBe(true)
