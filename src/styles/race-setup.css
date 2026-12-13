@@ -270,8 +270,6 @@
   pointer-events: none;
 }
 #app .race-setup-modal .setup-cycle:disabled { opacity: 1; }
-#app .race-setup-modal .setup-cycle:disabled .setup-cycle-arrow { visibility: hidden; }
-#app .race-setup-modal .setup-cycle .setup-ghost-indicator { right: auto; left: .35rem; }
 .race-setup-modal .setup-lap-hint { margin: 0; }
 
 /* Compact race dashboard: a single configuration lens, separate animated sky. */
@@ -307,6 +305,8 @@
 .race-setup-modal .setup-lap-step:disabled { opacity: .45; }
 #app .race-setup-modal .setup-settings-group .setup-cycle { padding-inline: .35rem 1.4rem; }
 #app .race-setup-modal .setup-settings-group .setup-cycle-arrow { right: .35rem; }
+#app .race-setup-modal .setup-cycle:disabled .setup-cycle-arrow { visibility: hidden; }
+#app .race-setup-modal .setup-cycle .setup-ghost-indicator { right: auto; left: .35rem; }
 .race-setup-modal .setup-settings-group .modal-subtitle { margin: 0; font-size: .73rem; }
 .race-setup-modal .setup-lighting-section { padding: 0; border: 0; }
 #app .race-setup-modal .setup-lighting-section .lighting-toggle { min-height: 54px; }
