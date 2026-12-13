@@ -119,12 +119,7 @@ export function handler(action: Action) {
         return response(200, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
       const { progress, transaction } = await resolveProgress(action, request, config, userId, now)
-      const body = progressionResponse(userId, progress, transaction, now)
-      if (action === 'activity') {
-        const liveEvents = await eligibleChallengeAnnouncements(config, userId, now)
-        return response(200, { ...body, liveEvents: liveEventStatus(progress, liveEvents) }, origin)
-      }
-      return response(200, body, origin)
+      return response(200, progressionResponse(userId, progress, transaction, now), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
