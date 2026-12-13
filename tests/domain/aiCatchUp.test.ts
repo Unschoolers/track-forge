@@ -56,6 +56,18 @@ describe('AI catch-up', () => {
     expect(catchUpBonus(fullGapSeconds + 100)).toBeCloseTo(maximumSpeedBonus)
   })
 
+  it('never exceeds the five-percent engine assist contract', () => {
+    expect(catchUpBonus(5)).toBeCloseTo(0.05)
+    expect(catchUpBonus(100)).toBeLessThanOrEqual(0.05)
+    const { race } = trailingRivals()
+    const rival = requireFixture(race.vehicles[2])
+    const trailing = { ...rival, lap: 0 }
+    const assist = requireFixture(rivalCatchUp(race, trailing))
+    expect(assist.multiplier).toBeLessThanOrEqual(1.05)
+    expect(assist.accelerationMultiplier).toBeLessThanOrEqual(1.05)
+    expect(rivalCatchUp(race, { ...rival, lap: 2 })).toBeUndefined()
+  })
+
   it('increases with the gap but stops increasing at the configured ceiling', () => {
     expect(catchUpBonus(1)).toBeLessThan(catchUpBonus(2))
     expect(catchUpBonus(2)).toBeLessThan(catchUpBonus(4))
