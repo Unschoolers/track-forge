@@ -7,18 +7,20 @@ import { newQuestLedger } from '@/domain/progression/quests'
 
 it('offers conversion only on eligible My Paints tiles and spends only after Yes', () => {
   const convert = vi.fn()
-  const ledger = { ...newQuestLedger(0), inventory: { ...createPaintInventory(), cyan: 100, violet: 99, silver: 100 }, balance: 299 }
+  const ledger = { ...newQuestLedger(0), inventory: { ...createPaintInventory(), cyan: 10, turquoise: 100, violet: 9, silver: 10 }, balance: 129,
+    paintGarage: { blue: { owned: ['cyan', 'violet', 'silver'] as const, equipped: 'cyan' as const } } }
   const snapshot = { ledger, error: null }
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), convert }, null, snapshot)
   const action = (id: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')
   action('garage-paint-tab')?.click()
   expect(action('paint-convert-select-cyan')).toBeNull()
   action('garage-collection-tab')?.click()
+  expect(action('paint-convert-select-turquoise')).toBeNull()
   expect(action('paint-convert-select-violet')).toBeNull()
   expect(action('paint-convert-select-silver')).toBeNull()
   requireFixture(action('paint-convert-select-cyan')).click()
   expect(action('paint-convert-open')).not.toBeNull()
-  expect(modal.textContent).toContain('100 Lime cans → 1 Turquoise can')
+  expect(modal.textContent).toContain('10 Lime cans → 1 Turquoise can')
   requireFixture(action('paint-convert-open')).click()
   expect(modal.textContent).toContain('Are you sure?')
   requireFixture(action('paint-convert-no')).click()
