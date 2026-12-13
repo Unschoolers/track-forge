@@ -5,13 +5,15 @@ import { createAnnouncementPanel } from '@/ui/admin/announcementPanel'
 afterEach(() => vi.restoreAllMocks())
 describe('admin announcement composer', () => {
   it('displays the audience and retracts an announcement only after confirmation', async () => {
-    const item = { id: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Thanks', body: 'Enjoy!', sprayCans: 3, createdAt: 1800000000000, state: 'sent', audience: 9, delivered: 9 }
+    const item = { id: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Thanks', body: 'Enjoy!', sprayCans: 3, createdAt: 1800000000000, state: 'sent', audience: 9, delivered: 0 }
     const request = vi.fn().mockResolvedValueOnce({ audience: 9, items: [item] }).mockResolvedValueOnce(undefined).mockResolvedValueOnce({ audience: 9, items: [] })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const panel = createAnnouncementPanel(request, () => true)
     await panel.refresh()
     expect(panel.element.textContent).toContain('9 eligible players')
     expect(panel.element.textContent).toContain('3 spray cans per player')
+    expect(panel.element.querySelector('.admin-announcement-history h2')?.textContent).toBe('Announcement history')
+    expect(panel.element.textContent).toContain('Published · 9 eligible')
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcement-delete"]')?.click()
     expect(request).toHaveBeenCalledTimes(1)
     confirm.mockReturnValue(true)
@@ -41,6 +43,8 @@ it('keeps the composer closed by default and previews message and gift without s
   expect(preview?.textContent).toContain('Race weekend')
   expect(preview?.textContent).toContain('Enjoy the Cup!')
   expect(preview?.textContent).toContain('2 random spray cans')
+  expect(compose?.querySelector('.admin-announcement-fields')).not.toBeNull()
+  expect(panel.element.querySelector('.admin-announcement-history')).not.toBeNull()
   expect(request).toHaveBeenCalledTimes(1)
 })
 

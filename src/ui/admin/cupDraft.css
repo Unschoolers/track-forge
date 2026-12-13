@@ -1,0 +1,39 @@
+.admin-cup-studio { gap: 1.25rem; }
+.admin-cup-composer { display: grid; gap: .2rem; }
+.admin-cup-step { margin: 1rem 0 .25rem !important; padding-top: .75rem; border-top: 1px solid var(--color-line); }
+.admin-cup-rounds { min-width: 0; margin: .8rem 0; padding: .25rem .85rem .85rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); }
+.admin-cup-rounds legend { padding-inline: .35rem; font-weight: 700; }
+.admin-cup-rounds .admin-announcement-field { margin-block: .5rem; }
+.admin-cup-private-badge { display: inline-flex; width: fit-content; margin: .5rem 0 .1rem !important; padding: .2rem .55rem; border: 1px solid var(--color-line); border-radius: 999px; color: var(--tf-accent); font-size: .7rem; font-weight: 750; letter-spacing: .08em; }
+.admin-cup-draft { display: grid; gap: .35rem; }
+.admin-cup-readiness { margin-top: .2rem !important; color: var(--color-muted); font-size: .85rem; }
+.admin-cup-track-order { display: grid; gap: .4rem; margin: .25rem 0; padding: 0; list-style: none; }
+.admin-cup-track-order li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: .5rem; align-items: baseline; padding: .45rem .55rem; border-left: 2px solid var(--tf-accent); background: color-mix(in srgb, var(--color-panel) 75%, transparent); }
+.admin-cup-track-order span { font-size: .68rem; letter-spacing: .06em; }
+.admin-cup-track-order strong { min-width: 0; overflow-wrap: anywhere; }
+.admin-cup-section { display: grid; gap: .65rem; }
+.admin-cup-section > h2 { margin: 0; font-size: 1.2rem; }
+.admin-cup-section > p { margin: -.3rem 0 0; }
+.admin-cup-review { display: grid; gap: .5rem; }
+.admin-cup-studio .admin-actions { gap: .45rem; }
+.admin-cup-studio .admin-actions .tf-menu-action { min-width: 0; }
+@media (min-width: 760px) {
+  .admin-cup-composer { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
+  .admin-cup-composer > .admin-kicker, .admin-cup-composer > h2, .admin-cup-composer > p,
+  .admin-cup-composer > .admin-cup-step, .admin-cup-composer > fieldset,
+  .admin-cup-composer > .admin-cup-review, .admin-cup-composer > [data-action="admin-cup-preview"],
+  .admin-cup-composer > [data-action="admin-cup-save"] { grid-column: 1 / -1; }
+  .admin-cup-composer > .admin-cup-step { margin-top: .6rem !important; }
+  .admin-cup-rounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: .85rem; }
+  .admin-cup-rounds legend { grid-column: 1 / -1; }
+}
+.admin-cup-composer > .admin-cup-step:first-child { border: 0; margin-top: 0 !important; padding-top: 0; }
+.admin-cup-rounds input::file-selector-button {
+  background: var(--color-panel);
+  color: var(--color-text);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  padding: .4rem .6rem;
+  margin-inline-end: .6rem;
+  cursor: pointer;
+}

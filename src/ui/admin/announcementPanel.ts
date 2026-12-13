@@ -1,5 +1,6 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { announcementId } from '@/domain/progression/inbox'
+import './announcement.css'
 import { decodeLiveChallenge, type LiveChallenge } from '@/domain/progression/liveChallenge'
 import { createLiveChallengeFields, describeLiveChallenge } from './liveChallengeFields'
 
@@ -33,14 +34,14 @@ function decodeList(value: unknown): { audience: number; items: Announcement[] }
 }
 
 export function createAnnouncementPanel(request: AdminRequest, current: () => boolean) {
-  const panel = element('div', 'admin-list')
-  const compose = createUiSurface('section', 'admin-case', 'dense')
+  const panel = element('div', 'admin-list admin-announcements')
+  const compose = createUiSurface('section', 'admin-case admin-announcement-compose', 'dense')
   const title = element('input', 'admin-announcement-input')
   title.maxLength = 100
   title.required = true
   const body = element('textarea', 'admin-announcement-input')
   body.maxLength = 1000
-  body.rows = 5
+  body.rows = 4
   body.required = true
   const cans = element('input', 'admin-announcement-input')
   cans.type = 'number'
@@ -71,7 +72,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     hideComposer()
   }, 'tf-menu-action')
   const liveChallenge = createLiveChallengeFields()
-  const preview = createUiSurface('section', 'admin-message-preview', 'dense')
+  const preview = createUiSurface('section', 'admin-message-preview admin-announcement-preview', 'dense')
   const previewTitle = element('strong')
   const previewBody = element('p', 'admin-announcement-body')
   const previewGift = element('p', 'admin-muted')
@@ -148,19 +149,24 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   }
   const cancelEdit = button('Cancel edit', 'admin-announcement-cancel-edit', () => { resetComposer(); hideComposer(); setBusy(false) }, 'tf-menu-action')
   cancelEdit.hidden = true
-  compose.append(composerHeading,
-    label('Title', title), label('Message', body), label('Spray cans per player (optional, max 100)', cans),
-    element('p', 'admin-muted', 'Players receive random cans using the normal rarity rules. Gifts must be claimed in their inbox.'),
-    liveChallenge.element, preview)
+  const composeFields = element('div', 'admin-announcement-fields')
+  composeFields.append(label('Title', title), label('Message', body), label('Spray cans per player (optional, max 100)', cans),
+    element('p', 'admin-muted admin-announcement-help', 'Random cans use normal rarity rules. Players claim gifts in their inbox.'))
+  composeFields.append(liveChallenge.element)
+  compose.append(composerHeading, composeFields, preview)
   updatePreview()
   validateFields()
   const composerActions = element('div', 'admin-actions')
   composerActions.append(send, cancelEdit, closeComposer)
   compose.append(composerActions)
   compose.hidden = true
+  const historySection = createUiSurface('section', 'admin-announcement-history', 'dense')
   const historyHeader = element('div', 'admin-section-heading')
-  historyHeader.append(element('h2', '', 'Announcements'), newAnnouncement)
-  panel.append(historyHeader, audienceLabel, status, compose, history)
+  historyHeader.append(element('div', 'admin-announcement-history-title', ''), newAnnouncement)
+  historyHeader.firstElementChild?.append(element('h2', '', 'Announcement history'), audienceLabel)
+  history.append(element('p', 'admin-empty', 'Loading announcements…'))
+  historySection.append(historyHeader, history)
+  panel.append(status, compose, historySection)
 
   function showComposer() {
     compose.hidden = false
@@ -189,14 +195,17 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     history.replaceChildren()
     if (!items.length) history.append(element('p', 'admin-empty', 'No announcements yet. Create one to reach your players.'))
     for (const item of items) {
-      const row = createUiSurface('article', 'admin-case', 'dense')
-      row.append(element('h3', '', item.title), element('p', 'admin-announcement-body', item.body),
-        element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.audience + ' eligible · lazy delivery'),
-        element('p', 'admin-muted', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans + ' spray cans per player · random · ' + item.state))
+      const row = createUiSurface('article', 'admin-case admin-announcement-row', 'dense')
+      const summary = element('div', 'admin-announcement-row-summary')
+      const delivery = item.state === 'sending' ? 'Sending · ' + item.audience + ' eligible' : 'Published · ' + item.audience + ' eligible'
+      summary.append(element('div', '', ''), element('span', 'admin-announcement-state', delivery))
+      summary.firstElementChild?.append(element('h3', '', item.title), element('p', 'admin-muted', new Date(item.createdAt).toLocaleString()))
+      row.append(summary, element('p', 'admin-announcement-body admin-announcement-history-body', item.body),
+        element('p', 'admin-muted admin-announcement-gift', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans ? item.sprayCans + ' spray cans per player' : 'No gift attached'))
       const menu = element('details', 'admin-row-actions')
       menu.append(element('summary', '', 'Manage announcement'))
       const controls = element('div', 'admin-actions')
-      if (item.state === 'sending') row.append(button('Resume sending', 'admin-announcement-resume', () => { void publish(item) }, 'tf-menu-action tf-menu-action--primary'))
+      if (item.state === 'sending') controls.append(button('Resume sending', 'admin-announcement-resume', () => { void publish(item) }, 'tf-menu-action tf-menu-action--primary'))
       if (item.state === 'sent') controls.append(button('Edit title / message', 'admin-announcement-edit', () => beginEdit(item), 'tf-menu-action'))
       controls.append(button('Delete for everyone', 'admin-announcement-delete', () => { void retract(item) }, 'tf-menu-action button-danger'))
       menu.append(controls)
@@ -208,7 +217,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     const data = decodeList(await request())
     if (!current()) return
     audience = data.audience
-    audienceLabel.textContent = audience + ' eligible players · connected or active in the last 90 days'
+    audienceLabel.textContent = audience + ' eligible players · estimated from the last 90 days'
     showRows(data.items)
   }
   async function load() {
