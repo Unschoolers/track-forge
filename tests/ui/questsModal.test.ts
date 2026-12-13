@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { createQuestsModal } from '@/ui/modals/questsModal'
+import { CLAIM_GRACE_MS, eventEndsAt, type LiveEventProgress } from '@/domain/progression/liveChallenge'
 
 it('shows progress and only makes completed unclaimed spray cans redeemable', () => {
   const now = Date.UTC(2026, 10, 23)
@@ -131,7 +132,7 @@ it('shows live event progress and enables claiming only completed unclaimed rewa
       id: 'weekend-sprint',
       title: 'Weekend Sprint',
       startsAt: now - 60_000,
-      challenge: { objective: 'win' as const, car: null, target: 3, durationHours: 24, rewardColor: 'blue' as const, rewardCount: 2 },
+      challenge: { objective: 'win' as const, car: 'red' as const, target: 3, durationHours: 24, rewardColor: 'gold' as const, rewardCount: 2 },
       count: 2,
       claimed: false,
     }
@@ -144,6 +145,7 @@ it('shows live event progress and enables claiming only completed unclaimed rewa
     expect(modal.querySelectorAll('.live-event-row')).toHaveLength(3)
     expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('Win 3 races')
     expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('2/3 complete')
+    expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('Red car · Super rare · Gold paint')
     expect(modal.querySelectorAll('[data-action^="claim-live-event-"]')).toHaveLength(1)
     modal.querySelector<HTMLButtonElement>('[data-action="claim-live-event-weekend-sprint"]')?.click()
     expect(claimEvent).toHaveBeenCalledExactlyOnceWith('weekend-sprint')
@@ -162,4 +164,36 @@ it('shows event loading and event service errors accessibly', () => {
   const failed = createQuestsModal({ ledger, error: null, eventsError: 'Events could not load.' }, vi.fn(), vi.fn())
   expect(failed.querySelector('.quest-live-events-error')?.getAttribute('role')).toBe('alert')
   expect(failed.textContent).toContain('Events could not load.')
+})
+
+
+it('shows the event end separately from the grace period and keeps completed rewards claimable', () => {
+  const now = Date.UTC(2026, 11, 1, 12)
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
+  try {
+    const pastEvent: LiveEventProgress = {
+      id: 'ended-sprint',
+      title: 'Ended Sprint',
+      startsAt: now - 48 * 60 * 60 * 1000,
+      challenge: { objective: 'finish', car: null, target: 2, durationHours: 24, rewardColor: 'red', rewardCount: 1 },
+      count: 1,
+      claimed: false,
+    }
+    const endsAt = eventEndsAt(pastEvent)
+    const incompleteModal = createQuestsModal({
+      ledger: newQuestLedger(now), error: null, liveEvents: [pastEvent],
+    }, vi.fn(), vi.fn())
+    expect(incompleteModal.querySelector('.live-event-status')?.textContent).toBe('Event ended')
+    expect(incompleteModal.querySelector('[data-action^="claim-live-event-"]')).toBeNull()
+
+    vi.setSystemTime(endsAt + CLAIM_GRACE_MS - 60_000)
+    const completedModal = createQuestsModal({
+      ledger: newQuestLedger(now), error: null, liveEvents: [{ ...pastEvent, count: 2 }],
+    }, vi.fn(), vi.fn(), undefined, undefined, undefined, undefined, vi.fn())
+    expect(completedModal.querySelector('.live-event-status')?.textContent).toContain('Reward ready · claim within')
+    expect(completedModal.querySelector('[data-action="claim-live-event-ended-sprint"]')).not.toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })
