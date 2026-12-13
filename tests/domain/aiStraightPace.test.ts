@@ -5,6 +5,7 @@ import { createAiDriverState } from '@/domain/race/ai/aiState'
 import { rivalCatchUp } from '@/domain/race/ai/catchUp'
 import { stepRace } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
+import { PLAYER_TUNING_REVISION, resolvePlayerTuning } from '@/domain/race/playerTuning'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
@@ -82,6 +83,32 @@ describe('straight-line rival pace', () => {
   )
 })
 
+describe('upgraded Green against a leading stock Green', () => {
+  it.each([false, true])('cannot out-accelerate the upgraded player on asphalt (reverse=%s)', reversed => {
+    const path = straightCircuit('street')
+    const playerPhysics = resolvePlayerTuning('green', {
+      revision: PLAYER_TUNING_REVISION,
+      allocation: { speed: 10, acceleration: 10, handling: 2, braking: 2, offroad: 1 },
+    })
+    const race = createRace({ path, playerCar: 'green', playerPhysics, reversed,
+      difficulty: 'hard', laps: 1, recoveryCheckpoints: [0.25, 0.5, 0.75] })
+    const [player, rival] = race.vehicles
+    const distance = (forward: number) => reversed ? 3_100 - forward : forward
+    const leading: RaceState = {
+      ...race, phase: 'running',
+      vehicles: [
+        onStraight(race, requireFixture(player), distance(650), -20, 160),
+        onStraight(race, requireFixture(rival), distance(900), 20, 160),
+      ],
+    }
+    expect(rivalCatchUp(leading, requireFixture(leading.vehicles[1]))).toBeUndefined()
+    for (const frames of [60, 180]) {
+      const [driven, ai] = run(leading, frames)
+      expect(requireFixture(driven).speed).toBeGreaterThan(requireFixture(ai).speed)
+    }
+  })
+})
+
 describe('rival catch-up', () => {
   const path: RoadPath = straightCircuit('street')
 
@@ -102,11 +129,11 @@ describe('rival catch-up', () => {
     }
   }
 
-  it.each([false, true])('helps distant trailing rivals with the same 12%% cap in reverse=%s',
+  it.each([false, true])('helps distant trailing rivals without exceeding the five-percent cap in reverse=%s',
     (reversed) => {
       const [player, rival] = run(arranged(reversed), 90)
-      expect(requireFixture(rival).speed).toBeGreaterThan(requireFixture(player).speed + 3)
-      expect(requireFixture(rival).speed).toBeLessThanOrEqual(requireFixture(player).speed * 1.12)
+      expect(requireFixture(rival).speed).toBeGreaterThan(requireFixture(player).speed)
+      expect(requireFixture(rival).speed).toBeLessThanOrEqual(requireFixture(player).speed * 1.05)
     },
   )
 
