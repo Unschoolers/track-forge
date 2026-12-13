@@ -35,13 +35,29 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
   return true
 }
 
+type GarageMode = boolean | 'pause' | 'weekly-cup'
+
+function garageModePresentation(mode: GarageMode, car: CarId) {
+  const weeklyPreparation = mode === 'weekly-cup'
+  const tuneOnly = mode === true || weeklyPreparation
+  const pauseRetry = mode === 'pause'
+  const saveOnStart = pauseRetry || weeklyPreparation
+  return {
+    weeklyPreparation, tuneOnly, saveOnStart,
+    title: weeklyPreparation ? `Tune ${CAR_SPECS[car].name} Car` : tuneOnly ? 'Tune car' : 'Garage',
+    subtitle: weeklyPreparation ? 'Weekly Cup preparation' : '',
+    startLabel: weeklyPreparation ? 'Start Weekly Cup' : pauseRetry ? 'Retry' : 'Race again',
+    startAction: weeklyPreparation ? 'start-weekly-cup' : 'garage-race-again',
+    saveStyle: saveOnStart ? 'secondary' as const : 'primary' as const,
+    startStyle: saveOnStart ? 'primary' as const : 'secondary' as const,
+  }
+}
+
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
-  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: boolean | 'pause' | 'weekly-cup' = false): HTMLElement {
-  const weeklyPreparation = rematch === 'weekly-cup'
-  const tuneOnly = rematch === true || weeklyPreparation
-  const frame = createModalFrame(weeklyPreparation ? `Tune ${CAR_SPECS[initialCar].name} Car` : tuneOnly ? 'Tune car' : 'Garage',
-    weeklyPreparation ? 'Weekly Cup preparation' : '', requestBack, 'garage-modal', 'screen')
+  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: GarageMode = false): HTMLElement {
+  const { weeklyPreparation, tuneOnly, saveOnStart, title: modeTitle, subtitle, startLabel, startAction, saveStyle, startStyle } = garageModePresentation(rematch, initialCar)
+  const frame = createModalFrame(modeTitle, subtitle, requestBack, 'garage-modal', 'screen')
   let paintSnapshot = initialPaint
   let neonColor = initialNeon
   let activeTab: GarageTab = showCards && !tuneOnly ? 'outfits' : 'performance'
@@ -151,15 +167,12 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   reset.setAttribute('aria-label', 'Reset selected car')
   const status = element('p', 'garage-save-status')
   status.setAttribute('role', 'status')
-  const pauseRetry = rematch === 'pause'
-  const saveOnStart = pauseRetry || weeklyPreparation
-  const startLabel = weeklyPreparation ? 'Start Weekly Cup' : pauseRetry ? 'Retry' : 'Race again'
   let retrySaveRequired = false
-  const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, saveOnStart ? 'secondary' : 'primary')
-  const raceAgain = createMenuAction(startLabel, weeklyPreparation ? 'start-weekly-cup' : 'garage-race-again', () => {
+  const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, saveStyle)
+  const raceAgain = createMenuAction(startLabel, startAction, () => {
     if ((CAR_IDS.some(changed) || retrySaveRequired) && (!saveOnStart || !saveDraft())) return
     actions.raceAgain?.()
-  }, saveOnStart ? 'primary' : 'secondary')
+  }, startStyle)
   const confirmation = createUiSurface('section', 'garage-leave-confirmation')
   confirmation.hidden = true
   const keep = createMenuAction('Keep editing', 'garage-keep-editing', cancelBack)
