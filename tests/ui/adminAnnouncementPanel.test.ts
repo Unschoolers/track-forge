@@ -63,17 +63,29 @@ describe('announcement submission validation', () => {
 
   it('explains the invalid 300-can reward and missing message next to the submit button', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const { request, compose, cans, send } = await openComposer()
+    const { request, compose, body, cans, send } = await openComposer()
     cans.value = '300'
     cans.dispatchEvent(new Event('input'))
     expect(compose.querySelector('.admin-message-preview')?.textContent).toContain('Invalid reward')
+    expect(cans.getAttribute('aria-invalid')).toBe('true')
+    expect(cans.parentElement?.querySelector('.admin-announcement-field-error')?.textContent).toContain('0–100')
     send.click()
     const status = compose.querySelector('[role="status"]')
+    expect(status?.classList.contains('admin-announcement-error-summary')).toBe(true)
+    expect(status?.textContent).toContain('Cannot send announcement.')
+    expect(body.getAttribute('aria-invalid')).toBe('true')
     expect(status?.textContent).toContain('Enter a message.')
     expect(status?.textContent).toContain('0–100 whole spray cans')
     expect(status?.nextElementSibling?.contains(send)).toBe(true)
     expect(confirm).not.toHaveBeenCalled()
     expect(request).toHaveBeenCalledTimes(1)
+    cans.value = '100'
+    body.value = 'Enjoy!'
+    for (const field of [cans, body]) field.dispatchEvent(new Event('input'))
+    expect(cans.hasAttribute('aria-invalid')).toBe(false)
+    expect(body.hasAttribute('aria-invalid')).toBe(false)
+    expect(status?.textContent).toBe('')
+    expect(status?.classList.contains('admin-announcement-error-summary')).toBe(false)
   })
 
   it.each(['', '100'])('allows a valid message with optional reward quantity "%s"', async (quantity) => {
