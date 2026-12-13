@@ -54,8 +54,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   const composerHeading = element('h2', '', 'New announcement')
   const newAnnouncement = button('New announcement', 'admin-announcements-new', () => {
     if (busy || !current()) return
-    compose.hidden = false
-    newAnnouncement.hidden = true
+    showComposer()
     title.focus()
   }, 'tf-menu-action tf-menu-action--primary')
   const closeComposer = button('Close composer', 'admin-announcements-close', () => {
@@ -69,10 +68,15 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   const previewBody = element('p', 'admin-announcement-body')
   const previewGift = element('p', 'admin-muted')
   preview.append(element('p', 'admin-kicker', 'PLAYER INBOX PREVIEW'), previewTitle, previewBody, previewGift)
+  function validGiftQuantity() {
+    const quantity = Number(cans.value)
+    return !cans.validity.badInput && Number.isSafeInteger(quantity) && quantity >= Number(cans.min) && quantity <= Number(cans.max)
+  }
   function updatePreview() {
     previewTitle.textContent = title.value.trim() || 'Announcement title'
     previewBody.textContent = body.value.trim() || 'Your message appears here.'
-    previewGift.textContent = cans.value && cans.checkValidity() && Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
+    previewGift.textContent = !validGiftQuantity() ? 'Invalid reward: enter 0–100 whole spray cans.' :
+      Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
   }
   for (const field of [title, body, cans]) field.addEventListener('input', updatePreview)
   updatePreview()
@@ -86,7 +90,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   const cancelEdit = button('Cancel edit', 'admin-announcement-cancel-edit', () => { resetComposer(); hideComposer(); setBusy(false) }, 'tf-menu-action')
   cancelEdit.hidden = true
   compose.append(composerHeading,
-    label('Title', title), label('Message', body), label('Spray cans per player (optional)', cans),
+    label('Title', title), label('Message', body), label('Spray cans per player (optional, max 100)', cans),
     element('p', 'admin-muted', 'Players receive random cans using the normal rarity rules. Gifts must be claimed in their inbox.'),
     preview)
   const composerActions = element('div', 'admin-actions')
@@ -97,7 +101,13 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   historyHeader.append(element('h2', '', 'Announcements'), newAnnouncement)
   panel.append(historyHeader, audienceLabel, status, compose, history)
 
+  function showComposer() {
+    compose.hidden = false
+    newAnnouncement.hidden = true
+    compose.insertBefore(status, composerActions)
+  }
   function hideComposer() {
+    panel.insertBefore(status, compose)
     compose.hidden = true
     newAnnouncement.hidden = false
     newAnnouncement.focus()
@@ -148,8 +158,13 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   }
   async function start() {
     if (editing) { await saveEdit(editing); return }
-    if (busy || !current() || audience === undefined || !title.value.trim() || !body.value.trim() || !cans.value.trim() || !cans.checkValidity()) {
-      status.textContent = 'Enter a title, message and valid attachment quantity.'
+    if (busy || !current() || audience === undefined || audience === 0) return
+    const errors = []
+    if (!title.value.trim()) errors.push('Enter a title.')
+    if (!body.value.trim()) errors.push('Enter a message.')
+    if (!validGiftQuantity()) errors.push('Enter 0–100 whole spray cans, or leave blank for no reward.')
+    if (errors.length) {
+      status.textContent = errors.join(' ')
       return
     }
     const sprayCans = Number(cans.value)
@@ -199,8 +214,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     composerHeading.textContent = 'Edit sent announcement'
     send.textContent = 'Save changes'
     cancelEdit.hidden = false
-    compose.hidden = false
-    newAnnouncement.hidden = true
+    showComposer()
     updatePreview()
     status.textContent = 'Only the text changes. Recipients and gifts stay unchanged.'
     setBusy(false)
