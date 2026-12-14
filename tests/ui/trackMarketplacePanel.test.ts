@@ -61,8 +61,11 @@ function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true
   const { cloud, client } = fixture()
   if (existing) cloud.findPublicTrack.mockResolvedValue(mine)
   const close = () => root.remove()
-  const root = createTrackPublicationModal(client, track, close, savedGhost,
-    { ready, code: ready ? 'ready' : 'open-loop', message: ready ? 'Ready' : 'Close the circuit' }, onPublishedCode)
+  const root = createTrackPublicationModal({
+    client, track, close, ghost: savedGhost,
+    validation: { ready, code: ready ? 'ready' : 'open-loop', message: ready ? 'Ready' : 'Close the circuit' },
+    onPublishedCode,
+  })
   document.body.append(root)
   return { root, cloud }
 }

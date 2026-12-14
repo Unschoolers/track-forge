@@ -744,8 +744,11 @@ export class DomUiHost implements UiHost {
   private renderTrackPublicationOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-publication' }>, close: () => void): HTMLElement | undefined {
     const track = overlay.track
     const path = this.runtime.geometry.get(track).path
-    return createTrackPublicationModal(this.runtime.cloudProgress, track, close, this.creatorGhostForTrack(track), validateTrack(track, path.totalLength, path),
-      shortCode => this.controller.persistPublishedShortCode?.(track.id, shortCode))
+    return createTrackPublicationModal({
+      client: this.runtime.cloudProgress, track, close, ghost: this.creatorGhostForTrack(track),
+      validation: validateTrack(track, path.totalLength, path),
+      onPublishedCode: shortCode => this.controller.persistPublishedShortCode?.(track.id, shortCode),
+    })
   }
   private renderNearbyOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'nearby' }>, close: () => void): HTMLElement | undefined {
     const nearby = this.runtime.nearby
