@@ -1,4 +1,4 @@
-import type { RankedPublication } from '@/application/race/rankedRaceFlow'
+import type { MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
@@ -17,7 +17,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
-  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void>
+  importMarketplaceTrack?(request: MarketplaceImportRequest): Promise<void>
   importInboxChallenge?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, messageId: string): Promise<void>
   persistPublishedShortCode?(id: TrackId, shortCode: string): Promise<void>
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe

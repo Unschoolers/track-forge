@@ -1,0 +1,45 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { isWeeklyCupId, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { isRemoteCupCourseId } from '../../../src/domain/race/remoteCupCourse.js'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { allowedOrigin, HttpError, response } from './http.js'
+import { isDigest } from './trackBackup.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
+
+function courseRequest(request: HttpRequest, now: number) {
+  const rawWeek = request.query.get('week')
+  const week = Number(rawWeek)
+  const revision = request.query.get('revision')
+  const trackId = request.query.get('trackId')
+  if (!isWeeklyCupId(week) || rawWeek !== String(week) || week > weeklyCupId(now) ||
+      !isDigest(revision) || !isRemoteCupCourseId(trackId)) throw new HttpError(400, 'Invalid Cup course request.')
+  return { week, revision, trackId }
+}
+
+/** Stored candidates are not public: only the selected manifest grants access. */
+export async function weeklyCupCourseHandler(request: HttpRequest, context: InvocationContext) {
+  let origin: string | undefined
+  try {
+    origin = allowedOrigin(request)
+    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+    if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(503, 'Cloud service temporarily unavailable.')
+    const config = getConfig()
+    await gameUser(request, config.googleClientId)
+    const { week, revision, trackId } = courseRequest(request, Date.now())
+    const manifest = await readCupManifest(config, week)
+    if (!manifest || manifest.revision !== revision || !manifest.snapshot.trackIds.includes(trackId))
+      throw new HttpError(404, 'Cup course unavailable.')
+    const course = await readRemoteCupCourse(config, trackId)
+    if (!course) throw new Error('Published Cup course is missing.')
+    return response(200, course, origin)
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    context.error('Weekly Cup course unavailable', error instanceof Error ? error.name : 'Unknown error')
+    return response(503, { error: 'Weekly Cup course unavailable.' }, origin)
+  }
+}
+app.http('trackForgeWeeklyCupCourse', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/weekly-cup/course', handler: weeklyCupCourseHandler })

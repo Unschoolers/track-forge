@@ -42,19 +42,37 @@ function fixture(kind: Kind = 'track') {
     if (!current || options.accessCondition.type !== 'IfMatch' || current._etag !== options.accessCondition.condition) throw { statusCode: 412 }
     put(row, pk)
   })
-  const query = vi.fn((spec: { query: string; parameters: { name: string; value: string }[] }, options: { partitionKey: string }) => {
+  const query = vi.fn((spec: { query: string; parameters: { name: string; value: string }[] }, options: { partitionKey: string; maxItemCount?: number }) => {
     const params = Object.fromEntries(spec.parameters.map(p => [p.name, p.value]))
-    const selected = [...rows.entries()].filter(([address, row]) =>
+    const all = [...rows.entries()].filter(([address, row]) =>
       address.startsWith(options.partitionKey + ':') && row.kind === params['@kind'] && row.userId === params['@user'] &&
       (params['@key'] === undefined || row.key === params['@key']) &&
+      (params['@createdAt'] === undefined || row.createdAt === Number(params['@createdAt'])) &&
       (params['@after'] === undefined || row.key > params['@after']) &&
       (params['@id'] === undefined || (row.schemaVersion === 2 && row.versionId === params['@id'])))
       .map(([, row]) => structuredClone(row))
-      .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
-    // Deliberately split versions of the same key across Cosmos pages.
+    let selected: (Row | string)[]
+    if (spec.query.includes('DISTINCT VALUE c.key')) {
+      selected = [...new Set(all.filter(row => row.schemaVersion === undefined).map(row => row.key))].sort()
+    } else if (spec.query.includes('SELECT TOP 1') && spec.query.includes('ORDER BY c.id DESC')) {
+      selected = [...all.filter(row => row.schemaVersion === undefined)].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 1)
+    } else if (spec.query.includes('ORDER BY c.createdAt DESC')) {
+      selected = [...all.filter(row => row.schemaVersion === undefined)].sort((a, b) => b.createdAt - a.createdAt)
+    } else if (spec.query.includes('IS_DEFINED(c.schemaVersion)') && spec.query.includes('ORDER BY c.key ASC')) {
+      selected = all.filter(row => row.schemaVersion !== undefined).sort((a, b) => a.key.localeCompare(b.key))
+    } else {
+      selected = all
+    }
+    const limit = Number(spec.query.match(/SELECT (?:DISTINCT )?TOP (\d+)/)?.[1])
+    if (Number.isSafeInteger(limit)) selected = selected.slice(0, limit)
     let offset = 0
-    return { fetchAll: async () => ({ resources: selected }), hasMoreResults: () => offset < selected.length,
-      fetchNext: async () => ({ resources: selected.slice(offset, ++offset), requestCharge: 1.5 }) }
+    const pageSize = options.maxItemCount ?? selected.length
+    return { fetchAll: async () => ({ resources: selected, requestCharge: 1.5 }), hasMoreResults: () => offset < selected.length,
+      fetchNext: async () => {
+        const resources = selected.slice(offset, offset + pageSize)
+        offset += resources.length
+        return { resources, requestCharge: 1.5 }
+      } }
   })
   vi.mocked(cosmosContainer).mockReturnValue({
     items: { create, query },
@@ -141,6 +159,21 @@ it('rejects stale and conflicting saves without losing the current snapshot; ide
   expect(f.rows.size).toBe(1)
 })
 
+it('acknowledges a retried ETag replace when the first transient failure committed the same snapshot', async () => {
+  const f = fixture()
+  const first = (await f.post('local', '{"value":1}', null)).jsonBody as Item
+  const replace = f.replace.getMockImplementation()
+  f.replace.mockImplementationOnce(async (...args) => {
+    await replace?.(...args)
+    throw { statusCode: 503, retryAfterInMs: 0 }
+  })
+  const result = await f.post('local', '{"value":2}', first.hash)
+  expect(result.status).toBe(200)
+  expect((result.jsonBody as Item).hash).toBe(digest('{"value":2}'))
+  expect(f.replace).toHaveBeenCalledTimes(2)
+  expect(f.rows.size).toBe(1)
+})
+
 it('returns at most 25 distinct latest keys, including when a legacy key spans Cosmos pages', async () => {
   const f = fixture('ghost')
   for (let i = 0; i < 28; i++) {
@@ -212,14 +245,51 @@ it('allows opt-in 100-key pages while retaining the old APK limit', async () => 
   expect(second.cursor).toBeUndefined()
 })
 
+it('pages canonical and DISTINCT legacy keys without materializing repeated legacy history', async () => {
+  const f = fixture()
+  for (let i = 1; i <= 400; i++) f.legacy('history', JSON.stringify({ i }), i)
+  for (let i = 0; i < 25; i++) f.legacy(`key-${String(i).padStart(2, '0')}`, '{}', 1)
+  const first = (await f.list()).jsonBody as Page
+  expect(first.items).toHaveLength(25)
+  expect(first.cursor).toBe('latest:key-23')
+  expect(f.query.mock.calls.map(([spec]) => spec.query)).toContain(
+    'SELECT DISTINCT VALUE c.key FROM c WHERE c.kind = @kind AND c.userId = @user AND NOT IS_DEFINED(c.schemaVersion) ORDER BY c.key ASC',
+  )
+  expect(f.query.mock.calls.some(([spec]) => spec.query.includes('SELECT TOP 2') && spec.query.includes('ORDER BY c.createdAt DESC'))).toBe(true)
+  expect(context.log).toHaveBeenCalledWith('Personal sync listing metrics', expect.objectContaining({
+    pageSize: 25, currentCandidates: 0, legacyKeys: 26, legacyLookups: 25, retrievedRows: 52, queryCount: 26,
+  }))
+  const next = await f.list(first.cursor)
+  expect(((next.jsonBody as Page).items).map(item => item.key)).toEqual(['key-24'])
+  expect(f.query.mock.calls.filter(([spec]) => spec.query.includes('ORDER BY c.key ASC')).slice(-2)
+    .every(([spec]) => spec.parameters.some(p => p.name === '@after' && p.value === 'key-23'))).toBe(true)
+})
+
+it('uses the legacy createdAt then ID ordering when timestamps tie', async () => {
+  const f = fixture()
+  const first = f.legacy('same-key', '{"value":1}', 7)
+  const second = f.legacy('same-key', '{"value":2}', 7)
+  const expected = first.id > second.id ? first : second
+  expect((await f.list()).jsonBody).toMatchObject({ items: [{ hash: expected.hash }] })
+  expect(f.query.mock.calls.some(([spec]) => spec.query.includes('c.createdAt = @createdAt') && spec.query.includes('ORDER BY c.id DESC'))).toBe(true)
+})
+
+it('fails closed on unsupported defined sync schemas instead of skipping them', async () => {
+  const f = fixture()
+  f.legacy('bad-schema', '{}', 1)
+  const row = [...f.rows.values()][0]
+  if (row) row.schemaVersion = 1
+  expect((await f.list()).status).toBe(503)
+})
+
 it('reports aggregate listing cost and page counts without exposing keys or account identifiers', async () => {
   const f = fixture()
   f.legacy('private-track', '{}', 1)
   f.legacy('private-track', '{"v":2}', 2)
   await f.list()
   expect(context.log).toHaveBeenCalledWith('Personal sync listing metrics', {
-    kind: 'track', pageSize: 25, cosmosPages: 2, retrievedRows: 2, returnedKeys: 1,
-    requestCharge: 3, durationMs: expect.any(Number),
+    kind: 'track', pageSize: 25, currentCandidates: 0, legacyKeys: 1, legacyLookups: 1,
+    retrievedRows: 3, returnedKeys: 1, queryCount: 2, requestCharge: 3, durationMs: expect.any(Number),
   })
   expect(JSON.stringify(vi.mocked(context.log).mock.calls)).not.toContain('private-track')
 })

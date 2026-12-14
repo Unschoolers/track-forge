@@ -23,9 +23,9 @@ function trailingRivals() {
   const race: RaceState = {
     ...base,
     vehicles: [
-      { ...requireFixture(player), lap: 1, nextSector: 4, pathIndex: playerIndex, speed: 200 },
-      { ...requireFixture(near), lap: 1, nextSector: 4, pathIndex: nearIndex, speed: 200 },
-      { ...requireFixture(far), lap: 1, nextSector: 4, pathIndex: farIndex, speed: 200 },
+      { ...requireFixture(player), gridApproach: false, lap: 1, nextSector: 4, pathIndex: playerIndex, speed: 200 },
+      { ...requireFixture(near), gridApproach: false, lap: 1, nextSector: 4, pathIndex: nearIndex, speed: 200 },
+      { ...requireFixture(far), gridApproach: false, lap: 1, nextSector: 4, pathIndex: farIndex, speed: 200 },
     ],
   }
   return { race, sampleSpacing, playerIndex, nearIndex }

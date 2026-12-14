@@ -401,7 +401,7 @@ export class DomUiHost implements UiHost {
     const existing = this.root.querySelector<HTMLElement>('.race-setup-modal')
     if (!existing) return false
     if ((this.racePreparation?.lighting !== (state.raceLighting ?? state.currentTrack?.lighting) || this.racePreparation?.snow !== (state.raceWeather === 'snowstorm'))) this.cancelRacePreparation()
-    this.flyover.begin(state.currentTrack ? 'solo:' + state.currentTrack.id : undefined)
+    this.flyover.begin(state.currentTrack ? `solo:${state.currentTrack.id}` : undefined)
     this.renderOverlay(state, existing)
     this.flyover.end()
     return true
@@ -425,8 +425,8 @@ export class DomUiHost implements UiHost {
     const isRaceSetup = state.overlay.type === 'race-setup' ||
       (state.overlay.type === 'options' && state.overlay.returnTo === 'race-setup')
     const lobbyTrack = state.overlay.type === 'nearby' ? this.runtime.nearby?.snapshot().lobbyTrack : undefined
-    const flyoverKey = isRaceSetup && state.currentTrack ? 'solo:' + state.currentTrack.id
-      : lobbyTrack ? 'nearby:' + lobbyTrack.id : undefined
+    const flyoverKey = isRaceSetup && state.currentTrack ? `solo:${state.currentTrack.id}`
+      : lobbyTrack ? `nearby:${lobbyTrack.id}` : undefined
     this.flyover.begin(flyoverKey)
     this.dialogs.beforeRender(this.root, state.overlay)
     return lobbyTrack
@@ -553,7 +553,7 @@ export class DomUiHost implements UiHost {
       case 'track-publication': return this.renderTrackPublicationOverlay(state.overlay, close)
       case 'track-library': return this.renderTrackLibraryOverlay(state, close)
       case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close)
-      default: throw new Error('Unexpected track overlay: ' + state.overlay.type)
+      default: throw new Error(`Unexpected track overlay: ${state.overlay.type}`)
     }
   }
 
@@ -737,9 +737,7 @@ export class DomUiHost implements UiHost {
     const track = state.currentTrack
     const ghost = track && !isSeededTrack(track) ? this.creatorGhostForTrack(track) : undefined
     return createTrackMarketModal(this.runtime.cloudProgress, close,
-      (content, owner, epoch, isCurrent, shortCode, intent, publication) => (publication
-        ? this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent, publication)
-        : this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent)) ??
+      request => this.controller.importMarketplaceTrack?.(request) ??
         Promise.reject(new Error('Track import is unavailable.')),
       track && ghost ? friend => this.openTrackShare(track, ghost, friend.id) : undefined)
   }
