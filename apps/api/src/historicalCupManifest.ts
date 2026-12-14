@@ -12,6 +12,7 @@ export interface HistoricalCupManifest {
   readonly revision: string
   readonly admission: 'closed'
   readonly snapshot: CupSnapshot
+  readonly displayTitle?: string
   readonly ttl: -1
 }
 

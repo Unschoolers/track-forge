@@ -77,6 +77,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   const review = element('div', 'admin-cup-review')
   const history = element('div', 'admin-list')
   let busy = false
+  let reusedTracks: readonly string[] | undefined
+  const reuseStatus = element('p', 'admin-muted')
   let prepared: { row: Summary; draft: Record<string, unknown> } | undefined
   function resetReview() {
     if (prepared) status.textContent = ''
@@ -114,7 +116,17 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   updateSkins()
   const rounds = element('fieldset', 'admin-cup-rounds')
   rounds.append(element('legend', '', '3 · Add tracks in race order'))
-  files.forEach((file, index) => { rounds.append(field('Round ' + (index + 1) + ' · Track Forge export', file)) })
+  const uploadFields = element('div', 'admin-cup-rounds')
+  files.forEach((file, index) => { uploadFields.append(field('Round ' + (index + 1) + ' · Track Forge export', file)) })
+  const clearReuse = button('Choose different tracks', 'admin-cup-clear-reused', () => {
+    reusedTracks = undefined
+    reuseStatus.textContent = ''
+    uploadFields.hidden = false
+    clearReuse.hidden = true
+    resetReview()
+  }, 'tf-menu-action')
+  clearReuse.hidden = true
+  rounds.append(reuseStatus, clearReuse, uploadFields)
   form.append(
     element('h3', 'admin-cup-step', '1 · Name the event'),
     field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
@@ -126,6 +138,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   historySection.append(element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
     if (busy || !current()) return
+    if (reusedTracks) clearReuse.click()
     date.value = value
     resetReview()
     date.focus()
@@ -138,7 +151,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     for (const control of controls) control.disabled = value
     skin.disabled = value || skin.options.length <= 1
     rank.disabled = value || !skin.value
-    preview.disabled = save.disabled = value
+    preview.disabled = save.disabled = clearReuse.disabled = value
     for (const control of history.querySelectorAll('button')) control.disabled = value
   }
   async function run(work: () => Promise<void>) {
@@ -149,6 +162,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     finally { setBusy(false) }
   }
   function applyPublication(body: Record<string, unknown>) {
+    if (body.action === 'rename-published') { void renameCup(body); return }
     void run(async () => {
       const result = await request(body)
       if (!current()) return
@@ -164,17 +178,65 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
       await Promise.all([load(), calendar?.refresh()])
     })
   }
+  async function renameCup(body: Record<string, unknown>) {
+    await run(async () => {
+      const result = await request(body)
+      if (!current()) return
+      if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
+          !('week' in result) || result.week !== body.week || !('title' in result) || result.title !== body.title)
+        throw new Error('Title update could not be verified. Refresh the calendar.')
+      status.textContent = 'Cup title updated.'
+      await calendar?.refresh()
+    })
+  }
+  async function selectedTrackExports(): Promise<string[]> {
+      const selected = files.map(file => file.files?.[0])
+      if (selected.some(file => !file)) throw new Error('Choose three exported tracks.')
+      if (selected.reduce((sum, file) => sum + (file?.size ?? 0), 0) > 1_500_000) throw new Error('The combined files exceed 1.5 MB.')
+      return Promise.all(selected.map(file => {
+        if (!file) throw new Error('Missing track.')
+        return file.text()
+      }))
+  }
+
+  async function reuseDraft(row: Summary) {
+    await run(async () => {
+      const value = await request({ action: 'open', id: row.id })
+      if (!current()) return
+      const source = decodeCupSummary(value)
+      if (source.id !== row.id || !isCarId(source.definition.car) || source.tracks.some((track, index) => track.revision !== row.tracks[index]?.revision))
+        throw new Error('The source draft changed. Refresh the draft list.')
+      const exports = (value as { files?: unknown }).files
+      if (!Array.isArray(exports) || exports.length !== 3 || exports.some(content => typeof content !== 'string' || !content))
+        throw new Error('Missing frozen track exports.')
+      reusedTracks = [...exports] as string[]
+      title.value = source.definition.title
+      eventId.value = source.definition.id
+      date.value = source.definition.date
+      car.value = source.definition.car
+      car.dispatchEvent(new Event('change'))
+      title.dispatchEvent(new Event('input'))
+      const extra = source.definition.extraReward
+      if (extra && [...skin.options].some(item => item.value === extra.skinId)) {
+        skin.value = extra.skinId
+        rank.value = String(extra.topRank)
+      }
+      resetReview()
+      for (const file of files) file.value = ''
+      uploadFields.hidden = true
+      clearReuse.hidden = false
+      reuseStatus.textContent = 'Reusing frozen rounds: ' + source.tracks.map(track => track.name).join(' · ')
+      status.textContent = 'Choose the featured car and validate. A changed car requires a new private practice receipt before publication.'
+      form.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    })
+    if (current()) car.focus()
+  }
+
   async function validateDraft() {
     resetReview()
     status.textContent = ''
     await run(async () => {
-      const selected = files.map(file => file.files?.[0])
-      if (selected.some(file => !file)) throw new Error('Choose three exported tracks.')
-      if (selected.reduce((sum, file) => sum + (file?.size ?? 0), 0) > 1_500_000) throw new Error('The combined files exceed 1.5 MB.')
-      const tracks = await Promise.all(selected.map(file => {
-        if (!file) throw new Error('Missing track.')
-        return file.text()
-      }))
+      const tracks = reusedTracks ?? await selectedTrackExports()
       const draft = { title: title.value, eventId: eventId.value, date: date.value, car: car.value, tracks,
         ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
       const row = decodeCupSummary(await request({ action: 'preview', draft }))
@@ -224,6 +286,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
         copyStatus.textContent = 'ID selected. Use your device’s Copy action.'
       })
     }, 'tf-menu-action'))
+    actions.append(button('Reuse tracks & edit featured car', 'admin-cup-reuse-draft', () => { void reuseDraft(row) }, 'tf-menu-action'))
     const exports = element('details')
     exports.append(element('summary', 'admin-muted', 'Optional individual track exports'))
     const exportActions = element('div', 'admin-actions')

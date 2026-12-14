@@ -26,6 +26,14 @@ interface RoutePosition extends Vector2 {
   readonly angle: number
 }
 
+function traceClosedPolygon(ctx: CanvasRenderingContext2D, points: readonly Vector2[]): void {
+  for (const [index, point] of points.entries()) {
+    if (index === 0) ctx.moveTo(point.x, point.y)
+    else ctx.lineTo(point.x, point.y)
+  }
+  ctx.closePath()
+}
+
 function drawGroundTexture(ctx: CanvasRenderingContext2D, viewport: GroundViewport, night: boolean, environmentId: TrackEnvironmentId): void {
   // Use the shared base-resolution ground tile cache, never HD ground.
   for (const tile of visibleGroundTilesForViewport(viewport)) {
@@ -192,11 +200,7 @@ export function createRaceFlyoverRenderer(
       for (const ring of waterRings) {
         if (ring.left > player.x + radius || ring.right < player.x - radius ||
           ring.top > player.y + radius || ring.bottom < player.y - radius) continue
-        for (const [index, point] of ring.points.entries()) {
-          if (index === 0) ctx.moveTo(point.x, point.y)
-          else ctx.lineTo(point.x, point.y)
-        }
-        ctx.closePath()
+        traceClosedPolygon(ctx, ring.points)
       }
       ctx.fillStyle = night ? '#183f52' : '#287c9c'
       ctx.fill('evenodd')
@@ -233,11 +237,7 @@ export function createRaceFlyoverRenderer(
       if (primitive.kind === 'ellipse') {
         ctx.ellipse(primitive.x, primitive.y, primitive.radiusX, primitive.radiusY, primitive.rotation ?? 0, 0, Math.PI * 2)
       } else {
-        for (const [index, point] of primitive.points.entries()) {
-          if (index === 0) ctx.moveTo(point.x, point.y)
-          else ctx.lineTo(point.x, point.y)
-        }
-        ctx.closePath()
+        traceClosedPolygon(ctx, primitive.points)
       }
       ctx.fill()
     }
