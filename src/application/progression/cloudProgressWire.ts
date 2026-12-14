@@ -5,7 +5,7 @@ import { validRetirement, type InboxTrackRetirement } from '@/application/librar
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { InboxPage } from '@/domain/progression/inbox'
-import { decodeLiveEvents } from '@/domain/progression/liveEventProgress'
+import { decodeLiveEvents, decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
 export { decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
@@ -334,6 +334,23 @@ function decodeAccountTransaction(raw: unknown, action: string, progress: CloudP
   const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : action === 'paint-convert' ? 'paint-conversion' : action === 'driver-claim' ? 'driver-level-reward' : undefined
   if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
   return transaction
+}
+
+export function decodeLiveEventClaim(raw: unknown, eventId: string) {
+  if (!object(raw)) throw new Error('Invalid live event claim response.')
+  const event = decodeLiveEventProgress(raw.event)
+  const transaction = decodePaintTransaction(raw.transaction)
+  const progress = decodeProgress(raw.progress)
+  if (!transaction || transaction.type !== 'live-event-reward' || !progress ||
+      transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}`) {
+    throw new Error('Invalid live event claim receipt.')
+  }
+  // A retry can recover a durable transaction after the server prunes expired events.
+  if ('event' in raw && (!event || event.id !== eventId || !event.claimed || event.count !== event.challenge.target ||
+      transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount)) {
+    throw new Error('Invalid live event claim receipt.')
+  }
+  return { event: event ?? undefined, transaction, progress }
 }
 
 export function decodeLiveEventList(value: unknown): readonly LiveEventProgress[] {
