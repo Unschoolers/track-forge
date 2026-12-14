@@ -87,7 +87,9 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const view = cupMenuView(state)
   const now = Date.now()
   const weekId = weeklyCupId(now)
-  const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
+  const menu = state.weeklyCupMenu?.week === weekId ? state.weeklyCupMenu : undefined
+  const verified = menu?.status === 'ready' ? menu : undefined
+  const weekly = verified?.configuration.snapshot ?? (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
   const extraReward = weekly?.extraReward
   const frame = createModalFrame(view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
@@ -98,7 +100,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   configureHeader()
   const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
-  const tracks = [...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
+  const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
   const findTrack = (id: string): Track | undefined => tracks.find(track => track.id === id)
   const checkpoint = state.cupProgress?.checkpoint
   const preview = (id: string | undefined): SVGSVGElement | undefined => {
@@ -123,6 +125,12 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     appendSettlementNotice(frame.body, now, actions.racerCards, awarded)
   }
   function appendFeaturedCup(): void {
+    if (!weekly && menu) {
+      const status = createUiSurface('section', 'cup-progress-card')
+      status.setAttribute('role', 'status')
+      status.append(element('p', 'cup-format-note', menu.status === 'loading' ? 'Loading Weekly Cup…' : 'Weekly Cup unavailable. Reopen Championship to retry.'))
+      frame.body.append(status)
+    }
     if (weekly && actions.startWeekly) {
       const featured = button('', 'cup-select-weekly', () => actions.navigate('weekly'), 'cup-featured')
       featured.dataset.featuredCar = weekly.car
@@ -135,8 +143,8 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const art = element('span', 'cup-featured-art')
       if (weekly.special || weekly.week >= PODIUM_CUP_START) {
         const eventArt = element('img', 'cup-featured-racer')
-        eventArt.src = weekly.special ? skinArtwork['yellow:vintage'] : racerArtwork(weekly.car)
-        eventArt.alt = weekly.special ? 'Vintage 1920 event car' : capitalize(weekly.car) + ' racer card'
+        eventArt.src = extraReward ? skinArtwork[extraReward.skinId] : racerArtwork(weekly.car)
+        eventArt.alt = extraReward ? VEHICLE_SKINS[extraReward.skinId].label + ' vehicle skin' : capitalize(weekly.car) + ' racer card'
         art.append(eventArt)
       } else art.append(cupIcon('weekly'))
       art.append(element('strong', 'cup-featured-rank', '—'), element('small', 'cup-featured-rank-label', 'World rank'))
@@ -152,7 +160,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const count = cupRoundCount(checkpoint)
       const completed = checkpoint.rounds.length
       progress.append(element('span', 'cup-eyebrow', 'In progress'),
-        element('h3', 'cup-progress-title', cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
+        element('h3', 'cup-progress-title', checkpoint.weeklyConfiguration?.snapshot.title ?? cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
         element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
       const meter = element('div', 'cup-progress-meter')
       meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
@@ -235,7 +243,11 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     frame.body.append(reward)
   }
   }
-  if (view === 'weekly') appendRecentSettlement()
+  if (view === 'weekly') {
+    if (menu?.status === 'loading') frame.body.append(element('p', 'cup-format-note', 'Loading Weekly Cup…'))
+    if (menu?.status === 'unavailable') frame.body.append(element('p', 'cup-format-note', 'Weekly Cup unavailable. Reopen Championship to retry.'))
+    appendRecentSettlement()
+  }
   appendWeeklyReward()
   const connected = Boolean(rewardContext?.account && !rewardContext.reconnectRequired)
   function appendCupRules(): void {
@@ -330,7 +342,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const start = hosting && actions.hostNearby
       ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
       : view === 'weekly' && weekly && actions.startWeekly
-        ? button(state.weeklyCupLoading ? 'Downloading leader…' : 'Prepare for Cup', 'prepare-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
+        ? button(state.weeklyCupLoading ? 'Loading Cup…' : 'Prepare for Cup', 'prepare-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
         : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
     start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly || !connected || Boolean(state.weeklyCupLoading)))
     frame.footer.append(start)
