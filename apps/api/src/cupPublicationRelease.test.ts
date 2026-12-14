@@ -9,9 +9,11 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllEnvs())
 
-it('requires both enforced release channels and refuses an older GitHub build', () => {
+it('allows GitHub-only distribution and refuses invalid or older release floors', () => {
   expect(cupPublicationReleasePolicy()).toEqual(policy)
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  expect(cupPublicationReleasePolicy()).toEqual({ github: policy.github, play: null })
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', 'invalid')
   expect(cupPublicationReleasePolicy()).toBeNull()
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', policy.play)
   vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '4029.9')
@@ -26,4 +28,13 @@ it('requires explicit rollout acknowledgment bound to the exact current floors',
   expect(() => requireCupPublicationRelease({ releasePolicy: policy })).toThrow(expect.objectContaining({ status: 409 }))
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '1250601')
   expect(() => requireCupPublicationRelease({ releasePolicy: policy, releaseVerified: true })).toThrow(expect.objectContaining({ status: 409 }))
+})
+
+it('requires exact acknowledgment of the unreleased Play state and invalidates it on first promotion', () => {
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  const githubOnly = { github: policy.github, play: null }
+  expect(() => requireCupPublicationRelease({ releasePolicy: githubOnly, releaseVerified: true })).not.toThrow()
+  expect(() => requireCupPublicationRelease({ releasePolicy: { github: policy.github }, releaseVerified: true })).toThrow(expect.objectContaining({ status: 409 }))
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', policy.play)
+  expect(() => requireCupPublicationRelease({ releasePolicy: githubOnly, releaseVerified: true })).toThrow(expect.objectContaining({ status: 409 }))
 })

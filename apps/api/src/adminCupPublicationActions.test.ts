@@ -57,3 +57,9 @@ it('delegates a confirmed mutation and returns only the selected manifest acknow
   expect(await mutateCupPublication(config, body)).toEqual({ revision, week: snapshot.week, title: snapshot.title })
   expect(publishCupDraft).toHaveBeenCalledWith(config, draft, body)
 })
+
+it('makes a practiced future draft publishable for GitHub-only distribution', async () => {
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: true, practiceRecorded: true,
+    releasePolicy: { github: policy.github, play: null } })
+})

@@ -25,6 +25,7 @@ export function clientVersion(header: string | null, minimums: VersionMinimums) 
   if (header?.startsWith('play/')) {
     const installed = playBuild(header.slice(5))
     if (!installed) return { required: true }
+    if (github && play === undefined) return { required: true, unreleased: true }
     return { required: play !== undefined && installed < play, ...(play !== undefined ? { minimum: String(play) } : {}) }
   }
   const installed = header?.startsWith('github/') ? githubBuild(header.slice(7)) : undefined
@@ -42,5 +43,7 @@ export function currentClientVersion(request: HttpRequest) {
 /** This is compatibility enforcement, not client attestation. Authentication
  * and authorization still apply, and deletion/logout remain available. */
 export function requireCurrentClient(request: HttpRequest): void {
-  if (currentClientVersion(request).required) throw new HttpError(426, 'Update Track Forge to the latest version.')
+  const policy = currentClientVersion(request)
+  if ('unreleased' in policy && policy.unreleased) throw new HttpError(503, 'Google Play online services are not released yet.')
+  if (policy.required) throw new HttpError(426, 'Update Track Forge to the latest version.')
 }

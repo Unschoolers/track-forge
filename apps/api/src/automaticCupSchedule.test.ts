@@ -94,9 +94,16 @@ it('never initializes a week near or after its start', async () => {
   expect(rows.has(next + 7)).toBe(true)
 })
 
-it('does not access storage from the timer before both client floors are enforced', async () => {
-  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+it('does not access storage from the timer before the GitHub client floor is enforced', async () => {
+  vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '')
   await automaticCupScheduleTimer({} as Timer, { log: vi.fn() } as unknown as InvocationContext)
   expect(getConfig).not.toHaveBeenCalled()
   expect(readCupManifest).not.toHaveBeenCalled()
+})
+
+it('initializes a GitHub-only schedule without requiring a Play release', async () => {
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  const githubOnly = { ...confirmation, releasePolicy: { github: policy.github, play: null } }
+  expect(await initializeAutomaticCup(config, githubOnly, now)).toMatchObject({ snapshot: forecast, admission: 'open' })
+  expect(rows.has(current)).toBe(false)
 })

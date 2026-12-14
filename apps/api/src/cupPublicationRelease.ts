@@ -6,17 +6,18 @@ import { HttpError } from './http.js'
 // Cup consumers. Earlier GitHub builds cannot be certified by an older floor.
 const FIRST_COMPATIBLE_GITHUB_BUILD = '4030.1'
 
-/** Both distribution channels need an enforced floor; an unset channel is
- * intentionally accepted by the ordinary version policy during migration. */
+/** GitHub APK and EXE share one enforced floor. An unset Play minimum means
+ * Play online access is unreleased once the GitHub floor is active. */
 export function cupPublicationReleasePolicy(): CupPublicationPolicy | null {
   if (process.env.TRACKFORGE_ENABLED !== 'true') return null
   const policy = decodeCupPublicationPolicy({
     github: process.env.TRACKFORGE_MIN_GITHUB_BUILD,
-    play: process.env.TRACKFORGE_MIN_PLAY_VERSION_CODE,
+    play: process.env.TRACKFORGE_MIN_PLAY_VERSION_CODE || null,
   })
   if (!policy || clientVersion('github/' + policy.github, { github: FIRST_COMPATIBLE_GITHUB_BUILD }).required) return null
-  if (clientVersion('github/' + policy.github, policy).required ||
-      clientVersion('play/' + policy.play, policy).required) return null
+  const minimums = { github: policy.github, play: policy.play ?? undefined }
+  if (clientVersion('github/' + policy.github, minimums).required ||
+      (policy.play !== null && clientVersion('play/' + policy.play, minimums).required)) return null
   return policy
 }
 
@@ -24,7 +25,7 @@ export function cupPublicationReleasePolicy(): CupPublicationPolicy | null {
  * Play/GitHub distribution or physical-device attestation. */
 export function requireCupPublicationRelease(body: Record<string, unknown>): void {
   const current = cupPublicationReleasePolicy()
-  if (!current) throw new HttpError(409, 'Both compatible client minimum versions must be enforced before publishing.')
+  if (!current) throw new HttpError(409, 'Compatible minimum versions must be enforced for released clients before publishing.')
   const confirmed = decodeCupPublicationPolicy(body.releasePolicy)
   if (confirmed?.github !== current.github || confirmed.play !== current.play || body.releaseVerified !== true)
     throw new HttpError(409, 'Confirm the current release policy and completed rollout checks.')
