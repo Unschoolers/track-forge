@@ -105,3 +105,19 @@ it('keeps a retryable entitlement error observable after attempting podium recon
   expect(result.status).toBe(409)
   expect(result.jsonBody).toEqual({ error: 'Initialize your inventory first.' })
 })
+
+it('identifies an exhausted inventory write without disclosing database details', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const origin = 'https://game.example'
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
+  vi.mocked(gameUser).mockResolvedValue('111')
+  const { RewardFailure } = await import('./rewardFailure.js')
+  vi.mocked(reconcilePodiumCandidates).mockRejectedValue(new RewardFailure('inventory', new Error('private account info')))
+  const result = await rewardHandler('reconcile')({ method: 'POST', headers: new Headers({ origin }) } as HttpRequest, context)
+  expect(result.status).toBe(503)
+  const headers = new Headers(result.headers)
+  expect(headers.get('X-TrackForge-Reward-Stage')).toBe('inventory')
+  expect(headers.get('Access-Control-Expose-Headers')).toBe('X-TrackForge-Reward-Stage')
+  expect(JSON.stringify(result)).not.toContain('private account info')
+})

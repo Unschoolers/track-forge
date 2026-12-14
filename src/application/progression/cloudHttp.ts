@@ -1,3 +1,4 @@
+import { REWARD_FAILURE_HEADER, REWARD_FAILURE_STAGES, type RewardFailureStage } from '../../domain/progression/rewardFailure'
 /** HTTP-only failure categories. Never put a credential, URL query, or response body in diagnostics. */
 export type CloudHttpCategory = 'network' | 'timeout' | 'cancelled' | 'authentication' | 'denied' |
   'conflict' | 'throttled' | 'server' | 'not-found' | 'invalid-payload' | 'http'
@@ -34,6 +35,7 @@ export interface CloudHttpDiagnostic {
   readonly attempts: number
   readonly durationMs: number
   readonly serverMs?: RewardServerTiming
+  readonly rewardFailureStage?: RewardFailureStage
   readonly nextRetryAt: number | null
   readonly at: number
 }
@@ -160,17 +162,19 @@ export class CloudHttpTransport {
     const started = this.now()
     const epoch = this.epoch
     let serverMs: RewardServerTiming | undefined
+    let rewardFailureStage: RewardFailureStage | undefined
     const record = (attempts: number, status: number | null, category: CloudHttpDiagnostic['category'], nextRetryAt: number | null) => {
       if (epoch !== this.epoch) return
       const at = this.now()
       this.recent = [...this.recent.slice(-15), { route, ...syncDiagnostic, method, attempts, status, category,
-        durationMs: Math.max(0, at - started), ...(serverMs ? { serverMs } : {}), nextRetryAt, at }]
+        durationMs: Math.max(0, at - started), ...(serverMs ? { serverMs } : {}), ...(rewardFailureStage ? { rewardFailureStage } : {}), nextRetryAt, at }]
       if (category === 'success') this.lastSuccessAt = at
     }
     const parents = [...signals, init.signal ?? undefined]
     for (let attempt = 1; ; attempt++) {
       let status: number | null = null
       serverMs = undefined
+      rewardFailureStage = undefined
       try {
         const result = await withCloudDeadline(parents, this.timeoutMs, async signal => {
           let response: Response
@@ -186,6 +190,10 @@ export class CloudHttpTransport {
           signal.throwIfAborted()
           status = response.status
           if (route === 'rewards/reconcile') {
+            if (!response.ok) {
+              const stage = response.headers.get(REWARD_FAILURE_HEADER)
+              rewardFailureStage = REWARD_FAILURE_STAGES.find(value => value === stage)
+            }
             const timing = readServerTiming(response.headers.get('Server-Timing'), rewardTimingMetrics)
             if (Object.keys(timing).length) serverMs = timing
           }

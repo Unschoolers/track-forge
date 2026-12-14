@@ -147,3 +147,14 @@ it('exports only bounded allowlisted reward timing metrics and ignores missing h
   expect(events[2]?.serverMs).toBeUndefined()
   expect(JSON.stringify(events)).not.toMatch(/secret|private/)
 })
+
+it('retains only recognized reward failure stages on failed reconciliation', async () => {
+  const send = (stage: string) => Response.json({}, { status: 503, headers: { 'X-TrackForge-Reward-Stage': stage } })
+  const transport = new CloudHttpTransport(base, vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(send('inventory')).mockResolvedValueOnce(send('private-data')), { maxAttempts: 1 })
+  for (let i = 0; i < 2; i++) await expect(transport.send('rewards/reconcile', { method: 'POST' }, json)).rejects.toMatchObject({ status: 503 })
+  const events = transport.diagnostics().recent
+  expect(events[0]?.rewardFailureStage).toBe('inventory')
+  expect(events[1]?.rewardFailureStage).toBeUndefined()
+  expect(JSON.stringify(events)).not.toContain('private-data')
+})

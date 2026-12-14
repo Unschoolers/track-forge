@@ -1,3 +1,4 @@
+import { rewardStep } from './rewardFailure.js'
 import { placementRewardForCup } from '../../../src/domain/progression/weeklyPlacementReward.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -69,15 +70,15 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
   if (result.car !== cup.car) return null
-  const { entrants, faster } = await readPodiumCounts(config, board, cup.car, result.timeMs)
+  const { entrants, faster } = await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs))
   const reward = placementRewardForCup(cup, faster + 1, entrants)
   // Re-read progress after an ambiguous write. The week and permanent ownership keys make replay idempotent.
-  await withCosmosRetry(() => changeProgress(config, userId, current => {
+  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => {
     const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
     const next = grantRacerCard(current, award)
     const podium = reward.podiumOutfitId ? grantCollectibleOutfit(next, reward.podiumOutfitId) : next
     return reward.skinId ? skinGrants[reward.skinId](podium) : podium
-  }))
+  })))
   return reward.podiumOutfitId ?? reward.cardOutfitId
 }
 
@@ -98,8 +99,8 @@ export async function reconcilePodiumCandidates(config: ApiConfig, userId: strin
     if (reward) recovered++
     const { _etag, ...document } = row
     try {
-      await withCosmosRetry(() => players.item(row.id, userId).replace({ ...document, status: 'settled' },
-        { accessCondition: { type: 'IfMatch', condition: _etag } }))
+      await rewardStep('settlement', () => withCosmosRetry(() => players.item(row.id, userId).replace({ ...document, status: 'settled' },
+        { accessCondition: { type: 'IfMatch', condition: _etag } })))
     }
     catch (error) { if (!isPreconditionFailedError(error)) throw error }
   }
