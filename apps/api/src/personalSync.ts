@@ -164,7 +164,7 @@ Promise<{ rows: SyncRow[]; after: string | null; more: boolean; legacyLookups: n
 
 async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize: number, context: InvocationContext) {
   const { userId, kind } = store
-  let after = decodeListingCursor(cursor)
+  const after = decodeListingCursor(cursor)
   const metrics: ListingMetrics = { requestCharge: 0, queryCount: 0, retrievedRows: 0 }
   const recordQuery = (charge: number | undefined, rows: number) => recordListingQuery(metrics, charge, rows)
   const started = performance.now()
