@@ -23,6 +23,13 @@ function lookup(id) {
   if (!test) throw new Error('Unknown mutation test ID: ' + id)
   return test
 }
+function recordKills(killed, status) {
+  for (const id of killed) {
+    const test = lookup(id)
+    test.killed++
+    if (killed.length === 1 && status === 'Killed') test.uniqueKills++
+  }
+}
 for (const [file, entry] of Object.entries(report.files)) {
   if (!sources.includes(normalize(file))) throw new Error('Unexpected mutated file: ' + file)
   for (const mutant of entry.mutants) {
@@ -34,11 +41,7 @@ for (const [file, entry] of Object.entries(report.files)) {
     }
     counts[mutant.status] = (counts[mutant.status] ?? 0) + 1
     for (const id of covered) lookup(id).covered++
-    for (const id of killed) {
-      const test = lookup(id)
-      test.killed++
-      if (killed.length === 1 && mutant.status === 'Killed') test.uniqueKills++
-    }
+    recordKills(killed, mutant.status)
     mutants.push({ file: normalize(file), location: mutant.location, mutator: mutant.mutatorName,
       replacement: mutant.replacement, status: mutant.status, static: mutant.static ?? false,
       coveredBy: covered.map(id => testIds.get(id)), killedBy: killed.map(id => testIds.get(id)) })
