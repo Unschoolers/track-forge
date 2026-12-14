@@ -1,5 +1,5 @@
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
 import { setTextIfChanged, setHiddenIfChanged } from './raceHudDom'
@@ -14,7 +14,7 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   const fps = element('span', 'race-fps', '— FPS')
   fps.setAttribute('aria-label', 'Frames per second')
   fps.hidden = true
-  const position = element('div', 'hud-card race-position')
+  const position = createUiSurface('div', 'hud-card race-position', 'live')
   const positionValue = element('strong', 'hud-value', '1/4')
   positionValue.dataset.racePosition = ''
   const positionLabel = element('span', 'label', 'POSITION')
@@ -24,7 +24,7 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   const leftHud = element('div', 'race-hud-left')
   leftHud.append(position, minimap.element)
 
-  const lap = element('div', 'hud-card race-timing align-right')
+  const lap = createUiSurface('div', 'hud-card race-timing align-right', 'live')
   const lapValue = element('strong', 'hud-value', '1/3')
   lapValue.dataset.raceLap = ''
   const timeValue = element('span', 'label', '00:00.000')
