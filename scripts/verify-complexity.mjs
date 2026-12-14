@@ -23,6 +23,9 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/application/progression/cloudAccountAccess.ts',
+  'src/application/progression/cloudMarketplaceClient.ts',
+  'src/application/progression/cloudRankedClient.ts',
   'src/ui/screens/raceHud.ts',
   'src/ui/screens/raceHudControls.ts',
   'src/ui/screens/raceHudCues.ts',
