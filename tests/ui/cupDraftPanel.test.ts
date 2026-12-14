@@ -37,7 +37,7 @@ it('shows drafts in schedule order and downloads frozen practice tracks in round
     await panel.refresh()
     const dates = [...panel.element.querySelectorAll<HTMLElement>('[data-date]')].map(slot => slot.dataset.date)
     expect(dates).toEqual(['2027-01-04', '2027-02-01'])
-    expect(panel.element.textContent).toContain('3 frozen exports validated · practice: not recorded')
+    expect(panel.element.textContent).toContain('3 frozen exports validated · practice: not checked')
     const rounds = [...panel.element.querySelectorAll('.admin-cup-track-order li')]
     expect(rounds.map(round => [...round.children].map(child => child.textContent).join(' '))).toEqual([
       'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three', 'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three',
