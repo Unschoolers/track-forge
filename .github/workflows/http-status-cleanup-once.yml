@@ -1,0 +1,100 @@
+name: Normalize API HTTP status constants once
+on:
+  push:
+    branches: [quality/no-magic-numbers-or-eslint-directives]
+    paths: [.github/workflows/http-status-cleanup-once.yml]
+permissions:
+  contents: write
+jobs:
+  normalize:
+    if: github.ref == 'refs/heads/quality/no-magic-numbers-or-eslint-directives'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+      - run: npm ci
+      - name: Replace only numeric arguments of the existing HTTP transport
+        run: |
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import parser from '@babel/eslint-parser'
+          const names = new Map(Object.entries({
+            ok: 200, created: 201, accepted: 202, noContent: 204,
+            badRequest: 400, unauthorized: 401, forbidden: 403, notFound: 404,
+            methodNotAllowed: 405, requestTimeout: 408, conflict: 409, gone: 410,
+            preconditionFailed: 412, contentTooLarge: 413, unprocessableContent: 422,
+            upgradeRequired: 426, tooManyRequests: 429, internalServerError: 500, serviceUnavailable: 503,
+          }).map(([name, code]) => [code, name]))
+          const files = execFileSync('git', ['ls-files', '-z', 'apps/api/src'], { encoding: 'utf8' }).split('\0').filter(path => path.endsWith('.ts') && !/\.(test|spec|d)\.ts$/.test(path) && !path.includes('/tests/'))
+          let count = 0
+          let changed = 0
+          for (const file of files) {
+            const source = readFileSync(file, 'utf8')
+            if (source.includes('HTTP_STATUS')) continue
+            const { ast, scopeManager, visitorKeys } = parser.parseForESLint(source, {
+              sourceType: 'module', requireConfigFile: false,
+              babelOptions: { babelrc: false, configFile: false, parserOpts: { plugins: ['typescript'] } },
+            })
+            if (!scopeManager) throw new Error('No lexical scope analysis for ' + file)
+            const bindings = new Map()
+            for (const node of ast.body) {
+              if (node.type !== 'ImportDeclaration' || !/^\.\/(http|httpError)\.js$/.test(node.source.value)) continue
+              for (const spec of node.specifiers) {
+                if (spec.type !== 'ImportSpecifier' || !['HttpError', 'response'].includes(spec.imported.name)) continue
+                const variable = scopeManager.getDeclaredVariables(spec)[0]
+                if (!variable) throw new Error('Missing imported binding in ' + file)
+                for (const ref of variable.references) bindings.set(ref.identifier, spec.imported.name)
+              }
+            }
+            if (!bindings.size) continue
+            const edits = []
+            function walk(node) {
+              const kind = bindings.get(node.callee)
+              if ((kind === 'HttpError' && node.type === 'NewExpression') || (kind === 'response' && node.type === 'CallExpression')) {
+                const argument = node.arguments[0]
+                if (argument?.type === 'Literal' && typeof argument.value === 'number' && names.has(argument.value)) {
+                  edits.push({ start: argument.range[0], end: argument.range[1], value: 'HTTP_STATUS.' + names.get(argument.value) })
+                }
+              }
+              for (const key of visitorKeys[node.type] ?? []) {
+                const child = node[key]
+                if (Array.isArray(child)) { for (const item of child) if (item?.type) walk(item) }
+                else if (child?.type) walk(child)
+              }
+            }
+            walk(ast)
+            if (!edits.length) continue
+            let result = source
+            for (const edit of edits.sort((a, b) => b.start - a.start)) result = result.slice(0, edit.start) + edit.value + result.slice(edit.end)
+            const firstImport = ast.body.find(node => node.type === 'ImportDeclaration')
+            if (!firstImport) throw new Error('Missing import in ' + file)
+            result = result.slice(0, firstImport.range[0]) + "import { HTTP_STATUS } from './httpStatus.js'\n" + result.slice(firstImport.range[0])
+            writeFileSync(file, result)
+            count += edits.length
+            changed++
+            console.log(file + ': ' + edits.length + ' status arguments')
+          }
+          if (!count) throw new Error('No HTTP status arguments found')
+          console.log('HTTP_STATUS_REPLACEMENTS=' + count + ' FILES=' + changed)
+          JS
+      - name: Verify cleaned backend code and regression tests
+        run: |
+          npm run verify:complexity -- --api > "$RUNNER_TEMP/magic-api.log" 2>&1 || { tail -100 "$RUNNER_TEMP/magic-api.log"; exit 1; }
+          grep 'Quality scan:' "$RUNNER_TEMP/magic-api.log"
+          npm run lint
+          npm run typecheck
+          npm ci --prefix apps/api
+          npm run verify --prefix apps/api
+          git diff --check
+      - name: Push checked changes and remove temporary workflow
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm .github/workflows/http-status-cleanup-once.yml
+          git add apps/api/src
+          git commit -m "refactor: use named HTTP status constants in API transport calls"
+          git push origin HEAD:refs/heads/quality/no-magic-numbers-or-eslint-directives
