@@ -79,3 +79,11 @@ it('does not mistake a storage outage for an absent record or accept an invalid 
   await expect(weeklyCupHistory.plan('bad', phase)).rejects.toMatchObject({ status: 400 })
   expect(create).not.toHaveBeenCalled()
 })
+
+it('plans a missing historical week for an empty SDK 404 but rejects an empty successful response', async () => {
+  read.mockResolvedValueOnce({ statusCode: 404, resource: undefined })
+  expect(await weeklyCupHistory.plan(undefined, phase)).toMatchObject({ operations: 1 })
+  read.mockResolvedValueOnce({ statusCode: 200, resource: undefined })
+  await expect(weeklyCupHistory.plan(undefined, phase)).rejects.toThrow('Missing historical Cup manifest resource.')
+  expect(create).not.toHaveBeenCalled()
+})
