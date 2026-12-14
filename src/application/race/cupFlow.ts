@@ -1,6 +1,6 @@
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
-import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { compatibleWeeklyCupRevision } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -221,10 +221,9 @@ break
 
   private resumeValidatedCheckpoint(cup: CircuitCup): void {
     this.preCupTrack = this.state.currentTrack
-    if (!this.validateCupTracks(cupTrackIds(cup))) return
     if (cup.rounds.length > cup.index && cup.index === cupRoundCount(cup) - 1) {
       this.update({ ...this.state, cup, overlay: { type: 'cup-final' } })
-    } else {
+    } else if (this.validateCupTracks(cupTrackIds(cup))) {
       this.launchCupRace(cup.rounds.length > cup.index ? advanceCup(cup) : cup)
     }
   }
@@ -442,7 +441,9 @@ case 'cup-discard-publication': {
     const epoch = cloud.accountEpoch?.()
     await this.runWeeklyTask(async (controller, overlay) => {
       const configuration = await this.fetchWeeklyConfiguration(cloud, week, controller.signal)
-      if (configuration.revision !== cup.weeklyRevision) throw new Error('Weekly Cup changed. Start the current revision.')
+      if (configuration.revision !== cup.weeklyRevision ||
+          cupSnapshotRevisionPayload(configuration.snapshot) !== cupSnapshotRevisionPayload(cupWeeklyResolver(cup)(week)))
+        throw new Error('Weekly Cup changed. Start the current revision.')
       const tracks = await this.loadWeeklyCourses(configuration, controller.signal)
       if (!this.weeklyStartCurrent(controller, overlay)) return
       this.assertWeeklyStartIdentity(week, owner, epoch, cloud)
