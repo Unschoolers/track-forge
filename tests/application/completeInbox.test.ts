@@ -3,10 +3,10 @@ import { completeInbox } from '@/application/progression/completeInbox'
 import type { InboxMessage, InboxPage } from '@/domain/progression/inbox'
 
 const now = 1_800_000_000_000
-const quest: InboxMessage = { id: now + ':' + 'd'.repeat(64), createdAt: now, readAt: null,
+const quest: InboxMessage = { id: `${now}:${'d'.repeat(64)}`, createdAt: now, readAt: null,
   event: { kind: 'quest-reward', receiptId: 'paint:quest:daily:123:finish', paintCans: 5 } }
 function gift(hash: string, readAt: number | null, claimed = false): InboxMessage {
-  return { ...quest, id: now + ':' + hash.repeat(64), readAt,
+  return { ...quest, id: `${now}:${hash.repeat(64)}`, readAt,
     event: { kind: 'admin-announcement', announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307',
       title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed } }
 }

@@ -9,7 +9,7 @@ if (!Array.isArray(sources) || !sources.length || sources.length > 5 || !['front
 for (const path of sources) {
   const valid = typeof path === 'string' && /^(src\/|apps\/(api|admin)\/src\/)[\w/-]+\.ts$/.test(path) &&
     !/\.(test|spec|d)\.ts$/.test(path) && (suite === 'api') === path.startsWith('apps/api/')
-  if (!valid) throw new Error('Invalid mutation source: ' + path)
+  if (!valid) throw new Error(`Invalid mutation source: ${path}`)
 }
 execFileSync('git', ['ls-files', '--error-unmatch', '--', ...sources], { stdio: 'pipe' })
 export default {

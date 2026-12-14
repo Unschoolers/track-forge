@@ -7,7 +7,7 @@ export interface InspectedCloudTrack extends PrivateTrackInspection { readonly r
 
 export async function scanLatestSyncRows(store: SyncStore) {
   const page = await withCosmosRetry(() => store.container.items.query<SyncRow>({
-    query: 'SELECT TOP 2001 ' + projection + store.filter, parameters: store.scope,
+    query: `SELECT TOP 2001 ${projection}${store.filter}`, parameters: store.scope,
   }, { partitionKey: store.partition, maxItemCount: 100 }).fetchAll())
   if (page.resources.length > 2000) throw new Error('Account exceeds bounded migration scan; use a reviewed large-account migration.')
   const latest = new Map<string, SyncRow>()

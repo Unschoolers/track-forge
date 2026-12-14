@@ -4,7 +4,7 @@ import { asTrackId } from '@/domain/model'
 
 function ghost(index: number): ReceivedChallengeGhost {
   return { owner: 'account-a', trackId: asTrackId('canonical-track'),
-    messageId: String(1796688000000 + index) + ':' + 'a'.repeat(64), content: 'signed-content-' + index }
+    messageId: `${String(1796688000000 + index)}:${'a'.repeat(64)}`, content: `signed-content-${index}` }
 }
 
 const full = Array.from({ length: MAX_RECEIVED_GHOSTS_PER_TRACK }, (_, index) => ghost(index))

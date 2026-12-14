@@ -58,7 +58,7 @@ export async function createInboxRetirement(source: Track, target: Track, canoni
 
 /** Canonical rows have no private owner field. Scope their aliases to the sync account. */
 export function inboxRetirementsForOwnerKey(owner: string): string {
-  return INBOX_RETIREMENTS_KEY + ':' + owner
+  return `${INBOX_RETIREMENTS_KEY}:${owner}`
 }
 
 function readAccountJournal(storage: KeyValueStore, owner: string): Record<string, InboxTrackRetirement> {

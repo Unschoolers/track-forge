@@ -91,7 +91,7 @@ it('preserves the signed payload across exports and re-exports a legacy themed i
 })
 
 it('does not expose the private inbox route in portable track exports or accept it from an external file', async () => {
-  const inboxChallengeOrigin = { id: '1796688000000:' + 'a'.repeat(64), owner: 'private-account' }
+  const inboxChallengeOrigin = { id: `1796688000000:${'a'.repeat(64)}`, owner: 'private-account' }
   const source = { ...track, inboxChallengeOrigin }
   const ghost = { car: 'blue' as const, laps: 1 as const, time: 1, frames: [
     { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
@@ -112,7 +112,7 @@ it('sends directly from a restored track only for the receiving account', async 
     { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
     { t: time, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
   ] })
-  const origin = { id: '1796688000000:' + 'a'.repeat(64), owner: 'account-a' }
+  const origin = { id: `1796688000000:${'a'.repeat(64)}`, owner: 'account-a' }
   const signedSource = await serializeSharedTrack(track, ghost(5))
   const restored = decodeTrack(JSON.parse(JSON.stringify({ ...track, origin: 'imported',
     signedSource, creatorChallenge: ghost(5), inboxChallengeOrigin: origin })), 600)

@@ -56,11 +56,11 @@ function applyDriverLevelClaim(player: PlayerProgress, level: number, featured: 
 
 export async function claimDriverLevel(config: ApiConfig, userId: string, level: unknown, now: number, featuredCar?: CarId): Promise<{ progress: PlayerProgress; transaction: PaintTransaction }> {
   if (!isDriverRewardLevel(level)) throw new HttpError(400, 'Invalid driver reward level.')
-  const sourceId = 'driver:level:' + level
+  const sourceId = `driver:level:${level}`
   const featured = featuredCar ?? await resolveFeaturedPaintCar(config, now)
   const result = await changeProgressWithReceipt(config, userId, player => applyDriverLevelClaim(player, level, featured),
     { type: 'driver-level-reward', sourceId, level }, now)
-  const transaction = result.transaction ?? await readPaintTransaction(config, userId, 'paint:' + sourceId)
+  const transaction = result.transaction ?? await readPaintTransaction(config, userId, `paint:${sourceId}`)
   if (transaction?.type !== 'driver-level-reward' || !result.progress.driverProgress?.claimedLevels?.includes(level))
     throw new Error('Driver reward receipt unavailable.')
   return { progress: result.progress, transaction }

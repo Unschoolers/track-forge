@@ -24,7 +24,7 @@ async function imported(content: string, id: string, createdAt: number): Promise
   if (!parsed.ok || !parsed.signedSource) throw new Error('Expected signed fixture')
   return { ...parsed.track, id: asTrackId(id), origin: 'imported', createdAt,
     signedSource: parsed.signedSource, ...(parsed.signedChallengeSource ? { signedChallengeSource: parsed.signedChallengeSource } : {}),
-    inboxChallengeOrigin: { id: '1796688000000:' + id.padEnd(64, 'a'), owner: 'account' } }
+    inboxChallengeOrigin: { id: `1796688000000:${id.padEnd(64, 'a')}`, owner: 'account' } }
 }
 
 async function fixtures() {

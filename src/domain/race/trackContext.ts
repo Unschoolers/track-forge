@@ -229,7 +229,7 @@ function roadAboveVehicle(
 type IndexedRoadSample = readonly [number, RoadPath['points'][number]]
 const openRoadContactCells = new WeakMap<RoadPath, Map<string, IndexedRoadSample[]>>()
 
-function roadContactCellKey(x: number, y: number): string { return x + ':' + y }
+function roadContactCellKey(x: number, y: number): string { return `${x}:${y}` }
 
 function* openRoadContactCandidates(path: RoadPath, vehicle: Vector2): Iterable<IndexedRoadSample> {
   const size = ROAD_GEOMETRY.onRoadRadius

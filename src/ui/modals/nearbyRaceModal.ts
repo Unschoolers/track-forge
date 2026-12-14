@@ -142,9 +142,9 @@ function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyMod
       ip ? `JOIN BY IP · Host address: ${ip} · TCP 47832`
         : 'Local Wi-Fi · Share this device’s Wi-Fi IPv4 address with your friends.'))
   }
-  const round = cup ? ' · Cup ' + (cup.index + (snapshot.canRematch ? 2 : 1)) + '/' + cup.total : ''
+  const round = cup ? ` · Cup ${cup.index + (snapshot.canRematch ? 2 : 1)}/${cup.total}` : ''
   const name = snapshot.canRematch ? cup?.nextTrack ?? track : track
-  const roster = purpose === 'share' ? 'Sharing with ' + (players - 1) + '/3 nearby friends' : players + '/' + MAX_PLAYERS + ' players'
+  const roster = purpose === 'share' ? `Sharing with ${players - 1}/3 nearby friends` : `${players}/${MAX_PLAYERS} players`
   frame.body.append(element('p', 'modal-subtitle', `${name} · ${roster}${round}`))
   if (purpose === 'share') {
     frame.body.append(element('p', 'modal-subtitle',

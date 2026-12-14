@@ -53,7 +53,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
     if (!plan?.operations || busy) return
     if (!confirmed) {
       confirmed = true
-      status.textContent = 'Confirm production write: ' + plan.operations + ' planned operations in this batch.'
+      status.textContent = `Confirm production write: ${plan.operations} planned operations in this batch.`
       update()
       return
     }
@@ -79,12 +79,12 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
       if (isCurrent()) {
         plan = undefined
         confirmed = false
-        status.textContent = error instanceof Error ? error.message + ' · Run a fresh dry run.' : 'Migration request failed. Run a fresh dry run.'
+        status.textContent = error instanceof Error ? `${error.message} · Run a fresh dry run.` : 'Migration request failed. Run a fresh dry run.'
       }
     } finally { busy = false; if (isCurrent()) update() }
   }
   function request(body: Record<string, unknown>) {
-    return send('migrations/' + encodeURIComponent(select.value), { ...body, ...(after === undefined ? {} : { after }) })
+    return send(`migrations/${encodeURIComponent(select.value)}`, { ...body, ...(after === undefined ? {} : { after }) })
   }
   function showCounts(data: Record<string, number>) {
     output.replaceChildren()
@@ -99,7 +99,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
     plan = decodePlan(raw)
     if (plan && plan.next === after) throw new Error('Migration cursor did not advance.')
     showCounts(plan?.counts ?? {})
-    status.textContent = plan ? plan.operations + ' planned operations in this batch. No writes performed.' : 'Scan exhausted. Run from start to verify remaining operations.'
+    status.textContent = plan ? `${plan.operations} planned operations in this batch. No writes performed.` : 'Scan exhausted. Run from start to verify remaining operations.'
   }
   async function inspect() { await run(loadPlan) }
   async function commit() {
@@ -114,7 +114,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
         throw new Error('Invalid apply response.')
       const applied = raw.applied
       await loadPlan()
-      if (isCurrent()) status.textContent = applied + ' operations applied. ' + status.textContent
+      if (isCurrent()) status.textContent = `${applied} operations applied. ${status.textContent}`
     })
   }
   controls.append(dry, next, apply, cancel)

@@ -46,9 +46,9 @@ it('shows drafts in schedule order and keeps individual exports separate from in
     expect(panel.element.textContent).toContain('No track downloads or imports are needed.')
     expect(panel.element.querySelector('[data-action="admin-cup-copy-practice-id"]')).not.toBeNull()
     for (let index = 0; index < 3; index++) {
-      panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-download-' + index + '"]')?.click()
+      panel.element.querySelector<HTMLButtonElement>(`[data-action="admin-cup-download-${index}"]`)?.click()
       await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(index + 1))
-      await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-download-' + index + '"]')?.disabled).toBe(false))
+      await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>(`[data-action="admin-cup-download-${index}"]`)?.disabled).toBe(false))
     }
     expect(request).toHaveBeenCalledWith({ action: 'open', id })
     expect(panel.element.querySelectorAll('[data-action^="admin-cup-download-"]')).toHaveLength(6)

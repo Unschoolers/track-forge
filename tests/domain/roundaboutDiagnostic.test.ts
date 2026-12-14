@@ -26,7 +26,7 @@ function expand(kind: 'hill' | 'water', spans: string): TerrainCell[] {
 // terrain cells once keeps the regression about driving, not fixture setup.
 const path = buildRoadPath(points.map(([x, y], i) => ({
   x, y, surface: 'street' as const, curve: 'smooth' as const, tension: 0.5,
-  structure: 'surface' as const, id: 'point-' + i,
+  structure: 'surface' as const, id: `point-${i}`,
 })), { cellSize: 32, cells: [...expand('hill', hill), ...expand('water', water)] })
 
 // This curved stretch previously received the full racing-pavement pace bonus,
@@ -121,7 +121,7 @@ profileSweep('logs Roundabout Blue traffic pace and hairpin safety by strategy',
           reversed: false, startRatio: 0.7746478873239436,
           laps: 2, seconds: 110,
         })
-        results.push({ label: strategy.label + '/seed' + seed, difficulty: 'hard',
+        results.push({ label: `${strategy.label}/seed${seed}`, difficulty: 'hard',
           blue: run.vehicles.find(vehicle => vehicle.car === 'blue'),
           blueRecoveries: run.issues.filter(issue => issue.vehicleId === run.vehicles.find(vehicle => vehicle.car === 'blue')?.vehicleId && issue.code === 'recovery')
             .map(issue => ({ time: issue.time, index: issue.pathIndex, detail: issue.detail })) })
@@ -135,11 +135,11 @@ profileSweep('logs Roundabout Blue traffic pace and hairpin safety by strategy',
         laps: 2, seconds: 110,
       })
       const blue = run.vehicles.find(vehicle => vehicle.car === 'blue')
-      results.push({ label: 'normal/seed' + seed, difficulty: 'normal', blue,
+      results.push({ label: `normal/seed${seed}`, difficulty: 'normal', blue,
         blueRecoveries: run.issues.filter(issue => issue.vehicleId === blue?.vehicleId && issue.code === 'recovery')
           .map(issue => ({ time: issue.time, index: issue.pathIndex, detail: issue.detail })) })
   }
-  console.log('AI_ROUNDABOUT_SWEEP ' + JSON.stringify(results))
+  console.log(`AI_ROUNDABOUT_SWEEP ${JSON.stringify(results)}`)
   expect(results.length).toBe(cases.length * 2 + 2)
 }, 120_000)
 
@@ -214,7 +214,7 @@ profileSweep('measures all four colors and sweeps Red through the western hairpi
         .filter(issue => issue.code === 'recovery')
         .map(issue => ({ id: issue.vehicleId, time: issue.time, index: issue.pathIndex })),
     })
-  console.log('AI_RED_ROUNDABOUT_SWEEP ' + JSON.stringify(results))
+  console.log(`AI_RED_ROUNDABOUT_SWEEP ${JSON.stringify(results)}`)
   expect(results.length).toBe(cases.length + 1)
 }, 180_000)
 
@@ -289,6 +289,6 @@ profileSweep('compares four-car Hard candidates on both replay starting grids', 
         }
       }
   }
-  console.log('AI_HARD_CROSS_TRACK_CANDIDATES ' + JSON.stringify(outcomes))
+  console.log(`AI_HARD_CROSS_TRACK_CANDIDATES ${JSON.stringify(outcomes)}`)
   expect(outcomes).toHaveLength(candidates.length * situations.length * 2)
 }, 180_000)

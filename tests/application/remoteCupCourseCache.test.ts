@@ -7,7 +7,7 @@ import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguratio
 import { personalHash } from '@/application/progression/cloudProgressWire'
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 
-const id = 'official-event-' + 'a'.repeat(64)
+const id = `official-event-${'a'.repeat(64)}`
 const original = createStarterTrack(asTrackId('private-track'), 1)
 const track = freezeCupCourse(original, id)
 const config: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'b'.repeat(64), source: 'published',
@@ -32,7 +32,7 @@ it('downloads and validates once, reuses immutable content and rejects courses o
   expect(result.raceRevision).toBe(track.raceRevision)
   expect(await cache.load(config, id)).toBe(result)
   expect(download).toHaveBeenCalledOnce()
-  await expect(cache.load(config, 'official-event-' + 'c'.repeat(64))).rejects.toThrow('not in the published Cup')
+  await expect(cache.load(config, `official-event-${'c'.repeat(64)}`)).rejects.toThrow('not in the published Cup')
   await expect(cache.load({ ...config, source: 'bundled' }, id)).rejects.toThrow('not in the published Cup')
   expect(download).toHaveBeenCalledOnce()
 })

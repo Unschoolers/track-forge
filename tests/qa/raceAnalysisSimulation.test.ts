@@ -122,9 +122,9 @@ diagnostic('simulates exported geometry with deterministic AI driving', () => {
       })
     }
   }
-  console.log('TRACKFORGE_AI_DIAGNOSTIC ' + JSON.stringify({
+  console.log(`TRACKFORGE_AI_DIAGNOSTIC ${JSON.stringify({
     track: track.name, version: track.version, startRatio, gridPositions,
     rows: outputs,
-  }))
+  })}`)
   expect(outputs).toHaveLength(seeds.length * selectedCars.length)
 }, 180_000)

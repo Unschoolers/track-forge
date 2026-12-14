@@ -79,7 +79,7 @@ export function createAdminNavigation(
   const destinationById = new Map(destinations.map(destination => [destination.id, destination]))
 
   function addDestination(parent: HTMLElement, destination: AdminNavigationDestination, compact = false): HTMLButtonElement {
-    const control = button(destination.label, destination.action, () => openDestination(destination.id), 'tf-menu-action admin-nav-link' + (compact ? ' admin-nav-dock-link' : ''))
+    const control = button(destination.label, destination.action, () => openDestination(destination.id), `tf-menu-action admin-nav-link${compact ? ' admin-nav-dock-link' : ''}`)
     control.prepend(icon(destination.id))
     control.dataset.destinationId = destination.id
     const matches = controls.get(destination.id) ?? []

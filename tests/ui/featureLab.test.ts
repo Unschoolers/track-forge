@@ -26,12 +26,12 @@ it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
   expect(panel.querySelectorAll('[data-action^="lab-reveal-"]')).toHaveLength(catalog.cards.length)
   for (const event of WEEKLY_EVENTS) {
     expect(panel.textContent).toContain(event.title)
-    for (const track of event.trackIds) expect(panel.querySelector('[data-track-id="' + track + '"]')).not.toBeNull()
+    for (const track of event.trackIds) expect(panel.querySelector(`[data-track-id="${track}"]`)).not.toBeNull()
     if (event.extraReward) expect(isFeatureLabSkin(event.extraReward.skinId)).toBe(true)
   }
   for (const card of catalog.cards) {
-    const trigger = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')).find(control => control.dataset.action === 'lab-reveal-' + card.id)
-    if (!trigger) throw new Error('Missing preview: ' + card.id)
+    const trigger = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')).find(control => control.dataset.action === `lab-reveal-${card.id}`)
+    if (!trigger) throw new Error(`Missing preview: ${card.id}`)
     trigger.click()
     panel.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
     expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe(card.rarity)
@@ -60,10 +60,10 @@ it('renders every registered seasonal feature, simulates real quest rules and Cu
   const quests = decodeSeasonalQuestFeatures([{ id: 'winter', title: 'Winter', startsAt: 1, endsAt: 100, activity: 'win', target: 2, outfitId: 'blue:winter', rarity: 'Rare' }])
   const panel = createFeatureLabPanel(quests)
   const registered = seasonalFeatureRegistry(quests)
-  expect([...panel.querySelectorAll<HTMLElement>('[data-seasonal-feature]')].map(node => node.dataset.seasonalFeature)).toEqual(registered.map(feature => feature.kind + ':' + feature.id))
+  expect([...panel.querySelectorAll<HTMLElement>('[data-seasonal-feature]')].map(node => node.dataset.seasonalFeature)).toEqual(registered.map(feature => `${feature.kind}:${feature.id}`))
   const control = (action: string) => {
-    const item = panel.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
-    if (!item) throw new Error('Missing preview action: ' + action)
+    const item = panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+    if (!item) throw new Error(`Missing preview action: ${action}`)
     return item
   }
   expect(panel.textContent).toContain('Normal: 70/20/9/1% · Featured: 68/20/9/3%')
@@ -98,7 +98,7 @@ it('renders every registered seasonal feature, simulates real quest rules and Cu
   control('lab-quest-reset-winter').click()
   expect(control('lab-quest-reveal-winter').disabled).toBe(true)
   for (const event of WEEKLY_EVENTS) {
-    control('lab-cup-' + event.id + '-1').click()
+    control(`lab-cup-${event.id}-1`).click()
     control('racer-reveal-flip').click()
     expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
     control('racer-reveal-flip').click()
@@ -123,7 +123,7 @@ it('previews the shared Red Fury live challenge without controls or reward write
 it('gives every car and rarity identical card and avatar animation behavior', () => {
   for (const card of featureLabCatalog().cards) {
     const cardReward = cardRewardReveal({ car: card.car, week: PODIUM_CUP_START, rank: card.rank, entrants: card.entrants, revealed: false }, true)
-    const avatarReward = seasonalAvatarReveal({ outfitId: card.car + ':test', label: 'Test avatar', rarity: card.rarity }, false, true)
+    const avatarReward = seasonalAvatarReveal({ outfitId: `${card.car}:test`, label: 'Test avatar', rarity: card.rarity }, false, true)
     for (const reward of [cardReward, avatarReward]) {
       const reveal = createRewardReveal(reward, () => undefined)
       const art = reveal.querySelector('.racer-reveal-card')
@@ -140,7 +140,7 @@ it('gives every car and rarity identical card and avatar animation behavior', ()
 
 it('uses the actual production settlement for every registered special Cup placement', () => {
   for (const event of WEEKLY_EVENTS) {
-    const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
+    const week = Date.parse(`${event.date}T00:00:00Z`) / 86_400_000
     const podium = weeklyPlacementReward(week, 1, 100)
     expect(podium.cardOutfitId).toBe(racerCardOutfit(podium.award.car, 'Legendary'))
     expect(podium.skinId).toBe(event.extraReward?.skinId)
@@ -186,7 +186,7 @@ it('preserves ranked Cup placement for the seasonal preview and rejects invalid 
 it('previews the actual static leaderboard portrait and rarity for every racer card', () => {
   const panel = createFeatureLabPanel([])
   for (const card of featureLabCatalog().cards) {
-    const trigger = [...panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')].find(button => button.dataset.action === 'lab-reveal-' + card.id)
+    const trigger = [...panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')].find(button => button.dataset.action === `lab-reveal-${card.id}`)
     const portrait = trigger?.closest('.racer-collection-card')?.querySelector('.racer-portrait')
     expect(portrait?.getAttribute('data-rarity')).toBe(card.rarity)
     const image = portrait?.querySelector('img')
@@ -229,12 +229,12 @@ it('keeps the Feature Lab calendar and skin rewards linked to authoritative prod
   const catalog = featureLabCatalog()
   const registered = seasonalFeatureRegistry()
   for (const event of catalog.weeklyEvents) {
-    const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
+    const week = Date.parse(`${event.date}T00:00:00Z`) / 86_400_000
     expect(weeklyCalendar.eventAt(week)).toBe(event)
     expect(registered.find(feature => feature.kind === 'weekly-cup' && feature.id === event.id)?.definition).toBe(event)
     if (!event.extraReward) continue
     const skin = catalog.skins.find(candidate => candidate.id === event.extraReward?.skinId)
-    if (!skin) throw new Error('Missing registered reward skin: ' + event.extraReward.skinId)
+    if (!skin) throw new Error(`Missing registered reward skin: ${event.extraReward.skinId}`)
     expect(skin.car).toBe(event.car)
     const wrongCar = CAR_IDS.find(car => car !== skin.car)
     if (!wrongCar) throw new Error('Missing alternate car')
@@ -246,17 +246,17 @@ it('keeps the Feature Lab calendar and skin rewards linked to authoritative prod
 it('previews non-podium Cup finishers without granting podium rewards', () => {
   const panel = createFeatureLabPanel([])
   const control = (action: string) => {
-    const button = panel.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
-    if (!button) throw new Error('Missing Cup preview control: ' + action)
+    const button = panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+    if (!button) throw new Error(`Missing Cup preview control: ${action}`)
     return button
   }
   control('lab-category-events').click()
   for (const event of WEEKLY_EVENTS) {
-    const section = panel.querySelector('[data-seasonal-feature="weekly-cup:' + event.id + '"]')
-    if (!section) throw new Error('Missing Cup preview: ' + event.id)
+    const section = panel.querySelector(`[data-seasonal-feature="weekly-cup:${event.id}"]`)
+    if (!section) throw new Error(`Missing Cup preview: ${event.id}`)
     for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
-      control('lab-cup-' + event.id + '-' + rank).click()
-      expect(section.querySelector('[role="status"]')?.textContent).toBe(rarity + ' card')
+      control(`lab-cup-${event.id}-${rank}`).click()
+      expect(section.querySelector('[role="status"]')?.textContent).toBe(`${rarity} card`)
       control('racer-reveal-flip').click()
       expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe(rarity)
       expect(control('racer-reveal-equip').hidden).toBe(true)
@@ -271,9 +271,9 @@ it('matches every seasonal card preview to the account-wide equipped avatar with
   const ownedOutfits = Object.freeze(cards.map(card => card.id))
   for (const card of cards) {
     const trigger = [...panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')]
-      .find(button => button.dataset.action === 'lab-reveal-' + card.id)
+      .find(button => button.dataset.action === `lab-reveal-${card.id}`)
     const image = trigger?.closest('.racer-collection-card')?.querySelector('.racer-collection-art')
-    if (!image) throw new Error('Missing card artwork preview: ' + card.id)
+    if (!image) throw new Error(`Missing card artwork preview: ${card.id}`)
     const equippedOutfits = Object.freeze({ [card.car]: card.id })
     const progress = Object.freeze({ ownedOutfits, equippedOutfits })
     expect(menuRacer(progress)).toEqual({ car: card.car, artwork: image.getAttribute('src') })
@@ -290,7 +290,7 @@ it('keeps paint conversions aligned with every featured-car rarity preview witho
   if (!boost) throw new Error('Missing paint boost preview')
   const inventory = Object.freeze(createPaintInventory(100))
   for (const featured of CAR_IDS) {
-    const control = boost.querySelector<HTMLButtonElement>('[data-action="lab-boost-' + featured + '"]')
+    const control = boost.querySelector<HTMLButtonElement>(`[data-action="lab-boost-${featured}"]`)
     if (!control) throw new Error('Missing featured paint control')
     control.click()
     const tables = [...boost.querySelectorAll('table')]
@@ -307,7 +307,7 @@ it('keeps paint conversions aligned with every featured-car rarity preview witho
           continue
         }
         if (!target) throw new Error('Missing next rarity')
-        expect(rates[index + 1]?.getAttribute('aria-label')).toBe(paintRarity(car, target) + ' drop chance')
+        expect(rates[index + 1]?.getAttribute('aria-label')).toBe(`${paintRarity(car, target)} drop chance`)
         expect(converted).toEqual({ ...inventory, [color]: 90, [target]: 101 })
       }
     }
@@ -320,10 +320,10 @@ it('previews common paint odds that award the swapped Blue and Green colors', ()
   const boost = panel.querySelector('[data-seasonal-feature="paint-boost:featured-paint"]')
   if (!boost) throw new Error('Missing paint boost preview')
   for (const [car, expectedColor] of [['blue', 'Lime'], ['green', 'Cyan']] as const) {
-    const control = boost.querySelector<HTMLButtonElement>('[data-action="lab-boost-' + car + '"]')
-    if (!control) throw new Error('Missing featured paint control: ' + car)
+    const control = boost.querySelector<HTMLButtonElement>(`[data-action="lab-boost-${car}"]`)
+    if (!control) throw new Error(`Missing featured paint control: ${car}`)
     control.click()
-    const table = boost.querySelector('table[aria-label="' + car[0]?.toUpperCase() + car.slice(1) + ' paint drop rates"]')
+    const table = boost.querySelector(`table[aria-label="${car[0]?.toUpperCase()}${car.slice(1)} paint drop rates"]`)
     expect(table?.querySelector('progress')?.value).toBe(68)
     const inventory = addRandomCans(createPaintInventory(), 1, () => 0, car, true)
     const common = CAR_PALETTE[car][0]

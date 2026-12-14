@@ -52,7 +52,7 @@ function profileKey(profiles) {
 async function simulate(cases, profiles, candidateId) {
   const key = profileKey(profiles)
   return Promise.all(cases.map(task => {
-    const id = key + '/' + JSON.stringify(task)
+    const id = `${key}/${JSON.stringify(task)}`
     if (!cache.has(id)) cache.set(id, pool.submit({ ...task, candidateId, changes: {}, profileOverrides: profiles }))
     return cache.get(id)
   }))
@@ -168,11 +168,11 @@ async function selectLowerRepair({ current, frozen, guards, guardCases, frozenGu
       technicalCornerPursuitByDifficulty: { ...base.technicalCornerPursuitByDifficulty, [difficulty]: pursuit },
     }
     const candidate = { ...profiles, [car]: profile }
-    const records = await simulate(affectedIndices.map(i => cases[i]), candidate, 'repair-' + difficulty + '-' + car)
+    const records = await simulate(affectedIndices.map(i => cases[i]), candidate, `repair-${difficulty}-${car}`)
     const score = metrics(records)
     if (!noNewDebt(original, records) || !noNewDebt(old, records) ||
         compareReliability(score, oldMetrics) >= 0 || compareReliability(score, best.score) > 0) continue
-    const after = await simulate(guardTasks, candidate, 'repair-guard-' + difficulty + '-' + car)
+    const after = await simulate(guardTasks, candidate, `repair-guard-${difficulty}-${car}`)
     const regressions = lowerRegressions(guardOriginal, after)
     history.push({ difficulty, car, profile, score, regressions })
     if (!regressions.length && betterRepairScore(score, best.score)) {
@@ -202,7 +202,7 @@ async function repairLowerDifficulty({ difficulty, baseline, guardsBefore, profi
       profiles[car] = best.profile
       current = replaceRecords(current, best.affectedIndices, best.records)
       changed = true
-      console.log('RELIABILITY_LOWER_REPAIR ' + JSON.stringify({ difficulty, round, car, profile: best.profile, metrics: metrics(current) }))
+      console.log(`RELIABILITY_LOWER_REPAIR ${JSON.stringify({ difficulty, round, car, profile: best.profile, metrics: metrics(current) })}`)
     }
     if (!changed) break
   }
@@ -225,7 +225,7 @@ async function repairCandidate(baseline, crossBaseline) {
   const cross = await simulate(validation, profiles, 'hard-cross')
   const hardRegressions = crossTrackRegressions(crossBaseline, cross)
   const hardMetrics = metrics(hard)
-  console.log('RELIABILITY_HARD_REPAIR ' + JSON.stringify({ profiles, metrics: hardMetrics, regressions: hardRegressions }))
+  console.log(`RELIABILITY_HARD_REPAIR ${JSON.stringify({ profiles, metrics: hardMetrics, regressions: hardRegressions })}`)
   if (rejectedHardRepair(hardIndices.map(i => baseline[i]), hard, hardMetrics, hardRegressions)) {
     return { profiles, history, combined: await simulate(matrix, profiles, 'hard-rejected'),
       regressions: [...hardRegressions, { reasons: ['Hard candidate did not reproduce prior validation'] }],
@@ -261,7 +261,7 @@ async function selectReliabilityEdit({ current, crossCurrent, baseline, crossBas
   const edits = candidateEdits(car, profiles[car] ?? {})
   for (const [i, changes] of edits.entries()) {
     const candidate = { ...profiles, [car]: changes }
-    const id = round + '-' + car + '-' + i
+    const id = `${round}-${car}-${i}`
     const records = await simulate(cases, candidate, id)
     const hairpin = metrics(records)
     if (!noNewDebt(frozen, records) || !noNewDebt(old, records) ||
@@ -299,7 +299,7 @@ async function searchReliability({ current, crossCurrent, baseline, crossBaselin
       profiles[car] = best.changes
       current = replaceRecords(current, indices, best.records)
       crossCurrent = replaceRecords(crossCurrent, crossIndices, best.cross)
-      console.log('RELIABILITY_CAR ' + JSON.stringify({ round, car, changes: best.changes, metrics: metrics(current), crossTrack: metrics(crossCurrent) }))
+      console.log(`RELIABILITY_CAR ${JSON.stringify({ round, car, changes: best.changes, metrics: metrics(current), crossTrack: metrics(crossCurrent) })}`)
     }
     const result = metrics(current)
     if (!changed || (result.dnf === 0 && result.recoveries === 0 && result.errors === 0)) break
@@ -331,7 +331,7 @@ async function runReliabilitySearch(baseline, baselineMetrics) {
       Object.assign(profiles, seed)
       current = seedMatrix
       crossCurrent = seedCross
-      console.log('RELIABILITY_RESUME ' + JSON.stringify({ profiles, metrics: metrics(current) }))
+      console.log(`RELIABILITY_RESUME ${JSON.stringify({ profiles, metrics: metrics(current) })}`)
     }
     await searchReliability({ current, crossCurrent, baseline, crossBaseline, profiles, history })
   }
@@ -346,8 +346,8 @@ async function runReliabilitySearch(baseline, baselineMetrics) {
   const report = { accepted, verifyOnly, profiles, baseline: baselineMetrics, combined: final,
     failures: findings(matrix, combined), regressions, history, crossTrackTrials: after.length }
   await mkdir(output, { recursive: true })
-  await writeFile(output + '/report.json', JSON.stringify(report, null, 2) + '\n')
-  console.log('RELIABILITY_RESULT ' + JSON.stringify({ ...report, history: undefined, candidateCount: history.length }))
+  await writeFile(`${output}/report.json`, `${JSON.stringify(report, null, 2)}\n`)
+  console.log(`RELIABILITY_RESULT ${JSON.stringify({ ...report, history: undefined, candidateCount: history.length })}`)
   if (!accepted) process.exitCode = 1
 }
 
@@ -355,7 +355,7 @@ try {
   await pool.start()
   const baseline = await simulate(matrix, {}, 'baseline')
   const baselineMetrics = metrics(baseline)
-  console.log('RELIABILITY_BASELINE ' + JSON.stringify({ metrics: baselineMetrics, failures: findings(matrix, baseline) }))
+  console.log(`RELIABILITY_BASELINE ${JSON.stringify({ metrics: baselineMetrics, failures: findings(matrix, baseline) })}`)
   if (repairPromoted) {
     const crossBaseline = await simulate(validation, {}, 'cross-track-baseline')
     const result = await repairCandidate(baseline, crossBaseline)
@@ -364,8 +364,8 @@ try {
     const report = { accepted, repairPromoted, profiles: result.profiles, baseline: baselineMetrics, combined: final,
       failures: findings(matrix, result.combined), regressions: result.regressions, history: result.history, crossTrackTrials: result.crossTrackTrials }
     await mkdir(output, { recursive: true })
-    await writeFile(output + '/report.json', JSON.stringify(report, null, 2) + '\n')
-    console.log('RELIABILITY_RESULT ' + JSON.stringify({ ...report, history: undefined, candidateCount: result.history.length }))
+    await writeFile(`${output}/report.json`, `${JSON.stringify(report, null, 2)}\n`)
+    console.log(`RELIABILITY_RESULT ${JSON.stringify({ ...report, history: undefined, candidateCount: result.history.length })}`)
     if (!accepted) process.exitCode = 1
   } else {
     await runReliabilitySearch(baseline, baselineMetrics)

@@ -105,8 +105,8 @@ it('retries an interrupted decision for the remaining scoped reports', async () 
   expect(mocks.review).toHaveBeenCalledTimes(2)
 })
 it('pages the full projected list while bounding and reusing title metadata reads', async () => {
-  const reports = Array.from({ length: 9 }, (_, index) => makeReport('user-' + index, {
-    id: digest('report-' + index), kind: 'track', trackId: digest('track-' + (index === 1 ? 0 : index)), revision: digest('revision-' + index),
+  const reports = Array.from({ length: 9 }, (_, index) => makeReport(`user-${index}`, {
+    id: digest(`report-${index}`), kind: 'track', trackId: digest(`track-${index === 1 ? 0 : index}`), revision: digest(`revision-${index}`),
   }))
   mocks.pendingAll.mockResolvedValue(reports)
   let active = 0

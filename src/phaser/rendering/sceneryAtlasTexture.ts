@@ -14,7 +14,7 @@ const SNOW_SLOTS = 4
 type Position = { readonly x: number; readonly y: number }
 
 function frameName(kind: ScenerySpriteKind, slot: number): string {
-  return slot === 0 ? kind : kind + ':snow-' + slot
+  return slot === 0 ? kind : `${kind}:snow-${slot}`
 }
 
 /** Stable world-position selection, independent of culling order and race RNG. */
@@ -39,7 +39,7 @@ export function snowSceneryTransform(slot: number, index: number): SnowDepositTr
 /** Register each environment/lighting sheet once using Phaser's native
  * named texture frames. All its sprites share the same GPU texture. */
 export function registerSceneryAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSource, night: boolean, material: SurfaceWeathering = 'none'): string {
-  const key = `trackforge-scenery-atlas-${atlas.id}-${night ? 'night' : 'day'}${material === 'none' ? '' : '-' + material}`
+  const key = `trackforge-scenery-atlas-${atlas.id}-${night ? 'night' : 'day'}${material === 'none' ? '' : `-${material}`}`
   if (scene.textures.exists(key)) return key
   const source = material === 'none' ? atlas.source : weatheredAtlas(atlas, material, night)
   const texture = 'naturalWidth' in source
@@ -71,7 +71,7 @@ function weatheredAtlas(atlas: SceneryAtlasSource, material: SurfaceWeathering, 
   canvas.width = atlas.columns * size
   canvas.height = height * slots
   const context = canvas.getContext('2d')
-  if (!context) throw new Error('Could not create scenery material atlas ' + atlas.id)
+  if (!context) throw new Error(`Could not create scenery material atlas ${atlas.id}`)
   for (let slot = 0; slot < slots; slot++) {
     context.globalCompositeOperation = 'source-over'
     context.drawImage(atlas.source, 0, slot * height)

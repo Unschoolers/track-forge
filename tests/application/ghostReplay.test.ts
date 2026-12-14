@@ -164,7 +164,7 @@ describe('private cloud ghost roundtrip', () => {
 
   it.each(['0', '11', '01', '1.5', '1e0', ' 1', '-1', ''])('rejects an invalid lap suffix %j without changing the bank', laps => {
     const target = new BrowserGhostRepository(memory())
-    const key = ghostRaceKey(track, setup).split('|').slice(0, -1).join('|') + '|' + laps
+    const key = `${ghostRaceKey(track, setup).split('|').slice(0, -1).join('|')}|${laps}`
     expect(() => target.mergeCloudRun(key, { car: 'blue', time: 1, frames })).toThrow('Invalid cloud ghost')
     expect(target.cloudRuns()).toEqual({})
   })

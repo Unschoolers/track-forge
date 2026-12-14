@@ -27,7 +27,7 @@ function fixture(friendsAllowed = false) {
   let listing: PublicTrackListing = other
   const cloud = {
     snapshot: () => ({ userId: '123', trackBackupsAllowed: true, friendsAllowed, trackChallengesAllowed: friendsAllowed }),
-    listPublicTracks: vi.fn(async (_cursor?: string, _sort?: PublicTrackSort, search = '', _filters?: PublicTrackFilters) => ({ items: [mine, listing].filter(item => (item.name + ' ' + item.author).toLowerCase().includes(search.toLowerCase())) })),
+    listPublicTracks: vi.fn(async (_cursor?: string, _sort?: PublicTrackSort, search = '', _filters?: PublicTrackFilters) => ({ items: [mine, listing].filter(item => (`${item.name} ${item.author}`).toLowerCase().includes(search.toLowerCase())) })),
     findPublicTrack: vi.fn<() => Promise<PublicTrackListing | null>>(async () => null),
     publishPublicTrack: vi.fn(async () => mine),
     unpublishPublicTrack: vi.fn(async () => {}),
@@ -46,8 +46,8 @@ function fixture(friendsAllowed = false) {
   return { cloud, client: cloud as unknown as CloudProgressPort }
 }
 function control(root: HTMLElement, action: string): HTMLButtonElement {
-  const button = root.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
-  if (!button) throw new Error('Missing ' + action)
+  const button = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  if (!button) throw new Error(`Missing ${action}`)
   return button
 }
 function browse(friendsAllowed = false, challenge?: (friend: Friend) => void) {
@@ -71,7 +71,7 @@ it('browses a creator by publication identity rather than their display name', a
   const { root, cloud } = browse()
   cloud.listPublicTracks.mockImplementation(async (_cursor, _sort, _search, filters) => ({ items: filters?.creatorOf ? [other] : [mine, other] }))
   await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
-  control(root, 'market-creator-' + other.trackId).click()
+  control(root, `market-creator-${other.trackId}`).click()
   await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { creatorOf: other.trackId }))
   await vi.waitFor(() => expect(root.querySelectorAll('.market-card')).toHaveLength(1))
   expect(root.textContent).toContain('Circuits by Alex')
@@ -99,8 +99,8 @@ it('automatically browses public tracks and shows author and votes instead of pu
   expect(cloud.downloadPublicTrack).not.toHaveBeenCalled()
   expect(root.querySelectorAll('.market-filter')).toHaveLength(2)
   expect(root.querySelector('[data-action="publication-publish"]')).toBeNull()
-  expect(root.querySelector('[data-action="market-vote-up-' + mine.trackId + '"]')).toBeNull()
-  expect(root.querySelector('[data-action="market-download-' + mine.trackId + '"]')).toBeNull()
+  expect(root.querySelector(`[data-action="market-vote-up-${mine.trackId}"]`)).toBeNull()
+  expect(root.querySelector(`[data-action="market-download-${mine.trackId}"]`)).toBeNull()
   expect(root.textContent).toContain('Published by you')
   await vi.waitFor(() => expect(control(root, 'market-sort-new').disabled).toBe(false))
   control(root, 'market-sort-new').click()
@@ -109,7 +109,7 @@ it('automatically browses public tracks and shows author and votes instead of pu
 
 it('sets, reverses and withdraws one vote, updating the score after server acknowledgement', async () => {
   const { root, cloud } = browse()
-  const up = 'market-vote-up-' + other.trackId, down = 'market-vote-down-' + other.trackId
+  const up = `market-vote-up-${other.trackId}`, down = `market-vote-down-${other.trackId}`
   await vi.waitFor(() => expect(control(root, up).disabled).toBe(false))
   control(root, up).click()
   await vi.waitFor(() => expect(control(root, up).getAttribute('aria-pressed')).toBe('true'))
@@ -195,12 +195,12 @@ it('normalizes a displayed code search with a leading hash and lowercase letters
 
 it('offers Race as the primary circuit action and keeps a separate save-only action', async () => {
   const { root, cloud, importCopy } = browse()
-  const race = 'market-race-' + other.trackId
+  const race = `market-race-${other.trackId}`
   await vi.waitFor(() => expect(control(root, race).disabled).toBe(false))
   expect(control(root, race).textContent).toBe('Race')
   expect(control(root, race).classList.contains('tf-menu-action--primary')).toBe(true)
-  expect(control(root, 'market-download-' + other.trackId).textContent).toBe('Save to library')
-  const save = control(root, 'market-download-' + other.trackId)
+  expect(control(root, `market-download-${other.trackId}`).textContent).toBe('Save to library')
+  const save = control(root, `market-download-${other.trackId}`)
   expect(save.classList.contains('market-card-save')).toBe(true)
   expect(save.getAttribute('aria-label')).toContain('Save to library')
   expect(save.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
@@ -209,7 +209,7 @@ it('offers Race as the primary circuit action and keeps a separate save-only act
   expect(card?.querySelector('.market-card-content')?.textContent).not.toContain('Creator ghost')
   expect(card?.querySelector('.market-creator-link')?.getAttribute('title')).toBe(other.author)
 
-  expect(root.querySelector('[data-action="market-race-' + mine.trackId + '"]')).toBeNull()
+  expect(root.querySelector(`[data-action="market-race-${mine.trackId}"]`)).toBeNull()
   control(root, race).click()
   await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith({ content: 'downloaded', owner: '123', epoch: undefined, isCurrent: expect.any(Function), shortCode: 'A0Z19', intent: 'race' }))
   expect(cloud.downloadPublicTrack).toHaveBeenCalledOnce()
@@ -237,7 +237,7 @@ it.each(['market-race-', 'market-download-'])('refreshes a changed publication b
 
 it('downloads through the existing import path and ignores a late response after close', async () => {
   const { root, cloud, importCopy } = browse()
-  const download = 'market-download-' + other.trackId
+  const download = `market-download-${other.trackId}`
   await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
   control(root, download).click()
   await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith({ content: 'downloaded', owner: '123', epoch: undefined, isCurrent: expect.any(Function), shortCode: 'A0Z19' }))
@@ -268,7 +268,7 @@ it('keeps the filtered second page, focus and scroll through a deferred failed i
   await vi.waitFor(() => expect(control(root, 'market-more').disabled).toBe(false))
   control(root, 'market-more').click()
   await vi.waitFor(() => expect(root.textContent).toContain('Page 2'))
-  const download = control(root, 'market-download-' + other.trackId)
+  const download = control(root, `market-download-${other.trackId}`)
   const body = root.querySelector<HTMLElement>('.modal-body')
   if (!body) throw new Error('Missing marketplace body')
   body.scrollTop = 147
@@ -285,7 +285,7 @@ it('keeps the filtered second page, focus and scroll through a deferred failed i
   rejectImport(new Error('Library write failed.'))
   await vi.waitFor(() => expect(root.textContent).toContain('Library write failed.'))
   expect(root.querySelector('[data-action="market-search-input"]')).toBe(search)
-  expect(control(root, 'market-download-' + other.trackId)).toBe(download)
+  expect(control(root, `market-download-${other.trackId}`)).toBe(download)
   expect(root.textContent).toContain('Page 2')
   expect(search.value).toBe('alex')
   expect(download.hasAttribute('aria-disabled')).toBe(false)
@@ -321,15 +321,15 @@ it('keeps the mounted marketplace node while its host receives import progress',
   host.mount()
   try {
     const modal = root.querySelector('.track-market-modal')
-    await vi.waitFor(() => expect(control(root, 'market-download-' + other.trackId).disabled).toBe(false))
-    control(root, 'market-download-' + other.trackId).click()
+    await vi.waitFor(() => expect(control(root, `market-download-${other.trackId}`).disabled).toBe(false))
+    control(root, `market-download-${other.trackId}`).click()
     await vi.waitFor(() => expect(controller.importMarketplaceTrack).toHaveBeenCalled())
     state = { ...state, notice: 'Import is committing.' }
     changed(state)
     expect(root.querySelector('.track-market-modal')).toBe(modal)
     expect(root.textContent).toContain('Page 1')
     finishImport()
-    await vi.waitFor(() => expect(control(root, 'market-download-' + other.trackId).disabled).toBe(false))
+    await vi.waitFor(() => expect(control(root, `market-download-${other.trackId}`).disabled).toBe(false))
     canBackUp = false
     state = { ...state, notice: 'Capability changed.' }
     changed(state)
@@ -439,7 +439,7 @@ it('replaces page tiles rather than accumulating thousands of cards', async () =
   const listPublicTracks = vi.fn(async (cursor?: string) => {
     const start = Number(cursor ?? 0)
     return { items: Array.from({ length: 25 }, (_, i) => ({
-      ...other, trackId: String(start + i).padStart(64, '0'), name: 'Circuit ' + (start + i),
+      ...other, trackId: String(start + i).padStart(64, '0'), name: `Circuit ${start + i}`,
     })), ...(start + 25 < 10_000 ? { cursor: String(start + 25) } : {}) }
   })
   const root = createTrackMarketModal({ ...client, listPublicTracks }, vi.fn(), vi.fn(async () => undefined))
@@ -460,24 +460,24 @@ it('replaces page tiles rather than accumulating thousands of cards', async () =
 it('reports a creator with the current revision and allows blocking and unblocking', async () => {
   const { root, cloud } = browse()
   const id = other.trackId
-  await vi.waitFor(() => expect(control(root, 'market-safety-' + id).disabled).toBe(false))
-  const safety = control(root, 'market-safety-' + id)
+  await vi.waitFor(() => expect(control(root, `market-safety-${id}`).disabled).toBe(false))
+  const safety = control(root, `market-safety-${id}`)
   expect(safety.classList.contains('market-card-more')).toBe(true)
   expect(safety.getAttribute('aria-label')).toBe('Creator actions')
   expect(safety.getAttribute('aria-expanded')).toBe('false')
   expect(safety.querySelector('svg')).not.toBeNull()
-  control(root, 'market-safety-' + id).click()
-  expect(control(root, 'market-safety-' + id).getAttribute('aria-expanded')).toBe('true')
-  expect(root.querySelector('[data-action="market-report-creator-' + id + '"]')).toBeNull()
-  control(root, 'market-moderation-' + id).click()
-  control(root, 'market-report-creator-' + id).click()
-  control(root, 'market-report-send-' + id).click()
+  control(root, `market-safety-${id}`).click()
+  expect(control(root, `market-safety-${id}`).getAttribute('aria-expanded')).toBe('true')
+  expect(root.querySelector(`[data-action="market-report-creator-${id}"]`)).toBeNull()
+  control(root, `market-moderation-${id}`).click()
+  control(root, `market-report-creator-${id}`).click()
+  control(root, `market-report-send-${id}`).click()
   await vi.waitFor(() => expect(cloud.reportPublicTrack).toHaveBeenCalledWith(id, other.revision, 'creator', 'harassment'))
   await vi.waitFor(() => expect(root.textContent).toContain('Report sent for review.'))
-  await vi.waitFor(() => expect(control(root, 'market-safety-' + id).disabled).toBe(false))
-  control(root, 'market-safety-' + id).click()
-  control(root, 'market-moderation-' + id).click()
-  control(root, 'market-block-' + id).click()
+  await vi.waitFor(() => expect(control(root, `market-safety-${id}`).disabled).toBe(false))
+  control(root, `market-safety-${id}`).click()
+  control(root, `market-moderation-${id}`).click()
+  control(root, `market-block-${id}`).click()
   await vi.waitFor(() => expect(cloud.blockPublicCreator).toHaveBeenCalledWith(id))
   await vi.waitFor(() => expect(control(root, 'market-blocked-creators').disabled).toBe(false))
   expect(root.querySelector('.market-toolbar [data-action="market-blocked-creators"]')).toBeNull()
@@ -488,8 +488,8 @@ it('reports a creator with the current revision and allows blocking and unblocki
   disclosure.open = true
   control(root, 'market-blocked-creators').click()
   const key = 'd'.repeat(64)
-  await vi.waitFor(() => expect(control(root, 'market-unblock-' + key).disabled).toBe(false))
-  control(root, 'market-unblock-' + key).click()
+  await vi.waitFor(() => expect(control(root, `market-unblock-${key}`).disabled).toBe(false))
+  control(root, `market-unblock-${key}`).click()
   await vi.waitFor(() => expect(cloud.unblockPublicCreator).toHaveBeenCalledWith(key))
 })
 
@@ -498,15 +498,15 @@ it('prioritizes creator friendship, resolves by track ID, and never offers self-
   const id = other.trackId
   const pending: Friend = { id: '00000000-0000-4000-8000-000000000001', name: 'Renamed Alex', state: 'outgoing' }
   cloud.creatorFriend.mockResolvedValueOnce(null).mockResolvedValueOnce(pending)
-  await vi.waitFor(() => expect(control(root, 'market-safety-' + id).disabled).toBe(false))
-  expect(root.querySelector('[data-action="market-safety-' + mine.trackId + '"]')).toBeNull()
-  control(root, 'market-safety-' + id).click()
-  await vi.waitFor(() => expect(control(root, 'market-friend-' + id).textContent).toBe('Add friend'))
-  expect(root.querySelector('[data-action="market-report-creator-' + id + '"]')).toBeNull()
+  await vi.waitFor(() => expect(control(root, `market-safety-${id}`).disabled).toBe(false))
+  expect(root.querySelector(`[data-action="market-safety-${mine.trackId}"]`)).toBeNull()
+  control(root, `market-safety-${id}`).click()
+  await vi.waitFor(() => expect(control(root, `market-friend-${id}`).textContent).toBe('Add friend'))
+  expect(root.querySelector(`[data-action="market-report-creator-${id}"]`)).toBeNull()
   expect(cloud.creatorFriend).toHaveBeenCalledWith(id)
-  control(root, 'market-friend-' + id).click()
-  await vi.waitFor(() => expect(control(root, 'market-friend-' + id).textContent).toBe('Request sent'))
-  expect(control(root, 'market-friend-' + id).disabled).toBe(true)
+  control(root, `market-friend-${id}`).click()
+  await vi.waitFor(() => expect(control(root, `market-friend-${id}`).textContent).toBe('Request sent'))
+  expect(control(root, `market-friend-${id}`).disabled).toBe(true)
   expect(cloud.creatorFriend).toHaveBeenCalledWith(id, true)
 })
 
@@ -517,20 +517,20 @@ it('accepts incoming requests and reuses the challenge flow only for accepted fr
   const incoming: Friend = { id: '00000000-0000-4000-8000-000000000001', name: 'Alex', state: 'incoming' }
   const accepted: Friend = { ...incoming, state: 'accepted' }
   cloud.creatorFriend.mockResolvedValueOnce(incoming).mockResolvedValueOnce(accepted)
-  await vi.waitFor(() => expect(control(root, 'market-safety-' + id).disabled).toBe(false))
-  control(root, 'market-safety-' + id).click()
-  await vi.waitFor(() => expect(control(root, 'market-friend-' + id).textContent).toBe('Accept request'))
-  expect(root.querySelector('[data-action="market-challenge-' + id + '"]')).toBeNull()
-  control(root, 'market-friend-' + id).click()
-  await vi.waitFor(() => expect(control(root, 'market-friend-' + id).textContent).toBe('Already friends'))
+  await vi.waitFor(() => expect(control(root, `market-safety-${id}`).disabled).toBe(false))
+  control(root, `market-safety-${id}`).click()
+  await vi.waitFor(() => expect(control(root, `market-friend-${id}`).textContent).toBe('Accept request'))
+  expect(root.querySelector(`[data-action="market-challenge-${id}"]`)).toBeNull()
+  control(root, `market-friend-${id}`).click()
+  await vi.waitFor(() => expect(control(root, `market-friend-${id}`).textContent).toBe('Already friends'))
   expect(cloud.actOnFriend).toHaveBeenCalledWith(incoming.id, 'accept')
-  control(root, 'market-challenge-' + id).click()
+  control(root, `market-challenge-${id}`).click()
   expect(challenge).toHaveBeenCalledWith(accepted)
 })
 
 it('marks only the selected Discover card expanded and clears it on collapse', async () => {
   const { root } = browse()
-  const action = 'market-safety-' + other.trackId
+  const action = `market-safety-${other.trackId}`
   await vi.waitFor(() => expect(control(root, action).disabled).toBe(false))
   expect(root.querySelectorAll('.market-card-expanded')).toHaveLength(0)
   control(root, action).click()

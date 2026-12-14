@@ -21,7 +21,7 @@ async function captureRaceSun(browser, name, search) {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   try {
-    await page.goto('http://127.0.0.1:4174/' + search)
+    await page.goto(`http://127.0.0.1:4174/${search}`)
     await enterTrackForge(page)
     await page.getByRole('button', { name: 'Race', exact: true }).click()
     await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
@@ -32,11 +32,11 @@ async function captureRaceSun(browser, name, search) {
     await page.waitForFunction(() => window.__trackForgeQa.snapshot().race?.phase === 'running', null, { timeout: 45000 })
     await page.evaluate(() => window.__trackForgeQa.pauseRace())
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    await page.locator('#game-container canvas').screenshot({ path: output + '/' + name + '.png', scale: 'css' })
-    await writeFile(output + '/' + name + '.json', JSON.stringify({ race: await page.evaluate(() => window.__trackForgeQa.snapshot().race), errors }, null, 2))
+    await page.locator('#game-container canvas').screenshot({ path: `${output}/${name}.png`, scale: 'css' })
+    await writeFile(`${output}/${name}.json`, JSON.stringify({ race: await page.evaluate(() => window.__trackForgeQa.snapshot().race), errors }, null, 2))
     if (errors.length) throw new Error(errors.join('\n'))
   } catch (error) {
-    await page.screenshot({ path: output + '/' + name + '-error.png' })
+    await page.screenshot({ path: `${output}/${name}-error.png` })
     throw error
   } finally {
     await context.close()

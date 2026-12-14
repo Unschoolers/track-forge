@@ -233,7 +233,7 @@ it('opens the Cup report controls and reloads after a server-side block', async 
   const moderateCupEntry = vi.fn(async () => {})
   const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, moderateCupEntry } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
-  const click = (action: string) => panel.element.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')?.click()
+  const click = (action: string) => panel.element.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
   try {
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Public Racer'))
     click('cup-moderate-entry')
@@ -293,7 +293,7 @@ it('renders static earned portraits, preserves full long names and falls back on
     expect(portraits[0]?.dataset.rarity).toBe('Legendary')
     expect(portraits[1]?.textContent).toBe('É')
     expect(portraits[1]?.getAttribute('aria-hidden')).toBe('true')
-    expect(panel.element.querySelector<HTMLElement>('.cup-track-name')?.title).toBe('1. ' + row.name + ' (You)')
+    expect(panel.element.querySelector<HTMLElement>('.cup-track-name')?.title).toBe(`1. ${row.name} (You)`)
     expect(panel.element.querySelector('.cup-racer-name')?.textContent).toContain(row.name)
     expect(panel.element.querySelector('.cup-racer-time')?.textContent).toContain('01:20.000')
     picture?.dispatchEvent(new Event('error'))

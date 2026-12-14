@@ -3,8 +3,8 @@ import { DeviceSessionClient, SessionRejected, SessionUnavailable, type DeviceSe
 
 const base = 'https://game.example/api'
 const family = 'a'.repeat(32)
-const access = 'tf1a.' + family + '.' + 'a'.repeat(43)
-const refresh = 'tf1r.' + family + '.' + 'b'.repeat(43)
+const access = `tf1a.${family}.${'a'.repeat(43)}`
+const refresh = `tf1r.${family}.${'b'.repeat(43)}`
 function fixture() {
   let raw: string | undefined
   let now = 0
@@ -37,8 +37,8 @@ it('restores after app restart and shares one renewal across concurrent calls', 
   expect(a).toBe(access)
   expect(calls('/refresh')).toHaveLength(0)
   advance(3600000)
-  const request = { headers: { Authorization: 'Bearer ' + a } }
-  await Promise.all([restarted.fetch(base + '/trackforge/inventory', request), restarted.fetch(base + '/trackforge/events', request)])
+  const request = { headers: { Authorization: `Bearer ${a}` } }
+  await Promise.all([restarted.fetch(`${base}/trackforge/inventory`, request), restarted.fetch(`${base}/trackforge/events`, request)])
   expect(calls('/refresh')).toHaveLength(1)
   expect(calls('/exchange')).toHaveLength(1)
 })
@@ -80,14 +80,14 @@ it('never replays unknown mutations and rejects stale credentials after logout',
   const client = create()
   await client.exchange('google', '123')
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
-  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access } }
-  expect((await client.fetch(base + '/trackforge/unknown', request)).status).toBe(401)
+  const request = { method: 'POST', headers: { Authorization: `Bearer ${access}` } }
+  expect((await client.fetch(`${base}/trackforge/unknown`, request)).status).toBe(401)
   expect(calls('/unknown')).toHaveLength(1)
   expect(calls('/refresh')).toHaveLength(0)
   await client.signOut()
   expect(await storage.read()).toBeUndefined()
   expect(await client.restore('123')).toBeUndefined()
-  expect((await client.fetch(base + '/trackforge/unknown', request)).status).toBe(401)
+  expect((await client.fetch(`${base}/trackforge/unknown`, request)).status).toBe(401)
   expect(calls('/unknown')).toHaveLength(1)
   expect(calls('/logout')).toHaveLength(1)
 })
@@ -120,14 +120,14 @@ it('renews once after definitive auth denial on an audited mutation, never after
   const client = create()
   await client.exchange('google', '123')
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
-  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access }, body: '{"choice":"factory"}' }
-  expect((await client.fetch(base + '/trackforge/paint', request)).status).toBe(200)
+  const request = { method: 'POST', headers: { Authorization: `Bearer ${access}` }, body: '{"choice":"factory"}' }
+  expect((await client.fetch(`${base}/trackforge/paint`, request)).status).toBe(200)
   expect(calls('/refresh')).toHaveLength(1)
   expect(calls('/paint')).toHaveLength(2)
   expect(calls('/paint')[1]?.[1]?.body).toBe(request.body)
-  expect(new Headers(calls('/paint')[1]?.[1]?.headers).get('Authorization')).not.toBe('Bearer ' + access)
+  expect(new Headers(calls('/paint')[1]?.[1]?.headers).get('Authorization')).not.toBe(`Bearer ${access}`)
   transport.mockRejectedValueOnce(new TypeError('lost response'))
-  await expect(client.fetch(base + '/trackforge/paint', request)).rejects.toThrow('lost response')
+  await expect(client.fetch(`${base}/trackforge/paint`, request)).rejects.toThrow('lost response')
   expect(calls('/paint')).toHaveLength(3)
   expect(calls('/refresh')).toHaveLength(1)
 })
@@ -136,15 +136,15 @@ it('keeps a rejected refresh from replaying a denied mutation, and preserves Ret
   const { create, transport, calls } = fixture()
   const client = create()
   await client.exchange('google', '123')
-  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access } }
+  const request = { method: 'POST', headers: { Authorization: `Bearer ${access}` } }
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
     .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '7' } }))
-  const result = await client.fetch(base + '/trackforge/claim', request)
+  const result = await client.fetch(`${base}/trackforge/claim`, request)
   expect(result.status).toBe(429)
   expect(result.headers.get('Retry-After')).toBe('7')
   expect(calls('/claim')).toHaveLength(1)
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
-  expect((await client.fetch(base + '/trackforge/claim', request)).status).toBe(401)
+  expect((await client.fetch(`${base}/trackforge/claim`, request)).status).toBe(401)
   expect(calls('/claim')).toHaveLength(1)
 })
 
@@ -190,8 +190,8 @@ it.each([
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
   if (upstream === null) transport.mockRejectedValueOnce(new TypeError('offline'))
   else transport.mockResolvedValueOnce(new Response(null, { status: upstream }))
-  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access } }
-  expect((await client.fetch(base + '/trackforge/claim', request)).status).toBe(expected)
+  const request = { method: 'POST', headers: { Authorization: `Bearer ${access}` } }
+  expect((await client.fetch(`${base}/trackforge/claim`, request)).status).toBe(expected)
   expect(calls('/refresh')).toHaveLength(1)
   expect(calls('/claim')).toHaveLength(1)
 })
@@ -239,8 +239,8 @@ it('renews a cached token rejected by the API after restart and persists the rep
   const client = create()
   expect(await client.restore('123')).toBe(access)
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
-  const request = { headers: { Authorization: 'Bearer ' + access } }
-  expect((await client.fetch(base + '/trackforge/inventory', request)).status).toBe(200)
+  const request = { headers: { Authorization: `Bearer ${access}` } }
+  expect((await client.fetch(`${base}/trackforge/inventory`, request)).status).toBe(200)
   expect(calls('/refresh')).toHaveLength(1)
   const next = await create().restore('123')
   expect(next).not.toBe(access)
@@ -251,7 +251,7 @@ it('does not reuse a cached credential from another token family', async () => {
   const { create, storage, calls } = fixture()
   await create().exchange('google', '123')
   await storage.write(JSON.stringify({ userId: '123', refreshToken: refresh, access: {
-    userId: '123', accessToken: 'tf1a.' + 'f'.repeat(32) + '.' + 'a'.repeat(43), accessExpiresAt: 3600000,
+    userId: '123', accessToken: `tf1a.${'f'.repeat(32)}.${'a'.repeat(43)}`, accessExpiresAt: 3600000,
   } }))
   await expect(create().restore('123')).rejects.toThrow('Invalid stored device access')
   expect(calls('/refresh')).toHaveLength(0)

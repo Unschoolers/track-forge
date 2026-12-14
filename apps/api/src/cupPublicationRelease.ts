@@ -14,10 +14,10 @@ export function cupPublicationReleasePolicy(): CupPublicationPolicy | null {
     github: process.env.TRACKFORGE_MIN_GITHUB_BUILD,
     play: process.env.TRACKFORGE_MIN_PLAY_VERSION_CODE || null,
   })
-  if (!policy || clientVersion('github/' + policy.github, { github: FIRST_COMPATIBLE_GITHUB_BUILD }).required) return null
+  if (!policy || clientVersion(`github/${policy.github}`, { github: FIRST_COMPATIBLE_GITHUB_BUILD }).required) return null
   const minimums = { github: policy.github, play: policy.play ?? undefined }
-  if (clientVersion('github/' + policy.github, minimums).required ||
-      (policy.play !== null && clientVersion('play/' + policy.play, minimums).required)) return null
+  if (clientVersion(`github/${policy.github}`, minimums).required ||
+      (policy.play !== null && clientVersion(`play/${policy.play}`, minimums).required)) return null
   return policy
 }
 

@@ -44,11 +44,11 @@ export function attachMenuGlass(
   const actionsSelector = screen.matches('.title-screen')
     ? 'button.title-screen__start'
     : screen.matches('.race-setup-modal')
-    ? standardActions + ', .race-preparation-sections .setup-choice:not(.lighting-toggle)'
+    ? `${standardActions}, .race-preparation-sections .setup-choice:not(.lighting-toggle)`
     : screen.matches('.cup-modal')
-    ? standardActions + ', button.cup-destination, button.cup-featured'
+    ? `${standardActions}, button.cup-destination, button.cup-featured`
     : screen.matches('.editor-menu-modal, .track-share-modal')
-      ? standardActions + ', button.track-icon-action'
+      ? `${standardActions}, button.track-icon-action`
       : standardActions
   if (root.dataset.graphicsQuality === 'low' ||
       typeof ResizeObserver === 'undefined' || !window.CSS?.supports?.('filter', 'url(#liquidglass)')) return () => undefined

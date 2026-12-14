@@ -25,7 +25,7 @@ export function createAdminOverviewPanel(
   const grid = element('div', 'admin-insight-grid')
   for (const destination of destinations) {
     const card = createUiSurface('article', 'admin-overview-card admin-insight', 'dense')
-    card.append(button(destination.label, 'admin-overview-' + destination.id, () => open(destination.id), 'tf-menu-action'))
+    card.append(button(destination.label, `admin-overview-${destination.id}`, () => open(destination.id), 'tf-menu-action'))
     if (destination.description) card.append(element('p', 'admin-muted', destination.description))
     if (destination.read) {
       const content = element('div', 'admin-insight-value', 'Loading…')
@@ -43,7 +43,7 @@ export function createAdminOverviewPanel(
 
 /** Reuse the actual moderation request so opening Overview adds no telemetry queries. */
 export function overviewMetrics(now: number, queueMs: number | undefined) {
-  const metrics: { label: string; value: string; endsAt?: number; now?: number }[] = [{ label: 'Report queue response', value: queueMs === undefined ? '—' : Math.round(queueMs) + ' ms' }]
+  const metrics: { label: string; value: string; endsAt?: number; now?: number }[] = [{ label: 'Report queue response', value: queueMs === undefined ? '—' : `${Math.round(queueMs)} ms` }]
   const week = weeklyCupId(now)
   if (isWeeklyCupId(week)) {
     const cup = weeklyCup(week)
@@ -51,7 +51,7 @@ export function overviewMetrics(now: number, queueMs: number | undefined) {
     const next = weeklyCupId(cup.endsAt)
     if (isWeeklyCupId(next)) {
       const upcoming = weeklyCup(next)
-      metrics.push({ label: upcoming.title + ' · ' + new Date(cup.endsAt).toISOString().slice(0, 10) + ' UTC', value: upcoming.car })
+      metrics.push({ label: `${upcoming.title} · ${new Date(cup.endsAt).toISOString().slice(0, 10)} UTC`, value: upcoming.car })
     }
   }
   return metrics
@@ -62,12 +62,12 @@ export function cupSpotlight(metrics: ReturnType<typeof overviewMetrics>, open: 
   if (!current || !isCarId(current.value)) return
   const copy = element('div')
   const hours = Math.ceil(((current.endsAt ?? 0) - (current.now ?? 0)) / 3_600_000)
-  const remaining = hours >= 24 ? Math.floor(hours / 24) + 'd ' + hours % 24 + 'h' : hours + 'h'
-  copy.append(element('p', 'admin-kicker', 'CURRENT CUP · ' + remaining + ' LEFT'),
+  const remaining = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`
+  copy.append(element('p', 'admin-kicker', `CURRENT CUP · ${remaining} LEFT`),
     element('h2', '', current.label),
-    element('p', 'admin-car', current.value + ' · Featured car'),
+    element('p', 'admin-car', `${current.value} · Featured car`),
     button('Cup Studio', 'admin-overview-cups', open, 'tf-menu-action'))
   const panel = cupArtwork(current.value, copy)
-  if (next) panel.append(element('p', 'admin-upcoming', 'Up next · ' + next.label + ' · ' + next.value.charAt(0).toUpperCase() + next.value.slice(1)))
+  if (next) panel.append(element('p', 'admin-upcoming', `Up next · ${next.label} · ${next.value.charAt(0).toUpperCase()}${next.value.slice(1)}`))
   return panel
 }

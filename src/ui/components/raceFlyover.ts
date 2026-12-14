@@ -165,7 +165,7 @@ export function createRaceFlyover(
       vintage = nextVintage
       canvas.dataset.car = car
       canvas.dataset.lighting = lighting
-      canvas.setAttribute('aria-label', (lighting === 'night' ? 'Nighttime' : 'Daytime') + ' flyover of ' + track.name)
+      canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)
       // Keep existing pixels visible until the next frame is ready.
       refresh()
     },

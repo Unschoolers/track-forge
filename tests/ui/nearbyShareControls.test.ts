@@ -122,7 +122,7 @@ describe('Nearby sharing and rematch controls', () => {
         localCar: 'red', ...state,
         lobbyPlayers: Array.from({ length: 8 }, (_, slot) => ({
           slot, car: slot === 7 ? null : slot === localSlot ? 'red' : 'green',
-          name: 'Racer ' + slot, accepted: slot !== 7, choice: 1,
+          name: `Racer ${slot}`, accepted: slot !== 7, choice: 1,
         })),
       }),
       localSlot: () => localSlot, selectLobbyCar, setLobbyReady,

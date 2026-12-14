@@ -15,7 +15,7 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
   const window = configuration.effectiveWindow ?? configuration.snapshot
   const anchor = { week: configuration.snapshot.week, revision: configuration.revision, startsAt: window.startsAt, endsAt: window.endsAt }
   const heading = element('h3', '', 'Edit active Cup end date')
-  panel.append(heading, element('p', 'admin-muted', 'Shorten ' + cupDisplayTitle(configuration) + ' without changing its results or practiced tracks. All future Cups shift by the same amount.'))
+  panel.append(heading, element('p', 'admin-muted', `Shorten ${cupDisplayTitle(configuration)} without changing its results or practiced tracks. All future Cups shift by the same amount.`))
   if (!policy || !next || next.source !== 'published') {
     panel.append(element('p', 'admin-muted', !policy ? 'Publish the calendar-compatible APK and EXE first.' : 'Initialize or publish the next Cup first.'))
     return panel
@@ -33,19 +33,19 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
   let busy = false
   const save = button('Save end date', 'admin-cup-edit-end', () => { void apply() }, 'tf-menu-action tf-menu-action--primary')
   function selectedEnd() {
-    const endsAt = Date.parse(input.value + 'T00:00:00Z')
+    const endsAt = Date.parse(`${input.value}T00:00:00Z`)
     return shortenCupWindow([], anchor, endsAt, Date.now()) ? endsAt : undefined
   }
   function update() {
     const end = selectedEnd()
     save.disabled = busy || end === undefined
     preview.textContent = end === undefined ? 'Choose a future date before the current end.' :
-      nextTitle + ' starts ' + date(end) + ' at 00:00 UTC. Subsequent Cups keep seven-day durations.'
+      `${nextTitle} starts ${date(end)} at 00:00 UTC. Subsequent Cups keep seven-day durations.`
   }
   async function apply() {
     const end = selectedEnd()
     if (busy || end === undefined || !policy || !current()) return
-    if (!confirmCupRelease(policy, 'End ' + cupDisplayTitle(configuration) + ' on ' + date(end) + ' at 00:00 UTC and shift all later Cups?')) return
+    if (!confirmCupRelease(policy, `End ${cupDisplayTitle(configuration)} on ${date(end)} at 00:00 UTC and shift all later Cups?`)) return
     busy = input.disabled = true
     update()
     try {
@@ -54,9 +54,9 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
       if (!value || typeof value !== 'object' || !('week' in value) || value.week !== anchor.week ||
           !('revision' in value) || value.revision !== anchor.revision || !('endsAt' in value) || value.endsAt !== end)
         throw new Error('End date response could not be verified.')
-      if (current()) await completed('Cup now ends ' + date(end) + ' at 00:00 UTC. Future calendar shifted.')
+      if (current()) await completed(`Cup now ends ${date(end)} at 00:00 UTC. Future calendar shifted.`)
     } catch (error) {
-      if (current()) await completed((error instanceof Error ? error.message : 'Could not change end date.') + ' Refresh and verify the calendar.')
+      if (current()) await completed(`${error instanceof Error ? error.message : 'Could not change end date.'} Refresh and verify the calendar.`)
     } finally { busy = input.disabled = false; update() }
   }
   input.addEventListener('input', update)

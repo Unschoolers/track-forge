@@ -27,13 +27,13 @@ export function createAnalyticsPanel(request: (body?: Record<string, unknown>) =
     const scale = Math.max(1, ...result.windows.map(({ count }) => count))
     metrics.replaceChildren(...result.windows.map(({ days, count }) => {
       const row = element('div', 'admin-analytics-row')
-      const label = element('span', 'admin-analytics-label', days + ' days')
+      const label = element('span', 'admin-analytics-label', `${days} days`)
       const track = element('div', 'admin-analytics-track')
       const bar = element('div', 'admin-analytics-bar')
       const percentage = count / scale * 100
-      bar.style.setProperty('--activity-fill-percent', percentage + '%')
+      bar.style.setProperty('--activity-fill-percent', `${percentage}%`)
       bar.setAttribute('role', 'meter')
-      bar.setAttribute('aria-label', 'Estimated active players over ' + days + ' days')
+      bar.setAttribute('aria-label', `Estimated active players over ${days} days`)
       bar.setAttribute('aria-valuemin', '0')
       bar.setAttribute('aria-valuemax', String(scale))
       bar.setAttribute('aria-valuenow', String(count))
