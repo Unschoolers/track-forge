@@ -1,5 +1,5 @@
 import type { PublicTrackFilters } from '@/application/progression/cloudProgress'
-import { isTrackTag, TRACK_TAGS } from '@/domain/track/trackDiscovery'
+import { isTrackTag, MAX_TRACK_TAGS, TRACK_TAGS } from '@/domain/track/trackDiscovery'
 import { element } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -94,13 +94,13 @@ function createTagFilter(isBusy: () => boolean, onChange: () => void) {
   const update = (busy: boolean) => {
     summary.textContent = selected.size ? `Tags · ${selected.size}` : 'Any tag'
     options.querySelectorAll<HTMLInputElement>('input').forEach(input => {
-      input.disabled = busy || (!input.checked && selected.size >= 3)
+      input.disabled = busy || (!input.checked && selected.size >= MAX_TRACK_TAGS)
     })
   }
   options.addEventListener('change', event => {
     const checkbox = event.target
     if (!(checkbox instanceof HTMLInputElement)) return
-    if (checkbox.checked && selected.size >= 3) { checkbox.checked = false; return }
+    if (checkbox.checked && selected.size >= MAX_TRACK_TAGS) { checkbox.checked = false; return }
     if (!isTrackTag(checkbox.value)) return
     checkbox.checked ? selected.add(checkbox.value) : selected.delete(checkbox.value)
     update(isBusy())
