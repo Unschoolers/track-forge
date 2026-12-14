@@ -503,7 +503,7 @@ function advanceRace(
   const moved = moveRaceVehicles(state, tick, random, observeAiDecision)
   const progress = advanceRaceProgress(state, moved, tick)
   const water = reconcilePlayerWater(state, progress.vehicles)
-  const vehicles = recordTickVehicleEvents(state, water.vehicles, events, elapsed, dt, progress.gateFractions)
+  const vehicles = recordTickVehicleEvents(state, water.vehicles, events, { elapsed, dt, gateFractions: progress.gateFractions })
   return buildRaceStepResult(state, vehicles, { ...progress, waterContact: water.contact }, { events, elapsed, dt, random, presentation })
 }
 
@@ -550,8 +550,8 @@ function reconcilePlayerWater(state: RaceState, vehicles: RaceVehicle[]): { vehi
 }
 
 function recordTickVehicleEvents(
-  state: RaceState, inputVehicles: RaceVehicle[], events: RaceEvent[], elapsed: number, dt: number,
-  gateFractions: ReadonlyMap<string, readonly number[]>,
+  state: RaceState, inputVehicles: RaceVehicle[], events: RaceEvent[],
+  { elapsed, dt, gateFractions }: { elapsed: number; dt: number; gateFractions: ReadonlyMap<string, readonly number[]> },
 ): RaceVehicle[] {
   const vehicles = [...inputVehicles]
   for (const [index, vehicle] of vehicles.entries()) {
@@ -559,7 +559,8 @@ function recordTickVehicleEvents(
     if (!previous) continue
     const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
     if (restoreVehicleProgressAfterRecovery(vehicles, index, vehicle, previous, recovered)) continue
-    if (!recovered) recordJumpAndGateEvents(state, previous, vehicle, events, elapsed, dt, gateFractions.get(vehicle.id) ?? [])
+    if (!recovered) recordJumpAndGateEvents(state, previous, vehicle, events,
+      { elapsed, dt, gateFractions: gateFractions.get(vehicle.id) ?? [] })
     if (previous.finishedAt === null && vehicle.finishedAt !== null) {
       events.push({ type: 'vehicle-finished', vehicleId: vehicle.id, time: vehicle.finishedAt })
     }
@@ -579,8 +580,8 @@ function restoreVehicleProgressAfterRecovery(
 }
 
 function recordJumpAndGateEvents(
-  state: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, events: RaceEvent[], elapsed: number, dt: number,
-  gateFractions: readonly number[],
+  state: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, events: RaceEvent[],
+  { elapsed, dt, gateFractions }: { elapsed: number; dt: number; gateFractions: readonly number[] },
 ): void {
   if (previous.finishedAt === null && previous.grounded && vehicle.jumpLaunched && !vehicle.grounded) {
     events.push({ type: 'vehicle-jumped', vehicleId: vehicle.id, speed: vehicle.speed, x: previous.x, y: previous.y })
