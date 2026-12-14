@@ -2944,19 +2944,27 @@ it('prepares the published car and starts a downloaded Cup course without import
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(Date.UTC(2026, 11, 14))
   const week = Date.now() / 86400000
-  const id = 'official-event-' + 'a'.repeat(64)
+  const ids = ['a', 'b', 'c'].map(letter => 'official-event-' + letter.repeat(64))
+  const id = requireFixture(ids[0])
   const first = requireFixture(CUP_CIRCUITS[0]).track
-  const frozen = freezeCupCourse(first, id)
-  const content = JSON.stringify(frozen)
   const configuration: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'b'.repeat(64), source: 'published',
     snapshot: { ...weeklyCup(week), car: 'green', title: 'Remote Cup', reward: 'green:world-cup-racer',
-      podiumReward: 'green:podium-racer', trackIds: [id, ...DEFAULT_CUP_TRACK_IDS.slice(1, 3)] } }
-  const download = vi.fn(async () => ({ trackId: id, content, contentDigest: await personalHash(content) }))
+      podiumReward: 'green:podium-racer', trackIds: ids } }
+  const download = vi.fn(async (_week: number, _revision: string, trackId: string) => {
+    const content = JSON.stringify(freezeCupCourse(first, trackId))
+    return { trackId, content, contentDigest: await personalHash(content) }
+  })
   const cloud = { snapshot: () => ({ userId: '123', progress: null }),
     weeklyCupConfiguration: async () => configuration, weeklyCupCourse: download, weeklyLeaderGhost: async () => null } as unknown as CloudProgressPort
   const { controller, raceSession, trackStore } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
   try {
     controller.dispatch({ type: 'open-cup' })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
+      status: 'ready', courses: ids.map(trackId => expect.objectContaining({ id: trackId })),
+    }))
+    controller.dispatch({ type: 'cup-navigate', view: 'weekly' })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready' }))
+    controller.dispatch({ type: 'cup-refresh-weekly' })
     controller.dispatch({ type: 'prepare-weekly-cup', week })
     await vi.waitFor(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', car: 'green' }))
     controller.dispatch({ type: 'start-weekly-cup', week })
@@ -2965,7 +2973,7 @@ it('prepares the published car and starts a downloaded Cup course without import
     expect(raceSession.snapshot().track?.id).toBe(id)
     expect(raceSession.snapshot().setup?.car).toBe('green')
     expect(trackStore.find(asTrackId(id))).toBeUndefined()
-    expect(download).toHaveBeenCalledOnce()
+    expect(download).toHaveBeenCalledTimes(3)
   } finally { controller.destroy(); vi.useRealTimers() }
 })
 
