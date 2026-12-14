@@ -109,35 +109,17 @@ async function latestLegacy(store: SyncStore, key: string, recordQuery: (charge:
   return row
 }
 
-async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize: number, context: InvocationContext) {
-  const { container, scope, filter, partition, userId, kind } = store
-  const parsedCursor = decodeListingCursor(cursor)
-  let requestCharge: number | null = 0
-  let queryCount = 0
-  let retrievedRows = 0
-  const recordQuery = (charge: number | undefined, rows: number) => {
-    queryCount++
-    retrievedRows += rows
-    requestCharge = requestCharge !== null && Number.isFinite(charge) ? requestCharge + (charge ?? 0) : null
-  }
-  const feed = async <T>(schema: 'current' | 'legacy', after: string | null) => {
-    const predicate = schema === 'current' ? ' AND c.schemaVersion = 2' : ' AND NOT IS_DEFINED(c.schemaVersion)'
-    const projectionSql = schema === 'current' ? `TOP ${pageSize + 1} ${projection}` : `DISTINCT TOP ${pageSize + 1} VALUE c.key`
-    const result = await withCosmosRetry(() => container.items.query<T>({
-      query: `SELECT ${projectionSql}${filter}${predicate}${after ? ' AND c.key > @after' : ''} ORDER BY c.key ASC`,
-      parameters: [...scope, ...(after ? [{ name: '@after', value: after }] : [])],
-    }, { partitionKey: partition }).fetchAll())
-    recordQuery(result.requestCharge, result.resources.length)
-    return result.resources
-  }
-  const started = performance.now()
-  const [current, legacy] = await Promise.all([
-    feed<SyncRow>('current', parsedCursor?.currentAfter ?? null),
-    feed<string>('legacy', parsedCursor?.legacyAfter ?? null),
-  ])
+async function mergeListingFeeds(
+  store: SyncStore,
+  { current, legacy }: { current: readonly SyncRow[]; legacy: readonly string[] },
+  parsedCursor: ListingCursor,
+  pageSize: number,
+  recordQuery: (charge: number | undefined, rows: number) => void,
+) {
+  const { userId, kind } = store
   let currentIndex = 0, legacyIndex = 0
   let legacyLookups = 0
-  let currentAfter = parsedCursor?.currentAfter ?? null, legacyAfter = parsedCursor?.legacyAfter ?? null
+  let currentAfter = parsedCursor.currentAfter, legacyAfter = parsedCursor.legacyAfter
   const rows: SyncRow[] = []
   // Both ordered feeds advance through the same global keyset. At each merge
   // step every candidate at or before the selected key has been consumed or
@@ -164,6 +146,38 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   }
   const more = currentIndex < current.length || legacyIndex < legacy.length ||
     current.length === pageSize + 1 || legacy.length === pageSize + 1
+  return { rows, more, currentAfter, legacyAfter, legacyLookups }
+}
+
+async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize: number, context: InvocationContext) {
+  const { container, scope, filter, partition, userId, kind } = store
+  const parsedCursor = decodeListingCursor(cursor) ?? { currentAfter: null, legacyAfter: null }
+  let requestCharge: number | null = 0
+  let queryCount = 0
+  let retrievedRows = 0
+  const recordQuery = (charge: number | undefined, rows: number) => {
+    queryCount++
+    retrievedRows += rows
+    requestCharge = requestCharge !== null && Number.isFinite(charge) ? requestCharge + (charge ?? 0) : null
+  }
+  const feed = async <T>(schema: 'current' | 'legacy', after: string | null) => {
+    const predicate = schema === 'current' ? ' AND c.schemaVersion = 2' : ' AND NOT IS_DEFINED(c.schemaVersion)'
+    const projectionSql = schema === 'current' ? `TOP ${pageSize + 1} ${projection}` : `DISTINCT TOP ${pageSize + 1} VALUE c.key`
+    const result = await withCosmosRetry(() => container.items.query<T>({
+      query: `SELECT ${projectionSql}${filter}${predicate}${after ? ' AND c.key > @after' : ''} ORDER BY c.key ASC`,
+      parameters: [...scope, ...(after ? [{ name: '@after', value: after }] : [])],
+    }, { partitionKey: partition }).fetchAll())
+    recordQuery(result.requestCharge, result.resources.length)
+    return result.resources
+  }
+  const started = performance.now()
+  const [current, legacy] = await Promise.all([
+    feed<SyncRow>('current', parsedCursor.currentAfter),
+    feed<string>('legacy', parsedCursor.legacyAfter),
+  ])
+  const { rows, more, currentAfter, legacyAfter, legacyLookups } = await mergeListingFeeds(
+    store, { current, legacy }, parsedCursor, pageSize, recordQuery,
+  )
   const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
   const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash,
     ...(row.retirementMigrated ? { migrated: true, ...(row.retirementReplay ? { replay: row.retirementReplay } : {}) } : {}) }] : [])
