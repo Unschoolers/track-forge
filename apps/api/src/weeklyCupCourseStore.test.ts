@@ -66,3 +66,12 @@ it('distinguishes absent courses from corrupt persisted content', async () => {
   rows.set(id, { ...row, content: 'tampered' })
   await expect(readRemoteCupCourse(config, id)).rejects.toThrow('Invalid stored Cup course')
 })
+
+it('handles an empty SDK 404 without accepting an empty successful response', async () => {
+  const read = vi.fn().mockResolvedValueOnce({ statusCode: 404, resource: undefined })
+    .mockResolvedValueOnce({ statusCode: 200, resource: undefined })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }) } as unknown as ReturnType<typeof cosmosContainer>)
+  const id = draft.definition.trackIds[0]
+  await expect(readRemoteCupCourse(config, id)).resolves.toBeUndefined()
+  await expect(readRemoteCupCourse(config, id)).rejects.toThrow('Invalid stored Cup course.')
+})
