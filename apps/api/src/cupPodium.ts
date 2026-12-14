@@ -36,6 +36,24 @@ async function readOptional<T>(read: () => Promise<{ resource?: T }>): Promise<T
 
 export const WITHDRAWN_CUP_RANK = 'casual-cup-withdrawn-rank'
 
+interface PodiumCounts { readonly entrants: number; readonly faster: number }
+
+/** Return denominator and strict-faster count from one partition query snapshot. */
+async function readPodiumCounts(config: ApiConfig, board: string, car: string, timeMs: number): Promise<PodiumCounts> {
+  const response = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<PodiumCounts>({
+    query: 'SELECT VALUE { "entrants": COUNT(1), "faster": SUM(IIF(c.timeMs < @time, 1, 0)) } ' +
+      'FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car',
+    parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK },
+      { name: '@car', value: car }, { name: '@time', value: timeMs }],
+  }, { partitionKey: board }).fetchAll())
+  const counts = response.resources[0]
+  if (!counts || !Number.isSafeInteger(counts.entrants) || counts.entrants < 1 ||
+      !Number.isSafeInteger(counts.faster) || counts.faster < 0 || counts.faster >= counts.entrants) {
+    throw new Error('Invalid Cup standings counts.')
+  }
+  return counts
+}
+
 /** Closed withdrawals retain only the facts used to settle all finishers. */
 export async function settlePodium(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, now: number): Promise<string | null> {
   if (week < PODIUM_CUP_START) return null
@@ -51,20 +69,8 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
   if (result.car !== cup.car) return null
-  const count = async (faster: boolean) => {
-    const response = await withCosmosRetry(() => records.items.query<number>({
-      query: 'SELECT VALUE COUNT(1) FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car' +
-        (faster ? ' AND c.timeMs < @time' : ''),
-      parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK },
-        { name: '@car', value: cup.car }, ...(faster ? [{ name: '@time', value: result.timeMs }] : [])],
-    }, { partitionKey: board }).fetchAll())
-    const total = response.resources[0]
-    if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
-    return total
-  }
-  const [entrants, faster] = await Promise.all([count(false), count(true)])
-  const rank = faster + 1
-  const reward = placementRewardForCup(cup, rank, entrants)
+  const { entrants, faster } = await readPodiumCounts(config, board, cup.car, result.timeMs)
+  const reward = placementRewardForCup(cup, faster + 1, entrants)
   await changeProgress(config, userId, current => {
     const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
     const next = grantRacerCard(current, award)
