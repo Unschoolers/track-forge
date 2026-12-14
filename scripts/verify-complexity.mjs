@@ -61,6 +61,9 @@ const strictQualityPaths = [
   'qa/optimization/reliability.mjs',
   'qa/optimization/balance/runner.mjs',
   'qa/lanes/aiFourCarHardImprovements.benchmark.ts',
+  'src/application/progression/cloudAccountAccess.ts',
+  'src/application/progression/cloudMarketplaceClient.ts',
+  'src/application/progression/cloudRankedClient.ts',
 ]
 
 function sourceFiles(paths = []) {
