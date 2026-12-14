@@ -341,7 +341,7 @@ export function decodeLiveEventClaim(raw: unknown, eventId: string) {
   const event = decodeLiveEventProgress(raw.event)
   const transaction = decodePaintTransaction(raw.transaction)
   const progress = decodeProgress(raw.progress)
-  if (!transaction || transaction.type !== 'live-event-reward' || !progress ||
+  if (transaction?.type !== 'live-event-reward' || !progress ||
       transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}`) {
     throw new Error('Invalid live event claim receipt.')
   }
