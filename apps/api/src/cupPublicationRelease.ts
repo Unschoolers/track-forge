@@ -2,6 +2,10 @@ import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '../../../
 import { clientVersion } from './clientVersion.js'
 import { HttpError } from './http.js'
 
+// Frontend run 4030 tested the merged private practice client and all prerequisite
+// Cup consumers. Earlier GitHub builds cannot be certified by an older floor.
+const FIRST_COMPATIBLE_GITHUB_BUILD = '4030.1'
+
 /** Both distribution channels need an enforced floor; an unset channel is
  * intentionally accepted by the ordinary version policy during migration. */
 export function cupPublicationReleasePolicy(): CupPublicationPolicy | null {
@@ -10,7 +14,7 @@ export function cupPublicationReleasePolicy(): CupPublicationPolicy | null {
     github: process.env.TRACKFORGE_MIN_GITHUB_BUILD,
     play: process.env.TRACKFORGE_MIN_PLAY_VERSION_CODE,
   })
-  if (!policy) return null
+  if (!policy || clientVersion('github/' + policy.github, { github: FIRST_COMPATIBLE_GITHUB_BUILD }).required) return null
   if (clientVersion('github/' + policy.github, policy).required ||
       clientVersion('play/' + policy.play, policy).required) return null
   return policy
