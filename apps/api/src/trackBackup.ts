@@ -3,7 +3,13 @@ import { createHash } from 'node:crypto'
 import { HttpError } from './http.js'
 
 export const MAX_TRACK_CHARS = 2_000_000
-export const MAX_TRACK_BYTES = MAX_TRACK_CHARS * 3
+const MAX_UTF8_BYTES_PER_UTF16_UNIT = 3
+export const MAX_TRACK_BYTES = MAX_TRACK_CHARS * MAX_UTF8_BYTES_PER_UTF16_UNIT
+export const MAX_EXPORTED_TRACK_ID_CHARS = 256
+export const MAX_EXPORTED_TRACK_NAME_CHARS = 128
+const MAX_BACKUP_POINTS = 2000
+const MAX_BACKUP_TREES = 5000
+const MAX_SUPPORTED_BACKUP_FORMAT_VERSION = 6
 export const digest = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 export const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
@@ -44,7 +50,7 @@ export interface GhostContentStore {
 }
 
 function supportedBackupVersion(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 6
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= MAX_SUPPORTED_BACKUP_FORMAT_VERSION
 }
 
 function boundedNonBlankText(value: unknown, maximum: number): value is string {
@@ -73,9 +79,9 @@ export function describeBackup(userId: string, content: string, now: number): Tr
   }
   if (!object(source) || source.format !== 'trackforge-track' || !supportedBackupVersion(source.formatVersion) || !object(source.track)) throw new HttpError(HTTP_STATUS.badRequest, 'Missing track.')
   const track = source.track
-  if (!boundedNonBlankText(track.id, 256) || !boundedNonBlankText(track.name, 128) ||
-      !boundedArray(track.points, 2000) ||
-      (track.trees !== undefined && !boundedArray(track.trees, 5000))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track backup metadata.')
+  if (!boundedNonBlankText(track.id, MAX_EXPORTED_TRACK_ID_CHARS) || !boundedNonBlankText(track.name, MAX_EXPORTED_TRACK_NAME_CHARS) ||
+      !boundedArray(track.points, MAX_BACKUP_POINTS) ||
+      (track.trees !== undefined && !boundedArray(track.trees, MAX_BACKUP_TREES))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track backup metadata.')
   const revision = digest(content)
   const trackId = digest(JSON.stringify([userId, track.id]))
   return { id: revision, trackId, userId, localTrackId: track.id, kind: 'private-track-revision',
