@@ -14,6 +14,8 @@ const files = execFileSync('git', ['ls-files', '-z', '--', 'src', 'apps/api/src'
 }).split('\0').filter(file => sourceExtension.test(file) && !excluded.test(file))
 if (!files.length) throw new Error('No production sources selected for cognitive complexity.')
 
+const strictCognitivePaths = ['src/application/multiplayer/nearbyRace.ts']
+
 const parserOptions = plugins => ({
   requireConfigFile: false,
   babelOptions: { babelrc: false, configFile: false, parserOpts: { plugins } },
@@ -32,6 +34,10 @@ const checker = new ESLint({
       rules: { 'sonarjs/cognitive-complexity': ['warn', 15] },
     },
     {
+      files: strictCognitivePaths,
+      rules: { 'sonarjs/cognitive-complexity': ['error', 15] },
+    },
+    {
       files: ['**/*.{jsx,tsx}'],
       languageOptions: { parserOptions: parserOptions(['typescript', 'jsx']) },
     },
@@ -43,6 +49,13 @@ const [check] = await checker.lintText(probe, { filePath: 'src/quality-probe.ts'
 if (!check?.messages.some(message => message.ruleId === 'sonarjs/cognitive-complexity' && message.severity === 1) ||
     check.messages.some(message => message.fatal)) {
   throw new Error('Cognitive complexity detector self-check failed.')
+}
+for (const filePath of strictCognitivePaths) {
+  const [strictCheck] = await checker.lintText(probe, { filePath })
+  if (!strictCheck?.messages.some(message => message.ruleId === 'sonarjs/cognitive-complexity' && message.severity === 2) ||
+      strictCheck.messages.some(message => message.fatal)) {
+    throw new Error(`Strict cognitive complexity self-check failed: ${filePath}`)
+  }
 }
 const results = await checker.lintFiles(files)
 if (results.length !== files.length) throw new Error('Cognitive complexity scan is incomplete.')

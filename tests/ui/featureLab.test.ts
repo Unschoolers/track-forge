@@ -1,15 +1,15 @@
-import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementReward'
+import { weeklyPlacementReward, placementRewardForCup } from '@/domain/progression/weeklyPlacementReward'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { cardRewardReveal, seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
-import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START, resolveWeeklyCupFromCalendar } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START, resolveWeeklyCupFromCalendar, weeklyCup } from '@/domain/race/cupLeaderboard'
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
 import { RED_FURY_CHALLENGE } from '@/domain/progression/liveChallenge'
 import { CAR_IDS } from '@/domain/carId'
 import { addRandomCans, CAR_PALETTE, PAINT_COLORS, convertPaintCans, createPaintInventory, nextPaintRarity, paintRarity } from '@/domain/progression/carPaint'
-import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
+import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit, decodeRacerCardAwards } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WEEKLY_EVENTS, compileWeeklyEvents, weeklyCalendar } from '@/domain/race/weeklyEvents'
 import { createFeatureLabPanel } from '@/ui/admin/featureLabPanel'
@@ -340,4 +340,18 @@ it('keeps the visible rotation preview consistent with explicit resolution of th
     expect([...rotation.querySelectorAll<HTMLElement>('[data-track-id]')].map(row => row.dataset.trackId)).toEqual(cup.trackIds)
     next.click()
   }
+})
+
+it('keeps the remote Cup placement reward compatible with the existing Feature Lab reveal', () => {
+  const cup = { ...weeklyCup(WEEKLY_CUP_START), car: 'green' as const,
+    reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer' }
+  const placement = placementRewardForCup(cup, 1, 100)
+  const award = { ...placement.award, cupRevision: 'a'.repeat(64) }
+  expect(decodeRacerCardAwards([award])).toEqual([award])
+  expect(decodeRacerCardAwards([placement.award])).toBeUndefined()
+  expect(decodeRacerCardAwards([{ ...award, cupRevision: 'bad' }])).toBeUndefined()
+  expect(placement.podiumOutfitId).toBe('green:podium-racer')
+  const preview = createRewardReveal(cardRewardReveal(award, true), () => undefined)
+  expect(preview.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
+  expect(preview.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
 })

@@ -1,6 +1,7 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, createSoloWeeklyCup, cupPublicationKey, recordCupResult, advanceCup } from '@/application/race/circuitCup'
+import { WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import type { KeyValueStore } from '@/application/ports/storage'
 
@@ -87,4 +88,17 @@ it('migrates an unpublished single-slot result, preserves account ownership, and
   expect(repo.load().checkpoint).toEqual(createCup())
   expect(repo.save({ ...repo.load(), pendingPublications: [] })).toBe(true)
   expect(repo.load().pendingPublications).toEqual([])
+})
+
+it('preserves an observed weekly revision across checkpoint reloads and rejects malformed revisions', () => {
+  const repo = new BrowserCupRepository(memoryStore())
+  const legacy = createSoloWeeklyCup(WEEKLY_CUP_START, '111')
+  const checkpoint = { ...legacy, weeklyRevision: 'a'.repeat(64) }
+  expect(repo.save({ checkpoint, bestPlacement: null })).toBe(true)
+  expect(repo.load().checkpoint).toEqual(checkpoint)
+  expect(cupPublicationKey(checkpoint)).not.toBe(cupPublicationKey(legacy))
+  expect(repo.save({ checkpoint: { ...checkpoint, weeklyRevision: 'invalid' }, bestPlacement: null })).toBe(true)
+  expect(repo.load().checkpoint).toBeNull()
+  expect(repo.save({ checkpoint: legacy, bestPlacement: null })).toBe(true)
+  expect(repo.load().checkpoint).toEqual(legacy)
 })

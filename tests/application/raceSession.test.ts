@@ -380,7 +380,8 @@ describe('RaceSession', () => {
         return {
           state: { ...state, tick, elapsed, phase: done ? 'finished' : 'running',
             vehicles: [{ ...player, finishedAt: done ? elapsed : null }] },
-          events: crossing ? [{ type: 'gate-crossed', vehicleId: player.id, gate, lap: done ? 1 : 0, time: elapsed }] : [],
+          events: crossing ? [{ type: 'gate-crossed', vehicleId: player.id, gate, lap: done ? 1 : 0,
+            time: elapsed - (1 - (done ? 0.4 : 0.25)) * dt }] : [],
           ...(crossing ? { playerGateFractions: [done ? 0.4 : 0.25] } : {}),
         }
       }
@@ -929,15 +930,19 @@ describe('RaceSession', () => {
     expect(running.state?.phase).toBe('running')
 
 
-    expect(running.standings[0]).toMatchObject({ id: 'ai-1', place: 1, finishTime: 10 + 1 / 60 })
+    expect(running.standings[0]).toMatchObject({ id: 'ai-1', place: 1 })
+    expect(running.standings[0]?.finishTime).toBeGreaterThan(10)
+    expect(running.standings[0]?.finishTime).toBeLessThan(10 + 1 / 60)
     expect(running.result).toBeNull()
 
     session.advance(1 / 60, noInput)
     const finished = session.snapshot()
-    expect(finished.result).toMatchObject({ outcome: 'finished', playerPlace: 2, playerTime: expect.closeTo(10 + 2 / 60) })
+    expect(finished.result).toMatchObject({ outcome: 'finished', playerPlace: 2 })
+    expect(finished.result?.playerTime).toBeGreaterThan(10 + 1 / 60)
+    expect(finished.result?.playerTime).toBeLessThan(10 + 2 / 60)
     expect(finished.result?.standings).toMatchObject([
-      { id: 'ai-1', place: 1, finishTime: 10 + 1 / 60 },
-      { id: 'player', place: 2, finishTime: expect.closeTo(10 + 2 / 60) },
+      { id: 'ai-1', place: 1, finishTime: running.standings[0]?.finishTime },
+      { id: 'player', place: 2, finishTime: finished.result?.playerTime },
     ])
     expect(store.record).toHaveBeenCalledOnce()
   })

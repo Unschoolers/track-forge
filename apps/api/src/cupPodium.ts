@@ -1,4 +1,5 @@
-import { weeklyPlacementReward } from '../../../src/domain/progression/weeklyPlacementReward.js'
+import { placementRewardForCup } from '../../../src/domain/progression/weeklyPlacementReward.js'
+import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { HttpError } from './http.js'
@@ -57,7 +58,8 @@ async function readPodiumCounts(config: ApiConfig, board: string, car: string, t
 export async function settlePodium(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, now: number): Promise<string | null> {
   if (week < PODIUM_CUP_START) return null
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
-  const cup = weeklyCup(week)
+  const configuration = await resolveCupConfiguration(config, week)
+  const cup = configuration.snapshot
   if (now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
   const board = weeklyBoardPartition(week, difficulty)
   const id = playerRecord(board, userId)
@@ -68,9 +70,10 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
   if (result.car !== cup.car) return null
   const { entrants, faster } = await readPodiumCounts(config, board, cup.car, result.timeMs)
-  const reward = weeklyPlacementReward(week, faster + 1, entrants)
+  const reward = placementRewardForCup(cup, faster + 1, entrants)
   await changeProgress(config, userId, current => {
-    const next = grantRacerCard(current, reward.award)
+    const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
+    const next = grantRacerCard(current, award)
     const podium = reward.podiumOutfitId ? grantCollectibleOutfit(next, reward.podiumOutfitId) : next
     return reward.skinId ? skinGrants[reward.skinId](podium) : podium
   })

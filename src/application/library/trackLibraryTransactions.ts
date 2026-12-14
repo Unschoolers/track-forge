@@ -16,6 +16,25 @@ import { canonicalChallengeTrack, canonicalInboxTrackId, findCanonicalChallengeT
 import type { ReceivedChallengeGhostStore } from './receivedChallengeGhosts'
 import type { IncomingTrackImportError } from './incomingTrackImport'
 
+/** Account-bound marketplace import, shared by the modal and transaction owner. */
+export interface MarketplaceImportRequest {
+  readonly content: string
+  readonly owner: string
+  readonly epoch: number | undefined
+  readonly isCurrent: () => boolean
+  readonly shortCode?: string | undefined
+  readonly intent?: 'race'
+  readonly publication?: RankedPublication
+}
+
+interface SharedImportOptions {
+  readonly isCurrent?: () => boolean
+  readonly onStart?: () => void
+  readonly trustedShortCode?: string | undefined
+  readonly race?: boolean
+  readonly inboxOrigin?: InboxChallengeOrigin
+}
+
 export interface MarketplaceRaceCandidate {
   readonly publication: RankedPublication
   readonly localId: TrackId
@@ -74,7 +93,8 @@ export class TrackLibraryTransactions {
   }
 
   /** Marketplace imports are account-bound and resolve only after the shared import commits. */
-  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void> {
+  async importMarketplaceTrack(request: MarketplaceImportRequest): Promise<void> {
+    const { content, owner, epoch, isCurrent, shortCode, intent, publication } = request
     if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Marketplace returned an invalid track code.')
     const cloud = this.dependencies.cloudProgress
     const sameAccount = (): boolean => {
@@ -85,7 +105,7 @@ export class TrackLibraryTransactions {
     const race = intent === 'race'
     const active = () => !this.dependencies.isDestroyed() && sameAccount() && isCurrent() &&
       (!race || (this.state.mode === 'home' && origin.type === 'track-market' && this.state.overlay === origin))
-    const result = await this.importSharedTrack(content, active, undefined, shortCode, race)
+    const result = await this.importSharedTrack(content, { isCurrent: active, trustedShortCode: shortCode, race })
     if (!result.ok) throw new Error(result.message)
     if (!active()) return
     if (race) {
@@ -103,7 +123,7 @@ export class TrackLibraryTransactions {
       origin.type === 'inbox' && this.state.overlay === origin &&
       cloud?.snapshot()?.userId === owner && cloud.snapshot()?.trackChallengesAllowed === true && cloud.accountEpoch?.() === epoch
     if (!active() || !inboxId(messageId)) throw new Error('Inbox account or screen changed.')
-    const result = await this.importSharedTrack(content, active, undefined, undefined, true, { id: messageId, owner })
+    const result = await this.importSharedTrack(content, { isCurrent: active, race: true, inboxOrigin: { id: messageId, owner } })
     if (!result.ok) throw new Error(result.message)
     if (!active()) return
     const challenge = result.track.creatorChallenge
@@ -169,12 +189,12 @@ export class TrackLibraryTransactions {
     })
   }
 
-  private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.dependencies.isDestroyed(),
-    onStart?: () => void, trustedShortCode?: string, race = false, inboxOrigin?: InboxChallengeOrigin): Promise<TrackMutationResult> {
+  private async importSharedTrack(content: string, options: SharedImportOptions = {}): Promise<TrackMutationResult> {
+    const { isCurrent = () => !this.dependencies.isDestroyed(), onStart, trustedShortCode, race = false, inboxOrigin } = options
     await this.waitForImportAvailability()
     if (this.dependencies.isDestroyed()) return { ok: false, message: 'Track import was canceled.' }
     // Multiple waiters can wake together; only the first may claim the released gate.
-    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode, race, inboxOrigin)
+    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, options)
     if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
     // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
     const finishPersistence = this.beginPersistence()
@@ -231,11 +251,11 @@ export class TrackLibraryTransactions {
     if (this.dependencies.isDestroyed()) return Promise.resolve()
     let keepCurrentUi = typeof keepUi === 'boolean' ? keepUi : false
     let overlay: AppSnapshot['overlay'] | undefined
-    return this.importSharedTrack(content, undefined, () => {
+    return this.importSharedTrack(content, { onStart: () => {
       overlay = this.state.overlay
       keepCurrentUi = typeof keepUi === 'function' ? keepUi() : keepUi
       this.dependencies.update({ ...this.state, notice: keepCurrentUi ? 'Opening track file…' : 'Saving track library…' })
-    }).then(result => {
+    } }).then(result => {
       if (this.dependencies.isDestroyed()) return
       if (keepCurrentUi) {
         this.dependencies.update({

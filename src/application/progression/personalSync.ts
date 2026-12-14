@@ -5,6 +5,7 @@ import type { PersonalSyncRetirement, PersonalSyncDiagnostics, PersonalSyncDownl
 import { createPersonalSyncDiagnostics, recordPersonalSyncMerge } from './personalSyncDiagnostics'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
 import { settledWindows } from './personalSyncWindows'
+import { collectPersonalSyncMetadata } from './personalSyncMetadata'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
 import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
@@ -228,36 +229,12 @@ export class PersonalSync {
     const protectedLegacyKeys = new Set<string>()
     const pinned = new Set<string>()
     const listLatest = async (kind: PersonalSyncKind) => {
-      const remote: PersonalSyncItem[] = []
-      let cursor: string | undefined
-      const cursors = new Set<string>()
-      do {
-        check()
-        const page = await listPersonal(kind, cursor, signal)
-        diagnostics.kinds[kind].metadataPages++
-        check()
-        remote.push(...page.items)
-        if (kind === 'track') {
-          remoteRetirements.push(...page.retirements ?? [])
-          for (const row of page.retirements ?? []) pinned.add(row.retirement.canonicalId)
-        }
-        cursor = page.cursor
-        if (cursor && cursors.has(cursor)) throw new Error('Repeated cloud sync cursor.')
-        if (cursor) cursors.add(cursor)
-      } while (cursor)
+      const metadata = await collectPersonalSyncMetadata(kind, { listPersonal, check, diagnostics, signal })
       if (kind === 'track') {
-        for (const row of remoteRetirements) pinned.delete(row.key)
-        diagnostics.retirementRows = remoteRetirements.length
-        diagnostics.pinnedTracks = pinned.size
+        for (const row of metadata.retirements) remoteRetirements.push(row)
+        for (const trackId of metadata.pinned) pinned.add(trackId)
       }
-      // Only the authoritative latest version per key participates in sync.
-      const latest = new Map<string, PersonalSyncItem>()
-      for (const item of remote) {
-        const previous = latest.get(item.key)
-        if (!previous || item.createdAt > previous.createdAt || (item.createdAt === previous.createdAt && item.id > previous.id)) latest.set(item.key, item)
-      }
-      diagnostics.kinds[kind].listed = latest.size
-      return latest
+      return metadata.latest
     }
     const restoreRetiredTracks = async () => {
       if (!remoteRetirements.length) return

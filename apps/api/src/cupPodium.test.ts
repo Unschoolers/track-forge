@@ -4,8 +4,11 @@ import { changeProgress } from './repository.js'
 import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin } from './progress.js'
 import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { digest } from './trackBackup.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManifest.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./repository.js', () => ({ changeProgress: vi.fn() }))
 vi.mock('./progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn(), grantVintageSkin: vi.fn() }))
@@ -141,4 +144,16 @@ it('grants the skin only for the Vintage podium, not the regular Yellow Cup', as
 it('does not create a candidate for players without a published Blue Cup result', async () => {
   expect(await reconcilePodiumCandidates(config, 'no-result', close)).toBe(0)
   expect(players.size).toBe(0)
+})
+
+it('settles the persisted featured car and records the published revision on the award', async () => {
+  const snapshot = { ...weeklyCup(week), car: 'green' as const,
+    reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer' }
+  const manifest = { ...historicalCupManifest(week), snapshot, revision: cupSnapshotRevision(snapshot), _etag: '1' }
+  vi.mocked(readCupManifest).mockResolvedValue(manifest)
+  addResult('remote-winner', 200, 'green')
+  addResult('bundled-car', 100, 'blue')
+  expect(await settlePodium(config, 'remote-winner', week, 'normal', close)).toBe('green:podium-racer')
+  expect(awards.get('remote-winner')).toMatchObject({ car: 'green', week, rank: 1, entrants: 1, cupRevision: manifest.revision })
+  expect(await settlePodium(config, 'bundled-car', week, 'normal', close)).toBeNull()
 })
