@@ -48,7 +48,7 @@ export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, acti
 }
 
 export function appendRaceOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
-  const raceSettings = element('section', 'options-race-settings')
+  const raceSettings = createUiSurface('section', 'options-race-settings', 'dense')
   const difficulty = createUiSurface('section', 'setup-section')
   difficulty.append(element('h3', 'setup-label', 'AI DIFFICULTY'))
   const difficultyRow = element('div', 'choice-row')
