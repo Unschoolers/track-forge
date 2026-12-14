@@ -742,7 +742,7 @@ it('fetches the requested Cup revision using the authenticated transport and rej
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/weekly-cup?week=' + week,
     expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ ...configuration, snapshot: weeklyCup(week - 7) })))
-  await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('Invalid cloud response')
+  await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('Invalid Weekly Cup configuration.')
   transport.mockResolvedValueOnce(new Response('', { status: 404 }))
   await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('404')
 })
