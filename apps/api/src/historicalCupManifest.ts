@@ -5,7 +5,7 @@ import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosError
 import { digest } from './trackBackup.js'
 import { cupSnapshotRevisionPayload, decodeCupSnapshot, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
 
-const partition = (week: number) => 'weekly-cup:' + week
+export const cupWeekPartition = (week: number) => 'weekly-cup:' + week
 
 export interface HistoricalCupManifest {
   readonly id: 'manifest'
@@ -26,7 +26,7 @@ export function cupSnapshotRevision(cup: CupSnapshot): string {
 export function historicalCupManifest(week: number): HistoricalCupManifest {
   if (!isWeeklyCupId(week)) throw new Error('Invalid historical Cup week.')
   const snapshot = weeklyCup(week)
-  return { id: 'manifest', userId: partition(week), kind: 'weekly-cup-manifest', schemaVersion: 1,
+  return { id: 'manifest', userId: cupWeekPartition(week), kind: 'weekly-cup-manifest', schemaVersion: 1,
     revision: cupSnapshotRevision(snapshot), admission: 'closed', snapshot, ttl: -1 }
 }
 

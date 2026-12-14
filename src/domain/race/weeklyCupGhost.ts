@@ -1,5 +1,5 @@
 import { decodeCreatorGhostChallenge, type CreatorGhostChallenge } from '../track/creatorGhostChallenge.js'
-import { weeklyCup, isWeeklyCupId, validCupName, type CupSubmission } from './cupLeaderboard.js'
+import { weeklyCup, isWeeklyCupId, validCupName, type CupSubmission, type ResolveWeeklyCup } from './cupLeaderboard.js'
 
 export interface WeeklyRoundGhost {
   readonly trackId: string
@@ -16,9 +16,9 @@ export const MAX_WEEKLY_GHOST_JSON = 900_000
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
-export function decodeWeeklyRoundGhost(value: unknown, week: number, index: number, timeMs?: number): WeeklyRoundGhost | undefined {
+export function decodeWeeklyRoundGhost(value: unknown, week: number, index: number, timeMs?: number, resolve: ResolveWeeklyCup = weeklyCup): WeeklyRoundGhost | undefined {
   if (!isWeeklyCupId(week) || !object(value)) return undefined
-  const event = weeklyCup(week)
+  const event = resolve(week)
   const trackId = event.trackIds[index]
   const replay = decodeCreatorGhostChallenge(value.replay)
   if (!trackId || value.trackId !== trackId || typeof value.revision !== 'number' ||
@@ -27,25 +27,25 @@ export function decodeWeeklyRoundGhost(value: unknown, week: number, index: numb
       (timeMs !== undefined && Math.round(replay.time * 1000) !== timeMs)) return undefined
   return { trackId, revision: value.revision, replay }
 }
-export function decodeWeeklyGhostRounds(value: unknown, week: number, times?: readonly number[]): readonly WeeklyRoundGhost[] | undefined {
-  if (!isWeeklyCupId(week) || !Array.isArray(value) || value.length !== weeklyCup(week).trackIds.length ||
+export function decodeWeeklyGhostRounds(value: unknown, week: number, times?: readonly number[], resolve: ResolveWeeklyCup = weeklyCup): readonly WeeklyRoundGhost[] | undefined {
+  if (!isWeeklyCupId(week) || !Array.isArray(value) || value.length !== resolve(week).trackIds.length ||
       (times && times.length !== value.length)) return undefined
   const rounds: WeeklyRoundGhost[] = []
   for (let index = 0; index < value.length; index++) {
-    const round = decodeWeeklyRoundGhost(value[index], week, index, times?.[index])
+    const round = decodeWeeklyRoundGhost(value[index], week, index, times?.[index], resolve)
     if (!round) return undefined
     rounds.push(round)
   }
   return JSON.stringify(rounds).length <= MAX_WEEKLY_GHOST_JSON ? rounds : undefined
 }
-export function decodeWeeklySubmissionGhosts(value: unknown, run: CupSubmission): readonly WeeklyRoundGhost[] | undefined {
+export function decodeWeeklySubmissionGhosts(value: unknown, run: CupSubmission, resolve: ResolveWeeklyCup = weeklyCup): readonly WeeklyRoundGhost[] | undefined {
   return run.board === 'weekly-v2' && run.week !== undefined
-    ? decodeWeeklyGhostRounds(value, run.week, run.rounds.map(round => round.timeMs)) : undefined
+    ? decodeWeeklyGhostRounds(value, run.week, run.rounds.map(round => round.timeMs), resolve) : undefined
 }
-export function decodeWeeklyLeaderGhost(value: unknown, week: number): WeeklyLeaderGhost | undefined {
+export function decodeWeeklyLeaderGhost(value: unknown, week: number, resolve: ResolveWeeklyCup = weeklyCup): WeeklyLeaderGhost | undefined {
   if (!object(value) || !validCupName(value.name) || typeof value.timeMs !== 'number' ||
       !Number.isSafeInteger(value.timeMs) || value.timeMs <= 0) return undefined
-  const rounds = decodeWeeklyGhostRounds(value.rounds, week)
+  const rounds = decodeWeeklyGhostRounds(value.rounds, week, undefined, resolve)
   if (!rounds || rounds.reduce((sum, round) => sum + Math.round(round.replay.time * 1000), 0) !== value.timeMs) return undefined
   return { name: value.name, timeMs: value.timeMs, rounds }
 }

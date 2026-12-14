@@ -64,6 +64,12 @@ Authenticated game clients can request `GET /trackforge/weekly-cup` (or `?week=<
 
 This endpoint is read-only and does not yet resolve remote published manifests. It explicitly reports the bundled source. Client cache, remote course transfer, authoritative active manifests, atomic score admission and owner publishing remain release gates.
 
+## Week manifest persistence (internal migration foundation)
+
+The internal manifest store uses the same reserved `weekly-cup:<week>` inbox partition as the history migration. The point-addressed manifest carries an exact snapshot revision and admission state (open, locked, closed). Content-addressed revision records retain old definitions; their existence does not prove activation. Replacing an open manifest and locking it for its first result both compare the same Cosmos ETag. A concurrent loser receives a conflict and must refresh. Locking is idempotent for the same active revision; stale revisions, completed weeks and corrupt snapshots fail closed.
+
+Only future weeks may be initialized by this primitive. An absent active legacy week might already have scores, so it must not be automatically created or replaced. The compatible-client cutover and migration must establish its admission boundary separately. No public write route or gameplay integration exists in this slice; owner authorization, course availability, test receipts, cancellation, score/settlement integration and client compatibility remain mandatory gates before using these primitives in production. A result admission lock may conservatively survive a later failed leaderboard write. Revision content is retained even if a concurrent replacement loses; the manifest alone selects the active revision.
+
 ## Client compatibility preflight
 
 The online solo Cup start fetches the requested week using the existing authenticated cloud transport and validates its versioned configuration before requesting the leader ghost. The compatibility client accepts only a bundled response whose exact settings match its local calendar; incompatible or unavailable responses prevent a race start, rather than silently selecting different courses. Deploy the API before releasing this client. The observed revision is retained in the checkpoint and completed outbox identity, including across save/reload. Legacy checkpoints remain readable.
