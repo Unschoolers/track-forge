@@ -47,3 +47,7 @@ This does not activate remote publishing. Before cutover, client garage/round/re
 ## Featured paint reward resolution
 
 Verified daily/weekly quest claims and driver-level paint claims resolve the current published Cup car once per request before the inventory transaction. Archived quest rewards resolve the week associated with the existing entitlement earnedAt, not the claim date. Pre-Cup weeks retain the legacy rotation. No probability, reward amount, wallet receipt or conversion changes. Missing legacy manifests retain the compatibility path; storage errors propagate. A same-week replacement affects new grants; committed receipts remain unchanged. Paint odds presentation must consume the same server configuration before publishing is enabled.
+
+## Paint presentation
+
+Inventory responses carry the featured paint car resolved by the server for the response's ledger week. The same resolution is reused for live quest and driver-level claims; event-claim responses preserve this metadata. Quests, Garage and My Paints display the confirmed car and existing domain probability table. If an older API does not send the field, actual cloud presentation omits unverified odds rather than inventing a featured car. The device-only preview still uses the bundled rotation. The ordinary inventory refresh updates the metadata; an already loaded screen is not a real-time subscription.

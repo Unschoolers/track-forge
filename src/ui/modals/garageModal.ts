@@ -13,7 +13,7 @@ import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID } from '@/domain/progression/vehicleS
 import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
-import type { QuestSnapshot } from '@/application/progression/questService'
+import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
 import { availableOutfits, defaultOutfit, equippedAvatar, equippedOutfit, podiumOutfit } from '@/domain/progression/outfits'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
@@ -335,7 +335,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     if (activeTab === 'collection' && paintSnapshot) {
       collectionPanel.replaceChildren(paintSnapshot.unavailable
         ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')
-        : createPaintCollection(paintSnapshot.ledger, paintSnapshot.readOnly ? undefined : actions.convert))
+        : createPaintCollection(paintSnapshot.ledger, paintSnapshot.readOnly ? undefined : actions.convert, questFeaturedPaintCar(paintSnapshot)))
       const toolbar = element('nav', 'garage-collection-toolbar')
       toolbar.setAttribute('aria-label', 'Paint collection navigation')
       toolbar.append(createMenuAction('‹ Appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))

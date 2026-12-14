@@ -54,10 +54,10 @@ function applyDriverLevelClaim(player: PlayerProgress, level: number, featured: 
     driverProgress: { ...progress, claimedLevels: [...(progress.claimedLevels ?? []), level].sort((a, b) => a - b) } }
 }
 
-export async function claimDriverLevel(config: ApiConfig, userId: string, level: unknown, now: number): Promise<{ progress: PlayerProgress; transaction: PaintTransaction }> {
+export async function claimDriverLevel(config: ApiConfig, userId: string, level: unknown, now: number, featuredCar?: CarId): Promise<{ progress: PlayerProgress; transaction: PaintTransaction }> {
   if (!isDriverRewardLevel(level)) throw new HttpError(400, 'Invalid driver reward level.')
   const sourceId = 'driver:level:' + level
-  const featured = await resolveFeaturedPaintCar(config, now)
+  const featured = featuredCar ?? await resolveFeaturedPaintCar(config, now)
   const result = await changeProgressWithReceipt(config, userId, player => applyDriverLevelClaim(player, level, featured),
     { type: 'driver-level-reward', sourceId, level }, now)
   const transaction = result.transaction ?? await readPaintTransaction(config, userId, 'paint:' + sourceId)

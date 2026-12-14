@@ -8,10 +8,9 @@ import { button, createUiSurface, element } from '@/ui/dom'
 type ConvertPaint = (car: CarId, color: PaintColor) => void
 
 /** Shared inventory; only My Paints supplies a conversion action. */
-export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPaint): HTMLElement {
+export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPaint, featured: CarId | null = featuredPaintCar(ledger.weekly.id)): HTMLElement {
   const section = createUiSurface('section', 'paint-collection', 'dense')
   section.setAttribute('aria-label', 'Paint collection')
-  const featured = featuredPaintCar(ledger.weekly.id)
   let unlocked = 0
   const groups: HTMLElement[] = []
   const conversion = convert ? createConversionSelection(convert) : undefined
@@ -41,13 +40,14 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
   }
   section.append(element('h3', 'paint-collection-heading', `${unlocked}/${PAINT_IDS.length} colors unlocked`),
     element('p', 'modal-subtitle', 'Daily rewards: all cars. Weekly rewards: featured car only. Odds shown per car.'))
+  if (featured === null) section.append(element('p', 'modal-subtitle', 'Weekly paint odds unavailable. Refresh cloud inventory.'))
   if (convert) section.append(element('p', 'modal-subtitle', `Unlock a paint, then convert ${PAINT_CONVERSION_COST} spare cans into 1 can of the next rarity.`))
   section.append(...groups)
   return section
 }
 
 
-function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[number], color: typeof PAINT_IDS[number], featured: typeof CAR_IDS[number], owned: boolean, select?: () => void): HTMLElement {
+function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[number], color: typeof PAINT_IDS[number], featured: CarId | null, owned: boolean, select?: () => void): HTMLElement {
   const entry = PAINT_COLORS[color]
   const cost = paintUnlockCost(car, color)
   if (cost === undefined) throw new Error('Missing paint unlock cost')
@@ -62,8 +62,9 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
   item.dataset.paintRarity = paintRarity(car, color) ?? 'Legacy'
   item.style.setProperty('--paint-swatch', entry.swatch)
   item.dataset.paintState = owned ? 'owned' : count >= cost ? 'available' : 'locked'
+  const rate = featured === null ? undefined : paintDropRate(car, color, featured)
   item.append(createSprayCanIcon(color), element('strong', undefined, entry.label),
-    element('span', 'paint-collection-rarity', `${paintRarity(car, color)} · ${paintDropRate(car, color, featured)}%`))
+    element('span', 'paint-collection-rarity', `${paintRarity(car, color)}${rate === undefined ? '' : ' · ' + rate + '%'}`))
   if (owned) {
     item.append(element('span', 'paint-collection-count', `${count} ${count === 1 ? 'can' : 'cans'}`),
       element('span', 'paint-collection-owned', '✓ Unlocked'))

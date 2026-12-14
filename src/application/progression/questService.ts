@@ -1,5 +1,5 @@
 import type { RacerCardAward } from '@/domain/progression/racerCards'
-import { paintTotal, selectCarPaint, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { featuredPaintCar, paintTotal, selectCarPaint, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { CarId } from '@/domain/model'
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
@@ -13,6 +13,7 @@ export interface QuestStore {
 export interface QuestSnapshot {
   readonly ledger: QuestLedger
   readonly error: string | null
+  readonly featuredPaintCar?: CarId | null
   readonly source?: 'cloud'
   readonly readOnly?: boolean
   readonly unavailable?: boolean
@@ -25,6 +26,11 @@ export interface QuestSnapshot {
   readonly eventsLoading?: boolean
   readonly eventsError?: string | null
   readonly liveEventRedemption?: { readonly eventId: string; readonly color: PaintColor; readonly count: number }
+}
+
+/** Null means the server has not confirmed current odds; never substitute a bundled forecast. */
+export function questFeaturedPaintCar(snapshot: QuestSnapshot): CarId | null {
+  return snapshot.featuredPaintCar === undefined ? featuredPaintCar(snapshot.ledger.weekly.id) : snapshot.featuredPaintCar
 }
 
 /** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */

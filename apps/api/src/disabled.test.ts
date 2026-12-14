@@ -8,6 +8,7 @@ import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
 import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
+vi.mock('./featuredPaintResolution.js', () => ({ resolveFeaturedPaintCar: vi.fn(async () => 'green') }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./adminInboxStore.js', async importOriginal => ({ ...await importOriginal<typeof import('./adminInboxStore.js')>(), eligibleChallengeAnnouncements: vi.fn() }))

@@ -1,9 +1,9 @@
 import { createRaceIcon } from '@/ui/components/raceIcon'
-import { featuredPaintCar, paintRarity, paintOwner, PAINT_COLORS } from '@/domain/progression/carPaint'
+import { paintRarity, paintOwner, PAINT_COLORS } from '@/domain/progression/carPaint'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
-import type { QuestSnapshot } from '@/application/progression/questService'
+import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
 import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -59,8 +59,14 @@ function createUnavailableQuestView(frame: ReturnType<typeof createModalFrame>, 
   return frame.overlay
 }
 
-function createWeeklyFeature(ledger: QuestSnapshot['ledger']): HTMLElement {
-  const featured = featuredPaintCar(ledger.weekly.id)
+function createWeeklyFeature(snapshot: QuestSnapshot): HTMLElement {
+  const featured = questFeaturedPaintCar(snapshot)
+  if (featured === null) {
+    const panel = createUiSurface('section', 'quest-weekly-feature', 'dense')
+    panel.setAttribute('aria-label', 'Weekly paint boost')
+    panel.append(element('p', 'modal-subtitle', 'Weekly paint boost unavailable. Refresh cloud inventory.'))
+    return panel
+  }
   const featuredLabel = featured.charAt(0).toUpperCase() + featured.slice(1)
   const weeklyFeature = createUiSurface('section', 'quest-weekly-feature', 'artwork')
   weeklyFeature.setAttribute('aria-label', 'Weekly paint boost')
@@ -293,7 +299,7 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
   const collectionView = element('div', 'quest-view')
   collectionView.hidden = true
   const back = createMenuAction('← Back to quests', 'quest-collection-back', () => showCollection(false))
-  collectionView.append(back, createPaintCollection(ledger))
+  collectionView.append(back, createPaintCollection(ledger, undefined, questFeaturedPaintCar(snapshot)))
   function showCollection(show: boolean): void {
     questView.hidden = show
     collectionView.hidden = !show
@@ -306,7 +312,7 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
   const tabs = createPeriodTabs(available, active, options.select)
   const toolbar = createQuestToolbar(ledger, pending, readyCans, options.claimAll, tabs.active, () => showCollection(true), available)
   appendQuestSyncStatus(questView, snapshot, options.reconnect)
-  questView.append(toolbar, createWeeklyFeature(ledger), tabs.element)
+  questView.append(toolbar, createWeeklyFeature(snapshot), tabs.element)
   frame.body.append(questView, collectionView)
   if (error) {
     const message = element('p', 'modal-subtitle', error)

@@ -2,6 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { CLAIM_GRACE_MS, eventEndsAt } from '../../../src/domain/progression/liveChallenge.js'
 import { announcementId } from '../../../src/domain/progression/inbox.js'
 import { gameUser } from './auth.js'
+import { resolveFeaturedPaintCar } from './featuredPaintResolution.js'
 import { getConfig } from './config.js'
 import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
@@ -22,6 +23,7 @@ export async function liveEventClaimHandler(request: HttpRequest, context: Invoc
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const now = Date.now()
+    const featured = await resolveFeaturedPaintCar(config, now)
     const existing = await readPaintTransaction(config, userId, `paint:event:${eventId}`)
     if (existing) {
       if (existing.type !== 'live-event-reward' || existing.sourceId !== `event:${eventId}`) throw new HttpError(409, 'Live event receipt mismatch.')
@@ -29,14 +31,14 @@ export async function liveEventClaimHandler(request: HttpRequest, context: Invoc
       if (!progress) throw new Error('Live event claim progress unavailable.')
       const event = progress.liveEventProgress?.find(item => item.id === eventId && item.claimed)
       return response(200, { ...(event ? { event } : {}), transaction: existing,
-        progress: publicProgress(refreshProgress(progress, now)) }, origin)
+        progress: publicProgress(refreshProgress(progress, now), featured) }, origin)
     }
     const event = (await eligibleChallengeAnnouncements(config, userId, now)).find(candidate => candidate.id === eventId)
     if (!event) throw new HttpError(404, 'Live event unavailable.')
     if (now > eventEndsAt(event) + CLAIM_GRACE_MS) throw new HttpError(409, 'Live event claim window expired.')
     const result = await claimLiveEventReward(config, userId, event, now)
     return response(200, { event: result.event, transaction: result.transaction,
-      progress: publicProgress(refreshProgress(result.progress, now)) }, origin)
+      progress: publicProgress(refreshProgress(result.progress, now), featured) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track Forge live event claim failed', error instanceof Error ? error.name : 'Unknown error')
