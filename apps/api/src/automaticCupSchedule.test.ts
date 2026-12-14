@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision, historicalCupManifest } from './historicalCupManifest.js'
-import { createFutureCupManifest, readCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
+import { archiveClosedLegacyCup, createFutureCupManifest, readCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 import { initializeAutomaticCup, maintainAutomaticCups } from './automaticCupSchedule.js'
 import { automaticCupScheduleTimer } from './automaticCupScheduleTimer.js'
+import { archiveLegacyCupClosure } from './legacyCupClosure.js'
 import { getConfig, type ApiConfig } from './config.js'
 import { HttpError } from './http.js'
 import type { InvocationContext, Timer } from '@azure/functions'
 
 vi.mock('@azure/functions', () => ({ app: { timer: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
-vi.mock('./weeklyCupManifestStore.js', () => ({ createFutureCupManifest: vi.fn(), readCupManifest: vi.fn() }))
+vi.mock('./weeklyCupManifestStore.js', () => ({ archiveClosedLegacyCup: vi.fn(), createFutureCupManifest: vi.fn(), readCupManifest: vi.fn() }))
 const config = {} as ApiConfig
 const current = WEEKLY_CUP_START + 28
 const now = current * 86400000 + 1000
@@ -31,6 +32,11 @@ beforeEach(() => {
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', policy.play)
   vi.mocked(getConfig).mockReturnValue(config)
   vi.mocked(readCupManifest).mockImplementation(async (_config, week) => rows.get(week))
+  vi.mocked(archiveClosedLegacyCup).mockImplementation(async (_config, week) => {
+    const result = { ...historicalCupManifest(week), _etag: '1' }
+    rows.set(week, result)
+    return result
+  })
   vi.mocked(createFutureCupManifest).mockImplementation(async (_config, snapshot) => {
     if (rows.has(snapshot.week)) throw new HttpError(409, 'Cup already exists.')
     const result = row(snapshot.week)
@@ -106,4 +112,23 @@ it('initializes a GitHub-only schedule without requiring a Play release', async 
   const githubOnly = { ...confirmation, releasePolicy: { github: policy.github, play: null } }
   expect(await initializeAutomaticCup(config, githubOnly, now)).toMatchObject({ snapshot: forecast, admission: 'open' })
   expect(rows.has(current)).toBe(false)
+})
+
+it('archives the final legacy gap after rollover and never changes the current or managed weeks', async () => {
+  const previous = WEEKLY_CUP_START + 7
+  const finalLegacy = previous + 7
+  const firstManaged = finalLegacy + 7
+  rows.set(WEEKLY_CUP_START, { ...historicalCupManifest(WEEKLY_CUP_START), _etag: '1' })
+  rows.set(previous, { ...historicalCupManifest(previous), _etag: '1' })
+  rows.set(firstManaged, row(firstManaged, 'Custom Cup'))
+  await archiveLegacyCupClosure(config, finalLegacy * 86400000)
+  expect(archiveClosedLegacyCup).not.toHaveBeenCalled()
+  await archiveLegacyCupClosure(config, firstManaged * 86400000)
+  expect(archiveClosedLegacyCup).toHaveBeenCalledExactlyOnceWith(config, finalLegacy, firstManaged * 86400000)
+  expect(rows.get(finalLegacy)).toMatchObject(historicalCupManifest(finalLegacy))
+  const selected = rows.get(firstManaged)
+  await archiveLegacyCupClosure(config, (firstManaged + 7) * 86400000)
+  expect(archiveClosedLegacyCup).toHaveBeenCalledTimes(1)
+  expect(rows.get(firstManaged)).toEqual(selected)
+  expect(rows.has(firstManaged + 7)).toBe(false)
 })
