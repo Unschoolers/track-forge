@@ -1,0 +1,47 @@
+name: Refresh template migration against main
+on:
+  push:
+    branches: [refactor/biome-use-template]
+    paths: [.github/workflows/template-refresh-once.yml]
+permissions:
+  contents: write
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/refactor/biome-use-template'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+      - name: Rebuild mechanical migration on current main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          old_head=$(git rev-parse HEAD)
+          git fetch origin main
+          git checkout --detach origin/main
+          git merge --no-ff -s ours "$old_head" -m "Merge template migration history onto current main"
+          npm ci
+          npx --no-install biome lint . --only=style/useTemplate --write --unsafe --max-diagnostics=none
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          const path = 'biome.json'
+          const before = readFileSync(path, 'utf8')
+          const config = JSON.parse(before)
+          if (config.linter.rules.style.useTemplate !== 'error') {
+            const needle = '"noNonNullAssertion": "error"'
+            if (before.split(needle).length !== 2 || config.linter.rules.style.useTemplate !== undefined) throw new Error('Unexpected Biome configuration')
+            writeFileSync(path, before.replace(needle, needle + ',\n\t\t\t\t"useTemplate": "error"'))
+          }
+          JS
+          npx --no-install biome lint . --only=style/useTemplate --max-diagnostics=none
+          npm run lint
+          npm run typecheck
+          git diff --check
+          git add -u
+          git commit -m "refactor: reapply template normalization to current main"
+          git push origin HEAD:refs/heads/refactor/biome-use-template
