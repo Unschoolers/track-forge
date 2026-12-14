@@ -178,9 +178,9 @@ export function acceptCommunityPolicy(current: PlayerProgress, version: unknown,
   return { ...current, communityPolicyAcceptance: { version, acceptedAt: now } };
 }
 
-export function publicProgress(current: PlayerProgress) {
+export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId) {
   const avatarRewards = earnedSeasonalAvatars(current);
-  return { ledger: current.ledger, ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
+  return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     driverProgress: publicDriverProgress(current.driverProgress ?? emptyDriverProgress()),
