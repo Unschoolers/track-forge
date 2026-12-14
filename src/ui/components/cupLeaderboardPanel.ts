@@ -59,7 +59,7 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
           return
         }
         if (rank === undefined) show('—', 'Rank unavailable')
-        else show('#' + rank.toLocaleString('en-US'), 'World rank')
+        else show(`#${rank.toLocaleString('en-US')}`, 'World rank')
       } catch {
         show('—', 'Rank unavailable')
       }
@@ -83,7 +83,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   const boardChoices = ([
     [SOLO_WEEKLY_BOARD, 'Weekly'], ['curated-v1', 'Curated'], ['classic-v1', 'Classic'],
   ] as const).map(([value, label]) => {
-    const choice = button(label, 'cup-board-' + value, () => { board = value; reset() }, 'setup-choice')
+    const choice = button(label, `cup-board-${value}`, () => { board = value; reset() }, 'setup-choice')
     boards.append(choice)
     return { value, choice }
   })
@@ -98,7 +98,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   levels.setAttribute('role', 'group')
   levels.setAttribute('aria-label', 'Cup difficulty')
   const levelChoices = CUP_DIFFICULTIES.map(value => {
-    const choice = button(value.charAt(0).toUpperCase() + value.slice(1), 'cup-board-difficulty-' + value, () => { level = value; reset() }, 'setup-choice')
+    const choice = button(value.charAt(0).toUpperCase() + value.slice(1), `cup-board-difficulty-${value}`, () => { level = value; reset() }, 'setup-choice')
     levels.append(choice)
     return { value, choice }
   })
@@ -259,23 +259,23 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     nextWeek.disabled = busy || week >= currentWeek
     if (weekly && isWeeklyCupId(week)) {
       const info = weeklyCup(week)
-      weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === currentWeek ? ' · Active' : ' · Ended')
+      weeklyLabel.textContent = `Week of ${new Date(info.startsAt).toISOString().slice(0, 10)} UTC${week === currentWeek ? ' · Active' : ' · Ended'}`
     }
   }
   function rowFor(entry: CupBoardEntry, rank: number) {
-    const row = element('li', 'cup-track-row' + (entry.mine ? ' cup-rank-own' : ''))
+    const row = element('li', `cup-track-row${entry.mine ? ' cup-rank-own' : ''}`)
     const identity = element('span', 'cup-track-name')
-    const name = rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '')
+    const name = `${rank.toLocaleString('en-US')}. ${entry.name}${entry.mine ? ' (You)' : ''}`
     identity.title = name
-    identity.append(element('span', 'cup-racer-name', name), element('small', 'cup-racer-car', ' · ' + entry.car))
+    identity.append(element('span', 'cup-racer-name', name), element('small', 'cup-racer-car', ` · ${entry.car}`))
     const metrics = element('span', 'cup-lineup-count')
-    metrics.append(element('span', 'cup-racer-score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score'),
-      element('span', 'cup-racer-time', ' · ' + formatRaceTime(entry.timeMs / 1000)))
+    metrics.append(element('span', 'cup-racer-score', `${cupPerformanceScore(entry.timeMs).toLocaleString('en-US')} score`),
+      element('span', 'cup-racer-time', ` · ${formatRaceTime(entry.timeMs / 1000)}`))
     row.append(createRacerPortrait(entry.name, entry.avatar), identity, metrics)
     if (!entry.mine && entry.moderation && cloud?.moderateCupEntry) {
       // Dense standings: use a painted control, with one glass surface for the opened actions.
       const options = button('⋯', 'cup-moderate-entry', () => showEntrySafety(entry, options), 'track-mini-button')
-      options.setAttribute('aria-label', 'Report or block ' + entry.name)
+      options.setAttribute('aria-label', `Report or block ${entry.name}`)
       row.append(options)
     }
     return row
@@ -300,12 +300,12 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     const ownRank = personalRank(result, ranked)
     personal.hidden = false
     personal.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
-      element('strong', 'cup-rank-number', ownRank === undefined ? '—' : '#' + ownRank.toLocaleString('en-US')))
+      element('strong', 'cup-rank-number', ownRank === undefined ? '—' : `#${ownRank.toLocaleString('en-US')}`))
     if (result.totalPlayers !== undefined) personal.append(element('p', 'cup-format-note',
       'Out of ' + result.totalPlayers.toLocaleString('en-US') + ' racers' +
-      (ownRank !== undefined && result.totalPlayers > 0 ? ' · Top ' + (ownRank / result.totalPlayers * 100).toLocaleString('en-US', { maximumSignificantDigits: 3 }) + '%' : '')))
+      (ownRank !== undefined && result.totalPlayers > 0 ? ` · Top ${(ownRank / result.totalPlayers * 100).toLocaleString('en-US', { maximumSignificantDigits: 3 })}%` : '')))
     if (result.personalBest) {
-      personal.append(element('p', 'cup-format-note', 'Your best: ' + cupPerformanceScore(result.personalBest.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(result.personalBest.timeMs / 1000)))
+      personal.append(element('p', 'cup-format-note', `Your best: ${cupPerformanceScore(result.personalBest.timeMs).toLocaleString('en-US')} score · ${formatRaceTime(result.personalBest.timeMs / 1000)}`))
       if (ownRank === undefined) personal.append(element('p', 'cup-format-note', 'Worldwide rank unavailable until the server is updated.'))
       if (result.neighbors?.length && ownRank !== undefined) {
         nearbyHeading.hidden = nearby.hidden = false

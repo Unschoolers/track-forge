@@ -72,7 +72,7 @@ function setup() {
   } as unknown as ReturnType<typeof cosmosPublicContentSafety>)
   const rows = new Map<string, Row>()
   let version = 0
-  const key = (id: string, pk: string) => pk + ':' + id
+  const key = (id: string, pk: string) => `${pk}:${id}`
   const save = (row: Row) => rows.set(key(row.id, row.leaderboardId), { ...row, _etag: String(++version) })
   const query = vi.fn((spec: { query: string; parameters: { name: string; value: string | number }[] }, options: { partitionKey: string }) => ({
     fetchAll: async () => {
@@ -172,7 +172,7 @@ it('uses the frozen weekly featured car when counting rank', async () => {
   } as unknown as HttpRequest, context)
   const boardId = digest(JSON.stringify(['casual-cup', SOLO_WEEKLY_BOARD, 'normal', week]))
   const wrongCar = event.car === 'blue' ? 'red' : 'blue'
-  f.rows.set(boardId + ':' + digest('ineligible'), { id: digest('ineligible'), leaderboardId: boardId,
+  f.rows.set(`${boardId}:${digest('ineligible')}`, { id: digest('ineligible'), leaderboardId: boardId,
     kind: 'casual-cup-best', name: 'Ineligible', car: wrongCar, points: 30, timeMs: 1, rankKey: 0 })
   f.query.mockClear()
   f.pointRead.mockClear()
@@ -293,7 +293,7 @@ it('returns exact rank outside the top 25 and shares rank for exact ties', async
   await f.publish('Me', 10, 30000)
   const mine = requireFixture([...f.rows.values()][0])
   for (let i = 0; i < 40; i++) {
-    const id = 'seed-' + i
+    const id = `seed-${i}`
     f.rows.set(id, { ...mine, id, name: id, timeMs: i < 30 ? 10000 + i : i < 33 ? 90000 : 100000 + i })
   }
   const result = await f.read()
@@ -452,7 +452,7 @@ it('enforces the selected remote Cup car and revision before admitting leaderboa
   vi.setSystemTime(now)
   const f = setup()
   const week = weeklyCupId(now)
-  const snapshot = { ...weeklyCup(week), trackIds: ['official-event-' + 'a'.repeat(64), 'official-event-' + 'b'.repeat(64), 'official-event-' + 'c'.repeat(64)], title: 'Green Cup', car: 'green' as const,
+  const snapshot = { ...weeklyCup(week), trackIds: [`official-event-${'a'.repeat(64)}`, `official-event-${'b'.repeat(64)}`, `official-event-${'c'.repeat(64)}`], title: 'Green Cup', car: 'green' as const,
     reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer' }
   const manifest = { ...historicalCupManifest(week), snapshot, admission: 'open' as const,
     revision: cupSnapshotRevision(snapshot), _etag: '1' }

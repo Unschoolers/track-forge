@@ -35,7 +35,7 @@ it('keeps the current Cup artwork and private studio shortcut tied to the same s
   const metrics = overviewMetrics(Date.parse('2026-12-14T00:00:00Z'), 65)
   const spotlight = cupSpotlight(metrics, open)
   expect(spotlight?.querySelector('h2')?.textContent).toBe(metrics[1]?.label)
-  expect(spotlight?.querySelector('img')?.src).toContain('startup-' + metrics[1]?.value)
+  expect(spotlight?.querySelector('img')?.src).toContain(`startup-${metrics[1]?.value}`)
   expect(spotlight?.textContent).toContain(metrics[2]?.label)
   spotlight?.querySelector('button')?.click()
   expect(open).toHaveBeenCalledOnce()

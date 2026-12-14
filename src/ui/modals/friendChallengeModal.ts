@@ -33,9 +33,9 @@ export function createFriendChallengeModal(track: Track, actions: Actions, previ
   updatePreview(frame.body, preview)
   const summary = createUiSurface('section', 'setup-section setup-settings-group')
   summary.append(element('h3', 'setup-label', 'Locked race settings'),
-    element('p', 'modal-subtitle', 'Time to beat: ' + formatRaceTime(track.creatorChallenge.time)),
-    element('p', 'modal-subtitle', CAR_SPECS[locked.car].name + ' · ' + locked.laps + (locked.laps === 1 ? ' lap' : ' laps')),
-    element('p', 'modal-subtitle', weatherDefinition(locked.weather).label + ' · ' + (locked.lighting === 'day' ? 'Day' : 'Night') + ' · ' + DIFFICULTY_SPECS[locked.difficulty].name),
+    element('p', 'modal-subtitle', `Time to beat: ${formatRaceTime(track.creatorChallenge.time)}`),
+    element('p', 'modal-subtitle', `${CAR_SPECS[locked.car].name} · ${locked.laps}${locked.laps === 1 ? ' lap' : ' laps'}`),
+    element('p', 'modal-subtitle', `${weatherDefinition(locked.weather).label} · ${locked.lighting === 'day' ? 'Day' : 'Night'} · ${DIFFICULTY_SPECS[locked.difficulty].name}`),
     element('p', 'modal-subtitle', 'Ghost Race · Garage tuning is allowed.'))
   frame.body.append(summary)
   if (actions.garage) frame.body.append(button('Garage', 'setup-garage', actions.garage, 'button'))

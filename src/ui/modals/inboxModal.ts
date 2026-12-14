@@ -42,8 +42,8 @@ function copy(message: InboxMessage): { title: string; description: string; acti
   switch (event.kind) {
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
     case 'admin-announcement': return { title: event.title, description: event.body, ...(event.challenge ? { action: 'View event' } : {}) }
-    case 'friend-request': return { title: event.sender + ' wants to be your friend', description: 'Become friends to share track challenges.', action: 'View friend request' }
-    case 'track-challenge': return { title: event.sender + ' challenged you!', description: 'Try to beat my score! · ' + event.trackName + ' · Target ' + formatRaceTime(event.targetTime), action: 'Race challenge' }
+    case 'friend-request': return { title: `${event.sender} wants to be your friend`, description: 'Become friends to share track challenges.', action: 'View friend request' }
+    case 'track-challenge': return { title: `${event.sender} challenged you!`, description: `Try to beat my score! · ${event.trackName} · Target ${formatRaceTime(event.targetTime)}`, action: 'Race challenge' }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
 }
@@ -53,8 +53,8 @@ function eventChallengeDescription(challenge: LiveChallenge): { objective: strin
   const races = challenge.target + (challenge.target === 1 ? ' race' : ' races')
   const owner = paintOwner(challenge.rewardColor)
   const rarity = paintRarity(owner, challenge.rewardColor)
-  const reward = owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + PAINT_COLORS[challenge.rewardColor].label + ' paint'
-  return { objective: verb + ' ' + races + (challenge.car ? ' using the ' + challenge.car + ' car' : ''), reward }
+  const reward = `${owner.charAt(0).toUpperCase() + owner.slice(1)} · ${rarity} · ${PAINT_COLORS[challenge.rewardColor].label} paint`
+  return { objective: `${verb} ${races}${challenge.car ? ` using the ${challenge.car} car` : ''}`, reward }
 }
 
 function appendEventChallenge(event: InboxEvent, row: HTMLElement): void {
@@ -119,8 +119,8 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       gift.append(createRewardStatus(event.sprayCans, event.claimed ? 'earned' : 'claimable', event.claimed ? 'Gift claimed' : 'Spray cans'))
       row.append(gift)
       if (!event.claimed && access.claim) {
-        const collect = button('Claim gift', 'inbox-claim-' + message.id, () => { void claim(message) }, 'button button-primary')
-        collect.setAttribute('aria-label', 'Claim ' + event.sprayCans + ' spray cans')
+        const collect = button('Claim gift', `inbox-claim-${message.id}`, () => { void claim(message) }, 'button button-primary')
+        collect.setAttribute('aria-label', `Claim ${event.sprayCans} spray cans`)
         actions.append(collect)
       }
     }
@@ -142,16 +142,16 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       row.append(date, heading, element('p', 'inbox-description', labels.description))
       appendEventChallenge(event, row)
       const actions = element('div', 'inbox-actions')
-      if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
+      if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, `inbox-open-${message.id}`, () => { void open(message, true) }))
       if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
       if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
       appendGift(message, row, actions)
-      if (message.readAt === null) actions.append(button('Mark read', 'inbox-read-' + message.id, () => { void open(message, false) }))
+      if (message.readAt === null) actions.append(button('Mark read', `inbox-read-${message.id}`, () => { void open(message, false) }))
       row.append(actions)
       list.append(row)
     }
     const count = unread >= 8 ? '8+' : String(unread)
-    newMessages.textContent = 'Unread & gifts' + (unread ? ' · ' + count + ' unread' : '')
+    newMessages.textContent = `Unread & gifts${unread ? ` · ${count} unread` : ''}`
     status.textContent = inboxStatus(visible.length, count)
     more.hidden = !cursor || (filter === 'new' && unread === 0)
     updateControls()
@@ -159,18 +159,18 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
 
   function inboxStatus(visibleCount: number, count: string): string {
     if (visibleCount && filter === 'new' && unread === 0) return 'Unclaimed gifts'
-    if (visibleCount) return count + ' unread'
+    if (visibleCount) return `${count} unread`
     if (filter === 'all') return 'No messages yet.'
-    if (unread > 0) return count + ' unread · Load more to see older messages.'
+    if (unread > 0) return `${count} unread · Load more to see older messages.`
     return 'You’re all caught up.'
   }
 
   function appendFriendActions(actions: HTMLElement, id: string): void {
     if (!access.resolveFriend) return
     actions.append(
-      button('Accept', 'inbox-friend-accept-' + id, () => { void resolveFriend(id, 'accept') }, 'button button-primary'),
-      button('Decline', 'inbox-friend-decline-' + id, () => { void resolveFriend(id, 'decline') }),
-      button('Block', 'inbox-friend-block-' + id, () => { void resolveFriend(id, 'block') }, 'button button-danger'),
+      button('Accept', `inbox-friend-accept-${id}`, () => { void resolveFriend(id, 'accept') }, 'button button-primary'),
+      button('Decline', `inbox-friend-decline-${id}`, () => { void resolveFriend(id, 'decline') }),
+      button('Block', `inbox-friend-block-${id}`, () => { void resolveFriend(id, 'block') }, 'button button-danger'),
     )
   }
 
@@ -196,7 +196,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     if (!access.blockChallenge && !access.reportChallenge) return
     const details = element('details')
     details.append(element('summary', '', 'Safety options'))
-    if (access.blockChallenge) details.append(button('Block sender', 'inbox-block-' + id, () => { void moderate(id, 'block') }, 'button button-danger'))
+    if (access.blockChallenge) details.append(button('Block sender', `inbox-block-${id}`, () => { void moderate(id, 'block') }, 'button button-danger'))
     if (access.reportChallenge) {
       const reasons = element('select', 'name-input')
       reasons.setAttribute('aria-label', 'Report reason')
@@ -205,7 +205,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         option.value = code
         reasons.append(option)
       }
-      details.append(reasons, button('Report sender', 'inbox-report-' + id, () => {
+      details.append(reasons, button('Report sender', `inbox-report-${id}`, () => {
         const reason = COMMUNITY_REPORT_REASONS.find(([code]) => code === reasons.value)?.[0]
         if (reason) void moderate(id, 'report', reason)
       }))

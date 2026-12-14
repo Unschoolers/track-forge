@@ -17,7 +17,7 @@ const entries = files.map(path => ({ path, bytes: statSync(path).size,
   suite: path.startsWith('apps/api/') ? 'api' : 'frontend' }))
 const shards = pilot.map(path => {
   const entry = entries.find(file => file.path === path)
-  if (!entry) throw new Error('Missing baseline pilot: ' + path)
+  if (!entry) throw new Error(`Missing baseline pilot: ${path}`)
   return { suite: entry.suite, sources: [path] }
 })
 // Larger modules get their own shard. Subsequent waves reuse the same inventory.
@@ -35,15 +35,15 @@ for (const suite of ['frontend', 'api']) {
   }
   if (sources.length) shards.push({ suite, sources })
 }
-const indexed = shards.map((shard, index) => ({ ...shard, id: 'scope-' + String(index).padStart(3, '0') }))
+const indexed = shards.map((shard, index) => ({ ...shard, id: `scope-${String(index).padStart(3, '0')}` }))
 const rawWave = process.env.BASELINE_WAVE ?? '0'
 if (!/^\d+$/.test(rawWave)) throw new Error('Baseline wave must be a nonnegative integer')
 const wave = Number(rawWave)
 const selected = indexed.slice(wave * 6, wave * 6 + 6)
-if (!selected.length) throw new Error('No scopes for baseline wave ' + wave)
+if (!selected.length) throw new Error(`No scopes for baseline wave ${wave}`)
 const manifest = { revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   wave, totalWaves: Math.ceil(indexed.length / 6), productionFiles: entries, shards: indexed, selected }
 mkdirSync(output, { recursive: true })
-writeFileSync(output + '/manifest.json', JSON.stringify(manifest, null, 2) + '\n')
+writeFileSync(`${output}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`)
 console.log(`Wave ${wave}: ${selected.length} scopes; ${entries.length} production TypeScript files in ${manifest.totalWaves} waves.`)
-if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'matrix=' + JSON.stringify({ include: selected }) + '\n')
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include: selected })}\n`)

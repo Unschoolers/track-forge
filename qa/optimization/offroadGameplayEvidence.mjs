@@ -15,12 +15,12 @@ if (beforePath && afterPath) {
     assert.ok(current, 'Missing matched player probe')
     if (old.surface === 'street') assert.deepEqual(current, old)
     else assert.ok(current.acceleration.speedAt20s < old.acceleration.speedAt20s,
-      old.car + ': grass speed must decrease')
-    console.log('OFFROAD_GAMEPLAY_EVIDENCE ' + JSON.stringify({
+      `${old.car}: grass speed must decrease`)
+    console.log(`OFFROAD_GAMEPLAY_EVIDENCE ${JSON.stringify({
       car: old.car, surface: old.surface,
       beforeSpeed: old.acceleration.speedAt20s, afterSpeed: current.acceleration.speedAt20s,
       beforeCornerSpeed: old.cornering.finalSpeed, afterCornerSpeed: current.cornering.finalSpeed,
-    }))
+    })}`)
   }
 } else {
   const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null },

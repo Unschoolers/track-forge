@@ -25,7 +25,7 @@ describe('passing lane candidate evaluation', () => {
 
   it('keeps current lane when every alternative is blocked', () => {
     const traffic = { ahead: null, nearby: ROAD_GEOMETRY.lanes.map(lane => ({
-      vehicle: { ...vehicle, id: 'other-' + lane, lane },
+      vehicle: { ...vehicle, id: `other-${lane}`, lane },
       signedDistance: 0, distance: 0, laneGap: 0, relativeSpeed: 0, timeToCollision: 0,
     })) }
     expect(choosePassingLane(vehicle, traffic, 'normal', 0, true)).toBe(vehicle.lane)

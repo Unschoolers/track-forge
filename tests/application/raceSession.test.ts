@@ -115,7 +115,7 @@ describe('RaceSession', () => {
     }
     const snapshot = session.snapshot()
     const captured = session.proofCaptureResult()
-    if (captured?.status !== 'complete') throw new Error('Incomplete parity proof: ' + JSON.stringify(captured))
+    if (captured?.status !== 'complete') throw new Error(`Incomplete parity proof: ${JSON.stringify(captured)}`)
     const verified = await simulateReplay(content, replaySetup, captured.controls)
     if (!verified.finished) throw new Error(verified.reason)
     expect(snapshot.result?.outcome).toBe('finished')
@@ -161,7 +161,7 @@ describe('RaceSession', () => {
     }
     const captured = session.proofCaptureResult()
     expect(session.snapshot().result?.outcome).toBe('finished')
-    if (captured?.status !== 'complete') throw new Error('Missing completed proof: ' + JSON.stringify(captured))
+    if (captured?.status !== 'complete') throw new Error(`Missing completed proof: ${JSON.stringify(captured)}`)
     const decoded = decodeControls(captured.controls)
     expect(decoded.ticks).toBe(session.snapshot().state?.tick)
     expect(decoded.controls.filter(row => row[4] === 1)).toHaveLength(1)

@@ -37,7 +37,7 @@ function nextChallenge(track: Track, mastery: TrackMastery, preferences: Prefere
   if (!mastery.hardWin) return { ...base, goal: 'Win on Hard', action: 'Race Hard', bonus: driverRaceAward(mastery, { car: setup.car, competitiveWin: true, hardDifficulty: true, recoveryFree: false, beatPersonalGhost: false }).masteryBonus, setup: { ...setup, difficulty: 'hard' } }
   if (missingCar) {
     const name = missingCar.charAt(0).toUpperCase() + missingCar.slice(1)
-    return { ...base, goal: 'Win with ' + name, action: 'Race ' + name, bonus: driverRaceAward(mastery, { car: missingCar, competitiveWin: true, hardDifficulty: setup.difficulty === 'hard', recoveryFree: false, beatPersonalGhost: false }).masteryBonus, setup }
+    return { ...base, goal: `Win with ${name}`, action: `Race ${name}`, bonus: driverRaceAward(mastery, { car: missingCar, competitiveWin: true, hardDifficulty: setup.difficulty === 'hard', recoveryFree: false, beatPersonalGhost: false }).masteryBonus, setup }
   }
   if (!mastery.cleanFinish) return { ...base, goal: 'Finish without recovery', action: 'Race clean', setup }
   const ghost = ghosts(track).find(candidate => isRaceLapCount(candidate.laps))

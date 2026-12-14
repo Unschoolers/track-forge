@@ -14,7 +14,7 @@ export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitt
 }
 
 const STAR_KEY = 'trackforge-paint-gold-star-v2'
-const glowKey = (paint: PaintColor) => 'trackforge-paint-neon-v1-' + paint
+const glowKey = (paint: PaintColor) => `trackforge-paint-neon-v1-${paint}`
 
 function neonTexture(scene: Phaser.Scene, paint: PaintColor): string {
   const key = glowKey(paint)
@@ -25,10 +25,10 @@ function neonTexture(scene: Phaser.Scene, paint: PaintColor): string {
   const color = PAINT_COLORS[paint].swatch
   const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 31)
   gradient.addColorStop(0, color)
-  gradient.addColorStop(.44, color + 'f0')
-  gradient.addColorStop(.65, color + 'b0')
-  gradient.addColorStop(.82, color + '40')
-  gradient.addColorStop(1, color + '00')
+  gradient.addColorStop(.44, `${color}f0`)
+  gradient.addColorStop(.65, `${color}b0`)
+  gradient.addColorStop(.82, `${color}40`)
+  gradient.addColorStop(1, `${color}00`)
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, 64, 64)
   texture.refresh()

@@ -54,7 +54,7 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
       content ??= await serializeSharedTrack(track, ghost)
       if (!current()) return
       await access.send(recipient, content, COMMUNITY_POLICY_VERSION, abort.signal)
-      if (current()) status.textContent = 'Challenge sent to ' + name + '.'
+      if (current()) status.textContent = `Challenge sent to ${name}.`
     } catch (error) {
       if (current()) {
         console.error('Track challenge delivery failed', error)

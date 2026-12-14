@@ -50,7 +50,7 @@ export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
       typeof title !== 'string' || !title.trim() || title.length > 80 ||
       startsAt !== week * DAY_MS || endsAt !== (week + 7) * DAY_MS) return undefined
   if (extraReward !== undefined && !validCupReward(extraReward, car)) return undefined
-  const reward = car + ':world-cup-racer'
+  const reward = `${car}:world-cup-racer`
   const podiumReward = podiumOutfit(car)
   if (value.reward !== reward || value.podiumReward !== podiumReward) return undefined
   return { week, trackIds: [...trackIds], car, special, title,

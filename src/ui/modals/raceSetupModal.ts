@@ -76,7 +76,7 @@ function paintCycle(control: HTMLButtonElement, label: string, title: string, ne
     }
   }
   control.disabled = next === undefined
-  control.setAttribute('aria-label', title + ': ' + label + (next ? '. Next: ' + next : ''))
+  control.setAttribute('aria-label', `${title}: ${label}${next ? `. Next: ${next}` : ''}`)
 }
 
 export function createRaceSetupModal(
@@ -214,7 +214,7 @@ function createSoloRaceSetupModal(
     const panel = createUiSurface('section', 'setup-section')
     panel.append(element('h3', 'setup-label', 'Admin Feature Lab'), element('p', 'modal-subtitle', 'Unranked preview · no rewards or records saved.'))
     for (const skin of featureLabCatalog().skins) {
-      panel.append(button('Test ' + skin.label, 'setup-lab-' + skin.id, () => {
+      panel.append(button(`Test ${skin.label}`, `setup-lab-${skin.id}`, () => {
         if (lab === panel && canPreview()) actions.previewSkin?.(skin.id)
       }, 'tf-menu-action'))
     }
@@ -272,7 +272,7 @@ function createSoloRaceSetupModal(
       ? [{ car: creatorChallenge.car, laps: creatorChallenge.laps }]
       : ghost.kind === 'exact' ? [{ car: state.preferences.car, laps: openRoute ? 1 : laps }]
         : ghost.kind === 'different-setup' ? [ghost.setup] : [])
-    const lapLabel = (count: number) => count === 1 ? '1 lap' : count + ' laps'
+    const lapLabel = (count: number) => count === 1 ? '1 lap' : `${count} laps`
     lapValue.dataset.raceLaps = String(laps)
     lapValue.textContent = String(laps)
     lapValue.setAttribute('aria-label', lapLabel(laps))
@@ -283,7 +283,7 @@ function createSoloRaceSetupModal(
     const ghostLaps = RACE_LAP_COUNTS.filter(count => creatorChallenge?.laps === count ||
       savedSetups.some(setup => setup.car === state.preferences.car && setup.laps === count))
     if (ghostLaps.includes(laps)) appendGhostIndicator(lapValue, creatorChallenge ? 'Creator ghost available' : 'Saved ghost available for this car')
-    lapHint.textContent = ghostLaps.length ? 'Ghost available: ' + ghostLaps.map(lapLabel).join(', ') : ''
+    lapHint.textContent = ghostLaps.length ? `Ghost available: ${ghostLaps.map(lapLabel).join(', ')}` : ''
     lapHint.hidden = ghostLaps.length === 0
 
       return savedSetups
@@ -330,14 +330,14 @@ function createSoloRaceSetupModal(
     const vintage = state.quests?.vintageSkin === 'equipped'
     const paints = Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped]))
     const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
-    const pickerKey = JSON.stringify(masteredCars ?? []) + ':' + state.preferences.car + ':' + vintage + ':' + JSON.stringify(savedSetups) + ':' + JSON.stringify(paints)
+    const pickerKey = `${JSON.stringify(masteredCars ?? [])}:${state.preferences.car}:${vintage}:${JSON.stringify(savedSetups)}:${JSON.stringify(paints)}`
     if (pickerKey !== previousPickerKey) {
       previousPickerKey = pickerKey
       const picker = frame.body.querySelector('.race-preparation-picker')
       const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, vintage, paints, masteredCars })
       // Retain buttons, images and focus; update selection, replay badges and summary only.
       for (const choice of picker?.querySelectorAll<HTMLButtonElement>('.car-choice') ?? []) {
-        const next = fresh.querySelector<HTMLButtonElement>('[data-car="' + choice.dataset.car + '"]')
+        const next = fresh.querySelector<HTMLButtonElement>(`[data-car="${choice.dataset.car}"]`)
         if (!next) continue
         const image = choice.querySelector<HTMLImageElement>('.car-silhouette')
         const nextImage = next.querySelector<HTMLImageElement>('.car-silhouette')

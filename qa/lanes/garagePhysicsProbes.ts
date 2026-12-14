@@ -28,7 +28,7 @@ function integrator(surface: ProbeSurface, physics: PlayerPhysicsOverride, onRoa
   return (vehicle: RaceVehicle, input: DriverInput) => {
     const next = stepVehicle(vehicle, input, context, DT, { playerPhysics: physics })
     if (![next.x, next.y, next.angle, next.speed, next.vx, next.vy, next.yawRate].every(Number.isFinite))
-      throw new Error('Non-finite garage physics: ' + vehicle.car + '/' + surface)
+      throw new Error(`Non-finite garage physics: ${vehicle.car}/${surface}`)
     return next
   }
 }

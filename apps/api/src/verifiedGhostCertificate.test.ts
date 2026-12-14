@@ -27,7 +27,7 @@ it('authenticates only exact server-issued ghost, owner, revision, physics and p
     { ...signed, category: { ...signed.category, revision: digest('different') } },
     { ...signed, category: { ...signed.category, physicsVersion: digest('different') } },
     { ...signed, certificate: { ...certificate, proofHash: digest('altered') } },
-    { ...signed, ghostDigest: digest(content + ' '), ghostBytes: Buffer.byteLength(content + ' ') }]) {
+    { ...signed, ghostDigest: digest(`${content} `), ghostBytes: Buffer.byteLength(`${content} `) }]) {
     expect(verifyGhostCertificate(changed, content, key)).toBe(false)
   }
 })

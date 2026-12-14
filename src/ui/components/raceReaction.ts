@@ -20,8 +20,8 @@ export function createRaceReaction(id: RaceReaction, decorative = false) {
   if (isCareerReaction(id)) {
     const { columns } = CAREER_REACTIONS[id]
     icon.dataset.reactionGrid = String(columns)
-    icon.style.setProperty('--reaction-atlas', 'url("' + atlases[id] + '")')
-  } else icon.style.setProperty('--reaction-y', (rows[id] * 100 / 7) + '%')
+    icon.style.setProperty('--reaction-atlas', `url("${atlases[id]}")`)
+  } else icon.style.setProperty('--reaction-y', `${rows[id] * 100 / 7}%`)
   if (decorative) icon.setAttribute('aria-hidden', 'true')
   else {
     icon.setAttribute('role', 'img')

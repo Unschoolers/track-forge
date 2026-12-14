@@ -30,10 +30,10 @@ export async function readRemoteCupCourse(config: ApiConfig, trackId: string): P
 async function prepareDraftCourse(draft: CupDraft, index: number, validate: typeof prepareCupCourse): Promise<CourseRow> {
   const track = draft.tracks[index]
   const id = draft.definition.trackIds[index]
-  if (!track || !isRemoteCupCourseId(id) || id !== 'official-event-' + digest(track.content) ||
-      id !== 'official-event-' + track.revision) throw new Error('Invalid frozen draft course.')
+  if (!track || !isRemoteCupCourseId(id) || id !== `official-event-${digest(track.content)}` ||
+      id !== `official-event-${track.revision}`) throw new Error('Invalid frozen draft course.')
   const result = await validate(track.content, id)
-  if (!result.valid) throw new HttpError(400, 'Cup course is no longer race-ready: ' + result.reason)
+  if (!result.valid) throw new HttpError(400, `Cup course is no longer race-ready: ${result.reason}`)
   const row: CourseRow = { id, trackId: id, userId: partition, kind: 'weekly-cup-course', ttl: -1,
     content: result.content, contentDigest: digest(result.content) }
   if (Buffer.byteLength(JSON.stringify(row), 'utf8') > MAX_CUP_COURSE_BYTES)

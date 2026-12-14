@@ -44,20 +44,20 @@ export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[
   const entries = new Map<number, WeeklyEventDefinition>()
   const ids = new Set<string>()
   for (const event of definitions) {
-    const time = Date.parse(event.date + 'T00:00:00Z')
+    const time = Date.parse(`${event.date}T00:00:00Z`)
     const week = time / DAY_MS
     if (!Number.isSafeInteger(week) || new Date(time).toISOString().slice(0, 10) !== event.date ||
-        week < WEEKLY_CUP_START || (week - WEEKLY_CUP_START) % 7 !== 0) throw new Error('Cup date must be a Monday UTC: ' + event.date)
+        week < WEEKLY_CUP_START || (week - WEEKLY_CUP_START) % 7 !== 0) throw new Error(`Cup date must be a Monday UTC: ${event.date}`)
     if (!/^[a-z0-9-]+$/.test(event.id) || ids.has(event.id) || entries.has(week) || !event.title.trim())
-      throw new Error('Invalid or duplicate weekly event: ' + event.id)
+      throw new Error(`Invalid or duplicate weekly event: ${event.id}`)
     if (event.trackIds.length !== 3 || new Set(event.trackIds).size !== 3 || event.trackIds.some(id => !/^official-[a-z0-9-]+$/.test(id)))
-      throw new Error('Cup needs three distinct immutable tracks: ' + event.id)
+      throw new Error(`Cup needs three distinct immutable tracks: ${event.id}`)
     if ((event.kind !== 'special' && event.kind !== 'standard') ||
         ((event.kind === 'special' || event.car !== undefined) && !isCarId(event.car))) {
-      throw new Error('Invalid featured car: ' + event.id)
+      throw new Error(`Invalid featured car: ${event.id}`)
     }
     if (event.extraReward && !validCupReward(event.extraReward, event.car)) {
-      throw new Error('Invalid extra podium reward: ' + event.id)
+      throw new Error(`Invalid extra podium reward: ${event.id}`)
     }
     ids.add(event.id)
     entries.set(week, event)

@@ -91,10 +91,10 @@ for (const reversed of [true]) {
         for (let tick = 0; tick <= 20 * 60; tick++) {
           const race = qa.snapshot().race
           if (race?.phase !== 'running' || !race.player) {
-            throw new Error(stage + ': race ended before the target')
+            throw new Error(`${stage}: race ended before the target`)
           }
           if (!race.player.grounded) {
-            throw new Error(stage + ': player became airborne at ' + JSON.stringify(race.player))
+            throw new Error(`${stage}: player became airborne at ${JSON.stringify(race.player)}`)
           }
           if (reversed ? race.player.x < threshold : race.player.x > threshold) {
             qa.pauseRace()
@@ -102,7 +102,7 @@ for (const reversed of [true]) {
           }
           if (tick < 20 * 60) qa.advanceRace(1 / 60)
         }
-        throw new Error(stage + ': target not reached in 20 simulated seconds')
+        throw new Error(`${stage}: target not reached in 20 simulated seconds`)
       }, { threshold, reversed, stage })
       expect(reversed ? reached < threshold : reached > threshold).toBe(true)
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))

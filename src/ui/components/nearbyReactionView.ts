@@ -42,14 +42,14 @@ export function createNearbyReactionView(
   }
 
   for (const id of equipped()) {
-    const control = button('', 'nearby-reaction-' + id, () => {
+    const control = button('', `nearby-reaction-${id}`, () => {
       if (!equipped().includes(id) || !reactions.send(id)) return
       refresh()
     })
     const icon = createRaceReaction(id, true)
     icon.classList.add('nearby-reaction-static')
     control.append(icon)
-    control.setAttribute('aria-label', 'Send ' + id + ' reaction')
+    control.setAttribute('aria-label', `Send ${id} reaction`)
     dock.append(control)
     controls.push(control)
   }
@@ -70,7 +70,7 @@ export function createNearbyReactionView(
     node.dataset.slot = String(event.slot)
     const icon = createRaceReaction(event.reaction)
     icon.classList.add('nearby-reaction-emoji')
-    node.setAttribute('aria-label', label(event.slot) + ': ' + event.reaction)
+    node.setAttribute('aria-label', `${label(event.slot)}: ${event.reaction}`)
     node.append(icon)
     slot.stage.append(node)
     slot.active = node

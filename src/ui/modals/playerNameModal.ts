@@ -47,8 +47,8 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
     id.placeholder = 'Loading…'
     id.addEventListener('focus', () => id.select())
     form.append(idLabel, id)
-    void personalHash('trackforge:player-reference:v1:' + accountId).then(hash => {
-      id.value = 'TF-' + hash.slice(0, 24).toUpperCase()
+    void personalHash(`trackforge:player-reference:v1:${accountId}`).then(hash => {
+      id.value = `TF-${hash.slice(0, 24).toUpperCase()}`
       if (document.activeElement === id) id.select()
     }).catch(() => { id.placeholder = 'Player ID unavailable' })
   }
