@@ -6,6 +6,7 @@ import { racerArtwork } from '@/presentation/racerArtwork'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { RewardIntegrity } from '@/domain/progression/rewards'
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -41,28 +42,32 @@ const capitalize = (value: string): string => value.charAt(0).toUpperCase() + va
 
 const SETTLEMENT_NOTICE_MS = 24 * 60 * 60_000
 
-function previousCupSettlement(now: number) {
-  const previousWeek = weeklyCupId(now) - 7
+function previousCupSettlement(now: number, selection?: WeeklyCupConfiguration) {
+  const earlyStart = selection?.effectiveWindow?.startsAt
+  const early = selection !== undefined && earlyStart !== undefined && earlyStart < selection.snapshot.startsAt
+  const previousWeek = (early ? selection.snapshot.week : weeklyCupId(now)) - 7
   if (!isWeeklyCupId(previousWeek) || previousWeek < PODIUM_CUP_START) return undefined
-  const cup = weeklyCup(previousWeek)
-  if (now >= cup.endsAt + SETTLEMENT_NOTICE_MS) return undefined
-  return { cup, finalizing: now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS }
+  const original = weeklyCup(previousWeek)
+  const cup = early ? { ...original, endsAt: earlyStart } : original
+  if (now < cup.endsAt || now >= cup.endsAt + SETTLEMENT_NOTICE_MS) return undefined
+  return { cup, early, finalizing: now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS }
 }
 
 /** Only the open Cup menu needs a clock-driven refresh, at actual display boundaries. */
-export function nextCupPresentationBoundary(now: number): number | undefined {
+export function nextCupPresentationBoundary(now: number, selection?: WeeklyCupConfiguration): number | undefined {
   const week = weeklyCupId(now)
   if (!isWeeklyCupId(week)) return undefined
-  const previous = previousCupSettlement(now)
+  const previous = previousCupSettlement(now, selection)
   if (previous) return previous.cup.endsAt + (previous.finalizing ? PODIUM_SETTLEMENT_GRACE_MS : SETTLEMENT_NOTICE_MS)
-  return weeklyCup(week).endsAt
+  const end = selection?.effectiveWindow?.endsAt ?? selection?.snapshot.endsAt
+  return end && end > now ? end : weeklyCup(week).endsAt
 }
 
-function appendSettlementNotice(body: HTMLElement, now: number, openCards: (() => void) | undefined, alreadyAwarded: boolean): void {
-  const previous = previousCupSettlement(now)
+function appendSettlementNotice(body: HTMLElement, now: number, openCards: (() => void) | undefined, alreadyAwarded: boolean, selection?: WeeklyCupConfiguration): void {
+  const previous = previousCupSettlement(now, selection)
   if (!previous || alreadyAwarded) return
   const { cup, finalizing } = previous
-  const name = cup.special ? cup.title : capitalize(cup.car) + ' Cup'
+  const name = previous.early ? 'Previous Cup' : cup.special ? cup.title : capitalize(cup.car) + ' Cup'
   const notice = createUiSurface('section', 'cup-progress-card cup-settlement-notice')
   notice.setAttribute('role', 'status')
   notice.append(element('span', 'cup-eyebrow', name + ' ended'),
@@ -83,14 +88,19 @@ function cupMenuView(state: AppSnapshot): CupMenuView | undefined {
   return state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined)
 }
 
+function activeMenu(candidate: AppSnapshot['weeklyCupMenu'], now: number, nominal: number) {
+  if (candidate?.status === 'ready') {
+    const window = candidate.configuration.effectiveWindow ?? candidate.configuration.snapshot
+    return now >= window.startsAt && now < window.endsAt ? candidate : undefined
+  }
+  return candidate?.week === nominal ? candidate : undefined
+}
+
 function cupMenuContent(state: AppSnapshot) {
   const view = cupMenuView(state)
   const now = Date.now()
   const nominal = weeklyCupId(now)
-  const candidate = state.weeklyCupMenu
-  const window = candidate?.status === 'ready' ? candidate.configuration.effectiveWindow ?? candidate.configuration.snapshot : undefined
-  const menu = window ? (now >= window.startsAt && now < window.endsAt ? candidate : undefined) :
-    candidate?.week === nominal ? candidate : undefined
+  const menu = activeMenu(state.weeklyCupMenu, now, nominal)
   const verified = menu?.status === 'ready' ? menu : undefined
   const weekId = verified?.week ?? nominal
   const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow } :
@@ -133,7 +143,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   function appendRecentSettlement(): void {
     const awarded = Boolean(rewardContext?.account?.progress?.racerCards?.some(card => card.week === weekId - 7))
-    appendSettlementNotice(frame.body, now, actions.racerCards, awarded)
+    appendSettlementNotice(frame.body, now, actions.racerCards, awarded, menu?.status === 'ready' ? menu.configuration : undefined)
   }
   function appendFeaturedCup(): void {
     if (!weekly && menu) {

@@ -218,6 +218,7 @@ export type AppCommand =
   | { readonly type: 'next-cup-practice' }
   | { readonly type: 'open-cup' }
   | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
+  | { readonly type: 'cup-refresh-weekly' }
   | { readonly type: 'cup-add-track' }
   | { readonly type: 'cup-load-curated' }
   | { readonly type: 'cup-load-classic' }

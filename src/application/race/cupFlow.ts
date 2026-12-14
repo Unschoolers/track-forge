@@ -19,7 +19,7 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, createConfiguredSoloCup, cupWeeklyResolver, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
-type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'prepare-weekly-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
+type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-refresh-weekly' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'prepare-weekly-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
 
 type CupSubmissionRun = NonNullable<ReturnType<typeof completedCupSubmission>>
 interface CupPublicationRequest {
@@ -86,6 +86,9 @@ this.update({ ...this.state, overlay: { type: 'cup',
 void this.refreshWeeklyMenu()
 }
 break
+case 'cup-refresh-weekly':
+  void this.refreshWeeklyMenu(true)
+  break
 case 'cup-navigate':
 if (this.state.overlay.type === 'cup' && !this.state.overlay.returnTo) {
 this.update({ ...this.state, overlay: { ...this.state.overlay, view: command.view }, notice: null })
@@ -98,7 +101,8 @@ break
     return true
   }
 
-  private async refreshWeeklyMenu(): Promise<void> {
+  private async refreshWeeklyMenu(background = false): Promise<void> {
+    if (background && this.menuRequest) return
     this.menuRequest?.abort()
     const overlay = this.state.overlay
     if (overlay.type !== 'cup' || overlay.returnTo || (overlay.view && overlay.view !== 'weekly')) return
@@ -109,19 +113,28 @@ break
     const controller = new AbortController()
     this.menuRequest = controller
     const epoch = cloud.accountEpoch?.()
-    this.update({ ...this.state, weeklyCupMenu: { week, status: 'loading' } })
+    if (!background) this.update({ ...this.state, weeklyCupMenu: { week, status: 'loading' } })
     try {
       const configuration = await this.fetchWeeklyConfiguration(cloud, undefined, controller.signal)
+      if (background && this.sameWeeklyMenu(configuration)) return
       const courses = overlay.view === 'weekly' ? [...(await this.loadWeeklyCourses(configuration, controller.signal)).values()] : []
       if (!this.weeklyStartCurrent(controller, overlay)) return
       this.assertWeeklyStartIdentity(configuration.snapshot.week, owner, epoch, cloud, configuration)
       this.update({ ...this.state, weeklyCupMenu: { week: configuration.snapshot.week, status: 'ready', configuration, courses } })
     } catch (error) {
-      if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state,
+      if (this.weeklyStartCurrent(controller, overlay) && (!background || this.state.weeklyCupMenu?.status !== 'unavailable')) this.update({ ...this.state,
         weeklyCupMenu: { week, status: 'unavailable' }, notice: error instanceof Error ? error.message : 'Could not load the Weekly Cup.' })
     } finally {
       if (this.menuRequest === controller) this.menuRequest = undefined
     }
+  }
+
+  private sameWeeklyMenu(configuration: WeeklyCupConfiguration): boolean {
+    const menu = this.state.weeklyCupMenu
+    if (menu?.status !== 'ready' || menu.configuration.revision !== configuration.revision) return false
+    const before = menu.configuration.effectiveWindow ?? menu.configuration.snapshot
+    const after = configuration.effectiveWindow ?? configuration.snapshot
+    return before.startsAt === after.startsAt && before.endsAt === after.endsAt
   }
 
   private dispatchCupLineup(command: CupCommand): boolean {

@@ -135,7 +135,7 @@ async function eraseCupRank(context: PurgeContext, row: Row, board: string): Pro
 }
 
 async function purgeLegacyCupPage(context: PurgeContext, rows: readonly Row[]): Promise<boolean> {
-  const { records, userId, budget } = context
+  const { userId, budget } = context
   for (const row of rows) {
     if (budget.used >= MAX_WORK) return false
     if (row.userId !== undefined && row.userId !== userId) throw new Error('Invalid account Cup record owner.')

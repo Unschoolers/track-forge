@@ -1,3 +1,4 @@
+import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
@@ -69,6 +70,12 @@ export async function changeCupLifecycle(config: ApiConfig, week: number, change
   throw new HttpError(409, 'Cup lifecycle is busy. Refresh and retry.')
 }
 
+// Cosmos's transaction input expects recursive JSON rather than domain interfaces.
+type BatchDocument = Extract<OperationInput, { operationType: 'Create' }>['resourceBody']
+function batchDocument(value: LifecycleRow | HistoricalCupManifest): BatchDocument {
+  return JSON.parse(JSON.stringify(value)) as BatchDocument
+}
+
 function successfulClosureBatch(statuses: readonly number[], expected: number): boolean {
   if (statuses.length === expected && statuses.every(code => code >= 200 && code < 300)) return true
   if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Cup closure transaction failed.')
@@ -83,9 +90,9 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
   if (!state.committed || !decodeCupLifecycle(state) || (legacy && legacy.snapshot.week !== state.week))
     throw new Error('Invalid Cup closure transaction.')
   const document = row(state.week, state)
-  const operation = observed ? { operationType: 'Replace' as const, id: ID, ifMatch: observed.etag, resourceBody: document } :
-    { operationType: 'Create' as const, resourceBody: document }
-  const operations = legacy ? [operation, { operationType: 'Create' as const, resourceBody: legacy }] : [operation]
+  const operation = observed ? { operationType: 'Replace' as const, id: ID, ifMatch: observed.etag, resourceBody: batchDocument(document) } :
+    { operationType: 'Create' as const, resourceBody: batchDocument(document) }
+  const operations = legacy ? [operation, { operationType: 'Create' as const, resourceBody: batchDocument(legacy) }] : [operation]
   try {
     const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.batch(operations, document.userId))
     if (successfulClosureBatch(result.result?.map(item => item.statusCode) ?? [], operations.length)) return

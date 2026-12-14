@@ -33,6 +33,8 @@ Legendary racer consolidation: the alternate-pose card is the sole Legendary Wee
 
 Activation: the owner-only POST /trackforge/admin/cup-advance accepts exact previous and next revisions plus a confirmed enforced release policy. It reads the lifecycle ETag before selecting manifests and freezing sorted anonymous elapsed times (max 50,000 finishers); a Cosmos same-partition conditional batch commits the cutover and any missing legacy archive together. A changed gate rejects the operation. Retry of the same selection returns its committed plan. Schedule writers reserve the predecessor and own gate, active solo account erasure participates in the score fence, and early reward counts use the frozen anonymous distribution. A release promotion records the exact verified APK/EXE floor (and Play floor if released); no advance is allowed on the previous publication-only minimum. The Admin Center review displays both titles and original next end date and requires explicit confirmation. Ambiguous advance responses refresh the calendar. Outstanding durable result/schedule writer reservations still require reconciliation; do not clear them merely because a timer expired. Live-device verification and full CI remain mandatory.
 
+The open Championship checks the authoritative current selection every 60 seconds only while mounted and signed in; unchanged selections do not trigger a rerender. The previous-Cup notice uses the effective early cutoff rather than the nominal Monday boundary.
+
 ## Critical closure safeguards
 
 The irreversible POST requires strongly consistent reads of the lifecycle gate,

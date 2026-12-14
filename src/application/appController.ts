@@ -364,6 +364,7 @@ export class AppController {
     switch (command.type) {
       case 'open-cup':
       case 'cup-navigate':
+      case 'cup-refresh-weekly':
       case 'cup-add-track':
       case 'cup-load-curated':
       case 'cup-load-classic':
