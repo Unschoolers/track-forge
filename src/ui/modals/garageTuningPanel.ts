@@ -71,7 +71,7 @@ export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, d
       label.textContent = labels[attribute]
       const detail = detailRows.get(attribute)
       if (detail) detail.textContent = `${labels[attribute]} · Factory ${factoryReadouts[attribute]} · Current ${readouts[attribute]}`
-      const points = draft[selected][attribute]
+      const points = build[attribute]
       const factory = DEFAULT_PLAYER_BUILDS[selected][attribute]
       value.textContent = String(points)
       value.setAttribute('aria-label', `${labels[attribute]}: ${points} of ${PLAYER_STAT_MAX}, factory ${factory}`)
