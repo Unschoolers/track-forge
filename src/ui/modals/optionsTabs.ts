@@ -30,7 +30,7 @@ export function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
   return svg
 }
 
-export function captureOptionsTab(frame: ModalFrame, tabSections: Map<OptionsTab, HTMLElement>, tab: OptionsTab, render: () => boolean | void): void {
+export function captureOptionsTab(frame: ModalFrame, tabSections: Map<OptionsTab, HTMLElement>, tab: OptionsTab, render: () => boolean | undefined): void {
   const from = frame.body.children.length
   if (render() === false) return
   const section = createUiSurface('section', 'options-tab-panel', 'dense')
