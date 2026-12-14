@@ -4,7 +4,6 @@ import { migrationFailure } from './migrations/migrationDiagnostics.js'
 import { digest, isDigest } from './trackBackup.js'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { trackLibraryAudit } from './migrations/trackLibraryAudit.js'
-import { weeklyCupHistory } from './migrations/weeklyCupHistory.js'
 
 import type { DatabaseMigration } from './migrations/migrationContract.js'
 
@@ -12,9 +11,8 @@ import type { DatabaseMigration } from './migrations/migrationContract.js'
 // removed from the deployment; their history remains in Git.
 const migrations: ReadonlyMap<string, DatabaseMigration> = new Map([
   ['track-library-audit-v1', trackLibraryAudit],
-  ['weekly-cup-history-v1', weeklyCupHistory],
 ])
-const completed = new Set(['inbox-challenges-v1', 'track-library-repair-v2', 'track-archives-v1'])
+const completed = new Set(['inbox-challenges-v1', 'track-library-repair-v2', 'track-archives-v1', 'weekly-cup-history-v1'])
 
 function parseMigrationInput(body: Record<string, unknown>) {
   const { mode, after, digest } = body
