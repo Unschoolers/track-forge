@@ -166,6 +166,12 @@ function group(tiles: readonly GroundTile[], factor: number): Map<string, Ground
 
 function coarseKey(key: string, size: number): string { return `${key}:${size}` }
 
+function appendBitmapIndexItem<T>(index: Map<string, T[]>, key: string, item: T): void {
+  const entries = index.get(key)
+  if (entries) entries.push(item)
+  else index.set(key, [item])
+}
+
 /** Index static geometry into world tiles; each short quad or bank segment
  * belongs only to the tiles it intersects. Preserve original paint order. */
 export function indexBitmapItems<T>(items: readonly T[], points: (item: T) => readonly Vector2[], padding = 0): Map<string, T[]> {
@@ -183,10 +189,7 @@ export function indexBitmapItems<T>(items: readonly T[], points: (item: T) => re
     }
     for (let y = top; y <= bottom; y++) {
       for (let x = left; x <= right; x++) {
-        const key = keyFor({ x, y })
-        const entries = index.get(key)
-        if (entries) entries.push(item)
-        else index.set(key, [item])
+        appendBitmapIndexItem(index, keyFor({ x, y }), item)
       }
     }
   }
@@ -471,6 +474,13 @@ function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry
   }
 }
 
+function appendSlopeFacets(items: TerrainBitmapItem[], facets: Extract<ReturnType<typeof buildTerrainPresentation>[number], { kind: 'hill-slope' }>['facets'], level: number): void {
+  for (const facet of facets) {
+    items.push({ kind: 'slope', ...facet, level })
+    if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
+  }
+}
+
 function appendHillPrimitives(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface'], part: 'all' | 'water' | 'hill', regionalCache?: RegionalTerrainMeshCache): void {
   const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
     ? []
@@ -478,16 +488,13 @@ function appendHillPrimitives(items: TerrainBitmapItem[], surface: TrackGeometry
   for (const primitive of hillPrimitives) {
     if (primitive.kind === 'hill-slope') {
       const level = elevationLevelForHeight(primitive.height)
-      for (const facet of primitive.facets) {
-        items.push({ kind: 'slope', ...facet, level })
-        if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
-      }
-    } else if (primitive.kind === 'hill-plateau') {
-      const level = elevationLevelForHeight(primitive.height)
-      if (level > 1) {
-        for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
-      }
+      appendSlopeFacets(items, primitive.facets, level)
+      continue
     }
+    if (primitive.kind !== 'hill-plateau') continue
+    const level = elevationLevelForHeight(primitive.height)
+    if (level <= 1) continue
+    for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
   }
 }
 
@@ -500,6 +507,17 @@ function appendTerrainBanks(items: TerrainBitmapItem[], contours: TrackGeometry[
       const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
       if (!a || !b) continue
       for (const segment of splitBankSegment(a, b)) items.push({ kind: contour.kind === 'water' ? 'bank' : 'hill-bank', segment })
+    }
+  }
+}
+
+function appendBaseHillItems(items: TerrainBitmapItem[], contours: TrackGeometry['path']['terrainSurface']['contours'], includeShadows: boolean): void {
+  const level = elevationLevelForHeight(WORLD_ELEVATION.levelHeight)
+  for (const component of buildTerrainComponents(contours, 'hill')) {
+    for (const triangle of tileTerrainComponent(component, TILE)) items.push({ kind: 'hill-mask', triangle, level })
+    if (includeShadows) {
+      const projected = mapTerrainComponent(component, point => projectSunShadow(point, WORLD_ELEVATION.levelHeight))
+      for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind: 'hill-shadow', triangle })
     }
   }
 }
@@ -518,14 +536,7 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
   // legacy hills. The canonical mesh contributes only upper-level masks and
   // road-aware slopes; those masks are clipped to the same visual footprint.
   if (part !== 'water') {
-    const level = elevationLevelForHeight(WORLD_ELEVATION.levelHeight)
-    for (const component of buildTerrainComponents(contours, 'hill')) {
-      for (const triangle of tileTerrainComponent(component, TILE)) items.push({ kind: 'hill-mask', triangle, level })
-      if (includeShadows) {
-        const projected = mapTerrainComponent(component, point => projectSunShadow(point, WORLD_ELEVATION.levelHeight))
-        for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind: 'hill-shadow', triangle })
-      }
-    }
+    appendBaseHillItems(items, contours, includeShadows)
     appendUpperHillItems(items, surface)
   }
   appendHillPrimitives(items, surface, part, regionalCache)
