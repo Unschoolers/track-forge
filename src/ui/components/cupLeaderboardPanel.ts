@@ -323,8 +323,12 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     if (followCurrent || week > currentWeek) week = currentWeek
   }
 
+  function canRequest() {
+    return !disposed && !active && connected && (!isWeeklyCupBoard(board) || isWeeklyCupId(week))
+  }
+
   async function request() {
-    if (disposed || active || !connected || !cloud || !cloud.cupLeaderboard || (isWeeklyCupBoard(board) && !isWeeklyCupId(week))) return
+    if (!canRequest() || !cloud?.cupLeaderboard) return
     const selectedBoard = board
     const selectedDifficulty = selectedBoard === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : level
     const controller = new AbortController()
@@ -332,8 +336,10 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     controls(true)
     status.textContent = 'Loading…'
     try {
-      await refreshCurrentWeek(selectedBoard, controller)
-      if (controller.signal.aborted || !currentAccount()) return
+      if (isWeeklyCupBoard(selectedBoard) && cloud.currentWeeklyCupConfiguration) {
+        await refreshCurrentWeek(selectedBoard, controller)
+        if (controller.signal.aborted || !currentAccount()) return
+      }
       const selectedWeek = isWeeklyCupBoard(selectedBoard) ? week : undefined
       const result = await cloud.cupLeaderboard(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
       if (!controller.signal.aborted && currentAccount() && result) render(result)

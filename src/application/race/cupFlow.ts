@@ -101,18 +101,24 @@ break
     return true
   }
 
-  private async refreshWeeklyMenu(background = false): Promise<void> {
-    if (background && this.menuRequest) return
-    this.menuRequest?.abort()
+  private weeklyMenuContext() {
     const overlay = this.state.overlay
     if (overlay.type !== 'cup' || overlay.returnTo || (overlay.view && overlay.view !== 'weekly')) return
     const owner = this.weeklyOwner()
     const cloud = this.dependencies.cloud
     const week = weeklyCupId(Date.now())
     if (!owner || !cloud?.weeklyCupConfiguration || !isWeeklyCupId(week)) return
+    return { overlay, owner, cloud, week, epoch: cloud.accountEpoch?.() }
+  }
+
+  private async refreshWeeklyMenu(background = false): Promise<void> {
+    if (background && this.menuRequest) return
+    this.menuRequest?.abort()
+    const context = this.weeklyMenuContext()
+    if (!context) return
+    const { overlay, owner, cloud, week, epoch } = context
     const controller = new AbortController()
     this.menuRequest = controller
-    const epoch = cloud.accountEpoch?.()
     if (!background) this.update({ ...this.state, weeklyCupMenu: { week, status: 'loading' } })
     try {
       const configuration = await this.fetchWeeklyConfiguration(cloud, undefined, controller.signal)
@@ -122,11 +128,16 @@ break
       this.assertWeeklyStartIdentity(configuration.snapshot.week, owner, epoch, cloud, configuration)
       this.update({ ...this.state, weeklyCupMenu: { week: configuration.snapshot.week, status: 'ready', configuration, courses } })
     } catch (error) {
-      if (this.weeklyStartCurrent(controller, overlay) && (!background || this.state.weeklyCupMenu?.status !== 'unavailable')) this.update({ ...this.state,
-        weeklyCupMenu: { week, status: 'unavailable' }, notice: error instanceof Error ? error.message : 'Could not load the Weekly Cup.' })
+      if (this.weeklyStartCurrent(controller, overlay)) this.reportWeeklyMenuFailure(week, background, error)
     } finally {
       if (this.menuRequest === controller) this.menuRequest = undefined
     }
+  }
+
+  private reportWeeklyMenuFailure(week: number, background: boolean, error: unknown): void {
+    if (background && this.state.weeklyCupMenu?.status === 'unavailable') return
+    this.update({ ...this.state, weeklyCupMenu: { week, status: 'unavailable' },
+      notice: error instanceof Error ? error.message : 'Could not load the Weekly Cup.' })
   }
 
   private sameWeeklyMenu(configuration: WeeklyCupConfiguration): boolean {
