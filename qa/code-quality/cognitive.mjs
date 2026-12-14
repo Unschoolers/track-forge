@@ -23,6 +23,8 @@ const strictCognitivePaths = [
   'src/application/progression/cloudAccountAccess.ts',
   'src/application/progression/cloudMarketplaceClient.ts',
   'src/application/progression/cloudRankedClient.ts',
+  'src/application/progression/cloudCupClient.ts',
+  'src/application/progression/cloudStorageClient.ts',
   'src/application/progression/personalSync.ts',
   'src/application/progression/personalSyncManifest.ts',
   'src/application/progression/personalSyncRun.ts',
