@@ -324,20 +324,24 @@ export class RemoteGhost {
         this.metrics.minDelayMs = Math.min(this.metrics.minDelayMs, delay)
         this.metrics.maxDelayMs = Math.max(this.metrics.maxDelayMs, delay)
         if (target <= previousTime) this.metrics.clockHeldMs += dt
-        if (target > last.t) {
-          this.metrics.predictionMs += dt
-          const previous = this.frames.at(-2)
-          const gap = previous ? last.t - previous.t : 0
-          const distance = previous ? Math.hypot(last.x - previous.x, last.y - previous.y) : 0
-          if (!previous || last.cut || previous.structureRunId !== last.structureRunId || gap < 12 ||
-              target - last.t >= REMOTE_PREDICTION_MS ||
-              distance * (target - last.t) / gap >= REMOTE_PREDICTION_DISTANCE) {
-            this.metrics.predictionHeldMs += dt
-          }
-        }
+        this.recordPrediction(last, target, dt)
       }
     }
     return this.correctedPose(this.sampleAt(target), now)
+  }
+
+  private recordPrediction(last: GhostPose, target: number, dt: number): void {
+  if (target > last.t) {
+    this.metrics.predictionMs += dt
+    const previous = this.frames.at(-2)
+    const gap = previous ? last.t - previous.t : 0
+    const distance = previous ? Math.hypot(last.x - previous.x, last.y - previous.y) : 0
+    if (!previous || last.cut || previous.structureRunId !== last.structureRunId || gap < 12 ||
+        target - last.t >= REMOTE_PREDICTION_MS ||
+        distance * (target - last.t) / gap >= REMOTE_PREDICTION_DISTANCE) {
+      this.metrics.predictionHeldMs += dt
+    }
+  }
   }
 
   presentationDiagnostics() {
