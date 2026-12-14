@@ -33,8 +33,8 @@ function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, con
   })
   screen.append(header.element, feedback.banner, feedback.slide, countdown.element,
     checkpoint.element, checkpoint.announcement, controlView.element)
-  const input = bindRaceHudControls(controlView, controls, state.preferences)
-  const fps = createRaceHudFps(header.fps, state.preferences.showFps === true)
+  const input = bindRaceHudControls(controlView, controls, () => state.preferences.steeringSensitivity)
+  const fps = createRaceHudFps(header.fps, () => state.preferences.showFps === true)
   return { screen, header, countdown, feedback, controlView, checkpoint, input, fps }
 }
 
