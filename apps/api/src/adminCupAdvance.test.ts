@@ -39,6 +39,9 @@ it('archives a legacy selection, preserves its exact revision and advances once 
   expect(result.previous).toMatchObject({ week, revision: previous.revision, endsAt: cutoff })
   expect(result.next).toMatchObject({ week: week + 7, revision: next.revision, startsAt: cutoff, endsAt: snapshot.endsAt })
   expect(state.committed?.frozenTimes).toEqual([100, 200, 200])
+  expect(readCupLifecycle).toHaveBeenCalledWith(config, week, 'Strong')
+  expect(readCupManifest).toHaveBeenCalledWith(config, week + 7, 'Strong')
+  expect(query).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ consistencyLevel: 'Strong' }))
   expect(commitCupLifecycleSnapshot).toHaveBeenCalledWith(config, { state: newCupLifecycle(week), etag: 'gate' }, state, previous)
   expect(await executeEarlyCupAdvance(config, body, () => cutoff + 10000)).toEqual(result)
   expect(commitCupLifecycleSnapshot).toHaveBeenCalledTimes(1)
@@ -57,4 +60,11 @@ it('allows an empty Cup and preserves the successor end date', async () => {
   query.mockReturnValue({ fetchAll: async () => ({ resources: [] }) })
   expect((await executeEarlyCupAdvance(config, body, () => cutoff)).next.endsAt).toBe(snapshot.endsAt)
   expect(state.committed?.frozenTimes).toEqual([])
+})
+
+it('does not commit if Cosmos refuses the required strongly consistent standings read', async () => {
+  query.mockReturnValue({ fetchAll: async () => { throw { code: 400 } } })
+  await expect(executeEarlyCupAdvance(config, body, () => cutoff)).rejects.toEqual({ code: 400 })
+  expect(commitCupLifecycleSnapshot).not.toHaveBeenCalled()
+  expect(state.committed).toBeNull()
 })
