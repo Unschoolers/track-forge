@@ -6,7 +6,7 @@ import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, type Ground
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from './roadRibbonQuads'
 import { createArtCanvas, getEnvironmentBitmapArt, getSnowGroundArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent, type TerrainTriangle } from '@/phaser/rendering/terrainTopology'
-import { buildTerrainPresentation, type RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
+import { buildTerrainPresentation, type TerrainPrimitive, type RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
 import { paintHarborOilSlicks } from './harborOilSlicks'
 import { roadTextureRepeat } from './roadTextureVariants'
 import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
@@ -474,7 +474,7 @@ function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry
   }
 }
 
-function appendSlopeFacets(items: TerrainBitmapItem[], facets: Extract<ReturnType<typeof buildTerrainPresentation>[number], { kind: 'hill-slope' }>['facets'], level: number): void {
+function appendSlopeFacets(items: TerrainBitmapItem[], facets: Extract<TerrainPrimitive, { kind: 'hill-slope' }>['facets'], level: number): void {
   for (const facet of facets) {
     items.push({ kind: 'slope', ...facet, level })
     if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
