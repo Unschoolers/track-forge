@@ -86,10 +86,14 @@ function cupMenuView(state: AppSnapshot): CupMenuView | undefined {
 function cupMenuContent(state: AppSnapshot) {
   const view = cupMenuView(state)
   const now = Date.now()
-  const weekId = weeklyCupId(now)
-  const menu = state.weeklyCupMenu?.week === weekId ? state.weeklyCupMenu : undefined
+  const nominal = weeklyCupId(now)
+  const candidate = state.weeklyCupMenu
+  const window = candidate?.status === 'ready' ? candidate.configuration.effectiveWindow ?? candidate.configuration.snapshot : undefined
+  const menu = window && now >= window.startsAt && now < window.endsAt ? candidate : candidate?.week === nominal ? candidate : undefined
   const verified = menu?.status === 'ready' ? menu : undefined
-  const weekly = verified?.configuration.snapshot ?? (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
+  const weekId = verified?.week ?? nominal
+  const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow } :
+    (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
   const extraReward = weekly?.extraReward
   const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
   const title = view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship'
@@ -205,7 +209,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const reward = createUiSurface('section', 'cup-weekly-reward')
     reward.dataset.featuredCar = weekly.car
     const unread = rewardContext?.account?.progress?.racerCards?.filter(card => !card.revealed).length ?? 0
-    const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' · 00:00 UTC'
+    const closes = new Date(weekly.endsAt).toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'
     const copy = element('div', 'cup-reward-copy')
     const deadline = element('span', 'cup-event-date', 'Closes ' + closes)
     const portrait = element('img', 'cup-racer-preview racer-preview')

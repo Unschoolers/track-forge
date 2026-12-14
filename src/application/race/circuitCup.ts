@@ -92,7 +92,7 @@ export function cupDisplayName(ids: readonly string[], week?: number): string {
 /** A completed checkpoint remains recoverable in the Cup hub, not a home rematch prompt. */
 export function unfinishedCup(cup: CircuitCup | null | undefined): CircuitCup | undefined {
   if (!cup || cup.rounds.length >= cupRoundCount(cup)) return undefined
-  if (cup.weeklyId !== undefined && cup.weeklyId !== weeklyCupId(Date.now())) return undefined
+  if (!cupPublicationOpen(cup)) return undefined
   if (cup.solo && (cup.weeklyId === undefined || !isWeeklyCupId(cup.weeklyId) ||
       cup.car !== cupWeeklyResolver(cup)(cup.weeklyId).car || cup.leaderGhost === undefined)) return undefined
   return cup
@@ -167,9 +167,11 @@ export function pendingCupPublications(progress: CupProgress | undefined): reado
   return last && !progress?.lastCompletedPublished && completedCupSubmission(last) ? [last] : []
 }
 
-/** Weekly publication is valid only for its original UTC week. Other Cup boards do not expire. */
+/** Local eligibility hint; the server rechecks the active selection before publication. */
 export function cupPublicationOpen(cup: CircuitCup, now = Date.now()): boolean {
-  return cup.weeklyId === undefined || cup.weeklyId === weeklyCupId(now)
+  if (cup.weeklyId === undefined) return true
+  const window = cup.weeklyConfiguration?.effectiveWindow ?? cup.weeklyConfiguration?.snapshot
+  return window ? now >= window.startsAt && now < window.endsAt : cup.weeklyId === weeklyCupId(now)
 }
 
 export function retryCupRace(cup: CircuitCup): CircuitCup {
