@@ -64,6 +64,9 @@ const strictQualityPaths = [
   'src/application/progression/cloudAccountAccess.ts',
   'src/application/progression/cloudMarketplaceClient.ts',
   'src/application/progression/cloudRankedClient.ts',
+  'src/application/progression/personalSyncManifest.ts',
+  'src/application/progression/personalSyncRun.ts',
+  'src/application/progression/personalSyncTrackMerge.ts',
 ]
 
 function sourceFiles(paths = []) {
