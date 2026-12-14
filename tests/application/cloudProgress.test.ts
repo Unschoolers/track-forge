@@ -729,3 +729,31 @@ it('loads and persists current community consent without repeating the acceptanc
   await reopened.signIn()
   expect(reopened.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
 })
+
+it('recovers a durable live reward after cleanup and rejects a malformed event or unrelated receipt', async () => {
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const id = '2fe6c525-e061-4ec0-a9de-c7234a285691'
+  const transaction = {
+    kind: 'paint-transaction', type: 'live-event-reward', schemaVersion: 1, economyVersion: 1,
+    id: 'paint:event:' + id, sourceId: 'event:' + id, timestamp: 1000, sequence: 2, delta: { gold: 1 },
+  }
+  const ledger = newQuestLedger(0)
+  const progress = {
+    ledger: { ...ledger, balance: 1, inventory: { ...ledger.inventory, gold: 1 } },
+    revision: 2, ownedOutfits: [], legacyImported: false,
+  }
+  const respond = (extra: Record<string, unknown>) =>
+    transport.mockResolvedValueOnce(new Response(JSON.stringify({ transaction, progress, ...extra })))
+  respond({ event: null })
+  await expect(client.claimLiveEvent(id)).rejects.toThrow('Invalid live event claim receipt')
+  respond({ transaction: { ...transaction, sourceId: 'event:other', id: 'paint:event:other' } })
+  await expect(client.claimLiveEvent(id)).rejects.toThrow('Invalid live event claim receipt')
+  expect(client.snapshot()?.progress?.revision).toBe(1)
+  for (let retry = 0; retry < 2; retry++) {
+    respond({})
+    await expect(client.claimLiveEvent(id)).resolves.toEqual({ event: undefined, transaction })
+    expect(client.snapshot()?.progress?.ledger.inventory.gold).toBe(1)
+  }
+})
