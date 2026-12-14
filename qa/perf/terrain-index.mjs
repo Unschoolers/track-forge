@@ -68,7 +68,7 @@ try {
         for (let i = 0; i < 64; i++) {
           const column = i % 140 - 70
           const row = Math.floor(i / 140) - 50
-          if (index.get(`${column}:${row}`) === 'hill') checksum++
+          checksum += Number(index.get(`${column}:${row}`) === 'hill')
         }
         durations.push(performance.now() - start)
         if (previous !== index) rebuilds++
