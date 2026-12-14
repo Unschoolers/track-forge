@@ -30,3 +30,9 @@ Publishing starts one shared window for the frozen audience. Players can progres
 Use test accounts in a non-production environment. Verify an excluded account sees no event, a Blue finish leaves Red Fury unchanged, and a Red finish updates the count. Retry the same activity and confirm it only counted once. After ten finishes, claim from two devices and check the combined inventory increase is one Gold can. Verify a late race cannot increase progress and a completed reward expires after the grace period.
 
 The server checks audience membership, activity receipts, time and reward eligibility. Casual race results remain client-reported under the existing quest trust model. Use these challenges for cosmetic rewards.
+
+### Connectivity and retries
+
+Players need an online account for live challenge progress. The casual activity queue discards unsynced activity from earlier UTC days. A race awaiting synchronization at UTC midnight can therefore miss credit even if a multi-day challenge remains open.
+
+The claim deadline applies to new awards. Retrying a successful claim retrieves its original paint receipt even after the expired event has been removed from active progress. It does not grant another can.
