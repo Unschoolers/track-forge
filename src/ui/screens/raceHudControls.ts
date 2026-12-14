@@ -132,7 +132,7 @@ export function bindRaceButtonKeyboard(target: HTMLButtonElement, setKey: (key: 
   }
 }
 
-export function bindRaceHudControls(view: ControlView, controls: RaceControlsPort, sensitivity: () => number | undefined) {
+export function bindRaceHudControls(view: ControlView, controls: RaceControlsPort, sensitivity: () => Preferences['steeringSensitivity']) {
   const { left, right, steering, indicator, brake, throttle, boost } = view
   const updateControls = (): void => {
     const input = controls.snapshot()
