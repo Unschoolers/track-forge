@@ -245,11 +245,12 @@ function buildDynamicsParameters(
       yawRate: -drift.slip * drift.steeringDirection < driftTuning.targetSlipRadians
         ? drift.steeringDirection * driftTuning.yawRate : 0 } } : {}),
     maxSpeed: motion.maxSpeed,
+    ...(speedAssist ? { steeringReferenceSpeed: motion.stockMaxSpeed } : {}),
     // On flat road, an AI must not carry forward velocity above its current
     // engine allowance after catch-up shrinks or expires. Preserve the shared
     // gravity and airborne model elsewhere; player physics is unchanged.
     ...(boost || (!vehicle.player && vehicle.grounded && context.onRoad && Math.abs(context.grade) < 0.025)
-      ? { absoluteSpeedLimit: Math.min(motion.maxSpeed, motion.physicsSpeedLimit) } : {}),
+      ? { absoluteSpeedLimit: motion.maxSpeed } : {}),
     ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
       accelerationMultiplier: (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1),
     } : {}),
