@@ -768,9 +768,17 @@ export class CloudProgressClient implements CloudProgressPort {
       body: JSON.stringify(body) }, response => response.json(), signal)
   }
   weeklyCupConfiguration(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
-    return this.accountRequest(`weekly-cup?week=${week}`, { method: 'GET' }, async response => {
+    return this.loadWeeklyCupConfiguration(week, signal)
+  }
+
+  currentWeeklyCupConfiguration(signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
+    return this.loadWeeklyCupConfiguration(undefined, signal)
+  }
+
+  private loadWeeklyCupConfiguration(week: number | undefined, signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
+    return this.accountRequest(week === undefined ? 'weekly-cup' : `weekly-cup?week=${week}`, { method: 'GET' }, async response => {
       const config = decodeWeeklyCupConfiguration(await response.json())
-      if (!config || config.snapshot.week !== week) throw new Error('Invalid Weekly Cup configuration.')
+      if (!config || (week !== undefined && config.snapshot.week !== week)) throw new Error('Invalid Weekly Cup configuration.')
       return config
     }, signal)
   }

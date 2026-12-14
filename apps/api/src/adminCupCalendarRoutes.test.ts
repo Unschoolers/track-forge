@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
@@ -7,7 +8,11 @@ import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManif
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { adminCupCalendarHandler } from './adminCupCalendarRoutes.js'
 import { HttpError } from './http.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
+import { newCupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://admin.example', authorizeModerator: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
@@ -47,4 +52,21 @@ it('requires owner authorization and never exposes a write operation', async () 
 it('fails rather than showing an automatic forecast when Cosmos is unavailable', async () => {
   vi.mocked(readCupManifest).mockRejectedValueOnce(new Error('Database unavailable'))
   expect((await adminCupCalendarHandler(request(), context)).status).toBe(503)
+})
+
+it('shows the advanced Cup as current and prevents cancellation or replacement', async () => {
+  const previous = historicalCupManifest(week)
+  const next = historicalCupManifest(week + 7)
+  const cutoff = previous.snapshot.startsAt + 1000
+  const plan = requireFixture(planEarlyCupAdvance(previous, next, cutoff))
+  vi.setSystemTime(cutoff)
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
+    { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)
+  vi.mocked(readCupManifest).mockImplementation(async (_config, id) => id === week + 7 ?
+    { ...next, admission: 'open', _etag: '1' } : undefined)
+  const calendar = decodeAdminCupCalendar((await adminCupCalendarHandler(request(), context)).jsonBody)
+  expect(calendar?.currentWeek).toBe(week + 7)
+  expect(calendar?.slots[0]).toMatchObject({ admission: 'locked', configuration: { snapshot: next.snapshot, effectiveWindow: { startsAt: cutoff, endsAt: next.snapshot.endsAt } } })
+  expect(calendar?.slots[0]?.cancelAvailable).toBeUndefined()
+  expect(calendar?.slots[1]?.configuration.snapshot.week).toBe(week + 14)
 })

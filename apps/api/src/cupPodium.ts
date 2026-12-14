@@ -1,15 +1,15 @@
 import { rewardStep } from './rewardFailure.js'
 import { placementRewardForCup } from '../../../src/domain/progression/weeklyPlacementReward.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
+import { closedCupCandidateWeek, requireCupSettlementReady } from './cupEffectiveSchedule.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
-import { HttpError } from './http.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { changeProgress } from './repository.js'
-import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin, type PlayerProgress } from './progress.js'
+import { grantRacerCard, grantVintageSkin, type PlayerProgress } from './progress.js'
 import type { VehicleSkinId } from '../../../src/domain/progression/vehicleSkins.js'
-import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
+import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
 
 const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProgress> = {
   'yellow:vintage': grantVintageSkin,
@@ -39,6 +39,12 @@ export const WITHDRAWN_CUP_RANK = 'casual-cup-withdrawn-rank'
 
 interface PodiumCounts { readonly entrants: number; readonly faster: number }
 
+export function frozenCupCounts(times: readonly number[], timeMs: number): PodiumCounts {
+  const faster = times.findIndex(time => time >= timeMs)
+  if (faster < 0 || times[faster] !== timeMs) throw new Error('Result missing from frozen Cup standings.')
+  return { entrants: times.length, faster }
+}
+
 /** Return denominator and strict-faster count from one partition query snapshot. */
 async function readPodiumCounts(config: ApiConfig, board: string, car: string, timeMs: number): Promise<PodiumCounts> {
   const response = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<PodiumCounts>({
@@ -61,7 +67,7 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
   const configuration = await resolveCupConfiguration(config, week)
   const cup = configuration.snapshot
-  if (now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
+  const frozenTimes = await requireCupSettlementReady(config, configuration, now)
   const board = weeklyBoardPartition(week, difficulty)
   const id = playerRecord(board, userId)
   const records = cosmosContainer(config, 'records')
@@ -70,21 +76,21 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
   if (result.car !== cup.car) return null
-  const { entrants, faster } = await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs))
+  const { entrants, faster } = frozenTimes === undefined ?
+    await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
   // Re-read progress after an ambiguous write. The week and permanent ownership keys make replay idempotent.
   await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => {
     const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
     const next = grantRacerCard(current, award)
-    const podium = reward.podiumOutfitId ? grantCollectibleOutfit(next, reward.podiumOutfitId) : next
-    return reward.skinId ? skinGrants[reward.skinId](podium) : podium
+    return reward.skinId ? skinGrants[reward.skinId](next) : next
   })))
-  return reward.podiumOutfitId ?? reward.cardOutfitId
+  return reward.cardOutfitId
 }
 
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {
   const players = cosmosContainer(config, 'players')
-  const closedBefore = Math.floor((now - PODIUM_SETTLEMENT_GRACE_MS) / 86_400_000) - 7
+  const closedBefore = await closedCupCandidateWeek(config, now)
   await discoverFirstPodiumCandidate(config, userId, closedBefore, players)
   const pending = await withCosmosRetry(() => players.items.query<Candidate>({
     query: 'SELECT TOP 25 * FROM c WHERE c.kind = @kind AND c.status = @status AND c.week <= @closed ORDER BY c.week ASC',

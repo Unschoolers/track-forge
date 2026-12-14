@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
 import type { AdminCupCalendar } from '@/domain/race/adminCupCalendar'
 import { createCupCalendarPanel } from '@/ui/admin/cupCalendarPanel'
 
@@ -110,4 +112,27 @@ it('offers automatic initialization with an unreleased Play channel', async () =
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize"]')?.click()
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ action: 'initialize-automatic', releasePolicy, releaseVerified: true }))
   } finally { confirmation.mockRestore() }
+})
+
+it('reviews the actual next Cup and confirms exactly its revisions before advancing', async () => {
+  const initial = calendar(), releasePolicy = { github: '4050.1', play: null }
+  const previous = requireFixture(initial.slots[0]).configuration, next = requireFixture(initial.slots[1]).configuration
+  const plan = requireFixture(planEarlyCupAdvance(previous, next, previous.snapshot.startsAt + 86400000))
+  const preview = { plan, previousTitle: previous.snapshot.title, nextTitle: next.snapshot.title,
+    rewards: 'normal-podium', ready: true, releasePolicy }
+  const advance = vi.fn(async (body?: Record<string, unknown>) => body ? plan : preview)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy, slots: initial.slots.map((slot, i) =>
+    i === 1 ? { ...slot, admission: 'open' as const } : slot) }), () => true, vi.fn(), vi.fn(), advance)
+  document.body.append(panel.element)
+  try {
+    await panel.refresh()
+    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-advance-review"]')?.click()
+    await vi.waitFor(() => expect(panel.element.querySelector('[data-action="admin-cup-advance-confirm"]')).not.toBeNull())
+    expect(panel.element.textContent).toContain('retains its original end')
+    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-advance-confirm"]')?.click()
+    await vi.waitFor(() => expect(advance).toHaveBeenCalledWith({ action: 'advance', confirmed: true, week,
+      previousRevision: plan.previous.revision, nextRevision: plan.next.revision, releasePolicy, releaseVerified: true }))
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('is active'))
+  } finally { panel.element.remove(); confirm.mockRestore() }
 })

@@ -198,11 +198,17 @@ export class CupResultsPresenter {
   private attachCupClock(modal: HTMLElement): () => void {
     const rankCleanup = modal.dataset.cupView === 'hub' ? attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress) : undefined
     const now = Date.now()
-    const boundary = nextCupPresentationBoundary(now)
+    const menu = this.controller.snapshot().weeklyCupMenu
+    const configuration = menu?.status === 'ready' ? menu.configuration : undefined
+    const boundary = nextCupPresentationBoundary(now, configuration)
     const timer = boundary === undefined ? undefined : setTimeout(() => {
       if (this.ports.isMounted() && modal.isConnected) this.ports.rerender(this.controller.snapshot())
     }, Math.max(0, boundary - now))
-    return () => { clearTimeout(timer); rankCleanup?.() }
+    const poll = this.runtime.cloudProgress?.currentWeeklyCupConfiguration ? setInterval(() => {
+      if (this.ports.isMounted() && modal.isConnected && this.runtime.cloudProgress?.snapshot()?.userId)
+        this.controller.dispatch({ type: 'cup-refresh-weekly' })
+    }, 60_000) : undefined
+    return () => { clearTimeout(timer); clearInterval(poll); rankCleanup?.() }
   }
   renderCupFinalOverlay(state: AppSnapshot): HTMLElement | undefined {
     return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined

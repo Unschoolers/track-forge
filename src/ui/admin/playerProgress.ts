@@ -3,7 +3,7 @@ import { CAR_SPECS } from '@/domain/config'
 import { decodeDriverProgress, driverLevel, masteryStars } from '@/domain/progression/driverXp'
 import { QUEST_KINDS, QUEST_RULES, type QuestPeriod } from '@/domain/progression/quests'
 import { RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
-import { isCollectibleOutfit, outfitCar, podiumOutfit } from '@/domain/progression/outfits'
+import { canonicalOwnedOutfits, isCollectibleOutfit, outfitCar } from '@/domain/progression/outfits'
 import { isWeeklyCupId, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { createUiSurface, element } from '@/ui/dom'
@@ -129,7 +129,7 @@ function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly un
     }
     section.append(seasonSection)
   }
-  const outfits = [...new Set(rawOutfits.filter(isCollectibleOutfit))]
+  const outfits = canonicalOwnedOutfits(rawOutfits.filter(isCollectibleOutfit))
   if (outfits.length) {
     section.append(element('p', 'admin-muted admin-player-collection-count', outfits.length + ' owned outfits'))
     const outfitGrid = createUiSurface('div', 'admin-player-outfit-grid', 'dense')
@@ -168,7 +168,6 @@ function cardTile(card: RacerCardAward): HTMLElement {
 function outfitLabel(id: string, car: CarId): string {
   const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === id)
   if (rarity) return CAR_SPECS[car].name + ' ' + rarity + ' card'
-  if (id === podiumOutfit(car)) return CAR_SPECS[car].name + ' Podium racer'
   const suffix = id.slice(car.length + 1)
   return suffix.split('-').map(word => word ? word.charAt(0).toUpperCase() + word.slice(1) : '').join(' ')
 }

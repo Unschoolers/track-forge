@@ -1,7 +1,8 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
-import { createCup, createWeeklyCup, recordCupResult, advanceCup, cupStandings, retryCupRace, CUP_CIRCUITS, cupRoundCount, cupTrackIds, cupPublicationOpen } from '@/application/race/circuitCup'
+import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import { createConfiguredSoloCup, createCup, createWeeklyCup, recordCupResult, advanceCup, cupStandings, retryCupRace, CUP_CIRCUITS, cupRoundCount, cupTrackIds, cupPublicationOpen } from '@/application/race/circuitCup'
 
 describe('official circuit cup', () => {
   it('offers each official circuit once in the default Cup', () => {
@@ -49,4 +50,16 @@ describe('official circuit cup', () => {
     expect(cupPublicationOpen(cup, monday + 1)).toBe(true)
     expect(cupPublicationOpen(cup, monday + 7 * 86400000)).toBe(false)
   })
+})
+
+it('allows an advanced configured Cup before Monday and preserves its original end boundary', () => {
+  const snapshot = weeklyCup(WEEKLY_CUP_START + 21)
+  const startsAt = snapshot.startsAt - 86400000
+  const cup = createConfiguredSoloCup({ schemaVersion: 1, source: 'published', revision: 'a'.repeat(64),
+    snapshot, effectiveWindow: { startsAt, endsAt: snapshot.endsAt } }, 'owner')
+  expect(cupPublicationOpen(cup, startsAt - 1)).toBe(false)
+  expect(cupPublicationOpen(cup, startsAt)).toBe(true)
+  expect(cupPublicationOpen(cup, snapshot.endsAt - 1)).toBe(true)
+  expect(cupPublicationOpen(cup, snapshot.endsAt)).toBe(false)
+  expect(cup.weeklyId).toBe(snapshot.week)
 })

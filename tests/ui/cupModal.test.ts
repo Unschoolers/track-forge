@@ -343,3 +343,13 @@ it('does not misrepresent a failed authoritative lookup as a bundled event', () 
     expect(weekly.querySelector<HTMLButtonElement>('.modal-footer .button-primary')?.disabled).toBe(true)
   } finally { vi.useRealTimers() }
 })
+
+it('uses the effective early cutoff for the previous Cup settlement notice', () => {
+  const week = PODIUM_CUP_START + 14
+  const snapshot = weeklyCup(week + 7)
+  const cutoff = snapshot.startsAt - 86400000
+  const selection = { schemaVersion: 1 as const, source: 'published' as const, revision: 'a'.repeat(64), snapshot,
+    effectiveWindow: { startsAt: cutoff, endsAt: snapshot.endsAt } }
+  expect(nextCupPresentationBoundary(cutoff, selection)).toBe(cutoff + 300000)
+  expect(nextCupPresentationBoundary(cutoff + 300000, selection)).toBe(cutoff + 86400000)
+})

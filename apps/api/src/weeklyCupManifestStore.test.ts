@@ -1,9 +1,13 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { historicalCupManifest } from './historicalCupManifest.js'
+import { changeCupLifecycle } from './cupLifecycleStore.js'
+import { reserveCupAdvance, commitCupAdvance } from '../../../src/domain/race/cupLifecycle.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -104,6 +108,7 @@ it('fails closed when the persisted revision does not match its snapshot', async
   const original = await createFutureCupManifest(config, cup, before)
   const corrupted: CupManifest = { ...original, snapshot: changed }
   save(corrupted)
+  replace.mockClear()
   await expect(readCupManifest(config, week)).rejects.toThrow('Invalid stored Cup manifest')
   await expect(lockCupForResult(config, week, original.revision, active)).rejects.toThrow('Invalid stored Cup manifest')
   expect(replace).not.toHaveBeenCalled()
@@ -134,6 +139,7 @@ it('archives only closed legacy weeks and preserves the authoritative existing m
   expect(archived).toMatchObject(historicalCupManifest(week - 7))
   expect(await archiveClosedLegacyCup(config, week - 7, active)).toEqual(archived)
   const managed = await createFutureCupManifest(config, changed, before)
+  replace.mockClear()
   expect(await archiveClosedLegacyCup(config, week, cup.endsAt)).toMatchObject(managed)
   expect(replace).not.toHaveBeenCalled()
 })
@@ -144,4 +150,15 @@ it('preserves a concurrent winner during closed legacy archival and propagates s
   await expect(archiveClosedLegacyCup(config, week - 7, active)).resolves.toMatchObject(history)
   read.mockRejectedValueOnce({ code: 403 })
   await expect(archiveClosedLegacyCup(config, week - 14, active)).rejects.toEqual({ code: 403 })
+})
+
+it('blocks replacement of an advanced successor even before its first result', async () => {
+  const selected = await createFutureCupManifest(config, cup, before)
+  const previous = historicalCupManifest(week - 7)
+  const plan = requireFixture(planEarlyCupAdvance(previous, selected, before))
+  const token = 'a'.repeat(32)
+  await changeCupLifecycle(config, week - 7, state => reserveCupAdvance(state, token))
+  await changeCupLifecycle(config, week - 7, state => commitCupAdvance(state, token, plan))
+  await expect(replaceOpenCupManifest(config, selected.revision, changed, before)).rejects.toMatchObject({ status: 409 })
+  expect(await readCupManifest(config, week)).toMatchObject(selected)
 })

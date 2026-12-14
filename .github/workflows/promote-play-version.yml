@@ -54,10 +54,11 @@ jobs:
           source=$(node scripts/verify-play-promotion.mjs "$RUNNER_TEMP/play-build.json" "$VERSION_CODE" "$GITHUB_REPOSITORY")
           git merge-base --is-ancestor "$source" HEAD
           git merge-base --is-ancestor e3fd45ba8eea8514050a37004d1851cc36151826 "$source"
+          git show "$source:src/domain/race/cupEarlyAdvance.ts" | grep -Fx 'export const CUP_ADVANCE_CLIENT_CONTRACT = 1'
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Enforce the published Play version
-        run: bash scripts/promote-client-version.sh play "$VERSION_CODE"
+        run: bash scripts/promote-client-version.sh play "$VERSION_CODE" cup-advance-v1

@@ -7,6 +7,7 @@ import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
 import { weeklyCupCourseHandler } from './weeklyCupCourseRoutes.js'
 import { HttpError } from './http.js'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))

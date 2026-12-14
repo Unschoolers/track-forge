@@ -30,3 +30,16 @@ export function requireCupPublicationRelease(body: Record<string, unknown>): voi
   if (confirmed?.github !== current.github || confirmed.play !== current.play || body.releaseVerified !== true)
     throw new HttpError(409, 'Confirm the current release policy and completed rollout checks.')
 }
+
+/** Publication compatibility is not enough for midweek activation. The protected
+ * release promotion records the exact floor built with the advance contract. */
+export function cupAdvanceReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupPublicationReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_ADVANCE_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_ADVANCE_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+export function requireCupAdvanceRelease(body: Record<string, unknown>): void {
+  if (!cupAdvanceReleasePolicy()) throw new HttpError(409, 'Release a compatible APK and EXE (and Play build if released) before advancing.')
+  requireCupPublicationRelease(body)
+}

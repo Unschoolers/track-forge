@@ -26,3 +26,11 @@ it('binds the canonical revision payload to the exact settings and round order',
   expect(cupSnapshotRevisionPayload({ ...cup, title: 'Another Cup' })).not.toBe(payload)
   expect(cupSnapshotRevisionPayload({ ...cup, extraReward: undefined })).not.toBe(payload)
 })
+
+it('decodes effective time independently of the immutable revision payload', () => {
+  const value = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: cup }
+  const effectiveWindow = { startsAt: cup.startsAt - 1000, endsAt: cup.endsAt }
+  expect(decodeWeeklyCupConfiguration({ ...value, effectiveWindow })?.effectiveWindow).toEqual(effectiveWindow)
+  expect(decodeWeeklyCupConfiguration({ ...value, effectiveWindow: { ...effectiveWindow, endsAt: cup.endsAt + 1 } })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ ...value, effectiveWindow: { ...effectiveWindow, startsAt: cup.startsAt + 1 } })).toBeUndefined()
+})

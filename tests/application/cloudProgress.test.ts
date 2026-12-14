@@ -798,3 +798,15 @@ it('preserves the authoritative featured car from cloud inventory and rejects ma
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ userId: 'player', progress: { ...progress, featuredPaintCar: 'purple' } })))
   await expect(client.refresh()).rejects.toThrow('Invalid cloud inventory response')
 })
+
+it('loads the server-selected current Cup without a nominal week filter and preserves its effective start', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const snapshot = weeklyCup(WEEKLY_CUP_START + 21)
+  const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot,
+    effectiveWindow: { startsAt: snapshot.startsAt - 86400000, endsAt: snapshot.endsAt } }
+  transport.mockResolvedValueOnce(new Response(JSON.stringify(configuration)))
+  await expect(client.currentWeeklyCupConfiguration()).resolves.toEqual(configuration)
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/weekly-cup', expect.objectContaining({ method: 'GET' }))
+})

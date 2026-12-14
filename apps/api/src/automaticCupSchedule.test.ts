@@ -9,6 +9,7 @@ import { getConfig, type ApiConfig } from './config.js'
 import { HttpError } from './http.js'
 import type { InvocationContext, Timer } from '@azure/functions'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { timer: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./weeklyCupManifestStore.js', () => ({ archiveClosedLegacyCup: vi.fn(), createFutureCupManifest: vi.fn(), readCupManifest: vi.fn() }))

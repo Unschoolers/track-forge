@@ -28,7 +28,6 @@ export interface SeasonalQuestDefinition {
 interface SeasonalFeatureTypes {
   'vehicle-skin': { definition: { readonly car: CarId; readonly label: string }; preview: { readonly description: string } }
   'racer-card': { definition: { readonly rarity: RacerCardRarity; readonly maxRank: number; readonly divisor: number | null }; preview: { readonly rank: number; readonly entrants: number } }
-  'podium-avatar': { definition: { readonly suffix: string; readonly topRank: number; readonly rarity: RacerCardRarity }; preview: { readonly description: string } }
   'weekly-cup': { definition: WeeklyEventDefinition; preview: { readonly mode: 'placement' } }
   'weekly-rotation': { definition: { readonly startWeek: number; readonly firstCycle: readonly CarId[]; readonly cycle: readonly CarId[] }; preview: { readonly mode: 'calendar' } }
   'paint-boost': { definition: { readonly normal: readonly [number, number, number, number]; readonly featured: readonly [number, number, number, number] }; preview: { readonly mode: 'featured-car' } }
@@ -49,7 +48,6 @@ export function visitSeasonalFeature<Result>(feature: SeasonalFeature, adapters:
   switch (feature.kind) {
     case 'vehicle-skin': return adapters['vehicle-skin'](feature)
     case 'racer-card': return adapters['racer-card'](feature)
-    case 'podium-avatar': return adapters['podium-avatar'](feature)
     case 'weekly-cup': return adapters['weekly-cup'](feature)
     case 'weekly-rotation': return adapters['weekly-rotation'](feature)
     case 'paint-boost': return adapters['paint-boost'](feature)

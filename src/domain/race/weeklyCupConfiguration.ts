@@ -7,11 +7,14 @@ export type CupSnapshot = ReturnType<typeof weeklyCup>
 export const CUP_SNAPSHOT_VERSION = 1
 const DAY_MS = 86_400_000
 
+export interface CupEffectiveWindow { readonly startsAt: number; readonly endsAt: number }
+
 export interface WeeklyCupConfiguration {
   readonly schemaVersion: typeof CUP_SNAPSHOT_VERSION
   readonly revision: string
   readonly source: 'bundled' | 'published'
   readonly snapshot: CupSnapshot
+  readonly effectiveWindow?: CupEffectiveWindow
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -44,12 +47,24 @@ export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
     startsAt, endsAt, reward, podiumReward }
 }
 
+function decodeEffectiveWindow(value: unknown, snapshot: CupSnapshot): CupEffectiveWindow | undefined {
+  if (!object(value) || typeof value.startsAt !== 'number' || typeof value.endsAt !== 'number' ||
+      !Number.isSafeInteger(value.startsAt) || !Number.isSafeInteger(value.endsAt) ||
+      value.startsAt <= snapshot.startsAt - 7 * DAY_MS || value.startsAt > snapshot.startsAt ||
+      value.endsAt <= snapshot.startsAt || value.endsAt > snapshot.endsAt || value.endsAt <= value.startsAt) return
+  return { startsAt: value.startsAt, endsAt: value.endsAt }
+}
+
 export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfiguration | undefined {
   if (!object(value) || value.schemaVersion !== CUP_SNAPSHOT_VERSION ||
       typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
       (value.source !== 'bundled' && value.source !== 'published')) return undefined
   const snapshot = decodeCupSnapshot(value.snapshot)
-  return snapshot ? { schemaVersion: CUP_SNAPSHOT_VERSION, revision: value.revision, source: value.source, snapshot } : undefined
+  if (!snapshot) return undefined
+  const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot)
+  if (value.effectiveWindow !== undefined && !effectiveWindow) return undefined
+  return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: value.revision, source: value.source, snapshot,
+    ...(effectiveWindow ? { effectiveWindow } : {}) }
 }
 
 /** Canonical bytes used by the server to identify an exact ruleset.

@@ -282,7 +282,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
-    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', () => request(undefined, 'cup-calendar'))
+    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', () => request(undefined, 'cup-calendar'), body => request(body, 'cup-advance'))
   }
   if (tab === 'announcements' && !announcementPanel) {
     const session = epoch

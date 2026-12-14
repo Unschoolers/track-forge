@@ -111,7 +111,7 @@ it('replaces the previous avatar across cars and clears it globally without losi
   const vintage = equipOutfit(grantVintageSkin(owned), { car: 'yellow', outfitId: 'yellow:vintage' })
   const blue = equipOutfit(vintage, { car: 'blue', outfitId: 'blue:podium-racer' })
   const red = equipOutfit(blue, { car: 'red', outfitId: 'red:podium-racer' })
-  expect(publicProgress(red).equippedOutfits).toEqual({ blue: 'blue:default', red: 'red:podium-racer', green: 'green:default', yellow: 'yellow:default' })
+  expect(publicProgress(red).equippedOutfits).toEqual({ blue: 'blue:default', red: 'red:s1-legendary', green: 'green:default', yellow: 'yellow:default' })
   expect(red.ownedOutfits).toEqual(owned.ownedOutfits)
   expect(red.vintageSkin).toBe('equipped')
   expect(equipOutfit(red, { car: 'red', outfitId: 'red:podium-racer' })).toBe(red)
@@ -121,4 +121,15 @@ it('replaces the previous avatar across cars and clears it globally without losi
   const legacy = { ...red, equippedOutfits: { blue: 'blue:podium-racer', red: 'red:podium-racer' } }
   expect(publicProgress(legacy).equippedOutfits.red).toBe('red:default')
   expect(equipOutfit(legacy, { car: 'blue', outfitId: 'blue:podium-racer' }).equippedOutfits?.red).toBe('red:default')
+})
+
+it('consolidates old podium ownership into Legendary without inventing card history or losing equipment', () => {
+  const old = { ...createProgress('player', now), ownedOutfits: ['green:podium-racer', 'green:s1-legendary', 'blue:podium-racer'],
+    equippedOutfits: { green: 'green:podium-racer' } }
+  const result = publicProgress(old)
+  expect(result.ownedOutfits).toEqual(['green:s1-legendary', 'blue:s1-legendary'])
+  expect(result.equippedOutfits.green).toBe('green:s1-legendary')
+  expect(result.racerCards).toBeUndefined()
+  expect(equipOutfit(old, { car: 'blue', outfitId: 'blue:s1-legendary' }).equippedOutfits?.blue).toBe('blue:s1-legendary')
+  expect(() => equipOutfit(old, { car: 'red', outfitId: 'red:s1-legendary' })).toThrow('not owned')
 })

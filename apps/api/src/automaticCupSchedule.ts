@@ -1,9 +1,10 @@
-import { isWeeklyCupId, weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { isWeeklyCupId, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 import type { ApiConfig } from './config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { createFutureCupManifest, readCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 import { HttpError } from './http.js'
 import { requireCupPublicationRelease } from './cupPublicationRelease.js'
+import { activeCupWeek } from './cupEffectiveSchedule.js'
 
 const ROLLOVER_BUFFER_MS = 5 * 60_000
 
@@ -28,7 +29,7 @@ async function ensureFutureCup(config: ApiConfig, week: number, now: number): Pr
  * may already have admitted scores and must never be initialized here. */
 export async function initializeAutomaticCup(config: ApiConfig, body: Record<string, unknown>, now = Date.now()) {
   requireCupPublicationRelease(body)
-  const week = weeklyCupId(now) + 7
+  const week = await activeCupWeek(config, now) + 7
   if (!isWeeklyCupId(week) || body.week !== week || body.confirmed !== cupSnapshotRevision(weeklyCup(week)))
     throw new HttpError(409, 'Confirm the exact next automatic Cup forecast.')
   const manifest = await ensureFutureCup(config, week, now)
@@ -41,7 +42,7 @@ export async function initializeAutomaticCup(config: ApiConfig, body: Record<str
  * Never bootstrap from a legacy fallback or retroactively create a week. */
 export async function maintainAutomaticCups(config: ApiConfig, clock = Date.now): Promise<number> {
   const now = clock()
-  const current = weeklyCupId(now)
+  const current = await activeCupWeek(config, now)
   if (!isWeeklyCupId(current)) return 0
   const [active, next] = await Promise.all([readCupManifest(config, current), readCupManifest(config, current + 7)])
   if ((!active || active.admission === 'closed') && (!next || next.admission === 'closed')) return 0

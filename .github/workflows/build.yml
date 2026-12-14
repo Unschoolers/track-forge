@@ -754,5 +754,5 @@ jobs:
       - name: Enforce the published GitHub build
         if: steps.published.outputs.promote == 'true'
         run: |
-          bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT"
+          bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-advance-v1
           echo "Verified production GitHub minimum: $BUILD_RUN.$BUILD_ATTEMPT." >> "$GITHUB_STEP_SUMMARY"

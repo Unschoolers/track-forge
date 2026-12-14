@@ -8,6 +8,10 @@ import { digest, isDigest } from './trackBackup.js'
 import { erasePublicTrackVote, publicTrackVoteId } from './trackMarketplace.js'
 import { isTrackShortCode } from '../../../src/domain/track/trackDiscovery.js'
 import { purgeFriendStep } from './friendRepository.js'
+import { isWeeklyCupId, weeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../src/domain/race/cupLeaderboard.js'
+import { weeklyBoardPartition } from './cupPodium.js'
+import { activeCupWeek } from './cupEffectiveSchedule.js'
+import { withCupScoreWriter } from './cupScoreWriter.js'
 
 export type DeletionCheckpoint = { stage: number; cursor?: string; recordBoard?: string }
 type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string; code?: string; ownerTrackId?: string }
@@ -84,7 +88,7 @@ function drainOwner(container: Container, userId: string, budget: Budget,
 }
 
 type PurgeContext = {
-  userId: string; players: Container; tracks: Container; records: Container; ghosts: Container; sessions: Container; inbox: Container
+  config: ApiConfig; userId: string; players: Container; tracks: Container; records: Container; ghosts: Container; sessions: Container; inbox: Container
   registry: string; syncPartition: string; budget: Budget; cursor: string | undefined; recordBoard: string | undefined
 }
 
@@ -119,13 +123,24 @@ async function purgeLegacyCup(context: PurgeContext): Promise<boolean> {
   return false
 }
 
+/** Erasure participates in the live solo board's fence. After closure the
+ * anonymized frozen rank distribution no longer depends on personal records. */
+async function eraseCupRank(context: PurgeContext, row: Row, board: string): Promise<void> {
+  const { config, records } = context
+  const nominal = weeklyCupId(Date.now())
+  const week = [nominal, nominal + 7].find(id => isWeeklyCupId(id) && weeklyBoardPartition(id, SOLO_CUP_DIFFICULTY) === board)
+  if (week !== undefined && await activeCupWeek(config, Date.now()) === week) {
+    await withCupScoreWriter(config, week, write => write(() => deleteOwned(records, row, board)))
+  } else await deleteOwned(records, row, board)
+}
+
 async function purgeLegacyCupPage(context: PurgeContext, rows: readonly Row[]): Promise<boolean> {
-  const { records, userId, budget } = context
+  const { userId, budget } = context
   for (const row of rows) {
     if (budget.used >= MAX_WORK) return false
     if (row.userId !== undefined && row.userId !== userId) throw new Error('Invalid account Cup record owner.')
     if (row.leaderboardId && ownsCupRecord({ ...row, kind: row.kind ?? '', leaderboardId: row.leaderboardId }, userId)) {
-      await deleteOwned(records, row, row.leaderboardId)
+      await eraseCupRank(context, row, row.leaderboardId)
       budget.used++
     }
     // Unowned legacy rows stay in place, but cannot pin this keyset scan.
@@ -313,7 +328,7 @@ async function purgeFriends(context: PurgeContext): Promise<boolean> {
 export async function purgeAccountData(config: ApiConfig, userId: string, checkpoint: DeletionCheckpoint = { stage: 0 }): Promise<DeletionCheckpoint | undefined> {
   if (!/^[0-9]{1,128}$/.test(userId) || !validDeletionCheckpoint(checkpoint)) throw new Error('Invalid account owner or deletion checkpoint.')
   const context: PurgeContext = {
-    userId,
+    config, userId,
     players: cosmosContainer(config, 'players'),
     tracks: cosmosContainer(config, 'tracks'),
     records: cosmosContainer(config, 'records'),

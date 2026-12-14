@@ -1,6 +1,6 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../src/domain/race/adminCupCalendar.js'
-import { isWeeklyCupId, weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { isWeeklyCupId, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 import { CUP_SNAPSHOT_VERSION } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { getConfig, type ApiConfig } from './config.js'
@@ -8,19 +8,23 @@ import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { HttpError, response } from './http.js'
 import { cupPublicationReleasePolicy } from './cupPublicationRelease.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
+import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 
 async function calendarSlot(config: ApiConfig, week: number, current: number): Promise<AdminCupCalendarSlot> {
   const manifest = await readCupManifest(config, week)
-  if (manifest) return { admission: manifest.admission,
-    cancelAvailable: week > current && manifest.admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)),
-    configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published', revision: manifest.revision, snapshot: manifest.snapshot } }
+  if (manifest) {
+    const configuration = await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
+      revision: manifest.revision, snapshot: manifest.snapshot })
+    const admission = configuration.effectiveWindow && manifest.admission === 'open' ? 'locked' : manifest.admission
+    return { admission, cancelAvailable: week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration }
+  }
   const snapshot = weeklyCup(week)
   return { admission: week === current ? 'legacy' : 'automatic',
     configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'bundled', revision: cupSnapshotRevision(snapshot), snapshot } }
 }
 
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
-  const currentWeek = weeklyCupId(now)
+  const currentWeek = await activeCupWeek(config, now)
   if (!isWeeklyCupId(currentWeek)) throw new HttpError(404, 'Weekly Cup calendar unavailable.')
   const slots = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek)))

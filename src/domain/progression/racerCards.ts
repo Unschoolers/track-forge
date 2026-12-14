@@ -1,3 +1,4 @@
+import { LEGENDARY_RACER_SUFFIX } from './outfits.js'
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId, PODIUM_CUP_START, weeklyCup } from '../race/cupLeaderboard.js'
 
@@ -8,7 +9,7 @@ export const RACER_CARD_FEATURES = {
   Common: { kind: 'racer-card', id: 's1-common', definition: { rarity: 'Common', maxRank: Infinity, divisor: null }, preview: { rank: 26, entrants: 100 } },
   Rare: { kind: 'racer-card', id: 's1-rare', definition: { rarity: 'Rare', maxRank: Infinity, divisor: 4 }, preview: { rank: 6, entrants: 100 } },
   'Super Rare': { kind: 'racer-card', id: 's1-super-rare', definition: { rarity: 'Super Rare', maxRank: Infinity, divisor: 20 }, preview: { rank: 4, entrants: 100 } },
-  Legendary: { kind: 'racer-card', id: 's1-legendary', definition: { rarity: 'Legendary', maxRank: 3, divisor: null }, preview: { rank: 1, entrants: 100 } },
+  Legendary: { kind: 'racer-card', id: LEGENDARY_RACER_SUFFIX, definition: { rarity: 'Legendary', maxRank: 3, divisor: null }, preview: { rank: 1, entrants: 100 } },
 } as const satisfies Record<RacerCardRarity, SeasonalFeature<'racer-card'>>
 
 function qualifies(rank: number, entrants: number, feature: SeasonalFeature<'racer-card'>): boolean {

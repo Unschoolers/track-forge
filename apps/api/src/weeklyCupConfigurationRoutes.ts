@@ -1,8 +1,9 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
-import { isWeeklyCupId, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
+import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { allowedOrigin, HttpError, response } from './http.js'
 
 function requestedWeek(request: HttpRequest, current: number): number {
@@ -23,9 +24,10 @@ export async function weeklyCupConfigurationHandler(request: HttpRequest, contex
     if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(503, 'Cloud service temporarily unavailable.')
     const config = getConfig()
     await gameUser(request, config.googleClientId)
-    const current = weeklyCupId(Date.now())
+    const current = await activeCupWeek(config, Date.now())
     if (!isWeeklyCupId(current)) throw new HttpError(404, 'Weekly Cup unavailable.')
-    return response(200, await resolveCupConfiguration(config, requestedWeek(request, current)), origin)
+    const selection = await resolveCupConfiguration(config, requestedWeek(request, current))
+    return response(200, await withEffectiveCupWindow(config, selection), origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Weekly Cup configuration unavailable', error instanceof Error ? error.name : 'Unknown error')

@@ -9,7 +9,7 @@ import red from '@/assets/avatars/s1-red.webp'
 import green from '@/assets/avatars/s1-green.webp'
 import yellow from '@/assets/avatars/s1-yellow.webp'
 import type { CarId } from '@/domain/carId'
-import { equippedAvatar, equippedOutfit, podiumOutfit, type OutfitSelection } from '@/domain/progression/outfits'
+import { equippedAvatar, equippedOutfit, type OutfitSelection } from '@/domain/progression/outfits'
 
 import bluePortrait from '@/assets/avatars/portraits/s1-blue.webp'
 import blueLegendaryPortrait from '@/assets/avatars/portraits/s1-blue-legendary.webp'
@@ -37,7 +37,6 @@ export function menuRacer(progress: { readonly ownedOutfits?: readonly string[];
   const selected = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])
   if (!selected) return undefined
   const { car, outfitId } = selected
-  if (outfitId === podiumOutfit(car)) return { car, artwork: racerArtwork(car) }
   const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
     ?? progress?.avatarRewards?.find(reward => reward.outfitId === outfitId)?.rarity
   return rarity ? { car, artwork: racerArtwork(car, rarity) } : undefined

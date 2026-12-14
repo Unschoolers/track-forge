@@ -1,8 +1,10 @@
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupCalendarPanel } from './cupCalendarPanel'
 import { draftArtwork } from './cupArtwork'
-import { CAR_IDS } from '@/domain/carId'
+import { CAR_IDS, isCarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
+import { racerArtwork } from '@/presentation/racerArtwork'
+import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { button, createUiSurface, element } from '@/ui/dom'
 import './cupDraft.css'
@@ -40,7 +42,7 @@ function draftDetails(row: Summary) {
     element('p', 'admin-cup-private-badge', 'PRIVATE DRAFT'),
     element('p', 'admin-muted', row.definition.car + ' · ' + row.definition.date + ' · 00:00 UTC'),
     element('p', '', 'Local start: ' + date.toLocaleString()),
-    element('p', '', 'Standard ranked card and podium rewards' + (row.definition.extraReward ? ' · Top ' + row.definition.extraReward.topRank + ': ' + row.definition.extraReward.skinId : '')))
+    element('p', '', 'Standard ranked racer cards · Top 3 Legendary' + (row.definition.extraReward ? ' · Top ' + row.definition.extraReward.topRank + ': ' + row.definition.extraReward.skinId : '')))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
     const item = element('li')
@@ -50,7 +52,7 @@ function draftDetails(row: Summary) {
   detail.append(list, element('p', 'admin-muted', 'Revision ' + row.id.slice(0, 12)))
   return detail
 }
-export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>) {
+export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request) {
   const panel = element('div', 'admin-list admin-cup-studio')
   const form = createUiSurface('section', 'admin-case admin-cup-composer', 'dense')
   const title = element('input', 'admin-announcement-input')
@@ -82,10 +84,24 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     review.replaceChildren()
     save.hidden = true
   }
+  const includedRewards = element('p', 'admin-muted')
+  const legendaryPreview = element('img', 'admin-cup-legendary-preview')
+  legendaryPreview.loading = 'lazy'
+  const extraRewardHelp = element('p', 'admin-muted')
   function updateSkins() {
-    skin.replaceChildren(option('No extra skin', ''), ...Object.entries(VEHICLE_SKINS)
-      .filter(([, definition]) => definition.car === car.value).map(([id, definition]) => option(definition.label, id)))
+    const available = Object.entries(VEHICLE_SKINS).filter(([, definition]) => definition.car === car.value)
+    skin.replaceChildren(option('No extra vehicle skin', ''), ...available.map(([id, definition]) => option(definition.label, id)))
+    skin.disabled = available.length === 0
     rank.disabled = !skin.value
+    const name = car.options[car.selectedIndex]?.textContent ?? car.value
+    includedRewards.textContent = 'Included: ' + name + ' racer cards · Top ' + RACER_CARD_FEATURES.Legendary.definition.maxRank +
+      ' Legendary cards · equip the same alternate-pose racer as your avatar.'
+    if (isCarId(car.value)) {
+      legendaryPreview.src = racerArtwork(car.value, 'Legendary')
+      legendaryPreview.alt = name + ' Legendary racer reward'
+    }
+    extraRewardHelp.textContent = available.length ? 'Optional body skin from the registered vehicle catalog.' :
+      'No additional vehicle-body skins registered for this car. Legendary racer rewards are already included.'
   }
   const controls = [title, eventId, date, car, skin, rank, ...files]
   const preview = button('Validate and review', 'admin-cup-preview', () => { void validateDraft() }, 'tf-menu-action')
@@ -104,8 +120,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
     element('h3', 'admin-cup-step', '2 · Set the schedule and featured car'),
     field('Start date (Monday UTC)', date), field('Featured vehicle', car),
-    rounds, element('h3', 'admin-cup-step', '4 · Optional podium reward'),
-    field('Extra podium skin', skin), field('Podium placement', rank), preview, review, save)
+    rounds, element('h3', 'admin-cup-step', '4 · Cup rewards'), includedRewards, legendaryPreview, extraRewardHelp,
+    field('Optional extra vehicle skin', skin), field('Extra skin placement', rank), preview, review, save)
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
@@ -114,12 +130,13 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     resetReview()
     date.focus()
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, applyPublication) : undefined
+  }, applyPublication, advanceRequest) : undefined
   if (calendar) panel.append(calendar.element)
   panel.append(draftArtwork(title, car), form, status, historySection)
   function setBusy(value: boolean) {
     busy = value
     for (const control of controls) control.disabled = value
+    skin.disabled = value || skin.options.length <= 1
     rank.disabled = value || !skin.value
     preview.disabled = save.disabled = value
     for (const control of history.querySelectorAll('button')) control.disabled = value
@@ -195,28 +212,30 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     draftId.value = row.id
     draftId.readOnly = true
     draftId.addEventListener('focus', () => draftId.select())
-    detail.append(readiness, field('Private draft ID · paste in game Championship', draftId))
+    detail.append(readiness, element('p', 'admin-muted', 'To test this Cup, copy the ID below, open Championship → Admin · Cup practice in the game, complete all three rounds and save the practice receipt. No track downloads or imports are needed.'), field('Private draft ID', draftId))
     const actions = element('div', 'admin-actions')
+    const copyStatus = element('p', 'admin-muted')
+    copyStatus.setAttribute('role', 'status')
+    actions.append(button('Copy practice ID', 'admin-cup-copy-practice-id', () => {
+      draftId.focus()
+      draftId.select()
+      if (!navigator.clipboard?.writeText) { copyStatus.textContent = 'ID selected. Use your device’s Copy action.'; return }
+      void navigator.clipboard.writeText(row.id).then(() => { copyStatus.textContent = 'Practice ID copied.' }, () => {
+        copyStatus.textContent = 'ID selected. Use your device’s Copy action.'
+      })
+    }, 'tf-menu-action'))
+    const exports = element('details')
+    exports.append(element('summary', 'admin-muted', 'Optional individual track exports'))
+    const exportActions = element('div', 'admin-actions')
     for (const [index, track] of row.tracks.entries()) {
-      actions.append(button('Download round ' + (index + 1), 'admin-cup-download-' + index, () => { void run(async () => {
+      exportActions.append(button('Download round ' + (index + 1), 'admin-cup-download-' + index, () => { void run(async () => {
         const value = await request({ action: 'open', id: row.id }) as { files?: unknown }
         if (!current()) return
         if (!Array.isArray(value.files) || typeof value.files[index] !== 'string') throw new Error('Missing frozen track export.')
         download(value.files[index], 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
       }) }, 'tf-menu-action'))
     }
-    actions.append(button('Download ordered practice set', 'admin-cup-practice', () => { void run(async () => {
-      const value = await request({ action: 'open', id: row.id }) as { files?: unknown }
-      if (!current()) return
-      if (!Array.isArray(value.files) || value.files.length !== 3 || value.files.some(file => typeof file !== 'string'))
-        throw new Error('Missing frozen track exports.')
-      for (const [index, track] of row.tracks.entries()) {
-        const content = value.files[index]
-        if (typeof content !== 'string') throw new Error('Missing frozen track export for round ' + (index + 1) + '.')
-        download(content, 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
-      }
-      status.textContent = 'Download requests sent in Cup order. If your browser blocks multiple downloads, use the individual round buttons above. Practice each round manually; no completion is recorded.'
-    }) }, 'tf-menu-action'))
+    exports.append(exportActions)
     actions.append(button('Delete draft', 'admin-cup-delete', () => {
       if (busy || !current() || !window.confirm('Permanently delete private draft ' + row.definition.title + '?')) return
       void run(async () => {
@@ -228,7 +247,12 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     actions.append(button('Check publication readiness', 'admin-cup-preflight', () => { void run(async () => {
       preflight.replaceChildren()
       const value = await request({ action: 'publication-preview', id: row.id })
-      if (current()) preflight.replaceChildren(publicationPreview(value, row.id, applyPublication))
+      if (current()) {
+        const result = publicationPreview(value, row.id, applyPublication)
+        preflight.replaceChildren(result)
+        if (value && typeof value === 'object' && 'practiceRecorded' in value)
+          readiness.textContent = value.practiceRecorded === true ? '3 frozen rounds · practice recorded' : '3 frozen exports validated · practice: not recorded'
+      }
     }) }, 'tf-menu-action'))
     actions.append(button('Check practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
       const value = await request({ action: 'practice-receipt', id: row.id })
@@ -240,7 +264,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
         throw new Error('Invalid practice receipt response.')
       readiness.textContent = '3 frozen rounds · practice recorded ' + new Date(value.receipt.recordedAt).toLocaleString()
     }) }, 'tf-menu-action'))
-    detail.append(actions, preflight)
+    detail.append(actions, copyStatus, preflight, exports)
     return detail
   }
   async function load() {

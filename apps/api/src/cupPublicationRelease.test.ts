@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cupPublicationReleasePolicy, requireCupPublicationRelease } from './cupPublicationRelease.js'
+import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease } from './cupPublicationRelease.js'
 
 const policy = { github: '4031.1', play: '1250600' }
 beforeEach(() => {
@@ -37,4 +37,21 @@ it('requires exact acknowledgment of the unreleased Play state and invalidates i
   expect(() => requireCupPublicationRelease({ releasePolicy: { github: policy.github }, releaseVerified: true })).toThrow(expect.objectContaining({ status: 409 }))
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', policy.play)
   expect(() => requireCupPublicationRelease({ releasePolicy: githubOnly, releaseVerified: true })).toThrow(expect.objectContaining({ status: 409 }))
+})
+
+it('requires an advance-compatible published floor independently of ordinary publication', () => {
+  vi.stubEnv('TRACKFORGE_CUP_ADVANCE_GITHUB_BUILD', '')
+  vi.stubEnv('TRACKFORGE_CUP_ADVANCE_PLAY_BUILD', '')
+  expect(cupPublicationReleasePolicy()).toEqual(policy)
+  expect(cupAdvanceReleasePolicy()).toBeNull()
+  vi.stubEnv('TRACKFORGE_CUP_ADVANCE_GITHUB_BUILD', policy.github)
+  expect(cupAdvanceReleasePolicy()).toBeNull()
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  expect(cupAdvanceReleasePolicy()).toEqual({ github: policy.github, play: null })
+  expect(() => requireCupAdvanceRelease({ releaseVerified: true, releasePolicy: { github: policy.github, play: null } })).not.toThrow()
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', policy.play)
+  vi.stubEnv('TRACKFORGE_CUP_ADVANCE_PLAY_BUILD', policy.play)
+  expect(cupAdvanceReleasePolicy()).toEqual(policy)
+  vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '4032.1')
+  expect(cupAdvanceReleasePolicy()).toBeNull()
 })

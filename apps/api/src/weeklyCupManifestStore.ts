@@ -5,6 +5,8 @@ import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest, type HistoricalCupManifest } from './historicalCupManifest.js'
 import { HttpError } from './http.js'
+import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
+import { withCupScheduleWriter } from './cupScoreWriter.js'
 
 type Admission = 'open' | 'locked' | 'closed'
 export type CupManifest = Omit<HistoricalCupManifest, 'admission'> & { readonly admission: Admission }
@@ -19,11 +21,11 @@ function manifestItem(config: ApiConfig, week: number) {
   return cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week))
 }
 
-export async function readCupManifest(config: ApiConfig, week: number): Promise<StoredManifest | undefined> {
+export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
   const item = manifestItem(config, week)
   let row: StoredManifest | undefined
   try {
-    const response = await withCosmosRetry(() => item.read<StoredManifest>())
+    const response = await withCosmosRetry(() => item.read<StoredManifest>(consistencyLevel ? { consistencyLevel } : undefined))
     // The Cosmos SDK returns an empty ItemResponse for a point-read 404.
     if (response.statusCode === 404 && response.resource === undefined) return undefined
     row = response.resource
@@ -65,10 +67,14 @@ async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promi
 export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
   const manifest = openManifest(snapshot)
   if (manifest.snapshot.startsAt <= now) throw new HttpError(409, 'Only future Cups can be initialized.')
-  await preserveRevision(config, manifest)
-  try { await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest)) }
-  catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(409, 'Cup already exists. Refresh its revision.') }
-  return manifest
+  return withCupScheduleWriter(config, manifest.snapshot.week, async write => {
+    if (await isAdvancedSelection(config, manifest.snapshot.week))
+      throw new HttpError(409, 'Cup is no longer eligible for scheduling.')
+    await preserveRevision(config, manifest)
+    try { await write(() => withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest))) }
+    catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(409, 'Cup already exists. Refresh its revision.') }
+    return manifest
+  })
 }
 
 /** Archive a completed bundled week without opening admission or modifying existing history. */
@@ -106,16 +112,21 @@ export async function replaceOpenCupManifest(config: ApiConfig, revision: string
   const previous = await requireRevision(config, next.snapshot.week, revision)
   if (previous.admission !== 'open' || previous.snapshot.endsAt <= now)
     throw new HttpError(409, 'This Cup is locked or completed.')
-  await preserveRevision(config, previous)
-  await preserveRevision(config, next)
-  await compareAndSet(config, previous, next)
-  return next
+  return withCupScheduleWriter(config, next.snapshot.week, async write => {
+    if (await isAdvancedSelection(config, next.snapshot.week)) throw new HttpError(409, 'An advanced Cup cannot be changed.')
+    const selected = await requireRevision(config, next.snapshot.week, revision)
+    if (selected.admission !== 'open') throw new HttpError(409, 'This Cup is locked or completed.')
+    await preserveRevision(config, selected)
+    await preserveRevision(config, next)
+    await write(() => compareAndSet(config, selected, next))
+    return next
+  })
 }
 
 /** Call before accepting a result, after validating the exact event revision.
  * A failed downstream score write may conservatively leave the Cup locked. */
 export async function lockCupForResult(config: ApiConfig, week: number, revision: string, now: number): Promise<void> {
-  if (week !== weeklyCupId(now)) throw new HttpError(409, 'This Cup is not active.')
+  if (week !== await activeCupWeek(config, now)) throw new HttpError(409, 'This Cup is not active.')
   const row = await requireRevision(config, week, revision)
   if (row.admission === 'locked') return
   if (row.admission !== 'open') throw new HttpError(409, 'This Cup is closed.')

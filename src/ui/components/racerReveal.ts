@@ -60,7 +60,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
 
   function renderArt(): void {
     card.dataset.rarity = rarity
-    art.src = racerArtwork(car, reward.kind === 'avatar' && reward.artwork === 'podium' ? undefined : rarity)
+    art.src = racerArtwork(car, rarity)
     caption.textContent = rarity
     badge.textContent = reward.kind === 'card' ? (preview ? 'Example #' : 'World #') + reward.award.rank : 'Avatar'
   }

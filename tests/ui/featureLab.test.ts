@@ -1,3 +1,4 @@
+import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
 import { weeklyPlacementReward, placementRewardForCup } from '@/domain/progression/weeklyPlacementReward'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { createRewardReveal } from '@/ui/components/racerReveal'
@@ -141,7 +142,7 @@ it('uses the actual production settlement for every registered special Cup place
   for (const event of WEEKLY_EVENTS) {
     const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
     const podium = weeklyPlacementReward(week, 1, 100)
-    expect(podium.podiumOutfitId).toBeDefined()
+    expect(podium.cardOutfitId).toBe(racerCardOutfit(podium.award.car, 'Legendary'))
     expect(podium.skinId).toBe(event.extraReward?.skinId)
     if (event.extraReward) {
       const { topRank, skinId } = event.extraReward
@@ -155,7 +156,7 @@ it('uses the actual production settlement for every registered special Cup place
     for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
       const reward = weeklyPlacementReward(week, rank, 100)
       expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe(rarity)
-      expect(reward.podiumOutfitId).toBeUndefined()
+      expect(reward.cardOutfitId).not.toContain('podium-racer')
       expect(reward.skinId).toBeUndefined()
     }
   }
@@ -171,11 +172,11 @@ it('preserves ranked Cup placement for the seasonal preview and rejects invalid 
   if (!decoded?.personalRank || !decoded.totalPlayers) throw new Error('Missing ranked placement')
   const reward = weeklyPlacementReward(PODIUM_CUP_START, decoded.personalRank, decoded.totalPlayers)
   expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe('Super Rare')
-  expect(reward.podiumOutfitId).toBeUndefined()
+  expect(reward.cardOutfitId).not.toContain('podium-racer')
   // Two faster times leave both tied finishers on the podium, even with four entrants.
   const tied = weeklyPlacementReward(PODIUM_CUP_START, 3, 4)
   expect(tied.award).toMatchObject({ rank: 3, entrants: 4 })
-  expect(tied.podiumOutfitId).toBeDefined()
+  expect(tied.cardOutfitId).toBe(racerCardOutfit(tied.award.car, 'Legendary'))
   expect(decodeCupLeaderboard({ ...board, personalRank: 101 })).toBeUndefined()
   expect(decodeCupLeaderboard({ ...board, neighbors: [{ ...neighbor, mine: true }] })).toBeUndefined()
   expect(decodeCupLeaderboard({ ...board, neighbors: undefined })).toBeUndefined()
@@ -354,8 +355,29 @@ it('keeps the remote Cup placement reward compatible with the existing Feature L
   expect(decodeRacerCardAwards([award])).toEqual([award])
   expect(decodeRacerCardAwards([placement.award])).toBeUndefined()
   expect(decodeRacerCardAwards([{ ...award, cupRevision: 'bad' }])).toBeUndefined()
-  expect(placement.podiumOutfitId).toBe('green:podium-racer')
+  expect(placement.cardOutfitId).toBe('green:s1-legendary')
   const preview = createRewardReveal(cardRewardReveal(award, true), () => undefined)
   expect(preview.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
   expect(preview.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
+})
+
+it('keeps the seasonal preview reward identity and podium tier after an early Cup advance', () => {
+  const previous = weeklyCup(PODIUM_CUP_START), next = weeklyCup(PODIUM_CUP_START + 7)
+  const plan = planEarlyCupAdvance({ snapshot: previous, revision: 'a'.repeat(64) },
+    { snapshot: next, revision: 'b'.repeat(64) }, previous.startsAt + 86400000)
+  expect(plan?.next.endsAt).toBe(next.endsAt)
+  const award = placementRewardForCup(previous, 1, 1)
+  expect(award).toEqual(weeklyPlacementReward(previous.week, 1, 1))
+  expect(award.award).toMatchObject({ week: previous.week, car: previous.car, rank: 1, entrants: 1 })
+  const panel = createFeatureLabPanel([])
+  panel.querySelector<HTMLButtonElement>('[data-action="lab-category-events"]')?.click()
+  expect(panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')).not.toBeNull()
+})
+
+it('does not register a second podium avatar reward beside the Legendary card', () => {
+  const panel = createFeatureLabPanel([])
+  expect(panel.querySelector('[data-action^="lab-avatar-"]')).toBeNull()
+  expect(panel.querySelector('[data-action="lab-reveal-green:s1-legendary"]')).not.toBeNull()
+  expect(menuRacer({ ownedOutfits: ['green:podium-racer'], equippedOutfits: { green: 'green:podium-racer' } }))
+    .toEqual({ car: 'green', artwork: racerArtwork('green', 'Legendary') })
 })
