@@ -167,6 +167,11 @@ it('preserves ranked Cup placement for the seasonal preview and rejects invalid 
   if (!decoded?.personalRank || !decoded.totalPlayers) throw new Error('Missing ranked placement')
   const reward = weeklyPlacementReward(PODIUM_CUP_START, decoded.personalRank, decoded.totalPlayers)
   expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe('Super Rare')
+  expect(reward.podiumOutfitId).toBeUndefined()
+  // Two faster times leave both tied finishers on the podium, even with four entrants.
+  const tied = weeklyPlacementReward(PODIUM_CUP_START, 3, 4)
+  expect(tied.award).toMatchObject({ rank: 3, entrants: 4 })
+  expect(tied.podiumOutfitId).toBeDefined()
   expect(decodeCupLeaderboard({ ...board, personalRank: 101 })).toBeUndefined()
   expect(decodeCupLeaderboard({ ...board, neighbors: [{ ...neighbor, mine: true }] })).toBeUndefined()
   expect(decodeCupLeaderboard({ ...board, neighbors: undefined })).toBeUndefined()
