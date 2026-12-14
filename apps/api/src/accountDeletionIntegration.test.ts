@@ -124,6 +124,7 @@ function setup() {
       read: async () => {
         const resource = rows[name].get(mapKey(partition, id))
         if (!resource && rejectMissingPointReads) throw { statusCode: 404 }
+        if (!resource && name === 'inbox' && id === 'lifecycle-v1') return { statusCode: 404, resource: undefined }
         return { resource }
       },
       replace: async (row: Item, options: { accessCondition: { condition: string } }) => {
