@@ -58,28 +58,40 @@ export class MarketSafety {
     }
   }
 
+  private friendshipLabel(friend: Friend | null | undefined): string {
+    if (friend === undefined) return 'Check friendship'
+    if (friend === null) return 'Add friend'
+    if (friend.state === 'incoming') return 'Accept request'
+    if (friend.state === 'outgoing') return 'Request sent'
+    return 'Already friends'
+  }
+
+  private appendFriendActions(item: PublicTrackListing, group: HTMLElement): void {
+    const friend = this.creatorFriend
+    const action = createMenuAction(this.friendshipLabel(friend), `market-friend-${item.trackId}`, () => this.options.run(async () => {
+      const { client, status } = this.options
+      if (!client.actOnFriend || !client.creatorFriend) throw new Error('Friend actions unavailable.')
+      if (friend?.state === 'incoming') await client.actOnFriend(friend.id, 'accept')
+      this.creatorFriend = await client.creatorFriend(item.trackId, friend === null)
+      status.textContent = this.creatorFriend?.state === 'outgoing' ? 'Friend request sent.' : ''
+    }))
+    action.disabled = this.options.isBusy() || friend?.state === 'outgoing' || friend?.state === 'accepted'
+    group.append(action)
+    if (friend?.state !== 'accepted' || !this.options.client.snapshot()?.trackChallengesAllowed) return
+    this.appendChallenge(item, friend, group)
+  }
+
+  private appendChallenge(item: PublicTrackListing, friend: Friend, group: HTMLElement): void {
+    const challenge = createMenuAction('Challenge creator', `market-challenge-${item.trackId}`, () => {
+      if (!this.options.isBusy() && this.options.current()) this.options.challengeCreator?.(friend)
+    })
+    challenge.disabled = this.options.isBusy() || !this.options.challengeCreator
+    group.append(challenge)
+    if (!this.options.challengeCreator) group.append(element('p', 'modal-subtitle', 'Select a circuit with your saved ghost to send a challenge.'))
+  }
+
   private creatorActions(item: PublicTrackListing, group: HTMLElement): void {
-    if (this.canUseFriends()) {
-      const friend = this.creatorFriend
-      const label = friend === undefined ? 'Check friendship' : friend === null ? 'Add friend' :
-        friend.state === 'incoming' ? 'Accept request' : friend.state === 'outgoing' ? 'Request sent' : 'Already friends'
-      const action = createMenuAction(label, `market-friend-${item.trackId}`, () => this.options.run(async () => {
-        if (!this.options.client.actOnFriend || !this.options.client.creatorFriend) throw new Error('Friend actions unavailable.')
-        if (friend?.state === 'incoming') await this.options.client.actOnFriend(friend.id, 'accept')
-        this.creatorFriend = await this.options.client.creatorFriend(item.trackId, friend === null)
-        this.options.status.textContent = this.creatorFriend?.state === 'outgoing' ? 'Friend request sent.' : ''
-      }))
-      action.disabled = this.options.isBusy() || friend?.state === 'outgoing' || friend?.state === 'accepted'
-      group.append(action)
-      if (friend?.state === 'accepted' && this.options.client.snapshot()?.trackChallengesAllowed) {
-        const challenge = createMenuAction('Challenge creator', `market-challenge-${item.trackId}`, () => {
-          if (!this.options.isBusy() && this.options.current()) this.options.challengeCreator?.(friend)
-        })
-        challenge.disabled = this.options.isBusy() || !this.options.challengeCreator
-        group.append(challenge)
-        if (!this.options.challengeCreator) group.append(element('p', 'modal-subtitle', 'Select a circuit with your saved ghost to send a challenge.'))
-      }
-    }
+    if (this.canUseFriends()) this.appendFriendActions(item, group)
     if (!this.options.isCreatorScoped()) {
       const more = createMenuAction('More circuits by creator', `market-more-creator-${item.trackId}`, () => this.options.changeCreator(item))
       more.disabled = this.options.isBusy()
