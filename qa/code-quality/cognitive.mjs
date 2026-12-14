@@ -14,7 +14,13 @@ const files = execFileSync('git', ['ls-files', '-z', '--', 'src', 'apps/api/src'
 }).split('\0').filter(file => sourceExtension.test(file) && !excluded.test(file))
 if (!files.length) throw new Error('No production sources selected for cognitive complexity.')
 
-const strictCognitivePaths = ['src/application/multiplayer/nearbyRace.ts']
+const strictCognitivePaths = [
+  'src/application/multiplayer/nearbyRace.ts',
+  'src/application/progression/cloudHttp.ts',
+  'src/application/progression/cloudAccountAccess.ts',
+  'src/application/progression/cloudMarketplaceClient.ts',
+  'src/application/progression/cloudRankedClient.ts',
+]
 
 const parserOptions = plugins => ({
   requireConfigFile: false,
