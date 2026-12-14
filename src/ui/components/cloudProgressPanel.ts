@@ -409,7 +409,7 @@ function renderCloudPanel(context: CloudPanelContext): void {
     const status = accountStatus(account, client, info, { error: state.error, busy: state.busy, syncAvailable: Boolean(syncDevice) })
     // A scheduled automatic restore is pending work, not a failed reconnect.
     const reconnectRequired = reconnect && !connection?.restorePending
-    root.replaceChildren(createAccountHeader(context, syncing, failed, { connected, reconnect: reconnectRequired, serverUnavailable }))
+    root.replaceChildren(createAccountHeader(context, status, syncing, failed, { connected, reconnect: reconnectRequired, serverUnavailable }))
     appendDeletionMessage()
     renderAccountActions(info)
     renderDiagnostics(info)
