@@ -2,9 +2,24 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
+import { weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+import type { ApiConfig } from './config.js'
 import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { previewCupPublication, privatePracticeCourse } from './adminCupPublicationPreview.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
+
+/** The client may request an active replacement, but only persisted admission
+ * state authorizes preparing its private draft. Publication rechecks the fence. */
+export async function canPrepareActiveReplacement(config: ApiConfig, draft: unknown, now: number): Promise<boolean> {
+  if (!draft || typeof draft !== 'object' || !('date' in draft) || typeof draft.date !== 'string') return false
+  const week = weeklyCupId(now)
+  if (draft.date !== new Date(week * 86400000).toISOString().slice(0, 10)) return false
+  const manifest = await readCupManifest(config, week)
+  if (manifest?.admission !== 'open' || manifest.snapshot.endsAt <= now)
+    throw new HttpError(409, 'Only an unlocked server-managed current Cup can be replaced.')
+  return true
+}
 
 export async function adminCupDraftHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
@@ -35,7 +50,9 @@ export async function adminCupDraftHandler(request: HttpRequest, context: Invoca
       return response(204, undefined, origin)
     }
     if (body.action !== 'preview' && body.action !== 'save') throw new HttpError(400, 'Only private draft actions are supported.')
-    const draft = await prepareCupDraft(body.draft, Date.now())
+    const now = Date.now()
+    const active = await canPrepareActiveReplacement(config, body.draft, now)
+    const draft = await prepareCupDraft(body.draft, now, undefined, active)
     return response(200, body.action === 'preview' ? draftSummary(draft) : await saveCupDraft(config, draft, body.confirmed), origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
