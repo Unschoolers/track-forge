@@ -268,7 +268,7 @@ export class CloudGameCoordinator {
     const progress = account?.progress
     if (!account || !progress) return undefined
     return { source: 'cloud', ...this.liveEventPresentation(cloud, account.userId),
-      ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
+      ledger: progress.ledger, featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
