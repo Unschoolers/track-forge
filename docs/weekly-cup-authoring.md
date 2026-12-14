@@ -82,9 +82,19 @@ Validated draft exports can be projected to public frozen track snapshots, retai
 
 Authenticated `GET /trackforge/weekly-cup/course?week=...&revision=...&trackId=...` serves only a course referenced by the selected current or historical manifest. Future events and unactivated candidates are not downloadable. The client transport and six-course in-memory cache validate the selected course and its payload digest before returning an immutable seeded track. The cache is not yet wired into race launch or durable offline storage. Configuration resolution, owner publication, gameplay admission and remote race integration remain release gates.
 
+## Private publication preflight
+
+Cup Studio can check publication readiness for an exact saved draft. Owner-authenticated `publication-preview` rechecks the draft digest, source export digests, schedule, registered rewards and frozen course payloads without writing any public records. The response identifies the prospective configuration revision and ordered course digests, and distinguishes future, replaceable, legacy-active, locked and completed targets. Eligibility is only a point-in-time observation; a future publishing operation must recheck it and use the manifest ETag fence. `practice-course` returns an individual frozen course for the exact requested revision, only through the owner-authenticated draft route. Neither action records a practice completion or enables publication. The in-game practice runner and completion evidence are still required, as are compatible-client and economy rollout gates.
+
 ## Revision-aware race preparation and playback
 
 The game fetches the selected definition before opening the Weekly Cup garage and checks the revision again on confirmation. Published course IDs load through the immutable cache, outside the editable track library. The checkpoint freezes the complete configuration; race ghost recording, local score decoding and publication use that snapshot, and publication sends its revision. An unfinished revisioned Cup revalidates the current manifest and downloads missing courses before resuming. Completed checkpoints remain recoverable without downloading courses. Legacy Cup saves and non-Weekly Cups remain compatible. The hub calendar and paint/progression consumers still require integration before owner publishing can be activated.
+
+## Private practice receipts
+
+The game-facing `POST /trackforge/weekly-cup/practice` requires an authenticated game account matching the configured Feature Lab owner. Prepare, course, complete and receipt actions access the same private draft and prospective configuration as Cup Studio. Complete validates all three ordered solo ghost recordings against the exact draft revision, selected car, one-lap format, remote race revisions and frozen content digests. A create-only receipt in the reserved admin-cup-practice-v1 inbox partition binds that evidence to the exact draft/configuration/course payloads. Retries return the existing receipt; changed course payloads require new evidence. The owner dashboard may read a receipt via the private draft route. Only elapsed times and a digest of the decoded replay data are retained, not the replay frames themselves.
+
+These receipts record structurally validated, owner-reported practice evidence, not independently simulated race results. No Cup admission lock, leaderboard, player wallet, score, reward or entitlement is written by the practice route. The game runner, dashboard receipt presentation, release verification and live publishing remain separate work. A receipt alone does not authorize publication.
 
 ## Authoritative Cup menu
 

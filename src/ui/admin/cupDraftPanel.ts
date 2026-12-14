@@ -1,3 +1,4 @@
+import { publicationPreview } from './cupPublicationPreview'
 import { createCupCalendarPanel } from './cupCalendarPanel'
 import { draftArtwork } from './cupArtwork'
 import { CAR_IDS } from '@/domain/carId'
@@ -202,7 +203,13 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
         if (current()) { status.textContent = 'Draft deleted.'; await load() }
       })
     }, 'tf-menu-action button-danger'))
-    detail.append(actions)
+    const preflight = element('div', 'admin-cup-review')
+    actions.append(button('Check publication readiness', 'admin-cup-preflight', () => { void run(async () => {
+      preflight.replaceChildren()
+      const value = await request({ action: 'publication-preview', id: row.id })
+      if (current()) preflight.replaceChildren(publicationPreview(value, row.id))
+    }) }, 'tf-menu-action'))
+    detail.append(actions, preflight)
     return detail
   }
   async function load() {

@@ -56,6 +56,10 @@ function validTitle(value: unknown): value is string {
   return typeof value === 'string' && Boolean(value.trim()) && value.trim().length <= 80
 }
 
+export function cupDraftRevision(definition: WeeklyEventDefinition, tracks: readonly DraftTrack[]): string {
+  return hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
+}
+
 export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication): Promise<CupDraft> {
   const body = object(input)
   enforceDraftByteLimit(body, 'Cup draft exceeds the combined 1.5 MB upload limit.')
@@ -77,7 +81,7 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   const [first, second, third] = trackIds
   if (!first || !second || !third) throw new Error('Missing validated tracks.')
   const definition: WeeklyEventDefinition = { ...candidate, trackIds: [first, second, third] }
-  const id = hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
+  const id = cupDraftRevision(definition, tracks)
   const draft: CupDraft = { id, userId: partition, kind: 'admin-cup-draft', state: 'draft', definition, tracks, createdAt: now, ttl: -1 }
   enforceDraftByteLimit(draft, 'Cup draft exceeds the storage limit.')
   return draft

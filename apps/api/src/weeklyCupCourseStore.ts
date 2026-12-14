@@ -49,9 +49,17 @@ async function storeCourse(config: ApiConfig, row: CourseRow): Promise<void> {
 
 /** Internal only: validate every round before writing. Partial storage cannot
  * activate an event; the publication service must separately commit its manifest. */
-export async function storeDraftCupCourses(config: ApiConfig, draft: CupDraft, validate = prepareCupCourse): Promise<void> {
+async function prepareDraftCourseRows(draft: CupDraft, validate = prepareCupCourse): Promise<CourseRow[]> {
   if (draft.tracks.length !== 3 || draft.definition.trackIds.length !== 3 ||
       new Set(draft.definition.trackIds).size !== 3) throw new Error('Invalid Cup lineup.')
-  const rows = await Promise.all([0, 1, 2].map(index => prepareDraftCourse(draft, index, validate)))
-  for (const row of rows) await storeCourse(config, row)
+  return Promise.all([0, 1, 2].map(index => prepareDraftCourse(draft, index, validate)))
+}
+
+/** Private practice uses exactly the same frozen bytes as eventual publication. */
+export async function prepareDraftCupCourses(draft: CupDraft, validate = prepareCupCourse): Promise<RemoteCupCourse[]> {
+  return (await prepareDraftCourseRows(draft, validate)).map(({ trackId, content, contentDigest }) => ({ trackId, content, contentDigest }))
+}
+
+export async function storeDraftCupCourses(config: ApiConfig, draft: CupDraft, validate = prepareCupCourse): Promise<void> {
+  for (const row of await prepareDraftCourseRows(draft, validate)) await storeCourse(config, row)
 }
