@@ -94,7 +94,7 @@ export class CupPracticeFlow {
     try {
       const definition = decodeCupPracticeDefinition(await this.request({ action: 'prepare', id: draftId }, session), draftId)
       const tracks = await this.loadCourses(definition, session)
-      if (!this.current(session)) return
+      if (!this.current(session)) throw new Error('Practice owner changed.')
       const run: PracticeRun = { ...session, definition, tracks, index: 0, rounds: [] }
       this.session = this.run = run
       this.launch(run)
@@ -136,7 +136,7 @@ export class CupPracticeFlow {
     if (!snapshot.result || this.state.cupPractice?.status !== 'racing') return true
     const { track, setup, result } = snapshot
     const cup = run.definition.configuration.snapshot
-    const replay = track && result.outcome === 'finished' ? this.dependencies.race.creatorGhostChallenge?.(track, setup, true) : null
+    const replay = track && result.outcome === 'finished' && result.playerTime !== null ? this.dependencies.race.creatorGhostChallenge?.(track, setup, true) : null
     const ghost = track && replay ? decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision, replay },
       cup.week, run.index, result.playerTime === null ? undefined : Math.round(result.playerTime * 1000), () => cup) : undefined
     const valid = ghost && matchesRemoteCupGhostRevisions([ghost])
@@ -148,7 +148,8 @@ export class CupPracticeFlow {
   }
   private async advance(): Promise<void> {
     const run = this.run
-    if (!run || !this.current(run) || this.state.overlay.type !== 'results' ||
+    if (run && !this.current(run)) { this.leave(); return }
+    if (!run || this.state.overlay.type !== 'results' ||
         this.state.cupPractice?.status !== 'ready' || run.rounds.length !== run.index + 1) return
     if (run.index < 2) {
       run.index++
@@ -165,6 +166,7 @@ export class CupPracticeFlow {
     } catch (error) {
       if (this.current(run)) this.update({ ...this.state, cupPractice: presentation,
         notice: error instanceof Error ? error.message : 'Practice receipt unavailable. Retry.' })
+      else if (this.session === run) this.leave()
     }
   }
   private leave(): void {
