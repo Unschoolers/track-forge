@@ -5,7 +5,8 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup, createWeeklyCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
-import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
+import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
+import { weeklyCup, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
 import { newQuestLedger } from '@/domain/progression/quests'
 
 const officialTrack = OFFICIAL_CIRCUITS[0]?.track
@@ -306,4 +307,39 @@ describe('Weekly Cup settlement feedback', () => {
     expect(nextCupPresentationBoundary(ready)).toBe(close + 24 * 60 * 60_000)
     expect(nextCupPresentationBoundary(close + 24 * 60 * 60_000)).toBe(close + 7 * 24 * 60 * 60_000)
   })
+})
+
+it('renders the published car, event title and downloaded course rather than the bundled calendar', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 14))
+    const week = Date.now() / 86400000
+    const remote = freezeCupCourse({ ...track, name: 'Remote Harbor' }, 'official-event-' + 'a'.repeat(64))
+    const snapshot = { ...weeklyCup(week), car: 'green' as const, title: 'Green Harbor Cup',
+      reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer',
+      special: 'green-harbor', trackIds: [remote.id, ...weeklyCup(week).trackIds.slice(1)] }
+    const initial: AppSnapshot = { ...state([]), weeklyCupMenu: { week, status: 'ready',
+      configuration: { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64), snapshot }, courses: [remote] } }
+    const hub = createCupModal(initial, actions())
+    expect(hub.querySelector('.cup-featured')?.getAttribute('data-featured-car')).toBe('green')
+    expect(hub.querySelector('.cup-featured-title')?.textContent).toBe('Green Harbor Cup')
+    expect(hub.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Green racer card')
+    const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    expect(weekly.querySelector('.cup-track-name')?.textContent).toBe('Remote Harbor')
+    expect(weekly.querySelector('.cup-weekly-reward')?.getAttribute('data-featured-car')).toBe('green')
+  } finally { vi.useRealTimers() }
+})
+
+it('does not misrepresent a failed authoritative lookup as a bundled event', () => {
+  const week = Math.floor(Date.UTC(2026, 11, 14) / 86400000)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(week * 86400000)
+    const initial: AppSnapshot = { ...state([]), weeklyCupMenu: { week, status: 'unavailable' } }
+    const hub = createCupModal(initial, actions())
+    expect(hub.querySelector('.cup-featured')).toBeNull()
+    expect(hub.textContent).toContain('Weekly Cup unavailable')
+    const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    expect(weekly.querySelector<HTMLButtonElement>('.modal-footer .button-primary')?.disabled).toBe(true)
+  } finally { vi.useRealTimers() }
 })
