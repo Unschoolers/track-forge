@@ -415,7 +415,7 @@ function updateGarageCollection(context: GarageContext): void {
     const toolbar = element('nav', 'garage-collection-toolbar')
     toolbar.setAttribute('aria-label', 'Paint collection navigation')
     toolbar.append(createMenuAction('‹ Appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))
-    if (actions.history && !state.state.paintSnapshot.unavailable) toolbar.append(createMenuAction('History', 'garage-paint-history', () => openGarageHistory(context, 'collection')))
+    if (actions.history && !state.paintSnapshot.unavailable) toolbar.append(createMenuAction('History', 'garage-paint-history', () => openGarageHistory(context, 'collection')))
     toolbar.querySelector('[data-action="garage-paint-history"]')?.setAttribute('aria-label', 'Transaction history')
     collectionPanel.prepend(toolbar)
   } else if (state.activeTab === 'history' && actions.history && state.paintSnapshot && !state.history) {
