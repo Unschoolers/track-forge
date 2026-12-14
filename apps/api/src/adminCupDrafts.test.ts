@@ -40,3 +40,11 @@ it('does not write or delete without exact revision confirmation', async () => {
   await saveCupDraft(config, draft, draft.id)
   expect(create).toHaveBeenCalledWith(draft)
 })
+
+it('allows a private replacement only for the current week when server admission was verified', async () => {
+  const active = Date.UTC(2026, 11, 8)
+  const candidate = { ...input, date: '2026-12-07' }
+  await expect(prepareCupDraft(candidate, active, validate)).rejects.toMatchObject({ status: 400 })
+  expect(await prepareCupDraft(candidate, active, validate, true)).toMatchObject({ definition: { date: candidate.date }, state: 'draft' })
+  await expect(prepareCupDraft({ ...candidate, date: '2026-11-30' }, active, validate, true)).rejects.toMatchObject({ status: 400 })
+})
