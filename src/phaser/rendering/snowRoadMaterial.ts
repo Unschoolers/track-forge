@@ -21,7 +21,7 @@ export class SnowRoadMaterial {
     const quads = groundedRoadQuads(geometry)
     const plan = planWetRoadMask(quads, SIZE[quality])
     if (!plan) return
-    const key = 'weather-snow-road-' + ++nextId
+    const key = `weather-snow-road-${++nextId}`
     const texture = scene.textures.createCanvas(key, plan.width, plan.height)
     if (!texture) throw new Error('Could not create snow road material')
     try {

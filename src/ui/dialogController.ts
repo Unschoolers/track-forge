@@ -36,7 +36,7 @@ function changedCareerTab(previous: AppOverlay, next: AppOverlay): boolean {
 
 function cupReturnAction(previous: AppOverlay, next: AppOverlay): string | undefined {
   if (previous.type !== 'cup' || next.type !== 'cup' || next.view || previous.view === next.view) return undefined
-  return 'cup-select-' + previous.view
+  return `cup-select-${previous.view}`
 }
 
 export class DialogController {

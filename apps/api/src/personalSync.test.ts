@@ -31,21 +31,21 @@ function fixture(kind: Kind = 'track') {
   const partition = (userId: string) => digest(JSON.stringify(['personal-sync', userId]))
   const rows = new Map<string, Row>()
   let etag = 0
-  const put = (row: Row, pk: string) => { rows.set(pk + ':' + row.id, { ...structuredClone(row), _etag: String(++etag) }) }
+  const put = (row: Row, pk: string) => { rows.set(`${pk}:${row.id}`, { ...structuredClone(row), _etag: String(++etag) }) }
   const create = vi.fn(async (row: Row & Record<string, unknown>) => {
     const pk = String(row[field])
-    if (rows.has(pk + ':' + row.id)) throw { statusCode: 409 }
+    if (rows.has(`${pk}:${row.id}`)) throw { statusCode: 409 }
     put(row, pk)
   })
   const replace = vi.fn(async (id: string, pk: string, row: Row, options: { accessCondition: { type: string; condition: string } }) => {
-    const current = rows.get(pk + ':' + id)
+    const current = rows.get(`${pk}:${id}`)
     if (!current || options.accessCondition.type !== 'IfMatch' || current._etag !== options.accessCondition.condition) throw { statusCode: 412 }
     put(row, pk)
   })
   const query = vi.fn((spec: { query: string; parameters: { name: string; value: string }[] }, options: { partitionKey: string; maxItemCount?: number }) => {
     const params = Object.fromEntries(spec.parameters.map(p => [p.name, p.value]))
     const all = [...rows.entries()].filter(([address, row]) =>
-      address.startsWith(options.partitionKey + ':') && row.kind === params['@kind'] && row.userId === params['@user'] &&
+      address.startsWith(`${options.partitionKey}:`) && row.kind === params['@kind'] && row.userId === params['@user'] &&
       (params['@key'] === undefined || row.key === params['@key']) &&
       (params['@createdAt'] === undefined || row.createdAt === Number(params['@createdAt'])) &&
       (params['@after'] === undefined || row.key > params['@after']) &&
@@ -77,7 +77,7 @@ function fixture(kind: Kind = 'track') {
   vi.mocked(cosmosContainer).mockReturnValue({
     items: { create, query },
     item: (id: string, pk: string) => ({
-      read: async () => ({ resource: rows.get(pk + ':' + id) ? structuredClone(rows.get(pk + ':' + id)) : undefined }),
+      read: async () => ({ resource: rows.get(`${pk}:${id}`) ? structuredClone(rows.get(`${pk}:${id}`)) : undefined }),
       replace: (row: Row, options: { accessCondition: { type: string; condition: string } }) => replace(id, pk, row, options),
     }),
   } as unknown as ReturnType<typeof cosmosContainer>)
@@ -177,7 +177,7 @@ it('acknowledges a retried ETag replace when the first transient failure committ
 it('returns at most 25 distinct latest keys, including when a legacy key spans Cosmos pages', async () => {
   const f = fixture('ghost')
   for (let i = 0; i < 28; i++) {
-    const key = 'key-' + String(i).padStart(2, '0')
+    const key = `key-${String(i).padStart(2, '0')}`
     f.legacy(key, '{"value":1}', 1)
     f.legacy(key, '{"value":2}', 2)
   }
@@ -230,7 +230,7 @@ it('uses the logical key for a current download without a Cosmos query and rejec
 it('allows opt-in 100-key pages while retaining the old APK limit', async () => {
   const f = fixture('ghost')
   for (let i = 0; i < 103; i++) {
-    const key = 'key-' + String(i).padStart(3, '0')
+    const key = `key-${String(i).padStart(3, '0')}`
     f.legacy(key, '{}', 1)
     f.legacy(key, '{"v":2}', 2)
   }

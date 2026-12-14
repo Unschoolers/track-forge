@@ -25,13 +25,13 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const card = createUiSurface('article', 'admin-calendar-slot', 'dense')
   card.dataset.featuredCar = cup.car
   const heading = element('div', 'admin-calendar-heading')
-  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 10) + ' · UTC'),
+  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : `${new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 10)} · UTC`),
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : 'neutral'))
   card.append(heading, element('h3', '', cupDisplayTitle(configuration)),
-    element('p', 'admin-car', CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.length + ' rounds'),
-    element('p', 'admin-muted', 'Starts ' + new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'),
-    element('p', 'admin-muted', 'Ends ' + new Date(configuration.effectiveWindow?.endsAt ?? cup.endsAt).toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'),
-    element('p', 'admin-muted', 'Racer cards · Top 3 Legendary' + (cup.extraReward ? ' · ' + VEHICLE_SKINS[cup.extraReward.skinId].label : '')))
+    element('p', 'admin-car', `${CAR_SPECS[cup.car].name} · ${cup.trackIds.length} rounds`),
+    element('p', 'admin-muted', `Starts ${new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 16).replace('T', ' · ')} UTC`),
+    element('p', 'admin-muted', `Ends ${new Date(configuration.effectiveWindow?.endsAt ?? cup.endsAt).toISOString().slice(0, 16).replace('T', ' · ')} UTC`),
+    element('p', 'admin-muted', `Racer cards · Top 3 Legendary${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
   if (admission === 'open' || (!active && admission === 'automatic')) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
@@ -52,7 +52,7 @@ function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, 
   const save = button('Save title', 'admin-cup-rename', () => {
     const title = input.value.trim()
     if (!validCupDisplayTitle(title) || title === expectedTitle) return
-    if (window.confirm('Change Cup title to ' + title + '? Results and practice stay intact.'))
+    if (window.confirm(`Change Cup title to ${title}? Results and practice stay intact.`))
       apply({ action: 'rename-published', week: configuration.snapshot.week, revision: configuration.revision, expectedTitle, title })
   }, 'tf-menu-action')
   save.disabled = true
@@ -68,7 +68,7 @@ function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPo
   if (!slot.cancelAvailable || !policy || !cancel) return undefined
   const { revision, snapshot } = slot.configuration
   return () => {
-    if (confirmCupRelease(policy, 'Cancel ' + cupDisplayTitle(slot.configuration) + ' and restore the automatic rotation?'))
+    if (confirmCupRelease(policy, `Cancel ${cupDisplayTitle(slot.configuration)} and restore the automatic rotation?`))
       cancel({ action: 'cancel-scheduled', week: snapshot.week, revision, confirmed: revision,
         releasePolicy: policy, releaseVerified: true })
   }

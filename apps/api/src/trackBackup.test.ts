@@ -9,13 +9,13 @@ function fixture() {
   const rows = new Map<string, { metadata: TrackBackupRevision; content: string }>()
   const readContent = vi.fn((key: string) => requireFixture(rows.get(key)).content)
   const create = vi.fn(async (metadata: TrackBackupRevision, content: string) => {
-    const key = metadata.trackId + ':' + metadata.revision
+    const key = `${metadata.trackId}:${metadata.revision}`
     if (!rows.has(key)) rows.set(key, { metadata, content })
   })
   const store = new TrackBackups({
-    read: async (id, revision) => rows.get(id + ':' + revision)?.metadata ?? null,
+    read: async (id, revision) => rows.get(`${id}:${revision}`)?.metadata ?? null,
     readRevision: async (id, revision) => {
-      const key = id + ':' + revision
+      const key = `${id}:${revision}`
       const row = rows.get(key)
       return row ? { metadata: row.metadata, readContent: () => readContent(key) } : null
     },
@@ -56,7 +56,7 @@ it('retries an atomic create after failure and detects corrupted payloads', asyn
   expect(rows.size).toBe(0)
   const saved = await store.save('111', track(), 2)
   expect(rows.size).toBe(1)
-  requireFixture(rows.get(saved.trackId + ':' + saved.revision)).content = 'corrupt'
+  requireFixture(rows.get(`${saved.trackId}:${saved.revision}`)).content = 'corrupt'
   await expect(store.restore('111', saved.trackId, saved.revision)).rejects.toThrow('corrupted')
 })
 

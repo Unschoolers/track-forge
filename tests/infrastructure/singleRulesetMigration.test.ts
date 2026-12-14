@@ -94,10 +94,10 @@ describe('single ruleset storage upgrade', () => {
     const otherSetup = { ...setup, laps: 3 }
     const saved = { ...run(18), splits: [9, 18], frames: [run(18).frames[0], { ...run(18).frames[1], cut: true }] }
     const source = JSON.stringify({
-      [key + '|arcade']: saved,
-      [key + '|simulation']: run(8),
-      [reverseKey + '|arcade']: run(25),
-      [ghostRaceKey(track, otherSetup) + '|simulation']: run(6),
+      [`${key}|arcade`]: saved,
+      [`${key}|simulation`]: run(8),
+      [`${reverseKey}|arcade`]: run(25),
+      [`${ghostRaceKey(track, otherSetup)}|simulation`]: run(6),
     })
     values.set('trackforge-ghost-runs-v1', source)
     values.set('trackforge-ghost-runs-v2', JSON.stringify({ [key]: run(22) }))
@@ -114,7 +114,7 @@ describe('single ruleset storage upgrade', () => {
 
   it('keeps old ghosts accessible during a failed write without silently evicting them', () => {
     const { values, storage, failWrites, allowWrites } = memory()
-    values.set('trackforge-ghost-runs-v1', JSON.stringify({ [key + '|arcade']: run(20) }))
+    values.set('trackforge-ghost-runs-v1', JSON.stringify({ [`${key}|arcade`]: run(20) }))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       failWrites()

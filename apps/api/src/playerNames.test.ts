@@ -11,12 +11,12 @@ beforeEach(() => {
   rows.clear()
   version = 0
   vi.mocked(cosmosContainer).mockReturnValue({
-    item: (id: string, pk: string) => ({ read: async () => ({ resource: rows.get(pk + ':' + id) }) }),
+    item: (id: string, pk: string) => ({ read: async () => ({ resource: rows.get(`${pk}:${id}`) }) }),
     items: { batch: async (operations: Operation[], pk: string) => {
       const next = new Map(rows)
       const status = (code: number) => ({ result: operations.map(() => ({ statusCode: code })) })
       for (const operation of operations) {
-        const key = pk + ':' + (operation.id ?? operation.resourceBody?.id)
+        const key = `${pk}:${operation.id ?? operation.resourceBody?.id}`
         const prior = next.get(key)
         if (operation.operationType === 'Create' && prior) return status(409)
         if (operation.operationType === 'Replace' && prior?._etag !== operation.ifMatch) return status(412)

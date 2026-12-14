@@ -9,7 +9,7 @@ export interface DeviceSessionStorage {
 }
 export class SessionUnavailable extends Error {
   constructor(readonly status: number | null, readonly retryAfter: string | null = null, options?: ErrorOptions) {
-    super(status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : 'Device session temporarily unavailable (' + (status === null ? 'network error' : `HTTP ${status}`) + ').', options)
+    super(status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : `Device session temporarily unavailable (${status === null ? 'network error' : `HTTP ${status}`}).`, options)
   }
 }
 export class SessionRejected extends Error {

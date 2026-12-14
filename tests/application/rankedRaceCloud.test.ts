@@ -27,7 +27,7 @@ it('issues a bound session and sends only canonical input controls with the exis
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer google-id-token' } }))
   fetcher.mockResolvedValueOnce(Response.json(receipt))
   await expect(client.submitRankedRace(ticket, [[60, 0, 1, 0, 0], [60, 0, 1, 0, 0]])).resolves.toEqual(receipt)
-  expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/ranked/sessions/' + session.sessionId + '/proof',
+  expect(fetcher).toHaveBeenLastCalledWith(`https://game.example/api/trackforge/ranked/sessions/${session.sessionId}/proof`,
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[120, 0, 1, 0, 0]] }) }))
 })
 it('rejects invalid session setup, mismatched revision and invalid receipts', async () => {
@@ -85,6 +85,6 @@ it('keeps owned ghost tickets on the separate verification route and rejects cro
   expect(fetcher).toHaveBeenCalledTimes(calls)
   fetcher.mockResolvedValueOnce(Response.json(receipt))
   await expect(client.submitOwnedGhostRace(ticket, controls)).resolves.toEqual(receipt)
-  expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/ghost-verification/sessions/' + session.sessionId + '/proof',
+  expect(fetcher).toHaveBeenLastCalledWith(`https://game.example/api/trackforge/ghost-verification/sessions/${session.sessionId}/proof`,
     expect.objectContaining({ method: 'POST' }))
 })

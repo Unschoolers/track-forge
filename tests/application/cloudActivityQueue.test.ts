@@ -32,7 +32,7 @@ it('serializes overlapping flushes and retains newer queued activities after a l
   const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); return true }, remove: (key: string) => { values.delete(key); return true } }
   const snapshot = () => ({ userId: 'player', progress: { ledger: newQuestLedger(now), revision: 1, legacyImported: false, ownedOutfits: [], equippedOutfits: {} } })
   let next = 0
-  const queue = new CloudActivityQueue(storage, () => 'event-' + ++next)
+  const queue = new CloudActivityQueue(storage, () => `event-${++next}`)
   const committed = new Set<string>()
   const recordActivity = vi.fn(async (activity: CasualActivity) => { committed.add(activity.id); return snapshot() })
   const cloud = { snapshot, recordActivity } as unknown as CloudProgressPort

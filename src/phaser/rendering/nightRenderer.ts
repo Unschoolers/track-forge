@@ -139,7 +139,7 @@ function registerLampAtlas(scene: Phaser.Scene): string {
   for (const frame of HALO_FRAMES) {
     for (const ring of frame.rings) {
       context.globalAlpha = frame.intensity * ring.alpha
-      context.fillStyle = '#' + ring.color.toString(16).padStart(6, '0')
+      context.fillStyle = `#${ring.color.toString(16).padStart(6, '0')}`
       context.beginPath()
       context.arc(frame.x + frame.size / 2, frame.y + frame.size / 2,
         frame.radius * ring.radius, 0, Math.PI * 2)
@@ -152,7 +152,7 @@ function registerLampAtlas(scene: Phaser.Scene): string {
     for (const frame of HALO_FRAMES) {
       if (!texture.add(frame.name, 0, frame.x * HALO_DENSITY, frame.y * HALO_DENSITY,
         frame.size * HALO_DENSITY, frame.size * HALO_DENSITY)) {
-        throw new Error('Could not register night lamp frame ' + frame.name)
+        throw new Error(`Could not register night lamp frame ${frame.name}`)
       }
     }
   } catch (error) {

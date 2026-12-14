@@ -22,10 +22,10 @@ export function glassOptics(kind: GlassKind, highQuality: boolean): GlassOptions
 export function paintGlassIllumination(surface: HTMLElement, daylight: number): void {
   const day = Math.max(0, Math.min(1, daylight))
   const horizon = Math.sin(Math.PI * day)
-  surface.style.setProperty('--glass-light-x', (82 - 54 * day) + '%')
-  surface.style.setProperty('--glass-light-y', (72 - 64 * day + 25 * horizon) + '%')
-  surface.style.setProperty('--glass-light-color', 'rgb(255 ' + Math.round(228 - 60 * horizon) + ' ' + Math.round(207 - 102 * horizon) + ' / ' + (0.13 + 0.23 * horizon + 0.09 * day) + ')')
-  surface.style.setProperty('--glass-ambient', 'rgb(' + Math.round(120 + 135 * Math.max(day, horizon)) + ' ' + Math.round(165 - 40 * horizon) + ' ' + Math.round(240 - 155 * Math.max(day, horizon)) + ' / ' + (0.12 + 0.24 * horizon) + ')')
+  surface.style.setProperty('--glass-light-x', `${82 - 54 * day}%`)
+  surface.style.setProperty('--glass-light-y', `${72 - 64 * day + 25 * horizon}%`)
+  surface.style.setProperty('--glass-light-color', `rgb(255 ${Math.round(228 - 60 * horizon)} ${Math.round(207 - 102 * horizon)} / ${0.13 + 0.23 * horizon + 0.09 * day})`)
+  surface.style.setProperty('--glass-ambient', `rgb(${Math.round(120 + 135 * Math.max(day, horizon))} ${Math.round(165 - 40 * horizon)} ${Math.round(240 - 155 * Math.max(day, horizon))} / ${0.12 + 0.24 * horizon})`)
 }
 
 export function clearGlassIllumination(surface: HTMLElement): void {

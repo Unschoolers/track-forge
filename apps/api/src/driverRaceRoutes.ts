@@ -66,8 +66,8 @@ export function driverRaceHandler(action: Action) {
 }
 
 for (const action of ['start', 'finish', 'receipt'] as const) {
-  app.http('trackForgeDriver' + action, {
+  app.http(`trackForgeDriver${action}`, {
     methods: [action === 'receipt' ? 'GET' : 'POST', 'OPTIONS'], authLevel: 'anonymous',
-    route: 'trackforge/driver-' + action, handler: driverRaceHandler(action),
+    route: `trackforge/driver-${action}`, handler: driverRaceHandler(action),
   })
 }

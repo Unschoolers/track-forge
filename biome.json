@@ -18,7 +18,8 @@
 			"style": {
 				"useImportType": "error",
 				"useConst": "error",
-				"noNonNullAssertion": "error"
+				"noNonNullAssertion": "error",
+				"useTemplate": "error"
 			},
 			"suspicious": {
 				"noProto": "error",

@@ -31,7 +31,7 @@ function paintReflection(context: CanvasRenderingContext2D, reflection: PuddleRe
   const atlas = getSceneryAtlas(source.kind, night)
   if (!atlas) return // The existing pre-artwork presentation fallback has no bitmap to mirror.
   const index = atlas.kinds.indexOf(source.kind)
-  if (index < 0) throw new Error('Missing puddle reflection atlas frame: ' + source.kind)
+  if (index < 0) throw new Error(`Missing puddle reflection atlas frame: ${source.kind}`)
   const cell = SCENERY_SPRITE_SIZE
   context.save()
   context.translate(center.x, center.y)

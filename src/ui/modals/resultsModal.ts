@@ -193,7 +193,7 @@ export function createResultsModal(
     if (cup.solo) {
       frame.body.append(element('h3', 'results-heading', `WORLD CUP · ROUND ${cup.index + 1}/${cupRoundCount(cup)}`))
       const total = cup.rounds.reduce((sum, round) => sum + (round[0]?.finishTimeMs ?? 0), 0)
-      frame.body.append(element('p', 'modal-subtitle', 'Combined time · ' + formatRaceTime(total / 1000)))
+      frame.body.append(element('p', 'modal-subtitle', `Combined time · ${formatRaceTime(total / 1000)}`))
       if (cup.rounds.length <= cup.index) frame.body.append(element('p', 'modal-subtitle', 'Complete this round before continuing.'))
     } else {
       frame.body.append(element('h3', 'results-heading', `CUP STANDINGS · RACE ${cup.index + 1}/${cupRoundCount(cup)}`))
@@ -239,9 +239,9 @@ function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
   const status = actions.ranked
   if (!status || status.kind === 'idle' || status.kind === 'issuing' || status.kind === 'running') return
   const region = element('div', 'ranked-result-status')
-  const text = status.kind === 'verified' ? 'Server verified · ' + formatRaceTime(status.receipt.timeMicros / 1_000_000)
+  const text = status.kind === 'verified' ? `Server verified · ${formatRaceTime(status.receipt.timeMicros / 1_000_000)}`
     : status.kind === 'submitting' ? 'Verifying replay on the server…'
-    : status.kind === 'failed' ? 'Not verified · ' + status.message
+    : status.kind === 'failed' ? `Not verified · ${status.message}`
     : 'Ready to submit your exact race replay.'
   const message = element('p', 'modal-subtitle', text)
   message.setAttribute('role', 'status')
@@ -587,7 +587,7 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
     cup.rounds.forEach((round, index) => {
       const row = element('li')
       const time = round[0]?.finishTimeMs
-      row.append(element('strong', '', 'Round ' + (index + 1)), element('span', '', time === undefined ? '—' : formatRaceTime(time / 1000)))
+      row.append(element('strong', '', `Round ${index + 1}`), element('span', '', time === undefined ? '—' : formatRaceTime(time / 1000)))
       list.append(row)
     })
     frame.body.append(list)
@@ -603,7 +603,7 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
     frame.body.append(celebration)
   } else if (place > 0) {
     const hero = element('section', 'cup-final-placement')
-    hero.append(element('strong', '', place + ordinalSuffix(place).toUpperCase() + ' PLACE'), element('span', '', 'Championship complete'))
+    hero.append(element('strong', '', `${place + ordinalSuffix(place).toUpperCase()} PLACE`), element('span', '', 'Championship complete'))
     frame.body.append(hero)
   }
   const player = standings.find(driver => driver.id === 'player')
@@ -632,8 +632,8 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
   list.setAttribute('aria-label', 'Championship standings')
   for (const [index, driver] of standings.entries()) {
     const row = element('li', driver.id === 'player' ? 'player' : '')
-    row.append(element('strong', '', (index + 1) + '. ' + (driver.id === 'player' ? playerName ?? driver.label : driver.label)),
-      element('span', '', driver.points + ' points'))
+    row.append(element('strong', '', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label}`),
+      element('span', '', `${driver.points} points`))
     list.append(row)
   }
   frame.body.append(list)

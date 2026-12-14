@@ -323,7 +323,7 @@ describe('modal application flows', () => {
     const { root, port, update, host } = setup(initial)
     const click = (action: string) => {
       const control = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
-      if (!control) throw new Error('Missing control: ' + action)
+      if (!control) throw new Error(`Missing control: ${action}`)
       control.click()
     }
     const cards = () => root.querySelectorAll('.track-card')
@@ -337,7 +337,7 @@ describe('modal application flows', () => {
       expect(root.querySelector('.empty-state')?.textContent).toBeTruthy()
       click('library-filter-all')
       const add = root.querySelector<HTMLButtonElement>('[data-action="favorite-ready"]')
-      expect(add?.getAttribute('aria-label')).toBe('Add ' + track.name + ' to favorites')
+      expect(add?.getAttribute('aria-label')).toBe(`Add ${track.name} to favorites`)
       add?.click()
       expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'toggle-track-favorite', id: track.id })
       const favorited = { ...initial, preferences: { ...preferences, favoriteTrackIds: [track.id] } }
@@ -359,7 +359,7 @@ describe('modal application flows', () => {
       expect(search()?.value).toBe('')
       expect(cards()).toHaveLength(1)
       const remove = root.querySelector<HTMLButtonElement>('[data-action="favorite-ready"]')
-      expect(remove?.getAttribute('aria-label')).toBe('Remove ' + track.name + ' from favorites')
+      expect(remove?.getAttribute('aria-label')).toBe(`Remove ${track.name} from favorites`)
       const scroller = body()
       if (!scroller) throw new Error('Missing library body')
       scroller.scrollTop = 115
@@ -580,7 +580,7 @@ describe('modal application flows', () => {
     }
     const slider = (name: string) => {
       const control = root.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)
-      if (!control) throw new Error('Missing volume slider: ' + name)
+      if (!control) throw new Error(`Missing volume slider: ${name}`)
       return control
     }
     const commit = (name: string, value: string) => {
@@ -589,7 +589,7 @@ describe('modal application flows', () => {
       const callsBeforeInput = vi.mocked(port.dispatch).mock.calls.length
       control.dispatchEvent(new Event('input', { bubbles: true }))
       expect(port.dispatch).toHaveBeenCalledTimes(callsBeforeInput)
-      expect(control.getAttribute('aria-valuetext')).toBe(value + '%')
+      expect(control.getAttribute('aria-valuetext')).toBe(`${value}%`)
       control.dispatchEvent(new Event('change', { bubbles: true }))
     }
     try {
@@ -663,7 +663,7 @@ it('routes race picker actions to the library callbacks and blocks unfinished or
   const picker = createTrackLibraryModal(state({ type: 'track-library', purpose: 'race' }), actions, geometry)
   const button = (action: string) => {
     const control = picker.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
-    if (!control) throw new Error('Missing track action: ' + action)
+    if (!control) throw new Error(`Missing track action: ${action}`)
     return control
   }
   expect(button('select-race-ready').getAttribute('aria-label')).toBe('Race Starter Circuit')

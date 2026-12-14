@@ -25,7 +25,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   let sequence = 0
   let remoteRetirements: NonNullable<PersonalSyncPage['retirements']> = []
   let trackRevision = 0, scoreRevision = 0, ghostRevision = 0
-  const ghostKey = id + '|100|0|forward|blue|1'
+  const ghostKey = `${id}|100|0|forward|blue|1`
   const score: ScoreEntry = { car: 'blue', difficulty: 'normal', time: 8, recordedAt: 100 }
   const ghost: GhostRun = { car: 'blue', time: 8, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 8, x: 1, y: 0, angle: 0, z: 0, structureRunId: null }] }
   const values = new Map<string, string>()
@@ -59,7 +59,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
     const hash = await personalHash(content)
     const version = ++sequence
     const item = { id: await personalHash(hash + version), key, hash, createdAt: version, content, kind }
-    remote.set(kind + ':' + key, item)
+    remote.set(`${kind}:${key}`, item)
     return item
   }
   const uploadPersonal = vi.fn(async (kind: PersonalSyncKind, key: string, content: string) => put(content, kind, key))
@@ -273,7 +273,7 @@ async function legacyChallengeForRecovery(): Promise<Track> {
   const parsed = await parseSharedTrackImport(content)
   if (!parsed.ok || !parsed.signedSource) throw new Error('Expected signed challenge')
   return { ...parsed.track, id, origin: 'imported', signedSource: parsed.signedSource,
-    inboxChallengeOrigin: { owner: 'player', id: '1796688000000:' + 'a'.repeat(64) } }
+    inboxChallengeOrigin: { owner: 'player', id: `1796688000000:${'a'.repeat(64)}` } }
 }
 
 it('preserves an exact legacy replay before acknowledging a matching canonical row', async () => {
@@ -339,7 +339,7 @@ it('remembers an intentional canonical deletion without repeatedly fetching the 
 
 it('downloads records in bounded parallel windows but merges and checkpoints in listing order', async () => {
   const f = fixture(undefined, 'score')
-  const rows = await Promise.all(Array.from({ length: 6 }, (_, i) => f.put('[]', 'score', 'record-' + i)))
+  const rows = await Promise.all(Array.from({ length: 6 }, (_, i) => f.put('[]', 'score', `record-${i}`)))
   // The fixture inserts rows after asynchronous hashing; control listing order explicitly.
   f.listPersonal.mockImplementation(async kind => ({ items: kind === 'score' ? rows : [] }))
   let release: (() => void) | undefined

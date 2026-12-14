@@ -86,7 +86,7 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
     return { ...scope, native: scope.android || scope.windows, release: false }
   }
   if (eventName === 'workflow_dispatch') return { native: true, android: true, windows: true, release: true }
-  if (eventName !== 'push') throw new Error('Unsupported build event: ' + eventName)
+  if (eventName !== 'push') throw new Error(`Unsupported build event: ${eventName}`)
   const paths = changedPaths(baseSha, diff)
   const scope = paths.length ? nativeScope(paths) : { android: false, windows: false }
   return { ...scope, native: scope.android || scope.windows, release: false }
@@ -131,8 +131,8 @@ if (process.argv[1]?.endsWith('/android-ci-native-required.mjs')) {
     console.log(onlyNonProductChanges(JSON.parse(readFileSync(process.argv[3], 'utf8'))))
   } else {
     const policy = buildPolicy(process.env.EVENT_NAME, process.env.BASE_SHA)
-    for (const [name, enabled] of Object.entries(policy)) console.log(name + '=' + enabled)
-    for (const [name, enabled] of Object.entries(qaScope(process.env.EVENT_NAME, process.env.BASE_SHA))) console.log(name + '=' + enabled)
-    console.log('admin=' + adminScope(process.env.EVENT_NAME, process.env.BASE_SHA))
+    for (const [name, enabled] of Object.entries(policy)) console.log(`${name}=${enabled}`)
+    for (const [name, enabled] of Object.entries(qaScope(process.env.EVENT_NAME, process.env.BASE_SHA))) console.log(`${name}=${enabled}`)
+    console.log(`admin=${adminScope(process.env.EVENT_NAME, process.env.BASE_SHA)}`)
   }
 }

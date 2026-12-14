@@ -252,10 +252,10 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       element('p', 'modal-subtitle', 'Queued on device: ' + (data.pendingRewards ?? 'unknown') +
         ' · Pending on server: ' + (rewards ? rewards.pending + (rewards.pendingMore ? '+' : '') : 'not checked')))
     if (!rewards) return
-    panel.append(element('p', 'modal-subtitle', rewards.sampled + ' recent entitlements · ' + rewards.recovered + ' recovered in last sync · ' + rewards.failed + ' failed'))
+    panel.append(element('p', 'modal-subtitle', `${rewards.sampled} recent entitlements · ${rewards.recovered} recovered in last sync · ${rewards.failed} failed`))
     for (const reward of rewards.recent.slice(0, 10)) panel.append(element('p', 'modal-subtitle',
       reward.label + ' · ' + reward.status + ' · ' + new Date(reward.recordedAt).toISOString().slice(0, 10) +
-      (reward.lastFailure ? ' · ' + reward.lastFailure + ' (' + reward.attempts + ' attempts)' : '')))
+      (reward.lastFailure ? ` · ${reward.lastFailure} (${reward.attempts} attempts)` : '')))
   }
   function appendRecoveryActions(panel: HTMLElement, info: CloudSyncInfo | undefined): void {
     if (!account?.trackBackupsAllowed || !account.progress || !syncDevice) return
@@ -283,7 +283,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     appendRewardDetails(panel, data)
     panel.append(element('p', 'modal-subtitle', 'Export a report to help investigate cloud problems.'))
     action(panel, 'Export diagnostics', 'cloud-export-diagnostics', async () => {
-      if (!await saveJsonFile({ filename: 'trackforge-cloud-diagnostics-' + Date.now() + '.json', content: JSON.stringify(report(syncInfo?.()), null, 2) })) {
+      if (!await saveJsonFile({ filename: `trackforge-cloud-diagnostics-${Date.now()}.json`, content: JSON.stringify(report(syncInfo?.()), null, 2) })) {
         throw new Error('Could not export cloud diagnostics.')
       }
     }, true)

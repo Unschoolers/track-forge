@@ -4,8 +4,8 @@ import { createPaintHistory } from '@/ui/components/paintHistory'
 import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 
 const tx = (sequence: number, delta: PaintTransaction['delta'], type: PaintTransaction['type']): PaintTransaction => ({
-  id: 'paint:test:' + sequence, sequence, timestamp: 500, kind: 'paint-transaction', schemaVersion: 1,
-  economyVersion: 1, type, sourceId: 'test:' + sequence, delta,
+  id: `paint:test:${sequence}`, sequence, timestamp: 500, kind: 'paint-transaction', schemaVersion: 1,
+  economyVersion: 1, type, sourceId: `test:${sequence}`, delta,
 })
 
 it('renders exact committed colors and pages older transactions only on demand', async () => {

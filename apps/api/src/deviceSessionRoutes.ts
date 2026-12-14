@@ -24,7 +24,7 @@ async function refreshSession(store: SessionStore, body: Record<string, unknown>
     userId => measure('deletion-check', () => requireAccountNotDeleting(config, userId))))
   const reply = response(200, result, origin)
   return { ...reply, headers: { ...reply.headers,
-    'Server-Timing': [...durations].map(([metric, duration]) => metric + ';dur=' + Math.round(duration)).join(', '),
+    'Server-Timing': [...durations].map(([metric, duration]) => `${metric};dur=${Math.round(duration)}`).join(', '),
     ...(origin ? { 'Access-Control-Expose-Headers': 'Server-Timing' } : {}),
   } }
 }

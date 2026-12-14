@@ -77,7 +77,7 @@ function createWeeklyFeature(snapshot: QuestSnapshot): HTMLElement {
   const weeklyCopy = element('div', 'quest-weekly-copy')
   weeklyCopy.append(element('span', 'quest-weekly-kicker', 'THIS WEEK'),
     element('strong', undefined, `${featuredLabel} paint boost`),
-    element('span', undefined, 'Weekly rewards: ' + featuredLabel + ' paints only'))
+    element('span', undefined, `Weekly rewards: ${featuredLabel} paints only`))
   weeklyFeature.append(featuredCar, weeklyCopy,
     element('span', 'quest-daily-eligibility', 'Daily · all cars'))
   return weeklyFeature
@@ -107,7 +107,7 @@ function createQuestPeriodSection(period: QuestPeriod, progress: QuestProgress, 
 
 function createQuestRewardRow(progress: QuestProgress, period: QuestPeriod, reward: QuestReward,
   claim: (request: QuestClaim) => void): HTMLElement {
-  const row = element('div', 'quest-row' + (reward === 'bonus' ? ' quest-bonus' : ''))
+  const row = element('div', `quest-row${reward === 'bonus' ? ' quest-bonus' : ''}`)
   const detail = element('div', 'quest-detail')
   const complete = completedQuests(progress, period)
   const bonusReady = claimableRewards(progress, period).includes('bonus')
@@ -190,7 +190,7 @@ function createQuestToolbar(ledger: QuestSnapshot['ledger'], pending: number, re
 
 function appendQuestSyncStatus(view: HTMLElement, snapshot: QuestSnapshot, reconnect?: () => void): void {
   if (snapshot.source !== 'cloud') return
-  const status = element('p', 'quest-sync-status' + (snapshot.error ? ' quest-sync-status--error' : ''))
+  const status = element('p', `quest-sync-status${snapshot.error ? ' quest-sync-status--error' : ''}`)
   status.setAttribute(snapshot.error ? 'role' : 'aria-live', snapshot.error ? 'alert' : 'polite')
   status.textContent = snapshot.error ? `Sync issue · ${snapshot.error}` : snapshot.readOnly ? 'Syncing account progress…' : 'Synced to your account'
   view.append(status)
@@ -207,7 +207,7 @@ function liveEventDuration(milliseconds: number): string {
 function liveEventObjective(event: LiveEventProgress): string {
   const verb = event.challenge.objective === 'win' ? 'Win' : 'Finish'
   const races = event.challenge.target + (event.challenge.target === 1 ? ' race' : ' races')
-  return verb + ' ' + races + (event.challenge.car ? ' using the ' + event.challenge.car + ' car' : '')
+  return `${verb} ${races}${event.challenge.car ? ` using the ${event.challenge.car} car` : ''}`
 }
 
 function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) => void) | undefined, now: number): HTMLElement {
@@ -221,7 +221,7 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
   const progress = element('progress', 'live-event-progress')
   progress.max = event.challenge.target
   progress.value = Math.min(event.count, event.challenge.target)
-  progress.setAttribute('aria-label', event.title + ' progress')
+  progress.setAttribute('aria-label', `${event.title} progress`)
   const copy = element('div', 'live-event-copy')
   const color = event.challenge.rewardColor
   const colorLabel = PAINT_COLORS[color].label
@@ -229,20 +229,20 @@ function createLiveEventRow(event: LiveEventProgress, claim: ((eventId: string) 
   const rarity = paintRarity(owner, color)
   copy.append(element('h4', 'live-event-title', event.title),
     element('p', 'live-event-objective', liveEventObjective(event)),
-    element('p', 'live-event-reward', event.challenge.rewardCount + ' × ' + owner.charAt(0).toUpperCase() + owner.slice(1) + ' · ' + rarity + ' · ' + colorLabel + ' paint'),
-    element('p', 'live-event-progress-label', event.count + '/' + event.challenge.target + ' complete'))
+    element('p', 'live-event-reward', `${event.challenge.rewardCount} × ${owner.charAt(0).toUpperCase()}${owner.slice(1)} · ${rarity} · ${colorLabel} paint`),
+    element('p', 'live-event-progress-label', `${event.count}/${event.challenge.target} complete`))
   let status: string
   if (claimed) status = 'Reward claimed'
   else if (complete && expired) status = 'Claim window ended'
-  else if (complete && now > endsAt) status = 'Reward ready · claim within ' + liveEventDuration(endsAt + CLAIM_GRACE_MS - now)
+  else if (complete && now > endsAt) status = `Reward ready · claim within ${liveEventDuration(endsAt + CLAIM_GRACE_MS - now)}`
   else if (claimable) status = 'Reward ready to claim'
-  else if (now < event.startsAt) status = 'Starts ' + new Date(event.startsAt).toLocaleString()
-  else if (now <= endsAt) status = 'Ends in ' + liveEventDuration(endsAt - now)
+  else if (now < event.startsAt) status = `Starts ${new Date(event.startsAt).toLocaleString()}`
+  else if (now <= endsAt) status = `Ends in ${liveEventDuration(endsAt - now)}`
   else status = 'Event ended'
   row.append(copy, progress, element('p', 'live-event-status', status))
   if (claimable && claim) {
-    const action = createMenuAction('Claim reward', 'claim-live-event-' + event.id, () => claim(event.id), 'primary')
-    action.setAttribute('aria-label', 'Claim event reward: ' + event.title)
+    const action = createMenuAction('Claim reward', `claim-live-event-${event.id}`, () => claim(event.id), 'primary')
+    action.setAttribute('aria-label', `Claim event reward: ${event.title}`)
     row.append(action)
   }
   return row

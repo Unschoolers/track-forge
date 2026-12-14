@@ -4,7 +4,7 @@ import { paintEconomyIssues, summarizePaintEconomy } from '@/domain/progression/
 
 const sourceId = 'driver:level:2'
 const receipt = {
-  id: 'paint:' + sourceId, kind: 'paint-transaction', schemaVersion: 1,
+  id: `paint:${sourceId}`, kind: 'paint-transaction', schemaVersion: 1,
   economyVersion: 1, sequence: 2, timestamp: 1000, type: 'driver-level-reward',
   sourceId, driverLevels: { from: 1, to: 2 }, delta: { cyan: 5, turquoise: 5 },
 }

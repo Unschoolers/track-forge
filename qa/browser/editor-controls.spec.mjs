@@ -71,7 +71,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
     await page.goto('/?qa')
     await enterTrackForge(page)
     await page.getByRole('button', { name: 'Create', exact: true }).click()
-    await page.getByRole('button', { name: 'Edit ' + EDITOR_FIXTURE_NAME, exact: true }).click()
+    await page.getByRole('button', { name: `Edit ${EDITOR_FIXTURE_NAME}`, exact: true }).click()
 
     const editor = page.locator('[data-screen="editor"]')
     await expect(editor).toBeVisible()
@@ -108,7 +108,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
     if (width === 390) {
       const menu = page.locator('.editor-menu-modal')
       for (const action of ['menu-save', 'menu-rename', 'menu-share', 'menu-save-as', 'menu-race', 'editor-home', 'close-dialog']) {
-        const lens = menu.locator('[data-action="' + action + '"] > lg-panel .lg-surface__glass')
+        const lens = menu.locator(`[data-action="${action}"] > lg-panel .lg-surface__glass`)
         await expect(lens).toHaveCSS('filter', /url\(/)
         await expect(lens).not.toHaveCSS('display', 'none')
       }
@@ -117,7 +117,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       const share = page.locator('.track-share-modal')
       await expect(share).toBeVisible()
       for (const action of ['share-nearby', 'share-export', 'share-cancel', 'close-dialog']) {
-        await expect(share.locator('[data-action="' + action + '"] > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+        await expect(share.locator(`[data-action="${action}"] > lg-panel .lg-surface__glass`)).toHaveCSS('filter', /url\(/)
       }
       await share.locator('[data-action="share-cancel"]').click()
       await expect(menu).toBeVisible()
@@ -162,11 +162,11 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       await page.reload()
       await enterTrackForge(page)
       await page.getByRole('button', { name: 'Create', exact: true }).click()
-      await page.getByRole('button', { name: 'Edit ' + EDITOR_FIXTURE_NAME, exact: true }).click()
+      await page.getByRole('button', { name: `Edit ${EDITOR_FIXTURE_NAME}`, exact: true }).click()
       await expect.poll(async () => (await readTrack()).environmentId).toBe('cityscape')
       await expect.poll(async () => (await readDraft()).scenery).toEqual(moved)
       await page.getByRole('button', { name: 'Race', exact: true }).click()
-      const track = page.getByRole('button', { name: 'Race ' + EDITOR_FIXTURE_NAME, exact: true })
+      const track = page.getByRole('button', { name: `Race ${EDITOR_FIXTURE_NAME}`, exact: true })
       // Biome identity is now a compact dot; map previews must remain transparent.
       await expect(track.locator('svg.track-preview')).toHaveAttribute('data-environment', 'cityscape')
       await expect(track.locator('svg.track-preview')).not.toHaveAttribute('style', /background-color/)
