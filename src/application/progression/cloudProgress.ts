@@ -4,6 +4,7 @@ import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
 import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
+import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isTrackTag } from '@/domain/track/trackDiscovery'
@@ -784,6 +785,14 @@ export class CloudProgressClient implements CloudProgressPort {
       const mine = legacy.entries.find(entry => entry.mine)
       if (!mine) throw new Error('Cup rank is unavailable from this API version.')
       return { ranking: CUP_RANKING, rank: legacy.entries.filter(entry => entry.timeMs < mine.timeMs).length + 1 }
+    }, signal)
+  }
+
+  weeklyCupConfiguration(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
+    return this.accountRequest(`weekly-cup?week=${week}`, { method: 'GET' }, async response => {
+      const config = decodeWeeklyCupConfiguration(await response.json())
+      if (!config || config.snapshot.week !== week) throw new Error('Invalid Weekly Cup configuration.')
+      return config
     }, signal)
   }
 
