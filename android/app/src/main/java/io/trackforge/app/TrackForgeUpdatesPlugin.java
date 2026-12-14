@@ -47,8 +47,53 @@ public class TrackForgeUpdatesPlugin extends Plugin {
     static boolean isOfficialUpdateUrl(String url, String version, String channel) {
         if (url == null || version == null || !RELEASE_TAG.matcher(version).matches()) return false;
         if (!"production".equals(channel) && !"preview".equals(channel)) return false;
+        return url.equals(officialUpdateUrl(version, channel));
+    }
+
+    private static String officialUpdateUrl(String version, String channel) {
         String asset = "preview".equals(channel) ? "trackforge-preview.apk" : "trackforge-debug.apk";
-        return url.equals("https://github.com/Unschoolers/track-forge/releases/download/" + version + "/" + asset);
+        return "https://github.com/Unschoolers/track-forge/releases/download/" + version + "/" + asset;
+    }
+
+    static String downloadReason(int status, int reason) {
+        if (status == DownloadManager.STATUS_PAUSED) {
+            switch (reason) {
+                case DownloadManager.PAUSED_WAITING_FOR_NETWORK: return "Waiting for network";
+                case DownloadManager.PAUSED_QUEUED_FOR_WIFI: return "Waiting for Wi-Fi";
+                case DownloadManager.PAUSED_WAITING_TO_RETRY: return "Android is waiting to retry";
+                default: return "Android paused the download";
+            }
+        }
+        if (status != DownloadManager.STATUS_FAILED) return "";
+        switch (reason) {
+            case DownloadManager.ERROR_INSUFFICIENT_SPACE: return "Not enough storage";
+            case DownloadManager.ERROR_FILE_ALREADY_EXISTS: return "A download file already exists";
+            case DownloadManager.ERROR_FILE_ERROR: return "Android could not write the file";
+            case DownloadManager.ERROR_TOO_MANY_REDIRECTS: return "Too many download redirects";
+            case DownloadManager.ERROR_CANNOT_RESUME: return "Android could not resume the download";
+            case DownloadManager.ERROR_HTTP_DATA_ERROR: return "Network transfer failed";
+            case DownloadManager.ERROR_DEVICE_NOT_FOUND: return "Download storage unavailable";
+            default: return reason >= 400 && reason < 600 ? "HTTP " + reason : "Android download failed";
+        }
+    }
+
+    @PluginMethod
+    public void openBrowser(PluginCall call) {
+        String version = call.getString("version");
+        try {
+            String channel = updateChannel(installedMetadata());
+            if (version == null || !RELEASE_TAG.matcher(version).matches()) {
+                call.reject("Invalid official Track Forge release version.");
+                return;
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(officialUpdateUrl(version, channel)));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (RuntimeException | PackageManager.NameNotFoundException error) {
+            call.reject("Could not open official APK download: " + error.getMessage(), error);
+        }
     }
 
     private PackageInfo installedMetadata() throws PackageManager.NameNotFoundException {
@@ -119,7 +164,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
         }
     }
 
-    /** Download Manager owns the public download; the installer needs a private, readable copy. */
+    /** Download Manager owns the download; the installer needs a private, readable copy. */
     static File stagedFile(Context context, long downloadId) {
         if (downloadId <= 0) throw new IllegalArgumentException("Invalid download ID.");
         return new File(new File(context.getCacheDir(), "updates"), "trackforge-" + downloadId + ".apk");
@@ -166,7 +211,10 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
             long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
             int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
             JSObject result = new JSObject();
+            result.put("reason", reason);
+            result.put("reasonMessage", downloadReason(status, reason));
             result.put("downloadId", id);
             result.put("version", getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VERSION, ""));
             result.put("downloaded", downloaded);
@@ -319,7 +367,9 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             request.setDescription("Game update APK");
             request.setMimeType("application/vnd.android.package-archive");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "trackforge-" + channel + "-" + version + ".apk");
+            // App-scoped storage avoids collisions with browser downloads and other apps.
+            request.setDestinationInExternalFilesDir(getContext(), Environment.DIRECTORY_DOWNLOADS,
+                    "trackforge-" + channel + "-" + version + ".apk");
             DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
             if (manager == null) {
                 call.reject("Android Download Manager is unavailable.");

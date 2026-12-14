@@ -1,6 +1,7 @@
 package io.trackforge.app;
 
 import static org.junit.Assert.*;
+import android.app.DownloadManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.ByteArrayInputStream;
@@ -101,6 +102,17 @@ public class TrackForgeUpdatesPluginTest {
             prefs.edit().clear().commit();
             staged.delete();
         }
+    }
+
+    @Test public void reportsDownloadFailuresAndNetworkPauses() {
+        assertEquals("Not enough storage", TrackForgeUpdatesPlugin.downloadReason(
+                DownloadManager.STATUS_FAILED, DownloadManager.ERROR_INSUFFICIENT_SPACE));
+        assertEquals("HTTP 403", TrackForgeUpdatesPlugin.downloadReason(
+                DownloadManager.STATUS_FAILED, 403));
+        assertEquals("Waiting for network", TrackForgeUpdatesPlugin.downloadReason(
+                DownloadManager.STATUS_PAUSED, DownloadManager.PAUSED_WAITING_FOR_NETWORK));
+        assertEquals("", TrackForgeUpdatesPlugin.downloadReason(
+                DownloadManager.STATUS_PENDING, 0));
     }
 
     @Test public void officialDownloadUrlsAreBoundToChannel() {
