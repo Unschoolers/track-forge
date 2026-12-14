@@ -31,6 +31,16 @@ const strictQualityPaths = [
   'src/infrastructure/feedback/webAudioAdapter.ts',
   'src/application/library/trackLibraryTransactions.ts',
   'src/ui/uiHost.ts',
+  'qa/browser/weather-render-fixture.mjs',
+  'qa/test-audit/summarize-scope.mjs',
+  'src/main.ts',
+  'src/ui/menu/editorGlass.ts',
+  'src/ui/components/lightingToggle.ts',
+  'qa/perf/terrain-index.mjs',
+  'qa/perf/track-profile.mjs',
+  'qa/lanes/options.ts',
+  'qa/lanes/emileRecovery.benchmark.ts',
+  'qa/visual/race-sun.mjs',
 ]
 
 function sourceFiles(paths = []) {
@@ -65,7 +75,7 @@ const checker = new ESLint({
       },
     },
     {
-      files: strictQualityPaths.map(path => path.endsWith('.ts') ? path : `${path}/**`),
+      files: strictQualityPaths.map(path => sourceExtension.test(path) ? path : `${path}/**`),
       rules: {
         'max-lines-per-function': 'error',
         'max-depth': 'error',
@@ -133,7 +143,7 @@ const strictProbeSource = [
 ].join('\n')
 const strictRules = ['max-lines-per-function', 'max-depth', 'max-params']
 for (const path of strictQualityPaths) {
-  const filePath = path.endsWith('.ts') ? path : `${path}/quality-probe.ts`
+  const filePath = sourceExtension.test(path) ? path : `${path}/quality-probe.ts`
   const [strictProbe] = await checker.lintText(strictProbeSource, { filePath })
   if (strictProbe?.messages.some(message => message.fatal) ||
       !strictRules.every(rule => strictProbe?.messages.some(message => message.ruleId === rule && message.severity === 2))) {
