@@ -8,7 +8,7 @@ import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { HttpError, response } from './http.js'
 import { cupPublicationReleasePolicy } from './cupPublicationRelease.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
-import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
+import { activeCupWeek, isAdvancedSelection, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 
 async function calendarSlot(config: ApiConfig, week: number, current: number): Promise<AdminCupCalendarSlot> {
   const manifest = await readCupManifest(config, week)
@@ -16,12 +16,12 @@ async function calendarSlot(config: ApiConfig, week: number, current: number): P
     const configuration = await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
       revision: manifest.revision, snapshot: manifest.snapshot,
       ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
-    const admission = configuration.effectiveWindow && manifest.admission === 'open' ? 'locked' : manifest.admission
+    const admission = (week === current && await isAdvancedSelection(config, week)) && manifest.admission === 'open' ? 'locked' : manifest.admission
     return { admission, cancelAvailable: week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration }
   }
   const snapshot = weeklyCup(week)
   return { admission: week === current ? 'legacy' : 'automatic',
-    configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'bundled', revision: cupSnapshotRevision(snapshot), snapshot } }
+    configuration: await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'bundled', revision: cupSnapshotRevision(snapshot), snapshot }) }
 }
 
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {

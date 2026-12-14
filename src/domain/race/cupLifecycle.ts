@@ -1,4 +1,5 @@
-import { isWeeklyCupId } from './cupLeaderboard.js'
+import { decodeCalendarAdjustments, type CupCalendarAdjustment } from './cupCalendarAdjustment.js'
+import { isWeeklyCupId, WEEKLY_CUP_START } from './cupLeaderboard.js'
 import type { EarlyCupAdvance, CupScheduleSlot } from './cupEarlyAdvance.js'
 
 const DAY = 86_400_000
@@ -18,6 +19,8 @@ export interface CupLifecycle {
   readonly week: number
   readonly writers: readonly CupWriter[]
   readonly advanceToken: string | null
+  /** Calendar authority, stored only on the fixed inaugural-week lifecycle row. */
+  readonly calendarAdjustments?: readonly CupCalendarAdjustment[]
   readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance; readonly frozenTimes?: readonly number[] } | null
 }
 
@@ -82,7 +85,10 @@ export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
   const committed = decodeCommit(value.committed, week)
   if (committed === undefined || (value.advanceToken !== null && (writers.length > 0 || committed))) return
   if (committed && writers.some(writer => writer.week !== committed.plan.next.week || writer.purpose !== 'score' || writer.token === committed.token)) return
-  return { week, writers, advanceToken: value.advanceToken, committed }
+  const calendarAdjustments = value.calendarAdjustments === undefined ? undefined : decodeCalendarAdjustments(value.calendarAdjustments)
+  if (value.calendarAdjustments !== undefined && (week !== WEEKLY_CUP_START || !calendarAdjustments)) return
+  return { week, writers, advanceToken: value.advanceToken, committed,
+    ...(calendarAdjustments === undefined ? {} : { calendarAdjustments }) }
 }
 /** Only reservations that have never crossed the durable mutation boundary can
  * be reclaimed. A paused caller must CAS its token into writing before I/O. */

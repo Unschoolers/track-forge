@@ -6,12 +6,14 @@ import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { HttpError } from './http.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { cupAdvanceReleasePolicy } from './cupPublicationRelease.js'
+import { readCalendarAdjustments } from './cupEffectiveSchedule.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 
 /** Read-only planning against the authoritative selected manifests.
  * Never creates a Cup or settles any rewards. A later commit must re-read and
  * fence both selections; this preview is not permission to change the schedule. */
 export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
+  if ((await readCalendarAdjustments(config)).length) throw new HttpError(409, 'Use Edit end date on the adjusted calendar.')
   const week = weeklyCupId(now)
   if (!isWeeklyCupId(week)) throw new HttpError(409, 'No active Weekly Cup.')
   const lifecycle = await readCupLifecycle(config, week)

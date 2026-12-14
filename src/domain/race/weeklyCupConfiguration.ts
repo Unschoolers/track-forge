@@ -15,6 +15,7 @@ export interface WeeklyCupConfiguration {
   readonly source: 'bundled' | 'published'
   readonly snapshot: CupSnapshot
   readonly effectiveWindow?: CupEffectiveWindow
+  readonly calendarAdjusted?: true
   /** Presentation only; the immutable snapshot and its revision are unchanged. */
   readonly displayTitle?: string
 }
@@ -57,11 +58,15 @@ export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
     startsAt, endsAt, reward, podiumReward }
 }
 
-function decodeEffectiveWindow(value: unknown, snapshot: CupSnapshot): CupEffectiveWindow | undefined {
+function decodeEffectiveWindow(value: unknown, snapshot: CupSnapshot, adjusted: boolean): CupEffectiveWindow | undefined {
   if (!object(value) || typeof value.startsAt !== 'number' || typeof value.endsAt !== 'number' ||
       !Number.isSafeInteger(value.startsAt) || !Number.isSafeInteger(value.endsAt) ||
-      value.startsAt <= snapshot.startsAt - 7 * DAY_MS || value.startsAt > snapshot.startsAt ||
-      value.endsAt <= snapshot.startsAt || value.endsAt > snapshot.endsAt || value.endsAt <= value.startsAt) return
+      value.endsAt <= value.startsAt) return
+  if (adjusted) {
+    if (value.startsAt <= 0 || value.startsAt > snapshot.startsAt || value.endsAt > snapshot.endsAt ||
+        value.endsAt - value.startsAt > 14 * DAY_MS || value.endsAt % DAY_MS !== 0) return
+  } else if (value.startsAt <= snapshot.startsAt - 7 * DAY_MS || value.startsAt > snapshot.startsAt ||
+      value.endsAt <= snapshot.startsAt || value.endsAt > snapshot.endsAt) return
   return { startsAt: value.startsAt, endsAt: value.endsAt }
 }
 
@@ -71,12 +76,13 @@ export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfigura
       (value.source !== 'bundled' && value.source !== 'published')) return undefined
   const snapshot = decodeCupSnapshot(value.snapshot)
   if (!snapshot) return undefined
-  const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot)
+  if (value.calendarAdjusted !== undefined && (value.calendarAdjusted !== true || value.effectiveWindow === undefined)) return
+  const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot, value.calendarAdjusted === true)
   if (value.effectiveWindow !== undefined && !effectiveWindow) return undefined
   const displayTitle = value.displayTitle
   if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
   return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: value.revision, source: value.source, snapshot,
-    ...(effectiveWindow ? { effectiveWindow } : {}), ...(displayTitle === undefined ? {} : { displayTitle }) }
+    ...(effectiveWindow ? { effectiveWindow } : {}), ...(value.calendarAdjusted === true ? { calendarAdjusted: true as const } : {}), ...(displayTitle === undefined ? {} : { displayTitle }) }
 }
 
 /** Canonical bytes used by the server to identify an exact ruleset.
