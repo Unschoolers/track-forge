@@ -29,6 +29,13 @@ const strictQualityPaths = [
   'src/application/race/rankedRaceFlow.ts',
   'src/application/progression/personalSyncReconciliation.ts',
   'src/infrastructure/feedback/webAudioAdapter.ts',
+  'src/ui/modals/optionsModal.ts',
+  'src/ui/modals/optionsContracts.ts',
+  'src/ui/modals/optionsTabs.ts',
+  'src/ui/modals/optionsPreferences.ts',
+  'src/ui/modals/optionsAndroidUpdates.ts',
+  'src/ui/modals/optionsUpdates.ts',
+  'src/ui/modals/optionsUpdateShared.ts',
   'src/application/library/trackLibraryTransactions.ts',
   'src/ui/uiHost.ts',
 ]
