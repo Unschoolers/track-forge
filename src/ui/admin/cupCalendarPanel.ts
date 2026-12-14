@@ -1,4 +1,6 @@
 import { decodeAdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
+import { confirmCupRelease } from './cupPublicationPreview'
+import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { CAR_SPECS } from '@/domain/config'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -13,7 +15,7 @@ const labels = {
   closed: 'Closed',
 } as const
 
-function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, selectDate: (date: string) => void): HTMLElement {
+function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, selectDate: (date: string) => void, cancel?: () => void): HTMLElement {
   const { configuration, admission } = slot
   const cup = configuration.snapshot
   const date = new Date(cup.startsAt).toISOString().slice(0, 10)
@@ -29,10 +31,22 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
   if (admission === 'open' || (!active && admission === 'automatic')) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
+  if (cancel) card.append(button('Cancel scheduled Cup', 'admin-cup-cancel', cancel, 'tf-menu-action button-danger'))
   return card
 }
 
-export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void) {
+function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPolicy | null | undefined,
+  cancel: ((body: Record<string, unknown>) => void) | undefined): (() => void) | undefined {
+  if (!slot.cancelAvailable || !policy || !cancel) return undefined
+  const { revision, snapshot } = slot.configuration
+  return () => {
+    if (confirmCupRelease(policy, 'Cancel ' + snapshot.title + ' and restore the automatic rotation?'))
+      cancel({ action: 'cancel-scheduled', week: snapshot.week, revision, confirmed: revision,
+        releasePolicy: policy, releaseVerified: true })
+  }
+}
+
+export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void) {
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
   const status = element('p', 'admin-muted', 'Loading calendar…')
   status.setAttribute('role', 'status')
@@ -48,9 +62,11 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       if (!calendar) throw new Error('Invalid calendar response.')
       if (!current() || token !== generation) return
       const cards = calendar.slots.map((slot, index) => slotCard(slot, index === 0,
-        calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car, selectDate))
+        calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car, selectDate,
+        cancellationAction(slot, calendar.releasePolicy, cancel)))
       grid.replaceChildren(...cards)
-      status.textContent = 'Publication not available until the compatible-client rollout is verified.'
+      status.textContent = calendar.releasePolicy ? 'Publishing requires verified practice and release confirmation.' :
+        'Publication unavailable until both compatible client minimum versions are enforced.'
     } catch (error) {
       if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
     }
