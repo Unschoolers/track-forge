@@ -8,14 +8,12 @@ import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { TrackValidationResult } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { classifyGhostDuration, TRACK_TAGS } from '@/domain/track/trackDiscovery'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import { formatRaceTime } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
-import { createTrackSummary } from '@/ui/components/trackSummary'
+import { createMarketCard } from './trackMarketCard'
 import { createMarketFilters, createMarketSearch } from './trackMarketFilters'
 
 function errorMessage(error: unknown): string {
@@ -31,11 +29,6 @@ function statusLine(): HTMLParagraphElement {
   const status = element('p', 'market-status modal-subtitle')
   status.setAttribute('role', 'status')
   return status
-}
-
-function formatGhostTime(seconds: number): string {
-  const durationClass = classifyGhostDuration(seconds)
-  return durationClass === 'unknown' ? 'Time unavailable' : formatRaceTime(seconds) + ' · ' + durationClass
 }
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
@@ -341,8 +334,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     pageLabel.textContent = 'Page ' + (pageIndex + 1)
     renderCards()
   }
-  function importAction(item: PublicTrackListing, intent: 'race' | 'save'): HTMLButtonElement {
-    const invoke = () => run(async refreshCatalog => {
+  function downloadItem(item: PublicTrackListing, intent: 'race' | 'save'): void {
+    run(async refreshCatalog => {
         const downloaded = await downloadPublicTrack(item.trackId)
         if (!current()) throw new Error('Download cancelled because the account or screen changed.')
         if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
@@ -364,93 +357,31 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           if (current()) status.textContent = 'Imported a read-only copy to your library.'
         }
       }, true)
-    const action = intent === 'race'
-      ? createMenuAction('Race', 'market-race-' + item.trackId, invoke, 'primary')
-      : iconAction('Save to library', 'bookmark', 'market-download-' + item.trackId, invoke, 'market-card-save')
-    action.disabled = busy
-    action.setAttribute('aria-label', (intent === 'race' ? 'Race ' : 'Save to library: ') + item.name)
-    return action
   }
   function canShowCardSafety(): boolean {
     return Boolean(!creator || canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator)
   }
-  function createMarketSummary(item: PublicTrackListing): HTMLElement {
-    const creatorAction = !creator ? button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link') : undefined
-    if (creatorAction) {
-      creatorAction.setAttribute('aria-label', 'More circuits by ' + item.author)
-      creatorAction.disabled = busy
-      creatorAction.title = item.author
-    }
-    const summary = createTrackSummary({ ...(item.preview ? { path: item.preview, environmentId: item.preview.environmentId } : {}), title: item.name, author: item.author,
-      ...(item.ghostTime !== undefined ? { ghostTime: 'Ghost · ' + formatGhostTime(item.ghostTime), ghostClass: 'market-ghost-time' } : {}),
-      ...(creatorAction ? { authorAction: creatorAction } : {}) })
-    const identityMeta = element('span', 'market-identity-meta')
-    const ghost = summary.copy.querySelector('.market-ghost-time')
-    if (item.shortCode) identityMeta.append(element('span', 'market-track-code', '#' + item.shortCode))
-    if (ghost) {
-      ghost.textContent = ghost.textContent?.replace(/^Ghost · /, '') ?? ''
-      identityMeta.append(ghost)
-    }
-    if (identityMeta.childElementCount) summary.copy.append(identityMeta)
-    if (item.tags?.length) {
-      const metadata = element('details', 'market-track-metadata')
-      metadata.append(element('summary', 'market-track-metadata-toggle', 'Track details'),
-        element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
-      summary.copy.append(metadata)
-    }
-    const content = createUiSurface('div', 'track-card-select market-card-content', 'dense')
-    content.append(summary.preview, summary.copy)
-    return content
-  }
-  function createMarketVotes(item: PublicTrackListing): HTMLElement {
-    const votes = element('div', 'market-votes')
-    votes.setAttribute('role', 'group')
-    votes.setAttribute('aria-label', 'Vote for ' + item.name)
-    for (const [label, value] of [['↑', 1], ['↓', -1]] as const) {
-      const control = button(label, 'market-vote-' + (value === 1 ? 'up-' : 'down-') + item.trackId, () => run(async () => {
-        const next: PublicTrackVote = item.myVote === value ? 0 : value
-        if (!marketClient.votePublicTrack) throw new Error('Track voting unavailable.')
-        const updated = await marketClient.votePublicTrack(item.trackId, item.revision, next)
-        if (!current()) throw new Error('Account or screen changed.')
-        const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
-        if (index >= 0) items[index] = updated
-        // Top is server-ranked, not a client sort of a partially loaded page.
-        if (sort === 'top') {
-          await load()
-          resetPagination()
-        } else status.textContent = ''
-      }), 'setup-choice market-vote')
-      control.setAttribute('aria-label', (value === 1 ? 'Upvote ' : 'Downvote ') + item.name)
-      control.setAttribute('aria-pressed', String(item.myVote === value))
-      control.classList.toggle('active', item.myVote === value)
-      control.disabled = busy || item.isOwner || !marketClient.votePublicTrack
-      if (value === -1) {
-        const score = element('span', 'market-score', String(item.score))
-        score.setAttribute('aria-label', 'Score ' + item.score)
-        votes.append(score)
-      }
-      votes.append(control)
-    }
-    return votes
-  }
-  function createMarketCard(item: PublicTrackListing): HTMLElement {
-    const row = createUiSurface('article', 'track-card market-card')
-    const actions = element('div', 'market-track-actions')
-    if (item.isOwner) {
-      actions.append(element('span', 'market-owned-label', 'Published by you · Score ' + item.score))
-    } else {
-      actions.append(importAction(item, 'race'), importAction(item, 'save'), createMarketVotes(item))
-      if (canShowCardSafety()) {
-        row.classList.add('market-card-with-safety')
-        row.classList.toggle('market-card-expanded', safetyItem === item.trackId)
-        actions.append(safetyControls(item))
-      }
-    }
-    row.append(createMarketSummary(item), actions)
-    return row
+  function voteItem(item: PublicTrackListing, next: PublicTrackVote): void {
+    run(async () => {
+      if (!marketClient.votePublicTrack) throw new Error('Track voting unavailable.')
+      const updated = await marketClient.votePublicTrack(item.trackId, item.revision, next)
+      if (!current()) throw new Error('Account or screen changed.')
+      const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
+      if (index >= 0) items[index] = updated
+      // Top is server-ranked, not a client sort of a partially loaded page.
+      if (sort === 'top') {
+        await load()
+        resetPagination()
+      } else status.textContent = ''
+    })
   }
   function renderCards(): void {
-    list.replaceChildren(...items.map(createMarketCard))
+    list.replaceChildren(...items.map(item => createMarketCard(item, {
+      busy, changeCreator: creator ? undefined : changeCreator, download: downloadItem,
+      vote: marketClient.votePublicTrack ? voteItem : undefined,
+      safety: canShowCardSafety() ? safetyControls : undefined,
+      expanded: safetyItem === item.trackId,
+    })))
   }
   render()
   queueMicrotask(() => run(() => load()))
