@@ -2,7 +2,7 @@ import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementRewar
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { cardRewardReveal, seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
-import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START, resolveWeeklyCupFromCalendar } from '@/domain/race/cupLeaderboard'
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
@@ -319,5 +319,20 @@ it('previews common paint odds that award the swapped Blue and Green colors', ()
     const common = CAR_PALETTE[car][0]
     expect(PAINT_COLORS[common].label).toBe(expectedColor)
     expect(inventory[common]).toBe(1)
+  }
+})
+
+it('keeps the visible rotation preview consistent with explicit resolution of the bundled calendar', () => {
+  const panel = createFeatureLabPanel([])
+  const rotation = panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')
+  const next = panel.querySelector<HTMLButtonElement>('[data-action="lab-rotation-next"]')
+  if (!rotation || !next) throw new Error('Missing weekly rotation preview')
+  const calendar = compileWeeklyEvents(WEEKLY_EVENTS)
+  for (let offset = 0; offset < 9; offset++) {
+    const cup = resolveWeeklyCupFromCalendar(WEEKLY_CUP_START + offset * 7, calendar)
+    expect(rotation.textContent).toContain(cup.title)
+    expect(rotation.textContent?.toLowerCase()).toContain(cup.car)
+    expect([...rotation.querySelectorAll<HTMLElement>('[data-track-id]')].map(row => row.dataset.trackId)).toEqual(cup.trackIds)
+    next.click()
   }
 })
