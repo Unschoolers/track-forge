@@ -20,3 +20,9 @@ export const HTTP_STATUS = {
   internalServerError: 500,
   serviceUnavailable: 503,
 } as const
+
+const HTTP_REDIRECTION_START = 300
+
+export function isHttpSuccess(status: number): boolean {
+  return status >= HTTP_STATUS.ok && status < HTTP_REDIRECTION_START
+}
