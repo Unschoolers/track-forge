@@ -11,7 +11,7 @@ export function decodeCupPracticeDefinition(value: unknown, draftId: string): Cu
   if (!object(value) || value.draftId !== draftId || !Array.isArray(value.rounds) || value.rounds.length !== 3)
     throw new Error('Invalid private Cup definition.')
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
-  if (!configuration || configuration.source !== 'published' || !configuration.snapshot.trackIds.every(isRemoteCupCourseId))
+  if (configuration?.source !== 'published' || !configuration.snapshot.trackIds.every(isRemoteCupCourseId))
     throw new Error('Invalid private Cup configuration.')
   const courseDigests = value.rounds.map((round, index) => {
     if (!object(round) || round.trackId !== configuration.snapshot.trackIds[index] || !isDigest(round.contentDigest))
