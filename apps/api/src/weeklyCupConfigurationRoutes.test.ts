@@ -7,6 +7,7 @@ import { HttpError } from './http.js'
 import { historicalCupManifest } from './historicalCupManifest.js'
 import { weeklyCupConfigurationHandler } from './weeklyCupConfigurationRoutes.js'
 
+vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
