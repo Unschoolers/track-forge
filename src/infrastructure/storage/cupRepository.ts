@@ -51,6 +51,8 @@ function validStoredRound(round: CircuitCup['rounds'][number]): boolean {
 }
 
 function validCupSchedule(cup: CircuitCup): boolean {
+  if (cup.weeklyRevision !== undefined && (cup.solo !== true || cup.weeklyId === undefined ||
+      typeof cup.weeklyRevision !== 'string' || !/^[a-f0-9]{64}$/.test(cup.weeklyRevision))) return false
   if (cup.trackIds !== undefined && (!validCupLineup(cup.trackIds) || cup.trackIds.length === 0)) return false
   if (cup.weeklyId !== undefined && (!cup.trackIds || !matchesWeeklyCup(cup.weeklyId, cup.trackIds))) return false
   if (cup.rewardOwner !== undefined && (cup.weeklyId === undefined || !validOwner(cup.rewardOwner))) return false
