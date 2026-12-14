@@ -8,11 +8,14 @@ export interface CloudAccountAccess {
   readonly epoch: () => number
 }
 
+export const HTTP_OK = 200
+export const HTTP_NO_CONTENT = 204
+
 /** Moderation endpoints in both the marketplace and Cup use the same acknowledgement contract. */
 export async function sendCommunityAction(request: CloudAccountRequest, path: string, method: 'POST' | 'DELETE', body?: object): Promise<void> {
   await request(path, { method, ...(body ? {
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   } : {}) }, async response => {
-    if (response.status !== 204) throw new Error('Invalid community action acknowledgement.')
+    if (response.status !== HTTP_NO_CONTENT) throw new Error('Invalid community action acknowledgement.')
   })
 }
