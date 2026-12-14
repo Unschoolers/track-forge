@@ -129,32 +129,39 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   function showRows(): void {
     list.replaceChildren()
     const visible = visibleMessages()
-    for (const message of visible) {
-      const labels = copy(message)
-      const row = createUiSurface('article', 'inbox-row', 'dense')
-      row.dataset.unread = String(message.readAt === null)
-      const date = element('time', 'inbox-date', new Date(message.createdAt).toLocaleDateString())
-      date.dateTime = new Date(message.createdAt).toISOString()
-      const heading = element('h3', 'inbox-title', labels.title)
-      const event = message.event
-      if (event.kind === 'track-challenge' && event.reaction) heading.append(' ', createRaceReaction(event.reaction))
-      if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
-      row.append(date, heading, element('p', 'inbox-description', labels.description))
-      appendEventChallenge(event, row)
-      const actions = element('div', 'inbox-actions')
-      if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, `inbox-open-${message.id}`, () => { void open(message, true) }))
-      if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
-      if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
-      appendGift(message, row, actions)
-      if (message.readAt === null) actions.append(button('Mark read', `inbox-read-${message.id}`, () => { void open(message, false) }))
-      row.append(actions)
-      list.append(row)
-    }
+    for (const message of visible) list.append(createMessageRow(message))
     const count = unread >= 8 ? '8+' : String(unread)
     newMessages.textContent = `Unread & gifts${unread ? ` · ${count} unread` : ''}`
     status.textContent = inboxStatus(visible.length, count)
     more.hidden = !cursor || (filter === 'new' && unread === 0)
     updateControls()
+  }
+
+  function createMessageRow(message: InboxMessage): HTMLElement {
+    const labels = copy(message)
+    const row = createUiSurface('article', 'inbox-row', 'dense')
+    row.dataset.unread = String(message.readAt === null)
+    const date = element('time', 'inbox-date', new Date(message.createdAt).toLocaleDateString())
+    date.dateTime = new Date(message.createdAt).toISOString()
+    const heading = element('h3', 'inbox-title', labels.title)
+    const { event } = message
+    if (event.kind === 'track-challenge' && event.reaction) heading.append(' ', createRaceReaction(event.reaction))
+    if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
+    row.append(date, heading, element('p', 'inbox-description', labels.description))
+    appendEventChallenge(event, row)
+    const actions = createMessageActions(message, event, labels.action)
+    appendGift(message, row, actions)
+    if (message.readAt === null) actions.append(button('Mark read', `inbox-read-${message.id}`, () => { void open(message, false) }))
+    row.append(actions)
+    return row
+  }
+
+  function createMessageActions(message: InboxMessage, event: InboxMessage['event'], label: string | undefined): HTMLElement {
+    const actions = element('div', 'inbox-actions')
+    if (label && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(label, `inbox-open-${message.id}`, () => { void open(message, true) }))
+    if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
+    if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
+    return actions
   }
 
   function inboxStatus(visibleCount: number, count: string): string {

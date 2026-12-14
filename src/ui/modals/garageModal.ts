@@ -349,8 +349,14 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     if (saveOnStart) raceAgain.textContent = edits || retrySaveRequired
       ? weeklyPreparation ? 'Save & start Weekly Cup' : 'Save & retry'
       : startLabel
-    status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
-      activeTab === 'reactions' ? '' : paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
+    status.textContent = footerStatus(edits, activeTab, paintSnapshot)
+  }
+
+  function footerStatus(edits: number, tab: GarageTab, snapshot: typeof initialPaint): string {
+    if (edits) return 'Unsaved tuning changes'
+    if (tab === 'performance') return 'All changes saved'
+    if (tab === 'reactions') return ''
+    return snapshot?.error ?? (snapshot?.readOnly || !snapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
   }
 
   function updateVehicleArtwork(): void {
@@ -361,35 +367,45 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     hero.style.setProperty('--garage-accent', color)
     const vintage = selected === 'yellow' && paintSnapshot?.vintageSkin === 'equipped'
     const key = `${selected}:${equipped}:${vintage}`
-    if (activeTab !== 'paint') {
-      artKey = ''
-      art.replaceChildren()
-    } else if (artKey !== key) {
-      artKey = key
-      const bitmap = getVehicleBitmap(selected)
-      const preview = !vintage && bitmap && equipped !== 'factory' ? createPaintedVehicleBitmap(bitmap, selected, equipped) : element('img')
-      preview.classList.add('garage-car-art')
-      if (preview instanceof HTMLImageElement) {
-        preview.src = vehicleBitmapUrl(selected, vintage)
-        preview.alt = vintage ? 'Vintage 1920' : spec.name
-        preview.draggable = false
-      } else {
-        preview.setAttribute('role', 'img')
-        preview.setAttribute('aria-label', `${spec.name} in ${equipped}`)
-      }
-      art.replaceChildren(preview)
-    }
+    syncVehicleArtwork({ tab: activeTab, key, previousKey: artKey, target: art, car: selected, paint: equipped, vintage, name: spec.name })
+    if (activeTab === 'paint') artKey = key
+    else artKey = ''
     title.textContent = vintage ? 'Vintage 1920' : spec.name
     role.textContent = spec.role
     description.textContent = spec.description
-    for (const [car, choice] of choices) {
-      choice.setAttribute('aria-pressed', String(car === selected))
-      const free = remaining(car)
-      const indicator = choiceStates.get(car)
-      if (indicator) indicator.textContent = free > 0 ? `+${free} free` : changed(car) ? 'Edited' : ''
-      choice.dataset.draftState = changed(car) ? 'edited' : 'ready'
-      choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : changed(car) ? 'edited' : 'ready'}`)
+    updateCarChoices(choices, choiceStates, selected, remaining, changed)
+  }
+
+  function updateCarChoices(controls: Map<CarId, HTMLButtonElement>, states: Map<CarId, HTMLElement>, selectedCar: CarId,
+    pointsRemaining: (car: CarId) => number, hasChanges: (car: CarId) => boolean): void {
+    for (const [car, choice] of controls) {
+      choice.setAttribute('aria-pressed', String(car === selectedCar))
+      const free = pointsRemaining(car), edited = hasChanges(car)
+      const indicator = states.get(car)
+      if (indicator) indicator.textContent = free > 0 ? `+${free} free` : edited ? 'Edited' : ''
+      choice.dataset.draftState = edited ? 'edited' : 'ready'
+      choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : edited ? 'edited' : 'ready'}`)
     }
+  }
+
+  function syncVehicleArtwork({ tab, key, previousKey, target, car, paint, vintage, name }: {
+    tab: GarageTab; key: string; previousKey: string; target: HTMLElement; car: CarId;
+    paint: PaintChoice; vintage: boolean; name: string
+  }): void {
+    if (tab !== 'paint') { target.replaceChildren(); return }
+    if (previousKey === key) return
+    const bitmap = getVehicleBitmap(car)
+    const preview = !vintage && bitmap && paint !== 'factory' ? createPaintedVehicleBitmap(bitmap, car, paint) : element('img')
+    preview.classList.add('garage-car-art')
+    if (preview instanceof HTMLImageElement) {
+      preview.src = vehicleBitmapUrl(car, vintage)
+      preview.alt = vintage ? 'Vintage 1920' : name
+      preview.draggable = false
+    } else {
+      preview.setAttribute('role', 'img')
+      preview.setAttribute('aria-label', `${name} in ${paint}`)
+    }
+    target.replaceChildren(preview)
   }
 
   function update(): void {

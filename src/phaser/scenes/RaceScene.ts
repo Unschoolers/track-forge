@@ -728,23 +728,29 @@ export class RaceScene extends Phaser.Scene {
   private updateTerrainVisibility(viewport: WorldBounds): void {
     this.updateTerrainChunkVisibility(viewport)
     const nextStaticWindow = terrainVisibilityWindow(viewport, this.staticGraphicsVisibilityBounds)
-    if (nextStaticWindow) {
-      this.staticGraphicsVisibilityBounds = nextStaticWindow
-      this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
-      for (const { graphics, bounds } of this.turnSignGraphics) {
-        const visible = terrainChunkVisible(bounds, nextStaticWindow)
-        if (graphics.visible !== visible) graphics.setVisible(visible)
-      }
-      for (const { graphics, bounds } of this.lampGraphics) {
-        const visible = terrainChunkVisible(bounds, nextStaticWindow)
-        if (graphics.visible !== visible) graphics.setVisible(visible)
-        if (visible) this.lampBatches++
-      }
-      for (const { graphics, bounds, primitives } of this.bridgeGraphics) {
-        const visible = terrainChunkVisible(bounds, nextStaticWindow)
-        if (graphics.visible !== visible) graphics.setVisible(visible)
-        if (visible) { this.bridgeBatches++; this.bridgePrimitives += primitives }
-      }
+    if (nextStaticWindow) this.updateStaticTerrainVisibility(nextStaticWindow)
+  }
+
+  private updateStaticTerrainVisibility(window: WorldBounds): void {
+    this.staticGraphicsVisibilityBounds = window
+    this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
+    this.updateVisibleGraphics(this.turnSignGraphics, window)
+    for (const { graphics, bounds } of this.lampGraphics) {
+      const visible = terrainChunkVisible(bounds, window)
+      if (graphics.visible !== visible) graphics.setVisible(visible)
+      if (visible) this.lampBatches++
+    }
+    for (const { graphics, bounds, primitives } of this.bridgeGraphics) {
+      const visible = terrainChunkVisible(bounds, window)
+      if (graphics.visible !== visible) graphics.setVisible(visible)
+      if (visible) { this.bridgeBatches++; this.bridgePrimitives += primitives }
+    }
+  }
+
+  private updateVisibleGraphics(items: readonly { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds }[], window: WorldBounds): void {
+    for (const { graphics, bounds } of items) {
+      const visible = terrainChunkVisible(bounds, window)
+      if (graphics.visible !== visible) graphics.setVisible(visible)
     }
   }
 

@@ -135,7 +135,7 @@ export class EditorScene extends Phaser.Scene {
     super({ key: 'EditorScene' })
   }
 
-  create(): void {
+  private createRenderResources(): void {
     this.groundRenderer = new GroundTextureRenderer(this, true)
     this.gridGraphics = this.add
       .graphics()
@@ -181,6 +181,10 @@ export class EditorScene extends Phaser.Scene {
     // captures preserve painter order even on very large editor tracks.
     this.bitmapRoadRaster = new EditorWorldRaster(this, [this.trackGraphics], WORLD_RENDER_DEPTH.road)
     this.bitmapMarkingRaster = new EditorWorldRaster(this, decorations, ROAD_MARKINGS_DEPTH)
+  }
+
+  create(): void {
+    this.createRenderResources()
     this.currentSnapshot = this.controller.snapshot()
     this.editorInput = new EditorInputController({
       camera: this.editorCamera,

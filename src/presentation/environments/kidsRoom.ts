@@ -4,6 +4,33 @@ import type { SceneryPrimitive, TrackEnvironmentDefinition } from './types'
 const rectangle = (x: number, y: number, width: number, height: number, color: number): SceneryPrimitive =>
   polygon([[x, y], [x + width, y], [x + width, y + height], [x, y + height]], color)
 
+type TileHash = (seed: number) => number
+
+function appendCarpetPatches(shapes: SceneryPrimitive[], hash: TileHash, dark: number, light: number, night: boolean): void {
+  for (let patch = 0; patch < 7; patch += 1) {
+    const seed = hash(patch + 2901)
+    shapes.push(ellipse(seed & 255, (seed >>> 8) & 255, 28 + ((seed >>> 16) % 36), { radiusY: 14 + ((seed >>> 21) % 21), color: patch % 2 ? dark : light, alpha: night ? 0.045 : 0.06 }))
+  }
+}
+
+function appendCarpetFibers(shapes: SceneryPrimitive[], hash: TileHash, colors: { dark: number; light: number; mid: number }, night: boolean): void {
+  for (let index = 0; index < 520; index += 1) {
+    const seed = hash(index + 19)
+    const width = 0.8 + ((seed >>> 23) % 3) * 0.45
+    const color = index % 5 === 0 ? colors.dark : index % 3 === 0 ? colors.light : colors.mid
+    shapes.push(ellipse(seed & 255, (seed >>> 8) & 255, width, { radiusY: 2.5 + ((seed >>> 16) % 6), color: color, alpha: night ? 0.20 : 0.28 }))
+  }
+}
+
+function appendCarpetWeave(shapes: SceneryPrimitive[], hash: TileHash, dark: number, light: number, night: boolean): void {
+  for (let row = 0; row < 32; row += 1) for (let column = 0; column < 16; column += 1) {
+    const seed = hash(800 + row * 16 + column)
+    const x = column * 16 + (row % 2) * 5 + ((seed >>> 6) % 5)
+    const y = row * 8 + ((seed >>> 15) % 3)
+    shapes.push(ellipse(x, y, 3.2, { radiusY: 0.8, color: row % 3 === 0 ? dark : light, alpha: night ? 0.095 : 0.11 }))
+  }
+}
+
 /**
  * A tiny racing world laid out on a bedroom carpet. Props are built from the
  * same bounded vector primitives as existing environments, so race, editor and
@@ -110,35 +137,9 @@ export const KIDS_ROOM_ENVIRONMENT: TrackEnvironmentDefinition = {
       value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35)
       return (value ^ (value >>> 16)) >>> 0
     }
-    // Broad nap variations show at race zoom; they remain blue, never sandy.
-    for (let patch = 0; patch < 7; patch += 1) {
-      const seed = hash(patch + 2901)
-      const x = seed & 255
-      const y = (seed >>> 8) & 255
-      shapes.push(ellipse(x, y, 28 + ((seed >>> 16) % 36), { radiusY: 14 + ((seed >>> 21) % 21),
-        color: patch % 2 ? fiberDark : fiberLight, alpha: night ? 0.045 : 0.06 }))
-    }
-    // Fine lengthwise loops and alternating shade mimic short woven carpet
-    // fibers. Geometry is deterministic and drawn only once per tile variant.
-    for (let index = 0; index < 520; index += 1) {
-      const seed = hash(index + 19)
-      const x = seed & 255
-      const y = (seed >>> 8) & 255
-      const length = 2.5 + ((seed >>> 16) % 6)
-      const width = 0.8 + ((seed >>> 23) % 3) * 0.45
-      const color = index % 5 === 0 ? fiberDark : index % 3 === 0 ? fiberLight : fiberMid
-      shapes.push(ellipse(x, y, width, { radiusY: length, color, alpha: night ? 0.20 : 0.28 }))
-    }
-    // Very subtle regular cross-weave sells the material without a tile grid.
-    for (let row = 0; row < 32; row += 1) {
-      for (let column = 0; column < 16; column += 1) {
-        const seed = hash(800 + row * 16 + column)
-        const x = column * 16 + (row % 2) * 5 + ((seed >>> 6) % 5)
-        const y = row * 8 + ((seed >>> 15) % 3)
-        shapes.push(ellipse(x, y, 3.2, { radiusY: 0.8, color: row % 3 === 0 ? fiberDark : fiberLight,
-          alpha: night ? 0.095 : 0.11 }))
-      }
-    }
+    appendCarpetPatches(shapes, hash, fiberDark, fiberLight, night)
+    appendCarpetFibers(shapes, hash, { dark: fiberDark, light: fiberLight, mid: fiberMid }, night)
+    appendCarpetWeave(shapes, hash, fiberDark, fiberLight, night)
     return shapes
   },
 }

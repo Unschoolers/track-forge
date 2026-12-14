@@ -329,6 +329,23 @@ interface RacePaintTheme {
   readonly night: boolean
 }
 
+function roadBaseColor(quad: RoadRibbonQuad, theme: RacePaintTheme, pass: 'edge' | 'road'): string {
+  const spec = roadColorsForEnvironment(quad.surface, theme.environment)
+  if (pass === 'edge') return theme.night ? spec.nightEdge : spec.edge
+  return theme.night ? spec.nightRoad : spec.road
+}
+
+function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly RoadRibbonQuad[], geometry: TrackGeometry, theme: RacePaintTheme): void {
+  for (const pass of ['edge', 'road'] as const) for (const quad of items) {
+    context.fillStyle = roadBaseColor(quad, theme, pass)
+    fillRoadPolygon(context, quad[pass])
+  }
+  const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
+  for (const quad of items) for (const stroke of environmentRoadStrokes(theme.environment, quad.surface, quad.from, { to: quad.to, night: theme.night, loopLength })) {
+    paintBridgeCanvas(context, [{ kind: 'line', ...stroke }])
+  }
+}
+
 /** Race tiles own the shoulders and opaque base too, including pixels
  * between antialiased texture quads. Editor tiles remain overlays. */
 function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, night: boolean, theme?: RacePaintTheme, painterKey = ''): BakeableBitmapTiles {
@@ -336,22 +353,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, night: bo
   const index = indexBitmapItems(quads, quad => theme ? quad.edge : quad.road, theme ? 32 : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   return new CachedBitmapTiles(index, (context, items) => {
-    if (theme) {
-      for (const pass of ['edge', 'road'] as const) {
-        for (const quad of items) {
-          const spec = roadColorsForEnvironment(quad.surface, theme.environment)
-          context.fillStyle = pass === 'edge' ? (theme.night ? spec.nightEdge : spec.edge) : (theme.night ? spec.nightRoad : spec.road)
-          fillRoadPolygon(context, quad[pass])
-        }
-      }
-      // Keep the existing material underpaint underneath the textured surface.
-      const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
-      for (const quad of items) {
-        for (const stroke of environmentRoadStrokes(theme.environment, quad.surface, quad.from, { to: quad.to, night: theme.night, loopLength })) {
-          paintBridgeCanvas(context, [{ kind: 'line', ...stroke }])
-        }
-      }
-    }
+    if (theme) paintThemedRoadBase(context, items, geometry, theme)
     const paint = roadPatternPainter(context, art, repeat, night)
     for (const quad of items) paint(quad)
   }, BITMAP_TILE_LIMIT, 0.18, `road:${painterKey}:${night}:${repeat}`)
@@ -379,6 +381,30 @@ function paintBridgeBase(context: CanvasRenderingContext2D, visible: readonly Br
   }
 }
 
+function paintBridgeSurface({ context, primitive, paintRoad, source, structure, repeat }: { context: CanvasRenderingContext2D; primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>; paintRoad: (quad: RoadRibbonQuad) => void; source: HTMLCanvasElement | undefined; structure: CanvasPattern | undefined; repeat: number }): void {
+  if (!primitive.roadQuad) throw new Error('Bridge surface is missing its road texture quad')
+  const quad = primitive.roadQuad
+  const transform = source && structure ? roadBitmapTransform(quad, repeat, source.width) : undefined
+  if (structure && transform) {
+    structure.setTransform(transform)
+    context.fillStyle = structure
+    fillRoadPolygon(context, quad.edge)
+  }
+  paintRoad(quad)
+  if (!structure || !transform || quad.surface !== 'street' || primitive.rampApproach) return
+  context.save()
+  context.globalAlpha = 0.28
+  context.fillStyle = structure
+  fillRoadPolygon(context, quad.road)
+  context.restore()
+}
+
+function paintBridgeItem({ context, primitive, complete, paintRoad, source, structure, repeat, environment, night }: { context: CanvasRenderingContext2D; primitive: BridgePrimitive; complete: boolean; paintRoad: (quad: RoadRibbonQuad) => void; source: HTMLCanvasElement | undefined; structure: CanvasPattern | undefined; repeat: number; environment: TrackEnvironmentId; night: boolean }): void {
+  if (complete && primitive.kind !== 'surface' && primitive.kind !== 'marking') return
+  if (primitive.kind === 'surface') paintBridgeSurface({ context, primitive, paintRoad, source, structure, repeat })
+  paintBridgeCanvas(context, bridgePaintCommands(primitive, environment, night, true))
+}
+
 function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeometry, art: EnvironmentBitmapArt, { environment, night, approach, complete = false }: {
   environment: TrackEnvironmentId
   night: boolean
@@ -399,30 +425,7 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
     if (complete) paintBridgeBase(context, visible, environment, night)
     // Preserve canonical surface, marking and wall painter order per tile.
     for (const p of visible) {
-      if (complete && p.kind !== 'surface' && p.kind !== 'marking') continue
-      if (p.kind === 'surface') {
-        if (!p.roadQuad) throw new Error('Bridge surface is missing its road texture quad')
-        const quad = p.roadQuad
-        const transform = source && structure ? roadBitmapTransform(quad, repeat, source.width) : undefined
-        if (structure && transform) {
-          // Material is visible on the structural shoulders; the road covers
-          // the center in the next pass. Keep the exact authored footprint.
-          structure.setTransform(transform)
-          context.fillStyle = structure
-          fillRoadPolygon(context, quad.edge)
-        }
-        paintRoad(quad)
-        if (structure && transform && quad.surface === 'street' && !p.rampApproach) {
-          // A light material overlay only on standard elevated decks; mud
-          // and ice remain unambiguously the authored driving surface.
-          context.save()
-          context.globalAlpha = 0.28
-          context.fillStyle = structure
-          fillRoadPolygon(context, quad.road)
-          context.restore()
-        }
-      }
-      paintBridgeCanvas(context, bridgePaintCommands(p, environment, night, true))
+      paintBridgeItem({ context, primitive: p, complete, paintRoad, source, structure, repeat, environment, night })
     }
   }, BITMAP_TILE_LIMIT, 0.18, `bridge:${environment}:${night}:${approach}:${complete}:${repeat}`)
 }
@@ -503,16 +506,21 @@ function appendHillPrimitives(items: TerrainBitmapItem[], surface: TrackGeometry
   }
 }
 
+function appendContourBanks(items: TerrainBitmapItem[], contour: TrackGeometry['path']['terrainSurface']['contours'][number]): void {
+  const kind = contour.kind === 'water' ? 'bank' : 'hill-bank'
+  for (let i = 0; i < contour.points.length; i++) {
+    const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
+    if (!a || !b) continue
+    for (const segment of splitBankSegment(a, b)) items.push({ kind, segment })
+  }
+}
+
 /** Index the exact visual shoreline and hill boundary, independently of face fill. */
 function appendTerrainBanks(items: TerrainBitmapItem[], contours: TrackGeometry['path']['terrainSurface']['contours'], part: 'all' | 'water' | 'hill'): void {
   for (const contour of contours) {
     if ((contour.kind !== 'water' && contour.kind !== 'hill') || contour.points.length < 3) continue
     if (part !== 'all' && contour.kind !== part) continue
-    for (let i = 0; i < contour.points.length; i++) {
-      const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
-      if (!a || !b) continue
-      for (const segment of splitBankSegment(a, b)) items.push({ kind: contour.kind === 'water' ? 'bank' : 'hill-bank', segment })
-    }
+    appendContourBanks(items, contour)
   }
 }
 
@@ -611,23 +619,60 @@ function rasterizeHillField(field: ReturnType<typeof createArtCanvas>, fieldSize
 
 /** Clip upper-terrace shadows to their lower receiving hill. */
 function paintUpperHillShadow(target: CanvasRenderingContext2D, level: number, items: readonly TerrainBitmapItem[], levelFaces: readonly ElevationFace[], night: boolean): void {
-  if (level === 1 && items.some(item => item.kind === 'hill-upper-shadow')) {
-    // The next upper-level paint covers this shadow on its own footprint;
-    // clip it to the hill so it does not tint water or bare ground here.
-    target.save()
-    target.beginPath()
-    for (const face of levelFaces) {
-      if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
+  if (level !== 1 || !items.some(item => item.kind === 'hill-upper-shadow')) return
+  // The next upper-level paint covers this shadow on its own footprint;
+  // clip it to the hill so it does not tint water or bare ground here.
+  target.save()
+  target.beginPath()
+  for (const face of levelFaces) {
+    if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
+  }
+  target.clip()
+  target.beginPath()
+  for (const item of items) {
+    if (item.kind === 'hill-upper-shadow') appendTriangle(target, item.triangle)
+  }
+  target.fillStyle = night ? 'rgba(8,18,13,0.11)' : 'rgba(8,18,13,0.28)'
+  target.fill()
+  bankStroke(target, items, 16, { style: '#172218', alpha: night ? 0.09 : 0.18, kind: 'hill-upper-bank' })
+  target.restore()
+}
+
+function appendHillFootprint(target: CanvasRenderingContext2D, level: number, levelFaces: readonly ElevationFace[], faces: readonly ElevationFace[]): void {
+  const footprintFaces = level === 1
+    ? levelFaces
+    : faces.filter(face => face.kind === 'hill-mask' && face.level === 1)
+  for (const face of footprintFaces) {
+    if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
+  }
+}
+
+function hillMaskWriter(mask: ReturnType<typeof createArtCanvas>, fieldSize: number,
+  shading: ReturnType<typeof elevationMaterialForLevel>['shading'], exposure: number, values: ReturnType<typeof rasterizeHillField>) {
+  const maskPixels = mask.context.createImageData(fieldSize, fieldSize)
+  return (channel: 'coverage' | 'rock' | 'lighting'): void => {
+    const lightColor = shading.slopeLight.split(',').map(Number)
+    const shadowColor = shading.slopeShadow.split(',').map(Number)
+    for (let offset = 0; offset < values.length; offset += 4) {
+      const weights = hillMaterialWeights(values, offset)
+      if (channel === 'lighting') {
+        const light = weights.light * shading.slopeLightStrength * 4 * exposure
+        const shadow = weights.shadow * shading.slopeShadowStrength * 4 * exposure
+        const strength = light + shadow
+        for (let c = 0; c < 3; c++) {
+          maskPixels.data[offset + c] = strength > 0
+            ? ((lightColor[c] ?? 0) * light + (shadowColor[c] ?? 0) * shadow) / strength
+            : 0
+        }
+        maskPixels.data[offset + 3] = Math.min(1, strength) * 255
+      } else {
+        maskPixels.data[offset] = 255
+        maskPixels.data[offset + 1] = 255
+        maskPixels.data[offset + 2] = 255
+        maskPixels.data[offset + 3] = weights[channel] * 255
+      }
     }
-    target.clip()
-    target.beginPath()
-    for (const item of items) {
-      if (item.kind === 'hill-upper-shadow') appendTriangle(target, item.triangle)
-    }
-    target.fillStyle = night ? 'rgba(8,18,13,0.11)' : 'rgba(8,18,13,0.28)'
-    target.fill()
-    bankStroke(target, items, 16, { style: '#172218', alpha: night ? 0.09 : 0.18, kind: 'hill-upper-bank' })
-    target.restore()
+    mask.context.putImageData(maskPixels, 0, 0)
   }
 }
 
@@ -663,31 +708,7 @@ function paintHillBitmap(
     const shading = snow ? { ...material.shading, slopeShadow: '30,45,65', slopeLight: '238,246,255', slopeShadowStrength: .19, slopeLightStrength: .10 } : material.shading
     const exposure = night ? 0.65 : 1
     const values = rasterizeHillField(field, fieldSize, left, top, levelFaces)
-    const maskPixels = mask.context.createImageData(fieldSize, fieldSize)
-    const writeMask = (channel: 'coverage' | 'rock' | 'lighting'): void => {
-      const lightColor = shading.slopeLight.split(',').map(Number)
-      const shadowColor = shading.slopeShadow.split(',').map(Number)
-      for (let offset = 0; offset < values.length; offset += 4) {
-        const weights = hillMaterialWeights(values, offset)
-        if (channel === 'lighting') {
-          const light = weights.light * shading.slopeLightStrength * 4 * exposure
-          const shadow = weights.shadow * shading.slopeShadowStrength * 4 * exposure
-          const strength = light + shadow
-          for (let c = 0; c < 3; c++) {
-            maskPixels.data[offset + c] = strength > 0
-              ? ((lightColor[c] ?? 0) * light + (shadowColor[c] ?? 0) * shadow) / strength
-              : 0
-          }
-          maskPixels.data[offset + 3] = Math.min(1, strength) * 255
-        } else {
-          maskPixels.data[offset] = 255
-          maskPixels.data[offset + 1] = 255
-          maskPixels.data[offset + 2] = 255
-          maskPixels.data[offset + 3] = weights[channel] * 255
-        }
-      }
-      mask.context.putImageData(maskPixels, 0, 0)
-    }
+    const writeMask = hillMaskWriter(mask, fieldSize, shading, exposure, values)
     worldTransform(hill.context)
     hill.context.clearRect(left, top, TILE, TILE)
     if (snow) {
@@ -729,12 +750,7 @@ function paintHillBitmap(
     // outer footprint so a neighboring water hazard never acquires hill art.
     target.save()
     target.beginPath()
-    const footprintFaces = level === 1
-      ? levelFaces
-      : faces.filter(face => face.kind === 'hill-mask' && face.level === 1)
-    for (const face of footprintFaces) {
-      if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
-    }
+    appendHillFootprint(target, level, levelFaces, faces)
     target.clip()
     target.drawImage(hill.canvas, left, top, TILE, TILE)
     target.restore()

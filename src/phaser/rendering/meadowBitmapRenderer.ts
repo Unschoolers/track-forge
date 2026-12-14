@@ -566,54 +566,62 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
       hillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
     }
   }
+  const suspendDuringGesture = (gestureActive: boolean, hillInfluence: string): boolean => {
+    if (!gestureActive) return false
+    for (const renderer of roadLayers.values()) renderer.setSuspended(true)
+    roadLayersSuspended = roadLayers.size > 0
+    if (hill && previousHillInfluence !== hillInfluence) hill.setSuspended(true)
+    return true
+  }
+  const updateWater = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId): void => {
+    if (!hasWater || water) return
+    const tiles = createEditorWaterBitmapTiles(geometry, night, environment, waterLimit)
+    if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, {
+      depth: WORLD_RENDER_DEPTH.terrain + 0.2, layerOrder: 1, tileLimit: waterLimit, coherentWindow: true,
+    })
+  }
+  const updateHill = (geometry: TrackGeometry, hillInfluence: string, night: boolean, environment: TrackEnvironmentId): void => {
+    if (!hasHill || (hill && previousHillInfluence === hillInfluence)) return
+    const tiles = buildHillTiles(geometry, night, environment)
+    if (!tiles) {
+      hill?.destroy()
+      hill = undefined
+      return
+    }
+    if (hill) hill.replaceTiles(tiles)
+    else hill = new BitmapTileRenderer(scene, scheduler, tiles, {
+      depth: WORLD_RENDER_DEPTH.terrain + 0.21, layerOrder: 4, tileLimit: hillLimit, coherentWindow: true,
+    })
+    previousHillInfluence = hillInfluence
+  }
+  const reconcileRoadLayers = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId): void => {
+    const layers = createEditorRoadBitmapLayers(geometry, night, environment, shadowMode)
+    const next = new Map<string, BitmapTileRenderer>()
+    const reconcile = (key: string, tiles: BitmapTiles | undefined, depth: number, order: number): void => {
+      if (!tiles) return
+      const renderer = roadLayers.get(key) ?? new BitmapTileRenderer(scene, scheduler, tiles, { depth, layerOrder: order })
+      renderer.replaceTiles(tiles)
+      renderer.setSuspended(false)
+      next.set(key, renderer)
+    }
+    if (layers) {
+      reconcile('road', layers.road, ROAD_BITMAP_DEPTH, 0)
+      reconcile('bridge-approach', layers.bridgeApproach, BRIDGE_APPROACH_BITMAP_DEPTH, 2)
+      reconcile('bridge-deck', layers.bridgeDeck, BRIDGE_DECK_BITMAP_DEPTH, 3)
+    }
+    for (const [key, renderer] of roadLayers) if (!next.has(key)) renderer.destroy()
+    roadLayers = next
+    roadLayersSuspended = false
+  }
   return {
     update(geometry, terrain, hillInfluence, { gestureActive, night, environment }) {
       if (destroyed) return
       resetTerrainSources(terrain, night, environment)
-      // Preserve the committed hill bitmap during an unrelated live gesture.
-      // If slope influence changes, hide that pass until commit so stale hill
-      // shading cannot cover the updated vector geometry.
-      if (gestureActive) {
-        for (const renderer of roadLayers.values()) renderer.setSuspended(true)
-        roadLayersSuspended = roadLayers.size > 0
-        if (hill && previousHillInfluence !== hillInfluence) hill.setSuspended(true)
-        return
-      }
-      if (hasWater && !water) {
-        const tiles = createEditorWaterBitmapTiles(geometry, night, environment, waterLimit)
-        if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, { depth: WORLD_RENDER_DEPTH.terrain + 0.2, layerOrder: 1, tileLimit: waterLimit, coherentWindow: true })
-      }
-      if (hasHill && (!hill || previousHillInfluence !== hillInfluence)) {
-        const tiles = buildHillTiles(geometry, night, environment)
-        if (tiles) {
-          if (hill) hill.replaceTiles(tiles)
-          else hill = new BitmapTileRenderer(scene, scheduler, tiles, { depth: WORLD_RENDER_DEPTH.terrain + 0.21, layerOrder: 4, tileLimit: hillLimit, coherentWindow: true })
-          previousHillInfluence = hillInfluence
-        } else {
-          hill?.destroy()
-          hill = undefined
-        }
-      }
+      if (suspendDuringGesture(gestureActive, hillInfluence)) return
+      updateWater(geometry, night, environment)
+      updateHill(geometry, hillInfluence, night, environment)
       hill?.setSuspended(false)
-      const layers = createEditorRoadBitmapLayers(geometry, night, environment, shadowMode)
-      const next = new Map<string, BitmapTileRenderer>()
-      const reconcile = (key: string, tiles: BitmapTiles | undefined, depth: number, order: number): void => {
-        if (!tiles) return
-        const renderer = roadLayers.get(key) ?? new BitmapTileRenderer(scene, scheduler, tiles, { depth, layerOrder: order })
-        renderer.replaceTiles(tiles)
-        renderer.setSuspended(false)
-        next.set(key, renderer)
-      }
-      if (layers) {
-        reconcile('road', layers.road, ROAD_BITMAP_DEPTH, 0)
-        reconcile('bridge-approach', layers.bridgeApproach, BRIDGE_APPROACH_BITMAP_DEPTH, 2)
-        reconcile('bridge-deck', layers.bridgeDeck, BRIDGE_DECK_BITMAP_DEPTH, 3)
-      }
-      for (const [key, renderer] of roadLayers) {
-        if (!next.has(key)) renderer.destroy()
-      }
-      roadLayers = next
-      roadLayersSuspended = false
+      reconcileRoadLayers(geometry, night, environment)
     },
     hasRoadLayers: () => roadLayers.size > 0 && !roadLayersSuspended,
     render(view, bounds) {

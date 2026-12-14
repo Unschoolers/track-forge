@@ -4,6 +4,7 @@ import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
+import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { RewardIntegrity } from '@/domain/progression/rewards'
 import { cupDisplayTitle, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
@@ -33,6 +34,51 @@ export interface CupMenuActions {
 }
 
 const skinArtwork: Record<VehicleSkinId, string> = { 'yellow:vintage': VINTAGE_BITMAP_URL }
+
+function createCupProgress(checkpoint: CircuitCup, resume: () => void): HTMLElement {
+  const progress = createUiSurface('section', 'cup-progress-card')
+  const count = cupRoundCount(checkpoint)
+  const completed = checkpoint.rounds.length
+  progress.append(element('span', 'cup-eyebrow', 'In progress'),
+    element('h3', 'cup-progress-title', checkpoint.weeklyConfiguration ? cupDisplayTitle(checkpoint.weeklyConfiguration) : cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
+    element('p', 'cup-format-note', `Race ${Math.min(checkpoint.index + 1, count)} of ${count} · ${checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty)}`))
+  const meter = element('div', 'cup-progress-meter')
+  meter.setAttribute('aria-label', `${completed} of ${count} races completed`)
+  for (let index = 0; index < count; index++) meter.append(element('span', index < completed ? 'complete' : ''))
+  progress.append(meter, button('Resume Cup', 'resume-cup', resume, 'button button-primary'))
+  return progress
+}
+
+function createCupRewardTiers(): HTMLElement {
+  const tiers = element('ul', 'cup-reward-tiers')
+  for (const [placement, rarity] of [['Top 3', 'Legendary'], ['Top 5%', 'Super Rare'], ['Top 25%', 'Rare'], ['All other finishers', 'Common']]) {
+    const tier = element('li', '', placement)
+    const reward = element('strong', '', rarity)
+    reward.dataset.rarity = rarity
+    tier.append(reward)
+    tiers.append(tier)
+  }
+  const rules = element('details', 'cup-settlement-rules')
+  rules.append(element('summary', '', 'Settlement rules'),
+    element('p', 'cup-format-note', 'Results settle five minutes after the event closes. Published finishes are ranked by exact elapsed time; equal times share rank. Cards arrive after settlement and cloud sync.'))
+  const result = element('div', '')
+  result.append(tiers, rules)
+  return result
+}
+
+function createSpecialCupReward(reward: { skinId: VehicleSkinId; topRank: number }, artwork: Record<VehicleSkinId, string>): HTMLElement {
+  const collectible = VEHICLE_SKINS[reward.skinId]
+  const special = createUiSurface('section', 'cup-weekly-reward')
+  special.dataset.featuredCar = collectible.car
+  const details = element('div', 'cup-reward-copy')
+  const skin = element('img', 'cup-racer-preview racer-preview')
+  skin.src = artwork[reward.skinId]
+  skin.alt = `${collectible.label} vehicle skin`
+  skin.style.objectFit = 'contain'
+  details.append(element('span', 'cup-eyebrow', 'Limited special event'), element('h3', 'cup-reward-title', collectible.label), element('p', 'cup-format-note', `Top ${reward.topRank} final standings unlock this permanent ${capitalize(collectible.car)} vehicle skin, in addition to racer cards. Same vehicle stats.`))
+  special.append(details, skin)
+  return special
+}
 
 const titles: Record<CupMenuView, string> = {
   classic: 'Classic Cup', curated: 'Curated Cup', custom: 'Custom Cup',
@@ -176,19 +222,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     }
   }
   function appendCupDestinations(): HTMLElement {
-    if (checkpoint) {
-      const progress = createUiSurface('section', 'cup-progress-card')
-      const count = cupRoundCount(checkpoint)
-      const completed = checkpoint.rounds.length
-      progress.append(element('span', 'cup-eyebrow', 'In progress'),
-        element('h3', 'cup-progress-title', checkpoint.weeklyConfiguration ? cupDisplayTitle(checkpoint.weeklyConfiguration) : cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
-        element('p', 'cup-format-note', `Race ${Math.min(checkpoint.index + 1, count)} of ${count} · ${checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty)}`))
-      const meter = element('div', 'cup-progress-meter')
-      meter.setAttribute('aria-label', `${completed} of ${count} races completed`)
-      for (let index = 0; index < count; index++) meter.append(element('span', index < completed ? 'complete' : ''))
-      progress.append(meter, button('Resume Cup', 'resume-cup', actions.resume, 'button button-primary'))
-      frame.body.append(progress)
-    }
+    if (checkpoint) frame.body.append(createCupProgress(checkpoint, actions.resume))
     const completed = state.cupProgress?.lastCompleted
     const pending = pendingCupPublications(state.cupProgress).length
     appendFeaturedCup()
@@ -229,38 +263,13 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     copy.append(element('span', 'cup-eyebrow', 'Season 1 cards'),
       element('h3', 'cup-reward-title', `${capitalize(weekly.car)} World Cup racer`),
       element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' : 'Publish a finish to earn a card. Top 3 unlock the alternate-pose Legendary racer, also equippable as your avatar.'))
-    if (weekly.week >= PODIUM_CUP_START) {
-      const tiers = element('ul', 'cup-reward-tiers')
-      for (const [placement, rarity] of [['Top 3', 'Legendary'], ['Top 5%', 'Super Rare'], ['Top 25%', 'Rare'], ['All other finishers', 'Common']]) {
-        const tier = element('li', '', placement)
-        const reward = element('strong', '', rarity)
-        reward.dataset.rarity = rarity
-        tier.append(reward)
-        tiers.append(tier)
-      }
-      const rules = element('details', 'cup-settlement-rules')
-      rules.append(element('summary', '', 'Settlement rules'),
-        element('p', 'cup-format-note', 'Results settle five minutes after the event closes. Published finishes are ranked by exact elapsed time; equal times share rank. Cards arrive after settlement and cloud sync.'))
-      copy.append(tiers, rules)
-    }
+    if (weekly.week >= PODIUM_CUP_START) copy.append(createCupRewardTiers())
     if (weekly.week >= PODIUM_CUP_START && actions.racerCards) {
       copy.append(createMenuAction(unread ? `Reveal earned cards · ${unread}` : 'View racer cards', 'cup-racer-cards', actions.racerCards))
     }
     reward.append(deadline, copy)
     if (weekly.week >= PODIUM_CUP_START) reward.append(portrait)
-    if (extraReward) {
-      const collectible = VEHICLE_SKINS[extraReward.skinId]
-      const special = createUiSurface('section', 'cup-weekly-reward')
-      special.dataset.featuredCar = collectible.car
-      const details = element('div', 'cup-reward-copy')
-      const skin = element('img', 'cup-racer-preview racer-preview')
-      skin.src = skinArtwork[extraReward.skinId]
-      skin.alt = `${collectible.label} vehicle skin`
-      skin.style.objectFit = 'contain'
-      details.append(element('span', 'cup-eyebrow', 'Limited special event'), element('h3', 'cup-reward-title', collectible.label), element('p', 'cup-format-note', `Top ${extraReward.topRank} final standings unlock this permanent ${capitalize(collectible.car)} vehicle skin, in addition to racer cards. Same vehicle stats.`))
-      special.append(details, skin)
-      frame.body.append(special)
-    }
+    if (extraReward) frame.body.append(createSpecialCupReward(extraReward, skinArtwork))
     frame.body.append(reward)
   }
   }

@@ -89,39 +89,8 @@ function fitsStaticCurbTexture(width: number, height: number, allocatedPixels: n
     allocatedPixels + width * height <= 8 * 1024 * 1024
 }
 
-export function renderRaceTrackGeometryBase(
-  scene: Phaser.Scene,
-  geometry: TrackGeometry,
-  night: boolean,
-  environmentId: TrackEnvironmentId = 'grass',
-  snow = false,
-): RaceTrackVisibility | undefined {
-  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, snow)
-  const withBitmap = (update: UpdateRoadRibbonVisibility): RaceTrackVisibility =>
-    bitmap ? Object.assign(update, { bitmap }) : update
-  const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
-  // Complete atlas tiles include shoulders, road base and textured fill.
-  // Only the untextured fallback needs the original ribbon graphics.
-  const updateVisibility = bitmap ? undefined : renderRaceRoadRibbon(scene, geometry.path, geometry.ribbon, night, environmentId)
-  if (!bitmap && !updateVisibility) {
-    const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, environmentId)
-    renderTrackGeometryMarkings(graphics, geometry, night, environmentId)
-    renderRoadTransitions(graphics, geometry.path, night)
-    return undefined
-  }
-
-  // Keep the original paint order (all curbs, then stripes, then markers),
-  // while allowing Phaser to skip off-screen marking commands each frame.
+function createMarkingBatches(scene: Phaser.Scene, markingsDepth: number) {
   const batches: { drawable: { visible: boolean; setVisible(visible: boolean): unknown }; bounds: WorldBounds }[] = []
-  const bakeToyCurbs = bitmap !== undefined && environmentId === 'kids-room'
-  const staticCurbTextures: string[] = []
-  let staticCurbTexturePixels = 0
-  if (bakeToyCurbs) {
-    scene.events.once('shutdown', () => {
-      for (const texture of staticCurbTextures) scene.textures.remove(texture)
-    })
-  }
   const addBatch = <T>(
     items: readonly T[],
     endpoints: (item: T) => readonly [Vector2, Vector2],
@@ -142,7 +111,21 @@ export function renderRaceTrackGeometryBase(
       left: left - 8, top: top - 8, right: right + 8, bottom: bottom + 8,
     } })
   }
-  const batchSize = (count: number) => Math.max(128, Math.ceil(count / 64))
+  return { batches, addBatch, scene, markingsDepth }
+}
+
+const batchSize = (count: number) => Math.max(128, Math.ceil(count / 64))
+
+function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
+  night: boolean, environmentId: TrackEnvironmentId, bakeToyCurbs: boolean): void {
+  const { batches, addBatch, scene, markingsDepth } = markings
+  const staticCurbTextures: string[] = []
+  let staticCurbTexturePixels = 0
+  if (bakeToyCurbs) {
+    scene.events.once('shutdown', () => {
+      for (const texture of staticCurbTextures) scene.textures.remove(texture)
+    })
+  }
   const curbs = buildCurbSegments(geometry.path)
   const renderCurbBatch = (batch: typeof curbs) => {
     addBatch(batch, curb => [curb.start, curb.end], graphics => renderCurbSegments(graphics, batch, night, environmentId))
@@ -184,6 +167,35 @@ export function renderRaceTrackGeometryBase(
       renderCurbBatch(batch)
     }
   }
+}
+
+export function renderRaceTrackGeometryBase(
+  scene: Phaser.Scene,
+  geometry: TrackGeometry,
+  night: boolean,
+  environmentId: TrackEnvironmentId = 'grass',
+  snow = false,
+): RaceTrackVisibility | undefined {
+  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, snow)
+  const withBitmap = (update: UpdateRoadRibbonVisibility): RaceTrackVisibility =>
+    bitmap ? Object.assign(update, { bitmap }) : update
+  const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
+  // Complete atlas tiles include shoulders, road base and textured fill.
+  // Only the untextured fallback needs the original ribbon graphics.
+  const updateVisibility = bitmap ? undefined : renderRaceRoadRibbon(scene, geometry.path, geometry.ribbon, night, environmentId)
+  if (!bitmap && !updateVisibility) {
+    const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
+    renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, environmentId)
+    renderTrackGeometryMarkings(graphics, geometry, night, environmentId)
+    renderRoadTransitions(graphics, geometry.path, night)
+    return undefined
+  }
+
+  // Keep the original paint order (all curbs, then stripes, then markers),
+  // while allowing Phaser to skip off-screen marking commands each frame.
+  const markings = createMarkingBatches(scene, markingsDepth)
+  const { batches, addBatch } = markings
+  addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined && environmentId === 'kids-room')
   const stripes = buildRoadStripes(geometry.path)
   const stripeBatchSize = batchSize(stripes.length)
   for (let i = 0; i < stripes.length; i += stripeBatchSize) {

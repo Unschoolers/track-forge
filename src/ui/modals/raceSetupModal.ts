@@ -43,6 +43,22 @@ function resolvedRaceMode(preferred: AppSnapshot['preferences']['raceMode'], ope
   return preferred ?? 'normal'
 }
 
+function describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, ghostTime, openRoute }: {
+  raceMode: NonNullable<AppSnapshot['preferences']['raceMode']>
+  creatorChallenge: NonNullable<AppSnapshot['currentTrack']>['creatorChallenge']
+  ghost: Exclude<GhostAvailability, number> | { kind: 'exact'; time: number }
+  ghostAvailable: boolean
+  ghostTime: number | null
+  openRoute: boolean
+}): string {
+  if (raceMode === 'boost-practice') return 'Solo, unranked Arcade run. Tap and release BRAKE while turning at speed to drift and charge boost.'
+  if (creatorChallenge && ghost.kind === 'exact') return `Creator challenge: ${formatRaceTime(creatorChallenge.time)} · ${CAR_SPECS[creatorChallenge.car].name} · ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}. Ghost Race is solo against this replay; your selected car can differ.`
+  if (creatorChallenge && ghost.kind === 'different-setup') return `Creator target: ${formatRaceTime(creatorChallenge.time)} · ${CAR_SPECS[creatorChallenge.car].name} · ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}. Choose Ghost Race to apply the target laps and race this replay.`
+  if (ghostAvailable) return `Best ghost: ${formatRaceTime(ghostTime ?? 0)}. Ghost Race is you against your replay; ${openRoute ? 'Race AI' : 'Normal Race'} has AI opponents.`
+  if (ghost.kind === 'different-setup') return `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
+  return 'Finish a race on this layout to save a ghost.'
+}
+
 function syncCarIndicators(choice: HTMLButtonElement, next: HTMLButtonElement): void {
   for (const selector of ['.car-choice-paint', '.setup-ghost-indicator', '.setup-mastery-indicator']) {
     choice.querySelector(selector)?.remove()
@@ -252,21 +268,7 @@ function createSoloRaceSetupModal(
     modeButton.dataset.raceMode = raceMode
     modeButton.dataset.availableModes = available.map(([id]) => id).join(' ')
     paintCycle(modeButton, modes.find(([id]) => id === raceMode)?.[1] ?? 'Normal Race', 'Race mode', next?.[1])
-    function describeMode(): string {
-    return raceMode === 'boost-practice'
-    ? 'Solo, unranked Arcade run. Tap and release BRAKE while turning at speed to drift and charge boost.'
-    : creatorChallenge && ghost.kind === 'exact'
-      ? `Creator challenge: ${formatRaceTime(creatorChallenge.time)} · ${CAR_SPECS[creatorChallenge.car].name} · ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}. Ghost Race is solo against this replay; your selected car can differ.`
-      : creatorChallenge && ghost.kind === 'different-setup'
-        ? `Creator target: ${formatRaceTime(creatorChallenge.time)} · ${CAR_SPECS[creatorChallenge.car].name} · ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}. Choose Ghost Race to apply the target laps and race this replay.`
-      : ghostAvailable
-      ? `Best ghost: ${formatRaceTime(ghostTime)}. Ghost Race is you against your replay; ${openRoute ? 'Race AI' : 'Normal Race'} has AI opponents.`
-      : ghost.kind === 'different-setup'
-        ? `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
-        : 'Finish a race on this layout to save a ghost.'
-
-    }
-    description.textContent = describeMode()
+    description.textContent = describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, ghostTime, openRoute })
       return { ghost, creatorChallenge, openRoute, raceMode }
     }
     const { ghost, creatorChallenge, openRoute, raceMode } = updateMode()

@@ -91,17 +91,8 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
   const rules = element('details', 'ghost-reply-rules results-builds')
   rules.append(element('summary', 'results-history-toggle', 'Community rules'), element('p', 'modal-subtitle', COMMUNITY_POLICY))
   function refresh(): void {
-    for (const choice of reactions.querySelectorAll('button')) {
-      const selected = choice.dataset.reaction === action.reaction
-      choice.setAttribute('aria-pressed', String(selected))
-      choice.disabled = action.status !== 'ready'
-    }
-    send.disabled = !action.reaction || action.status === 'sending' || action.status === 'sent'
-    label.textContent = action.status === 'sent' ? 'SENT' : action.status === 'sending' ? 'SENDING…' : action.status === 'failed' ? 'RETRY SEND' : 'SEND BACK MY TIME'
-    rules.hidden = action.policyAccepted?.() === true
-    status.textContent = action.status === 'failed' ? (action.errorMessage ?? 'Could not send. Tap to retry.') :
-      action.status === 'sent' ? 'Your winning ghost was sent.' : action.status === 'sending' ? 'Sending your ghost…' :
-      (rules.hidden ? 'Choose a reaction to send your winning ghost.' : 'Choose a reaction to send your winning ghost. Sending accepts the community rules.')
+    updateReactionChoices(reactions, action)
+    updateReplyStatus(action, send, label, rules, status)
   }
   async function submit(): Promise<void> {
     if (send.disabled) return
@@ -113,4 +104,40 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
   }
   refresh()
   return { reactions, status, rules, send }
+}
+
+function updateReactionChoices(reactions: HTMLElement, action: GhostReplyAction): void {
+  for (const choice of reactions.querySelectorAll('button')) {
+    choice.setAttribute('aria-pressed', String(choice.dataset.reaction === action.reaction))
+    choice.disabled = action.status !== 'ready'
+  }
+}
+
+function replyButtonLabel(status: GhostReplyAction['status']): string {
+  if (status === 'sent') return 'SENT'
+  if (status === 'sending') return 'SENDING…'
+  if (status === 'failed') return 'RETRY SEND'
+  return 'SEND BACK MY TIME'
+}
+
+function replyStatusMessage(action: GhostReplyAction, rulesHidden: boolean): string {
+  if (action.status === 'failed') return action.errorMessage ?? 'Could not send. Tap to retry.'
+  if (action.status === 'sent') return 'Your winning ghost was sent.'
+  if (action.status === 'sending') return 'Sending your ghost…'
+  return rulesHidden
+    ? 'Choose a reaction to send your winning ghost.'
+    : 'Choose a reaction to send your winning ghost. Sending accepts the community rules.'
+}
+
+function updateReplyStatus(
+  action: GhostReplyAction,
+  send: HTMLButtonElement,
+  label: HTMLElement,
+  rules: HTMLDetailsElement,
+  status: HTMLElement,
+): void {
+  send.disabled = !action.reaction || action.status === 'sending' || action.status === 'sent'
+  label.textContent = replyButtonLabel(action.status)
+  rules.hidden = action.policyAccepted?.() === true
+  status.textContent = replyStatusMessage(action, rules.hidden)
 }

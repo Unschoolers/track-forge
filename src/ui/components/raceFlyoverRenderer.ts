@@ -178,23 +178,20 @@ export function createRaceFlyoverRenderer(
 
   function drawTerrain(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
     const cellSize = track.terrain.cellSize
-    for (let i = 0; i < runs.length; i++) {
-      const run = runs[i]
-      if (!run || (palette.shorelineBands && run.kind === 'water')) continue
-      const x = run.column * cellSize
-      const y = run.row * cellSize
-      const runWidth = run.count * cellSize
-      if (x > player.x + radius || x + runWidth < player.x - radius || Math.abs(y - player.y) > radius + cellSize) continue
-      ctx.fillStyle = run.kind === 'water' ? (palette.flyoverWater ?? (night ? '#214b5c' : '#4d9cb1')) : palette.flyoverHill
-      ctx.fillRect(x, y, runWidth, cellSize)
-      // Shade the whole higher plateau, not the top of every row: row highlights
-      // produce dark/light stripes across large contiguous hills.
-      if (run.kind === 'hill' && run.level > 1) {
-        ctx.fillStyle = night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
-        ctx.fillRect(x, y, runWidth, cellSize)
-      }
-    }
+    for (const run of runs) drawTerrainRun(ctx, run, player, radius, cellSize)
     drawWaterContours(ctx, player, radius)
+  }
+
+  function drawTerrainRun(ctx: CanvasRenderingContext2D, run: typeof runs[number], player: Vector2, radius: number, cellSize: number): void {
+    if (palette.shorelineBands && run.kind === 'water') return
+    const x = run.column * cellSize, y = run.row * cellSize, width = run.count * cellSize
+    if (x > player.x + radius || x + width < player.x - radius || Math.abs(y - player.y) > radius + cellSize) return
+    ctx.fillStyle = run.kind === 'water' ? (palette.flyoverWater ?? (night ? '#214b5c' : '#4d9cb1')) : palette.flyoverHill
+    ctx.fillRect(x, y, width, cellSize)
+    if (run.kind === 'hill' && run.level > 1) {
+      ctx.fillStyle = night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
+      ctx.fillRect(x, y, width, cellSize)
+    }
   }
 
   function drawWaterContours(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
@@ -235,6 +232,12 @@ export function createRaceFlyoverRenderer(
         top: top * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
       }, resolveBitmap: undefined, isForeground: undefined, includeContactShadows: false })
     }
+    drawSceneryPrimitives(ctx)
+    drawScenerySprites(ctx)
+    drawTrees(ctx, visible)
+  }
+
+  function drawSceneryPrimitives(ctx: CanvasRenderingContext2D): void {
     for (const primitive of scenery.primitives) {
       ctx.fillStyle = `#${primitive.color.toString(16).padStart(6, '0')}`
       ctx.globalAlpha = primitive.alpha ?? 1
@@ -247,6 +250,10 @@ export function createRaceFlyoverRenderer(
       ctx.fill()
     }
     ctx.globalAlpha = 1
+    ctx.globalAlpha = 1
+  }
+
+  function drawScenerySprites(ctx: CanvasRenderingContext2D): void {
     for (const sprite of scenery.sprites) {
       ctx.save()
       ctx.translate(sprite.x, sprite.y)
@@ -254,6 +261,9 @@ export function createRaceFlyoverRenderer(
       ctx.drawImage(sprite.image, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size)
       ctx.restore()
     }
+  }
+
+  function drawTrees(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean): void {
     for (const tree of trees) {
       if (!visible(tree.x, tree.y)) continue
       const size = TREE_SIZE * sceneryScale(tree)
@@ -278,29 +288,65 @@ export function createRaceFlyoverRenderer(
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     for (const edge of [true, false]) {
-      for (const section of sections) {
-        if (!visible(section.a.x, section.a.y) && !visible(section.b.x, section.b.y)) continue
-        const spec = roadColorsForEnvironment(section.a.surface, environmentId)
-        ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y)
-        ctx.lineWidth = edge ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
-        ctx.strokeStyle = edge ? (night ? spec.nightEdge : spec.edge) : (night ? spec.nightRoad : spec.road)
-        ctx.stroke()
-      }
+      for (const section of sections) drawRoadSection(ctx, section, visible, edge)
     }
     // Road markings and warm pools make the direction and night scene readable at small sizes.
     ctx.setLineDash([20, 26])
     ctx.lineWidth = 2
-    for (const section of sections) {
-      if (!visible(section.a.x, section.a.y) && !visible(section.b.x, section.b.y)) continue
-      const spec = roadColorsForEnvironment(section.a.surface, environmentId)
-      ctx.strokeStyle = night ? spec.nightStripe : spec.stripe
-      ctx.lineDashOffset = -section.a.distance
-      ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
-    }
+    for (const section of sections) drawRoadStripe(ctx, section, visible)
     ctx.setLineDash([])
   }
 
-  return (ctx, width, height, { elapsedSeconds, car, ghost, vintage = false }) => {
+  function drawRoadSection(ctx: CanvasRenderingContext2D, section: { a: RoadPathPoint; b: RoadPathPoint }, visible: (x: number, y: number) => boolean, edge: boolean): void {
+    if (!isRoadSectionVisible(section, visible)) return
+    const spec = roadColorsForEnvironment(section.a.surface, environmentId)
+    ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y)
+    ctx.lineWidth = edge ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
+    ctx.strokeStyle = edge ? (night ? spec.nightEdge : spec.edge) : (night ? spec.nightRoad : spec.road)
+    ctx.stroke()
+  }
+
+  function drawRoadStripe(ctx: CanvasRenderingContext2D, section: { a: RoadPathPoint; b: RoadPathPoint }, visible: (x: number, y: number) => boolean): void {
+    if (!isRoadSectionVisible(section, visible)) return
+    const spec = roadColorsForEnvironment(section.a.surface, environmentId)
+    ctx.strokeStyle = night ? spec.nightStripe : spec.stripe
+    ctx.lineDashOffset = -section.a.distance
+    ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
+  }
+
+  function isRoadSectionVisible(section: { a: RoadPathPoint; b: RoadPathPoint }, visible: (x: number, y: number) => boolean): boolean {
+    return visible(section.a.x, section.a.y) || visible(section.b.x, section.b.y)
+  }
+
+  function drawLandmarks(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean): void {
+    // Keep canonical bridge shapes and themed materials without bitmap bakes.
+    for (const item of bridge) {
+      if (item.points.some(p => visible(p.x, p.y))) paintBridgeCanvas(ctx, item.commands)
+    }
+    if (night && path.totalLength > 0) {
+      for (const lamp of lamps) {
+        if (!visible(lamp.x, lamp.y)) continue
+        const glow = ctx.createRadialGradient(lamp.x, lamp.y, 0, lamp.x, lamp.y, 95)
+        glow.addColorStop(0, 'rgba(255, 200, 100, .17)')
+        glow.addColorStop(1, 'rgba(255, 200, 100, 0)')
+        ctx.fillStyle = glow
+        ctx.beginPath(); ctx.arc(lamp.x, lamp.y, 95, 0, Math.PI * 2); ctx.fill()
+      }
+    }
+    const start = geometry.start
+    if (visible(start.position.x, start.position.y)) {
+      ctx.save()
+      ctx.translate(start.position.x, start.position.y)
+      ctx.rotate(Math.atan2(start.tangent.y, start.tangent.x))
+      ctx.fillStyle = '#f6f2e5'
+      ctx.fillRect(-3, -ROAD_GEOMETRY.surfaceWidth / 2, 6, ROAD_GEOMETRY.surfaceWidth)
+      ctx.restore()
+    }
+  }
+
+  function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, { elapsedSeconds, car, ghost, vintage = false }: {
+    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined
+  }): void {
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
     const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
@@ -345,29 +391,7 @@ export function createRaceFlyoverRenderer(
     drawTerrain(ctx, player, radius)
     drawRoad(ctx, visible)
     drawScenery(ctx, player, radius, visible)
-    // Keep canonical bridge shapes and themed materials without bitmap bakes.
-    for (const item of bridge) {
-      if (item.points.some(p => visible(p.x, p.y))) paintBridgeCanvas(ctx, item.commands)
-    }
-    if (night && path.totalLength > 0) {
-      for (const lamp of lamps) {
-        if (!visible(lamp.x, lamp.y)) continue
-        const glow = ctx.createRadialGradient(lamp.x, lamp.y, 0, lamp.x, lamp.y, 95)
-        glow.addColorStop(0, 'rgba(255, 200, 100, .17)')
-        glow.addColorStop(1, 'rgba(255, 200, 100, 0)')
-        ctx.fillStyle = glow
-        ctx.beginPath(); ctx.arc(lamp.x, lamp.y, 95, 0, Math.PI * 2); ctx.fill()
-      }
-    }
-    const start = geometry.start
-    if (visible(start.position.x, start.position.y)) {
-      ctx.save()
-      ctx.translate(start.position.x, start.position.y)
-      ctx.rotate(Math.atan2(start.tangent.y, start.tangent.x))
-      ctx.fillStyle = '#f6f2e5'
-      ctx.fillRect(-3, -ROAD_GEOMETRY.surfaceWidth / 2, 6, ROAD_GEOMETRY.surfaceWidth)
-      ctx.restore()
-    }
+    drawLandmarks(ctx, visible)
     if (!ghost) {
       drawCar(ctx, position(distance + direction * 100), car === 'red' ? 'yellow' : 'red', -14)
       drawCar(ctx, position(distance - direction * 95), car === 'green' ? 'blue' : 'green', 14)
@@ -375,4 +399,5 @@ export function createRaceFlyoverRenderer(
     drawCar(ctx, player, car, 0, vintage)
     ctx.restore()
   }
+  return (ctx, width, height, options) => drawFrame(ctx, width, height, options)
 }

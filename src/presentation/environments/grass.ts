@@ -77,6 +77,17 @@ interface GrassMark {
 
 const textures = new Map<string, readonly GrassMark[]>()
 
+function grassMark(random: () => number, { lighter, darker, mid }: { lighter: number; darker: number; mid: number }, night: boolean, index: number): GrassMark {
+  return { x: random() * GROUND_TILE_SIZE, y: random() * GROUND_TILE_SIZE,
+    radiusX: 0.7 + random() * 1.1, radiusY: 2 + random() * 5,
+    color: index % 6 === 0 ? darker : index % 3 === 0 ? lighter : mid,
+    alpha: night ? 0.24 : 0.27 }
+}
+
+function grassBlades(random: () => number, lighter: number, darker: number, mid: number, night: boolean): GrassMark[] {
+  return Array.from({ length: 430 }, (_, index) => grassMark(random, { lighter, darker, mid }, night, index))
+}
+
 /** Prepare each tile variant once for both the race and the flyover. */
 export function getGrassTexture(variant: number, night: boolean): readonly GrassMark[] {
   const key = `${variant}:${night}`
@@ -101,16 +112,7 @@ export function getGrassTexture(variant: number, night: boolean): readonly Grass
     })
   }
   marks.push(...meadowGroundPatches(variant, night))
-  for (let i = 0; i < 430; i++) {
-    marks.push({
-      x: random() * GROUND_TILE_SIZE,
-      y: random() * GROUND_TILE_SIZE,
-      radiusX: 0.7 + random() * 1.1,
-      radiusY: 2 + random() * 5,
-      color: i % 6 === 0 ? darker : i % 3 === 0 ? lighter : mid,
-      alpha: night ? 0.24 : 0.27,
-    })
-  }
+  marks.push(...grassBlades(random, lighter, darker, mid, night))
   // Sparse pale seed heads add scale without becoming decorative props.
   for (let i = 0; i < 15; i++) {
     marks.push({

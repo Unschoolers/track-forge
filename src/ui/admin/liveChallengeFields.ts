@@ -98,105 +98,101 @@ function challengeErrors(fields: ChallengeFields): string[] {
 export function createLiveChallengeFields() {
   const fields = makeFields()
   const root = element('div', 'admin-live-challenge')
-  const toggleLabel = element('label', 'admin-announcement-field')
-  const toggleText = element('span', '', 'Add a live challenge')
-  toggleLabel.append(fields.enabled, toggleText)
-  const fieldset = element('fieldset', 'admin-live-challenge-fields')
-  const legend = element('legend', '', 'Challenge')
-  fieldset.append(legend)
   const errors = new Map<HTMLInputElement | HTMLSelectElement, HTMLElement>()
-  const errorId = (label: string, field: HTMLInputElement | HTMLSelectElement) => {
-    const labelNode = element('label', 'admin-announcement-field', label)
-    const error = element('span', 'admin-announcement-field-error')
-    error.id = `admin-live-challenge-${errors.size}-error`
-    error.hidden = true
-    field.setAttribute('aria-describedby', error.id)
-    errors.set(field, error)
-    labelNode.append(field, error)
-    return labelNode
-  }
-  const objectiveField = errorId('Objective', fields.objective)
-  const carField = errorId('Required car (optional)', fields.car)
-  const targetField = errorId('Race target', fields.target)
-  const durationField = errorId('Time limit (hours)', fields.durationHours)
-  const colorField = errorId('Guaranteed paint color', fields.rewardColor)
-  const countField = errorId('Guaranteed paint cans', fields.rewardCount)
+  const fieldset = createFieldset(fields, errors)
   const preview = element('p', 'admin-live-challenge-preview')
   preview.setAttribute('aria-live', 'polite')
-  const notice = element('p', 'admin-muted', 'Each eligible player can claim this reward once after completing the challenge.')
-  fieldset.append(objectiveField, carField, targetField, durationField, colorField, countField, notice, preview)
+  fieldset.append(preview, element('p', 'admin-muted', 'Each eligible player can claim this reward once after completing the challenge.'))
+  const toggleLabel = element('label', 'admin-announcement-field')
+  toggleLabel.append(fields.enabled, element('span', '', 'Add a live challenge'))
   root.append(toggleLabel, fieldset)
 
-  function update() {
-    const active = fields.enabled.checked
-    fieldset.hidden = !active
-    fieldset.disabled = fields.enabled.disabled || !active
-    for (const field of [fields.objective, fields.car, fields.target, fields.durationHours, fields.rewardColor, fields.rewardCount]) field.disabled = fieldset.disabled
-    if (!active) {
-      preview.textContent = 'No live challenge attached.'
-      applyErrors(false)
-      return
-    }
-    const valid = readChallenge(fields)
-    if (!valid) {
-      preview.textContent = 'Complete the challenge settings to preview the guaranteed reward.'
-    } else {
-      preview.textContent = describeLiveChallenge(valid)
-    }
-    applyErrors(true)
-  }
-  function applyErrors(show: boolean) {
-    for (const [field, error] of errors) {
-      let message = ''
-      if (show && fields.enabled.checked) {
-        const issue = challengeErrors(fields).find(value =>
-          (field === fields.target && value.startsWith('Race target')) ||
-          (field === fields.durationHours && value.startsWith('Duration')) ||
-          (field === fields.rewardCount && value.startsWith('Guaranteed reward')) ||
-          (field === fields.objective && value.startsWith('Choose a valid challenge')) ||
-          (field === fields.car && value.startsWith('Choose a valid car')) ||
-          (field === fields.rewardColor && value.startsWith('Choose a valid reward')),
-        )
-        message = issue ?? ''
-      }
-      error.textContent = message
-      error.hidden = !message
-      if (message) field.setAttribute('aria-invalid', 'true')
-      else field.removeAttribute('aria-invalid')
-    }
-  }
-  fields.car.value = RED_FURY_CHALLENGE.car ?? ''
-  fields.enabled.addEventListener('change', () => { update() })
-  for (const field of [fields.objective, fields.car, fields.target, fields.durationHours, fields.rewardColor, fields.rewardCount]) {
-    field.addEventListener('input', update)
-    field.addEventListener('change', update)
-  }
+  const update = () => updateChallengeView(fields, fieldset, preview, errors)
+  bindChallengeInputs(fields, update)
   update()
 
-  function setValue(value: LiveChallenge | undefined) {
-    fields.enabled.checked = Boolean(value)
-    const challenge = value ?? RED_FURY_CHALLENGE
-    fields.objective.value = challenge.objective
-    fields.car.value = challenge.car ?? ''
-    fields.target.value = String(challenge.target)
-    fields.durationHours.value = String(challenge.durationHours)
-    fields.rewardColor.value = challenge.rewardColor
-    fields.rewardCount.value = String(challenge.rewardCount)
-    update()
-  }
   return {
     element: root,
     get enabled() { return fields.enabled.checked },
     getValue: () => fields.enabled.checked ? readChallenge(fields) : undefined,
     validate(showErrors = true) {
       update()
-      if (showErrors) applyErrors(true)
+      if (showErrors) applyErrors(fields, errors, true)
       return fields.enabled.checked ? challengeErrors(fields) : []
     },
-    setValue,
-    setDisabled(value: boolean) {
-      fields.enabled.disabled = value
-      update()
-    },
+    setValue(value: LiveChallenge | undefined) { setChallengeValue(fields, value, update) },
+    setDisabled(value: boolean) { fields.enabled.disabled = value; update() },
   }
+}
+
+function createFieldset(fields: ChallengeFields, errors: Map<HTMLInputElement | HTMLSelectElement, HTMLElement>): HTMLFieldSetElement {
+  const fieldset = element('fieldset', 'admin-live-challenge-fields')
+  fieldset.append(element('legend', '', 'Challenge'),
+    ...[
+      ['Objective', fields.objective], ['Required car (optional)', fields.car], ['Race target', fields.target],
+      ['Time limit (hours)', fields.durationHours], ['Guaranteed paint color', fields.rewardColor], ['Guaranteed paint cans', fields.rewardCount],
+    ].map(([label, control]) => errorField(label as string, control as HTMLInputElement | HTMLSelectElement, errors)))
+  return fieldset
+}
+
+function errorField(label: string, field: HTMLInputElement | HTMLSelectElement, errors: Map<HTMLInputElement | HTMLSelectElement, HTMLElement>): HTMLElement {
+  const labelNode = element('label', 'admin-announcement-field', label)
+  const error = element('span', 'admin-announcement-field-error')
+  error.id = `admin-live-challenge-${errors.size}-error`
+  error.hidden = true
+  field.setAttribute('aria-describedby', error.id)
+  errors.set(field, error)
+  labelNode.append(field, error)
+  return labelNode
+}
+
+function updateChallengeView(fields: ChallengeFields, fieldset: HTMLFieldSetElement, preview: HTMLElement, errors: Map<HTMLInputElement | HTMLSelectElement, HTMLElement>): void {
+  const active = fields.enabled.checked
+  fieldset.hidden = !active
+  fieldset.disabled = fields.enabled.disabled || !active
+  for (const field of [fields.objective, fields.car, fields.target, fields.durationHours, fields.rewardColor, fields.rewardCount]) field.disabled = fieldset.disabled
+  const challenge = active ? readChallenge(fields) : undefined
+  preview.textContent = !active ? 'No live challenge attached.' : challenge ? describeLiveChallenge(challenge) : 'Complete the challenge settings to preview the guaranteed reward.'
+  applyErrors(fields, errors, active)
+}
+
+function bindChallengeInputs(fields: ChallengeFields, update: () => void): void {
+  fields.car.value = RED_FURY_CHALLENGE.car ?? ''
+  fields.enabled.addEventListener('change', update)
+  for (const field of [fields.objective, fields.car, fields.target, fields.durationHours, fields.rewardColor, fields.rewardCount]) {
+    field.addEventListener('input', update)
+    field.addEventListener('change', update)
+  }
+}
+
+function setChallengeValue(fields: ChallengeFields, value: LiveChallenge | undefined, update: () => void): void {
+  fields.enabled.checked = Boolean(value)
+  const challenge = value ?? RED_FURY_CHALLENGE
+  fields.objective.value = challenge.objective
+  fields.car.value = challenge.car ?? ''
+  fields.target.value = String(challenge.target)
+  fields.durationHours.value = String(challenge.durationHours)
+  fields.rewardColor.value = challenge.rewardColor
+  fields.rewardCount.value = String(challenge.rewardCount)
+  update()
+}
+
+function applyErrors(fields: ChallengeFields, errors: Map<HTMLInputElement | HTMLSelectElement, HTMLElement>, show: boolean): void {
+  const issues = show && fields.enabled.checked ? challengeErrors(fields) : []
+  for (const [field, error] of errors) {
+    const message = issues.find(issue => issueForField(issue, field, fields)) ?? ''
+    error.textContent = message
+    error.hidden = !message
+    if (message) field.setAttribute('aria-invalid', 'true')
+    else field.removeAttribute('aria-invalid')
+  }
+}
+
+function issueForField(issue: string, field: HTMLInputElement | HTMLSelectElement, fields: ChallengeFields): boolean {
+  return (field === fields.target && issue.startsWith('Race target')) ||
+    (field === fields.durationHours && issue.startsWith('Duration')) ||
+    (field === fields.rewardCount && issue.startsWith('Guaranteed reward')) ||
+    (field === fields.objective && issue.startsWith('Choose a valid challenge')) ||
+    (field === fields.car && issue.startsWith('Choose a valid car')) ||
+    (field === fields.rewardColor && issue.startsWith('Choose a valid reward'))
 }

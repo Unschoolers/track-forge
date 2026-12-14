@@ -2,6 +2,21 @@ import { art, ellipse, polygon } from './artPrimitives'
 import { createGroundTileRandom } from './groundTexture'
 import type { TrackEnvironmentDefinition } from './types'
 
+function addDesertBase(shapes: ReturnType<typeof ellipse>[], random: () => number, light: number, dark: number, night: boolean): void {
+  for (let i = 0; i < 8; i++) shapes.push(ellipse(random() * 256, random() * 256, 35 + random() * 48, { radiusY: 11 + random() * 18, color: i % 2 === 0 ? light : dark, alpha: night ? 0.055 : 0.065 }))
+}
+
+function addDesertRipples(shapes: ReturnType<typeof ellipse>[], random: () => number, light: number, dark: number): void {
+  for (let i = 0; i < 45; i++) {
+    const x = random() * 256, y = random() * 256, width = 5 + random() * 19
+    shapes.push(ellipse(x, y, width, { radiusY: 0.8 + random() * 0.8, color: light, alpha: 0.27 }), ellipse(x, y + 2.2, width * 0.8, { radiusY: 0.65, color: dark, alpha: 0.19 }))
+  }
+}
+
+function addDesertGrains(shapes: ReturnType<typeof ellipse>[], random: () => number, { light, dark, mid }: { light: number; dark: number; mid: number }, night: boolean): void {
+  for (let i = 0; i < 310; i++) shapes.push(ellipse(random() * 256, random() * 256, 0.65 + random() * 1.5, { radiusY: 0.45 + random() * 0.9, color: i % 4 === 0 ? dark : i % 3 === 0 ? light : mid, alpha: night ? 0.21 : 0.26 }))
+}
+
 export const DESERT_ENVIRONMENT: TrackEnvironmentDefinition = {
   label: 'Desert',
   day: {
@@ -104,28 +119,10 @@ export const DESERT_ENVIRONMENT: TrackEnvironmentDefinition = {
     const light = night ? 0x9e846a : 0xf9dba5
     const dark = night ? 0x1f2024 : 0x815d3d
     const mid = night ? 0x856e57 : 0xd5a46b
-    const shapes = []
-    // Broad dune/compacted-sand nap beneath the fine grains.
-    for (let i = 0; i < 8; i++) {
-      shapes.push(ellipse(random() * 256, random() * 256,
-        35 + random() * 48, { radiusY: 11 + random() * 18,
-        color: i % 2 === 0 ? light : dark, alpha: night ? 0.055 : 0.065 }))
-    }
-    // Broken, wind-aligned ripple crests; the paired shadow gives relief.
-    for (let i = 0; i < 45; i++) {
-      const x = random() * 256
-      const y = random() * 256
-      const width = 5 + random() * 19
-      shapes.push(ellipse(x, y, width, { radiusY: 0.8 + random() * 0.8, color: light, alpha: 0.27 }))
-      shapes.push(ellipse(x, y + 2.2, width * 0.8, { radiusY: 0.65, color: dark, alpha: 0.19 }))
-    }
-    // Sparse granules: a surface material, not generic circles.
-    for (let i = 0; i < 310; i++) {
-      shapes.push(ellipse(random() * 256, random() * 256,
-        0.65 + random() * 1.5, { radiusY: 0.45 + random() * 0.9,
-        color: i % 4 === 0 ? dark : i % 3 === 0 ? light : mid,
-        alpha: night ? 0.21 : 0.26 }))
-    }
+    const shapes: ReturnType<typeof ellipse>[] = []
+    addDesertBase(shapes, random, light, dark, night)
+    addDesertRipples(shapes, random, light, dark)
+    addDesertGrains(shapes, random, { light, dark, mid }, night)
     return shapes
   },
 }

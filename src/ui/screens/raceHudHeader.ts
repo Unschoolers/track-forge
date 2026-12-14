@@ -4,6 +4,8 @@ import { formatRaceTime } from '@/ui/format'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
 import { setTextIfChanged, setHiddenIfChanged } from './raceHudDom'
 
+const ROUTE_PROGRESS_PERCENT = 100
+
 function isGhostRace(snapshot: RaceSessionSnapshot): boolean {
   const { setup } = snapshot
   return (setup?.mode === 'ghost' || setup?.showBestGhost === true || setup?.weeklyGhost != null) && snapshot.ghostTime !== undefined
@@ -51,7 +53,7 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
       ? formatRaceTime(snapshot.ghostTime ?? 0)
       : timeTrial ? 'SOLO'
       : `${telemetry.position}/${Math.max(telemetry.position, telemetry.vehicleCount)}`)
-    setTextIfChanged(positionLabel, nearby ? 'NEARBY' : ghostRace ? (setup?.weeklyGhostName ?? 'GHOST TARGET') : timeTrial ? 'TIME TRIAL' : 'POSITION')
+    setTextIfChanged(positionLabel, racePositionLabel(snapshot))
     const delta = telemetry.ghostGap
     setTextIfChanged(gap, ghostRace && delta != null
       ? `GAP ${delta >= 0 ? '+' : '−'}${formatRaceTime(Math.abs(delta))}` : '')
@@ -61,15 +63,36 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
     const { telemetry } = snapshot
     const openRoute = telemetry.routeKind === 'point-to-point'
     const ghostRace = isGhostRace(snapshot)
-    setTextIfChanged(lapValue, openRoute ? `${Math.round(Math.max(0, Math.min(1, telemetry.routeProgress ?? 0)) * 100)}%` : `${Math.min(telemetry.lap + 1, telemetry.totalLaps)}/${telemetry.totalLaps}`)
+    setTextIfChanged(lapValue, raceProgressLabel(snapshot))
     setTextIfChanged(timeValue, formatRaceTime(telemetry.elapsed))
     const bestLap = telemetry.bestLapTime
     setTextIfChanged(lapTimes, openRoute || bestLap == null || ghostRace ? '' : `BEST ${formatRaceTime(bestLap)}`)
     setHiddenIfChanged(lapTimes, !lapTimes.textContent)
-    const split = telemetry.latestSplit
-    const splitLabel = split && split.gate === telemetry.finishGate ? (openRoute ? 'FINISH' : `LAP ${split.lap + 1}`) : `CP ${split?.gate ?? ''}`
-    setTextIfChanged(splitTime, split ? `${splitLabel} ${formatRaceTime(split.time)}` : '')
+    setTextIfChanged(splitTime, latestSplitLabel(snapshot, openRoute))
     setHiddenIfChanged(splitTime, !splitTime.textContent)
   }
   return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming }
+}
+
+function raceProgressLabel(snapshot: RaceSessionSnapshot): string {
+  const { telemetry } = snapshot
+  if (telemetry.routeKind === 'point-to-point') {
+    return `${Math.round(Math.max(0, Math.min(1, telemetry.routeProgress ?? 0)) * ROUTE_PROGRESS_PERCENT)}%`
+  }
+  return `${Math.min(telemetry.lap + 1, telemetry.totalLaps)}/${telemetry.totalLaps}`
+}
+
+function latestSplitLabel(snapshot: RaceSessionSnapshot, openRoute: boolean): string {
+  const { latestSplit: split, finishGate } = snapshot.telemetry
+  if (!split) return ''
+  const label = split.gate === finishGate
+    ? openRoute ? 'FINISH' : `LAP ${split.lap + 1}`
+    : `CP ${split.gate}`
+  return `${label} ${formatRaceTime(split.time)}`
+}
+
+function racePositionLabel(snapshot: RaceSessionSnapshot): string {
+  if (snapshot.setup?.mode === 'nearby') return 'NEARBY'
+  if (isGhostRace(snapshot)) return snapshot.setup?.weeklyGhostName ?? 'GHOST TARGET'
+  return snapshot.setup?.mode === 'time-trial' ? 'TIME TRIAL' : 'POSITION'
 }

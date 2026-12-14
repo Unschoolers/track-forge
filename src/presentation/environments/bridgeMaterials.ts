@@ -124,7 +124,7 @@ interface BridgePolygonStyle {
 
 function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, style: BridgePolygonStyle,
   commands: BridgePaintCommand[], line: BridgeLinePainter): void {
-  const { theme, palette, spec, environment, night, bitmapSurface, loopLength } = style
+  const { palette, night } = style
   const fill = (color: number, alpha = 1) => commands.push({ kind: 'fill', polygon: primitive.polygon, color, alpha })
   const [faceA, faceB, faceC, faceD] = primitive.polygon
   const faceBand = (start: number, end: number, color: number, alpha: number) => {
@@ -142,33 +142,36 @@ function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: read
       faceBand(0.90, 1, palette.seam, 0.38)
       break
     case 'edge': fill(palette.edge); break
-    case 'surface': {
-      const quad = primitive.roadQuad
-      if (!bitmapSurface) {
-        fill(hex(night ? spec.nightRoad : spec.road))
-        if (quad) {
-          appendVectorRoadDetails(commands, primitive.polygon, quad, { environment, night, loopLength })
-        }
-      }
-      if (!quad) break
-      const [a, b, c, d] = quad.road
-      // Contact shadow under both rails gives the road a recessed deck.
-      // Stay within the surface so the underlying texture remains visible.
-      if (!primitive.rampApproach) {
-        for (const t of [0.055, 0.945]) {
-          const start = lerp(a, d, t), end = lerp(b, c, t)
-          line(start, end, 3.5, palette.seam, 0.26)
-          line(start, end, 1.2, palette.seam, 0.22)
-        }
-      }
-      // Thin expansion joints / material seams across the road, inset from
-      // the existing guardrails. Do not add a new physical road surface.
-      for (const t of bridgeJointFractions(quad.from.distance, quad.to.distance, theme.jointSpacing)) {
-        const left = lerp(a, b, t), right = lerp(d, c, t)
-        line(lerp(left, right, 0.10), lerp(left, right, 0.90), theme.jointWidth, palette.seam, 0.56)
-      }
-      break
-    }
+    case 'surface': appendBridgeSurface(primitive, style, commands, line); break
+  }
+}
+
+function appendBridgeSurface(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, style: BridgePolygonStyle,
+  commands: BridgePaintCommand[], line: BridgeLinePainter): void {
+  const { theme, palette, spec, environment, night, bitmapSurface, loopLength } = style
+  const quad = primitive.roadQuad
+  if (!bitmapSurface) {
+    commands.push({ kind: 'fill', polygon: primitive.polygon, color: hex(night ? spec.nightRoad : spec.road), alpha: 1 })
+    if (quad) appendVectorRoadDetails(commands, primitive.polygon, quad, { environment, night, loopLength })
+  }
+  if (!quad) return
+  if (!primitive.rampApproach) appendRailContactShadows(quad.road, palette.seam, line)
+  appendBridgeJoints(quad, theme, palette.seam, line)
+}
+
+function appendRailContactShadows([a, b, c, d]: RoadRibbonQuad['road'], seam: number, line: BridgeLinePainter): void {
+  for (const t of [0.055, 0.945]) {
+    const start = lerp(a, d, t), end = lerp(b, c, t)
+    line(start, end, 3.5, seam, 0.26)
+    line(start, end, 1.2, seam, 0.22)
+  }
+}
+
+function appendBridgeJoints(quad: RoadRibbonQuad, theme: BridgeTheme, seam: number, line: BridgeLinePainter): void {
+  const [a, b, c, d] = quad.road
+  for (const t of bridgeJointFractions(quad.from.distance, quad.to.distance, theme.jointSpacing)) {
+    const left = lerp(a, b, t), right = lerp(d, c, t)
+    line(lerp(left, right, 0.10), lerp(left, right, 0.90), theme.jointWidth, seam, 0.56)
   }
 }
 

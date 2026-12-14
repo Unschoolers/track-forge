@@ -344,7 +344,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       const result = await cloud.cupLeaderboard(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
       if (!controller.signal.aborted && currentAccount() && result) render(result)
     } catch (error) {
-      if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
+      if (!controller.signal.aborted) status.textContent = leaderboardFailure(error)
     } finally {
       if (active === controller) { active = undefined; controls(safetyBusy) }
     }
@@ -369,4 +369,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   root.append(boards, levels, weeklyLabel, weekNav, status, safetyStatus, safetyPanel, personal, topHeading, rows, nearbyHeading, nearby, more, load, communitySafety)
   reset()
   return { element: root, cleanup: () => { disposed = true; active?.abort() } }
+}
+
+function leaderboardFailure(error: unknown): string {
+  return error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
 }

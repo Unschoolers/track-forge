@@ -109,16 +109,7 @@ export class DialogController {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
     if (!dialog) return
-    if (event.key === 'Escape') {
-      const label = dialog.getAttribute('aria-label')
-      if (label !== 'Race paused') {
-        event.preventDefault()
-        const back = dialog.matches('[data-navigation-screen]') ? dialog.querySelector<HTMLButtonElement>('.modal-back') : undefined
-        if (back) back.click()
-        else this.close?.()
-      }
-      return
-    }
+    if (handleEscape(event, dialog, this.close)) return
     if (event.key !== 'Tab' || dialog.matches('[data-navigation-screen]')) return
     const controls = focusable(dialog)
     if (controls.length === 0) return
@@ -136,4 +127,16 @@ export class DialogController {
       first?.focus()
     }
   }
+}
+
+function handleEscape(event: KeyboardEvent, dialog: HTMLElement, close: (() => void) | undefined): boolean {
+  if (event.key !== 'Escape') return false
+  if (dialog.getAttribute('aria-label') === 'Race paused') return true
+  event.preventDefault()
+  const back = dialog.matches('[data-navigation-screen]')
+    ? dialog.querySelector<HTMLButtonElement>('.modal-back')
+    : null
+  if (back) back.click()
+  else close?.()
+  return true
 }

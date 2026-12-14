@@ -10,24 +10,37 @@ const SYNCING = 'Synchronizing cloud inventory…'
 export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | undefined,
   select: ((car: CarId, paint: PaintChoice) => void) | undefined, collectionAction?: HTMLButtonElement, historyAction?: HTMLButtonElement): HTMLElement {
   const content = element('div', 'garage-paint-choices')
-  const heading = element('div', 'garage-paint-heading')
-  heading.append(element('strong', undefined, 'Paint finish'))
-  if (collectionAction) heading.append(collectionAction)
-  content.append(heading)
-  if (historyAction) {
-    const navigation = element('nav', 'garage-collection-toolbar')
-    navigation.setAttribute('aria-label', 'Paint history navigation')
-    navigation.append(historyAction)
-    content.append(navigation)
-  }
+  appendPaintPanelHeading(content, collectionAction, historyAction)
   if (!snapshot || !select) {
     content.append(element('p', 'modal-subtitle', 'Paint inventory is unavailable on this device.'))
     return content
   }
+  appendPaintPanelInventory(content, car, snapshot, select)
+  return content
+}
+
+function appendPaintPanelHeading(content: HTMLElement, collection?: HTMLButtonElement, history?: HTMLButtonElement): void {
+  const heading = element('div', 'garage-paint-heading')
+  heading.append(element('strong', undefined, 'Paint finish'))
+  if (collection) heading.append(collection)
+  content.append(heading)
+  if (!history) return
+  const navigation = element('nav', 'garage-collection-toolbar')
+  navigation.setAttribute('aria-label', 'Paint history navigation')
+  navigation.append(history)
+  content.append(navigation)
+}
+
+function appendPaintPanelInventory(
+  content: HTMLElement,
+  car: CarId,
+  snapshot: QuestSnapshot,
+  select: (car: CarId, paint: PaintChoice) => void,
+): void {
   const { ledger, error } = snapshot
   if (snapshot.unavailable) {
     content.append(element('p', 'garage-error', error ?? 'Cloud inventory is unavailable.'))
-    return content
+    return
   }
   const featured = questFeaturedPaintCar(snapshot)
   const current = getCarPaint(ledger.paintGarage, car)
@@ -37,8 +50,7 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   equippedStatus.setAttribute('aria-label', `Current finish: ${equippedLabel}`)
   equippedStatus.style.setProperty('--paint-swatch', current.equipped === 'factory' ? '#d3e3f1' : PAINT_COLORS[current.equipped].swatch)
   const syncing = snapshot.source === 'cloud' && snapshot.readOnly && error === SYNCING
-  const wallet = element('span', 'garage-paint-wallet', syncing ? 'Syncing…' :
-    snapshot.source === 'cloud' ? (error || snapshot.readOnly ? 'Cloud inventory' : 'Cloud · Synced') : 'Device inventory')
+  const wallet = element('span', 'garage-paint-wallet', inventoryLabel(snapshot, Boolean(syncing)))
   wallet.setAttribute('role', 'status')
   if (car === featured) {
     const featuredLabel = element('span', 'garage-paint-featured', '★ Featured')
@@ -60,7 +72,6 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
     grid.append(paintChoice(car, paint, snapshot, select))
   }
   content.append(grid)
-  return content
 }
 
 function paintOddsLabel(rarity: string | undefined, rate: number | undefined, accessible = false): string {
@@ -86,21 +97,59 @@ function paintChoice(car: CarId, paint: PaintColor, snapshot: QuestSnapshot,
   action.dataset.paintRarity = rarity ?? 'Legacy'
   action.style.setProperty('--paint-swatch', entry.swatch)
   action.dataset.paintState = equipped ? 'equipped' : owned ? 'owned' : affordable ? 'available' : 'locked'
-  action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
-    element('span', 'garage-paint-rarity', paintOddsLabel(rarity, rate)))
-  if (!owned) {
-    action.append(element('span', 'garage-paint-count', `${ledger.inventory[paint]}/${cost} cans`))
-    if (cost !== undefined) {
-      const meter = element('progress', 'garage-paint-progress')
-      meter.max = cost
-      meter.value = Math.min(ledger.inventory[paint], cost)
-      meter.setAttribute('aria-hidden', 'true')
-      action.append(meter)
-    }
-  }
-  action.append(element('span', 'garage-paint-state', equipped ? '✓ Equipped · Tap to remove' : owned ? 'Owned · Equip' : affordable ? 'Unlock & equip' : 'Locked'))
-  action.setAttribute('aria-label', `${entry.label}, ${paintOddsLabel(rarity, rate, true)}, ${equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
+  appendPaintChoiceArtwork(action, paint, entry.label, rarity, rate)
+  appendPaintChoiceAvailability(action, ledger.inventory[paint], cost, owned)
+  action.append(element('span', 'garage-paint-state', paintStateLabel(equipped, owned, affordable)))
+  action.setAttribute('aria-label', paintAccessibleLabel({
+    label: entry.label, rarity, rate, equipped, owned, inventory: ledger.inventory[paint], cost, affordable,
+  }))
   action.setAttribute('aria-pressed', String(equipped))
   action.disabled = Boolean(snapshot.readOnly) || (!equipped && !owned && !affordable)
   return action
+}
+
+function appendPaintChoiceArtwork(action: HTMLButtonElement, paint: PaintColor, label: string, rarity: string | undefined, rate: number | undefined): void {
+  action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', label),
+    element('span', 'garage-paint-rarity', paintOddsLabel(rarity, rate)))
+}
+
+function appendPaintChoiceAvailability(action: HTMLButtonElement, inventory: number, cost: number | undefined, owned: boolean): void {
+  if (owned) return
+  action.append(element('span', 'garage-paint-count', `${inventory}/${cost} cans`))
+  if (cost === undefined) return
+  const meter = element('progress', 'garage-paint-progress')
+  meter.max = cost
+  meter.value = Math.min(inventory, cost)
+  meter.setAttribute('aria-hidden', 'true')
+  action.append(meter)
+}
+
+function paintStateLabel(equipped: boolean, owned: boolean, affordable: boolean): string {
+  if (equipped) return '✓ Equipped · Tap to remove'
+  if (owned) return 'Owned · Equip'
+  return affordable ? 'Unlock & equip' : 'Locked'
+}
+
+interface PaintLabelDetails {
+  readonly label: string
+  readonly rarity: string | undefined
+  readonly rate: number | undefined
+  readonly equipped: boolean
+  readonly owned: boolean
+  readonly inventory: number
+  readonly cost: number | undefined
+  readonly affordable: boolean
+}
+
+function paintAccessibleLabel(details: PaintLabelDetails): string {
+  const { label, rarity, rate, equipped, owned, inventory, cost, affordable } = details
+  const action = equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' :
+    `${inventory} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`
+  return `${label}, ${paintOddsLabel(rarity, rate, true)}, ${action}`
+}
+
+function inventoryLabel(snapshot: QuestSnapshot, syncing: boolean): string {
+  if (syncing) return 'Syncing…'
+  if (snapshot.source !== 'cloud') return 'Device inventory'
+  return snapshot.error || snapshot.readOnly ? 'Cloud inventory' : 'Cloud · Synced'
 }

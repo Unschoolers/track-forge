@@ -160,7 +160,7 @@ function render(): void {
 function renderActiveTab(): void {
   list.replaceChildren()
   if (!authenticated) return
-  if (isTool(tab)) return mountTool(tab)
+  if (isTool(tab)) { mountTool(tab); return }
   const panel = activePanel()
   if (panel) list.append(panel)
 }

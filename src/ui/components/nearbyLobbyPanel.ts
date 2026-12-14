@@ -43,6 +43,32 @@ function lobbyMetadata(snapshot: LobbySnapshot): string[] {
   return metadata
 }
 
+function lobbyPlayerRow(
+  entry: ReturnType<typeof lobbyRoster>[number],
+): HTMLLIElement {
+  const { player, local, car, status } = entry
+  const row = element('li', `nearby-lobby-player${local ? ' player' : ''}`)
+  row.dataset.slot = String(player.slot)
+  row.dataset.status = status
+  const swatch = element('span', 'nearby-lobby-car-color')
+  swatch.setAttribute('aria-hidden', 'true')
+  if (car) swatch.style.setProperty('--lobby-car-color', CAR_SPECS[car].color)
+  const copy = element('div', 'nearby-lobby-player-copy')
+  const name = lobbyPlayerName(player, local)
+  const label = element('strong', 'nearby-lobby-player-name', name)
+  label.title = name
+  const meta = [player.slot === 0 ? 'Host' : null, car ? CAR_SPECS[car].name : 'No car yet']
+    .filter(Boolean).join(' · ')
+  copy.append(label, element('span', 'nearby-lobby-player-meta', meta))
+  const state = element('span', 'nearby-lobby-player-status')
+  const mark = element('span', 'nearby-lobby-status-icon', status === 'ready' ? '✓' : '·')
+  mark.setAttribute('aria-hidden', 'true')
+  const captions = { ready: 'READY', choosing: 'CHOOSING', loading: 'LOADING', confirming: 'CONFIRMING', updating: 'UPDATING' }
+  state.append(mark, element('span', undefined, captions[status]))
+  row.append(swatch, copy, state)
+  return row
+}
+
 export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement): void {
   const localSlot = nearby.localSlot()
   const metadata = lobbyMetadata(snapshot)
@@ -55,27 +81,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   count.dataset.pending = String(snapshot.readyPending || snapshot.unlockPending)
   heading.append(element('h3', 'setup-label', 'PLAYERS'), count)
   const roster = element('ol', 'nearby-lobby-players')
-  for (const { player, local, car, status } of players) {
-    const row = element('li', `nearby-lobby-player${local ? ' player' : ''}`)
-    row.dataset.slot = String(player.slot)
-    row.dataset.status = status
-    const swatch = element('span', 'nearby-lobby-car-color')
-    swatch.setAttribute('aria-hidden', 'true')
-    if (car) swatch.style.setProperty('--lobby-car-color', CAR_SPECS[car].color)
-    const copy = element('div', 'nearby-lobby-player-copy')
-    const name = lobbyPlayerName(player, local)
-    const label = element('strong', 'nearby-lobby-player-name', name)
-    label.title = name
-    copy.append(label, element('span', 'nearby-lobby-player-meta',
-      [player.slot === 0 ? 'Host' : null, car ? CAR_SPECS[car].name : 'No car yet'].filter(Boolean).join(' · ')))
-    const state = element('span', 'nearby-lobby-player-status')
-    const mark = element('span', 'nearby-lobby-status-icon', status === 'ready' ? '✓' : '·')
-    mark.setAttribute('aria-hidden', 'true')
-    const captions = { ready: 'READY', choosing: 'CHOOSING', loading: 'LOADING', confirming: 'CONFIRMING', updating: 'UPDATING' }
-    state.append(mark, element('span', undefined, captions[status]))
-    row.append(swatch, copy, state)
-    roster.append(row)
-  }
+  for (const player of players) roster.append(lobbyPlayerRow(player))
   rosterPanel.append(heading, roster)
   populateRacePreparation(frame.body, {
     car: snapshot.localCar,
