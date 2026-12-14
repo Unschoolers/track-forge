@@ -148,8 +148,8 @@ describe('Explicit release eligibility', () => {
 it('keeps full web checks and gates publishing on Android, JavaScript, and Windows verification', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   expect(workflow).toMatch(/\n {2}push:\s*\n {4}branches: \[main\]\s*\n {2}pull_request:\s*\n {4}types:.*\n {2}workflow_dispatch:/)
-  // Match the standalone web build, not the distinct build:admin script.
-  expect(workflow.match(/^ +run: npm run build[ \t]*$/gm)).toHaveLength(1)
+  // CI typechecks once up front, then bundles the same verified sources.
+  expect(workflow.match(/^ +run: npx --no-install vite build[ \t]*$/gm)).toHaveLength(1)
   const verifyJob = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
   expect(verifyJob.match(/npm ci/g)).toHaveLength(1)
   expect(verifyJob).toContain('npm run test:ai:matrix')
@@ -395,4 +395,22 @@ it('starts development browser shards independently of frontend verification whi
   expect(workflow).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
   expect(qaScope('workflow_dispatch', '')).toEqual({ lanes: true, mobile: true, physics: false })
   expect(qaScope('push', baseSha)).toEqual({ lanes: false, mobile: false, physics: false })
+})
+
+it('fails fast on frontend static errors before expensive tests and avoids a redundant typecheck', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const web = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const steps = ['npm ci', 'run: npm run typecheck', 'run: npm run lint', 'run: npm run verify:complexity',
+    'run: npm run test:fast -- --maxWorkers=4', 'run: npm run test:ai:matrix', 'run: npx --no-install vite build']
+  let previous = -1
+  for (const step of steps) {
+    const position = web.indexOf(step)
+    expect(position, step).toBeGreaterThan(previous)
+    previous = position
+  }
+  expect(web.match(/run: npm run typecheck/g)).toHaveLength(1)
+  expect(web).not.toMatch(/^ +run: npm run build[ \t]*$/m)
+  expect(web).not.toContain('continue-on-error')
+  const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
+  expect(scripts.build).toBe('npm run typecheck && vite build')
 })
