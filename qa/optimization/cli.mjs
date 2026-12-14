@@ -267,17 +267,15 @@ if (args.help) {
       } : null,
       elapsedMs: Math.round(performance.now() - began),
     }
-    if (best && args.sampleTelemetry) {
-      // Collect high-resolution diagnostics only for the recommended policy.
-      // The scoring dataset is lightweight; telemetry is for investigation.
-      const desert = scenarios.find(x => x.id === 'desert-reverse')
-      if (desert) {
-        const baseline = { id: `telemetry-base-${best.car}`, car: best.car, changes: {} }
-        const winner = { ...best, id: `telemetry-${best.id}` }
-        await batch([baseline, winner].map(c =>
-          ({ ...trial(best.car, desert, args.seeds[0], 'solo', c), telemetry: true })),
-        'winner detailed telemetry')
-      }
+    // Collect high-resolution diagnostics only for the recommended policy.
+    // The scoring dataset is lightweight; telemetry is for investigation.
+    const desert = best && args.sampleTelemetry ? scenarios.find(x => x.id === 'desert-reverse') : undefined
+    if (best && desert) {
+      const baseline = { id: `telemetry-base-${best.car}`, car: best.car, changes: {} }
+      const winner = { ...best, id: `telemetry-${best.id}` }
+      await batch([baseline, winner].map(c =>
+        ({ ...trial(best.car, desert, args.seeds[0], 'solo', c), telemetry: true })),
+      'winner detailed telemetry')
     }
     await mkdir(args.out, { recursive: true })
     await writeFile(resolve(args.out, 'baseline-results.json'), JSON.stringify(records.filter(({ task }) => task.candidateId === `base-${task.car}`).map(({ task, result }) => ({ task,
