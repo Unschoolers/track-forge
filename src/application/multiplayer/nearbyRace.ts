@@ -875,37 +875,37 @@ export class NearbyRace {
     }
     this.connection.removePending(id)
     this.share.disconnect(id)
-    if (id === this.hostId) {
-      if (this.phase !== 'racing') {
-        this.fail('The host left the nearby room.')
-        return
-      }
-      this.connection.clearHost()
-      for (const [slot, racer] of this.racers) {
-        if (slot !== this.slot && racer.time === undefined) racer.left = true
-      }
-      this.changed()
-      return
-    }
+    if (id === this.hostId) { this.hostDisconnected(); return }
     const slot = this.connection.removeGuest(id)
-    if (slot !== undefined) {
-      if (this.phase === 'preparing' || this.phase === 'staging') { this.fail('A player left while the race was loading.'); return }
-      if (this.phase === 'lobby') {
-        this.lobby.removePeer(id)
-        this.rosterDelivery.removePeer(id)
-        if (!this.guests.size) { this.fail('All other players left the room.'); return }
-        if (this.lobby.peerCount === this.guests.size) this.clearTimeout()
-        this.publishLobby()
-        this.startHost()
-        return
-      }
-      if (this.phase === 'racing') {
+    if (slot === undefined) { this.changed(); return }
+    switch (this.phase) {
+      case 'preparing':
+      case 'staging': this.fail('A player left while the race was loading.'); return
+      case 'lobby': this.lobbyGuestDisconnected(id); return
+      case 'racing':
         this.sendControl(this.connection.endpoints(), { type: 'left', slot, round: this.round })
         this.markLeft(slot)
         return
-      }
+      default: this.changed()
+    }
+  }
+
+  private hostDisconnected(): void {
+    if (this.phase !== 'racing') { this.fail('The host left the nearby room.'); return }
+    this.connection.clearHost()
+    for (const [slot, racer] of this.racers) {
+      if (slot !== this.slot && racer.time === undefined) racer.left = true
     }
     this.changed()
+  }
+
+  private lobbyGuestDisconnected(id: string): void {
+    this.lobby.removePeer(id)
+    this.rosterDelivery.removePeer(id)
+    if (!this.guests.size) { this.fail('All other players left the room.'); return }
+    if (this.lobby.peerCount === this.guests.size) this.clearTimeout()
+    this.publishLobby()
+    this.startHost()
   }
 
   private markLeft(slot: number): void {

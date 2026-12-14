@@ -23,6 +23,7 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/application/multiplayer/nearbyRace.ts',
   'src/application/race/raceFeedback.ts',
   'src/application/race/raceResultRecorder.ts',
   'src/application/race/rankedRaceFlow.ts',
