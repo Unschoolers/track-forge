@@ -1,12 +1,10 @@
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { isTrackTag, MAX_TRACK_TAGS } from '@/domain/track/trackDiscovery'
+import { isTrackTag, MAX_TRACK_TAGS, MAX_MARKETPLACE_CURSOR_LENGTH, MAX_MARKETPLACE_SEARCH_CHARS } from '@/domain/track/trackDiscovery'
 import { object, personalHash, validatePublicTrackContent, decodePublicTrack, isDigest, MAX_PUBLIC_TRACK_CONTENT_CHARS } from './cloudProgressWire'
 import type { PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack } from './cloudProgressWire'
 import { sendCommunityAction, HTTP_OK, HTTP_NO_CONTENT, type CloudAccountAccess } from './cloudAccountAccess'
 
 const MAX_LOCAL_TRACK_ID_CHARS = 128
-const MAX_PUBLIC_TRACK_CURSOR_CHARS = 8192
-const MAX_PUBLIC_TRACK_SEARCH_CHARS = 128
 const MAX_PUBLIC_TRACK_PAGE_SIZE = 50
 const MAX_BLOCKED_CREATORS = 200
 const MAX_CREATOR_NAME_CHARS = 128
@@ -55,8 +53,8 @@ export class CloudMarketplaceClient {
   }
 
   async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
-    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > MAX_PUBLIC_TRACK_CURSOR_CHARS)) throw new Error('Invalid public track cursor.')
-    if (search.length > MAX_PUBLIC_TRACK_SEARCH_CHARS) throw new Error('Search is too long.')
+    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > MAX_MARKETPLACE_CURSOR_LENGTH)) throw new Error('Invalid public track cursor.')
+    if (search.length > MAX_MARKETPLACE_SEARCH_CHARS) throw new Error('Search is too long.')
     const params = publicTrackSearchParams(cursor, sort, search, filters)
     if (filters.creatorOf !== undefined) {
       if (!isDigest(filters.creatorOf)) throw new Error('Invalid creator circuit.')
@@ -71,7 +69,7 @@ export class CloudMarketplaceClient {
     return this.access.request(`tracks/public${query}`, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > MAX_PUBLIC_TRACK_PAGE_SIZE ||
-          (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > MAX_PUBLIC_TRACK_CURSOR_CHARS))) throw new Error('Invalid public track page.')
+          (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > MAX_MARKETPLACE_CURSOR_LENGTH))) throw new Error('Invalid public track page.')
       if (filters.creatorOf !== undefined && value.creatorOf !== filters.creatorOf) throw new Error('Creator browsing requires an updated community service.')
       return { items: value.items.map(decodePublicTrack), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     })
