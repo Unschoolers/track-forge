@@ -108,14 +108,15 @@ function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotes
   const render = (state: DownloadState) => {
     if (!panel.isConnected) { stop(); return }
     const now = Date.now()
-    if (active?.downloadId !== state.downloadId || active.downloaded !== state.downloaded) lastProgressAt = now
+    if (!active || active.downloadId !== state.downloadId || active.downloaded !== state.downloaded) lastProgressAt = now
     active = state
     setNotesTarget(state.version)
     view.render(state, now - lastProgressAt >= STALL_MS)
     if (!isDownloading(state)) stop()
   }
-  const refresh = async () => {
-    if (!panel.isConnected) { stop(); return }
+  const refresh = async (restoring = false) => {
+    // Modal construction runs before its root is attached to the document.
+    if (!restoring && !panel.isConnected) { stop(); return }
     if (removing || polling) return
     polling = true
     const requestGeneration = generation
@@ -127,6 +128,7 @@ function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotes
     } catch (error) {
       if (requestGeneration !== generation || !panel.isConnected) return
       // Keep monitoring after a transient bridge failure rather than freezing the last snapshot.
+      if (restoring) onEmpty()
       status.textContent = updateError(error, 'Could not read download status.')
     } finally { polling = false }
   }
@@ -139,7 +141,7 @@ function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotes
     if (active && isDownloading(active)) monitor()
   }
   const restore = () => {
-    void refresh().then(() => {
+    void refresh(true).then(() => {
       if (active && isDownloading(active)) monitor()
     })
   }
@@ -194,6 +196,10 @@ export function appendAndroidUpdates(frame: ModalFrame, availableUpdate: UpdateI
   })
   appendUpdateShell(frame, shell, check, notes.control)
   // Keep a verified browser fallback reachable even if restoring native state fails.
-  if (latest) showAvailableUpdate(latest)
+  if (latest) {
+    const version = latest.version
+    notes.setTarget(version)
+    panel.replaceChildren(createBrowserAction(() => version, status))
+  }
   session.restore()
 }
