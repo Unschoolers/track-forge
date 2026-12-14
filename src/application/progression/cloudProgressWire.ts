@@ -376,8 +376,10 @@ export async function personalHash(content: string): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
 }
+export const MAX_PUBLIC_TRACK_CONTENT_CHARS = 2_000_000
+
 export function validatePublicTrackContent(content: string): void {
-  if (typeof content !== 'string' || !content.trim() || content.length > 2_000_000) throw new Error('Invalid public track content.')
+  if (typeof content !== 'string' || !content.trim() || content.length > MAX_PUBLIC_TRACK_CONTENT_CHARS) throw new Error('Invalid public track content.')
 }
 interface PublicTrackWire extends Record<string, unknown> {
   readonly trackId: string
