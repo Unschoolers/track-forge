@@ -1,3 +1,6 @@
+import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
+import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { compatibleWeeklyCupRevision } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -12,7 +15,7 @@ import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD } from '@/domain/race/cupLeaderboard'
-import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, createConfiguredSoloCup, cupWeeklyResolver, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
 type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'prepare-weekly-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
 
@@ -50,6 +53,8 @@ export class CupFlow {
   private preCupTrack: Track | null = null
   private publication: AbortController | undefined
   private weeklyStart: AbortController | undefined
+  private remoteCourseCache: RemoteCupCourseCache | undefined
+  private weeklyCourses = new Map<string, Track>()
 
   constructor(private readonly dependencies: CupFlowDependencies) {}
 
@@ -207,6 +212,14 @@ break
       this.update({ ...this.state, notice: reason })
       return
     }
+    if (cup.weeklyRevision && cup.rounds.length < cupRoundCount(cup)) {
+      void this.resumeConfiguredCup(cup)
+      return
+    }
+    this.resumeValidatedCheckpoint(cup)
+  }
+
+  private resumeValidatedCheckpoint(cup: CircuitCup): void {
     this.preCupTrack = this.state.currentTrack
     if (!this.validateCupTracks(cupTrackIds(cup))) return
     if (cup.rounds.length > cup.index && cup.index === cupRoundCount(cup) - 1) {
@@ -222,7 +235,8 @@ break
       return 'Connect the original Google account in Profile to resume the Weekly Cup.'
     }
     if (cup.solo && cup.leaderGhost === undefined && unfinished) return 'Start a new Weekly Cup to race the global leader.'
-    if (cup.solo && (cup.weeklyId === undefined || cup.car !== weeklyCup(cup.weeklyId).car)) {
+    if (cup.weeklyId !== undefined && unfinished && cup.weeklyId !== weeklyCupId(Date.now())) return 'The Weekly Cup has ended. Start the current Cup.'
+    if (cup.solo && (cup.weeklyId === undefined || cup.car !== cupWeeklyResolver(cup)(cup.weeklyId).car)) {
       return 'This Cup used the wrong car. Start a new Weekly Cup.'
     }
     return undefined
@@ -323,8 +337,25 @@ case 'cup-discard-publication': {
       return
     }
     if (!this.isCurrentWeeklyCup(week)) return
-    this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', car: weeklyCup(week).car,
-      weeklyCup: { week, owner } }, notice: null })
+    const cloud = this.dependencies.cloud
+    if (cloud?.weeklyCupConfiguration) {
+      void this.prepareConfiguredGarage(week, owner, cloud)
+    } else this.openWeeklyGarage(week, owner)
+  }
+
+  private openWeeklyGarage(week: number, owner: string, configuration?: WeeklyCupConfiguration): void {
+    this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', car: configuration?.snapshot.car ?? weeklyCup(week).car,
+      weeklyCup: { week, owner, ...(configuration ? { configuration } : {}) } }, notice: null })
+  }
+
+  private async prepareConfiguredGarage(week: number, owner: string, cloud: CloudProgressPort): Promise<void> {
+    const epoch = cloud.accountEpoch?.()
+    await this.runWeeklyTask(async (controller, overlay) => {
+      const configuration = await this.fetchWeeklyConfiguration(cloud, week, controller.signal)
+      if (!this.weeklyStartCurrent(controller, overlay)) return
+      this.assertWeeklyStartIdentity(week, owner, epoch, cloud)
+      this.openWeeklyGarage(week, owner, configuration)
+    })
   }
 
   private confirmWeeklyPreparation(week: number): void {
@@ -337,50 +368,87 @@ case 'cup-discard-publication': {
     if (!this.isCurrentWeeklyCup(week)) return
     // The existing Cup menu owns the loading state, failure feedback and cancellation.
     this.update({ ...this.state, overlay: { type: 'cup', view: 'weekly' }, notice: null })
-    void this.startWeekly(week)
-  }
-
-  private prepareWeeklyStart(week: number): boolean {
-    return this.isCurrentWeeklyCup(week) && this.validateCupTracks(weeklyCup(week).trackIds) &&
-      this.preserveStoredRewards() && this.preserveCompletedCheckpoint()
+    void this.startWeekly(week, overlay.weeklyCup.configuration)
   }
 
   private weeklyStartCurrent(controller: AbortController, overlay: AppSnapshot['overlay']): boolean {
     return !controller.signal.aborted && this.state.overlay === overlay
   }
 
-  private async startWeekly(week: number): Promise<void> {
-    if (this.weeklyStart || this.state.overlay.type !== 'cup') return
-    const owner = this.weeklyOwner()
-    const cloud = this.dependencies.cloud
-    if (!owner || !cloud?.weeklyLeaderGhost) {
-      this.update({ ...this.state, notice: 'Connect your Google account in Profile and go online to enter the Weekly Cup.' })
-      return
-    }
-    if (!this.prepareWeeklyStart(week)) return
+  private async runWeeklyTask(task: (controller: AbortController, overlay: AppSnapshot['overlay']) => Promise<void>): Promise<void> {
+    if (this.weeklyStart) return
     const overlay = this.state.overlay
-    const epoch = cloud.accountEpoch?.()
     const controller = new AbortController()
     this.weeklyStart = controller
     this.update({ ...this.state, weeklyCupLoading: true, notice: null })
-    try {
-      const configuration = await cloud.weeklyCupConfiguration?.(week, controller.signal)
-      if (!this.weeklyStartCurrent(controller, overlay)) return
-      const revision = configuration ? compatibleWeeklyCupRevision(week, configuration) : undefined
-      const leader = await cloud.weeklyLeaderGhost(week, controller.signal)
-      if (!this.weeklyStartCurrent(controller, overlay)) return
-      this.assertWeeklyStartIdentity(week, owner, epoch, cloud)
-      this.assertWeeklyLeaderTracks(leader)
-      this.preCupTrack = this.state.currentTrack
-      this.launchCupRace({ ...createSoloWeeklyCup(week, owner), leaderGhost: leader, ...(revision ? { weeklyRevision: revision } : {}) })
-    } catch (error) {
-      if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not download the leader ghost.' })
+    try { await task(controller, overlay) }
+    catch (error) {
+      if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not load the Weekly Cup.' })
     } finally {
       if (this.weeklyStart === controller) {
         this.weeklyStart = undefined
         this.update({ ...this.state, weeklyCupLoading: false })
       }
     }
+  }
+
+  private async fetchWeeklyConfiguration(cloud: CloudProgressPort, week: number, signal: AbortSignal): Promise<WeeklyCupConfiguration> {
+    const configuration = await cloud.weeklyCupConfiguration?.(week, signal)
+    if (!configuration || configuration.snapshot.week !== week) throw new Error('Weekly Cup configuration unavailable.')
+    if (configuration.source === 'bundled') compatibleWeeklyCupRevision(week, configuration)
+    return configuration
+  }
+
+  private async loadWeeklyCourses(configuration: WeeklyCupConfiguration, signal: AbortSignal): Promise<Map<string, Track>> {
+    const tracks = new Map<string, Track>()
+    for (const id of configuration.snapshot.trackIds) {
+      if (!isRemoteCupCourseId(id)) continue
+      const cloud = this.dependencies.cloud
+      if (!cloud?.weeklyCupCourse) throw new Error('Remote Cup course downloads are unavailable.')
+      this.remoteCourseCache ??= new RemoteCupCourseCache(cloud.weeklyCupCourse.bind(cloud))
+      tracks.set(id, await this.remoteCourseCache.load(configuration, id, signal))
+    }
+    return tracks
+  }
+
+  private async startWeekly(week: number, expected?: WeeklyCupConfiguration): Promise<void> {
+    const owner = this.weeklyOwner()
+    const cloud = this.dependencies.cloud
+    if (!owner || !cloud?.weeklyLeaderGhost || !this.isCurrentWeeklyCup(week)) return
+    if (!this.preserveStoredRewards() || !this.preserveCompletedCheckpoint()) return
+    const epoch = cloud.accountEpoch?.()
+    await this.runWeeklyTask(async (controller, overlay) => {
+      const configuration = cloud.weeklyCupConfiguration ? await this.fetchWeeklyConfiguration(cloud, week, controller.signal) : undefined
+      if (configuration?.revision !== expected?.revision) throw new Error('Weekly Cup changed. Prepare again.')
+      const cup = configuration ? createConfiguredSoloCup(configuration, owner) : createSoloWeeklyCup(week, owner)
+      const tracks = configuration ? await this.loadWeeklyCourses(configuration, controller.signal) : new Map<string, Track>()
+      const leader = await cloud.weeklyLeaderGhost?.(week, controller.signal, configuration)
+      if (!this.weeklyStartCurrent(controller, overlay)) return
+      this.assertWeeklyStartIdentity(week, owner, epoch, cloud)
+      this.weeklyCourses = tracks
+      if (!this.validateCupTracks(cupTrackIds(cup))) return
+      if (leader === undefined) throw new Error('Weekly Cup leader unavailable.')
+      this.assertWeeklyLeaderTracks(leader)
+      this.preCupTrack = this.state.currentTrack
+      this.launchCupRace({ ...cup, leaderGhost: leader })
+    })
+  }
+
+  private async resumeConfiguredCup(cup: CircuitCup): Promise<void> {
+    const owner = this.weeklyOwner()
+    const cloud = this.dependencies.cloud
+    const week = cup.weeklyId
+    if (!owner || !cloud || week === undefined) return
+    const epoch = cloud.accountEpoch?.()
+    await this.runWeeklyTask(async (controller, overlay) => {
+      const configuration = await this.fetchWeeklyConfiguration(cloud, week, controller.signal)
+      if (configuration.revision !== cup.weeklyRevision) throw new Error('Weekly Cup changed. Start the current revision.')
+      const tracks = await this.loadWeeklyCourses(configuration, controller.signal)
+      if (!this.weeklyStartCurrent(controller, overlay)) return
+      this.assertWeeklyStartIdentity(week, owner, epoch, cloud)
+      this.weeklyCourses = tracks
+      this.resumeValidatedCheckpoint(cup)
+    })
   }
 
   private assertWeeklyStartIdentity(week: number, owner: string, epoch: number | undefined, cloud: CloudProgressPort): void {
@@ -481,7 +549,7 @@ case 'cup-discard-publication': {
   }
 
   private async submitPublication(cup: CircuitCup, request: CupPublicationRequest): Promise<string | undefined> {
-    const ghosts = decodeWeeklySubmissionGhosts(cup.roundGhosts, request.run)
+    const ghosts = decodeWeeklySubmissionGhosts(cup.roundGhosts, request.run, cupWeeklyResolver(cup))
     if (cup.solo && cup.leaderGhost !== undefined && !ghosts) throw new Error('Complete replay recordings are required for a new Weekly Cup result.')
     const name = validCupName(request.name) ? request.name : 'Player'
     const publish = request.cloud.publishCupResult
@@ -489,7 +557,9 @@ case 'cup-discard-publication': {
     await rememberCommunityPolicy(request.cloud)
     request.controller.signal.throwIfAborted()
     this.requirePublicationOwner(request)
-    const result = ghosts
+    const result = cup.weeklyRevision
+      ? await publish.call(request.cloud, request.run, name, request.controller.signal, ghosts, cup.weeklyRevision)
+      : ghosts
       ? await publish.call(request.cloud, request.run, name, request.controller.signal, ghosts)
       : await publish.call(request.cloud, request.run, name, request.controller.signal)
     if (request.controller.signal.aborted) return undefined
@@ -592,7 +662,7 @@ case 'cup-discard-publication': {
   }
 
   private cupTrack(id: string): Track | undefined {
-    return OFFICIAL_COURSES.find(({ track }) => track.id === id)?.track ??
+    return this.weeklyCourses.get(id) ?? OFFICIAL_COURSES.find(({ track }) => track.id === id)?.track ??
       this.dependencies.tracks().find(track => track.id === id)
   }
 
