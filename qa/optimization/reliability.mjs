@@ -146,6 +146,69 @@ function rejectedHardRepair(baseline, hard, hardMetrics, regressions) {
   return !noNewDebt(baseline, hard) || hardMetrics.dnf || hardMetrics.recoveries || hardMetrics.errors || regressions.length
 }
 
+async function selectLowerRepair({ current, frozen, guards, guardCases, frozenGuards, cases, profiles, history, difficulty, car }) {
+  const affectedIndices = affected(current, car)
+  const old = affectedIndices.map(i => current[i])
+  const original = affectedIndices.map(i => frozen[i])
+  const oldMetrics = metrics(old)
+  if (oldMetrics.recoveries === 0 && oldMetrics.dnf === 0) return
+  const guardAffected = affected(guards, car)
+  const guardTasks = guardAffected.map(i => guardCases[i])
+  const guardOriginal = guardAffected.map(i => frozenGuards[i])
+  const base = profiles[car]
+  const proposals = [
+    ...[0.99, 0.97, 0.95, 0.92, 0.9, 0.85, 0.8, 0.7].map(pace => ({ pace, pursuit: 1 })),
+    ...[0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.7].map(pursuit => ({ pace: 1, pursuit })),
+    ...[0.97, 0.95, 0.9].flatMap(pace => [0.95, 0.85, 0.75].map(pursuit => ({ pace, pursuit }))),
+  ]
+  let best = { profile: base, records: old, score: oldMetrics }
+  for (const { pace, pursuit } of proposals) {
+    const profile = { ...base,
+      technicalCornerPaceByDifficulty: { ...base.technicalCornerPaceByDifficulty, [difficulty]: pace },
+      technicalCornerPursuitByDifficulty: { ...base.technicalCornerPursuitByDifficulty, [difficulty]: pursuit },
+    }
+    const candidate = { ...profiles, [car]: profile }
+    const records = await simulate(affectedIndices.map(i => cases[i]), candidate, 'repair-' + difficulty + '-' + car)
+    const score = metrics(records)
+    if (!noNewDebt(original, records) || !noNewDebt(old, records) ||
+        compareReliability(score, oldMetrics) >= 0 || compareReliability(score, best.score) > 0) continue
+    const after = await simulate(guardTasks, candidate, 'repair-guard-' + difficulty + '-' + car)
+    const regressions = lowerRegressions(guardOriginal, after)
+    history.push({ difficulty, car, profile, score, regressions })
+    if (!regressions.length && betterRepairScore(score, best.score)) {
+      best = { profile, records, score }
+    }
+  }
+  return best.profile === base ? undefined : { ...best, affectedIndices }
+}
+
+async function repairLowerDifficulty({ difficulty, baseline, guardsBefore, profiles, history }) {
+  const indices = matrix.map((task, i) => task.difficulty === difficulty ? i : -1).filter(i => i >= 0)
+  const cases = indices.map(i => matrix[i])
+  const frozen = indices.map(i => baseline[i])
+  const guardIndices = lowerValidation.map((task, i) => task.difficulty === difficulty ? i : -1).filter(i => i >= 0)
+  const guardCases = guardIndices.map(i => lowerValidation[i])
+  const frozenGuards = guardIndices.map(i => guardsBefore[i])
+  let current = await simulate(cases, profiles, 'lower-start')
+  const guards = await simulate(guardCases, profiles, 'lower-start-guards')
+  if (!noNewDebt(frozen, current) || lowerRegressions(frozenGuards, guards).length) {
+    return false
+  }
+  for (let round = 1; round <= 2 && metrics(current).recoveries > 0; round++) {
+    let changed = false
+    for (const car of ['green', 'yellow', 'red', 'blue']) {
+      const best = await selectLowerRepair({ current, frozen, guards, guardCases, frozenGuards, cases, profiles, history, difficulty, car })
+      if (!best) continue
+      profiles[car] = best.profile
+      current = replaceRecords(current, best.affectedIndices, best.records)
+      changed = true
+      console.log('RELIABILITY_LOWER_REPAIR ' + JSON.stringify({ difficulty, round, car, profile: best.profile, metrics: metrics(current) }))
+    }
+    if (!changed) break
+  }
+  return true
+}
+
 async function repairCandidate(baseline, crossBaseline) {
   const profiles = {
     blue: { hardCornerTargetBonus: 0.12 },
@@ -169,62 +232,9 @@ async function repairCandidate(baseline, crossBaseline) {
       crossTrackTrials: cross.length }
   }
   for (const difficulty of ['easy', 'normal']) {
-    const indices = matrix.map((task, i) => task.difficulty === difficulty ? i : -1).filter(i => i >= 0)
-    const cases = indices.map(i => matrix[i])
-    const frozen = indices.map(i => baseline[i])
-    const guardIndices = lowerValidation.map((task, i) => task.difficulty === difficulty ? i : -1).filter(i => i >= 0)
-    const guardCases = guardIndices.map(i => lowerValidation[i])
-    const frozenGuards = guardIndices.map(i => guardsBefore[i])
-    let current = await simulate(cases, profiles, 'lower-start')
-    const guards = await simulate(guardCases, profiles, 'lower-start-guards')
-    if (!noNewDebt(frozen, current) || lowerRegressions(frozenGuards, guards).length) {
-      return { profiles, history, combined: await simulate(matrix, profiles, 'lower-start-rejected'),
-        regressions: [{ reasons: ['neutral lower-difficulty seed regressed'] }], crossTrackTrials: cross.length }
-    }
-    for (let round = 1; round <= 2 && metrics(current).recoveries > 0; round++) {
-      let changed = false
-      for (const car of ['green', 'yellow', 'red', 'blue']) {
-        const affectedIndices = affected(current, car)
-        const old = affectedIndices.map(i => current[i])
-        const original = affectedIndices.map(i => frozen[i])
-        const oldMetrics = metrics(old)
-        if (oldMetrics.recoveries === 0 && oldMetrics.dnf === 0) continue
-        const guardAffected = affected(guards, car)
-        const guardTasks = guardAffected.map(i => guardCases[i])
-        const guardOriginal = guardAffected.map(i => frozenGuards[i])
-        const base = profiles[car]
-        const proposals = [
-          ...[0.99, 0.97, 0.95, 0.92, 0.9, 0.85, 0.8, 0.7].map(pace => ({ pace, pursuit: 1 })),
-          ...[0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.7].map(pursuit => ({ pace: 1, pursuit })),
-          ...[0.97, 0.95, 0.9].flatMap(pace => [0.95, 0.85, 0.75].map(pursuit => ({ pace, pursuit }))),
-        ]
-        let best = { profile: base, records: old, score: oldMetrics }
-        for (const { pace, pursuit } of proposals) {
-          const profile = { ...base,
-            technicalCornerPaceByDifficulty: { ...base.technicalCornerPaceByDifficulty, [difficulty]: pace },
-            technicalCornerPursuitByDifficulty: { ...base.technicalCornerPursuitByDifficulty, [difficulty]: pursuit },
-          }
-          const candidate = { ...profiles, [car]: profile }
-          const records = await simulate(affectedIndices.map(i => cases[i]), candidate, 'repair-' + difficulty + '-' + car)
-          const score = metrics(records)
-          if (!noNewDebt(original, records) || !noNewDebt(old, records) ||
-              compareReliability(score, oldMetrics) >= 0 || compareReliability(score, best.score) > 0) continue
-          const after = await simulate(guardTasks, candidate, 'repair-guard-' + difficulty + '-' + car)
-          const regressions = lowerRegressions(guardOriginal, after)
-          history.push({ difficulty, car, profile, score, regressions })
-          if (!regressions.length && betterRepairScore(score, best.score)) {
-            best = { profile, records, score }
-          }
-        }
-        if (best.profile !== base) {
-          profiles[car] = best.profile
-          current = replaceRecords(current, affectedIndices, best.records)
-          changed = true
-          console.log('RELIABILITY_LOWER_REPAIR ' + JSON.stringify({ difficulty, round, car, profile: best.profile, metrics: metrics(current) }))
-        }
-      }
-      if (!changed) break
-    }
+    if (await repairLowerDifficulty({ difficulty, baseline, guardsBefore, profiles, history })) continue
+    return { profiles, history, combined: await simulate(matrix, profiles, 'lower-start-rejected'),
+      regressions: [{ reasons: ['neutral lower-difficulty seed regressed'] }], crossTrackTrials: cross.length }
   }
   const combined = await simulate(matrix, profiles, 'repair-combined')
   const finalCross = await simulate(validation, profiles, 'repair-cross')
@@ -234,23 +244,69 @@ async function repairCandidate(baseline, crossBaseline) {
     crossTrackTrials: finalCross.length + finalGuards.length }
 }
 
-try {
-  await pool.start()
-  const baseline = await simulate(matrix, {}, 'baseline')
-  const baselineMetrics = metrics(baseline)
-  console.log('RELIABILITY_BASELINE ' + JSON.stringify({ metrics: baselineMetrics, failures: findings(matrix, baseline) }))
-  if (repairPromoted) {
-    const crossBaseline = await simulate(validation, {}, 'cross-track-baseline')
-    const result = await repairCandidate(baseline, crossBaseline)
-    const final = metrics(result.combined)
-    const accepted = noNewDebt(baseline, result.combined) && final.errors === 0 && final.dnf === 0 && final.recoveries === 0 && result.regressions.length === 0
-    const report = { accepted, repairPromoted, profiles: result.profiles, baseline: baselineMetrics, combined: final,
-      failures: findings(matrix, result.combined), regressions: result.regressions, history: result.history, crossTrackTrials: result.crossTrackTrials }
-    await mkdir(output, { recursive: true })
-    await writeFile(output + '/report.json', JSON.stringify(report, null, 2) + '\n')
-    console.log('RELIABILITY_RESULT ' + JSON.stringify({ ...report, history: undefined, candidateCount: result.history.length }))
-    if (!accepted) process.exitCode = 1
-  } else {
+async function selectReliabilityEdit({ current, crossCurrent, baseline, crossBaseline, profiles, history, round, car }) {
+  const indices = affected(current, car)
+  const crossIndices = affected(crossCurrent, car)
+  const cases = indices.map(i => matrix[i])
+  const crossCases = crossIndices.map(i => validation[i])
+  const old = indices.map(i => current[i])
+  const frozen = indices.map(i => baseline[i])
+  const frozenCross = crossIndices.map(i => crossBaseline[i])
+  const oldCross = crossIndices.map(i => crossCurrent[i])
+  let best = { records: old, cross: oldCross, changes: profiles[car] ?? {},
+    score: { hairpin: metrics(old), crossTrack: metrics(oldCross) } }
+  // Once this car's entire affected matrix is free of recovery debt,
+  // do not trade a safe profile for cosmetic single-track speed gains.
+  if (compareReliability(best.score.hairpin, { errors: 0, dnf: 0, recoveries: 0 }) === 0) return
+  const edits = candidateEdits(car, profiles[car] ?? {})
+  for (const [i, changes] of edits.entries()) {
+    const candidate = { ...profiles, [car]: changes }
+    const id = round + '-' + car + '-' + i
+    const records = await simulate(cases, candidate, id)
+    const hairpin = metrics(records)
+    if (!noNewDebt(frozen, records) || !noNewDebt(old, records) ||
+        compareReliability(hairpin, best.score.hairpin) > 0) {
+      history.push({ round, car, changes, eligible: false, hairpin, reason: 'hairpin reliability' })
+      continue
+    }
+    // No expensive cross-track simulation for an edit which does not
+    // reduce any of the outstanding target-case failures.
+    if (compareReliability(hairpin, metrics(old)) >= 0) {
+      history.push({ round, car, changes, eligible: false, hairpin, reason: 'no reliability gain' })
+      continue
+    }
+    const cross = await simulate(crossCases, candidate, id)
+    const regressions = crossTrackRegressions(frozenCross, cross)
+    const score = { hairpin, crossTrack: metrics(cross) }
+    const eligible = regressions.length === 0
+    history.push({ round, car, changes, eligible, ...score, regressions })
+    if (eligible && compareResults(score, best.score) < 0)
+      best = { records, cross, changes, score }
+  }
+  return { best, indices, crossIndices }
+}
+
+async function searchReliability({ current, crossCurrent, baseline, crossBaseline, profiles, history }) {
+  // Every accepted coordinate is cross-validated BEFORE committing it.
+  // Run a second pass automatically if the first one leaves recovery debt.
+  for (let round = 1; round <= 2; round++) {
+    let changed = false
+    for (const car of ['yellow', 'green', 'red', 'blue']) {
+      const selected = await selectReliabilityEdit({ current, crossCurrent, baseline, crossBaseline, profiles, history, round, car })
+      if (!selected) continue
+      const { best, indices, crossIndices } = selected
+      changed ||= profileKey({ [car]: best.changes }) !== profileKey({ [car]: profiles[car] ?? {} })
+      profiles[car] = best.changes
+      current = replaceRecords(current, indices, best.records)
+      crossCurrent = replaceRecords(crossCurrent, crossIndices, best.cross)
+      console.log('RELIABILITY_CAR ' + JSON.stringify({ round, car, changes: best.changes, metrics: metrics(current), crossTrack: metrics(crossCurrent) }))
+    }
+    const result = metrics(current)
+    if (!changed || (result.dnf === 0 && result.recoveries === 0 && result.errors === 0)) break
+  }
+}
+
+async function runReliabilitySearch(baseline, baselineMetrics) {
   const profiles = {}
   const history = []
   let current = baseline
@@ -277,58 +333,7 @@ try {
       crossCurrent = seedCross
       console.log('RELIABILITY_RESUME ' + JSON.stringify({ profiles, metrics: metrics(current) }))
     }
-    // Every accepted coordinate is cross-validated BEFORE committing it.
-    // Run a second pass automatically if the first one leaves recovery debt.
-    for (let round = 1; round <= 2; round++) {
-      let changed = false
-      for (const car of ['yellow', 'green', 'red', 'blue']) {
-        const indices = affected(current, car)
-        const crossIndices = affected(crossCurrent, car)
-        const cases = indices.map(i => matrix[i])
-        const crossCases = crossIndices.map(i => validation[i])
-        const old = indices.map(i => current[i])
-        const frozen = indices.map(i => baseline[i])
-        const frozenCross = crossIndices.map(i => crossBaseline[i])
-        const oldCross = crossIndices.map(i => crossCurrent[i])
-        let best = { records: old, cross: oldCross, changes: profiles[car] ?? {},
-          score: { hairpin: metrics(old), crossTrack: metrics(oldCross) } }
-        // Once this car's entire affected matrix is free of recovery debt,
-        // do not trade a safe profile for cosmetic single-track speed gains.
-        if (compareReliability(best.score.hairpin, { errors: 0, dnf: 0, recoveries: 0 }) === 0) continue
-        const edits = candidateEdits(car, profiles[car] ?? {})
-        for (const [i, changes] of edits.entries()) {
-          const candidate = { ...profiles, [car]: changes }
-          const id = round + '-' + car + '-' + i
-          const records = await simulate(cases, candidate, id)
-          const hairpin = metrics(records)
-          if (!noNewDebt(frozen, records) || !noNewDebt(old, records) ||
-              compareReliability(hairpin, best.score.hairpin) > 0) {
-            history.push({ round, car, changes, eligible: false, hairpin, reason: 'hairpin reliability' })
-            continue
-          }
-          // No expensive cross-track simulation for an edit which does not
-          // reduce any of the outstanding target-case failures.
-          if (compareReliability(hairpin, metrics(old)) >= 0) {
-            history.push({ round, car, changes, eligible: false, hairpin, reason: 'no reliability gain' })
-            continue
-          }
-          const cross = await simulate(crossCases, candidate, id)
-          const regressions = crossTrackRegressions(frozenCross, cross)
-          const score = { hairpin, crossTrack: metrics(cross) }
-          const eligible = regressions.length === 0
-          history.push({ round, car, changes, eligible, ...score, regressions })
-          if (eligible && compareResults(score, best.score) < 0)
-            best = { records, cross, changes, score }
-        }
-        changed ||= profileKey({ [car]: best.changes }) !== profileKey({ [car]: profiles[car] ?? {} })
-        profiles[car] = best.changes
-        current = replaceRecords(current, indices, best.records)
-        crossCurrent = replaceRecords(crossCurrent, crossIndices, best.cross)
-        console.log('RELIABILITY_CAR ' + JSON.stringify({ round, car, changes: best.changes, metrics: metrics(current), crossTrack: metrics(crossCurrent) }))
-      }
-      const result = metrics(current)
-      if (!changed || (result.dnf === 0 && result.recoveries === 0 && result.errors === 0)) break
-    }
+    await searchReliability({ current, crossCurrent, baseline, crossBaseline, profiles, history })
   }
   // Re-run the selected full roster together, including cases not changed in
   // the coordinate search, and evaluate every rival against the frozen start.
@@ -344,6 +349,26 @@ try {
   await writeFile(output + '/report.json', JSON.stringify(report, null, 2) + '\n')
   console.log('RELIABILITY_RESULT ' + JSON.stringify({ ...report, history: undefined, candidateCount: history.length }))
   if (!accepted) process.exitCode = 1
+}
+
+try {
+  await pool.start()
+  const baseline = await simulate(matrix, {}, 'baseline')
+  const baselineMetrics = metrics(baseline)
+  console.log('RELIABILITY_BASELINE ' + JSON.stringify({ metrics: baselineMetrics, failures: findings(matrix, baseline) }))
+  if (repairPromoted) {
+    const crossBaseline = await simulate(validation, {}, 'cross-track-baseline')
+    const result = await repairCandidate(baseline, crossBaseline)
+    const final = metrics(result.combined)
+    const accepted = noNewDebt(baseline, result.combined) && final.errors === 0 && final.dnf === 0 && final.recoveries === 0 && result.regressions.length === 0
+    const report = { accepted, repairPromoted, profiles: result.profiles, baseline: baselineMetrics, combined: final,
+      failures: findings(matrix, result.combined), regressions: result.regressions, history: result.history, crossTrackTrials: result.crossTrackTrials }
+    await mkdir(output, { recursive: true })
+    await writeFile(output + '/report.json', JSON.stringify(report, null, 2) + '\n')
+    console.log('RELIABILITY_RESULT ' + JSON.stringify({ ...report, history: undefined, candidateCount: result.history.length }))
+    if (!accepted) process.exitCode = 1
+  } else {
+    await runReliabilitySearch(baseline, baselineMetrics)
   }
 } finally {
   await pool.close()

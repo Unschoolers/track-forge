@@ -80,6 +80,13 @@ const server = await createServer({
 	logLevel: 'error',
 })
 
+function recordMeasuredSample(index, diagnosticSamples, chromeSamples, sample) {
+	if (index < 0) return
+	diagnosticSamples.push(sample.diagnosticElapsed)
+	chromeSamples.push(sample.chromeElapsed)
+	return sample.diagnosticCount
+}
+
 function summarize(samples) {
 	const ordered = [...samples].sort((a, b) => a - b)
 	const at = (quantile) =>
@@ -231,11 +238,9 @@ try {
 			)
 			dom.window.document.body.replaceChildren(screen)
 			const chromeElapsed = performance.now() - chromeStart
-			if (index >= 0) {
-				diagnosticSamples.push(diagnosticElapsed)
-				chromeSamples.push(chromeElapsed)
-				diagnosticsCount = diagnostics.length
-			}
+			diagnosticsCount = recordMeasuredSample(index, diagnosticSamples, chromeSamples, {
+				diagnosticElapsed, chromeElapsed, diagnosticCount: diagnostics.length,
+			}) ?? diagnosticsCount
 		}
 		scenarios[name] = {
 			diagnosticCount: diagnosticsCount ?? 0,

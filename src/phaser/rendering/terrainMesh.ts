@@ -162,6 +162,20 @@ function componentBounds(component: TerrainComponent): {
  * Generates a stable water material pattern from one compound component. Hole
  * containment is checked at both endpoints so texture never crosses an island.
  */
+function rippleIntersections(component: TerrainComponent, y: number): number[] {
+  const intersections: number[] = []
+  for (const ring of [component.outer, ...component.holes]) {
+    for (let index = 0; index < ring.length; index += 1) {
+      const start = ring[index]
+      const end = ring[(index + 1) % ring.length]
+      if (!start || !end || (start.y > y) === (end.y > y)) continue
+      intersections.push(start.x + ((y - start.y) * (end.x - start.x)) / (end.y - start.y))
+    }
+  }
+  intersections.sort((a, b) => a - b)
+  return intersections
+}
+
 function waterTexture(
   component: TerrainComponent,
 ): readonly TerrainTextureLine[] {
@@ -176,16 +190,7 @@ function waterTexture(
     // The point-in-ring ray test only depends on intersections at this y.
     // Compute them once per ripple row, rather than scanning every coastline
     // edge twice for each 10-unit stroke (especially costly on large lakes).
-    const intersections: number[] = []
-    for (const ring of [component.outer, ...component.holes]) {
-      for (let index = 0; index < ring.length; index += 1) {
-        const start = ring[index]
-        const end = ring[(index + 1) % ring.length]
-        if (!start || !end || (start.y > y) === (end.y > y)) continue
-        intersections.push(start.x + ((y - start.y) * (end.x - start.x)) / (end.y - start.y))
-      }
-    }
-    intersections.sort((a, b) => a - b)
+    const intersections = rippleIntersections(component, y)
     const inside = (x: number): boolean => {
       // Match the strict x < intersection parity used by pointInRing.
       let low = 0
@@ -349,24 +354,24 @@ function terrainHeightMesh(
     const isPlateau = plateauLevel >= 1 &&
       Math.abs(sample.height - plateauLevel * step) < 0.001 &&
       Math.abs(sample.gradient.x) + Math.abs(sample.gradient.y) < 0.001
-    if (isPlateau) {
-      if (detail === 'overview') {
-        const top = first[0].y
-        const bottom = first[2].y
-        const left = first[0].x
-        const right = first[1].x
-        if (plateauRun && plateauRun.level === plateauLevel && plateauRun.top === top && plateauRun.bottom === bottom &&
-            plateauRun.right === left) {
-          plateauRun.right = right
-        } else {
-          flushPlateau()
-          plateauRun = { left, right, top, bottom, level: plateauLevel }
-        }
+    if (isPlateau && detail === 'overview') {
+      const top = first[0].y
+      const bottom = first[2].y
+      const left = first[0].x
+      const right = first[1].x
+      if (plateauRun && plateauRun.level === plateauLevel && plateauRun.top === top && plateauRun.bottom === bottom &&
+          plateauRun.right === left) {
+        plateauRun.right = right
       } else {
-        const group = plateau.get(plateauLevel)
-        if (group) group.push(first, second)
-        else plateau.set(plateauLevel, [first, second])
+        flushPlateau()
+        plateauRun = { left, right, top, bottom, level: plateauLevel }
       }
+      continue
+    }
+    if (isPlateau) {
+      const group = plateau.get(plateauLevel)
+      if (group) group.push(first, second)
+      else plateau.set(plateauLevel, [first, second])
       continue
     }
     flushPlateau()
