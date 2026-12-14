@@ -1,0 +1,28 @@
+import { expect, it } from 'vitest'
+import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import { cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+
+const cup = weeklyCup(WEEKLY_CUP_START + 7)
+
+it('accepts a valid remote lineup even when the bundled calendar differs', () => {
+  const remote = { ...cup, trackIds: ['official-one', 'official-two', 'official-three'] }
+  const value = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: remote }
+  expect(decodeWeeklyCupConfiguration(JSON.parse(JSON.stringify(value)))).toEqual(value)
+})
+
+it('rejects inconsistent times, tracks, rewards, and unsupported protocol versions', () => {
+  for (const patch of [{ endsAt: cup.endsAt + 1 }, { trackIds: ['official-one', 'official-one', 'official-two'] },
+    { car: 'blue' }, { reward: 'blue:world-cup-racer' }, { extraReward: { skinId: 'yellow:vintage', topRank: 4 } },
+    { special: '' }, { title: ' ' }])
+    expect(decodeCupSnapshot({ ...cup, ...patch })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ schemaVersion: 2, revision: 'a'.repeat(64), source: 'published', snapshot: cup })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ schemaVersion: 1, revision: 'invalid', source: 'published', snapshot: cup })).toBeUndefined()
+})
+
+it('binds the canonical revision payload to the exact settings and round order', () => {
+  const payload = cupSnapshotRevisionPayload(cup)
+  expect(cupSnapshotRevisionPayload({ ...cup })).toBe(payload)
+  expect(cupSnapshotRevisionPayload({ ...cup, trackIds: [...cup.trackIds].reverse() })).not.toBe(payload)
+  expect(cupSnapshotRevisionPayload({ ...cup, title: 'Another Cup' })).not.toBe(payload)
+  expect(cupSnapshotRevisionPayload({ ...cup, extraReward: undefined })).not.toBe(payload)
+})
