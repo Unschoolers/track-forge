@@ -162,6 +162,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     finally { setBusy(false) }
   }
   function applyPublication(body: Record<string, unknown>) {
+    if (body.action === 'rename-published') { void renameCup(body); return }
     void run(async () => {
       const result = await request(body)
       if (!current()) return
@@ -172,11 +173,20 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
           ((body.action === 'cancel-scheduled' || body.action === 'initialize-automatic') && result.week !== body.week) ||
           (body.action === 'initialize-automatic' && result.revision !== body.confirmed))
         throw new Error('Publication response could not be verified. Refresh the calendar.')
-      if (body.action === 'rename-published' && (result.revision !== body.revision || result.week !== body.week || !('title' in result) || result.title !== body.title))
-        throw new Error('Title update could not be verified. Refresh the calendar.')
-      status.textContent = body.action === 'rename-published' ? 'Cup title updated.' : body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
+      status.textContent = body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
         body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.'
       await Promise.all([load(), calendar?.refresh()])
+    })
+  }
+  async function renameCup(body: Record<string, unknown>) {
+    await run(async () => {
+      const result = await request(body)
+      if (!current()) return
+      if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
+          !('week' in result) || result.week !== body.week || !('title' in result) || result.title !== body.title)
+        throw new Error('Title update could not be verified. Refresh the calendar.')
+      status.textContent = 'Cup title updated.'
+      await calendar?.refresh()
     })
   }
   async function selectedTrackExports(): Promise<string[]> {

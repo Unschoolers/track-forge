@@ -136,3 +136,24 @@ it('reviews the actual next Cup and confirms exactly its revisions before advanc
     await vi.waitFor(() => expect(panel.element.textContent).toContain('is active'))
   } finally { panel.element.remove(); confirm.mockRestore() }
 })
+
+it('allows a title correction even when published results are locked', async () => {
+  const initial = calendar()
+  const slot = requireFixture(initial.slots[0])
+  const apply = vi.fn()
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = createCupCalendarPanel(async () => initial, () => true, vi.fn(), apply)
+    await panel.refresh()
+    const card = requireFixture(panel.element.querySelector('.admin-calendar-slot'))
+    const input = requireFixture(card.querySelector('input'))
+    const save = requireFixture(card.querySelector<HTMLButtonElement>('[data-action="admin-cup-rename"]'))
+    expect(save.disabled).toBe(true)
+    input.value = 'Corrected Cup'
+    input.dispatchEvent(new Event('input'))
+    expect(save.disabled).toBe(false)
+    save.click()
+    expect(apply).toHaveBeenCalledWith({ action: 'rename-published', week, revision: slot.configuration.revision,
+      expectedTitle: slot.configuration.snapshot.title, title: 'Corrected Cup' })
+  } finally { confirmation.mockRestore() }
+})

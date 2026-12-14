@@ -1,3 +1,4 @@
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { cupSnapshotRevisionPayload } from '@/domain/race/weeklyCupConfiguration'
@@ -50,8 +51,8 @@ it('ends Green Monster on the original upcoming Monday and moves all later ident
 it('supports a subsequent advance on an already shifted calendar and rejects invalid cutoffs and end dates', () => {
   const first = planFlexibleCupAdvance(current, next, cutoff, next.snapshot.startsAt)
   if (!first) throw new Error('Expected initial calendar.')
-  const following = { revision: 'c'.repeat(64), snapshot: weeklyCup(next.snapshot.week + 7), effectiveWindow: shiftedCupWindow(first, next.snapshot.week + 7) }
-  const active = { ...next, effectiveWindow: shiftedCupWindow(first, next.snapshot.week) }
+  const following = { revision: 'c'.repeat(64), snapshot: weeklyCup(next.snapshot.week + 7), effectiveWindow: requireFixture(shiftedCupWindow(first, next.snapshot.week + 7)) }
+  const active = { ...next, effectiveWindow: requireFixture(shiftedCupWindow(first, next.snapshot.week)) }
   const again = planFlexibleCupAdvance(active, following, cutoff + 1000, next.snapshot.startsAt)
   expect(again?.previous.startsAt).toBe(cutoff)
   expect(again?.next.endsAt).toBe(next.snapshot.startsAt)
