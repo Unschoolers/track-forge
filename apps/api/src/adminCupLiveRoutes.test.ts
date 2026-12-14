@@ -3,11 +3,13 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { adminCupDraftHandler } from './adminCupDraftRoutes.js'
 import { adminPublicationReadiness, mutateCupPublication } from './adminCupPublicationActions.js'
+import { initializeAutomaticCup } from './automaticCupSchedule.js'
 import { HttpError } from './http.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://admin.example', authorizeModerator: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: () => ({}) }))
+vi.mock('./automaticCupSchedule.js', () => ({ initializeAutomaticCup: vi.fn() }))
 vi.mock('./adminCupPublicationActions.js', () => ({ adminPublicationReadiness: vi.fn(), mutateCupPublication: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -25,6 +27,8 @@ it('never reaches live mutations for a disallowed origin or non-owner', async ()
   vi.mocked(authorizeModerator).mockRejectedValue(new HttpError(403, 'Administrator access required.'))
   expect((await adminCupDraftHandler(request(publication), context)).status).toBe(403)
   expect((await adminCupDraftHandler(request(cancellation), context)).status).toBe(403)
+  expect((await adminCupDraftHandler(request({ action: 'initialize-automatic' }), context)).status).toBe(403)
+  expect(initializeAutomaticCup).not.toHaveBeenCalled()
   expect(mutateCupPublication).not.toHaveBeenCalled()
   expect(adminPublicationReadiness).not.toHaveBeenCalled()
 })
