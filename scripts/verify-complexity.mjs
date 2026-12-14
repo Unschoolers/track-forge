@@ -23,6 +23,12 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/ui/screens/raceHud.ts',
+  'src/ui/screens/raceHudControls.ts',
+  'src/ui/screens/raceHudCues.ts',
+  'src/ui/screens/raceHudDom.ts',
+  'src/ui/screens/raceHudFps.ts',
+  'src/ui/screens/raceHudHeader.ts',
   'src/application/multiplayer/nearbyRace.ts',
   'src/application/race/raceFeedback.ts',
   'src/application/race/raceResultRecorder.ts',
