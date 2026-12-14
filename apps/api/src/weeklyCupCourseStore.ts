@@ -16,7 +16,9 @@ export async function readRemoteCupCourse(config: ApiConfig, trackId: string): P
   if (!isRemoteCupCourseId(trackId)) throw new HttpError(400, 'Invalid Cup course ID.')
   let row: CourseRow | undefined
   try {
-    row = (await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(trackId, partition).read<CourseRow>())).resource
+    const response = await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(trackId, partition).read<CourseRow>())
+    if (response.statusCode === 404 && response.resource === undefined) return undefined
+    row = response.resource
   } catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
   const course = decodeRemoteCupCourse(row)
   if (!row || !course || row.id !== trackId || course.trackId !== trackId || row.userId !== partition ||

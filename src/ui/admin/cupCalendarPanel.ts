@@ -51,11 +51,13 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   const status = element('p', 'admin-muted', 'Loading calendar…')
   status.setAttribute('role', 'status')
   const grid = element('div', 'admin-calendar-grid')
-  panel.append(element('h2', '', 'Cup calendar'), element('p', 'admin-muted', 'Current week + seven upcoming weeks. Private drafts do not change the live calendar.'), status, grid)
+  const setup = element('div', 'admin-actions')
+  panel.append(element('h2', '', 'Cup calendar'), element('p', 'admin-muted', 'Current week + seven upcoming weeks. Private drafts do not change the live calendar.'), status, setup, grid)
   let generation = 0
   async function refresh() {
     const token = ++generation
     grid.replaceChildren()
+    setup.replaceChildren()
     status.textContent = 'Loading calendar…'
     try {
       const calendar = decodeAdminCupCalendar(await request())
@@ -65,6 +67,16 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car, selectDate,
         cancellationAction(slot, calendar.releasePolicy, cancel)))
       grid.replaceChildren(...cards)
+      const upcoming = calendar.slots[1]
+      if (upcoming?.admission === 'automatic' && calendar.releasePolicy && cancel) {
+        const policy = calendar.releasePolicy
+        const { snapshot, revision } = upcoming.configuration
+        setup.append(button('Initialize automatic next Cup', 'admin-cup-initialize', () => {
+          if (confirmCupRelease(policy, 'Initialize the next automatic Cup and continue server-managed weekly scheduling?'))
+            cancel({ action: 'initialize-automatic', week: snapshot.week, confirmed: revision,
+              releasePolicy: policy, releaseVerified: true })
+        }, 'tf-menu-action tf-menu-action--primary'))
+      }
       status.textContent = calendar.releasePolicy ? 'Publishing requires verified practice and release confirmation.' :
         'Publication unavailable until both compatible client minimum versions are enforced.'
     } catch (error) {

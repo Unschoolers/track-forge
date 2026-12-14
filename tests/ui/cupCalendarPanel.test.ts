@@ -80,3 +80,21 @@ it('allows cancellation of a future override only with a confirmed release polic
       confirmed: revision, releasePolicy, releaseVerified: true })
   } finally { confirmation.mockRestore() }
 })
+
+it('initializes the exact next automatic forecast only after explicit release confirmation', async () => {
+  const initial = calendar()
+  const releasePolicy = { github: '4031.1', play: '1250600' }
+  const mutate = vi.fn()
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  try {
+    const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy }), () => true, vi.fn(), mutate)
+    await panel.refresh()
+    const action = panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize"]')
+    expect(action).not.toBeNull()
+    action?.click()
+    expect(mutate).not.toHaveBeenCalled()
+    action?.click()
+    expect(mutate).toHaveBeenCalledWith({ action: 'initialize-automatic', week: week + 7,
+      confirmed: initial.slots[1]?.configuration.revision, releasePolicy, releaseVerified: true })
+  } finally { confirmation.mockRestore() }
+})

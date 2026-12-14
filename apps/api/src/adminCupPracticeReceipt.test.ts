@@ -68,3 +68,11 @@ it('does not reuse completion evidence if the frozen course projection changes',
   expect(await readCupPracticeReceipt(config, draft)).toBeNull()
   await expect(recordCupPracticeReceipt(config, draft, body, 200)).rejects.toMatchObject({ status: 409 })
 })
+
+it('treats the Cosmos SDK empty 404 as an absent receipt but rejects malformed success', async () => {
+  const read = vi.fn().mockResolvedValueOnce({ statusCode: 404, resource: undefined })
+    .mockResolvedValueOnce({ statusCode: 200, resource: undefined })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }) } as unknown as ReturnType<typeof cosmosContainer>)
+  expect(await readCupPracticeReceipt(config, draft)).toBeNull()
+  await expect(readCupPracticeReceipt(config, draft)).rejects.toThrow('Invalid stored Cup practice receipt.')
+})
