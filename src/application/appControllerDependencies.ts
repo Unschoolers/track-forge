@@ -1,0 +1,31 @@
+import type { PersonalSync } from '@/application/progression/personalSync'
+import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
+import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
+import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
+import type { RaceSessionPort } from '@/application/race/raceSession'
+import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CupStore, LastRaceStore, PreferencesStore, ScoreStore, TrackStore } from '@/application/ports/storage'
+import type { TrackId } from '@/domain/model'
+
+export interface AppControllerDependencies {
+  readonly nearby?: NearbyRace | undefined
+  readonly lastRaceStore?: LastRaceStore
+  readonly cupStore?: CupStore
+  readonly cloudProgress?: CloudProgressPort
+  readonly cloudActivityQueue?: CloudActivityQueue
+  readonly cloudRewardQueue?: CloudRewardQueue
+  readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'> & Partial<Pick<PersonalSync, 'needsSync'>>
+  readonly receivedGhosts?: ReceivedChallengeGhostStore
+  readonly localSigner?: () => Promise<string>
+  readonly trackStore: TrackStore
+  readonly scoreStore: ScoreStore
+  readonly preferencesStore: PreferencesStore
+  readonly raceSession: RaceSessionPort
+  readonly geometry: TrackGeometryService
+  readonly isOnline?: () => boolean
+  readonly now?: () => number
+  readonly createTrackId?: () => TrackId
+  readonly createCreatorId?: () => string
+}
