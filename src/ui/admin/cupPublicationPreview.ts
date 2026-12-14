@@ -17,22 +17,31 @@ export function confirmCupRelease(policy: CupPublicationPolicy, operation: strin
     policy.github + ', Play ' + policy.play + '.\nConfirm historical migration verification and compatible-device testing are complete.\nThis changes the live schedule.')
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function decodeTarget(value: unknown) {
+  if (!record(value) || typeof value.status !== 'string' || !Object.hasOwn(targetLabels, value.status))
+    throw new Error('Invalid publication preview.')
+  const status = value.status as keyof typeof targetLabels
+  const expectedRevision = status === 'future' ? null : value.expectedRevision
+  if (status === 'replaceable' && (typeof expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(expectedRevision)))
+    throw new Error('Invalid publication preview.')
+  return { status, expectedRevision, eligible: status === 'future' || status === 'replaceable' }
+}
+
 function decodePreview(value: unknown, draftId: string) {
-  if (!value || typeof value !== 'object' || !('draftId' in value) || value.draftId !== draftId ||
-      !('configuration' in value) || !('target' in value) || !value.target || typeof value.target !== 'object' ||
-      !('status' in value.target) || typeof value.target.status !== 'string' || !Object.hasOwn(targetLabels, value.target.status) ||
-      !('practiceRequired' in value) || value.practiceRequired !== true ||
-      !('publicationAvailable' in value) || typeof value.publicationAvailable !== 'boolean') throw new Error('Invalid publication preview.')
+  if (!record(value) || value.draftId !== draftId || value.practiceRequired !== true || typeof value.publicationAvailable !== 'boolean')
+    throw new Error('Invalid publication preview.')
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
   if (configuration?.source !== 'published') throw new Error('Invalid Cup configuration.')
-  const status = value.target.status as keyof typeof targetLabels
-  const expectedRevision = status === 'future' ? null : 'expectedRevision' in value.target ? value.target.expectedRevision : undefined
-  const policy = 'releasePolicy' in value ? decodeCupPublicationPolicy(value.releasePolicy) : undefined
-  const practice = 'practiceRecorded' in value && value.practiceRecorded === true
-  if (value.publicationAvailable && (!policy || !practice || (status !== 'future' && status !== 'replaceable') ||
-      (status === 'replaceable' && (typeof expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(expectedRevision)))))
+  const target = decodeTarget(value.target)
+  const policy = decodeCupPublicationPolicy(value.releasePolicy)
+  const practice = value.practiceRecorded === true
+  if (value.publicationAvailable && (!policy || !practice || !target.eligible))
     throw new Error('Invalid publication preview.')
-  return { configuration, status, expectedRevision, policy, practice, available: value.publicationAvailable }
+  return { configuration, ...target, policy, practice, available: value.publicationAvailable }
 }
 
 export function publicationPreview(value: unknown, draftId: string, publish?: Publish): HTMLElement {
