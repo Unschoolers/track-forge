@@ -483,10 +483,12 @@ function validQuestLedger(ledger: Record<string, unknown>): boolean {
     (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
 }
 
-function decodeOptionalCareer(value: unknown): Pick<CloudProgress, 'driverProgress'> | undefined {
-  if (value === undefined) return {}
-  const driverProgress = decodeDriverProgress(value)
-  return driverProgress ? { driverProgress } : undefined
+function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar'> | undefined {
+  const featured = value.featuredPaintCar
+  if (featured !== undefined && !isCarId(featured)) return undefined
+  const driverProgress = value.driverProgress === undefined ? undefined : decodeDriverProgress(value.driverProgress)
+  if (value.driverProgress !== undefined && !driverProgress) return undefined
+  return { ...(driverProgress ? { driverProgress } : {}), ...(featured === undefined ? {} : { featuredPaintCar: featured }) }
 }
 
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
@@ -495,7 +497,7 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
       !validProgressRevision(value.revision) || typeof value.legacyImported !== 'boolean') return undefined
   const ledger = value.ledger
-  if (!validQuestLedger(ledger) || (value.featuredPaintCar !== undefined && !isCarId(value.featuredPaintCar))) return undefined
+  if (!validQuestLedger(ledger)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
   const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
   if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
@@ -503,10 +505,9 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
   const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, ownedOutfits)
   if (!avatarRewards) return undefined
-  const career = decodeOptionalCareer(value.driverProgress)
+  const career = decodeOptionalProgressMetadata(value)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
-    ...(isCarId(value.featuredPaintCar) ? { featuredPaintCar: value.featuredPaintCar } : {}),
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}),
