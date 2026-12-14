@@ -196,14 +196,20 @@ async function saveCupCandidate(store: CupStore, candidate: CupRecord) {
   if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
 }
 
-async function publishCup(store: CupStore, body: Record<string, unknown>) {
-  const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, configuration } = store
+function readPublicationRun(store: CupStore, body: Record<string, unknown>) {
+  const { board, difficulty, week, configuration } = store
   if (!body.run || typeof body.run !== 'object' || !('board' in body.run) || body.run.board !== board ||
       ('week' in body.run ? body.run.week : undefined) !== week) throw new HttpError(400, 'Invalid Cup result.')
   const run = decodeCupSubmission(body.run, cupConfigurationResolver(configuration))
   const name = body.name
   if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
   if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge before publishing.')
+  return { run, name }
+}
+
+async function publishCup(store: CupStore, body: Record<string, unknown>) {
+  const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, configuration } = store
+  const { run, name } = readPublicationRun(store, body)
   const creatorKey = creatorSafetyKey(userId)
   if (await safety.suspended(creatorKey)) throw new HttpError(403, 'Public publishing is suspended.')
   if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
