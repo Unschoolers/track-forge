@@ -77,49 +77,78 @@ export function createRaceFlyoverRenderer(
   vintage?: boolean | undefined
 }) => void {
   const path = geometry.path
-  const points = path.points
-  const reverse = geometry.start.reversed
-  const direction = reverse ? -1 : 1
+  const direction = geometry.start.reversed ? -1 : 1
   const night = lighting === 'night'
   const environmentId = normalizeTrackEnvironmentId(track.environmentId)
   const palette = getTrackEnvironment(environmentId)[lighting]
-  const bridge = buildBridgePresentation(geometry, 'local-ground')
-    .filter(primitive => primitive.kind !== 'shadow-soft' && primitive.kind !== 'shadow-core')
-    .map(primitive => ({
-      points: 'polygon' in primitive ? primitive.polygon : [primitive.start, primitive.end],
-      commands: bridgePaintCommands(primitive, environmentId, night, false, path.closed ? path.totalLength : undefined),
-    }))
-  const treeFallback = environmentId === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
-  const props = track.scenery ?? []
-  let sceneryWindow = ''
-  let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { bounds: { left: 0, top: 0, right: 0, bottom: 0 } })
-  const stride = Math.max(1, Math.ceil(points.length / 1200))
-  const sections: { a: RoadPathPoint; b: RoadPathPoint }[] = []
-  for (let i = 0; i < points.length - 1; i += stride) {
-    const a = points[i]
-    const b = points[Math.min(i + stride, points.length - 1)]
-    if (a && b) sections.push({ a, b })
-  }
-  if (path.closed && points.length > 1) {
-    const a = points[points.length - 1]
-    const b = points[0]
-    if (a && b) sections.push({ a, b: { ...b, distance: path.totalLength } })
-  }
-  // Cache actual water contour bounds once. No new geometry is compiled per frame.
-  const waterRings = palette.shorelineBands ? path.terrainSurface.contours
-    .filter(contour => contour.kind === 'water' && contour.points.length >= 3)
-    .map(({ points }) => {
-      let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
-      for (const point of points) {
-        left = Math.min(left, point.x); right = Math.max(right, point.x)
-        top = Math.min(top, point.y); bottom = Math.max(bottom, point.y)
-      }
-      return { points, left, right, top, bottom }
-    }) : []
-  const bankBands = shorelineBands(palette, night)
-  const treeStride = Math.max(1, Math.ceil(track.trees.length / 350))
-  const trees = track.trees.filter((_, index) => index % treeStride === 0)
+  const { pointAt, position } = createFlyoverRoute(geometry)
+  const drawCar = createFlyoverCarPainter(night)
+  const drawTerrain = createFlyoverTerrainPainter(path, track, lighting, environmentId)
+  const drawRoad = createFlyoverRoadPainter(path, environmentId, night)
+  const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
+  const drawLandmarks = createFlyoverLandmarkPainter(geometry, environmentId, night, pointAt)
+  function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, { elapsedSeconds, car, ghost, vintage = false }: {
+    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined
+  }): void {
+    if (width <= 0 || height <= 0) return
+    const travel = 45 + Math.max(0, elapsedSeconds) * 70
+    const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
+    const distance = geometry.start.distance + direction * (!path.closed && routeLength > 0 ? travel % routeLength : travel)
+    const player = position(distance)
+    const ahead = position(distance + direction * 75)
+    const cameraAngle = Math.atan2(ahead.y - player.y, ahead.x - player.x)
+    const heading = Number.isFinite(cameraAngle) ? cameraAngle : player.angle
+    const drift = Math.sin(elapsedSeconds * 0.45)
+    const altitude = Math.cos(elapsedSeconds * 0.36)
+    const baseScale = Math.max(0.23, Math.min(0.44, height / 440))
+    const scale = baseScale * (1 + altitude * 0.035)
+    const rotation = -heading - Math.PI / 2 + drift * 0.05
+    const focusX = width * (0.5 + drift * 0.03)
+    const focusY = height * (0.66 + altitude * 0.02)
+    const radius = Math.hypot(width, height) / scale + 200
+    const visible = (x: number, y: number) => Math.abs(x - player.x) < radius && Math.abs(y - player.y) < radius
 
+    ctx.clearRect(0, 0, width, height)
+    ctx.fillStyle = palette.flyoverGround
+    ctx.fillRect(0, 0, width, height)
+    ctx.save()
+    ctx.translate(focusX, focusY)
+    // The camera follows the road with a slight drifting yaw, like a hovering drone.
+    ctx.rotate(rotation)
+    ctx.scale(scale, scale)
+    ctx.translate(-player.x, -player.y)
+    // Map the viewport center back to world space because the car sits below it.
+    const offsetX = (width / 2 - focusX) / scale
+    const offsetY = (height / 2 - focusY) / scale
+    const worldView: GroundViewport = {
+      centerX: player.x + Math.cos(rotation) * offsetX + Math.sin(rotation) * offsetY,
+      centerY: player.y - Math.sin(rotation) * offsetX + Math.cos(rotation) * offsetY,
+      width,
+      height,
+      zoom: scale,
+      rotation,
+      minimumZoom: baseScale * (1 - 0.035),
+    }
+    drawGroundTexture(ctx, worldView, night, environmentId)
+
+    drawTerrain(ctx, player, radius)
+    drawRoad(ctx, visible)
+    drawScenery(ctx, player, radius, visible)
+    drawLandmarks(ctx, visible)
+    if (!ghost) {
+      drawCar(ctx, position(distance + direction * 100), car === 'red' ? 'yellow' : 'red', -14)
+      drawCar(ctx, position(distance - direction * 95), car === 'green' ? 'blue' : 'green', 14)
+    }
+    drawCar(ctx, player, car, 0, vintage)
+    ctx.restore()
+  }
+  return (ctx, width, height, options) => drawFrame(ctx, width, height, options)
+}
+
+function createFlyoverRoute(geometry: TrackGeometry) {
+  const path = geometry.path
+  const points = path.points
+  const reverse = geometry.start.reversed
   function pointAt(distance: number): Vector2 {
     const first = points[0]
     if (!first) return { x: 0, y: 0 }
@@ -152,13 +181,10 @@ export function createRaceFlyoverRenderer(
     return { ...current, angle }
   }
 
-  const runs = buildTerrainRuns(track)
-  const lampSpacing = Math.max(180, path.totalLength / 180)
-  const lamps: Vector2[] = []
-  if (night) {
-    for (let at = 0; at < path.totalLength; at += lampSpacing) lamps.push(pointAt(at))
-  }
+  return { pointAt, position }
+}
 
+function createFlyoverCarPainter(night: boolean) {
   function drawCar(ctx: CanvasRenderingContext2D, position: RoutePosition, carId: CarId, lane: number, vintage = false): void {
     ctx.save()
     ctx.translate(position.x - Math.sin(position.angle) * lane, position.y + Math.cos(position.angle) * lane)
@@ -176,6 +202,25 @@ export function createRaceFlyoverRenderer(
     ctx.restore()
   }
 
+  return drawCar
+}
+
+function createFlyoverTerrainPainter(path: TrackGeometry['path'], track: Track, lighting: LightingMode, environmentId: TrackEnvironmentId) {
+  const night = lighting === 'night'
+  const palette = getTrackEnvironment(environmentId)[lighting]
+  const runs = buildTerrainRuns(track)
+  // Cache actual water contour bounds once. No new geometry is compiled per frame.
+  const waterRings = palette.shorelineBands ? path.terrainSurface.contours
+    .filter(contour => contour.kind === 'water' && contour.points.length >= 3)
+    .map(({ points }) => {
+      let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+      for (const point of points) {
+        left = Math.min(left, point.x); right = Math.max(right, point.x)
+        top = Math.min(top, point.y); bottom = Math.max(bottom, point.y)
+      }
+      return { points, left, right, top, bottom }
+    }) : []
+  const bankBands = shorelineBands(palette, night)
   function drawTerrain(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
     const cellSize = track.terrain.cellSize
     for (const run of runs) drawTerrainRun(ctx, run, player, radius, cellSize)
@@ -216,6 +261,18 @@ export function createRaceFlyoverRenderer(
       ctx.globalAlpha = 1
     }
   }
+
+  return drawTerrain
+}
+
+function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironmentId, lighting: LightingMode) {
+  const night = lighting === 'night'
+  const treeFallback = environmentId === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
+  const props = track.scenery ?? []
+  let sceneryWindow = ''
+  let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { bounds: { left: 0, top: 0, right: 0, bottom: 0 } })
+  const treeStride = Math.max(1, Math.ceil(track.trees.length / 350))
+  const trees = track.trees.filter((_, index) => index % treeStride === 0)
 
   function drawScenery(
     ctx: CanvasRenderingContext2D, player: Vector2, radius: number, visible: (x: number, y: number) => boolean,
@@ -284,6 +341,23 @@ export function createRaceFlyoverRenderer(
     }
   }
 
+  return drawScenery
+}
+
+function createFlyoverRoadPainter(path: TrackGeometry['path'], environmentId: TrackEnvironmentId, night: boolean) {
+  const points = path.points
+  const stride = Math.max(1, Math.ceil(points.length / 1200))
+  const sections: { a: RoadPathPoint; b: RoadPathPoint }[] = []
+  for (let i = 0; i < points.length - 1; i += stride) {
+    const a = points[i]
+    const b = points[Math.min(i + stride, points.length - 1)]
+    if (a && b) sections.push({ a, b })
+  }
+  if (path.closed && points.length > 1) {
+    const a = points[points.length - 1]
+    const b = points[0]
+    if (a && b) sections.push({ a, b: { ...b, distance: path.totalLength } })
+  }
   function drawRoad(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean): void {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
@@ -318,6 +392,23 @@ export function createRaceFlyoverRenderer(
     return visible(section.a.x, section.a.y) || visible(section.b.x, section.b.y)
   }
 
+  return drawRoad
+}
+
+function createFlyoverLandmarkPainter(geometry: TrackGeometry, environmentId: TrackEnvironmentId, night: boolean, pointAt: (distance: number) => Vector2) {
+  const path = geometry.path
+  const bridge = buildBridgePresentation(geometry, 'local-ground')
+    .filter(primitive => primitive.kind !== 'shadow-soft' && primitive.kind !== 'shadow-core')
+    .map(primitive => ({
+      points: 'polygon' in primitive ? primitive.polygon : [primitive.start, primitive.end],
+      commands: bridgePaintCommands(primitive, environmentId, night, false, path.closed ? path.totalLength : undefined),
+    }))
+  const lampSpacing = Math.max(180, path.totalLength / 180)
+  const lamps: Vector2[] = []
+  if (night) {
+    for (let at = 0; at < path.totalLength; at += lampSpacing) lamps.push(pointAt(at))
+  }
+
   function drawLandmarks(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean): void {
     // Keep canonical bridge shapes and themed materials without bitmap bakes.
     for (const item of bridge) {
@@ -344,60 +435,5 @@ export function createRaceFlyoverRenderer(
     }
   }
 
-  function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, { elapsedSeconds, car, ghost, vintage = false }: {
-    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined
-  }): void {
-    if (width <= 0 || height <= 0) return
-    const travel = 45 + Math.max(0, elapsedSeconds) * 70
-    const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
-    const distance = geometry.start.distance + direction * (!path.closed && routeLength > 0 ? travel % routeLength : travel)
-    const player = position(distance)
-    const ahead = position(distance + direction * 75)
-    const cameraAngle = Math.atan2(ahead.y - player.y, ahead.x - player.x)
-    const heading = Number.isFinite(cameraAngle) ? cameraAngle : player.angle
-    const drift = Math.sin(elapsedSeconds * 0.45)
-    const altitude = Math.cos(elapsedSeconds * 0.36)
-    const baseScale = Math.max(0.23, Math.min(0.44, height / 440))
-    const scale = baseScale * (1 + altitude * 0.035)
-    const rotation = -heading - Math.PI / 2 + drift * 0.05
-    const focusX = width * (0.5 + drift * 0.03)
-    const focusY = height * (0.66 + altitude * 0.02)
-    const radius = Math.hypot(width, height) / scale + 200
-    const visible = (x: number, y: number) => Math.abs(x - player.x) < radius && Math.abs(y - player.y) < radius
-
-    ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = palette.flyoverGround
-    ctx.fillRect(0, 0, width, height)
-    ctx.save()
-    ctx.translate(focusX, focusY)
-    // The camera follows the road with a slight drifting yaw, like a hovering drone.
-    ctx.rotate(rotation)
-    ctx.scale(scale, scale)
-    ctx.translate(-player.x, -player.y)
-    // Map the viewport center back to world space because the car sits below it.
-    const offsetX = (width / 2 - focusX) / scale
-    const offsetY = (height / 2 - focusY) / scale
-    const worldView: GroundViewport = {
-      centerX: player.x + Math.cos(rotation) * offsetX + Math.sin(rotation) * offsetY,
-      centerY: player.y - Math.sin(rotation) * offsetX + Math.cos(rotation) * offsetY,
-      width,
-      height,
-      zoom: scale,
-      rotation,
-      minimumZoom: baseScale * (1 - 0.035),
-    }
-    drawGroundTexture(ctx, worldView, night, environmentId)
-
-    drawTerrain(ctx, player, radius)
-    drawRoad(ctx, visible)
-    drawScenery(ctx, player, radius, visible)
-    drawLandmarks(ctx, visible)
-    if (!ghost) {
-      drawCar(ctx, position(distance + direction * 100), car === 'red' ? 'yellow' : 'red', -14)
-      drawCar(ctx, position(distance - direction * 95), car === 'green' ? 'blue' : 'green', 14)
-    }
-    drawCar(ctx, player, car, 0, vintage)
-    ctx.restore()
-  }
-  return (ctx, width, height, options) => drawFrame(ctx, width, height, options)
+  return drawLandmarks
 }
