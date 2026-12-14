@@ -57,7 +57,8 @@ export interface CloudAccount {
   readonly transaction?: PaintTransaction
 }
 
-export interface LiveEventClaim { readonly event: LiveEventProgress; readonly transaction: PaintTransaction }
+/** The durable paint receipt outlives the event's progress row. */
+export interface LiveEventClaim { readonly event: LiveEventProgress | undefined; readonly transaction: PaintTransaction }
 
 export interface CupBoardContext { readonly board: CupBoard; readonly difficulty: DifficultyId; readonly week?: number }
 export type CupMutationAction = 'publish' | 'withdraw' | 'claim-reward'
