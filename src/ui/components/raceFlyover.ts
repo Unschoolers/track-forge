@@ -23,39 +23,7 @@ export function createRaceFlyover(
 ) {
   const panel = createUiSurface('div', 'race-flyover-panel', 'live')
   const canvas = element('canvas', 'race-flyover')
-  const overview = createTrackPreview(geometry.path, track.points[0], track.environmentId)
-  const overviewShell = element('div', 'race-overview-shell')
-  overview.classList.add('race-flyover-overview')
-  overview.removeAttribute('aria-hidden')
-  overview.setAttribute('role', 'img')
-  overview.setAttribute('aria-label', `Track map of ${track.name}; green marks the start and orange marks checkpoints`)
-  const marker = (x: number, y: number, label: string, kind: string) => {
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
-    circle.setAttribute('cx', String(x))
-    circle.setAttribute('cy', String(y))
-    circle.setAttribute('r', String(Math.max(geometry.path.totalLength * .004, 2)))
-    circle.setAttribute('class', `race-overview-marker ${kind}`)
-    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
-    title.textContent = label
-    circle.append(title)
-    overview.append(circle)
-  }
-  marker(geometry.start.position.x, geometry.start.position.y, 'Start', 'start')
-  resolveRecoveryCheckpoints(geometry.path, track.recoveryCheckpoints).forEach((index, i) => {
-    const point = geometry.path.points[index]
-    if (point) marker(point.x, point.y, `Checkpoint ${i + 1}`, 'checkpoint')
-  })
-  const legend = element('div', 'race-overview-legend')
-  const legendMarker = (label: string, kind: string) => {
-    const item = element('span', 'race-overview-legend-item')
-    const dot = element('span', `race-overview-legend-dot ${kind}`)
-    dot.setAttribute('aria-hidden', 'true')
-    item.append(dot, document.createTextNode(label))
-    return item
-  }
-  legend.setAttribute('aria-hidden', 'true')
-  legend.append(legendMarker('Start', 'start'), legendMarker('Checkpoints', 'checkpoint'))
-  overviewShell.append(overview, legend)
+  const overviewShell = createFlyoverOverview(track, geometry)
   let live = false
   canvas.hidden = true
   const viewToggle = button('View live', 'toggle-race-preview-view', () => {
@@ -69,24 +37,10 @@ export function createRaceFlyover(
   }, 'race-preview-view-toggle')
   viewToggle.setAttribute('aria-label', 'Show live track preview')
   canvas.setAttribute('role', 'img')
-  canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)
-  canvas.dataset.car = car
-  canvas.dataset.lighting = lighting
-  // Keep at most two lazy static presentation caches for this track and geometry.
-  const renderers = new Map<LightingMode, ReturnType<typeof createRaceFlyoverRenderer>>()
-  function renderer() {
-    let paint = renderers.get(lighting)
-    if (!paint) {
-      paint = createRaceFlyoverRenderer(geometry, track, lighting)
-      renderers.set(lighting, paint)
-    }
-    return paint
-  }
+  setFlyoverCanvasPresentation(canvas, track, car, lighting)
+  const renderers = createFlyoverRendererCache(geometry, track)
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   let speed: PlaybackSpeed = playback.speed ?? (motion?.matches ? 0 : DEFAULT_SPEED)
-  let visible = true
-  let frame: number | undefined
-  let lastFrame: number | undefined
   const toggle = button('', 'toggle-race-flyover', () => {
     playback.speed = speed === 0 ? DEFAULT_SPEED : speed === DEFAULT_SPEED ? FAST_SPEED : 0
     setSpeed(playback.speed)
@@ -94,38 +48,12 @@ export function createRaceFlyover(
   toggle.hidden = true
   panel.append(overviewShell, canvas, viewToggle, toggle)
 
-  function schedule(): void {
-    if (frame !== undefined || !visible || document.hidden || !live) return
-    frame = window.requestAnimationFrame(draw)
-  }
-
-  function draw(now: number): void {
-    frame = undefined
-    const width = canvas.clientWidth
-    const height = canvas.clientHeight
-    if (!width || !height || !canvas.isConnected) return
-    const context = canvas.getContext('2d')
-    if (!context) return
-    const dt = lastFrame === undefined ? 0 : now - lastFrame
-    if (lastFrame === undefined || dt >= FRAME_INTERVAL_MS || speed === 0) {
-      // Cap the backing resolution to limit mobile rendering cost.
-      const scale = Math.min(window.devicePixelRatio || 1, 2)
-      if (canvas.width !== Math.round(width * scale)) canvas.width = Math.round(width * scale)
-      if (canvas.height !== Math.round(height * scale)) canvas.height = Math.round(height * scale)
-      context.setTransform(scale, 0, 0, scale, 0, 0)
-      playback.elapsedSeconds += Math.min(dt, 100) * speed / 1000
-      renderer()(context, width, height, { elapsedSeconds: playback.elapsedSeconds, car, ghost, vintage })
-      lastFrame = now
-    }
-    if (speed !== 0) schedule()
-  }
-
-  function refresh(): void {
-    if (frame !== undefined) window.cancelAnimationFrame(frame)
-    frame = undefined
-    lastFrame = undefined
-    schedule()
-  }
+  const animation = createFlyoverAnimation(canvas, playback, {
+    live: () => live,
+    speed: () => speed,
+    paint: (context, width, height) => renderers.get(lighting)(context, width, height, { elapsedSeconds: playback.elapsedSeconds, car, ghost, vintage }),
+  })
+  const refresh = animation.refresh
 
   function setSpeed(value: PlaybackSpeed): void {
     speed = value
@@ -143,15 +71,7 @@ export function createRaceFlyover(
     delete playback.speed
     setSpeed(motion?.matches ? 0 : DEFAULT_SPEED)
   }
-  const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(refresh)
-  const intersection = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
-    visible = entry?.isIntersecting ?? false
-    refresh()
-  })
-  resize?.observe(canvas)
-  intersection?.observe(canvas)
-  motion?.addEventListener('change', onMotionChange)
-  document.addEventListener('visibilitychange', refresh)
+  const cleanup = observeFlyover(canvas, motion, onMotionChange, animation)
   setSpeed(speed)
   return {
     element: panel,
@@ -160,18 +80,13 @@ export function createRaceFlyover(
       lighting = nextLighting
       ghost = nextGhost
       vintage = nextVintage
-      canvas.dataset.car = car
-      canvas.dataset.lighting = lighting
-      canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)
+      setFlyoverCanvasPresentation(canvas, track, car, lighting)
       // Keep existing pixels visible until the next frame is ready.
       refresh()
     },
     destroy(): void {
-      if (frame !== undefined) window.cancelAnimationFrame(frame)
-      resize?.disconnect()
-      intersection?.disconnect()
-      motion?.removeEventListener('change', onMotionChange)
-      document.removeEventListener('visibilitychange', refresh)
+      animation.destroy()
+      cleanup()
       renderers.clear()
     },
   }
@@ -234,5 +149,130 @@ export class RaceFlyoverLifecycle {
   private release(): void {
     this.current?.view.destroy()
     this.current = undefined
+  }
+}
+
+function createFlyoverOverview(track: Track, geometry: TrackGeometry): HTMLElement {
+  const overview = createTrackPreview(geometry.path, track.points[0], track.environmentId)
+  const overviewShell = element('div', 'race-overview-shell')
+  overview.classList.add('race-flyover-overview')
+  overview.removeAttribute('aria-hidden')
+  overview.setAttribute('role', 'img')
+  overview.setAttribute('aria-label', `Track map of ${track.name}; green marks the start and orange marks checkpoints`)
+  const marker = (x: number, y: number, label: string, kind: string) => {
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+    circle.setAttribute('cx', String(x))
+    circle.setAttribute('cy', String(y))
+    circle.setAttribute('r', String(Math.max(geometry.path.totalLength * .004, 2)))
+    circle.setAttribute('class', `race-overview-marker ${kind}`)
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
+    title.textContent = label
+    circle.append(title)
+    overview.append(circle)
+  }
+  marker(geometry.start.position.x, geometry.start.position.y, 'Start', 'start')
+  resolveRecoveryCheckpoints(geometry.path, track.recoveryCheckpoints).forEach((index, i) => {
+    const point = geometry.path.points[index]
+    if (point) marker(point.x, point.y, `Checkpoint ${i + 1}`, 'checkpoint')
+  })
+  const legend = element('div', 'race-overview-legend')
+  const legendMarker = (label: string, kind: string) => {
+    const item = element('span', 'race-overview-legend-item')
+    const dot = element('span', `race-overview-legend-dot ${kind}`)
+    dot.setAttribute('aria-hidden', 'true')
+    item.append(dot, document.createTextNode(label))
+    return item
+  }
+  legend.setAttribute('aria-hidden', 'true')
+  legend.append(legendMarker('Start', 'start'), legendMarker('Checkpoints', 'checkpoint'))
+  overviewShell.append(overview, legend)
+  return overviewShell
+}
+
+function setFlyoverCanvasPresentation(canvas: HTMLCanvasElement, track: Track, car: CarId, lighting: LightingMode): void {
+  canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)
+  canvas.dataset.car = car
+  canvas.dataset.lighting = lighting
+}
+
+function createFlyoverRendererCache(geometry: TrackGeometry, track: Track) {
+  const renderers = new Map<LightingMode, ReturnType<typeof createRaceFlyoverRenderer>>()
+  return {
+    get(lighting: LightingMode) {
+      let paint = renderers.get(lighting)
+      if (!paint) {
+        paint = createRaceFlyoverRenderer(geometry, track, lighting)
+        renderers.set(lighting, paint)
+      }
+      return paint
+    },
+    clear: () => renderers.clear(),
+  }
+}
+
+function createFlyoverAnimation(canvas: HTMLCanvasElement, playback: RaceFlyoverPlayback, actions: {
+  live: () => boolean
+  speed: () => PlaybackSpeed
+  paint: (context: CanvasRenderingContext2D, width: number, height: number) => void
+}) {
+  let visible = true
+  let frame: number | undefined
+  let lastFrame: number | undefined
+  function schedule(): void {
+    if (frame !== undefined || !visible || document.hidden || !actions.live()) return
+    frame = window.requestAnimationFrame(draw)
+  }
+
+  function draw(now: number): void {
+    frame = undefined
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
+    if (!width || !height || !canvas.isConnected) return
+    const context = canvas.getContext('2d')
+    if (!context) return
+    const speed = actions.speed()
+    const dt = lastFrame === undefined ? 0 : now - lastFrame
+    if (lastFrame === undefined || dt >= FRAME_INTERVAL_MS || speed === 0) {
+      // Cap the backing resolution to limit mobile rendering cost.
+      const scale = Math.min(window.devicePixelRatio || 1, 2)
+      if (canvas.width !== Math.round(width * scale)) canvas.width = Math.round(width * scale)
+      if (canvas.height !== Math.round(height * scale)) canvas.height = Math.round(height * scale)
+      context.setTransform(scale, 0, 0, scale, 0, 0)
+      playback.elapsedSeconds += Math.min(dt, 100) * speed / 1000
+      actions.paint(context, width, height)
+      lastFrame = now
+    }
+    if (speed !== 0) schedule()
+  }
+
+  function refresh(): void {
+    if (frame !== undefined) window.cancelAnimationFrame(frame)
+    frame = undefined
+    lastFrame = undefined
+    schedule()
+  }
+
+  function destroy(): void {
+    if (frame !== undefined) window.cancelAnimationFrame(frame)
+    frame = undefined
+  }
+  return { refresh, destroy, setVisible(value: boolean): void { visible = value; refresh() } }
+}
+
+function observeFlyover(canvas: HTMLCanvasElement, motion: MediaQueryList | undefined, onMotionChange: () => void, animation: ReturnType<typeof createFlyoverAnimation>): () => void {
+  const refresh = animation.refresh
+  const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(refresh)
+  const intersection = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
+    animation.setVisible(entry?.isIntersecting ?? false)
+  })
+  resize?.observe(canvas)
+  intersection?.observe(canvas)
+  motion?.addEventListener('change', onMotionChange)
+  document.addEventListener('visibilitychange', refresh)
+  return () => {
+    resize?.disconnect()
+    intersection?.disconnect()
+    motion?.removeEventListener('change', onMotionChange)
+    document.removeEventListener('visibilitychange', refresh)
   }
 }
