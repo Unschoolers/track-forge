@@ -2,6 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
+import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { previewCupPublication, privatePracticeCourse } from './adminCupPublicationPreview.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
 
@@ -21,6 +22,9 @@ export async function adminCupDraftHandler(request: HttpRequest, context: Invoca
       const result = body.action === 'publication-preview' ? await previewCupPublication(config, draft, Date.now()) :
         await privatePracticeCourse(draft, body.revision, body.round)
       return response(200, result, origin)
+    }
+    if (body.action === 'practice-receipt') {
+      return response(200, { receipt: await readCupPracticeReceipt(config, await readCupDraft(config, body.id)) }, origin)
     }
     if (body.action === 'open') {
       const draft = await readCupDraft(config, body.id)
