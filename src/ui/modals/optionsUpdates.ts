@@ -1,0 +1,76 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
+import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
+import { button, element } from '@/ui/dom'
+import type { ModalFrame } from './modalFrame'
+import type { OptionsNavigation } from './optionsContracts'
+import { appendAndroidUpdates } from './optionsAndroidUpdates'
+import { appendUpdateShell, createUpdateCheck, createUpdateNotes, createUpdateShell, installedBuild, updateError } from './optionsUpdateShared'
+
+function appendPlayUpdate(frame: ModalFrame): void {
+  const status = element('p', 'modal-subtitle', 'Update Track Forge in Google Play, then reopen the game.')
+  status.setAttribute('role', 'status')
+  const open = button('OPEN GOOGLE PLAY', 'open-play-update', () => {
+    open.disabled = true
+    void registerPlugin<{ openPlayStore(): Promise<void> }>('TrackForgeApp').openPlayStore().catch((error: unknown) => {
+      status.textContent = updateError(error, 'Could not open Google Play.')
+    }).finally(() => { open.disabled = false })
+  }, 'button button-primary')
+  frame.body.append(status, open)
+}
+
+function createWindowsDownloadAction(release: UpdateInfo, status: HTMLElement): HTMLButtonElement {
+  const download = button('DOWNLOAD NEW EXE', 'download-windows-update', () => {
+    download.disabled = true
+    status.textContent = 'Opening the Windows browser for download…'
+    void downloadWindowsUpdate(release.version).then(() => {
+      status.textContent = 'Download opened in your browser. Close TrackForge before replacing its EXE.'
+    }).catch((error: unknown) => {
+      status.textContent = updateError(error, 'Could not open the Windows browser.')
+    }).finally(() => { download.disabled = false })
+  }, 'button button-primary')
+  return download
+}
+
+function appendWindowsUpdates(frame: ModalFrame, availableUpdate: UpdateInfo | null | undefined): void {
+  const build = installedBuild()
+  const provider = new GitHubUpdateProvider(build.run, build.attempt, undefined, 'windows')
+  const shell = createUpdateShell(build, 'Check GitHub Releases for a newer Windows EXE.')
+  const { status, panel } = shell
+  status.setAttribute('role', 'status')
+  const instructions = element('p', 'modal-subtitle',
+    'Portable update: download the new EXE in your browser, close TrackForge, then replace the old file. No installer is required; your saved tracks stay in your Windows profile.')
+  const notes = createUpdateNotes(frame.overlay, build, version => provider.changesSince(version))
+  const showAvailableUpdate = (release: UpdateInfo) => {
+    if (!release.exeUrl) {
+      panel.replaceChildren()
+      status.textContent = 'The release has no verified Windows EXE.'
+      return
+    }
+    notes.setTarget(release.version)
+    status.textContent = `New Windows version available: ${release.version}`
+    panel.replaceChildren(createWindowsDownloadAction(release, status), instructions)
+  }
+  const check = createUpdateCheck(status, () => provider.check(), showAvailableUpdate, () => {
+    panel.replaceChildren()
+    notes.setTarget(null)
+  })
+  appendUpdateShell(frame, shell, check, notes.control)
+  if (availableUpdate) showAvailableUpdate(availableUpdate)
+}
+
+export function appendUpdateOptions(frame: ModalFrame, navigation: OptionsNavigation): boolean {
+  if (navigation.requiredUpdate && navigation.availableUpdate?.store === 'play') {
+    appendPlayUpdate(frame)
+    return true
+  }
+  if (import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()) {
+    appendAndroidUpdates(frame, navigation.availableUpdate)
+    return true
+  }
+  if (isPortableWindows()) {
+    appendWindowsUpdates(frame, navigation.availableUpdate)
+    return true
+  }
+  return false
+}
