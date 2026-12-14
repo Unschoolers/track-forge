@@ -75,6 +75,17 @@ function measure(car: CarId, scenarioIndex: number, mode: 'solo' | 'duel' | 'tra
   })
 }
 
+function assertTrafficRivalRecovery(before: { vehicles: readonly { vehicleId: string; recoveries: number }[] }, after: { vehicles: readonly { vehicleId: string; recoveries: number; car: string }[] }, label: string): void {
+  const oldRivals = new Map(before.vehicles.map(vehicle => [vehicle.vehicleId, vehicle]))
+  for (const rival of after.vehicles) {
+    const prior = oldRivals.get(rival.vehicleId)
+    if (!prior) throw new Error('Changed comparison roster')
+    expect(rival.recoveries,
+      `${label} ${rival.car}: ${prior.recoveries}→${rival.recoveries}`)
+      .toBeLessThanOrEqual(prior.recoveries)
+  }
+}
+
 describe('four physical cars — real Hard AI improvements without new safety defects', () => {
   it.each(cars)('%s is evaluated on matched solo, duel and traffic races', car => {
     const comparison: string[] = []
@@ -121,16 +132,7 @@ describe('four physical cars — real Hard AI improvements without new safety de
         // to a production full-field safety regression for this car.
         // The tuned car is gated above in every mode. All uncapped
         // opponents remain strict safety gates in actual full traffic.
-        if (mode === 'traffic') {
-          const oldRivals = new Map(before.vehicles.map(vehicle => [vehicle.vehicleId, vehicle]))
-          for (const rival of after.vehicles) {
-            const prior = oldRivals.get(rival.vehicleId)
-            if (!prior) throw new Error('Changed comparison roster')
-            expect(rival.recoveries,
-              `${scenario.name}/${mode} ${rival.car}: ${prior.recoveries}→${rival.recoveries}`)
-              .toBeLessThanOrEqual(prior.recoveries)
-          }
-        }
+        if (mode === 'traffic') assertTrafficRivalRecovery(before, after, `${scenario.name}/${mode}`)
         expect(after.issues.filter(issue => issue.code === 'invalid-state'), comparison.join('; ')).toEqual([])
       }
     }
