@@ -23,6 +23,9 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/application/appController.ts',
+  'src/application/appControllerComposition.ts',
+  'src/application/appControllerDependencies.ts',
   'src/application/progression/cloudHttp.ts',
   'src/ui/screens/raceHud.ts',
   'src/ui/screens/raceHudControls.ts',
