@@ -85,3 +85,7 @@ Authenticated `GET /trackforge/weekly-cup/course?week=...&revision=...&trackId=.
 ## Revision-aware race preparation and playback
 
 The game fetches the selected definition before opening the Weekly Cup garage and checks the revision again on confirmation. Published course IDs load through the immutable cache, outside the editable track library. The checkpoint freezes the complete configuration; race ghost recording, local score decoding and publication use that snapshot, and publication sends its revision. An unfinished revisioned Cup revalidates the current manifest and downloads missing courses before resuming. Completed checkpoints remain recoverable without downloading courses. Legacy Cup saves and non-Weekly Cups remain compatible. The hub calendar and paint/progression consumers still require integration before owner publishing can be activated.
+
+## Authoritative Cup menu
+
+When an authenticated compatible player opens Championship or navigates to Weekly, the menu fetches the current server definition. The Weekly view loads course previews via the immutable course cache. A failed lookup is presented as unavailable rather than as a bundled event; obsolete async responses cannot replace a newer view. Existing unauthenticated and legacy adapters retain their bundled preview, which is not permission to start a remote competition. Remote start still revalidates the exact configuration separately.
