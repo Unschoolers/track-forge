@@ -3,6 +3,8 @@ import { createCupCalendarPanel } from './cupCalendarPanel'
 import { draftArtwork } from './cupArtwork'
 import { CAR_IDS } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
+import { PODIUM_AVATAR_FEATURE } from '@/domain/progression/outfits'
+import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { button, createUiSurface, element } from '@/ui/dom'
 import './cupDraft.css'
@@ -82,10 +84,18 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     review.replaceChildren()
     save.hidden = true
   }
+  const includedRewards = element('p', 'admin-muted')
+  const extraRewardHelp = element('p', 'admin-muted')
   function updateSkins() {
-    skin.replaceChildren(option('No extra skin', ''), ...Object.entries(VEHICLE_SKINS)
-      .filter(([, definition]) => definition.car === car.value).map(([id, definition]) => option(definition.label, id)))
+    const available = Object.entries(VEHICLE_SKINS).filter(([, definition]) => definition.car === car.value)
+    skin.replaceChildren(option('No extra vehicle skin', ''), ...available.map(([id, definition]) => option(definition.label, id)))
+    skin.disabled = available.length === 0
     rank.disabled = !skin.value
+    const name = car.options[car.selectedIndex]?.textContent ?? car.value
+    includedRewards.textContent = 'Included: ' + name + ' racer cards · Top ' + RACER_CARD_FEATURES.Legendary.definition.maxRank +
+      ' Legendary cards · Top ' + PODIUM_AVATAR_FEATURE.definition.topRank + ' podium avatars.'
+    extraRewardHelp.textContent = available.length ? 'Optional body skin from the registered vehicle catalog.' :
+      'No additional vehicle-body skins registered for this car. Legendary racer rewards are already included.'
   }
   const controls = [title, eventId, date, car, skin, rank, ...files]
   const preview = button('Validate and review', 'admin-cup-preview', () => { void validateDraft() }, 'tf-menu-action')
@@ -104,8 +114,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
     element('h3', 'admin-cup-step', '2 · Set the schedule and featured car'),
     field('Start date (Monday UTC)', date), field('Featured vehicle', car),
-    rounds, element('h3', 'admin-cup-step', '4 · Optional podium reward'),
-    field('Extra podium skin', skin), field('Podium placement', rank), preview, review, save)
+    rounds, element('h3', 'admin-cup-step', '4 · Cup rewards'), includedRewards, extraRewardHelp,
+    field('Optional extra vehicle skin', skin), field('Extra skin placement', rank), preview, review, save)
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
@@ -120,6 +130,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   function setBusy(value: boolean) {
     busy = value
     for (const control of controls) control.disabled = value
+    skin.disabled = value || skin.options.length <= 1
     rank.disabled = value || !skin.value
     preview.disabled = save.disabled = value
     for (const control of history.querySelectorAll('button')) control.disabled = value

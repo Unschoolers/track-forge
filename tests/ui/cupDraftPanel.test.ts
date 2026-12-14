@@ -83,3 +83,19 @@ it('updates artwork and invalidates a reviewed draft when the featured car chang
   expect(element.querySelector('[role=status]')?.textContent).toBe('')
   expect(request).toHaveBeenCalledTimes(1)
 })
+
+it('explains included Legendary rewards independently of the optional body skin catalog', () => {
+  const panel = createCupDraftPanel(vi.fn(), () => true)
+  const selects = panel.element.querySelectorAll('select')
+  const car = selects[0], skin = selects[1]
+  if (!car || !skin) throw new Error('Missing reward controls')
+  car.value = 'green'
+  car.dispatchEvent(new Event('change'))
+  expect(panel.element.textContent).toContain('Top 3 Legendary cards')
+  expect(panel.element.textContent).toContain('Legendary racer rewards are already included.')
+  expect(skin.disabled).toBe(true)
+  car.value = 'yellow'
+  car.dispatchEvent(new Event('change'))
+  expect(skin.disabled).toBe(false)
+  expect(skin.textContent).toContain('Vintage 1920')
+})
