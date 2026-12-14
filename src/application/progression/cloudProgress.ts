@@ -1,5 +1,8 @@
 import { decodeCareerRaceId, decodeCareerReceipt, type CareerRaceStart, type CareerRaceFinish } from './driverRaceTransport'
-import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
+import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
+import { CloudMarketplaceClient } from './cloudMarketplaceClient'
+import { CloudRankedClient } from './cloudRankedClient'
+import { sendCommunityAction, type CloudAccountAccess } from './cloudAccountAccess'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
 import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
@@ -8,7 +11,6 @@ import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/dom
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
-import { isTrackTag } from '@/domain/track/trackDiscovery'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
@@ -22,7 +24,7 @@ import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
+import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
@@ -50,6 +52,13 @@ export class CloudProgressClient implements CloudProgressPort {
   private restoring: Promise<CloudAccount | undefined> | undefined
   private automaticRestoreBlocked: string | undefined
   private credentialRequest: { owner?: string; promise: Promise<string> } | undefined
+  private readonly accountAccess: CloudAccountAccess = {
+    request: (path, init, decode, signal) => this.accountRequest(path, init, decode, signal),
+    owner: () => this.account?.userId,
+    epoch: () => this.generation,
+  }
+  private readonly marketplace = new CloudMarketplaceClient(this.accountAccess)
+  private readonly ranked = new CloudRankedClient(this.accountAccess)
   constructor(baseUrl: string, private readonly identity: GoogleIdentityPort,
     fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false,
     private readonly remembered?: RememberedCloudAccount, httpOptions?: CloudHttpOptions) {
@@ -388,159 +397,39 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
-  async findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> {
-    if (!localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
-    return this.accountRequest(`tracks/public?${new URLSearchParams({ localTrackId })}`, { method: 'GET' }, async response => {
-      const value: unknown = await response.json()
-      if (!object(value) || !Array.isArray(value.items) || value.items.length > 1) throw new Error('Invalid publication status.')
-      if (!value.items.length) return null
-      const listing = decodePublicTrack(value.items[0])
-      if (!listing.isOwner) throw new Error('Invalid publication owner.')
-      return listing
-    })
+  findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> { return this.marketplace.findPublicTrack(localTrackId) }
+  publishPublicTrack(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing> {
+    return this.marketplace.publishPublicTrack(localTrackId, content, policyVersion)
   }
-
-  async publishPublicTrack(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing> {
-    if (typeof localTrackId !== 'string' || !localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
-    if (policyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Accept the current community rules before publishing.')
-    validatePublicTrackContent(content)
-    const generation = this.generation
-    const owner = this.account?.userId
-    const expectedRevision = await personalHash(content)
-    if (generation !== this.generation || this.account?.userId !== owner) throw new Error('Account changed.')
-    return this.accountRequest('tracks/public', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ localTrackId, content, policyVersion }) }, async response => {
-      const listing = decodePublicTrack(await response.json())
-      if (listing.revision !== expectedRevision) throw new Error('Published track checksum does not match.')
-      return listing
-    })
-  }
-
-  async unpublishPublicTrack(trackId: string): Promise<void> {
-    if (!isDigest(trackId)) throw new Error('Invalid public track ID.')
-    await this.accountRequest(`tracks/public/${encodeURIComponent(trackId)}`, { method: 'DELETE' }, async response => {
-      if (response.status !== 204 && response.status !== 200) throw new Error('Invalid unpublish acknowledgement.')
-      if (response.status === 200) {
-        const body: unknown = await response.json()
-        if (!object(body) || body.accepted !== true) throw new Error('Invalid unpublish acknowledgement.')
-      }
-    })
-  }
+  unpublishPublicTrack(trackId: string): Promise<void> { return this.marketplace.unpublishPublicTrack(trackId) }
 
   issueRankedRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
-    return this.issueProofSession(input, false, signal)
+    return this.ranked.issueRankedRace(input, signal)
   }
-
   issueOwnedGhostRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
-    return this.issueProofSession(input, true, signal)
+    return this.ranked.issueOwnedGhostRace(input, signal)
   }
-
-  private async issueProofSession(input: RankedRaceRequest, owned: boolean, signal?: AbortSignal): Promise<RankedRaceTicket> {
-    const request = rankedRequest(input)
-    const accountEpoch = this.generation
-    const path = owned ? 'ghost-verification/sessions' : 'ranked/sessions'
-    return this.accountRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request) }, async (response, owner) => ({
-      session: decodeRankedSession(await response.json(), request), owner, accountEpoch,
-      ...(owned ? { scope: 'owned' as const } : {}),
-    }), signal)
-  }
-
   submitRankedRace(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt> {
-    return this.submitProofSession(ticket, controls, false, signal)
+    return this.ranked.submitRankedRace(ticket, controls, signal)
   }
-
   submitOwnedGhostRace(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt> {
-    return this.submitProofSession(ticket, controls, true, signal)
+    return this.ranked.submitOwnedGhostRace(ticket, controls, signal)
   }
 
-  private async submitProofSession(ticket: RankedRaceTicket, controls: readonly ReplayControl[], owned: boolean, signal?: AbortSignal): Promise<RankedRaceReceipt> {
-    if ((ticket.scope === 'owned') !== owned) throw new Error('Race proof scope changed.')
-    if (ticket.owner !== this.account?.userId || ticket.accountEpoch !== this.generation) throw new Error('Account changed.')
-    signal?.throwIfAborted()
-    const raw = encodeRankedProof(ticket.session, controls)
-    const path = owned ? 'ghost-verification/sessions/' : 'ranked/sessions/'
-    return this.accountRequest(`${path + ticket.session.sessionId}/proof`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw },
-      async response => decodeRankedReceipt(await response.json()), signal)
+  listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
+    return this.marketplace.listPublicTracks(cursor, sort, search, filters)
   }
+  votePublicTrack(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing> {
+    return this.marketplace.votePublicTrack(trackId, revision, value)
+  }
+  reportPublicTrack(trackId: string, revision: string, kind: CommunityReportKind, reason: CommunityReportReason): Promise<void> {
+    return this.marketplace.reportPublicTrack(trackId, revision, kind, reason)
+  }
+  blockPublicCreator(trackId: string): Promise<void> { return this.marketplace.blockPublicCreator(trackId) }
+  unblockPublicCreator(creatorKey: string): Promise<void> { return this.marketplace.unblockPublicCreator(creatorKey) }
+  listBlockedCreators(): Promise<readonly BlockedCreator[]> { return this.marketplace.listBlockedCreators() }
+  downloadPublicTrack(trackId: string): Promise<DownloadedPublicTrack> { return this.marketplace.downloadPublicTrack(trackId) }
 
-  async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
-    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
-    if (search.length > 128) throw new Error('Search is too long.')
-    const params = publicTrackSearchParams(cursor, sort, search, filters)
-    if (filters.creatorOf !== undefined) {
-      if (!isDigest(filters.creatorOf)) throw new Error('Invalid creator circuit.')
-      params.set('creatorOf', filters.creatorOf)
-    }
-    for (const tag of filters.tag ?? []) {
-      if (!isTrackTag(tag)) throw new Error('Invalid public track tag filter.')
-      params.append('tag', tag)
-    }
-    if ((filters.tag?.length ?? 0) > 3) throw new Error('Too many public track tag filters.')
-    const query = params.size ? `?${params}` : ''
-    return this.accountRequest(`tracks/public${query}`, { method: 'GET' }, async response => {
-      const value: unknown = await response.json()
-      if (!object(value) || !Array.isArray(value.items) || value.items.length > 50 ||
-          (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) throw new Error('Invalid public track page.')
-      if (filters.creatorOf !== undefined && value.creatorOf !== filters.creatorOf) throw new Error('Creator browsing requires an updated community service.')
-      return { items: value.items.map(decodePublicTrack), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
-    })
-  }
-
-  async votePublicTrack(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing> {
-    if (!isDigest(trackId) || !isDigest(revision) || (value !== -1 && value !== 0 && value !== 1)) throw new Error('Invalid public vote.')
-    return this.accountRequest(`tracks/public/${trackId}/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision, value }) }, async response => {
-      const listing = decodePublicTrack(await response.json())
-      if (listing.trackId !== trackId || listing.revision !== revision || listing.isOwner || listing.myVote !== value) throw new Error('Invalid vote acknowledgement.')
-      return listing
-    })
-  }
-
-  async reportPublicTrack(trackId: string, revision: string, kind: CommunityReportKind, reason: CommunityReportReason): Promise<void> {
-    if (!isDigest(trackId) || !isDigest(revision)) throw new Error('Invalid public track.')
-    await this.communityAction(`tracks/public/${trackId}/report`, 'POST', { revision, kind, reason })
-  }
-  async blockPublicCreator(trackId: string): Promise<void> {
-    if (!isDigest(trackId)) throw new Error('Invalid public track.')
-    await this.communityAction(`tracks/public/${trackId}/block-creator`, 'POST')
-  }
-  async unblockPublicCreator(creatorKey: string): Promise<void> {
-    if (!isDigest(creatorKey)) throw new Error('Invalid creator.')
-    await this.communityAction(`community/blocked/${creatorKey}`, 'DELETE')
-  }
-  async listBlockedCreators(): Promise<readonly BlockedCreator[]> {
-    return this.accountRequest('community/blocked', { method: 'GET' }, async response => {
-      const value: unknown = await response.json()
-      if (!object(value) || !Array.isArray(value.items) || value.items.length > 200) throw new Error('Invalid blocked creators list.')
-      return value.items.map((item: unknown) => {
-        if (!object(item) || !isDigest(item.key) || typeof item.name !== 'string' || !item.name || item.name.length > 128) throw new Error('Invalid blocked creator.')
-        return { key: item.key, name: item.name }
-      })
-    })
-  }
-  private async communityAction(path: string, method: 'POST' | 'DELETE', body?: object): Promise<void> {
-    await this.accountRequest(path, { method, ...(body ? {
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    } : {}) }, async response => {
-      if (response.status !== 204) throw new Error('Invalid community action acknowledgement.')
-    })
-  }
-
-  async downloadPublicTrack(trackId: string): Promise<DownloadedPublicTrack> {
-    if (!isDigest(trackId)) throw new Error('Invalid public track ID.')
-    return this.accountRequest(`tracks/public/${encodeURIComponent(trackId)}`, { method: 'GET' }, async response => {
-      const value: unknown = await response.json()
-      const listing = decodePublicTrack(value)
-      if (listing.isOwner) throw new Error('You cannot download your own publication.')
-      if (!object(value) || listing.trackId !== trackId || typeof value.content !== 'string' ||
-          value.content.length > 2_000_000 || await personalHash(value.content) !== listing.revision) {
-        throw new Error('Public track checksum does not match.')
-      }
-      return { ...listing, content: value.content }
-    })
-  }
   async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
     return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content, ...(baseHash === undefined ? {} : { baseHash }) }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
   }
@@ -810,7 +699,7 @@ export class CloudProgressClient implements CloudProgressPort {
     action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void> {
     if (!isDigest(target.entryId) || !isDigest(target.revision)) throw new Error('Invalid Cup entry.')
     const query = new URLSearchParams({ board: board.board, difficulty: board.difficulty, ...(board.week === undefined ? {} : { week: String(board.week) }) })
-    await this.communityAction(`cup-leaderboard?${query}`, 'POST', { ...target, action: action.type,
+    await sendCommunityAction(this.accountAccess.request, `cup-leaderboard?${query}`, 'POST', { ...target, action: action.type,
       ...(action.type === 'report' ? { kind: action.kind, reason: action.reason } : {}) })
   }
 
@@ -978,12 +867,3 @@ function accountFailureDetail(error: CloudHttpError): string {
 function exposesDomainError(path: string, error: CloudHttpError): boolean {
   return (error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) && error.cause instanceof Error
 }
-
-function publicTrackSearchParams(cursor: string | undefined, sort: PublicTrackSort, search: string, filters: PublicTrackFilters): URLSearchParams {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries({ cursor, sort: sort === 'top' ? sort : undefined, q: search.trim(), environment: filters.environment, duration: filters.duration })) {
-    if (value) params.set(key, value)
-  }
-  return params
-}
-

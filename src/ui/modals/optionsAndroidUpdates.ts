@@ -4,10 +4,21 @@ import { button, element } from '@/ui/dom'
 import type { ModalFrame } from './modalFrame'
 import { appendUpdateShell, createUpdateCheck, createUpdateNotes, createUpdateShell, installedBuild, updateError } from './optionsUpdateShared'
 
-type DownloadState = { downloadId: number; version: string; downloaded: number; total: number; state: 'pending' | 'downloading' | 'paused' | 'complete' | 'failed' }
-const updates = registerPlugin<{ download(options: { url: string; version: string }): Promise<{ downloadId: number }>; progress(options: { downloadId: number }): Promise<DownloadState>; current(): Promise<DownloadState | { state: 'none' }>; cancel(): Promise<void>; install(): Promise<{ state: 'permission-required' | 'installer-opened' }> }>('TrackForgeUpdates')
+type DownloadState = { downloadId: number; version: string; downloaded: number; total: number; state: 'pending' | 'downloading' | 'paused' | 'complete' | 'failed'; reason?: number; reasonMessage?: string }
+const STALL_MS = 30_000
+const updates = registerPlugin<{ download(options: { url: string; version: string }): Promise<{ downloadId: number }>; progress(options: { downloadId: number }): Promise<DownloadState>; current(): Promise<DownloadState | { state: 'none' }>; cancel(): Promise<void>; openBrowser(options: { version: string }): Promise<void>; install(): Promise<{ state: 'permission-required' | 'installer-opened' }> }>('TrackForgeUpdates')
 
-function createDownloadView(panel: HTMLElement, status: HTMLElement, onRemoved: () => void) {
+function createBrowserAction(version: () => string, status: HTMLElement): HTMLButtonElement {
+  const open = button('DOWNLOAD IN BROWSER', 'browser-update', () => {
+    open.disabled = true
+    void updates.openBrowser({ version: version() }).catch((error: unknown) => {
+      status.textContent = updateError(error, 'Could not open browser download.')
+    }).finally(() => { open.disabled = false })
+  }, 'button')
+  return open
+}
+
+function createDownloadView(panel: HTMLElement, status: HTMLElement, remove: () => Promise<void>) {
   const progress = document.createElement('progress')
   progress.setAttribute('aria-label', 'APK download progress')
   progress.max = 100
@@ -23,13 +34,16 @@ function createDownloadView(panel: HTMLElement, status: HTMLElement, onRemoved: 
       status.textContent = updateError(error, 'Could not open installer.')
     }).finally(() => { install.disabled = false })
   }, 'button button-primary')
+  let version = ''
+  const browser = createBrowserAction(() => version, status)
   const cancel = button('REMOVE DOWNLOAD', 'cancel-update', () => {
     cancel.disabled = true
-    void updates.cancel().then(onRemoved).catch((error: unknown) => {
+    void remove().catch((error: unknown) => {
       status.textContent = updateError(error, 'Could not remove download.')
     }).finally(() => { cancel.disabled = false })
   }, 'button')
-  const render = (state: DownloadState) => {
+  const render = (state: DownloadState, stalled: boolean) => {
+    version = state.version
     const { downloaded, total } = state
     if (total > 0) {
       const percent = Math.min(100, Math.round(downloaded * 100 / total))
@@ -39,15 +53,20 @@ function createDownloadView(panel: HTMLElement, status: HTMLElement, onRemoved: 
       progress.removeAttribute('value')
       progressText.textContent = `${(downloaded / 1048576).toFixed(1)} MB downloaded`
     }
-    status.textContent = `Update ${state.version}: ${state.state}`
-    const controls = [progress, progressText, ...(state.state === 'complete' ? [install] : []), cancel]
+    const reason = state.reasonMessage ? ` — ${state.reasonMessage} (code ${state.reason ?? 'unknown'})` : ''
+    status.textContent = `Update ${state.version}: ${state.state}${reason}`
+    const controls = [progress, progressText, ...(state.state === 'complete' ? [install] : [browser]), cancel]
     // Polling changes values, not the identity of the optical controls.
     if (panel.children.length !== controls.length ||
         controls.some((control, index) => panel.children[index] !== control)) panel.replaceChildren(...controls)
     if (state.state === 'complete') {
       progress.value = 100
       progressText.textContent = 'Download complete. Ready to install.'
-    } else if (state.state === 'failed') progressText.textContent = 'Download failed. Remove it to retry.'
+    } else if (state.state === 'failed') {
+      progressText.textContent = 'Download failed. Remove it to retry, or download in your browser.'
+    } else if (stalled) {
+      progressText.textContent += ' · No progress for 30 seconds. Try the browser or remove to retry.'
+    }
   }
   return { render }
 }
@@ -56,56 +75,76 @@ function isDownloading(state: DownloadState): boolean {
   return state.state !== 'complete' && state.state !== 'failed'
 }
 
-function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotesTarget: (version: string) => void) {
+function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotesTarget: (version: string) => void, onEmpty: () => void) {
   let active: DownloadState | null = null
   let timer: number | undefined
-  let polling = false
+  let pollingGeneration: number | null = null
+  let removing = false
+  let generation = 0
+  let lastProgressAt = Date.now()
   const stop = () => {
     if (timer !== undefined) window.clearInterval(timer)
     timer = undefined
   }
-  const view = createDownloadView(panel, status, () => {
+  const clear = () => {
     stop()
     active = null
     panel.replaceChildren()
-    status.textContent = 'Download removed.'
-  })
+    onEmpty()
+  }
+  const remove = async () => {
+    removing = true
+    generation++
+    stop()
+    try {
+      await updates.cancel()
+      clear()
+    } catch (error) {
+      if (active && isDownloading(active)) monitor()
+      throw error
+    } finally { removing = false }
+  }
+  const view = createDownloadView(panel, status, remove)
   const render = (state: DownloadState) => {
     if (!panel.isConnected) { stop(); return }
+    const now = Date.now()
+    if (!active || active.downloadId !== state.downloadId || active.downloaded !== state.downloaded) lastProgressAt = now
     active = state
     setNotesTarget(state.version)
-    view.render(state)
+    view.render(state, now - lastProgressAt >= STALL_MS)
     if (!isDownloading(state)) stop()
   }
-  const refresh = async () => {
-    if (!panel.isConnected) { stop(); return }
-    if (polling) return
-    polling = true
+  const refresh = async (restoring = false) => {
+    // Modal construction runs before its root is attached to the document.
+    if (!restoring && !panel.isConnected) { stop(); return }
+    if (removing || pollingGeneration === generation) return
+    const requestGeneration = generation
+    pollingGeneration = requestGeneration
     try {
       const state = await updates.current()
+      if (requestGeneration !== generation || !panel.isConnected) return
       if (state.state !== 'none') render(state)
-      else { active = null; stop(); panel.replaceChildren() }
+      else clear()
     } catch (error) {
-      stop()
+      if (requestGeneration !== generation || !panel.isConnected) return
+      // Keep monitoring after a transient bridge failure rather than freezing the last snapshot.
+      if (restoring) onEmpty()
       status.textContent = updateError(error, 'Could not read download status.')
-    } finally { polling = false }
+    } finally {
+      if (pollingGeneration === requestGeneration) pollingGeneration = null
+    }
   }
   const monitor = () => {
     stop()
-    void refresh()
     timer = window.setInterval(() => { void refresh() }, 1000)
+    void refresh()
   }
   const resume = () => {
     if (active && isDownloading(active)) monitor()
   }
-  const restore = (onEmpty: () => void) => {
-    void updates.current().then(state => {
-      if (state.state !== 'none') {
-        render(state)
-        if (isDownloading(state)) monitor()
-      } else onEmpty()
-    }).catch((error: unknown) => {
-      status.textContent = updateError(error, 'Could not restore download.')
+  const restore = () => {
+    void refresh(true).then(() => {
+      if (active && isDownloading(active)) monitor()
     })
   }
   return { active: () => active, monitor, resume, restore }
@@ -135,22 +174,34 @@ export function appendAndroidUpdates(frame: ModalFrame, availableUpdate: UpdateI
   const { status, panel } = shell
   const provider = () => new GitHubUpdateProvider(build.run, build.attempt, undefined, 'android', channel)
   const notes = createUpdateNotes(frame.overlay, build, version => provider().changesSince(version), () => session.resume())
-  const session = createDownloadSession(panel, status, notes.setTarget)
+  let latest = availableUpdate
+  const session = createDownloadSession(panel, status, notes.setTarget, () => {
+    if (latest) showAvailableUpdate(latest)
+    else status.textContent = 'No saved download. Check for updates.'
+  })
   const showAvailableUpdate = (update: UpdateInfo) => {
+    latest = update
     if (session.active()) {
       status.textContent = `New release: ${update.version}. Remove the existing download before downloading another.`
       return
     }
     notes.setTarget(update.version)
     status.textContent = `New version available: ${update.version}`
-    panel.replaceChildren(createApkDownloadAction(update, status, session.monitor))
+    panel.replaceChildren(createApkDownloadAction(update, status, session.monitor), createBrowserAction(() => update.version, status))
   }
   const check = createUpdateCheck(status, () => provider().check(), showAvailableUpdate, () => {
+    latest = null
     if (!session.active()) {
       panel.replaceChildren()
       notes.setTarget(null)
     }
   })
   appendUpdateShell(frame, shell, check, notes.control)
-  session.restore(() => { if (availableUpdate) showAvailableUpdate(availableUpdate) })
+  // Keep a verified browser fallback reachable even if restoring native state fails.
+  if (latest) {
+    const version = latest.version
+    notes.setTarget(version)
+    panel.replaceChildren(createBrowserAction(() => version, status))
+  }
+  session.restore()
 }
