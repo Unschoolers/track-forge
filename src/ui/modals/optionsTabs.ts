@@ -1,4 +1,4 @@
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import type { ModalFrame } from './modalFrame'
 import type { OptionsTab, OptionsNavigation } from './optionsContracts'
 
@@ -33,7 +33,7 @@ export function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
 export function captureOptionsTab(frame: ModalFrame, tabSections: Map<OptionsTab, HTMLElement>, tab: OptionsTab, render: () => boolean | void): void {
   const from = frame.body.children.length
   if (render() === false) return
-  const section = element('section', 'options-tab-panel')
+  const section = createUiSurface('section', 'options-tab-panel', 'dense')
   section.dataset.optionsTab = tab
   section.append(...Array.from(frame.body.children).slice(from))
   tabSections.set(tab, section)
