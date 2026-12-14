@@ -264,11 +264,20 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     frame.body.append(reward)
   }
   }
-  if (view === 'weekly') {
-    if (menu?.status === 'loading') frame.body.append(element('p', 'cup-format-note', 'Loading Weekly Cup…'))
-    if (menu?.status === 'unavailable') frame.body.append(element('p', 'cup-format-note', 'Weekly Cup unavailable. Reopen Championship to retry.'))
+  function appendWeeklyStatus(): void {
+    if (view !== 'weekly') return
+    if (menu?.status === 'loading') {
+      const loading = element('p', 'cup-format-note', 'Loading official Cup courses…')
+      loading.setAttribute('role', 'status')
+      frame.body.append(loading)
+    }
+    if (menu?.status === 'unavailable') {
+      frame.body.append(element('p', 'cup-format-note', 'Weekly Cup unavailable. Retry the download.'),
+        button('Retry Cup download', 'retry-weekly-cup', () => actions.navigate('weekly'), 'button'))
+    }
     appendRecentSettlement()
   }
+  appendWeeklyStatus()
   appendWeeklyReward()
   const connected = Boolean(rewardContext?.account && !rewardContext.reconnectRequired)
   function appendCupRules(): void {
@@ -357,14 +366,6 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   }
   appendTrackLineup()
-  if (view === 'weekly' && menu?.status === 'loading') {
-    const loading = element('p', 'cup-format-note', 'Loading official Cup courses…')
-    loading.setAttribute('role', 'status')
-    frame.body.append(loading)
-  }
-  if (view === 'weekly' && menu?.status === 'unavailable') {
-    frame.body.append(button('Retry Cup download', 'retry-weekly-cup', () => actions.navigate('weekly'), 'button'))
-  }
   function appendStartControls(): void {
     if (checkpoint && !hosting) frame.body.append(element('p', 'cup-checkpoint-note', 'Starting a new Cup replaces your unfinished championship.'))
     const ready = lineup.length > 0 && lineup.every(id => Boolean(findTrack(id)))
