@@ -183,14 +183,17 @@ export class CupResultsPresenter {
       rememberedOwner: this.runtime.cloudProgress?.rememberedUserId?.() ?? undefined,
       reconnectRequired: this.runtime.cloudProgress?.requiresReconnect?.(),
       integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
-    if (!overlay.view && !overlay.returnTo && state.featureLab && this.runtime.cloudProgress?.cupPractice)
-      modal.querySelector('.modal-body')?.append(createCupPracticeEntry(state, draftId => this.controller.dispatch({ type: 'start-cup-practice', draftId })))
+    this.appendPracticeEntry(modal, state, overlay)
     if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
     if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
     if (modal.dataset.cupView === 'hub' || modal.dataset.cupView === 'weekly') {
       this.ports.setCleanup(this.attachCupClock(modal))
     }
     return modal
+  }
+  private appendPracticeEntry(modal: HTMLElement, state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>): void {
+    if (!overlay.view && !overlay.returnTo && state.featureLab && this.runtime.cloudProgress?.cupPractice)
+      modal.querySelector('.modal-body')?.append(createCupPracticeEntry(state, draftId => this.controller.dispatch({ type: 'start-cup-practice', draftId })))
   }
   private attachCupClock(modal: HTMLElement): () => void {
     const rankCleanup = modal.dataset.cupView === 'hub' ? attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress) : undefined
