@@ -7,6 +7,7 @@ import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
+import { createCupPracticeEntry, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
@@ -182,6 +183,8 @@ export class CupResultsPresenter {
       rememberedOwner: this.runtime.cloudProgress?.rememberedUserId?.() ?? undefined,
       reconnectRequired: this.runtime.cloudProgress?.requiresReconnect?.(),
       integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
+    if (!overlay.view && !overlay.returnTo && state.featureLab && this.runtime.cloudProgress?.cupPractice)
+      modal.querySelector('.modal-body')?.append(createCupPracticeEntry(state, draftId => this.controller.dispatch({ type: 'start-cup-practice', draftId })))
     if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
     if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
     if (modal.dataset.cupView === 'hub' || modal.dataset.cupView === 'weekly') {
@@ -215,6 +218,11 @@ export class CupResultsPresenter {
   renderResultsOverlay(state: AppSnapshot): HTMLElement | undefined {
     const result = this.runtime.raceSession.snapshot().result
     if (!result) return undefined
+    if (state.cupPractice) return createCupPracticeResults(state, result, {
+      retry: () => this.controller.dispatch({ type: 'restart-race' }),
+      next: () => this.controller.dispatch({ type: 'next-cup-practice' }),
+      exit: () => this.controller.dispatch({ type: 'go-home' }),
+    })
     const nearby = this.runtime.nearby
     if (result.mode === 'nearby' && nearby) {
       const results = createNearbyRaceResults(nearby, result, {
