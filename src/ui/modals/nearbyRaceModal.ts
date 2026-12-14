@@ -190,7 +190,7 @@ function renderNearbyScanning({ frame, nearby, actions, connections, snapshot }:
 }
 
 function createIpJoinSection(connectByIp: (ip: string) => void): HTMLElement {
-  const section = element('section', 'setup-section')
+  const section = createUiSurface('section', 'setup-section')
   section.append(element('h3', 'setup-label', 'CAN’T SEE THE HOST? JOIN BY IP'))
   const hint = element('p', 'modal-subtitle', 'Enter the host device’s Wi-Fi IPv4 address. This bypasses automatic discovery. Windows Firewall must allow TrackForge on private networks.')
   const form = element('form', 'name-form')
