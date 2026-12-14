@@ -119,6 +119,14 @@ export class DriverRaceFlow {
     void this.submit(run, request)
   }
 
+  private async confirmReceipt(run: Run, receipt: CareerRaceReceipt, cloud: CloudProgressPort): Promise<void> {
+    if (this.current(run)) this.publish({ kind: 'confirmed', receipt })
+    if (!this.sameAccount(run) || !this.online()) return
+    try { await cloud.refresh(undefined, false) }
+    catch (error) { console.warn('Career inventory refresh failed.', error) }
+    if (this.sameAccount(run)) this.changed()
+  }
+
   private async submit(run: Run, request: Parameters<NonNullable<CloudProgressPort['finishCareerRace']>>[0]): Promise<void> {
     const cloud = this.cloud
     if (!cloud?.finishCareerRace) return
@@ -134,11 +142,7 @@ export class DriverRaceFlow {
         return
       }
     }
-    if (this.current(run)) this.publish({ kind: 'confirmed', receipt })
-    if (!this.sameAccount(run) || !this.online()) return
-    try { await cloud.refresh(undefined, false) }
-    catch (error) { console.warn('Career inventory refresh failed.', error) }
-    if (this.sameAccount(run)) this.changed()
+    await this.confirmReceipt(run, receipt, cloud)
   }
 
   private sameAccount(run: Run): boolean {

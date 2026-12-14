@@ -638,6 +638,13 @@ export class RaceSession implements RaceSessionPort {
     return { state, events: next.events, boostIgnited, peakLanding, nearbyFinishTime }
   }
 
+  private recordPlayerRecovery(state: RaceState, before: RaceState['vehicles'][number] | undefined, player: RaceState['vehicles'][number] | undefined, nearby: RaceSessionDependencies['nearby']): void {
+    this.playerRecovered = true
+    this.timing.recover()
+    nearby?.recovered()
+    if (before && player) this.recording?.recover(before, player, state.elapsed)
+  }
+
   private processPlayerEvents(
     next: ReturnType<RaceStep>, state: RaceState, before: RaceState['vehicles'][number] | undefined,
     player: RaceState['vehicles'][number] | undefined, nearby: RaceSessionDependencies['nearby'],
@@ -647,10 +654,7 @@ export class RaceSession implements RaceSessionPort {
       if (event.type !== 'vehicle-recovered' && event.type !== 'gate-crossed') continue
       if (event.vehicleId !== player?.id) continue
       if (event.type === 'vehicle-recovered') {
-        this.playerRecovered = true
-        this.timing.recover()
-        nearby?.recovered()
-        if (before && player) this.recording?.recover(before, player, state.elapsed)
+        this.recordPlayerRecovery(state, before, player, nearby)
         continue
       }
       const time = event.time + (this.startsAt === undefined ? 0 : this.nearbyTimingOffset)

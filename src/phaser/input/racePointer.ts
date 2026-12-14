@@ -110,6 +110,20 @@ export function bindRacePointer(
     if (document.hidden) cancel()
   }
 
+  return listenForRacePointers(target, { onDown, onMove, onUp, onCancel, onOut, onVisibility, cancel, unsubscribeReset })
+}
+
+function listenForRacePointers(target: HTMLElement, listeners: {
+  onDown: (event: PointerEvent) => void
+  onMove: (event: PointerEvent) => void
+  onUp: (event: PointerEvent) => void
+  onCancel: (event: PointerEvent) => void
+  onOut: (event: PointerEvent) => void
+  onVisibility: () => void
+  cancel: () => void
+  unsubscribeReset: () => void
+}): RacePointerBinding {
+  const { onDown, onMove, onUp, onCancel, onOut, onVisibility, cancel, unsubscribeReset } = listeners
   target.addEventListener('pointerdown', onDown)
   target.addEventListener('lostpointercapture', onCancel)
   window.addEventListener('pointermove', onMove)

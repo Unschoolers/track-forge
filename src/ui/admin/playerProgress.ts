@@ -92,13 +92,7 @@ function questSummary(quests: Record<string, unknown>): HTMLElement {
 function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly unknown[], rawSeasonal: readonly unknown[]): HTMLElement {
   const section = createUiSurface('section', 'admin-player-progression-block', 'dense')
   section.append(element('h3', '', 'Racer collection'))
-  const cards: RacerCardAward[] = rawCards.flatMap(item => {
-    const entry = record(item)
-    if (!entry || !validCount(entry.week) || !isCarId(entry.car) || !validCount(entry.rank) || !validCount(entry.entrants) ||
-        entry.rank < 1 || entry.entrants < entry.rank || typeof entry.revealed !== 'boolean') return []
-    if (!isWeeklyCupId(entry.week)) return []
-    return [{ week: entry.week, car: entry.car, rank: entry.rank, entrants: entry.entrants, revealed: entry.revealed }]
-  })
+  const cards = rawCards.flatMap(parseCard)
   const cardGrid = createUiSurface('div', 'admin-player-card-grid', 'dense')
   for (const card of cards.sort((a, b) => b.week - a.week).slice(0, RECENT_CARDS)) cardGrid.append(cardTile(card))
   if (cards.length) {
@@ -106,11 +100,7 @@ function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly un
     section.append(element('p', 'admin-muted admin-player-collection-count', label + (cards.length > RECENT_CARDS ? ` · latest ${RECENT_CARDS}` : '')))
     section.append(cardGrid)
   }
-  const seasonal = rawSeasonal.flatMap(item => {
-    const entry = record(item)
-    if (!entry || typeof entry.id !== 'string' || !validCount(entry.count) || typeof entry.completed !== 'boolean') return []
-    return [entry]
-  })
+  const seasonal = rawSeasonal.flatMap(parseSeasonalProgress)
   const rewardLabels = new Map<string, string>()
   for (const item of seasonal) {
     const entry = record(item)
@@ -149,6 +139,18 @@ function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly un
     if (outfits.length > 8) section.append(element('p', 'admin-muted', `${outfits.length - 8} more outfits`))
   }
   return section
+}
+
+function parseCard(item: unknown): RacerCardAward[] {
+  const entry = record(item)
+  if (!entry || !validCount(entry.week) || !isCarId(entry.car) || !validCount(entry.rank) || !validCount(entry.entrants)) return []
+  if (entry.rank < 1 || entry.entrants < entry.rank || typeof entry.revealed !== 'boolean' || !isWeeklyCupId(entry.week)) return []
+  return [{ week: entry.week, car: entry.car, rank: entry.rank, entrants: entry.entrants, revealed: entry.revealed }]
+}
+
+function parseSeasonalProgress(item: unknown): Record<string, unknown>[] {
+  const entry = record(item)
+  return entry && typeof entry.id === 'string' && validCount(entry.count) && typeof entry.completed === 'boolean' ? [entry] : []
 }
 
 function cardTile(card: RacerCardAward): HTMLElement {

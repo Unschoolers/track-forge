@@ -78,26 +78,30 @@ export function ghostRetirement(aliases: ReadonlyMap<string, InboxTrackRetiremen
 
 export function createReconciliationContext(sources: ReconciliationSources) {
   const { owner, storage, tracks, scores, ghosts, receivedGhosts, pinned, remoteRetirements, protectedVersions, activeRetirements } = sources
+  async function trackContext(item: PersonalSyncItem): Promise<string | undefined> {
+    const existing = tracks.find(asTrackId(item.key))
+    const alias = existing ? undefined : (await activeRetirements()).get(item.key)
+    if (!pinned.has(item.key) && !existing?.inboxCourse && !alias) {
+      // A protected legacy challenge may outlive an intentionally deleted
+      // canonical track. Persist that absence so ordinary sync does not
+      // repeatedly fetch an obsolete source; explicit recovery bypasses it.
+      return !existing && protectedVersions.has(item.id)
+        ? personalHash(JSON.stringify(['canonical-track-deleted', item.id]))
+        : undefined
+    }
+    const target = existing ?? (alias && tracks.find(alias.canonicalId))
+    const received = target && receivedGhosts ? await receivedGhosts.list(owner, target.id) : []
+    const replayState = [...received].sort((a, b) => a.messageId.localeCompare(b.messageId))
+      .map(ghost => [ghost.messageId, ghost.content])
+    return personalHash(JSON.stringify([target, alias, pinned.has(item.key), replayState,
+      readAccountInboxRetirements(storage, owner)[item.key], remoteRetirements.filter(row => row.retirement.canonicalId === item.key)]))
+  }
+
   // The durable proof is based on actual persisted data, not process-local revisions.
   // A different destination, local deletion, or changed replay cache invalidates it.
   const reconciliationContext = async (kind: PersonalSyncKind, item: PersonalSyncItem): Promise<string | undefined> => {
     if (kind === 'track') {
-      const existing = tracks.find(asTrackId(item.key))
-      const alias = existing ? undefined : (await activeRetirements()).get(item.key)
-      if (!pinned.has(item.key) && !existing?.inboxCourse && !alias) {
-        // A protected legacy challenge may outlive an intentionally deleted
-        // canonical track. Persist that absence so ordinary sync does not
-        // repeatedly fetch an obsolete source; explicit recovery bypasses it.
-        return !existing && protectedVersions.has(item.id)
-          ? personalHash(JSON.stringify(['canonical-track-deleted', item.id]))
-          : undefined
-      }
-      const target = existing ?? (alias && tracks.find(alias.canonicalId))
-      const received = target && receivedGhosts ? await receivedGhosts.list(owner, target.id) : []
-      const replayState = [...received].sort((a, b) => a.messageId.localeCompare(b.messageId))
-        .map(ghost => [ghost.messageId, ghost.content])
-      return personalHash(JSON.stringify([target, alias, pinned.has(item.key), replayState,
-        readAccountInboxRetirements(storage, owner)[item.key], remoteRetirements.filter(row => row.retirement.canonicalId === item.key)]))
+      return trackContext(item)
     }
     const aliases = await activeRetirements()
     if (kind === 'score') {

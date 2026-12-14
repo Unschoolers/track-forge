@@ -190,14 +190,7 @@ function shouldRenderBridgePillar(
       Math.floor(nextDistance / ROAD_GEOMETRY.bridgePillarSpacing)
 }
 
-/** Builds the same presentation as the synchronous renderer one section at a time. */
-export function* prepareBridgePresentation(
-  geometry: TrackGeometry,
-  shadowMode: TrackShadowMode = 'terrain',
-): Generator<void, readonly BridgePrimitive[], void> {
-  const cache = presentationCaches[shadowMode]
-  const cached = cache.get(geometry)
-  if (cached) return cached
+function bridgeLayers() {
   const softShadows: BridgePrimitive[] = []
   const coreShadows: BridgePrimitive[] = []
   const pillars: BridgePrimitive[] = []
@@ -206,6 +199,326 @@ export function* prepareBridgePresentation(
   const markings: BridgePrimitive[] = []
   const walls: BridgePrimitive[] = []
   const deckCells = new Map<string, BridgePolygonPrimitive[]>()
+  return { softShadows, coreShadows, pillars, sideFaces, decks, markings, walls, deckCells }
+}
+
+type BridgeLayers = ReturnType<typeof bridgeLayers>
+type ShadowProjector = (point: Vector2, road: RoadSurfaceSample, scale?: number) => ReturnType<typeof projectSunShadowOntoLocalGround>
+
+function sampleSection(path: TrackGeometry['path'], index: number, current: RoadRibbonSample, next: RoadRibbonSample) {
+  const currentRoad = path.roadSurface.at(index)
+  const nextIndex = (index + 1) % path.points.length
+  const jump = current.center.structure === 'jump'
+  const jumpLip = jump && next.center.structure !== 'jump'
+  const nextRoadAt = (position?: Vector2) => jumpLip
+    ? path.roadSurface.atSegmentEnd(index, position) : path.roadSurface.at(nextIndex, position)
+  const nextRoad = nextRoadAt()
+  const currentHeight = currentRoad.structureHeight
+  const nextHeight = nextRoad.structureHeight
+  const visibleHeight = Math.max(currentHeight, nextHeight)
+  if (visibleHeight <= 0.005) return undefined
+  const wallClearance = ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
+  // The nose of a car overlaps the ramp before its center reaches the
+  // deck layer. Treat these shallow strips as part of the ground road.
+  const rampApproach = Math.min(currentHeight, nextHeight) < wallClearance
+
+  const currentLeftRoad = path.roadSurface.at(index, current.edgeLeft)
+  const currentRightRoad = path.roadSurface.at(index, current.edgeRight)
+  const nextLeftRoad = nextRoadAt(next.edgeLeft)
+  const nextRightRoad = nextRoadAt(next.edgeRight)
+  const currentDistance = current.center.distance
+  const nextDistance = next.center.distance >= currentDistance ? next.center.distance : path.totalLength
+  return {
+    current, next, currentRoad, nextRoad, currentHeight, nextHeight, jump, jumpLip, rampApproach,
+    currentLeftRoad, currentRightRoad, nextLeftRoad, nextRightRoad, currentDistance, nextDistance, index,
+  }
+}
+
+type BridgeSection = NonNullable<ReturnType<typeof sampleSection>>
+
+function* appendSoftShadow(section: BridgeSection, projectShadow: ShadowProjector, softShadows: BridgePrimitive[]) {
+  const { current, next, currentRoad, nextRoad, currentLeftRoad, nextLeftRoad, nextRightRoad, currentRightRoad } = section
+  const softCurrentLeft = projectShadow(
+    current.edgeLeft,
+    currentLeftRoad,
+    WORLD_LIGHTING.penumbraScale,
+  )
+  const softNextLeft = projectShadow(
+    next.edgeLeft,
+    nextLeftRoad,
+    WORLD_LIGHTING.penumbraScale,
+  )
+  yield
+  const softNextRight = projectShadow(
+    next.edgeRight,
+    nextRightRoad,
+    WORLD_LIGHTING.penumbraScale,
+  )
+  const softCurrentRight = projectShadow(
+    current.edgeRight,
+    currentRightRoad,
+    WORLD_LIGHTING.penumbraScale,
+  )
+  const softClearance = Math.max(
+    softCurrentLeft.clearance,
+    softNextLeft.clearance,
+    softNextRight.clearance,
+    softCurrentRight.clearance,
+  )
+  softShadows.push({
+    kind: 'shadow-soft',
+    ...elevationBase(
+      current.surface,
+      currentRoad.height,
+      softCurrentLeft.terrainHeight,
+      shadowDistance(
+        softClearance,
+        WORLD_LIGHTING.penumbraScale,
+      ),
+    ),
+    polygon: [
+      softCurrentLeft.point,
+      softNextLeft.point,
+      softNextRight.point,
+      softCurrentRight.point,
+    ],
+    deckHeights: [currentRoad.height, nextRoad.height],
+    terrainHeights: [
+      softCurrentLeft.terrainHeight,
+      softNextLeft.terrainHeight,
+    ],
+  })
+  yield
+}
+
+function* appendCoreShadow(section: BridgeSection, projectShadow: ShadowProjector, coreShadows: BridgePrimitive[]) {
+  const { current, next, currentRoad, nextRoad, currentLeftRoad, nextLeftRoad, nextRightRoad, currentRightRoad } = section
+  const currentLeftShadow = projectShadow(current.edgeLeft, currentLeftRoad)
+  const nextLeftShadow = projectShadow(next.edgeLeft, nextLeftRoad)
+  yield
+  const nextRightShadow = projectShadow(next.edgeRight, nextRightRoad)
+  const currentRightShadow = projectShadow(current.edgeRight, currentRightRoad)
+  const coreClearance = Math.max(
+    currentLeftShadow.clearance,
+    nextLeftShadow.clearance,
+    nextRightShadow.clearance,
+    currentRightShadow.clearance,
+  )
+  coreShadows.push({
+    kind: 'shadow-core',
+    ...elevationBase(
+      current.surface,
+      currentRoad.height,
+      currentLeftShadow.terrainHeight,
+      shadowDistance(coreClearance),
+    ),
+    polygon: [
+      currentLeftShadow.point,
+      nextLeftShadow.point,
+      nextRightShadow.point,
+      currentRightShadow.point,
+    ],
+    deckHeights: [currentRoad.height, nextRoad.height],
+    terrainHeights: [
+      currentLeftShadow.terrainHeight,
+      nextLeftShadow.terrainHeight,
+    ],
+  })
+  return { currentLeftShadow, nextLeftShadow, nextRightShadow, currentRightShadow }
+}
+
+type CoreShadow = ReturnType<typeof appendCoreShadow> extends Generator<void, infer Result> ? Result : never
+
+function appendSideFaces(section: BridgeSection, shadows: CoreShadow, sideFaces: BridgePrimitive[]): void {
+  const { current, next, nextRoad, nextHeight, jumpLip, rampApproach, currentLeftRoad, nextLeftRoad, currentRightRoad, nextRightRoad } = section
+  const { currentLeftShadow, nextLeftShadow, nextRightShadow, currentRightShadow } = shadows
+  const segmentLength = Math.max(
+    0.001,
+    Math.hypot(
+      next.center.x - current.center.x,
+      next.center.y - current.center.y,
+    ),
+  )
+  const leftNormal = {
+    x: -(next.center.y - current.center.y) / segmentLength,
+    y: (next.center.x - current.center.x) / segmentLength,
+  }
+  const shadowOnLeft =
+    leftNormal.x * WORLD_LIGHTING.sunShadowDirection.x +
+      leftNormal.y * WORLD_LIGHTING.sunShadowDirection.y >
+    0
+  // All side-face attributes must come from the same sun-facing side.
+  const selectShadowSide = <T>(left: T, right: T): T => shadowOnLeft ? left : right
+  const currentFace = selectShadowSide(current.edgeLeft, current.edgeRight)
+  const nextFace = selectShadowSide(next.edgeLeft, next.edgeRight)
+  const currentFaceRoad = selectShadowSide(currentLeftRoad, currentRightRoad)
+  const nextFaceRoad = selectShadowSide(nextLeftRoad, nextRightRoad)
+  const currentFaceGround = selectShadowSide(currentLeftShadow, currentRightShadow)
+  const nextFaceGround = selectShadowSide(nextLeftShadow, nextRightShadow)
+  sideFaces.push({
+    kind: 'side-face',
+    rampApproach,
+    ...elevationBase(
+      current.surface,
+      currentFaceRoad.height,
+      currentFaceGround.terrainHeight,
+      shadowDistance(
+        Math.max(
+          currentFaceGround.clearance,
+          nextFaceGround.clearance,
+        ),
+      ),
+    ),
+    polygon: [
+      currentFace,
+      nextFace,
+      nextFaceGround.point,
+      currentFaceGround.point,
+    ],
+    deckHeights: [currentFaceRoad.height, nextFaceRoad.height],
+    terrainHeights: [
+      currentFaceGround.terrainHeight,
+      nextFaceGround.terrainHeight,
+    ],
+  })
+  if (jumpLip) {
+    // The ramp ends here, not on a fabricated descending road strip.
+    sideFaces.push({
+      kind: 'side-face',
+      ...elevationBase(current.surface, nextRoad.height, nextRoad.terrainHeight, shadowDistance(nextHeight)),
+      polygon: [next.edgeLeft, next.edgeRight, nextRightShadow.point, nextLeftShadow.point],
+      deckHeights: [nextRoad.height, nextRoad.height],
+      terrainHeights: [nextLeftRoad.terrainHeight, nextRightRoad.terrainHeight],
+    })
+  }
+}
+
+function appendDeck(section: BridgeSection, { decks, deckCells }: BridgeLayers, shadowMode: TrackShadowMode): void {
+  const { current, next, currentRoad, nextRoad, rampApproach, nextDistance } = section
+  const deck: BridgePolygonPrimitive = {
+    kind: 'edge',
+    rampApproach,
+    ...elevationBase(
+      current.surface,
+      currentRoad.height,
+      currentRoad.terrainHeight,
+      0,
+    ),
+    polygon: [
+      current.edgeLeft,
+      next.edgeLeft,
+      next.edgeRight,
+      current.edgeRight,
+    ],
+    deckHeights: [currentRoad.height, nextRoad.height],
+    terrainHeights: [
+      currentRoad.terrainHeight,
+      nextRoad.terrainHeight,
+    ],
+  }
+  if (shadowMode === 'terrain' && !rampApproach) indexBridgeDeck(deckCells, deck)
+  decks.push(
+    deck,
+    {
+      kind: 'surface',
+      roadQuad: {
+        surface: current.surface, grade: (currentRoad.grade + nextRoad.grade) / 2, from: current.center,
+        to: nextDistance === next.center.distance ? next.center : { ...next.center, distance: nextDistance },
+        edge: deck.polygon, road: [current.left, next.left, next.right, current.right],
+      },
+      rampApproach,
+      ...elevationBase(
+        current.surface,
+        currentRoad.height,
+        currentRoad.terrainHeight,
+        0,
+      ),
+      polygon: [
+        current.left,
+        next.left,
+        next.right,
+        current.right,
+      ],
+      deckHeights: [currentRoad.height, nextRoad.height],
+      terrainHeights: [
+        currentRoad.terrainHeight,
+        nextRoad.terrainHeight,
+      ],
+    },
+  )
+}
+
+function appendBridgeDetails(section: BridgeSection, { markings, walls, pillars }: BridgeLayers,
+  projectShadow: ShadowProjector, path: TrackGeometry['path']): void {
+  const { index, current, next, currentRoad, currentHeight, nextHeight, currentDistance, nextDistance, rampApproach, jump } = section
+  if (index % 3 === 0) {
+    markings.push({
+      kind: 'marking',
+      rampApproach,
+      ...elevationBase(
+        current.surface,
+        currentRoad.height,
+        currentRoad.terrainHeight,
+        0,
+      ),
+      start: current.center,
+      end: next.center,
+    })
+  }
+  if (!rampApproach && !jump) {
+    walls.push(
+      {
+        kind: 'wall',
+        ...elevationBase(
+          current.surface,
+          currentRoad.height,
+          currentRoad.terrainHeight,
+          0,
+        ),
+        start: current.left,
+        end: next.left,
+        distanceSpan: [currentDistance, nextDistance],
+      },
+      {
+        kind: 'wall',
+        ...elevationBase(
+          current.surface,
+          currentRoad.height,
+          currentRoad.terrainHeight,
+          0,
+        ),
+        start: current.right,
+        end: next.right,
+        distanceSpan: [currentDistance, nextDistance],
+      },
+    )
+  }
+  if (shouldRenderBridgePillar(currentHeight, nextHeight, currentDistance, nextDistance)) {
+    const pillarGround = projectShadow(current.center, currentRoad)
+    if (path.terrainSurface.materialAt(pillarGround.point) === 'water') return
+    pillars.push({
+      kind: 'pillar',
+      ...elevationBase(
+        current.surface,
+        currentRoad.height,
+        pillarGround.terrainHeight,
+        shadowDistance(pillarGround.clearance),
+      ),
+      start: current.center,
+      end: pillarGround.point,
+    })
+  }
+}
+
+/** Builds the same presentation as the synchronous renderer one section at a time. */
+export function* prepareBridgePresentation(
+  geometry: TrackGeometry,
+  shadowMode: TrackShadowMode = 'terrain',
+): Generator<void, readonly BridgePrimitive[], void> {
+  const cache = presentationCaches[shadowMode]
+  const cached = cache.get(geometry)
+  if (cached) return cached
+  const layers = bridgeLayers()
   const { path, ribbon } = geometry
   const count = path.closed ? ribbon.length : ribbon.length - 1
   const projectShadow = (point: Vector2, road: RoadSurfaceSample, scale = 1) =>
@@ -219,278 +532,15 @@ export function* prepareBridgePresentation(
     if (!section) continue
     const { current, next } = section
     yield
-    const currentRoad = path.roadSurface.at(index)
-    const nextIndex = (index + 1) % path.points.length
-    const jump = current.center.structure === 'jump'
-    const jumpLip = jump && next.center.structure !== 'jump'
-    const nextRoadAt = (position?: Vector2) => jumpLip
-      ? path.roadSurface.atSegmentEnd(index, position) : path.roadSurface.at(nextIndex, position)
-    const nextRoad = nextRoadAt()
-    const currentHeight = currentRoad.structureHeight
-    const nextHeight = nextRoad.structureHeight
-    const visibleHeight = Math.max(currentHeight, nextHeight)
-    if (visibleHeight <= 0.005) continue
-    const wallClearance = ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
-    // The nose of a car overlaps the ramp before its center reaches the
-    // deck layer. Treat these shallow strips as part of the ground road.
-    const rampApproach = Math.min(currentHeight, nextHeight) < wallClearance
-
-    const currentLeftRoad = path.roadSurface.at(index, current.edgeLeft)
-    const currentRightRoad = path.roadSurface.at(index, current.edgeRight)
-    const nextLeftRoad = nextRoadAt(next.edgeLeft)
-    const nextRightRoad = nextRoadAt(next.edgeRight)
-    const softCurrentLeft = projectShadow(
-      current.edgeLeft,
-      currentLeftRoad,
-      WORLD_LIGHTING.penumbraScale,
-    )
-    const softNextLeft = projectShadow(
-      next.edgeLeft,
-      nextLeftRoad,
-      WORLD_LIGHTING.penumbraScale,
-    )
-    yield
-    const softNextRight = projectShadow(
-      next.edgeRight,
-      nextRightRoad,
-      WORLD_LIGHTING.penumbraScale,
-    )
-    const softCurrentRight = projectShadow(
-      current.edgeRight,
-      currentRightRoad,
-      WORLD_LIGHTING.penumbraScale,
-    )
-    const softClearance = Math.max(
-      softCurrentLeft.clearance,
-      softNextLeft.clearance,
-      softNextRight.clearance,
-      softCurrentRight.clearance,
-    )
-    softShadows.push({
-      kind: 'shadow-soft',
-      ...elevationBase(
-        current.surface,
-        currentRoad.height,
-        softCurrentLeft.terrainHeight,
-        shadowDistance(
-          softClearance,
-          WORLD_LIGHTING.penumbraScale,
-        ),
-      ),
-      polygon: [
-        softCurrentLeft.point,
-        softNextLeft.point,
-        softNextRight.point,
-        softCurrentRight.point,
-      ],
-      deckHeights: [currentRoad.height, nextRoad.height],
-      terrainHeights: [
-        softCurrentLeft.terrainHeight,
-        softNextLeft.terrainHeight,
-      ],
-    })
-    yield
-    const currentLeftShadow = projectShadow(current.edgeLeft, currentLeftRoad)
-    const nextLeftShadow = projectShadow(next.edgeLeft, nextLeftRoad)
-    yield
-    const nextRightShadow = projectShadow(next.edgeRight, nextRightRoad)
-    const currentRightShadow = projectShadow(current.edgeRight, currentRightRoad)
-    const coreClearance = Math.max(
-      currentLeftShadow.clearance,
-      nextLeftShadow.clearance,
-      nextRightShadow.clearance,
-      currentRightShadow.clearance,
-    )
-    coreShadows.push({
-      kind: 'shadow-core',
-      ...elevationBase(
-        current.surface,
-        currentRoad.height,
-        currentLeftShadow.terrainHeight,
-        shadowDistance(coreClearance),
-      ),
-      polygon: [
-        currentLeftShadow.point,
-        nextLeftShadow.point,
-        nextRightShadow.point,
-        currentRightShadow.point,
-      ],
-      deckHeights: [currentRoad.height, nextRoad.height],
-      terrainHeights: [
-        currentLeftShadow.terrainHeight,
-        nextLeftShadow.terrainHeight,
-      ],
-    })
-    const segmentLength = Math.max(
-      0.001,
-      Math.hypot(
-        next.center.x - current.center.x,
-        next.center.y - current.center.y,
-      ),
-    )
-    const leftNormal = {
-      x: -(next.center.y - current.center.y) / segmentLength,
-      y: (next.center.x - current.center.x) / segmentLength,
-    }
-    const shadowOnLeft =
-      leftNormal.x * WORLD_LIGHTING.sunShadowDirection.x +
-        leftNormal.y * WORLD_LIGHTING.sunShadowDirection.y >
-      0
-    // All side-face attributes must come from the same sun-facing side.
-    const selectShadowSide = <T>(left: T, right: T): T => shadowOnLeft ? left : right
-    const currentFace = selectShadowSide(current.edgeLeft, current.edgeRight)
-    const nextFace = selectShadowSide(next.edgeLeft, next.edgeRight)
-    const currentFaceRoad = selectShadowSide(currentLeftRoad, currentRightRoad)
-    const nextFaceRoad = selectShadowSide(nextLeftRoad, nextRightRoad)
-    const currentFaceGround = selectShadowSide(currentLeftShadow, currentRightShadow)
-    const nextFaceGround = selectShadowSide(nextLeftShadow, nextRightShadow)
-    sideFaces.push({
-      kind: 'side-face',
-      rampApproach,
-      ...elevationBase(
-        current.surface,
-        currentFaceRoad.height,
-        currentFaceGround.terrainHeight,
-        shadowDistance(
-          Math.max(
-            currentFaceGround.clearance,
-            nextFaceGround.clearance,
-          ),
-        ),
-      ),
-      polygon: [
-        currentFace,
-        nextFace,
-        nextFaceGround.point,
-        currentFaceGround.point,
-      ],
-      deckHeights: [currentFaceRoad.height, nextFaceRoad.height],
-      terrainHeights: [
-        currentFaceGround.terrainHeight,
-        nextFaceGround.terrainHeight,
-      ],
-    })
-    if (jumpLip) {
-      // The ramp ends here, not on a fabricated descending road strip.
-      sideFaces.push({
-        kind: 'side-face',
-        ...elevationBase(current.surface, nextRoad.height, nextRoad.terrainHeight, shadowDistance(nextHeight)),
-        polygon: [next.edgeLeft, next.edgeRight, nextRightShadow.point, nextLeftShadow.point],
-        deckHeights: [nextRoad.height, nextRoad.height],
-        terrainHeights: [nextLeftRoad.terrainHeight, nextRightRoad.terrainHeight],
-      })
-    }
-    const deck: BridgePolygonPrimitive = {
-      kind: 'edge',
-      rampApproach,
-      ...elevationBase(
-        current.surface,
-        currentRoad.height,
-        currentRoad.terrainHeight,
-        0,
-      ),
-      polygon: [
-        current.edgeLeft,
-        next.edgeLeft,
-        next.edgeRight,
-        current.edgeRight,
-      ],
-      deckHeights: [currentRoad.height, nextRoad.height],
-      terrainHeights: [
-        currentRoad.terrainHeight,
-        nextRoad.terrainHeight,
-      ],
-    }
-    if (shadowMode === 'terrain' && !rampApproach) indexBridgeDeck(deckCells, deck)
-    const currentDistance = current.center.distance
-    const nextDistance = next.center.distance >= currentDistance ? next.center.distance : path.totalLength
-    decks.push(
-      deck,
-      {
-        kind: 'surface',
-        roadQuad: {
-          surface: current.surface, grade: (currentRoad.grade + nextRoad.grade) / 2, from: current.center,
-          to: nextDistance === next.center.distance ? next.center : { ...next.center, distance: nextDistance },
-          edge: deck.polygon, road: [current.left, next.left, next.right, current.right],
-        },
-        rampApproach,
-        ...elevationBase(
-          current.surface,
-          currentRoad.height,
-          currentRoad.terrainHeight,
-          0,
-        ),
-        polygon: [
-          current.left,
-          next.left,
-          next.right,
-          current.right,
-        ],
-        deckHeights: [currentRoad.height, nextRoad.height],
-        terrainHeights: [
-          currentRoad.terrainHeight,
-          nextRoad.terrainHeight,
-        ],
-      },
-    )
-    if (index % 3 === 0) {
-      markings.push({
-        kind: 'marking',
-        rampApproach,
-        ...elevationBase(
-          current.surface,
-          currentRoad.height,
-          currentRoad.terrainHeight,
-          0,
-        ),
-        start: current.center,
-        end: next.center,
-      })
-    }
-    if (!rampApproach && !jump) {
-      walls.push(
-        {
-          kind: 'wall',
-          ...elevationBase(
-            current.surface,
-            currentRoad.height,
-            currentRoad.terrainHeight,
-            0,
-          ),
-          start: current.left,
-          end: next.left,
-          distanceSpan: [currentDistance, nextDistance],
-        },
-        {
-          kind: 'wall',
-          ...elevationBase(
-            current.surface,
-            currentRoad.height,
-            currentRoad.terrainHeight,
-            0,
-          ),
-          start: current.right,
-          end: next.right,
-          distanceSpan: [currentDistance, nextDistance],
-        },
-      )
-    }
-    if (shouldRenderBridgePillar(currentHeight, nextHeight, currentDistance, nextDistance)) {
-      const pillarGround = projectShadow(current.center, currentRoad)
-      if (path.terrainSurface.materialAt(pillarGround.point) === 'water') continue
-      pillars.push({
-        kind: 'pillar',
-        ...elevationBase(
-          current.surface,
-          currentRoad.height,
-          pillarGround.terrainHeight,
-          shadowDistance(pillarGround.clearance),
-        ),
-        start: current.center,
-        end: pillarGround.point,
-      })
-    }
+    const sample = sampleSection(path, index, current, next)
+    if (!sample) continue
+    yield* appendSoftShadow(sample, projectShadow, layers.softShadows)
+    const shadows = yield* appendCoreShadow(sample, projectShadow, layers.coreShadows)
+    appendSideFaces(sample, shadows, layers.sideFaces)
+    appendDeck(sample, layers, shadowMode)
+    appendBridgeDetails(sample, layers, projectShadow, path)
   }
+  const { softShadows, coreShadows, pillars, sideFaces, decks, markings, walls, deckCells } = layers
   const presentation = [
     ...softShadows,
     ...coreShadows,

@@ -196,6 +196,24 @@ export class CloudProgressClient implements CloudProgressPort {
     return pending
   }
 
+  private async handleConnectionFailure(error: unknown, expected?: string, signal?: AbortSignal): Promise<void> {
+    if (error instanceof SessionUnavailable && error.status === 410) {
+      await this.signOut().catch(() => undefined)
+      throw new Error('This Track Forge account is being deleted.', { cause: error })
+    }
+    if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
+    // A temporary API failure is not a Google credential failure. Keep only the
+    // same-account credential in memory; never expose a partially loaded account.
+    const keepCredential = this.canReuseFailedCredential(expected, error, signal)
+    this.account = undefined
+    this.lastInventoryReadAt = null
+    if (!keepCredential) {
+      this.token = undefined
+      this.userId = undefined
+      this.credentialExpiresAt = null
+    }
+  }
+
   private async connect(credentialProvider: () => Promise<string>, expected?: string, signal?: AbortSignal): Promise<CloudAccount> {
     const generation = this.advanceGeneration(expected === undefined)
     this.restoring = undefined
@@ -225,21 +243,7 @@ export class CloudProgressClient implements CloudProgressPort {
       return account
     } catch (error) {
       if (generation === this.generation) {
-        if (error instanceof SessionUnavailable && error.status === 410) {
-          await this.signOut().catch(() => undefined)
-          throw new Error('This Track Forge account is being deleted.', { cause: error })
-        }
-        if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
-        // A temporary API failure is not a Google credential failure. Keep only the
-        // same-account credential in memory; never expose a partially loaded account.
-        const keepCredential = this.canReuseFailedCredential(expected, error, signal)
-        this.account = undefined
-        this.lastInventoryReadAt = null
-        if (!keepCredential) {
-          this.token = undefined
-          this.userId = undefined
-          this.credentialExpiresAt = null
-        }
+        await this.handleConnectionFailure(error, expected, signal)
       }
       throw error
     }

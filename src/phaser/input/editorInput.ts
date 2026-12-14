@@ -243,6 +243,16 @@ export class EditorInputController {
     }
   }
 
+  private belowDragThreshold(pointer: PointerSample): boolean {
+    const start = this.pendingDrawStart
+    if (start && Math.hypot(pointer.x - start.screen.x, pointer.y - start.screen.y) < 4) return true
+    if (this.gestureTool === 'select' && this.selectedPoint >= 0 && !this.roadPreview) {
+      const origin = this.selectionStart
+      if (origin && Math.hypot(pointer.x - origin.x, pointer.y - origin.y) < SELECTION_DRAG_SCREEN_PIXELS) return true
+    }
+    return false
+  }
+
   pointerMove(pointer: PointerSample): void {
     if (!this.pointers.has(pointer.id)) return
     this.pointers.set(pointer.id, pointer)
@@ -263,12 +273,7 @@ export class EditorInputController {
         (pointer.y - previous.y) / this.dependencies.camera.zoom
       this.dependencies.onCameraChanged?.()
     } else {
-      const start = this.pendingDrawStart
-      if (start && Math.hypot(pointer.x - start.screen.x, pointer.y - start.screen.y) < 4) return
-      if (this.gestureTool === 'select' && this.selectedPoint >= 0 && !this.roadPreview) {
-        const origin = this.selectionStart
-        if (origin && Math.hypot(pointer.x - origin.x, pointer.y - origin.y) < SELECTION_DRAG_SCREEN_PIXELS) return
-      }
+      if (this.belowDragThreshold(pointer)) return
       this.commitPendingDrawStart()
       this.applyTool(pointer, 'move')
     }
