@@ -509,7 +509,7 @@ export class EditorInputController {
     }
     if (gesture.type === 'empty' && gesture.dragging) return
     if (gesture.type === 'empty') this.dependencies.onScenerySelected?.(null)
-    this.commitSceneryPlacement(gesture)
+    this.commitSceneryPlacement(gesture, gesture.choice)
   }
 
   private commitSceneryErase(gesture: SceneryGesture): void {
@@ -518,7 +518,7 @@ export class EditorInputController {
     this.dependencies.dispatch({ type: gesture.type === 'tree' ? 'erase-tree' : 'erase-scenery-prop', index: gesture.index })
   }
 
-  private commitSceneryPlacement(gesture: SceneryGesture): void {
+  private commitSceneryPlacement(gesture: SceneryGesture, choice: Exclude<EditorSceneryChoice, 'erase-scenery'>): void {
     const rejection = treePlacementRejection(this.dependencies.editor().terrain, gesture.position)
     if (rejection || !isSceneryPosition(gesture.position)) {
       this.dependencies.onRejected?.(rejection ?? INVALID_SCENERY_POSITION_REJECTION)
@@ -526,8 +526,8 @@ export class EditorInputController {
     }
     if (gesture.type === 'tree') this.dependencies.dispatch({ type: 'move-tree', index: gesture.index, position: gesture.position })
     else if (gesture.type === 'prop') this.dependencies.dispatch({ type: 'move-scenery-prop', index: gesture.index, position: gesture.position })
-    else if (gesture.choice === 'tree') this.dependencies.dispatch({ type: 'add-tree', tree: gesture.position })
-    else this.dependencies.dispatch({ type: 'add-scenery-prop', prop: { kind: gesture.choice, ...gesture.position } })
+    else if (choice === 'tree') this.dependencies.dispatch({ type: 'add-tree', tree: gesture.position })
+    else this.dependencies.dispatch({ type: 'add-scenery-prop', prop: { kind: choice, ...gesture.position } })
   }
 
   terrainCellPreview(): TerrainCellPreview | null {

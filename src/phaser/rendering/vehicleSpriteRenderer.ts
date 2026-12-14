@@ -14,9 +14,17 @@ export const REPLAY_GHOST_ALPHA = .65
 
 export interface VehicleBodyPainter {
   drawGhost?(pose: GhostPose, scale: number, depth: number): boolean
-  draw(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number): boolean
-  drawPaint?(car: CarId, paint: PaintChoice, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, skin?: VehicleSkinId, neonColor?: PaintColor): boolean
-  drawPlayer?(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, moving?: boolean): boolean
+  draw(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number }): boolean
+  drawPaint?(car: CarId, paint: PaintChoice, x: number, options: {
+    y: number
+    angle: number
+    scaleX: number
+    scaleY: number
+    depth: number
+    skinId?: VehicleSkinId | undefined
+    neonColor?: PaintColor | undefined
+  }): boolean
+  drawPlayer?(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number; moving?: boolean | undefined }): boolean
 }
 
 const skinTextureKey = (skin: SeasonalVehicleBitmap): string => `trackforge-vehicle-${skin.id.replace(':', '-')}`
@@ -36,7 +44,16 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private readonly skinByTexture = new Map<string, SeasonalVehicleBitmap>()
   private readonly metallic: VehicleMetallicReflections | undefined
 
-  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, nearbyPaints: readonly { car: CarId; paint: PaintChoice; local?: boolean }[] = [], private readonly skin?: SeasonalVehicleBitmap, private readonly sun?: RaceSun, private readonly rarityEffects?: PaintRarityEffects, reflectionLight?: MetallicReflectionLight, private readonly neonColor?: PaintColor, nearbySkins: readonly { car: CarId; skin: VehicleSkinId }[] = []) {
+  private readonly skin: SeasonalVehicleBitmap | undefined
+  private readonly sun: RaceSun | undefined
+  private readonly rarityEffects: PaintRarityEffects | undefined
+  private readonly neonColor: PaintColor | undefined
+
+  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, { nearbyPaints = [], skin, sun, rarityEffects, reflectionLight, neonColor, nearbySkins = [] }: { nearbyPaints?: (readonly { car: CarId; paint: PaintChoice; local?: boolean }[]) | undefined; skin?: SeasonalVehicleBitmap | undefined; sun?: RaceSun | undefined; rarityEffects?: PaintRarityEffects | undefined; reflectionLight?: MetallicReflectionLight | undefined; neonColor?: PaintColor | undefined; nearbySkins?: (readonly { car: CarId; skin: VehicleSkinId }[]) | undefined } = {}) {
+    this.skin = skin
+    this.sun = sun
+    this.rarityEffects = rarityEffects
+    this.neonColor = neonColor
     this.metallic = reflectionLight?.dynamic ? new VehicleMetallicReflections(scene, reflectionLight) : undefined
     try {
       if (skin) this.skins.set(skin.id, skin)
@@ -108,19 +125,33 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.rarityEffects?.beginFrame(deltaSeconds, running)
   }
 
-  draw(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number): boolean {
-    return this.drawBody(car, x, y, angle, scaleX, scaleY, depth, textureKey(car))
+  draw(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth }: { angle: number; scaleX: number; scaleY: number; depth: number }): boolean {
+    return this.drawBody(car, x, y, { angle, scaleX, scaleY, depth, key: textureKey(car) })
   }
 
-  drawPaint(car: CarId, paint: PaintChoice, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, skinId?: VehicleSkinId, neonColor?: PaintColor): boolean {
+  drawPaint(car: CarId, paint: PaintChoice, x: number, { y, angle, scaleX, scaleY, depth, skinId, neonColor }: {
+    y: number
+    angle: number
+    scaleX: number
+    scaleY: number
+    depth: number
+    skinId?: VehicleSkinId | undefined
+    neonColor?: PaintColor | undefined
+  }): boolean {
     const key = paint === 'factory' ? textureKey(car) : paintTextureKey(car, paint)
     const skin = skinId ? this.skins.get(skinId) : undefined
-    return this.drawBody(car, x, y, angle, scaleX, scaleY, depth, skin?.car === car ? skinTextureKey(skin) : key, paint, true, neonColor)
+    return this.drawBody(car, x, y, { angle, scaleX, scaleY, depth, key: skin?.car === car ? skinTextureKey(skin) : key, paint, moving: true, neonColor })
   }
 
-  drawPlayer(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, moving = true): boolean {
+  drawPlayer(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth, moving = true }: {
+    angle: number
+    scaleX: number
+    scaleY: number
+    depth: number
+    moving?: boolean | undefined
+  }): boolean {
     const skin = this.skin?.car === car ? this.skin : undefined
-    return this.drawBody(car, x, y, angle, scaleX, scaleY, depth, skin ? skinTextureKey(skin) : this.playerPaintKeys.get(car) ?? textureKey(car), skin ? 'factory' : this.playerPaints.get(car) ?? 'factory', moving, this.neonColor)
+    return this.drawBody(car, x, y, { angle, scaleX, scaleY, depth, key: skin ? skinTextureKey(skin) : this.playerPaintKeys.get(car) ?? textureKey(car), paint: skin ? 'factory' : this.playerPaints.get(car) ?? 'factory', moving, neonColor: this.neonColor })
   }
 
   drawGhost(pose: GhostPose, scale: number, depth: number): boolean {
@@ -129,10 +160,20 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const { paint, skin: skinId, neonColor } = appearance
     const skin = skinId ? this.skins.get(skinId) : undefined
     const key = skin?.car === pose.car ? skinTextureKey(skin) : paint === 'factory' ? textureKey(pose.car) : paintTextureKey(pose.car, paint)
-    return this.drawBody(pose.car, pose.x, pose.y, pose.angle, scale, scale, depth, key, paint, false, neonColor, REPLAY_GHOST_ALPHA)
+    return this.drawBody(pose.car, pose.x, pose.y, { angle: pose.angle, scaleX: scale, scaleY: scale, depth, key, paint, moving: false, neonColor, alpha: REPLAY_GHOST_ALPHA })
   }
 
-  private drawBody(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, key: string, paint: PaintChoice = 'factory', moving = false, neonColor?: PaintColor, alpha = 1): boolean {
+  private drawBody(car: CarId, x: number, y: number, { angle, scaleX, scaleY, depth, key, paint = 'factory', moving = false, neonColor, alpha = 1 }: {
+    angle: number
+    scaleX: number
+    scaleY: number
+    depth: number
+    key: string
+    paint?: PaintChoice | undefined
+    moving?: boolean | undefined
+    neonColor?: PaintColor | undefined
+    alpha?: number | undefined
+  }): boolean {
     if (!this.available.has(car)) return false
     if (!this.scene.textures.exists(key)) throw new Error(`Missing staged vehicle texture for ${car}`)
     const renderedSkin = this.skinByTexture.get(key)
@@ -146,7 +187,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       .setAlpha(alpha).setVisible(true)
     this.metallic?.draw(key, sprite, alpha < 1 ? depth - .11 : depth - 0.1 / (this.used + 0.5), alpha)
     const effectPose = { x: x + Math.cos(angle) * (bounds.x + bounds.width / 2) * scaleX, y: y + Math.sin(angle) * (bounds.x + bounds.width / 2) * scaleX, angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth }
-    this.drawRarityEffects(car, paint, effectPose, moving, neonColor, alpha, renderedSkin?.id)
+    this.drawRarityEffects(car, paint, effectPose, { moving, neonColor, alpha, skin: renderedSkin?.id })
     return true
   }
 
@@ -166,12 +207,16 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     return sprite
   }
 
-  private drawRarityEffects(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean,
-    neonColor: PaintColor | undefined, alpha: number, skin: VehicleSkinId | undefined): void {
+  private drawRarityEffects(car: CarId, paint: PaintChoice, pose: PaintEffectPose, { moving, neonColor, alpha, skin }: {
+    moving: boolean
+    neonColor: PaintColor | undefined
+    alpha: number
+    skin: VehicleSkinId | undefined
+  }): void {
     if (!this.rarityEffects) return
     if (skin === VINTAGE_SKIN_ID) this.rarityEffects.drawLegendarySkin(pose, moving && alpha === 1)
-    else if (alpha < 1) this.rarityEffects.draw(car, paint, pose, false, neonColor, alpha)
-    else this.rarityEffects.draw(car, paint, pose, moving, neonColor)
+    else if (alpha < 1) this.rarityEffects.draw(car, paint, pose, { moving: false, neonColor, alpha })
+    else this.rarityEffects.draw(car, paint, pose, { moving, neonColor })
   }
 
   endFrame(): void {

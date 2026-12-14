@@ -83,9 +83,9 @@ describe('generated vehicle sprite renderer', () => {
     expect(scene.textures.addCanvas).not.toHaveBeenCalled()
     renderer.beginFrame()
     const scale = VEHICLE_VISUAL_SCALE
-    expect(renderer.draw('blue', 12, 34, 0.5, scale, scale, 5)).toBe(true)
-    renderer.draw('red', 12, 34, 0.5, scale, scale, 5)
-    renderer.draw('yellow', 50, 60, 1, scale * 1.1, scale, 15)
+    expect(renderer.draw('blue', 12, 34, { angle: 0.5, scaleX: scale, scaleY: scale, depth: 5 })).toBe(true)
+    renderer.draw('red', 12, 34, { angle: 0.5, scaleX: scale, scaleY: scale, depth: 5 })
+    renderer.draw('yellow', 50, 60, { angle: 1, scaleX: scale * 1.1, scaleY: scale, depth: 15 })
     renderer.endFrame()
     const [blue, red, yellow] = images
     expect(blue?.setPosition).toHaveBeenCalledWith(12, 34)
@@ -102,7 +102,7 @@ describe('generated vehicle sprite renderer', () => {
     expect(yellow?.setDisplaySize).toHaveBeenCalledWith(truckBounds.width * (scale * 1.1), truckBounds.height * scale)
 
     renderer.beginFrame()
-    renderer.draw('green', 1, 2, 0, scale, scale, 5)
+    renderer.draw('green', 1, 2, { angle: 0, scaleX: scale, scaleY: scale, depth: 5 })
     renderer.endFrame()
     expect(scene.add.image).toHaveBeenCalledTimes(3)
     expect(blue?.texture.key).toBe('trackforge-vehicle-green')
@@ -130,7 +130,7 @@ describe('generated vehicle sprite renderer', () => {
   it('permits isolated pre-boot vector tests without allocating missing textures', () => {
     const { scene } = fakeScene()
     const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => undefined)
-    expect(renderer.draw('blue', 0, 0, 0, 1, 1, 5)).toBe(false)
+    expect(renderer.draw('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })).toBe(false)
     expect(scene.add.image).not.toHaveBeenCalled()
     expect(scene.textures.addImage).not.toHaveBeenCalled()
     expect(scene.textures.addCanvas).not.toHaveBeenCalled()
@@ -143,13 +143,13 @@ it('prepares unique per-racer paint textures at boot, including two different pa
   vi.mocked(createPaintedVehicleBitmap).mockClear()
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
     { blue: { equipped: 'cyan', owned: ['cyan'] } },
-    [{ car: 'blue', paint: 'silver' }, { car: 'blue', paint: 'silver' }, { car: 'blue', paint: 'cyan' }])
+    { nearbyPaints: [{ car: 'blue', paint: 'silver' }, { car: 'blue', paint: 'silver' }, { car: 'blue', paint: 'cyan' }] })
   expect(createPaintedVehicleBitmap).toHaveBeenCalledTimes(2)
   for (let frame = 0; frame < 2; frame++) {
     renderer.beginFrame()
-    renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5)
-    renderer.drawPaint('blue', 'silver', 1, 0, 0, 1, 1, 5)
-    renderer.draw('blue', 2, 0, 0, 1, 1, 5)
+    renderer.drawPlayer('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+    renderer.drawPaint('blue', 'silver', 1, { y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+    renderer.draw('blue', 2, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
     renderer.endFrame()
     expect(images.map(sprite => sprite.texture.key)).toEqual([
       'trackforge-player-paint-blue-cyan', 'trackforge-player-paint-blue-silver', 'trackforge-vehicle-blue',
@@ -166,10 +166,10 @@ it('renders the local Nearby player with the host-authoritative shared paint', (
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
     { blue: { equipped: 'cyan', owned: ['cyan'] } },
-    [{ car: 'blue', paint: 'gold' }, { car: 'blue', paint: 'silver', local: true }])
+    { nearbyPaints: [{ car: 'blue', paint: 'gold' }, { car: 'blue', paint: 'silver', local: true }] })
 
   renderer.beginFrame()
-  renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5)
+  renderer.drawPlayer('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
   renderer.endFrame()
 
   expect(images[0]?.texture.key).toBe('trackforge-player-paint-blue-silver')
@@ -181,12 +181,12 @@ it('uses one shared Vintage texture for the local Yellow player, preserving riva
   const { scene, images } = fakeScene()
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const vintage = { naturalWidth: 256, naturalHeight: 116 } as HTMLImageElement
-  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, [], { id: 'yellow:vintage', car: 'yellow', bitmap: vintage, bounds: SEASONAL_VEHICLE_ART['yellow:vintage'].bounds() })
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { nearbyPaints: [], skin: { id: 'yellow:vintage', car: 'yellow', bitmap: vintage, bounds: SEASONAL_VEHICLE_ART['yellow:vintage'].bounds() } })
   expect(scene.textures.addImage).toHaveBeenCalledWith('trackforge-vehicle-yellow-vintage', vintage)
   renderer.beginFrame()
-  renderer.drawPlayer('yellow', 0, 0, 0, 1, 1, 5)
-  renderer.draw('yellow', 1, 0, 0, 1, 1, 5)
-  renderer.drawPlayer('blue', 2, 0, 0, 1, 1, 5)
+  renderer.drawPlayer('yellow', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+  renderer.draw('yellow', 1, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+  renderer.drawPlayer('blue', 2, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
   renderer.endFrame()
   expect(images.map(sprite => sprite.texture.key)).toEqual(['trackforge-vehicle-yellow-vintage', 'trackforge-vehicle-yellow', 'trackforge-vehicle-blue'])
   const bounds = vehicleBitmapBounds('yellow', true)
@@ -200,10 +200,10 @@ it('renders Legendary star trails for both local and nearby Vintage skins', () =
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const vintage = { id: 'yellow:vintage' as const, car: 'yellow' as const, bitmap: image, bounds: vehicleBitmapBounds('yellow', true) }
   const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
-  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, [], vintage, undefined, effects as never)
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { nearbyPaints: [], skin: vintage, sun: undefined, rarityEffects: effects as never })
   renderer.beginFrame(.1, true)
-  renderer.drawPlayer('yellow', 0, 0, 0, 1, 1, 5, true)
-  renderer.drawPaint('yellow', 'blue', 10, 0, 0, 1, 1, 5, 'yellow:vintage', 'cyan')
+  renderer.drawPlayer('yellow', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5, moving: true })
+  renderer.drawPaint('yellow', 'blue', 10, { y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5, skinId: 'yellow:vintage', neonColor: 'cyan' })
   expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(2)
   renderer.drawGhost({ car: 'yellow', t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
     appearance: { paint: 'factory', skin: 'yellow:vintage' } }, 1, 5)
@@ -226,8 +226,8 @@ function metallicPaintFixture() {
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   return (scene: ReturnType<typeof fakeScene>['scene'], dynamic = true) =>
     new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
-      { blue: { equipped: 'silver', owned: ['silver'] } }, [{ car: 'blue', paint: 'silver' }], undefined, undefined, undefined,
-      { angle: Math.PI / 2, strength: .8, night: false, dynamic })
+      { blue: { equipped: 'silver', owned: ['silver'] } }, { nearbyPaints: [{ car: 'blue', paint: 'silver' }], skin: undefined, sun: undefined, rarityEffects: undefined,
+      reflectionLight: { angle: Math.PI / 2, strength: .8, night: false, dynamic } })
 }
 
 function expectReflectionLayering(local: ReturnType<typeof fakeScene>['shaders'][number] | undefined, images: ReturnType<typeof fakeScene>['images']): void {
@@ -242,8 +242,8 @@ it('renders continuous world-aligned reflections for local and nearby cars', () 
   const renderer = metallicPaintFixture()(scene)
   expect(scene.textures.addCanvas).toHaveBeenCalledTimes(2)
   renderer.beginFrame()
-  renderer.drawPlayer('blue', 10, 0, 0, .8, 1.1, 5)
-  renderer.drawPaint('blue', 'silver', 20, 1, Math.PI / 2, 1, 1, 5)
+  renderer.drawPlayer('blue', 10, 0, { angle: 0, scaleX: .8, scaleY: 1.1, depth: 5 })
+  renderer.drawPaint('blue', 'silver', 20, { y: 1, angle: Math.PI / 2, scaleX: 1, scaleY: 1, depth: 5 })
   renderer.endFrame()
   const local = shaders[0], peer = shaders[1]
   expect(local?.sprite.texture.key).toBe('trackforge-player-paint-blue-silver-reflection')
@@ -252,11 +252,11 @@ it('renders continuous world-aligned reflections for local and nearby cars', () 
   expect((peer?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(1)
   expectReflectionLayering(local, images)
   renderer.beginFrame()
-  renderer.drawPlayer('blue', 10, 0, .01, .8, 1.1, 5)
+  renderer.drawPlayer('blue', 10, 0, { angle: .01, scaleX: .8, scaleY: 1.1, depth: 5 })
   renderer.endFrame()
   expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(Math.sin(.01))
   renderer.beginFrame()
-  renderer.drawPlayer('blue', 10, 0, 2 * Math.PI + .01, .8, 1.1, 5)
+  renderer.drawPlayer('blue', 10, 0, { angle: 2 * Math.PI + .01, scaleX: .8, scaleY: 1.1, depth: 5 })
   renderer.endFrame()
   expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(Math.sin(.01))
   expect(peer?.sprite.visible).toBe(false)
@@ -285,11 +285,11 @@ it('applies independent neon colors to local and nearby cars of the same model',
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
-    { blue: { equipped: 'silver', owned: ['silver'] } }, [{ car: 'blue', paint: 'silver' }], undefined, undefined, effects as never, undefined, 'cyan')
+    { blue: { equipped: 'silver', owned: ['silver'] } }, { nearbyPaints: [{ car: 'blue', paint: 'silver' }], skin: undefined, sun: undefined, rarityEffects: effects as never, reflectionLight: undefined, neonColor: 'cyan' })
   renderer.beginFrame(.1, true)
-  renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5, true)
-  renderer.drawPaint('blue', 'silver', 10, 0, 0, 1, 1, 5, undefined, 'magenta')
-  expect(effects.draw.mock.calls.map(call => call[4])).toEqual(['cyan', 'magenta'])
+  renderer.drawPlayer('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5, moving: true })
+  renderer.drawPaint('blue', 'silver', 10, { y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5, skinId: undefined, neonColor: 'magenta' })
+  expect(effects.draw.mock.calls.map(call => call[3].neonColor)).toEqual(['cyan', 'magenta'])
   renderer.destroy()
 })
 
@@ -297,7 +297,7 @@ it('uses recorded paint or skin and restores full opacity when a pooled ghost sp
   const { scene, images } = fakeScene()
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined,
-    [{ car: 'blue', paint: 'silver' }], { id: 'yellow:vintage', car: 'yellow', bitmap: image, bounds: vehicleBitmapBounds('yellow', true) })
+    { nearbyPaints: [{ car: 'blue', paint: 'silver' }], skin: { id: 'yellow:vintage', car: 'yellow', bitmap: image, bounds: vehicleBitmapBounds('yellow', true) } })
   const pose = { car: 'blue' as const, t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null }
   renderer.beginFrame()
   expect(renderer.drawGhost(pose, 1, 5)).toBe(false)
@@ -308,7 +308,7 @@ it('uses recorded paint or skin and restores full opacity when a pooled ghost sp
   expect(images[0]?.setAlpha).toHaveBeenLastCalledWith(REPLAY_GHOST_ALPHA)
   expect(images[1]?.setAlpha).toHaveBeenLastCalledWith(REPLAY_GHOST_ALPHA)
   renderer.beginFrame()
-  renderer.draw('blue', 0, 0, 0, 1, 1, 5)
+  renderer.draw('blue', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
   renderer.endFrame()
   expect(images[0]?.setAlpha).toHaveBeenLastCalledWith(1)
   expect(images[1]?.visible).toBe(false)

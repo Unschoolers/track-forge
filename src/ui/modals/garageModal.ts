@@ -53,7 +53,13 @@ function garageModePresentation(mode: GarageMode, car: CarId) {
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions },
-  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: GarageMode = false): HTMLElement {
+  { notice = null, initialPaint, showCards = false, initialNeon, rematch = false }: {
+    notice?: (string | null) | undefined
+    initialPaint?: QuestSnapshot | undefined
+    showCards?: boolean | undefined
+    initialNeon?: PaintColor | undefined
+    rematch?: GarageMode | undefined
+  } = {}): HTMLElement {
   const { weeklyPreparation, tuneOnly, saveOnStart, title: modeTitle, subtitle, startLabel, startAction, saveStyle, startStyle } = garageModePresentation(rematch, initialCar)
   const frame = createModalFrame(modeTitle, subtitle, requestBack, 'garage-modal', 'screen')
   let paintSnapshot = initialPaint
@@ -291,10 +297,10 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     }
     const canEquip = actions.outfit && !paintSnapshot?.readOnly && !paintSnapshot?.unavailable &&
       equippedOutfit(paintSnapshot?.equippedOutfits, award.car, paintSnapshot?.ownedOutfits ?? []) !== id
-    const reveal = createRacerReveal(award.car, finish, award, canEquip ? () => {
+    const reveal = createRacerReveal(award.car, finish, award, { equip: canEquip ? () => {
       if (!paintSnapshot?.readOnly && !paintSnapshot?.unavailable) actions.outfit?.(award.car, id, award.revealed ? undefined : award.week)
       update()
-    } : undefined)
+    } : undefined })
     outfitPanel.replaceChildren(reveal)
     reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
   }

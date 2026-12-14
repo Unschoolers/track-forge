@@ -292,7 +292,7 @@ export function createNearbyRaceResults(
     updateResultHeadline(title, dialog, finish, snapshot)
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
-    updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
+    updateNextRaceStatus(nextTrack, status, race, { selectTrack, snapshot, trackName: result.trackName })
     list.update(standings)
   }
   update()
@@ -383,9 +383,7 @@ function updateNextRaceStatus(
   nextTrack: HTMLElement,
   status: HTMLElement,
   race: HTMLButtonElement | null,
-  selectTrack: HTMLButtonElement | null,
-  snapshot: NearbyModalSnapshot,
-  trackName: string,
+  { selectTrack, snapshot, trackName }: { selectTrack: HTMLButtonElement | null; snapshot: NearbyModalSnapshot; trackName: string },
 ): void {
   if (snapshot.role === 'host') {
     nextTrack.textContent = snapshot.cup

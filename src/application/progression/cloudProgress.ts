@@ -66,9 +66,17 @@ export class CloudProgressClient implements CloudProgressPort {
   private readonly social = new CloudSocialClient(this.accountAccess.request, () => this.account)
   private readonly storageClient = new CloudStorageClient(this.accountAccess.request,
     () => this.account?.trackBackupsAllowed === true, () => this.account?.personalRecordsAllowed === true)
+  private readonly mode: boolean | 'discover'
+  private readonly remembered: RememberedCloudAccount | undefined
+
   constructor(baseUrl: string, private readonly identity: GoogleIdentityPort,
-    fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false,
-    private readonly remembered?: RememberedCloudAccount, httpOptions?: CloudHttpOptions) {
+    fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions }: {
+      mode?: (boolean | 'discover') | undefined
+      remembered?: RememberedCloudAccount | undefined
+      httpOptions?: CloudHttpOptions | undefined
+    } = {}) {
+    this.mode = mode
+    this.remembered = remembered
     this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
     const url = new URL(baseUrl)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
@@ -505,14 +513,17 @@ export class CloudProgressClient implements CloudProgressPort {
     const token = this.token
     const generation = this.generation
     if (!account || !token || this.restoring || this.needsCredentialRenewal()) throw new Error('Cloud account unavailable. Reconnect in Profile.')
-    const result = await this.authenticatedRequest(path, init, token, generation, response => decode(response, account.userId), signal)
+    const result = await this.authenticatedRequest(path, init, token, { generation, decode: response => decode(response, account.userId), signal })
     signal?.throwIfAborted()
     if (generation !== this.generation || this.account?.userId !== account.userId) throw new Error('Account changed.')
     return result
   }
 
-  private async authenticatedRequest<T>(path: string, init: RequestInit, token: string, generation: number,
-    decode: (response: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private async authenticatedRequest<T>(path: string, init: RequestInit, token: string, { generation, decode, signal }: {
+    generation: number
+    decode: (response: Response) => Promise<T>
+    signal?: AbortSignal | undefined
+  }): Promise<T> {
     const accountRoute = path === 'session' || path === 'inventory' ? path : undefined
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}` }
@@ -591,9 +602,9 @@ export class CloudProgressClient implements CloudProgressPort {
     const { value, userId, progress, transaction } = await this.authenticatedRequest(action, {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-    }, token, generation, async response => {
+    }, token, { generation, decode: async response => {
       return decodeAccountResponse(response, action, () => this.userId, body)
-    }, signal)
+    }, signal })
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
     const previous = this.account?.progress

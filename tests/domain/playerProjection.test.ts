@@ -23,7 +23,7 @@ describe('local player projection evidence', () => {
     const dt = 1 / 60
     expect(getVehicleStepContext(path, { ...after, pathIndex: index },
       undefined, PLAYER_ROUTE_WINDOW).nearest.index).toBe(index + 1)
-    expect(isLocalPlayerProjection(path, before, after, dt, false, PLAYER_ROUTE_WINDOW)).toBe(true)
+    expect(isLocalPlayerProjection(path, before, after, { dt, crossedGate: false, window: PLAYER_ROUTE_WINDOW })).toBe(true)
     for (const invalid of [
       { ...after, pathIndex: index + 8 },
       { ...after, pathIndex: index + 30 },
@@ -32,7 +32,7 @@ describe('local player projection evidence', () => {
       { ...after, lap: before.lap + 1 },
       { ...after, finishedAt: 1 },
       { ...after, player: false },
-    ]) expect(isLocalPlayerProjection(path, before, invalid, dt, false, PLAYER_ROUTE_WINDOW)).toBe(false)
-    expect(isLocalPlayerProjection(path, before, after, dt, true, PLAYER_ROUTE_WINDOW)).toBe(false)
+    ]) expect(isLocalPlayerProjection(path, before, invalid, { dt, crossedGate: false, window: PLAYER_ROUTE_WINDOW })).toBe(false)
+    expect(isLocalPlayerProjection(path, before, after, { dt, crossedGate: true, window: PLAYER_ROUTE_WINDOW })).toBe(false)
   })
 })

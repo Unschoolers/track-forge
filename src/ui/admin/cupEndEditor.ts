@@ -9,8 +9,11 @@ import { button, element, createUiSurface } from '@/ui/dom'
 const DAY = 86400000
 function date(time: number) { return new Date(time).toISOString().slice(0, 10) }
 export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: WeeklyCupConfiguration | undefined,
-  policy: CupPublicationPolicy | null | undefined, request: CupAdvanceRequest, current: () => boolean,
-  completed: (message: string) => Promise<void>): HTMLElement {
+  policy: CupPublicationPolicy | null | undefined, { request, current, completed }: {
+    request: CupAdvanceRequest
+    current: () => boolean
+    completed: (message: string) => Promise<void>
+  }): HTMLElement {
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   const window = configuration.effectiveWindow ?? configuration.snapshot
   const anchor = { week: configuration.snapshot.week, revision: configuration.revision, startsAt: window.startsAt, endsAt: window.endsAt }

@@ -58,7 +58,11 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: { createTrackId?: () => TrackId; displayName?: string; now?: () => number } = {}) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: {
+  createTrackId?: () => TrackId
+  displayName?: string
+  now?: () => number
+} = {}) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
@@ -2575,7 +2579,7 @@ describe('startup cloud lifecycle', () => {
     })
     const google = { requestCredential: vi.fn(async () => 'token'), requestAutomaticCredential: vi.fn(async () => 'token'),
       clearCredentialState: async () => undefined }
-    const cloud = new CloudProgressClient('https://game.example/api', google, transport, false, { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } }, { sleep: async () => undefined })
+    const cloud = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered: { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } }, httpOptions: { sleep: async () => undefined } })
     const sync = vi.fn<PersonalSync['sync']>(async (_explicit, _recover, _signal, report) => {
       report?.(0, 'Checking tracks')
       report?.(.5, 'Checking records')

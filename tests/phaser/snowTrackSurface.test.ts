@@ -12,7 +12,7 @@ describe('GPU snow track surfaces', () => {
     const texture = { key: 'gpu', width: 256, height: 256, clear: vi.fn(), stamp: vi.fn(), render: vi.fn(), setSize: vi.fn() }
     const manager = { exists: vi.fn(() => true), addDynamicTexture: vi.fn(() => texture), createCanvas: vi.fn(), remove: vi.fn() }
     const scene = { game: { renderer: { type: 2 } }, textures: manager } as unknown as Phaser.Scene
-    const surface = createSnowTrackSurface(scene, 'first', 256, 256, { x: 0, y: 0 }, false)
+    const surface = createSnowTrackSurface(scene, 'first', 256, { size: 256, origin: { x: 0, y: 0 }, night: false })
     surface.paint(segment)
     surface.fade()
     expect(texture.stamp).not.toHaveBeenCalled()
@@ -23,7 +23,7 @@ describe('GPU snow track surfaces', () => {
     expect(texture.render).toHaveBeenCalledOnce()
     surface.paint(segment) // Eviction before flush must discard this command.
     surface.release()
-    const reused = createSnowTrackSurface(scene, 'next', 128, 256, { x: 0, y: 0 }, false)
+    const reused = createSnowTrackSurface(scene, 'next', 128, { size: 256, origin: { x: 0, y: 0 }, night: false })
     expect(reused.key).toBe(surface.key)
     expect(texture.setSize).toHaveBeenCalledWith(128, 128)
     reused.paint(segment)
@@ -43,7 +43,7 @@ it('uses the same GPU brush and pooled framebuffer for carpet and sand', () => {
   const scene = { game: { renderer: { type: 2 } }, textures: manager } as unknown as Phaser.Scene
   for (const material of ['carpet', 'sand'] as const) {
     const profile = TIRE_TRAIL_PROFILES[material]
-    const surface = createSnowTrackSurface(scene, material, 256, 256, { x: 0, y: 0 }, false, profile)
+    const surface = createSnowTrackSurface(scene, material, 256, { size: 256, origin: { x: 0, y: 0 }, night: false, profile })
     surface.paint(segment)
     surface.flush()
     expect(texture.stamp).toHaveBeenLastCalledWith('trackforge-snow-trail-brush-v1', '__BASE', 20, 20, expect.objectContaining({ tint: profile.center, alpha: .45 }))
@@ -65,7 +65,7 @@ it('passes the selected material through the Canvas fallback rather than using s
   const texture = { context, refresh: vi.fn() }
   const manager = { createCanvas: vi.fn(() => texture), remove: vi.fn() }
   const scene = { game: { renderer: { type: 1 } }, textures: manager } as unknown as Phaser.Scene
-  const surface = createSnowTrackSurface(scene, 'carpet', 128, 256, { x: 0, y: 0 }, false, TIRE_TRAIL_PROFILES.carpet)
+  const surface = createSnowTrackSurface(scene, 'carpet', 128, { size: 256, origin: { x: 0, y: 0 }, night: false, profile: TIRE_TRAIL_PROFILES.carpet })
   surface.paint(segment)
   surface.flush()
   expect(colors).toEqual(['rgba(110,150,216,0.12)', 'rgba(24,60,132,0.45)'])

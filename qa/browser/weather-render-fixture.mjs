@@ -162,13 +162,13 @@ function measureGroundTile(pixels, ground) {
 
 function makeSnowTrackFixture(scene) {
   const origin = { x: 0, y: 0 }
-  const fresh = createSnowTrackSurface(scene, 'test-snow-fresh', 32, 32, origin, false)
+  const fresh = createSnowTrackSurface(scene, 'test-snow-fresh', 32, { size: 32, origin, night: false })
   const stale = { from: { x: 4, y: 5 }, to: { x: 28, y: 5 }, width: 3, strength: .45 }
   fresh.paint(stale)
   fresh.flush()
   fresh.release()
-  const reused = createSnowTrackSurface(scene, 'test-snow-reused', 32, 32, origin, false)
-  const faded = createSnowTrackSurface(scene, 'test-snow-faded', 32, 32, origin, false)
+  const reused = createSnowTrackSurface(scene, 'test-snow-reused', 32, { size: 32, origin, night: false })
+  const faded = createSnowTrackSurface(scene, 'test-snow-faded', 32, { size: 32, origin, night: false })
   const segment = { from: { x: 4, y: 16 }, to: { x: 28, y: 16 }, width: 4, strength: .45 }
   reused.paint(segment)
   reused.flush()

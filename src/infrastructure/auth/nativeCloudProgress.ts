@@ -102,9 +102,9 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
       try { await sessions.signOut() }
       finally { await plugin.clearCredentialState() }
     },
-  }, sessions.fetch, 'discover', {
+  }, sessions.fetch, { mode: 'discover', remembered: {
     read: remembered,
     write: userId => storage.set(STORAGE_KEYS.rememberedCloudAccount, userId),
     clear: () => storage.remove(STORAGE_KEYS.rememberedCloudAccount),
-  })
+  } })
 }

@@ -210,7 +210,7 @@ export class RaceSession implements RaceSessionPort {
     const boostPractice = setup.mode === 'boost-practice'
     this.bestGhost = this.resolveBestGhost(track, setup, nearby, boostPractice)
     const resolved = { ...setup, lighting: setup.lighting ?? track.lighting, mode: setup.mode === 'ghost' && !this.bestGhost ? (routeKind === 'point-to-point' ? 'time-trial' as const : 'normal' as const) : setup.mode ?? 'normal' }
-    const state = this.createInitialState(track, setup, routeKind, resolved.mode, nearby, boostPractice)
+    const state = this.createInitialState(track, setup, routeKind, { resolvedMode: resolved.mode, nearby, boostPractice })
     this.initializeRunRecordings(state, setup, nearby, boostPractice)
     this.runId += 1
     this.publish(this.buildSnapshot(track, resolved, state, null))
@@ -223,9 +223,7 @@ export class RaceSession implements RaceSessionPort {
     track: Track,
     setup: RaceSetup,
     routeKind: RouteKind,
-    resolvedMode: RaceMode,
-    nearby: boolean,
-    boostPractice: boolean,
+    { resolvedMode, nearby, boostPractice }: { resolvedMode: RaceMode; nearby: boolean; boostPractice: boolean },
   ): RaceState {
     const created = createRace({
       path: this.geometry.get(track).path,
@@ -766,7 +764,7 @@ export class RaceSession implements RaceSessionPort {
       standings,
       result,
       ...this.snapshotGhost(setup, elapsed),
-      telemetry: this.snapshotTelemetry(setup, state, ranked, player, nearbyPosition, latestSplit, elapsed, routeKind),
+      telemetry: this.snapshotTelemetry(setup, state, ranked, { player, nearbyPosition, latestSplit, elapsed, routeKind }),
     }
   }
 
@@ -783,9 +781,7 @@ export class RaceSession implements RaceSessionPort {
 
   private snapshotTelemetry(
     setup: RaceSetup | null, state: RaceState,
-    ranked: ReturnType<typeof rankVehicles>, player: ReturnType<typeof rankVehicles>[number] | undefined,
-    nearbyPosition: { readonly position: number; readonly vehicleCount: number } | null | undefined,
-    latestSplit: RaceSplit | undefined, elapsed: number, routeKind: RouteKind,
+    ranked: ReturnType<typeof rankVehicles>, { player, nearbyPosition, latestSplit, elapsed, routeKind }: { player: ReturnType<typeof rankVehicles>[number] | undefined; nearbyPosition: { readonly position: number; readonly vehicleCount: number } | null | undefined; latestSplit: RaceSplit | undefined; elapsed: number; routeKind: RouteKind },
   ): RaceTelemetry {
     return {
         routeKind,

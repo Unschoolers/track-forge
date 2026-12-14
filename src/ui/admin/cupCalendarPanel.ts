@@ -90,7 +90,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
     const upcoming = calendar.slots[1]
     const active = calendar.slots[0]
     if (advance && active && calendar.endEditAvailable) {
-      setup.append(createCupEndEditor(active.configuration, upcoming?.configuration, calendar.endEditPolicy, advance, current, completed))
+      setup.append(createCupEndEditor(active.configuration, upcoming?.configuration, calendar.endEditPolicy, { request: advance, current, completed }))
     }
     if (advance && !active?.configuration.calendarAdjusted && upcoming?.admission === 'open' && !calendar.endEditAvailable) {
       setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, completed))

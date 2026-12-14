@@ -31,10 +31,10 @@ export class SceneryRenderer {
     const shown = preview && props[preview.index]
       ? props.map((prop, index) => index === preview.index ? { ...prop, ...preview.position, ...(preview.rotation !== undefined ? { rotation: preview.rotation } : {}) } : prop)
       : props
-    const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', {
+    const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
       left: left * GROUND_TILE_SIZE, top: top * GROUND_TILE_SIZE,
       right: right * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
-    }, this.resolveBitmap, this.foreground ? isBuilding : undefined)
+    }, resolveBitmap: this.resolveBitmap, isForeground: this.foreground ? isBuilding : undefined })
     // Invalidate the previous cache as soon as its graphics are about to change.
     this.key = ''
     this.props = undefined

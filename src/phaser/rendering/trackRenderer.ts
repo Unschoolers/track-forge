@@ -52,8 +52,8 @@ export function renderTrackGeometry(
   if (showGridPreview) {
     renderTrackStartGridPreview(graphics, geometry)
   }
-  renderBridgeDeck(graphics, geometry, night, 'terrain', graphics, environmentId)
-  renderBridgeSideWalls(graphics, geometry, night, 'terrain', environmentId)
+  renderBridgeDeck(graphics, geometry, night, { shadowMode: 'terrain', rampApproachGraphics: graphics, environment: environmentId })
+  renderBridgeSideWalls(graphics, geometry, night, { shadowMode: 'terrain', environment: environmentId })
   renderLampPosts(graphics, buildLampPosts(geometry), night)
 }
 
@@ -223,7 +223,7 @@ export function renderTrackGeometryStructureUnderlay(
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
 ): void {
-  renderBridgeUnderlay(graphics, geometry, night, 'terrain', environmentId)
+  renderBridgeUnderlay(graphics, geometry, night, { shadowMode: 'terrain', environment: environmentId })
 }
 
 function renderTrackGeometryMarkings(

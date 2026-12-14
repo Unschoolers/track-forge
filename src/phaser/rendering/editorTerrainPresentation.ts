@@ -59,9 +59,9 @@ export class EditorTerrainPresentation {
 			geometry,
 			snapshot.editor.terrain,
 			hillInfluence,
-			Boolean(snapshot.editor.gestureStart),
+			{ gestureActive: Boolean(snapshot.editor.gestureStart),
 			night,
-			snapshot.editor.environmentId,
+			environment: snapshot.editor.environmentId },
 		)
 		const detail = terrainDetailForView(
 			geometry.path.terrainSurface.authoredCellCount,
@@ -107,9 +107,9 @@ export class EditorTerrainPresentation {
 			this.graphics,
 			geometry.path.terrainSurface,
 			night,
-			detail,
-			night ? environment.night : environment.day,
-			this.meshCache,
+			{ detail,
+			palette: night ? environment.night : environment.day,
+			regionalCache: this.meshCache },
 		)
 		this.renderedDetail = detail
 		this.renderedState = state

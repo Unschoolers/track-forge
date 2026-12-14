@@ -639,7 +639,7 @@ export class DomUiHost implements UiHost {
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(history ? { history } : {}),
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results')
+    }, { notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
   }
   private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
     const { week } = overlay
@@ -649,7 +649,7 @@ export class DomUiHost implements UiHost {
     frame.body.append(createRacerReveal(award.car, () => {
       this.controller.dispatch({ type: 'racer-card-revealed', week })
       close()
-    }, award, undefined, true))
+    }, award, { equip: undefined, autoReveal: true }))
     return frame.overlay
   }
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
@@ -662,10 +662,10 @@ export class DomUiHost implements UiHost {
       return frame.overlay
     }
     return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
-      overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
-      (claims, period) => this.redeemQuests(claims, period),
-      () => this.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
-      eventId => this.controller.dispatch({ type: 'claim-live-event', eventId })) : undefined
+      { selected: overlay.period, select: period => this.controller.dispatch({ type: 'select-quest-period', period }),
+      claimAll: (claims, period) => this.redeemQuests(claims, period),
+      reconnect: () => this.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
+      onClaimEvent: eventId => this.controller.dispatch({ type: 'claim-live-event', eventId }) }) : undefined
   }
   private renderAccountWelcomeOverlay(close: () => void): HTMLElement | undefined {
     return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close, this.runtime.enableDeviceSync) : undefined
@@ -765,7 +765,7 @@ export class DomUiHost implements UiHost {
     const track = lobby.lobbyTrack
     const geometry = track && this.runtime.geometry.get(track)
     const flyover = track && geometry && geometry.path.points.length > 1
-      ? this.flyover.get(track, geometry, lobby.localCar, lobby.lighting ?? track.lighting, false, true, state.quests?.vintageSkin === 'equipped')
+      ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, vintage: state.quests?.vintageSkin === 'equipped' })
       : undefined
     return createNearbyRaceModal(nearby, {
       close,
@@ -847,10 +847,10 @@ export class DomUiHost implements UiHost {
           currentTrack,
           geometry,
           preferences.car,
-          lighting,
-          preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
-          true,
-          state.quests?.vintageSkin === 'equipped',
+          { lighting,
+          ghost: preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
+          retainCanvas: true,
+          vintage: state.quests?.vintageSkin === 'equipped' },
         )
       : undefined
     const prepareFlyoverRace = () => {
@@ -877,7 +877,7 @@ export class DomUiHost implements UiHost {
         this.controller.dispatch({ type: 'start-race' }),
       startRanked: () => this.controller.dispatch({ type: 'start-ranked-race' }),
       previewSkin: skinId => this.controller.dispatch({ type: 'start-feature-lab-race', skinId }),
-    }, availability, flyover, currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existingRaceSetup)
+    }, availability, { flyover, availableSetups: currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existing: existingRaceSetup })
   }
   private renderOptionsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'options' }>, close: () => void, requiredUpdate = false): HTMLElement | undefined {
     return createOptionsModal(state, {

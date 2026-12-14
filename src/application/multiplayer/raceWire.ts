@@ -96,7 +96,11 @@ function poseCoordinate(value: number): number {
   return fixed
 }
 
-export function encodePose(slot: number, sequence: number, recovery: number, vehicle: RaceVehicle, round: number, sampleTimeMs: number): Uint8Array {
+export function encodePose(slot: number, sequence: number, recovery: number, { vehicle, round, sampleTimeMs }: {
+  vehicle: RaceVehicle
+  round: number
+  sampleTimeMs: number
+}): Uint8Array {
   const epoch = roundBits(round)
   const pose = captureGhost(vehicle, 0)
   // DataView silently converts NaN to zero and wraps integer overflow.

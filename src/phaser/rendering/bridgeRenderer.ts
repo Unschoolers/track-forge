@@ -544,9 +544,11 @@ export function renderBridgeUnderlay(
   graphics: Phaser.GameObjects.Graphics,
   geometry: TrackGeometry,
   night = false,
-  shadowMode: TrackShadowMode = 'terrain',
-  environment: TrackEnvironmentId = 'grass',
-  presentation = buildBridgePresentation(geometry, shadowMode),
+  { shadowMode = 'terrain', environment = 'grass', presentation = buildBridgePresentation(geometry, shadowMode) }: {
+    shadowMode?: TrackShadowMode | undefined
+    environment?: TrackEnvironmentId | undefined
+    presentation?: (readonly BridgePrimitive[]) | undefined
+  } = {},
 ): void {
   for (const primitive of presentation) {
     if (primitive.kind === 'shadow-soft' || primitive.kind === 'shadow-core' || primitive.kind === 'pillar') {
@@ -559,10 +561,12 @@ export function renderBridgeDeck(
   deckGraphics: Phaser.GameObjects.Graphics,
   geometry: TrackGeometry,
   night: boolean,
-  shadowMode: TrackShadowMode = 'terrain',
-  rampApproachGraphics = deckGraphics,
-  environment: TrackEnvironmentId = 'grass',
-  presentation = buildBridgePresentation(geometry, shadowMode),
+  { shadowMode = 'terrain', rampApproachGraphics = deckGraphics, environment = 'grass', presentation = buildBridgePresentation(geometry, shadowMode) }: {
+    shadowMode?: TrackShadowMode | undefined
+    rampApproachGraphics?: Phaser.GameObjects.Graphics | undefined
+    environment?: TrackEnvironmentId | undefined
+    presentation?: (readonly BridgePrimitive[]) | undefined
+  } = {},
 ): void {
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
   for (const primitive of presentation) {
@@ -576,9 +580,11 @@ export function renderBridgeSideWalls(
   graphics: Phaser.GameObjects.Graphics,
   geometry: TrackGeometry,
   night: boolean,
-  shadowMode: TrackShadowMode = 'terrain',
-  environment: TrackEnvironmentId = 'grass',
-  presentation = buildBridgePresentation(geometry, shadowMode),
+  { shadowMode = 'terrain', environment = 'grass', presentation = buildBridgePresentation(geometry, shadowMode) }: {
+    shadowMode?: TrackShadowMode | undefined
+    environment?: TrackEnvironmentId | undefined
+    presentation?: (readonly BridgePrimitive[]) | undefined
+  } = {},
 ): void {
   for (const primitive of presentation) {
     if (primitive.kind === 'wall') paint(graphics, bridgePaintCommands(primitive, environment, night))

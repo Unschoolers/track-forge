@@ -60,7 +60,7 @@ it('opens the collection separately and claims all current daily and weekly rewa
   let ledger = newQuestLedger(now)
   for (const trackId of ['a', 'b', 'c']) ledger = advanceQuests(ledger, now, { kind: 'build', trackId })
   const claimAll = vi.fn()
-  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn(), 'daily', undefined, claimAll)
+  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn(), { selected: 'daily', select: undefined, claimAll })
   const click = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
   click('quest-paint-collection')
   expect(modal.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Paint collection')
@@ -90,7 +90,7 @@ it('shows cloud reward availability without enabling claims while inventory is s
 
 it('shows failed cloud sync with a direct account reconnect action', () => {
   const reconnect = vi.fn()
-  const modal = createQuestsModal({ ledger: newQuestLedger(Date.UTC(2026, 10, 23)), error: 'Account needs reconnect.', source: 'cloud', readOnly: true, unavailable: true }, vi.fn(), vi.fn(), undefined, undefined, undefined, reconnect)
+  const modal = createQuestsModal({ ledger: newQuestLedger(Date.UTC(2026, 10, 23)), error: 'Account needs reconnect.', source: 'cloud', readOnly: true, unavailable: true }, vi.fn(), vi.fn(), { selected: undefined, select: undefined, claimAll: undefined, reconnect })
   expect(modal.querySelector('[role="alert"]')?.textContent).toContain('Quest sync unavailable')
   modal.querySelector<HTMLButtonElement>('[data-action="quest-reconnect"]')?.click()
   expect(reconnect).toHaveBeenCalledOnce()
@@ -125,7 +125,7 @@ it('puts an outstanding five of five completion bonus before the quest rows', ()
   const now = Date.UTC(2026, 10, 23)
   let ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'bonus-track' })
   for (let race = 0; race < 3; race++) ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish', 'win', 'multiplayer', 'ghost'] })
-  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn(), 'daily')
+  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn(), { selected: 'daily' })
   const daily = modal.querySelector('.quest-period:not([hidden])')
   const bonus = daily?.querySelector('.quest-bonus--ready')
   const firstQuest = daily?.querySelector('.quest-row:not(.quest-bonus)')
@@ -153,7 +153,7 @@ it('shows live event progress and enables claiming only completed unclaimed rewa
     const modal = createQuestsModal({
       ledger: newQuestLedger(now), error: null, liveEvents: [liveEvent, completed, claimed],
       liveEventRedemption: { eventId: 'weekend-sprint', color: 'gold', count: 1 },
-    }, vi.fn(), vi.fn(), undefined, undefined, undefined, undefined, claimEvent)
+    }, vi.fn(), vi.fn(), { selected: undefined, select: undefined, claimAll: undefined, reconnect: undefined, onClaimEvent: claimEvent })
     expect(modal.querySelectorAll('.live-event-row')).toHaveLength(3)
     expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('Win 3 races')
     expect(modal.querySelector('[data-event-id="weekend-sprint"]')?.textContent).toContain('2/3 complete')
@@ -204,7 +204,7 @@ it('shows the event end separately from the grace period and keeps completed rew
     vi.setSystemTime(endsAt + CLAIM_GRACE_MS - 60_000)
     const completedModal = createQuestsModal({
       ledger: newQuestLedger(now), error: null, liveEvents: [{ ...pastEvent, count: 2 }],
-    }, vi.fn(), vi.fn(), undefined, undefined, undefined, undefined, vi.fn())
+    }, vi.fn(), vi.fn(), { selected: undefined, select: undefined, claimAll: undefined, reconnect: undefined, onClaimEvent: vi.fn() })
     expect(completedModal.querySelector('.live-event-status')?.textContent).toContain('Reward ready · claim within')
     expect(completedModal.querySelector('[data-action="claim-live-event-ended-sprint"]')).not.toBeNull()
   } finally {

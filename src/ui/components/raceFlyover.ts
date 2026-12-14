@@ -19,10 +19,7 @@ export function createRaceFlyover(
   track: Track,
   geometry: TrackGeometry,
   car: CarId,
-  lighting: LightingMode,
-  ghost: boolean,
-  playback: RaceFlyoverPlayback,
-  vintage = false,
+  { lighting, ghost, playback, vintage = false }: { lighting: LightingMode; ghost: boolean; playback: RaceFlyoverPlayback; vintage?: boolean | undefined },
 ) {
   const panel = createUiSurface('div', 'race-flyover-panel', 'live')
   const canvas = element('canvas', 'race-flyover')
@@ -117,7 +114,7 @@ export function createRaceFlyover(
       if (canvas.height !== Math.round(height * scale)) canvas.height = Math.round(height * scale)
       context.setTransform(scale, 0, 0, scale, 0, 0)
       playback.elapsedSeconds += Math.min(dt, 100) * speed / 1000
-      renderer()(context, width, height, playback.elapsedSeconds, car, ghost, vintage)
+      renderer()(context, width, height, { elapsedSeconds: playback.elapsedSeconds, car, ghost, vintage })
       lastFrame = now
     }
     if (speed !== 0) schedule()
@@ -200,7 +197,12 @@ export class RaceFlyoverLifecycle {
     }
   }
 
-  get(track: Track, geometry: TrackGeometry, car: CarId, lighting: LightingMode, ghost: boolean, retainCanvas = false, vintage = false): HTMLElement {
+  get(track: Track, geometry: TrackGeometry, car: CarId, { lighting, ghost, retainCanvas = false, vintage = false }: {
+    lighting: LightingMode
+    ghost: boolean
+    retainCanvas?: boolean | undefined
+    vintage?: boolean | undefined
+  }): HTMLElement {
     this.used = true
     const current = this.current
     if (current && current.track === track && current.geometry === geometry &&
@@ -213,7 +215,7 @@ export class RaceFlyoverLifecycle {
       return current.view.element
     }
     this.release()
-    const view = createRaceFlyover(track, geometry, car, lighting, ghost, this.playback, vintage)
+    const view = createRaceFlyover(track, geometry, car, { lighting, ghost, playback: this.playback, vintage })
     this.current = { track, geometry, car, lighting, ghost, vintage, view }
     return view.element
   }

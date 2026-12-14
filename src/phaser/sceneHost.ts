@@ -35,15 +35,27 @@ export class PhaserSceneHost implements SceneHost {
   private renderPixelRatio = 1
   private resizeObserver: ResizeObserver | undefined
 
+  private readonly raceControls: RaceControlsPort
+  private readonly geometry: TrackGeometryService
+  private readonly racePerformance: RacePerformance | undefined
+  private readonly frameDiagnostics: RaceFrameDiagnostics | undefined
+
   constructor(
     private readonly parent: HTMLElement,
     private readonly controller: SceneControllerPort,
     private readonly raceSession: RaceSessionPort,
-    private readonly raceControls: RaceControlsPort,
-    private readonly geometry: TrackGeometryService,
-    private readonly racePerformance?: RacePerformance,
-    private readonly frameDiagnostics?: RaceFrameDiagnostics,
-  ) {}
+    { raceControls, geometry, racePerformance, frameDiagnostics }: {
+      raceControls: RaceControlsPort
+      geometry: TrackGeometryService
+      racePerformance?: RacePerformance | undefined
+      frameDiagnostics?: RaceFrameDiagnostics | undefined
+    },
+  ) {
+    this.raceControls = raceControls
+    this.geometry = geometry
+    this.racePerformance = racePerformance
+    this.frameDiagnostics = frameDiagnostics
+  }
 
   start(mode: AppMode): void {
     if (mode === 'race') this.racePreparation.cancel()
@@ -86,10 +98,10 @@ export class PhaserSceneHost implements SceneHost {
           this.controller,
           this.raceSession,
           this.raceControls,
-          this.geometry,
-          this.racePerformance,
-          this.frameDiagnostics,
-          () => this.renderPixelRatio,
+          { geometry: this.geometry,
+          racePerformance: this.racePerformance,
+          frameDiagnostics: this.frameDiagnostics,
+          renderPixelRatio: () => this.renderPixelRatio },
         ),
       ],
       input: { activePointers: 3 },

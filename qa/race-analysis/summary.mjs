@@ -166,7 +166,7 @@ function accumulateSteering(stats, steer, time, dt) {
   stats.lastStrongSteer = { t: time, value: steer }
 }
 
-function addEventStats(event, item, frames, frameIndex, statsById, locations) {
+function addEventStats(event, item, frames, { frameIndex, statsById, locations }) {
   if (!event || typeof event.type !== 'string') return
   const ids = event.type === 'collision' ? new Set([event.leftId, event.rightId]) : [event.vehicleId]
   for (const id of ids) {
@@ -193,7 +193,7 @@ function summarizeEvents(events, end, frames, statsById) {
   for (const item of [...events].sort((a, b) => a.t - b.t)) {
     if (!finite(item.t) || item.t > end + 0.0005) continue
     while (frameIndex + 1 < frames.length && frames[frameIndex + 1].t <= item.t) frameIndex++
-    addEventStats(item.event, item, frames, frameIndex, statsById, locations)
+    addEventStats(item.event, item, frames, { frameIndex, statsById, locations })
   }
   return locations
 }

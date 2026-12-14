@@ -70,7 +70,12 @@ export function createRaceFlyoverRenderer(
   geometry: TrackGeometry,
   track: Track,
   lighting: LightingMode,
-): (ctx: CanvasRenderingContext2D, width: number, height: number, elapsedSeconds: number, car: CarId, ghost: boolean, vintage?: boolean) => void {
+): (ctx: CanvasRenderingContext2D, width: number, height: number, options: {
+  elapsedSeconds: number
+  car: CarId
+  ghost: boolean
+  vintage?: boolean | undefined
+}) => void {
   const path = geometry.path
   const points = path.points
   const reverse = geometry.start.reversed
@@ -87,7 +92,7 @@ export function createRaceFlyoverRenderer(
   const treeFallback = environmentId === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
   const props = track.scenery ?? []
   let sceneryWindow = ''
-  let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { left: 0, top: 0, right: 0, bottom: 0 })
+  let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { bounds: { left: 0, top: 0, right: 0, bottom: 0 } })
   const stride = Math.max(1, Math.ceil(points.length / 1200))
   const sections: { a: RoadPathPoint; b: RoadPathPoint }[] = []
   for (let i = 0; i < points.length - 1; i += stride) {
@@ -225,10 +230,10 @@ export function createRaceFlyoverRenderer(
     const window = `${left}:${top}:${right}:${bottom}`
     if (window !== sceneryWindow) {
       sceneryWindow = window
-      scenery = buildSceneryRenderPlan(environmentId, props, lighting, {
+      scenery = buildSceneryRenderPlan(environmentId, props, lighting, { bounds: {
         left: left * GROUND_TILE_SIZE, right: right * GROUND_TILE_SIZE,
         top: top * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
-      }, undefined, undefined, false)
+      }, resolveBitmap: undefined, isForeground: undefined, includeContactShadows: false })
     }
     for (const primitive of scenery.primitives) {
       ctx.fillStyle = `#${primitive.color.toString(16).padStart(6, '0')}`
@@ -295,7 +300,7 @@ export function createRaceFlyoverRenderer(
     ctx.setLineDash([])
   }
 
-  return (ctx, width, height, elapsedSeconds, car, ghost, vintage = false) => {
+  return (ctx, width, height, { elapsedSeconds, car, ghost, vintage = false }) => {
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
     const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)

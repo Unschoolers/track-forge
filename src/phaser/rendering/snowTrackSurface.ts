@@ -51,7 +51,11 @@ function ensureBrush(manager: Phaser.Textures.TextureManager): void {
  * Phaser 4.2.1 leaks a constructor texture on create/remove (upstream #7379).
  * The manager-owned bounded pool lives for the game lifetime; release only
  * relinquishes the slot. Pending strokes are local until flush. */
-function gpuSurface(manager: Phaser.Textures.TextureManager, pixels: number, size: number, origin: Vector2, night: boolean, profile: TireTrailProfile): SnowTrackSurface {
+function gpuSurface(manager: Phaser.Textures.TextureManager, pixels: number, size: number, { origin, night, profile }: {
+  origin: Vector2
+  night: boolean
+  profile: TireTrailProfile
+}): SnowTrackSurface {
   ensureBrush(manager)
   const { texture, pool } = acquire(manager, pixels)
   const pending: SnowTrailSegment[] = []
@@ -92,7 +96,12 @@ function gpuSurface(manager: Phaser.Textures.TextureManager, pixels: number, siz
 }
 
 /** Retain the previous Canvas renderer on platforms without WebGL. */
-function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pixels: number, size: number, origin: Vector2, night: boolean, profile: TireTrailProfile): SnowTrackSurface {
+function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pixels: number, { size, origin, night, profile }: {
+  size: number
+  origin: Vector2
+  night: boolean
+  profile: TireTrailProfile
+}): SnowTrackSurface {
   const texture = manager.createCanvas(key, pixels, pixels)
   if (!texture) throw new Error('Could not create snow tire track chunk')
   const { context } = texture
@@ -129,8 +138,13 @@ function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pix
   }
 }
 
-export function createSnowTrackSurface(scene: Phaser.Scene, key: string, pixels: number, size: number, origin: Vector2, night: boolean, profile: TireTrailProfile = TIRE_TRAIL_PROFILES.snow): SnowTrackSurface {
+export function createSnowTrackSurface(scene: Phaser.Scene, key: string, pixels: number, { size, origin, night, profile = TIRE_TRAIL_PROFILES.snow }: {
+  size: number
+  origin: Vector2
+  night: boolean
+  profile?: TireTrailProfile | undefined
+}): SnowTrackSurface {
   return scene.game.renderer.type === Phaser.WEBGL
-    ? gpuSurface(scene.textures, pixels, size, origin, night, profile)
-    : canvasSurface(scene.textures, key, pixels, size, origin, night, profile)
+    ? gpuSurface(scene.textures, pixels, size, { origin, night, profile })
+    : canvasSurface(scene.textures, key, pixels, { size, origin, night, profile })
 }

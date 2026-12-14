@@ -52,10 +52,12 @@ export interface SceneryBitmapSprite {
  * Vector art remains a deterministic pre-boot/test fallback. */
 export function buildSceneryRenderPlan(
   environmentId: TrackEnvironmentId, props: readonly SceneryProp[],
-  lighting: LightingMode, bounds: WorldBounds,
-  resolveBitmap: SceneryBitmapResolver = getSceneryBitmap,
-  isForeground?: (kind: SceneryPropKind) => boolean,
-  includeContactShadows = true,
+  lighting: LightingMode, { bounds, resolveBitmap = getSceneryBitmap, isForeground, includeContactShadows = true }: {
+    bounds: WorldBounds
+    resolveBitmap?: SceneryBitmapResolver | undefined
+    isForeground?: ((kind: SceneryPropKind) => boolean) | undefined
+    includeContactShadows?: boolean | undefined
+  },
 ): { readonly primitives: readonly SceneryPrimitive[]; readonly foregroundPrimitives: readonly SceneryPrimitive[]; readonly sprites: readonly SceneryBitmapSprite[] } {
   const primitives: SceneryPrimitive[] = []
   const foregroundPrimitives: SceneryPrimitive[] = []

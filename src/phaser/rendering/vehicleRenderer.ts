@@ -188,8 +188,8 @@ export function renderVehicles(
   for (const vehicle of vehicles) {
     const { x: scaleX, y: scaleY } = vehicleScaleOnPath(vehicle, path)
     const painted = vehicle.player && painter?.drawPlayer
-      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth, Math.abs(vehicle.speed) > 5)
-      : painter?.draw(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
+      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, { angle: vehicle.angle, scaleX, scaleY, depth: graphics.depth, moving: Math.abs(vehicle.speed) > 5 })
+      : painter?.draw(vehicle.car, vehicle.x, vehicle.y, { angle: vehicle.angle, scaleX, scaleY, depth: graphics.depth })
     if (painted && !vehicle.braking) continue
     graphics.save()
     graphics.translateCanvas(vehicle.x, vehicle.y)
@@ -274,8 +274,8 @@ export function renderNearbyVehicle(
 ): void {
   const scale = elevationVisualScale(pose.z)
   const painted = (pose.paint || pose.skin || pose.neonColor) && painter?.drawPaint
-    ? painter.drawPaint(pose.car, pose.paint ?? 'factory', pose.x, pose.y, pose.angle, scale, scale, graphics.depth, pose.skin, pose.neonColor)
-    : painter?.draw(pose.car, pose.x, pose.y, pose.angle, scale, scale, graphics.depth)
+    ? painter.drawPaint(pose.car, pose.paint ?? 'factory', pose.x, { y: pose.y, angle: pose.angle, scaleX: scale, scaleY: scale, depth: graphics.depth, skinId: pose.skin, neonColor: pose.neonColor })
+    : painter?.draw(pose.car, pose.x, pose.y, { angle: pose.angle, scaleX: scale, scaleY: scale, depth: graphics.depth })
   const shadow = painted && shadows ? shadows : graphics
   shadow.save()
   shadow.translateCanvas(pose.x, pose.y)

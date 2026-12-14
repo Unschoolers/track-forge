@@ -55,9 +55,9 @@ describe('nearby pose synchronizer', () => {
       [0, { ghost: new RemoteGhost(player.car), identity: DEFAULT_PLAYER_IDENTITY }],
       [1, { ghost: new RemoteGhost(rival.car), identity: DEFAULT_PLAYER_IDENTITY }],
     ])
-    expect(host.receive(encodePose(1, 0, 0, rival, 0, 980).subarray(0, 19), false, 1, 0, localRacers)).toBe(true)
+    expect(host.receive(encodePose(1, 0, 0, { vehicle: rival, round: 0, sampleTimeMs: 980 }).subarray(0, 19), false, 1, 0, localRacers)).toBe(true)
     expect(host.counts.relayed).toBe(0)
-    expect(host.receive(encodePose(1, 0, 0, rival, 0, 980), false, 1, 0, localRacers)).toBe(true)
+    expect(host.receive(encodePose(1, 0, 0, { vehicle: rival, round: 0, sampleTimeMs: 980 }), false, 1, 0, localRacers)).toBe(true)
     host.update(player, 0, null, ['guest'], localRacers)
     await flush()
     expect(decodePoseBatch(requireFixture(sent[0]))?.map(p => [p.slot, p.sampleTimeMs])).toEqual([[1, 980], [0, 1000]])
@@ -76,8 +76,8 @@ describe('nearby pose synchronizer', () => {
       [1, { ghost: new RemoteGhost('yellow'), identity: DEFAULT_PLAYER_IDENTITY, skin: 'yellow:vintage', neonColor: 'magenta' }],
       [2, { ghost: new RemoteGhost('blue'), identity: DEFAULT_PLAYER_IDENTITY, neonColor: 'cyan' }],
     ])
-    sync.receive(encodePose(1, 1, 0, rival, 0, now), true, undefined, 0, appearanceRacers)
-    sync.receive(encodePose(2, 1, 0, player, 0, now), true, undefined, 0, appearanceRacers)
+    sync.receive(encodePose(1, 1, 0, { vehicle: rival, round: 0, sampleTimeMs: now }), true, undefined, 0, appearanceRacers)
+    sync.receive(encodePose(2, 1, 0, { vehicle: player, round: 0, sampleTimeMs: now }), true, undefined, 0, appearanceRacers)
     expect(sync.remotePoses(appearanceRacers, 0)).toEqual(expect.arrayContaining([
       expect.objectContaining({ car: 'yellow', skin: 'yellow:vintage', neonColor: 'magenta' }),
       expect.objectContaining({ car: 'blue', neonColor: 'cyan' }),
@@ -89,10 +89,10 @@ describe('nearby pose synchronizer', () => {
     const payloads: Uint8Array[] = []
     const sync = new NearbyPoseSync(async (_ids, bytes) => { payloads.push(bytes) }, () => now)
     sync.setStartAt(0)
-    const bad = encodePose(2, 1, 0, rival, 0, 0)
+    const bad = encodePose(2, 1, 0, { vehicle: rival, round: 0, sampleTimeMs: 0 })
     expect(sync.receive(bad, false, 1, 0, racers)).toBe(true)
     expect(sync.counts.relayed).toBe(0)
-    const valid = encodePose(1, 1, 0, rival, 0, now)
+    const valid = encodePose(1, 1, 0, { vehicle: rival, round: 0, sampleTimeMs: now })
     expect(sync.receive(valid, false, 1, 0, racers)).toBe(true)
     expect(sync.receive(valid, false, 1, 0, racers)).toBe(true)
     expect(sync.counts.relayed).toBe(1)
@@ -227,14 +227,14 @@ it('relays active guests after the host finishes without generating a local pose
   await flush()
   requireFixture(localRacers.get(0)).time = 1
   now = 140
-  sync.receive(encodePose(1, 1, 0, rival, 0, now), false, 1, 0, localRacers)
+  sync.receive(encodePose(1, 1, 0, { vehicle: rival, round: 0, sampleTimeMs: now }), false, 1, 0, localRacers)
   sync.relayRemaining(['guest'], localRacers)
   await flush()
   expect(decodePoseBatch(requireFixture(packets[1]))?.map(p => p.slot)).toEqual([1])
   sync.relayRemaining(['guest'], localRacers)
   expect(packets).toHaveLength(2)
   now = 180
-  sync.receive(encodePose(1, 2, 0, rival, 0, now), false, 1, 0, localRacers)
+  sync.receive(encodePose(1, 2, 0, { vehicle: rival, round: 0, sampleTimeMs: now }), false, 1, 0, localRacers)
   sync.relayRemaining(['guest'], localRacers)
   await flush()
   expect(decodePoseBatch(requireFixture(packets[2]))?.map(p => [p.slot, p.sequence])).toEqual([[1, 2]])

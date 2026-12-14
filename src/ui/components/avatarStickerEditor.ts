@@ -91,8 +91,7 @@ function attachGestures(
 /** Attach to the real artwork and its actual positioning container, never a replica. */
 export function attachAvatarPlacement(
   screen: HTMLElement, stage: HTMLElement, image: HTMLImageElement,
-  value: AvatarPlacement | undefined, save: (placement: AvatarPlacement) => boolean,
-  chrome: readonly HTMLElement[],
+  { value, save, chrome }: { value: AvatarPlacement | undefined; save: (placement: AvatarPlacement) => boolean; chrome: readonly HTMLElement[] },
 ): HTMLButtonElement {
   let saved = normalizeAvatarPlacement(value)
   let draft = saved

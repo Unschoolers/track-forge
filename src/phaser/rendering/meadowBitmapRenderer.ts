@@ -246,15 +246,27 @@ export class BitmapTileRenderer {
   private suspended = false
   private visibleResident = 0
 
+  private readonly depth: number
+  private readonly layerOrder: number
+  private readonly tileLimit: number
+  private readonly coherentWindow: boolean
+
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly scheduler: BitmapTileUploadScheduler,
     private tiles: BitmapTiles,
-    private readonly depth: number,
-    private readonly layerOrder: number,
-    private readonly tileLimit: number = BITMAP_TILE_LIMIT,
-    private readonly coherentWindow = false,
-  ) {}
+    { depth, layerOrder, tileLimit = BITMAP_TILE_LIMIT, coherentWindow = false }: {
+      depth: number
+      layerOrder: number
+      tileLimit?: number | undefined
+      coherentWindow?: boolean | undefined
+    },
+  ) {
+    this.depth = depth
+    this.layerOrder = layerOrder
+    this.tileLimit = tileLimit
+    this.coherentWindow = coherentWindow
+  }
 
   private tileSelectionSignature(grid: string, view: GroundViewport, bounds?: WorldBounds): string {
     const heading = bounds ? Math.round(view.rotation * HEADING_BUCKETS / (2 * Math.PI)) : 0
@@ -489,7 +501,7 @@ export interface MeadowBitmapRenderer {
 
 /** Only the editable scene owns mutable geometry and material lifetimes. */
 export interface EditorMeadowBitmapRenderer extends MeadowBitmapRenderer {
-  update(geometry: TrackGeometry, terrain: TerrainMap, hillInfluence: string, gestureActive: boolean, night: boolean, environment: TrackEnvironmentId): void
+  update(geometry: TrackGeometry, terrain: TerrainMap, hillInfluence: string, options: { gestureActive: boolean; night: boolean; environment: TrackEnvironmentId }): void
   hasRoadLayers(): boolean
 }
 
@@ -555,7 +567,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
     }
   }
   return {
-    update(geometry, terrain, hillInfluence, gestureActive, night, environment) {
+    update(geometry, terrain, hillInfluence, { gestureActive, night, environment }) {
       if (destroyed) return
       resetTerrainSources(terrain, night, environment)
       // Preserve the committed hill bitmap during an unrelated live gesture.
@@ -569,13 +581,13 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
       }
       if (hasWater && !water) {
         const tiles = createEditorWaterBitmapTiles(geometry, night, environment, waterLimit)
-        if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.2, 1, waterLimit, true)
+        if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, { depth: WORLD_RENDER_DEPTH.terrain + 0.2, layerOrder: 1, tileLimit: waterLimit, coherentWindow: true })
       }
       if (hasHill && (!hill || previousHillInfluence !== hillInfluence)) {
         const tiles = buildHillTiles(geometry, night, environment)
         if (tiles) {
           if (hill) hill.replaceTiles(tiles)
-          else hill = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.21, 4, hillLimit, true)
+          else hill = new BitmapTileRenderer(scene, scheduler, tiles, { depth: WORLD_RENDER_DEPTH.terrain + 0.21, layerOrder: 4, tileLimit: hillLimit, coherentWindow: true })
           previousHillInfluence = hillInfluence
         } else {
           hill?.destroy()
@@ -587,7 +599,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
       const next = new Map<string, BitmapTileRenderer>()
       const reconcile = (key: string, tiles: BitmapTiles | undefined, depth: number, order: number): void => {
         if (!tiles) return
-        const renderer = roadLayers.get(key) ?? new BitmapTileRenderer(scene, scheduler, tiles, depth, order)
+        const renderer = roadLayers.get(key) ?? new BitmapTileRenderer(scene, scheduler, tiles, { depth, layerOrder: order })
         renderer.replaceTiles(tiles)
         renderer.setSuspended(false)
         next.set(key, renderer)

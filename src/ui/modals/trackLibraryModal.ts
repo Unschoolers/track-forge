@@ -243,7 +243,7 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
     author: track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), environmentId: normalizeTrackEnvironmentId(track.environmentId),
     ...(ghostTime !== undefined ? { ghostTime: `GHOST · ${formatRaceTime(ghostTime)}`, ghostClass: 'track-card-ghost-time' } : {}) })
   const metadata = createTrackMetadata(track, readOnly)
-  appendTrackStatus(summary.copy, select, track, official, validation, context)
+  appendTrackStatus(summary.copy, select, track, { official, validation, context })
   const mastery = validation.ready && isDriverXpCourseLengthEligible(path.totalLength) ? trackMastery(context.state.career, track) : undefined
   if (mastery) summary.copy.append(createMasteryStrip(masteryStars(mastery)))
   select.append(summary.preview, summary.copy)
@@ -251,7 +251,7 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
   if (metadata) card.append(metadata)
   const menu = createTrackCardMenu(track, official, context)
   if (menu) card.append(menu)
-  appendCreatorNextStep(card, track, official, validation, ghostTime, context)
+  appendCreatorNextStep(card, track, official, { validation, ghostTime, context })
   return card
 }
 
@@ -272,7 +272,7 @@ function createTrackMetadata(track: Track, readOnly: boolean): HTMLElement | und
 
 /** The card lens remains the sole optical surface; the next action is a native control. */
 function appendCreatorNextStep(card: HTMLElement, track: Track, official: boolean,
-  validation: ReturnType<typeof validateTrack>, ghostTime: number | undefined, context: TrackCardContext): void {
+  { validation, ghostTime, context }: { validation: ReturnType<typeof validateTrack>; ghostTime: number | undefined; context: TrackCardContext }): void {
   if (context.race || official || isSeededTrack(track) || isSharedTrack(track) || !validation.ready) return
 
   const publish = context.actions.publish
@@ -288,8 +288,11 @@ function appendCreatorNextStep(card: HTMLElement, track: Track, official: boolea
   card.append(next)
 }
 
-function appendTrackStatus(copy: HTMLElement, select: HTMLButtonElement, track: Track, official: boolean,
-  validation: ReturnType<typeof validateTrack>, context: TrackCardContext): void {
+function appendTrackStatus(copy: HTMLElement, select: HTMLButtonElement, track: Track, { official, validation, context }: {
+  official: boolean
+  validation: ReturnType<typeof validateTrack>
+  context: TrackCardContext
+}): void {
   if (!validation.ready) {
     const text = validation.code === 'missing-checkpoints' ? 'INCOMPLETE · Add checkpoints' : validation.message
     const status = element('span', 'track-card-unavailable', text)

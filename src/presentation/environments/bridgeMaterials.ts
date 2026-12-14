@@ -72,13 +72,11 @@ function appendVectorRoadDetails(
   commands: BridgePaintCommand[],
   polygon: Extract<BridgePaintCommand, { kind: 'fill' }>['polygon'],
   quad: RoadRibbonQuad,
-  environment: TrackEnvironmentId,
-  night: boolean,
-  loopLength: number | undefined,
+  { environment, night, loopLength }: { environment: TrackEnvironmentId; night: boolean; loopLength: number | undefined },
 ): void {
   const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
   if (alpha > 0) commands.push({ kind: 'fill', polygon, color, alpha })
-  for (const detail of environmentRoadStrokes(environment, quad.surface, quad.from, quad.to, night, loopLength)) {
+  for (const detail of environmentRoadStrokes(environment, quad.surface, quad.from, { to: quad.to, night, loopLength })) {
     commands.push({ kind: 'line', ...detail })
   }
 }
@@ -86,7 +84,7 @@ function appendVectorRoadDetails(
 type BridgeLinePainter = (start: Vector2, end: Vector2, width: number, color: number, alpha?: number) => void
 
 function appendBridgeLine(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette,
-  spec: ReturnType<typeof roadColorsForEnvironment>, night: boolean, line: BridgeLinePainter): void {
+  { spec, night, line }: { spec: ReturnType<typeof roadColorsForEnvironment>; night: boolean; line: BridgeLinePainter }): void {
   const { start, end } = primitive
   switch (primitive.kind) {
     case 'pillar':
@@ -149,7 +147,7 @@ function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: read
       if (!bitmapSurface) {
         fill(hex(night ? spec.nightRoad : spec.road))
         if (quad) {
-          appendVectorRoadDetails(commands, primitive.polygon, quad, environment, night, loopLength)
+          appendVectorRoadDetails(commands, primitive.polygon, quad, { environment, night, loopLength })
         }
       }
       if (!quad) break
@@ -189,7 +187,7 @@ export function bridgePaintCommands(
     commands.push({ kind: 'line', start, end, width, color, alpha })
   }
   if ('polygon' in primitive) appendBridgePolygon(primitive, { theme, palette, spec, environment, night, bitmapSurface, loopLength }, commands, line)
-  else appendBridgeLine(primitive, theme, palette, spec, night, line)
+  else appendBridgeLine(primitive, theme, palette, { spec, night, line })
   return commands
 }
 

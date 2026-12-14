@@ -359,7 +359,7 @@ it('places the optional account exclusively in the home Options profile tab', ()
   const transport = vi.fn<typeof fetch>()
   const cloudProgress = new CloudProgressClient('https://game.example/api', {
     requestCredential, clearCredentialState: vi.fn(async () => undefined),
-  }, transport, true)
+  }, transport, { mode: true })
   const state = {
     overlay: { type: 'options', returnTo: 'home' },
     preferences: { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
@@ -402,7 +402,7 @@ it('keeps debug card previews and manual track backups out of Profile even for a
   native.current.mockReset().mockResolvedValue({ state: 'none' })
   const cloudProgress = new CloudProgressClient('https://game.example/api', {
     requestCredential: vi.fn(async () => 'token'), clearCredentialState: vi.fn(async () => undefined),
-  }, vi.fn<typeof fetch>(), true)
+  }, vi.fn<typeof fetch>(), { mode: true })
   vi.spyOn(cloudProgress, 'snapshot').mockReturnValue({
     userId: 'owner', trackBackupsAllowed: true,
   } as NonNullable<ReturnType<CloudProgressClient['snapshot']>>)

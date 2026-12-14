@@ -17,7 +17,7 @@ const track = () => ({
     ] },
   },
 })
-const racer = (id, car, player, speed, braking, surface = 'street') => ({
+const racer = (id, car, player, { speed, braking, surface = 'street' }) => ({
   id, car, player, speed, braking, currentSurface: surface,
   finishedAt: null, onCurb: false, slip: 0,
 })
@@ -34,12 +34,12 @@ function replay() {
       ],
     },
     frames: [
-      { t: 0, vehicles: [racer('player', 'red', true, 100, true),
-        racer('ai-2', 'blue', false, 200, false, 'grass')] },
-      { t: 1, vehicles: [racer('player', 'red', true, 200, false),
-        racer('ai-2', 'blue', false, 100, true)] },
-      { t: 2, vehicles: [racer('player', 'red', true, 300, false),
-        racer('ai-2', 'blue', false, 50, false)] },
+      { t: 0, vehicles: [racer('player', 'red', true, { speed: 100, braking: true }),
+        racer('ai-2', 'blue', false, { speed: 200, braking: false, surface: 'grass' })] },
+      { t: 1, vehicles: [racer('player', 'red', true, { speed: 200, braking: false }),
+        racer('ai-2', 'blue', false, { speed: 100, braking: true })] },
+      { t: 2, vehicles: [racer('player', 'red', true, { speed: 300, braking: false }),
+        racer('ai-2', 'blue', false, { speed: 50, braking: false })] },
     ],
     events: [
       { t: 0.8, event: { type: 'curb-hit', vehicleId: 'ai-2', pathIndex: 53 } },

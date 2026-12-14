@@ -69,8 +69,8 @@ describe('Nearby wire and track transfer contracts', () => {
   it('round-trips and validates eight-player batches without duplicate or malformed slots', () => {
     expect(POSE_PERIOD_MS).toBeCloseTo(1000 / 30)
     expect(POSE_FAST_PERIOD_MS).toBeCloseTo(1000 / 60)
-    const blue = encodePose(0, 1, 0, makeCar('blue', 12), 0, 0)
-    const red = encodePose(1, 2, 0, makeCar('red', 24), 0, 0)
+    const blue = encodePose(0, 1, 0, { vehicle: makeCar('blue', 12), round: 0, sampleTimeMs: 0 })
+    const red = encodePose(1, 2, 0, { vehicle: makeCar('red', 24), round: 0, sampleTimeMs: 0 })
     const batch = encodePoseBatch([blue, red])
     expect(batch.byteLength).toBe(1 + 2 * POSE_BYTES)
     expect(decodePoseBatch(batch)?.map(({ slot, pose }) => [slot, pose.x])).toEqual([[0, 12], [1, 24]])
@@ -83,7 +83,7 @@ describe('Nearby wire and track transfer contracts', () => {
     duplicate.set(blue, 1 + POSE_BYTES)
     expect(decodePoseBatch(duplicate)).toBeNull()
     expect(decodePoseBatch(new Uint8Array(1 + 9 * POSE_BYTES).fill(Packet.PoseBatch))).toBeNull()
-    const eight = Array.from({ length: 8 }, (_, slot) => encodePose(slot, slot + 1, 0, makeCar('blue', slot * 40), 0, 0))
+    const eight = Array.from({ length: 8 }, (_, slot) => encodePose(slot, slot + 1, 0, { vehicle: makeCar('blue', slot * 40), round: 0, sampleTimeMs: 0 }))
     expect(decodePoseBatch(encodePoseBatch(eight))?.map(packet => packet.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
     expect(() => encodePoseBatch([...eight, blue])).toThrow(RangeError)
   })
@@ -91,7 +91,7 @@ describe('Nearby wire and track transfer contracts', () => {
   it('interpolates at 30-60 Hz and briefly predicts movement without crossing recoveries', () => {
     const ghost = new RemoteGhost('red')
     const pose = (sequence: number, recovery: number, x: number) =>
-      decodePose(encodePose(1, sequence, recovery, makeCar('red', x), 0, 0))
+      decodePose(encodePose(1, sequence, recovery, { vehicle: makeCar('red', x), round: 0, sampleTimeMs: 0 }))
     const first = pose(1, 0, 0)
     const second = pose(2, 0, 10)
     assert(first && second)
@@ -116,7 +116,7 @@ describe('Nearby wire and track transfer contracts', () => {
     let jitterIndex = 0
     for (let now = 1000; now < 9500; now += step) {
       if (now + 0.001 >= nextPacket) {
-        const packet = decodePose(encodePose(1, sequence++, 0, makeCar('red', (sentAt - 1000) / 10), 0, Math.round(sentAt - 1000)))
+        const packet = decodePose(encodePose(1, sequence++, 0, { vehicle: makeCar('red', (sentAt - 1000) / 10), round: 0, sampleTimeMs: Math.round(sentAt - 1000) }))
         assert(packet)
         expect(ghost.receive(packet, nextPacket, sentAt)).toBe(true)
         sentAt += POSE_PERIOD_MS
@@ -143,7 +143,7 @@ describe('Nearby wire and track transfer contracts', () => {
   it('does not advance or count diagnostic peeks and blends small prediction corrections', () => {
     const ghost = new RemoteGhost('red')
     const receive = (sequence: number, now: number, x: number) => {
-      const packet = decodePose(encodePose(1, sequence, 0, makeCar('red', x), 0, 0))
+      const packet = decodePose(encodePose(1, sequence, 0, { vehicle: makeCar('red', x), round: 0, sampleTimeMs: 0 }))
       assert(packet)
       expect(ghost.receive(packet, now, now)).toBe(true)
     }
@@ -163,21 +163,21 @@ describe('Nearby wire and track transfer contracts', () => {
   })
 
   it('preserves source race timestamps through a host relay and rejects impossible times', () => {
-    const first = encodePose(0, 1, 0, makeCar('blue', 0), 3, -2000)
-    const second = encodePose(1, 1, 0, makeCar('red', 10), 3, 33)
+    const first = encodePose(0, 1, 0, { vehicle: makeCar('blue', 0), round: 3, sampleTimeMs: -2000 })
+    const second = encodePose(1, 1, 0, { vehicle: makeCar('red', 10), round: 3, sampleTimeMs: 33 })
     expect(first).toHaveLength(POSE_BYTES)
     expect(decodePoseBatch(encodePoseBatch([first, second]))?.map(p => p.sampleTimeMs)).toEqual([-2000, 33])
     expect(() => encodePoseBatch([first, second.subarray(0, 19)])).toThrow(RangeError)
     expect(decodePose(second.subarray(0, 19))).toBeNull()
     expect(decodePoseBatch(new Uint8Array([Packet.PoseBatch, ...second.subarray(0, 19)]))).toBeNull()
-    expect(() => encodePose(0, 1, 0, makeCar('blue', 0), 3, -5001)).toThrow(RangeError)
+    expect(() => encodePose(0, 1, 0, { vehicle: makeCar('blue', 0), round: 3, sampleTimeMs: -5001 })).toThrow(RangeError)
     const ghost = new RemoteGhost('red')
     const packet = decodePose(second)
     assert(packet)
     expect(ghost.receive(packet, 1000, 1200)).toBe(false)
     expect(ghost.receive(packet, 1000, 980)).toBe(true)
     expect(ghost.presentationDiagnostics()).toMatchObject({ timedSamples: 1, meanSampleAgeMs: 20 })
-    const next = decodePose(encodePose(1, 2, 0, makeCar('red', 20), 3, 66))
+    const next = decodePose(encodePose(1, 2, 0, { vehicle: makeCar('red', 20), round: 3, sampleTimeMs: 66 }))
     assert(next)
     expect(ghost.receive(next, 1040, 970)).toBe(false)
     expect(ghost.receive(next, 1040, 1013)).toBe(true)
@@ -187,7 +187,7 @@ describe('Nearby wire and track transfer contracts', () => {
   it('round-trips a 23-byte pose and cuts interpolation on a recovery', () => {
     const ghost = new RemoteGhost('red')
     const packet = (sequence: number, reset: number, x: number, z: number, bridge: boolean) => {
-      const bytes = encodePose(2, sequence, reset, makeCar('red', x, z, bridge ? 'bridge' : null), 0, 0)
+      const bytes = encodePose(2, sequence, reset, { vehicle: makeCar('red', x, z, bridge ? 'bridge' : null), round: 0, sampleTimeMs: 0 })
       expect(bytes.byteLength).toBe(POSE_BYTES)
       const pose = decodePose(bytes)
       assert(pose, 'Expected a valid pose packet')
@@ -216,7 +216,7 @@ describe('Nearby wire and track transfer contracts', () => {
     ['negative recovery counter', 0, 1, -1],
     ['overflow recovery counter', 0, 1, 256],
   ] as const)('rejects %s instead of silently truncating the pose header', (_name, slot, sequence, recovery) => {
-    expect(() => encodePose(slot, sequence, recovery, makeCar('blue', 10), 0, 0)).toThrow(RangeError)
+    expect(() => encodePose(slot, sequence, recovery, { vehicle: makeCar('blue', 10), round: 0, sampleTimeMs: 0 })).toThrow(RangeError)
   })
 
   it.each([
@@ -226,7 +226,7 @@ describe('Nearby wire and track transfer contracts', () => {
     ['nonfinite heading', { angle: Number.NaN }],
     ['overflowing coordinates', { x: 100_000_000 }],
   ])('rejects %s instead of teleporting the remote car to a wrapped coordinate', (_name, changes) => {
-    expect(() => encodePose(1, 1, 0, { ...makeCar('blue', 10), ...changes }, 0, 0)).toThrow(RangeError)
+    expect(() => encodePose(1, 1, 0, { vehicle: { ...makeCar('blue', 10), ...changes }, round: 0, sampleTimeMs: 0 })).toThrow(RangeError)
   })
 
   it.each([
@@ -242,8 +242,8 @@ describe('Nearby wire and track transfer contracts', () => {
 
   it('accepts the full 16-bit sequence and 8-bit recovery and handles explicit wrap to zero', () => {
     const ghost = new RemoteGhost('red')
-    const before = decodePose(encodePose(1, 65_535, 255, makeCar('red', 10), 0, 0))
-    const after = decodePose(encodePose(1, 0, 0, makeCar('red', 300), 0, 0))
+    const before = decodePose(encodePose(1, 65_535, 255, { vehicle: makeCar('red', 10), round: 0, sampleTimeMs: 0 }))
+    const after = decodePose(encodePose(1, 0, 0, { vehicle: makeCar('red', 300), round: 0, sampleTimeMs: 0 }))
     assert(before && after)
     expect(ghost.receive(before, 1_000, 1_000)).toBe(true)
     expect(ghost.receive(after, 1_033, 1_033)).toBe(true)

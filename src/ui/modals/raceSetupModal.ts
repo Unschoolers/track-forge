@@ -83,14 +83,16 @@ export function createRaceSetupModal(
   initial: AppSnapshot,
   actions: Actions,
   availability: GhostAvailability | number | null = null,
-  flyover?: HTMLElement,
-  availableSetups?: readonly GhostSetup[],
-  existing?: HTMLElement,
+  { flyover, availableSetups, existing }: {
+    flyover?: HTMLElement | undefined
+    availableSetups?: (readonly GhostSetup[]) | undefined
+    existing?: HTMLElement | undefined
+  } = {},
 ): HTMLElement {
   if (initial.currentTrack?.inboxChallengeOrigin && initial.currentTrack.creatorChallenge) {
     return createFriendChallengeModal(initial.currentTrack, actions, flyover, existing)
   }
-  return createSoloRaceSetupModal(initial, actions, availability, flyover, availableSetups, existing)
+  return createSoloRaceSetupModal(initial, actions, availability, { flyover, availableSetups, existing })
 }
 
 function addGarageShortcut(body: HTMLElement, garage: Actions['garage']): void {
@@ -106,9 +108,11 @@ function createSoloRaceSetupModal(
   initial: AppSnapshot,
   actions: Actions,
   availability: GhostAvailability | number | null = null,
-  flyover?: HTMLElement,
-  availableSetups?: readonly GhostSetup[],
-  existing?: HTMLElement,
+  { flyover, availableSetups, existing }: {
+    flyover?: HTMLElement | undefined
+    availableSetups?: (readonly GhostSetup[]) | undefined
+    existing?: HTMLElement | undefined
+  } = {},
 ): HTMLElement {
   const updateExisting = existing && updates.get(existing)
   if (existing && updateExisting) {

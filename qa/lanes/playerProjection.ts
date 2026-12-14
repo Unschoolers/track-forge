@@ -7,8 +7,7 @@ import type { RoadPath } from '@/domain/track/pathBuilder'
  * geometry and timing state; the monitor must not credit that arc distance.
  */
 export function isLocalPlayerProjection(
-  path: RoadPath, before: RaceVehicle, after: RaceVehicle, dt: number,
-  crossedGate: boolean, window: number,
+  path: RoadPath, before: RaceVehicle, after: RaceVehicle, { dt, crossedGate, window }: { dt: number; crossedGate: boolean; window: number },
 ): boolean {
   if (!before.player || !after.player || crossedGate ||
       before.lap !== after.lap || before.nextSector !== after.nextSector ||

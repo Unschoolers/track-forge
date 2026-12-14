@@ -65,7 +65,11 @@ export class CloudAccountSync {
     return this.rewardHistory?.owner === owner ? this.rewardHistory?.integrity ?? null : null
   }
 
-  async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, report?: CloudSyncProgress, accountOnly = false, reuseFresh = false): Promise<string> {
+  async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, { report, accountOnly = false, reuseFresh = false }: {
+    report?: CloudSyncProgress | undefined
+    accountOnly?: boolean | undefined
+    reuseFresh?: boolean | undefined
+  } = {}): Promise<string> {
     const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.() ?? undefined
     const history = this.createSyncHistory(owner)
     if (history) this.syncHistory = history
@@ -78,16 +82,16 @@ export class CloudAccountSync {
       phaseStarted = now
     }
     try {
-      const context = await this.connectCloudAccount(cloud, owner, explicit, accountOnly, reuseFresh, signal, report, history, phase)
+      const context = await this.connectCloudAccount(cloud, owner, explicit, { accountOnly, reuseFresh, signal, report, history, phase })
       if (accountOnly) {
         report?.(1, 'Account connected')
         return 'Cloud account initialized.'
       }
-      const expired = await this.syncQuestActivities(cloud, signal, report, context.checkAccount, history, phase)
-      const recoveredRewards = await this.syncEarnedRewards(cloud, explicit, signal, context.account, context.checkAccount, history, phase, report)
+      const expired = await this.syncQuestActivities(cloud, signal, report, { checkAccount: context.checkAccount, history, phase })
+      const recoveredRewards = await this.syncEarnedRewards(cloud, explicit, signal, { account: context.account, checkAccount: context.checkAccount, history, phase, report })
       context.checkAccount()
       this.rememberAccountSuccess(cloud, recoveredRewards)
-      const { result: libraryResult, fullSync } = await this.syncPersonalLibrary(explicit, signal, owner, context.account, context.checkAccount, history, phase, report)
+      const { result: libraryResult, fullSync } = await this.syncPersonalLibrary(explicit, signal, owner, { account: context.account, checkAccount: context.checkAccount, history, phase, report })
       let result = libraryResult
       if (recoveredRewards) result += ` · ${recoveredRewards} earned reward(s) recovered.`
       if (expired) this.dependencies.setNotice('Some pending activities expired at the daily reset.')
@@ -128,12 +132,14 @@ export class CloudAccountSync {
     cloud: CloudProgressPort,
     owner: string | undefined,
     explicit: boolean,
-    accountOnly: boolean,
-    reuseFresh: boolean,
-    signal: AbortSignal | undefined,
-    report: CloudSyncProgress | undefined,
-    history: CloudAccountSyncHistory | undefined,
-    phase: (name: string | null) => void,
+    { accountOnly, reuseFresh, signal, report, history, phase }: {
+      accountOnly: boolean
+      reuseFresh: boolean
+      signal: AbortSignal | undefined
+      report: CloudSyncProgress | undefined
+      history: CloudAccountSyncHistory | undefined
+      phase: (name: string | null) => void
+    },
   ): Promise<{ account: Awaited<ReturnType<CloudProgressPort['refresh']>>; checkAccount: () => void }> {
     signal?.throwIfAborted()
     phase('account')
@@ -157,9 +163,7 @@ export class CloudAccountSync {
     cloud: CloudProgressPort,
     signal: AbortSignal | undefined,
     report: CloudSyncProgress | undefined,
-    checkAccount: () => void,
-    history: CloudAccountSyncHistory | undefined,
-    phase: (name: string | null) => void,
+    { checkAccount, history, phase }: { checkAccount: () => void; history: CloudAccountSyncHistory | undefined; phase: (name: string | null) => void },
   ): Promise<number | undefined> {
     phase('quests')
     report?.(.2, 'Synchronizing quests')
@@ -175,11 +179,13 @@ export class CloudAccountSync {
     cloud: CloudProgressPort,
     explicit: boolean,
     signal: AbortSignal | undefined,
-    account: Awaited<ReturnType<CloudProgressPort['refresh']>>,
-    checkAccount: () => void,
-    history: CloudAccountSyncHistory | undefined,
-    phase: (name: string | null) => void,
-    report: CloudSyncProgress | undefined,
+    { account, checkAccount, history, phase, report }: {
+      account: Awaited<ReturnType<CloudProgressPort['refresh']>>
+      checkAccount: () => void
+      history: CloudAccountSyncHistory | undefined
+      phase: (name: string | null) => void
+      report: CloudSyncProgress | undefined
+    },
   ): Promise<number | undefined> {
     if (!explicit && !this.dependencies.canRunAutomaticSync()) return undefined
     if (!account.progress || !cloud.reconcileRewards) return 0
@@ -227,11 +233,13 @@ export class CloudAccountSync {
     explicit: boolean,
     signal: AbortSignal | undefined,
     owner: string | undefined,
-    account: Awaited<ReturnType<CloudProgressPort['refresh']>>,
-    checkAccount: () => void,
-    history: CloudAccountSyncHistory | undefined,
-    phase: (name: string | null) => void,
-    report: CloudSyncProgress | undefined,
+    { account, checkAccount, history, phase, report }: {
+      account: Awaited<ReturnType<CloudProgressPort['refresh']>>
+      checkAccount: () => void
+      history: CloudAccountSyncHistory | undefined
+      phase: (name: string | null) => void
+      report: CloudSyncProgress | undefined
+    },
   ): Promise<{ result: string; fullSync: boolean }> {
     const sync = this.dependencies.personalSync
     const inventoryResult = 'Cloud inventory and activities synchronized.'

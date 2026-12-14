@@ -145,14 +145,14 @@ export function bindRaceHudControls(view: ControlView, controls: RaceControlsPor
     setPressedIfChanged(throttle, input.throttle > 0)
   }
   const steeringBinding = bindRacePointer(
-    steering, 'steering', controls, updateControls,
-    sensitivity,
+    steering, 'steering', controls, { onChange: updateControls,
+    getSensitivity: sensitivity },
   )
-  const leftBinding = bindRacePointer(left, 'left', controls, updateControls)
-  const rightBinding = bindRacePointer(right, 'right', controls, updateControls)
-  const brakeBinding = bindRacePointer(brake, 'brake', controls, updateControls)
-  const throttleBinding = bindRacePointer(throttle, 'throttle', controls, updateControls)
-  const boostBinding = bindRacePointer(boost, 'boost', controls, updateControls)
+  const leftBinding = bindRacePointer(left, 'left', controls, { onChange: updateControls })
+  const rightBinding = bindRacePointer(right, 'right', controls, { onChange: updateControls })
+  const brakeBinding = bindRacePointer(brake, 'brake', controls, { onChange: updateControls })
+  const throttleBinding = bindRacePointer(throttle, 'throttle', controls, { onChange: updateControls })
+  const boostBinding = bindRacePointer(boost, 'boost', controls, { onChange: updateControls })
   const unbindLeftKeyboard = bindRaceButtonKeyboard(left, (key, pressed) => controls.setSteeringButtonKeyboard(-1, key, pressed), updateControls)
   const unbindRightKeyboard = bindRaceButtonKeyboard(right, (key, pressed) => controls.setSteeringButtonKeyboard(1, key, pressed), updateControls)
   const unbindBrakeKeyboard = bindRaceButtonKeyboard(brake, (key, pressed) => controls.setPedalKeyboard('brake', key, pressed), updateControls)

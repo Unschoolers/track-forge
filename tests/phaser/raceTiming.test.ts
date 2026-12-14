@@ -29,7 +29,7 @@ it('waits for the first submitted race frame and preserves visible local countdo
   const controller = { snapshot: () => ({ preferences: { pedalMode: 'auto' } }) }
   const controls = { consumeBoostRequest: () => false, snapshot: () => ({}) }
   const loop = { rawDelta: 4000 }
-  const scene = new RaceScene(controller as never, { advance, snapshot } as never, controls as never, {} as never)
+  const scene = new RaceScene(controller as never, { advance, snapshot } as never, controls as never, { geometry: {} as never })
   Object.assign(scene, { vehicleGraphics: {}, shadowGraphics: {}, upperVehicleGraphics: {}, effectGraphics: {}, lowerRaceEffects: {}, upperRaceEffects: {}, snapshot: {}, game: { loop, events: { once } } })
   const update = (mode: string, phase: string, rawDelta: number) => {
     loop.rawDelta = rawDelta

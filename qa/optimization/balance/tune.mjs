@@ -17,7 +17,7 @@ export async function tuneBalance({ pool, scenarios, holdoutScenarios, seeds, tr
   const records = []
   const baselineMap = baselines instanceof Map ? baselines : new Map(baselines.map(({ task, result }) => [trialKey(task), result]))
   const cachedBaseline = new Map()
-  const taskFor = (car, scenario, seed, mode, candidate, focusRole = 'player', playerCar = car) => ({
+  const taskFor = (car, scenario, seed, { mode, candidate, focusRole = 'player', playerCar = car }) => ({
     car, playerCar, focusRole, scenarioId: scenario.id, seed, mode, difficulty: 'hard',
     policyKind: 'driving', candidateId: candidate.id, changes: candidate.changes,
   })
@@ -36,7 +36,7 @@ export async function tuneBalance({ pool, scenarios, holdoutScenarios, seeds, tr
   }
   const base = car => ({ id: `balance-base-${car}`, changes: {} })
   const calibrationCases = (car, candidate) => scenarios.flatMap(scenario =>
-    seeds.map(seed => taskFor(car, scenario, seed, 'solo', candidate)))
+    seeds.map(seed => taskFor(car, scenario, seed, { mode: 'solo', candidate })))
   const calibrationBaselines = new Map()
   await Promise.all(DEFAULT_CARS.flatMap(car => calibrationCases(car, base(car)).map(async task => {
     calibrationBaselines.set(trialKey(task), await run(task, true))
@@ -60,16 +60,16 @@ export async function tuneBalance({ pool, scenarios, holdoutScenarios, seeds, tr
     const candidate = selected[index]
     if (!candidate) return { car, selected: null, validation: null }
     const pairs = await Promise.all(cases(car).map(async ({ scenario, seed, mode, role, player }) => {
-      const before = taskFor(car, scenario, seed, mode, base(car), role, player)
-      const after = taskFor(car, scenario, seed, mode, candidate, role, player)
+      const before = taskFor(car, scenario, seed, { mode, candidate: base(car), focusRole: role, playerCar: player })
+      const after = taskFor(car, scenario, seed, { mode, candidate, focusRole: role, playerCar: player })
       return Promise.all([run(before, true), run(after)])
     }))
     return { car, selected: candidate, validation: assessCandidate(pairs, { requireBenefit: false }) }
   }))
   // Combined overrides must be simulated together: rivals can interact.
   const combinedPairs = await Promise.all(DEFAULT_CARS.flatMap(car => cases(car).map(async ({ scenario, seed, mode, role, player }) => {
-    const before = taskFor(car, scenario, seed, mode, base(car), role, player)
-    const after = { ...taskFor(car, scenario, seed, mode, { id: `balance-combined-${car}`, changes: {} }, role, player),
+    const before = taskFor(car, scenario, seed, { mode, candidate: base(car), focusRole: role, playerCar: player })
+    const after = { ...taskFor(car, scenario, seed, { mode, candidate: { id: `balance-combined-${car}`, changes: {} }, focusRole: role, playerCar: player }),
       profileOverrides: selectedChanges }
     return Promise.all([run(before, true), run(after)])
   })))

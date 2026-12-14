@@ -117,8 +117,8 @@ export class NearbyPoseSync {
     // Do not burst after a stall; at most one fresh pose per update, separated
     // by at least half a period. Never queue while bridge admission is pending.
     if (this.startAt === null || !this.canSend(now, recipients)) return
-    const pose = encodePose(localSlot, this.sequence, this.recovery, vehicle, this.round,
-      Math.round(now - this.startAt))
+    const pose = encodePose(localSlot, this.sequence, this.recovery, { vehicle, round: this.round,
+      sampleTimeMs: Math.round(now - this.startAt) })
     this.sequence = (this.sequence + 1) & POSE_SEQUENCE_MASK
     if (!hostId) this.latestPoses.set(localSlot, { bytes: pose, receivedAt: now })
     const bytes = hostId ? pose : encodePoseBatch(

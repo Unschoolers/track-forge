@@ -166,8 +166,12 @@ function createPeriodTabs(available: (period: QuestPeriod) => readonly QuestRewa
 }
 
 function createQuestToolbar(ledger: QuestSnapshot['ledger'], pending: number, readyCans: number,
-  claimAll: QuestModalOptions['claimAll'], active: () => QuestPeriod, showCollection: () => void,
-  available: (period: QuestPeriod) => readonly QuestReward[]): HTMLElement {
+  { claimAll, active, showCollection, available }: {
+    claimAll: QuestModalOptions['claimAll']
+    active: () => QuestPeriod
+    showCollection: () => void
+    available: (period: QuestPeriod) => readonly QuestReward[]
+  }): HTMLElement {
   const toolbar = element('div', 'quest-toolbar')
   const collection = createMenuAction('My paints', 'quest-paint-collection', showCollection)
   collection.classList.add('quest-collection-action')
@@ -310,7 +314,7 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
     focusTarget?.focus({ preventScroll: true })
   }
   const tabs = createPeriodTabs(available, active, options.select)
-  const toolbar = createQuestToolbar(ledger, pending, readyCans, options.claimAll, tabs.active, () => showCollection(true), available)
+  const toolbar = createQuestToolbar(ledger, pending, readyCans, { claimAll: options.claimAll, active: tabs.active, showCollection: () => showCollection(true), available })
   appendQuestSyncStatus(questView, snapshot, options.reconnect)
   questView.append(toolbar, createWeeklyFeature(snapshot), tabs.element)
   frame.body.append(questView, collectionView)
@@ -336,8 +340,12 @@ function renderQuestModal(snapshot: QuestSnapshot, close: () => void, claim: (re
 }
 
 export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
-  selected?: QuestPeriod, select?: (period: QuestPeriod) => void,
-  claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void,
-  reconnect?: () => void, onClaimEvent?: (eventId: string) => void): HTMLElement {
+  { selected, select, claimAll, reconnect, onClaimEvent }: {
+    selected?: QuestPeriod | undefined
+    select?: ((period: QuestPeriod) => void) | undefined
+    claimAll?: ((requests: readonly QuestClaim[], period: QuestPeriod) => void) | undefined
+    reconnect?: (() => void) | undefined
+    onClaimEvent?: ((eventId: string) => void) | undefined
+  } = {}): HTMLElement {
   return renderQuestModal(snapshot, close, claim, { selected, select, claimAll, reconnect, onClaimEvent })
 }

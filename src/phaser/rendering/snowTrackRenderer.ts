@@ -37,7 +37,21 @@ export class SnowTrackRenderer {
   private clock = 0
   private uploadCarry = 0
 
-  constructor(private readonly scene: Phaser.Scene, private readonly geometry: TrackGeometry, quality: GraphicsQuality, private readonly night: boolean, private readonly roadCoverage: ((point: Vector2) => number) | undefined, private readonly environment: TrackEnvironmentId = 'grass', private readonly wet = false) {
+  private readonly night: boolean
+  private readonly roadCoverage: ((point: Vector2) => number) | undefined
+  private readonly environment: TrackEnvironmentId
+  private readonly wet: boolean
+
+  constructor(private readonly scene: Phaser.Scene, private readonly geometry: TrackGeometry, quality: GraphicsQuality, { night, roadCoverage, environment = 'grass', wet = false }: {
+    night: boolean
+    roadCoverage: ((point: Vector2) => number) | undefined
+    environment?: TrackEnvironmentId | undefined
+    wet?: boolean | undefined
+  }) {
+    this.night = night
+    this.roadCoverage = roadCoverage
+    this.environment = environment
+    this.wet = wet
     this.pixels = quality === 'high' ? SIZE : SIZE / 2
     this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   }
@@ -103,7 +117,7 @@ export class SnowTrackRenderer {
       if (oldest !== undefined) this.release(oldest)
     }
     const origin = { x: cell.x * SIZE, y: cell.y * SIZE }
-    const surface = createSnowTrackSurface(this.scene, key, this.pixels, SIZE, origin, this.night, profile)
+    const surface = createSnowTrackSurface(this.scene, key, this.pixels, { size: SIZE, origin, night: this.night, profile })
     const image = this.scene.add.image(origin.x, origin.y, surface.key).setOrigin(0)
       .setDisplaySize(SIZE, SIZE).setDepth(WORLD_RENDER_DEPTH.road + .45).setVisible(false)
     const chunk = { surface, image, profile, touched: this.clock, faded: this.clock }

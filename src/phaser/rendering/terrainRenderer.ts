@@ -76,9 +76,11 @@ export function renderTerrain(
   graphics: Phaser.GameObjects.Graphics,
   surface: TerrainSurface,
   night: boolean,
-  detail: TerrainPresentationDetail = 'full',
-  palette: EnvironmentPalette = night ? GRASS_ENVIRONMENT.night : GRASS_ENVIRONMENT.day,
-  regionalCache?: RegionalTerrainMeshCache,
+  { detail = 'full', palette = night ? GRASS_ENVIRONMENT.night : GRASS_ENVIRONMENT.day, regionalCache }: {
+    detail?: TerrainPresentationDetail | undefined
+    palette?: EnvironmentPalette | undefined
+    regionalCache?: RegionalTerrainMeshCache | undefined
+  } = {},
 ): void {
   renderTerrainPrimitives(graphics, buildTerrainPresentation(surface, detail, regionalCache), night, palette)
 }
@@ -302,9 +304,7 @@ export function renderTerrainImpactPreview(
   graphics: Phaser.GameObjects.Graphics,
   surface: TerrainSurface,
   roadSegments: readonly TerrainPreviewRoadSegment[],
-  night: boolean,
-  bounds: TerrainPreviewBounds,
-  palette?: EnvironmentPalette,
+  { night, bounds, palette }: { night: boolean; bounds: TerrainPreviewBounds; palette?: EnvironmentPalette | undefined },
 ): void {
   // Impact overlays only need one quad per terrain cell, not four.
   for (const primitive of buildTerrainPresentation(surface, 'overview')) {

@@ -62,7 +62,13 @@ function paintLampMirror(context: CanvasRenderingContext2D, lamp: LampPost, nigh
 /** One static, low-resolution atlas of actual reflected scenery artwork.
  * The wet-road shader performs clipping, ripple distortion and blending. */
 export function createPuddleReflectionTexture(scene: Phaser.Scene, key: string, plan: MaskPlan,
-  geometry: TrackGeometry, track: AuthoredScenery, environment: TrackEnvironmentId, night: boolean, maxSize: number): string | undefined {
+  { geometry, track, environment, night, maxSize }: {
+    geometry: TrackGeometry
+    track: AuthoredScenery
+    environment: TrackEnvironmentId
+    night: boolean
+    maxSize: number
+  }): string | undefined {
   const reflections = planPuddleReflections(geometry.ribbon, reflectionSources(track, environment))
   const lamps = buildLampPosts(geometry).filter(lamp => !lamp.bridge)
   if (!reflections.length && !lamps.length) return undefined

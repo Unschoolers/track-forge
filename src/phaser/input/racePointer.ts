@@ -31,9 +31,11 @@ export function bindRacePointer(
   target: HTMLElement,
   role: 'steering' | 'left' | 'right' | 'brake' | 'throttle' | 'boost',
   controls: RaceControlsPort,
-  onChange: () => void = () => undefined,
-  getSensitivity: () => SteeringSensitivity | undefined = () => 1,
-  canStart: () => boolean = () => true,
+  { onChange = () => undefined, getSensitivity = () => 1, canStart = () => true }: {
+    onChange?: (() => void) | undefined
+    getSensitivity?: (() => SteeringSensitivity | undefined) | undefined
+    canStart?: (() => boolean) | undefined
+  } = {},
 ): RacePointerBinding {
   const anchors = new Map<number, number>()
 

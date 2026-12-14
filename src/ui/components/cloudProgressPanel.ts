@@ -72,7 +72,7 @@ function createCloudDiagnosticsReport(account: CloudAccount | undefined, client:
 }
 
 function accountStatus(account: CloudAccount | undefined, client: CloudProgressPort,
-  info: CloudSyncInfo | undefined, error: string, busy: boolean, syncAvailable: boolean): string {
+  info: CloudSyncInfo | undefined, { error, busy, syncAvailable }: { error: string; busy: boolean; syncAvailable: boolean }): string {
   const connected = Boolean(account)
   const connection = client.connectionDiagnostics?.()
   const reconnect = client.requiresReconnect?.() ?? false
@@ -118,9 +118,13 @@ function connectedStatus(account: CloudAccount, info: CloudSyncInfo | undefined,
 }
 
 export function createCloudProgressPanel(client: CloudProgressPort, _local: QuestLedger | undefined,
-  syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void,
-  syncInfo?: () => CloudSyncInfo, subscribeSync?: (listener: () => void) => () => void,
-  registerCleanup?: (cleanup: () => void) => void, enableDeviceSync?: (owner: string) => void): HTMLElement {
+  syncDevice?: (recoverMissing?: boolean) => Promise<string>, { disableDeviceSync, syncInfo, subscribeSync, registerCleanup, enableDeviceSync }: {
+    disableDeviceSync?: (() => void) | undefined
+    syncInfo?: (() => CloudSyncInfo) | undefined
+    subscribeSync?: ((listener: () => void) => () => void) | undefined
+    registerCleanup?: ((cleanup: () => void) => void) | undefined
+    enableDeviceSync?: ((owner: string) => void) | undefined
+  } = {}): HTMLElement {
   const root = element('section', 'cloud-account')
   let account: CloudAccount | undefined = client.snapshot()
   let busy = false
@@ -153,8 +157,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     control.disabled = controlsDisabled
     parent.append(control)
   }
-  function createAccountHeader(status: string, syncing: boolean, failed: boolean, connected: boolean,
-    reconnect: boolean, serverUnavailable: boolean): HTMLElement {
+  function createAccountHeader(status: string, syncing: boolean, failed: boolean, { connected, reconnect, serverUnavailable }: {
+    connected: boolean
+    reconnect: boolean
+    serverUnavailable: boolean
+  }): HTMLElement {
     const row = element('div', 'cloud-account-row')
     const identity = element('div', 'cloud-account-identity')
     identity.append(element('h3', 'cloud-account-title', 'Google account'))
@@ -179,8 +186,12 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     return row
   }
   function appendAccountActions(menu: HTMLElement,
-    connected: boolean, failed: boolean, reconnect: boolean, serverUnavailable: boolean,
-    restorePending: boolean, setup: boolean): void {
+    connected: boolean, failed: boolean, { reconnect, serverUnavailable, restorePending, setup }: {
+      reconnect: boolean
+      serverUnavailable: boolean
+      restorePending: boolean
+      setup: boolean
+    }): void {
     appendDisconnectAction(menu, connected)
     appendDeletionAction(menu)
     appendReconnectAction(menu, reconnect, serverUnavailable || restorePending)
@@ -319,7 +330,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const restorePending = !connected && connection?.restorePending === true
     const setup = needsSyncSetup(account, Boolean(syncDevice), info)
     const menu = element('div', 'cloud-account-actions')
-    appendAccountActions(menu, connected, failed, reconnect, serverUnavailable, restorePending, setup)
+    appendAccountActions(menu, connected, failed, { reconnect, serverUnavailable, restorePending, setup })
     root.append(menu)
   }
   function renderDiagnostics(info: CloudSyncInfo | undefined): void {
@@ -336,10 +347,10 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const failed = hasCloudSyncFailure(info, connection, error)
     const reconnect = client.requiresReconnect?.() ?? false
     const serverUnavailable = !connected && accountServerUnavailable(connection)
-    const status = accountStatus(account, client, info, error, busy, Boolean(syncDevice))
+    const status = accountStatus(account, client, info, { error, busy, syncAvailable: Boolean(syncDevice) })
     // A scheduled automatic restore is pending work, not a failed reconnect.
     const reconnectRequired = reconnect && !connection?.restorePending
-    root.replaceChildren(createAccountHeader(status, syncing, failed, connected, reconnectRequired, serverUnavailable))
+    root.replaceChildren(createAccountHeader(status, syncing, failed, { connected, reconnect: reconnectRequired, serverUnavailable }))
     appendDeletionMessage()
     renderAccountActions(info)
     renderDiagnostics(info)

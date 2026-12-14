@@ -284,7 +284,7 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   const home = button('HOME', 'results-home', actions.home, 'button')
   const tune = actions.garage ? button('TUNE CAR', 'results-garage', actions.garage, 'button') : undefined
   if (actions.swap) {
-    appendSwapActions(frame, primary, secondary, actions.swap, { retry, ghost, home, tune }, nextAction, emphasis('swap'))
+    appendSwapActions(frame, primary, secondary, { swap: actions.swap, controls: { retry, ghost, home, tune }, nextAction, className: emphasis('swap') })
   } else {
     arrangeRaceActions({ primary, secondary }, nextAction, { share, ghost, retry })
     primary.append(home)
@@ -299,9 +299,7 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
 }
 
 function appendSwapActions(
-  frame: ModalFrame, primary: HTMLElement, secondary: HTMLElement, swap: NonNullable<ResultsActions['swap']>,
-  controls: { retry: HTMLElement; ghost: HTMLElement | undefined; home: HTMLElement; tune: HTMLElement | undefined },
-  nextAction: NextRaceAction, className: string,
+  frame: ModalFrame, primary: HTMLElement, secondary: HTMLElement, { swap, controls, nextAction, className }: { swap: NonNullable<ResultsActions['swap']>; controls: { retry: HTMLElement; ghost: HTMLElement | undefined; home: HTMLElement; tune: HTMLElement | undefined }; nextAction: NextRaceAction; className: string },
 ): void {
   frame.footer.classList.add('results-swap-footer')
   const open = button('SWAP CAR & RETRY', 'swap-car-and-retry', () => {

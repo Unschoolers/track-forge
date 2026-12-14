@@ -33,7 +33,7 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
       const target = eligiblePaintConversionTarget(ledger.paintGarage, ledger.inventory, car, color)
       const select = conversion && target
         ? () => conversion.select(group, car, color, target) : undefined
-      grid.append(createPaintCollectionTile(ledger, car, color, featured, owned, select))
+      grid.append(createPaintCollectionTile(ledger, car, color, { featured, owned, select }))
     }
     group.append(grid)
     groups.push(group)
@@ -47,7 +47,11 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
 }
 
 
-function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[number], color: typeof PAINT_IDS[number], featured: CarId | null, owned: boolean, select?: () => void): HTMLElement {
+function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[number], color: typeof PAINT_IDS[number], { featured, owned, select }: {
+  featured: CarId | null
+  owned: boolean
+  select?: (() => void) | undefined
+}): HTMLElement {
   const entry = PAINT_COLORS[color]
   const cost = paintUnlockCost(car, color)
   if (cost === undefined) throw new Error('Missing paint unlock cost')

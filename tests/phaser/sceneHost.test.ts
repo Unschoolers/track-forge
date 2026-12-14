@@ -42,8 +42,8 @@ describe('PhaserSceneHost', () => {
       document.createElement('div'),
       controller,
       raceSession,
-      {} as RaceControlsPort,
-      {} as TrackGeometryService,
+      { raceControls: {} as RaceControlsPort,
+      geometry: {} as TrackGeometryService },
     )
 
     host.start('home')

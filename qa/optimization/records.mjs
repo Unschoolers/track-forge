@@ -39,20 +39,8 @@ function passingMetrics(samples, vehicleId) {
   return { passing_seconds: Number(passingSeconds.toFixed(3)), pass_attempts: attempts }
 }
 
-/**
- * Project a genuine lane simulation into bounded, analysis-friendly rows.
- * Invalid input MUST surface as an error; never silently omit bad samples.
- */
-export function projectTrial(run, meta, { telemetry = false } = {}) {
-  requiredString(meta.candidateId, 'candidateId')
-  requiredString(meta.scenarioId, 'scenarioId')
-  requiredString(meta.driverCar, 'driverCar')
-  requiredString(meta.trackFingerprint, 'trackFingerprint')
-  if (!Number.isInteger(meta.seed) || meta.seed < 0 ||
-    !validNumber(meta.startRatio) || !validNumber(run.simulatedSeconds))
-    throw new Error('Invalid trial seed, start ratio or duration')
-  const id = runId(meta)
-  const base = {
+function trialMetadata(run, meta, id) {
+  return {
     schema_version: DIAGNOSTIC_SCHEMA_VERSION,
     trial_id: id,
     candidate_id: meta.candidateId,
@@ -73,6 +61,22 @@ export function projectTrial(run, meta, { telemetry = false } = {}) {
     laps_requested: run.laps,
     physics_revision: meta.physicsRevision ?? 'unknown',
   }
+}
+
+/**
+ * Project a genuine lane simulation into bounded, analysis-friendly rows.
+ * Invalid input MUST surface as an error; never silently omit bad samples.
+ */
+export function projectTrial(run, meta, { telemetry = false } = {}) {
+  requiredString(meta.candidateId, 'candidateId')
+  requiredString(meta.scenarioId, 'scenarioId')
+  requiredString(meta.driverCar, 'driverCar')
+  requiredString(meta.trackFingerprint, 'trackFingerprint')
+  if (!Number.isInteger(meta.seed) || meta.seed < 0 ||
+    !validNumber(meta.startRatio) || !validNumber(run.simulatedSeconds))
+    throw new Error('Invalid trial seed, start ratio or duration')
+  const id = runId(meta)
+  const base = trialMetadata(run, meta, id)
   const rows = run.vehicles.map(vehicle => {
     if (vehicle.finishedAt !== null && !validNumber(vehicle.finishedAt))
       throw new Error(`Invalid finish time for ${vehicle.vehicleId}`)

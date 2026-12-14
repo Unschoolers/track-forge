@@ -32,15 +32,15 @@ describe('Shared race preparation', () => {
     const modal = createRaceSetupModal(state, callbacks)
     expect(modal.querySelector('[data-action="setup-start-ranked"]')).toBeNull()
     const available = { ...state, rankedSetupAvailable: true }
-    createRaceSetupModal(available, callbacks, null, undefined, undefined, modal)
+    createRaceSetupModal(available, callbacks, null, { flyover: undefined, availableSetups: undefined, existing: modal })
     const control = modal.querySelector<HTMLButtonElement>('[data-action="setup-start-ranked"]')
     expect(control).not.toBeNull()
     control?.click()
     expect(callbacks.startRanked).toHaveBeenCalledOnce()
-    createRaceSetupModal({ ...available, rankedRun: { kind: 'issuing' } }, callbacks, null, undefined, undefined, modal)
+    createRaceSetupModal({ ...available, rankedRun: { kind: 'issuing' } }, callbacks, null, { flyover: undefined, availableSetups: undefined, existing: modal })
     expect(control?.disabled).toBe(true)
     expect(modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.disabled).toBe(true)
-    createRaceSetupModal(state, callbacks, null, undefined, undefined, modal)
+    createRaceSetupModal(state, callbacks, null, { flyover: undefined, availableSetups: undefined, existing: modal })
     expect(modal.querySelector('[data-action="setup-start-ranked"]')).toBeNull()
     expect(modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.disabled).toBe(false)
   })
@@ -72,7 +72,7 @@ describe('Shared race preparation', () => {
     weather?.click()
     expect(callbacks.weather).toHaveBeenCalledWith('thunderstorm')
     expect(callbacks.lighting).not.toHaveBeenCalled()
-    const updated = createRaceSetupModal({ ...state, raceWeather: 'thunderstorm' }, callbacks, null, undefined, undefined, modal)
+    const updated = createRaceSetupModal({ ...state, raceWeather: 'thunderstorm' }, callbacks, null, { flyover: undefined, availableSetups: undefined, existing: modal })
     expect(updated).toBe(modal)
     expect(row?.querySelector('[data-action="weather-toggle"]')).toBe(weather)
     expect(weather?.dataset.weather).toBe('thunderstorm')
@@ -86,10 +86,10 @@ describe('Shared race preparation', () => {
     const modal = createRaceSetupModal(state, callbacks)
     const pickup = modal.querySelector('[data-car="yellow"]')
     const ledger = { ...newQuestLedger(0), paintGarage: { yellow: { owned: ['blue'], equipped: 'blue' } } } as const
-    createRaceSetupModal({ ...state, quests: { ledger, error: null } }, callbacks, null, undefined, [], modal)
+    createRaceSetupModal({ ...state, quests: { ledger, error: null } }, callbacks, null, { flyover: undefined, availableSetups: [], existing: modal })
     expect(pickup?.getAttribute('aria-label')).toBe('Yellow, Blue paint')
     expect(pickup?.querySelector('.car-choice-paint')?.textContent).toBe('Blue paint')
-    createRaceSetupModal(state, callbacks, null, undefined, [], modal)
+    createRaceSetupModal(state, callbacks, null, { flyover: undefined, availableSetups: [], existing: modal })
     expect(modal.querySelector('[data-car="yellow"]')).toBe(pickup)
     expect(pickup?.hasAttribute('aria-label')).toBe(false)
     expect(pickup?.querySelector('.car-choice-paint')).toBeNull()
@@ -106,13 +106,13 @@ describe('Shared race preparation', () => {
         winningCars: ['blue'], hardWin: false, cleanFinish: false, beatPersonalGhost: false,
       } } },
     }
-    createRaceSetupModal({ ...state, career }, callbacks, null, undefined, [{ car: 'blue', laps: 2 }], modal)
+    createRaceSetupModal({ ...state, career }, callbacks, null, { flyover: undefined, availableSetups: [{ car: 'blue', laps: 2 }], existing: modal })
     expect(modal.querySelector('[data-car="blue"]')).toBe(blue)
     expect(blue?.querySelector('.setup-ghost-indicator')).not.toBeNull()
     expect(blue?.querySelector('.setup-mastery-indicator')).not.toBeNull()
     expect(blue?.title).toContain('Ghost available')
     expect(blue?.title).toContain('Won a race')
-    createRaceSetupModal(state, callbacks, null, undefined, [], modal)
+    createRaceSetupModal(state, callbacks, null, { flyover: undefined, availableSetups: [], existing: modal })
     expect(modal.querySelector('[data-car="blue"]')).toBe(blue)
     expect(blue?.querySelector('.setup-ghost-indicator')).toBeNull()
     expect(blue?.querySelector('.setup-mastery-indicator')).toBeNull()
@@ -130,15 +130,15 @@ describe('Shared race preparation', () => {
         winningCars: ['blue'], hardWin: true, cleanFinish: true, beatPersonalGhost: false,
       } } },
     }
-    const modal = createRaceSetupModal({ ...state, career }, callbacks, null, preview)
+    const modal = createRaceSetupModal({ ...state, career }, callbacks, null, { flyover: preview })
     const stars = preview.querySelector('.map-mastery')
     expect(stars?.querySelectorAll('[data-earned="true"]')).toHaveLength(3)
     expect(stars?.querySelectorAll('.mastery-star-slot')).toHaveLength(5)
-    createRaceSetupModal({ ...state, career }, callbacks, null, preview, undefined, modal)
+    createRaceSetupModal({ ...state, career }, callbacks, null, { flyover: preview, availableSetups: undefined, existing: modal })
     expect(preview.querySelector('.map-mastery')).toBe(stars)
-    createRaceSetupModal({ ...state, career: { ...career, owner: 'other', progress: { totalXp: 0, mastery: {} } } }, callbacks, null, preview, undefined, modal)
+    createRaceSetupModal({ ...state, career: { ...career, owner: 'other', progress: { totalXp: 0, mastery: {} } } }, callbacks, null, { flyover: preview, availableSetups: undefined, existing: modal })
     expect(preview.querySelectorAll('[data-earned="true"]')).toHaveLength(0)
-    createRaceSetupModal(state, callbacks, null, preview, undefined, modal)
+    createRaceSetupModal(state, callbacks, null, { flyover: preview, availableSetups: undefined, existing: modal })
     expect(preview.querySelector('.map-mastery')).toBeNull()
     expect(modal.querySelector('.race-flyover-panel')).toBe(preview)
   })
@@ -147,7 +147,7 @@ describe('Shared race preparation', () => {
     const preview = document.createElement('div')
     preview.className = 'race-flyover-panel'
     const career = { owner: 'player', readOnly: false, error: null, progress: { totalXp: 0, mastery: {} } }
-    createRaceSetupModal({ ...state, career }, { ...actions(), masteryEligible: false }, null, preview)
+    createRaceSetupModal({ ...state, career }, { ...actions(), masteryEligible: false }, null, { flyover: preview })
     expect(preview.textContent).toContain('Course too short for Career mastery')
     expect(preview.querySelector('.mastery-star-slot')).toBeNull()
   })
@@ -158,7 +158,7 @@ describe('Shared race preparation', () => {
       panel.className = 'race-flyover-panel'
       return panel
     }
-    const solo = createRaceSetupModal(state, actions(), null, preview())
+    const solo = createRaceSetupModal(state, actions(), null, { flyover: preview() })
     const nearby = {
       snapshot: () => ({
         phase: 'lobby', purpose: 'race', role: 'host', track: track.name,
@@ -220,7 +220,7 @@ describe('Ghost Race setup', () => {
   it('steps between valid laps in place and indicates saved car/lap combinations', () => {
     const callbacks = actions()
     const setups = [{ car: 'blue' as const, laps: 3 }, { car: 'red' as const, laps: 1 }]
-    const modal = createRaceSetupModal(state, callbacks, null, undefined, setups)
+    const modal = createRaceSetupModal(state, callbacks, null, { flyover: undefined, availableSetups: setups })
     const value = modal.querySelector<HTMLOutputElement>('[data-race-laps]')
     const plus = modal.querySelector<HTMLButtonElement>('[data-action="laps-increase"]')
     const minus = modal.querySelector<HTMLButtonElement>('[data-action="laps-decrease"]')
@@ -232,19 +232,19 @@ describe('Ghost Race setup', () => {
     plus?.click()
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 3 })
     const changed = { ...state, preferences: { ...state.preferences, raceLaps: 3 as const } }
-    expect(createRaceSetupModal(changed, callbacks, null, undefined, setups, modal)).toBe(modal)
+    expect(createRaceSetupModal(changed, callbacks, null, { flyover: undefined, availableSetups: setups, existing: modal })).toBe(modal)
     expect(modal.querySelector('[data-race-laps]')).toBe(value)
     expect(modal.querySelector('[data-action="laps-increase"]')).toBe(plus)
     expect(value?.querySelector('.setup-ghost-indicator')).not.toBeNull()
     expect(plus?.disabled).toBe(false)
     plus?.click()
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 4 })
-    createRaceSetupModal({ ...changed, preferences: { ...changed.preferences, raceLaps: 10 } }, callbacks, null, undefined, setups, modal)
+    createRaceSetupModal({ ...changed, preferences: { ...changed.preferences, raceLaps: 10 } }, callbacks, null, { flyover: undefined, availableSetups: setups, existing: modal })
     expect(value?.dataset.raceLaps).toBe('10')
     expect(plus?.disabled).toBe(true)
     minus?.click()
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 9 })
-    createRaceSetupModal({ ...changed, preferences: { ...changed.preferences, raceLaps: 1 } }, callbacks, null, undefined, setups, modal)
+    createRaceSetupModal({ ...changed, preferences: { ...changed.preferences, raceLaps: 1 } }, callbacks, null, { flyover: undefined, availableSetups: setups, existing: modal })
     expect(minus?.disabled).toBe(true)
     plus?.click()
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 2 })

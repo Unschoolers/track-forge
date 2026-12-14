@@ -50,20 +50,20 @@ export const CITYSCAPE_ENVIRONMENT: TrackEnvironmentDefinition = {
   scenery: {
     'city-trash-bin': art('Trash bin', 18, (night) => [
       // Shadow, body, and lid.
-      ellipse(4, 7, 14, 10, 0x141a19, 0.28),
+      ellipse(4, 7, 14, { radiusY: 10, color: 0x141a19, alpha: 0.28 }),
       rect(-9, -11, 18, 22, night ? 0x384d4c : 0x496d5c),
       rect(-11, -12, 22, 5, night ? 0x657675 : 0x819789),
     ]),
     'city-bus-stop': art('Bus stop', 35, (night) => [
       // Shadow, shelter, glass roof, and canopy edge.
-      ellipse(4, 9, 32, 17, 0x141a19, 0.25),
+      ellipse(4, 9, 32, { radiusY: 17, color: 0x141a19, alpha: 0.25 }),
       rect(-28, -13, 56, 26, night ? 0x566a70 : 0xa7b6ad),
       rect(-23, -9, 46, 17, night ? 0x354e59 : 0x80a5a9),
       rect(-28, -14, 56, 5, night ? 0x758287 : 0xc4c6b9),
     ]),
     'city-house': art('House', 46, (night) => [
       // Shadow, walls, pitched roof, and doorway.
-      ellipse(6, 12, 40, 29, 0x141a19, 0.25),
+      ellipse(6, 12, 40, { radiusY: 29, color: 0x141a19, alpha: 0.25 }),
       rect(-32, -25, 64, 50, night ? 0x776b60 : 0xd1c4a5),
       polygon(
         [
@@ -80,7 +80,7 @@ export const CITYSCAPE_ENVIRONMENT: TrackEnvironmentDefinition = {
     ]),
     'city-building': art('Building', 58, (night) => [
       // Shadow and stepped rooftop layers.
-      ellipse(7, 13, 51, 39, 0x141a19, 0.28),
+      ellipse(7, 13, 51, { radiusY: 39, color: 0x141a19, alpha: 0.28 }),
       rect(-43, -35, 86, 70, night ? 0x616c70 : 0xb2b4aa),
       rect(-36, -28, 72, 56, night ? 0x45545b : 0x8e9d9b),
       rect(-30, -22, 60, 44, night ? 0x6b7777 : 0xb9c2b8),
@@ -111,8 +111,8 @@ export const CITYSCAPE_ENVIRONMENT: TrackEnvironmentDefinition = {
       const x = random() * 256
       const y = random() * 256
       const size = 0.7 + random() * 1.7
-      shapes.push(ellipse(x, y, size * 1.3, size * 0.7,
-        i % 3 === 0 ? dark : speck, night ? 0.26 : 0.25))
+      shapes.push(ellipse(x, y, size * 1.3, { radiusY: size * 0.7,
+        color: i % 3 === 0 ? dark : speck, alpha: night ? 0.26 : 0.25 }))
     }
     for (let i = 0; i < 9; i++) {
       const x = 10 + random() * 230
