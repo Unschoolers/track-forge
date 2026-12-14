@@ -7,6 +7,10 @@ on:
         description: 'Version code already available to all supported Play users'
         type: string
         required: true
+      aab_run_id:
+        description: 'Successful Google Play AAB workflow run ID for the uploaded version'
+        type: string
+        required: true
       published:
         description: 'Confirmed full Google Play availability (not an AAB artifact or staged rollout)'
         type: boolean
@@ -27,6 +31,7 @@ jobs:
     environment: azure-prod
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
       APP_NAME: trackforge-api-prod
@@ -37,6 +42,18 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify compatible signed AAB build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AAB_RUN_ID: ${{ inputs.aab_run_id }}
+        run: |
+          [[ "$AAB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AAB_RUN_ID" > "$RUNNER_TEMP/play-build.json"
+          source=$(node scripts/verify-play-promotion.mjs "$RUNNER_TEMP/play-build.json" "$VERSION_CODE" "$GITHUB_REPOSITORY")
+          git merge-base --is-ancestor "$source" HEAD
+          git merge-base --is-ancestor e3fd45ba8eea8514050a37004d1851cc36151826 "$source"
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
