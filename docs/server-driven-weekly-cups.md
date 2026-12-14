@@ -37,3 +37,9 @@ Default auto-rotation is resolved on the server, freezes each published week, an
 4. On storage/network failure fail closed for ranked admission and reward mutations. Offline practice uses a validated cached revision and cannot become a ranked result for a stale event. Rollback must preserve published revisions and grants; never silently revert to the bundled calendar for a remote week.
 
 Verification: focused domain and API tests, component tests, frontend/backend required gates, owner/non-owner deployed checks, migration dry-run/apply parity, simultaneous first score and replace, stale cached Cup, previous-week settlement, and actual mobile practice. Keep publishing unavailable until the full release contract is proven.
+
+## Server consumer integration
+
+The configuration endpoint, leaderboard car selection, round/ghost validation and podium settlement resolve the selected persisted snapshot. During compatibility rollout, only a genuinely absent week manifest uses the bundled definition; storage errors propagate. Future-only manifest initialization remains necessary until a safe active legacy-week migration exists. Published results require complete solo recordings and the exact `cupRevision` before the atomic admission lock. Existing bundled submissions remain compatible. Published racer-card awards retain the server-issued revision so their featured car is not rejected by the bundled calendar decoder; this field is metadata, not a client grant credential. Only the verified settlement path grants awards.
+
+This does not activate remote publishing. Before cutover, client garage/round/resume and submission integration, exact remote course/ghost revision verification, paint/progression consumers, tested owner publication, legacy fallback retirement and version floor must be completed. Do not activate a manifest for an existing legacy week with results.
