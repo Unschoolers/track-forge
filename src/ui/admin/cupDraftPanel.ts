@@ -195,28 +195,30 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     draftId.value = row.id
     draftId.readOnly = true
     draftId.addEventListener('focus', () => draftId.select())
-    detail.append(readiness, field('Private draft ID · paste in game Championship', draftId))
+    detail.append(readiness, element('p', 'admin-muted', 'To test this Cup, copy the ID below, open Championship → Admin · Cup practice in the game, complete all three rounds and save the practice receipt. No track downloads or imports are needed.'), field('Private draft ID', draftId))
     const actions = element('div', 'admin-actions')
+    const copyStatus = element('p', 'admin-muted')
+    copyStatus.setAttribute('role', 'status')
+    actions.append(button('Copy practice ID', 'admin-cup-copy-practice-id', () => {
+      draftId.focus()
+      draftId.select()
+      if (!navigator.clipboard?.writeText) { copyStatus.textContent = 'ID selected. Use your device’s Copy action.'; return }
+      void navigator.clipboard.writeText(row.id).then(() => { copyStatus.textContent = 'Practice ID copied.' }, () => {
+        copyStatus.textContent = 'ID selected. Use your device’s Copy action.'
+      })
+    }, 'tf-menu-action'))
+    const exports = element('details')
+    exports.append(element('summary', 'admin-muted', 'Optional individual track exports'))
+    const exportActions = element('div', 'admin-actions')
     for (const [index, track] of row.tracks.entries()) {
-      actions.append(button('Download round ' + (index + 1), 'admin-cup-download-' + index, () => { void run(async () => {
+      exportActions.append(button('Download round ' + (index + 1), 'admin-cup-download-' + index, () => { void run(async () => {
         const value = await request({ action: 'open', id: row.id }) as { files?: unknown }
         if (!current()) return
         if (!Array.isArray(value.files) || typeof value.files[index] !== 'string') throw new Error('Missing frozen track export.')
         download(value.files[index], 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
       }) }, 'tf-menu-action'))
     }
-    actions.append(button('Download ordered practice set', 'admin-cup-practice', () => { void run(async () => {
-      const value = await request({ action: 'open', id: row.id }) as { files?: unknown }
-      if (!current()) return
-      if (!Array.isArray(value.files) || value.files.length !== 3 || value.files.some(file => typeof file !== 'string'))
-        throw new Error('Missing frozen track exports.')
-      for (const [index, track] of row.tracks.entries()) {
-        const content = value.files[index]
-        if (typeof content !== 'string') throw new Error('Missing frozen track export for round ' + (index + 1) + '.')
-        download(content, 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
-      }
-      status.textContent = 'Download requests sent in Cup order. If your browser blocks multiple downloads, use the individual round buttons above. Practice each round manually; no completion is recorded.'
-    }) }, 'tf-menu-action'))
+    exports.append(exportActions)
     actions.append(button('Delete draft', 'admin-cup-delete', () => {
       if (busy || !current() || !window.confirm('Permanently delete private draft ' + row.definition.title + '?')) return
       void run(async () => {
@@ -228,7 +230,12 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     actions.append(button('Check publication readiness', 'admin-cup-preflight', () => { void run(async () => {
       preflight.replaceChildren()
       const value = await request({ action: 'publication-preview', id: row.id })
-      if (current()) preflight.replaceChildren(publicationPreview(value, row.id, applyPublication))
+      if (current()) {
+        const result = publicationPreview(value, row.id, applyPublication)
+        preflight.replaceChildren(result)
+        if (value && typeof value === 'object' && 'practiceRecorded' in value)
+          readiness.textContent = value.practiceRecorded === true ? '3 frozen rounds · practice recorded' : '3 frozen exports validated · practice: not recorded'
+      }
     }) }, 'tf-menu-action'))
     actions.append(button('Check practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
       const value = await request({ action: 'practice-receipt', id: row.id })
@@ -240,7 +247,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
         throw new Error('Invalid practice receipt response.')
       readiness.textContent = '3 frozen rounds · practice recorded ' + new Date(value.receipt.recordedAt).toLocaleString()
     }) }, 'tf-menu-action'))
-    detail.append(actions, preflight)
+    detail.append(actions, copyStatus, preflight, exports)
     return detail
   }
   async function load() {

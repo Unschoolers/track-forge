@@ -23,7 +23,7 @@ it('starts private and never exposes a publish action; rejects deletion without 
   } finally { confirmation.mockRestore() }
 })
 
-it('shows drafts in schedule order and downloads frozen practice tracks in round order', async () => {
+it('shows drafts in schedule order and keeps individual exports separate from in-game practice', async () => {
   const id = 'b'.repeat(64)
   const tracks = ['one', 'two', 'three'].map((name, index) => ({ name, revision: String(index + 1).repeat(64) }))
   const row = (date: string, title: string) => ({ id: id, definition: { title, id: title.toLowerCase(), date, car: 'green' }, tracks })
@@ -42,11 +42,15 @@ it('shows drafts in schedule order and downloads frozen practice tracks in round
     expect(rounds.map(round => [...round.children].map(child => child.textContent).join(' '))).toEqual([
       'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three', 'ROUND 1 one', 'ROUND 2 two', 'ROUND 3 three',
     ])
-    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-practice"]')?.click()
-    await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(3))
+    expect(panel.element.querySelector('[data-action="admin-cup-practice"]')).toBeNull()
+    expect(panel.element.textContent).toContain('No track downloads or imports are needed.')
+    expect(panel.element.querySelector('[data-action="admin-cup-copy-practice-id"]')).not.toBeNull()
+    for (let index = 0; index < 3; index++) {
+      panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-download-' + index + '"]')?.click()
+      await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(index + 1))
+      await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-download-' + index + '"]')?.disabled).toBe(false))
+    }
     expect(request).toHaveBeenCalledWith({ action: 'open', id })
-    expect(panel.element.textContent).toContain('Download requests sent in Cup order.')
-    expect(panel.element.textContent).toContain('If your browser blocks multiple downloads, use the individual round buttons above.')
     expect(panel.element.querySelectorAll('[data-action^="admin-cup-download-"]')).toHaveLength(6)
     expect(click.mock.instances.map(anchor => (anchor as HTMLAnchorElement).download)).toEqual([
       'round-1-111111111111.trackforge.json', 'round-2-222222222222.trackforge.json', 'round-3-333333333333.trackforge.json',
