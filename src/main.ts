@@ -80,11 +80,10 @@ sessionStorage.removeItem(TRACK_LIBRARY_RECOVERY_SESSION_KEY)
 if (!trackStore.isInRecoveryMode()) {
   // Retire untouched system copies only. Never erase changed art or track data.
   for (const track of trackStore.list()) {
-    if (isUntouchedLegacyStarter(track) &&
-        (track.origin === 'seeded' || track.id === SYSTEM_STARTER_TRACK_ID ||
-         (!track.origin && !track.creator && track.id.startsWith('starter-')))) {
-      if (!await trackStore.remove(track.id)) console.error('Could not remove the retired starter circuit.')
-    }
+    if (!isUntouchedLegacyStarter(track) ||
+        !(track.origin === 'seeded' || track.id === SYSTEM_STARTER_TRACK_ID ||
+          (!track.origin && !track.creator && track.id.startsWith('starter-')))) continue
+    if (!await trackStore.remove(track.id)) console.error('Could not remove the retired starter circuit.')
   }
 }
 
