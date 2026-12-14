@@ -15,6 +15,7 @@ import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind
 import { isVintageSkinState, type VintageSkinState } from '@/domain/progression/vehicleSkins'
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import type { RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
 import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/trackDiscovery'
@@ -235,6 +236,7 @@ export interface CloudProgressPort {
     action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void>
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]): Promise<CupMutationResult>
   weeklyCupConfiguration?(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration>
+  weeklyCupCourse?(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
