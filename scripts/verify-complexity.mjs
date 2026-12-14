@@ -108,7 +108,7 @@ const checker = new ESLint({
       rules: {
         complexity: ['error', { max: limit, variant: 'classic' }],
         'max-lines': ['error', fileLineLimit],
-        'max-lines-per-function': ['warn', { max: 80, skipBlankLines: true, skipComments: true }],
+        'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
         'max-depth': ['error', 3],
         'max-params': ['error', 5],
         'max-nested-callbacks': ['error', 3],
@@ -175,7 +175,7 @@ if (!probe?.messages.some(message => message.ruleId === 'max-params' && message.
   throw new Error('Quality severity self-check failed.')
 }
 
-// Exercise each promoted rule with the real scoped configuration.
+// Exercise each promoted rule globally and with the real scoped configuration.
 const strictProbeSource = [
   'function example(a, b, c, d, e, f) {',
   'if (a) { if (b) { if (c) { if (d) { return e } } } }',
@@ -183,7 +183,7 @@ const strictProbeSource = [
   '}',
 ].join('\n')
 const strictRules = ['max-lines-per-function', 'max-depth', 'max-params']
-for (const path of strictQualityPaths) {
+for (const path of ['src/quality-probe.ts', ...strictQualityPaths]) {
   const filePath = sourceExtension.test(path) ? path : `${path}/quality-probe.ts`
   const [strictProbe] = await checker.lintText(strictProbeSource, { filePath })
   if (strictProbe?.messages.some(message => message.fatal) ||
