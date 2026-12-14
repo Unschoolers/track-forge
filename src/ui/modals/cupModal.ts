@@ -6,7 +6,7 @@ import { racerArtwork } from '@/presentation/racerArtwork'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { RewardIntegrity } from '@/domain/progression/rewards'
-import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupDisplayTitle, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -103,7 +103,7 @@ function cupMenuContent(state: AppSnapshot) {
   const menu = activeMenu(state.weeklyCupMenu, now, nominal)
   const verified = menu?.status === 'ready' ? menu : undefined
   const weekId = verified?.week ?? nominal
-  const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow } :
+  const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow, title: cupDisplayTitle(verified.configuration) } :
     (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
   const extraReward = weekly?.extraReward
   const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
@@ -181,7 +181,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const count = cupRoundCount(checkpoint)
       const completed = checkpoint.rounds.length
       progress.append(element('span', 'cup-eyebrow', 'In progress'),
-        element('h3', 'cup-progress-title', checkpoint.weeklyConfiguration?.snapshot.title ?? cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
+        element('h3', 'cup-progress-title', checkpoint.weeklyConfiguration ? cupDisplayTitle(checkpoint.weeklyConfiguration) : cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
         element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
       const meter = element('div', 'cup-progress-meter')
       meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')

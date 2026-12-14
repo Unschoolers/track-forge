@@ -4,6 +4,7 @@ import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
 import { previewEarlyCupAdvance } from './adminCupAdvancePreview.js'
 import { executeEarlyCupAdvance } from './adminCupAdvance.js'
+import { editActiveCupEnd } from './adminCupEndEdit.js'
 
 export async function adminCupAdvanceHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
@@ -14,7 +15,11 @@ export async function adminCupAdvanceHandler(request: HttpRequest, context: Invo
     await authorizeModerator(request)
     const config = getConfig()
     if (request.method === 'GET') return response(200, await previewEarlyCupAdvance(config, Date.now()), origin)
-    if (request.method === 'POST') return response(200, await executeEarlyCupAdvance(config, await readBody(request, 4096)), origin)
+    if (request.method === 'POST') {
+      const body = await readBody(request, 4096)
+      const result = body.action === 'edit-end-date' ? await editActiveCupEnd(config, body) : await executeEarlyCupAdvance(config, body)
+      return response(200, result, origin)
+    }
     throw new HttpError(405, 'Method not allowed.')
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

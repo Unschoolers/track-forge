@@ -142,7 +142,7 @@ break
 
   private sameWeeklyMenu(configuration: WeeklyCupConfiguration): boolean {
     const menu = this.state.weeklyCupMenu
-    if (menu?.status !== 'ready' || menu.configuration.revision !== configuration.revision) return false
+    if (menu?.status !== 'ready' || menu.configuration.revision !== configuration.revision || menu.configuration.displayTitle !== configuration.displayTitle) return false
     const before = menu.configuration.effectiveWindow ?? menu.configuration.snapshot
     const after = configuration.effectiveWindow ?? configuration.snapshot
     return before.startsAt === after.startsAt && before.endsAt === after.endsAt

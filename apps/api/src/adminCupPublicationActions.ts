@@ -4,6 +4,8 @@ import { readCupDraft } from './adminCupDrafts.js'
 import { previewCupPublication } from './adminCupPublicationPreview.js'
 import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from './adminCupPublication.js'
+import { renamePublishedCup } from './weeklyCupManifestStore.js'
+import { cupDisplayTitle } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupPublicationReleasePolicy, requireCupPublicationRelease } from './cupPublicationRelease.js'
 
 export async function adminPublicationReadiness(config: ApiConfig, draft: CupDraft, now: number) {
@@ -17,6 +19,10 @@ export async function adminPublicationReadiness(config: ApiConfig, draft: CupDra
 }
 
 export async function mutateCupPublication(config: ApiConfig, body: Record<string, unknown>) {
+  if (body.action === 'rename-published') {
+    const manifest = await renamePublishedCup(config, body)
+    return { revision: manifest.revision, week: manifest.snapshot.week, title: cupDisplayTitle(manifest) }
+  }
   requireCupPublicationRelease(body)
   const manifest = body.action === 'cancel-scheduled' ? await cancelScheduledCup(config, body) :
     await publishCupDraft(config, await readCupDraft(config, body.id), body)

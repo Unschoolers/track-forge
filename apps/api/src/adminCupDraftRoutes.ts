@@ -38,7 +38,7 @@ export async function adminCupDraftHandler(request: HttpRequest, context: Invoca
       const manifest = await initializeAutomaticCup(config, body)
       return response(200, { revision: manifest.revision, week: manifest.snapshot.week, title: manifest.snapshot.title }, origin)
     }
-    if (body.action === 'publish' || body.action === 'cancel-scheduled') {
+    if (['publish', 'cancel-scheduled', 'rename-published'].some(action => action === body.action)) {
       return response(200, await mutateCupPublication(config, body), origin)
     }
     if (body.action === 'publication-preview' || body.action === 'practice-course') {

@@ -43,3 +43,15 @@ export function requireCupAdvanceRelease(body: Record<string, unknown>): void {
   if (!cupAdvanceReleasePolicy()) throw new HttpError(409, 'Release a compatible APK and EXE (and Play build if released) before advancing.')
   requireCupPublicationRelease(body)
 }
+
+export function cupCalendarReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupAdvanceReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_CALENDAR_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_CALENDAR_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupCalendarRelease(body: Record<string, unknown>): void {
+  if (!cupCalendarReleasePolicy()) throw new HttpError(409, 'Release and enforce the calendar-compatible APK and EXE before editing the end date.')
+  requireCupPublicationRelease(body)
+}

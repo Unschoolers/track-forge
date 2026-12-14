@@ -8,7 +8,7 @@ import { digest, isDigest } from './trackBackup.js'
 import { erasePublicTrackVote, publicTrackVoteId } from './trackMarketplace.js'
 import { isTrackShortCode } from '../../../src/domain/track/trackDiscovery.js'
 import { purgeFriendStep } from './friendRepository.js'
-import { isWeeklyCupId, weeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../src/domain/race/cupLeaderboard.js'
+import { isWeeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../src/domain/race/cupLeaderboard.js'
 import { weeklyBoardPartition } from './cupPodium.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
 import { withCupScoreWriter } from './cupScoreWriter.js'
@@ -127,9 +127,8 @@ async function purgeLegacyCup(context: PurgeContext): Promise<boolean> {
  * anonymized frozen rank distribution no longer depends on personal records. */
 async function eraseCupRank(context: PurgeContext, row: Row, board: string): Promise<void> {
   const { config, records } = context
-  const nominal = weeklyCupId(Date.now())
-  const week = [nominal, nominal + 7].find(id => isWeeklyCupId(id) && weeklyBoardPartition(id, SOLO_CUP_DIFFICULTY) === board)
-  if (week !== undefined && await activeCupWeek(config, Date.now()) === week) {
+  const week = await activeCupWeek(config, Date.now())
+  if (isWeeklyCupId(week) && weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY) === board) {
     await withCupScoreWriter(config, week, write => write(() => deleteOwned(records, row, board)))
   } else await deleteOwned(records, row, board)
 }
