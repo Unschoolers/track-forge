@@ -31,6 +31,13 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
         const podiumDone = performance.now()
         const entitlements = await captureReconciliation(() => reconcileRewardEntitlements(config, userId, now))
         const finished = performance.now()
+        if (!podium.ok && !entitlements.ok) {
+          const preservePodium = podium.error instanceof HttpError || !(entitlements.error instanceof HttpError)
+          const secondary = preservePodium ? entitlements : podium
+          if (!secondary.ok && !(secondary.error instanceof HttpError)) {
+            context.error('Secondary reward reconciliation failed', secondary.error instanceof Error ? secondary.error.name : 'Unknown error')
+          }
+        }
         if (!podium.ok && podium.error instanceof HttpError) throw podium.error
         if (!entitlements.ok && entitlements.error instanceof HttpError) throw entitlements.error
         if (!podium.ok) throw podium.error
