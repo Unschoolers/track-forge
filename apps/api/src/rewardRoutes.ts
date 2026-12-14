@@ -13,6 +13,31 @@ async function captureReconciliation<T>(operation: () => Promise<T>): Promise<Re
   catch (error) { return { ok: false, error } }
 }
 
+async function reconcileUserRewards(config: ReturnType<typeof getConfig>, userId: string, now: number, context: InvocationContext) {
+  const podiumStarted = performance.now()
+  const podium = await captureReconciliation(() => reconcilePodiumCandidates(config, userId, now))
+  const podiumDone = performance.now()
+  const entitlements = await captureReconciliation(() => reconcileRewardEntitlements(config, userId, now))
+  const finished = performance.now()
+  if (!podium.ok && !entitlements.ok) {
+    const preservePodium = podium.error instanceof HttpError || !(entitlements.error instanceof HttpError)
+    const secondary = preservePodium ? entitlements : podium
+    if (!secondary.ok && !(secondary.error instanceof HttpError)) {
+      context.error('Secondary reward reconciliation failed', secondary.error instanceof Error ? secondary.error.name : 'Unknown error')
+    }
+  }
+  if (!podium.ok && podium.error instanceof HttpError) throw podium.error
+  if (!entitlements.ok && entitlements.error instanceof HttpError) throw entitlements.error
+  if (!podium.ok) throw podium.error
+  if (!entitlements.ok) throw entitlements.error
+  return {
+    integrity: entitlements.value,
+    recovered: podium.value,
+    podiumMs: podiumDone - podiumStarted,
+    entitlementsMs: finished - podiumDone,
+  }
+}
+
 export function rewardHandler(action: 'accept' | 'reconcile') {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -27,27 +52,14 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
       const now = Date.now()
       if (action === 'reconcile') {
         const authenticated = performance.now()
-        const podium = await captureReconciliation(() => reconcilePodiumCandidates(config, userId, now))
-        const podiumDone = performance.now()
-        const entitlements = await captureReconciliation(() => reconcileRewardEntitlements(config, userId, now))
+        const reconciliation = await reconcileUserRewards(config, userId, now, context)
         const finished = performance.now()
-        if (!podium.ok && !entitlements.ok) {
-          const preservePodium = podium.error instanceof HttpError || !(entitlements.error instanceof HttpError)
-          const secondary = preservePodium ? entitlements : podium
-          if (!secondary.ok && !(secondary.error instanceof HttpError)) {
-            context.error('Secondary reward reconciliation failed', secondary.error instanceof Error ? secondary.error.name : 'Unknown error')
-          }
-        }
-        if (!podium.ok && podium.error instanceof HttpError) throw podium.error
-        if (!entitlements.ok && entitlements.error instanceof HttpError) throw entitlements.error
-        if (!podium.ok) throw podium.error
-        if (!entitlements.ok) throw entitlements.error
-        const integrity = entitlements.value
-        const reply = response(200, { ...integrity, recovered: integrity.recovered + podium.value }, origin)
+        const reply = response(200, { ...reconciliation.integrity,
+          recovered: reconciliation.integrity.recovered + reconciliation.recovered }, origin)
         const timing = [
           ['reward-auth', authenticated - started],
-          ['reward-podium', podiumDone - authenticated],
-          ['reward-entitlements', finished - podiumDone],
+          ['reward-podium', reconciliation.podiumMs],
+          ['reward-entitlements', reconciliation.entitlementsMs],
           ['reward-total', finished - started],
         ] as const
         return { ...reply, headers: { ...reply.headers,
