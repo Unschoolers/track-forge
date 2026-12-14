@@ -6,11 +6,13 @@ import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { getConfig, type ApiConfig } from './config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { HttpError, response } from './http.js'
+import { cupPublicationReleasePolicy } from './cupPublicationRelease.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 
 async function calendarSlot(config: ApiConfig, week: number, current: number): Promise<AdminCupCalendarSlot> {
   const manifest = await readCupManifest(config, week)
   if (manifest) return { admission: manifest.admission,
+    cancelAvailable: week > current && manifest.admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)),
     configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published', revision: manifest.revision, snapshot: manifest.snapshot } }
   const snapshot = weeklyCup(week)
   return { admission: week === current ? 'legacy' : 'automatic',
@@ -22,7 +24,7 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
   if (!isWeeklyCupId(currentWeek)) throw new HttpError(404, 'Weekly Cup calendar unavailable.')
   const slots = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek)))
-  return { currentWeek, slots }
+  return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy() }
 }
 
 export async function adminCupCalendarHandler(request: HttpRequest, context: InvocationContext) {
