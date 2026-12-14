@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { publicationPreview } from '@/ui/admin/cupPublicationPreview'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 
@@ -18,4 +18,21 @@ it('explains why a locked Cup cannot change and never exposes a publish button',
 it('rejects a preview for a different draft or an unsupported capability', () => {
   expect(() => publicationPreview(response, 'different')).toThrow('Invalid publication preview')
   expect(() => publicationPreview({ ...response, publicationAvailable: true }, id)).toThrow('Invalid publication preview')
+})
+
+it('publishes only the confirmed ready draft and exact current policy', () => {
+  const releasePolicy = { github: '4031.1', play: '1250600' }
+  const publish = vi.fn()
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  try {
+    const panel = publicationPreview({ ...response, target: { status: 'future' }, publicationAvailable: true,
+      practiceRecorded: true, releasePolicy }, id, publish)
+    const action = panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-publish"]')
+    expect(action).not.toBeNull()
+    action?.click()
+    expect(publish).not.toHaveBeenCalled()
+    action?.click()
+    expect(publish).toHaveBeenCalledWith({ action: 'publish', id, confirmed: id, revision: response.configuration.revision,
+      expectedRevision: null, releasePolicy, releaseVerified: true })
+  } finally { confirmation.mockRestore() }
 })
