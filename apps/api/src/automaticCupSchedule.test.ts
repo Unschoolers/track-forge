@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
+import { cupSnapshotRevision, historicalCupManifest } from './historicalCupManifest.js'
+import { createFutureCupManifest, readCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
+import { initializeAutomaticCup, maintainAutomaticCups } from './automaticCupSchedule.js'
+import { automaticCupScheduleTimer } from './automaticCupScheduleTimer.js'
+import { getConfig, type ApiConfig } from './config.js'
+import { HttpError } from './http.js'
+import type { InvocationContext, Timer } from '@azure/functions'
+
+vi.mock('@azure/functions', () => ({ app: { timer: vi.fn() } }))
+vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
+vi.mock('./weeklyCupManifestStore.js', () => ({ createFutureCupManifest: vi.fn(), readCupManifest: vi.fn() }))
+const config = {} as ApiConfig
+const current = WEEKLY_CUP_START + 28
+const now = current * 86400000 + 1000
+const next = current + 7
+const forecast = weeklyCup(next)
+const policy = { github: '4031.1', play: '1250600' }
+const confirmation = { week: next, confirmed: cupSnapshotRevision(forecast), releasePolicy: policy, releaseVerified: true }
+type Row = CupManifest & { _etag: string }
+const rows = new Map<number, Row>()
+function row(week: number, title?: string): Row {
+  const snapshot = { ...weeklyCup(week), ...(title ? { title } : {}) }
+  return { ...historicalCupManifest(week), admission: 'open', snapshot, revision: cupSnapshotRevision(snapshot), _etag: '1' }
+}
+beforeEach(() => {
+  rows.clear()
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', policy.github)
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', policy.play)
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(readCupManifest).mockImplementation(async (_config, week) => rows.get(week))
+  vi.mocked(createFutureCupManifest).mockImplementation(async (_config, snapshot) => {
+    if (rows.has(snapshot.week)) throw new HttpError(409, 'Cup already exists.')
+    const result = row(snapshot.week)
+    rows.set(snapshot.week, result)
+    return result
+  })
+})
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
+
+it('does not start managing the calendar before an explicit owner initialization', async () => {
+  expect(await maintainAutomaticCups(config, () => now)).toBe(0)
+  expect(createFutureCupManifest).not.toHaveBeenCalled()
+  await expect(initializeAutomaticCup(config, { ...confirmation, releaseVerified: false }, now)).rejects.toMatchObject({ status: 409 })
+  await expect(initializeAutomaticCup(config, { ...confirmation, week: current }, now)).rejects.toMatchObject({ status: 409 })
+  await expect(initializeAutomaticCup(config, { ...confirmation, confirmed: 'a'.repeat(64) }, now)).rejects.toMatchObject({ status: 409 })
+  expect(rows.size).toBe(0)
+  expect(await initializeAutomaticCup(config, confirmation, now)).toMatchObject({ snapshot: forecast, admission: 'open' })
+  expect(rows.has(current)).toBe(false)
+})
+
+it('keeps two future weeks populated and preserves any owner-selected Cup', async () => {
+  rows.set(current, { ...row(current), admission: 'locked' })
+  const selected = row(next, 'Owner Cup')
+  rows.set(next, selected)
+  expect(await maintainAutomaticCups(config, () => now)).toBe(2)
+  expect(rows.get(next)).toEqual(selected)
+  expect(rows.get(next + 7)?.snapshot).toEqual(weeklyCup(next + 7))
+  expect(createFutureCupManifest).toHaveBeenCalledTimes(1)
+  await maintainAutomaticCups(config, () => now)
+  expect(createFutureCupManifest).toHaveBeenCalledTimes(1)
+})
+
+it('continues from a pre-created next week without materializing an absent active legacy Cup', async () => {
+  rows.set(next, row(next))
+  expect(await maintainAutomaticCups(config, () => now)).toBe(2)
+  expect(rows.has(current)).toBe(false)
+  expect(rows.has(next + 7)).toBe(true)
+})
+
+it('preserves a competing publication and propagates errors when no winner exists', async () => {
+  rows.set(current, row(current))
+  const selected = row(next, 'Concurrent publication')
+  vi.mocked(createFutureCupManifest).mockImplementationOnce(async () => {
+    rows.set(next, selected)
+    throw new HttpError(409, 'Cup already exists.')
+  })
+  await maintainAutomaticCups(config, () => now)
+  expect(rows.get(next)).toEqual(selected)
+  await expect(initializeAutomaticCup(config, confirmation, now)).rejects.toMatchObject({ status: 409 })
+  rows.delete(next + 7)
+  vi.mocked(createFutureCupManifest).mockRejectedValueOnce(new Error('Storage unavailable'))
+  await expect(maintainAutomaticCups(config, () => now)).rejects.toThrow('Storage unavailable')
+})
+
+it('never initializes a week near or after its start', async () => {
+  const close = forecast.startsAt - 1000
+  rows.set(current, row(current))
+  await expect(initializeAutomaticCup(config, confirmation, close)).rejects.toMatchObject({ status: 409 })
+  await maintainAutomaticCups(config, () => close)
+  expect(rows.has(next)).toBe(false)
+  expect(rows.has(next + 7)).toBe(true)
+})
+
+it('does not access storage from the timer before both client floors are enforced', async () => {
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  await automaticCupScheduleTimer({} as Timer, { log: vi.fn() } as unknown as InvocationContext)
+  expect(getConfig).not.toHaveBeenCalled()
+  expect(readCupManifest).not.toHaveBeenCalled()
+})
