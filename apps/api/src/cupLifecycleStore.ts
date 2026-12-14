@@ -83,9 +83,9 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
   if (!state.committed || !decodeCupLifecycle(state) || (legacy && legacy.snapshot.week !== state.week))
     throw new Error('Invalid Cup closure transaction.')
   const document = row(state.week, state)
-  const operation = observed ? { operationType: 'Replace' as const, id: ID, ifMatch: observed.etag, resourceBody: document } :
-    { operationType: 'Create' as const, resourceBody: document }
-  const operations = legacy ? [operation, { operationType: 'Create' as const, resourceBody: legacy }] : [operation]
+  const operation = observed ? { operationType: 'Replace' as const, id: ID, ifMatch: observed.etag, resourceBody: { ...document } } :
+    { operationType: 'Create' as const, resourceBody: { ...document } }
+  const operations = legacy ? [operation, { operationType: 'Create' as const, resourceBody: { ...legacy } }] : [operation]
   try {
     const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.batch(operations, document.userId))
     if (successfulClosureBatch(result.result?.map(item => item.statusCode) ?? [], operations.length)) return
