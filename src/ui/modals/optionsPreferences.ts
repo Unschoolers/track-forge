@@ -31,7 +31,7 @@ export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, acti
     portrait.alt = 'Equipped racer'
     nameCopy.prepend(portrait)
     const rank = equippedRacerRank(avatar.car, state.quests)
-    if (rank) nameCopy.append(element('span', 'modal-subtitle', 'Racer card · World #' + rank))
+    if (rank) nameCopy.append(element('span', 'modal-subtitle', `Racer card · World #${rank}`))
   }
   nameRow.append(nameCopy, edit)
   profile.append(nameRow)
@@ -95,6 +95,30 @@ export function appendAudioOptions(frame: ModalFrame, state: AppSnapshot, action
   }
 }
 
+type PreferenceChoice<T> = { readonly value: T; readonly label: string; readonly action: string }
+
+function createPreferenceChoices<T>(options: {
+  readonly title: string
+  readonly ariaLabel?: string
+  readonly selected: T
+  readonly choices: readonly PreferenceChoice<T>[]
+  readonly select: (value: T) => void
+}): HTMLElement {
+  const section = createUiSurface('section', 'setup-section')
+  section.append(element('h3', 'setup-label', options.title))
+  const row = element('div', 'choice-row')
+  row.setAttribute('role', 'group')
+  row.setAttribute('aria-label', options.ariaLabel ?? options.title)
+  for (const { value, label, action } of options.choices) {
+    const selected = options.selected === value
+    const choice = button(label, action, () => options.select(value), `setup-choice${selected ? ' active' : ''}`)
+    choice.setAttribute('aria-pressed', String(selected))
+    row.append(choice)
+  }
+  section.append(row)
+  return section
+}
+
 export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
   frame.body.append(
     createToggleRow(
@@ -143,20 +167,14 @@ export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, acti
         }),
     ),
   )
-  const quality = createUiSurface('section', 'setup-section')
-  quality.append(element('h3', 'setup-label', 'GRAPHICS QUALITY'))
-  const qualityRow = element('div', 'choice-row')
-  qualityRow.setAttribute('role', 'group')
-  qualityRow.setAttribute('aria-label', 'Graphics quality')
-  for (const value of ['low', 'medium', 'high'] as const) {
-    const selected = (state.preferences.graphicsQuality ?? 'medium') === value
-    const choice = button(value.toUpperCase(), `graphics-quality-${value}`,
-      () => actions.preferences({ ...state.preferences, graphicsQuality: value }),
-      `setup-choice${selected ? ' active' : ''}`)
-    choice.setAttribute('aria-pressed', String(selected))
-    qualityRow.append(choice)
-  }
-  quality.append(qualityRow, element('p', 'modal-subtitle',
+  const quality = createPreferenceChoices({
+    title: 'GRAPHICS QUALITY',
+    ariaLabel: 'Graphics quality',
+    selected: state.preferences.graphicsQuality ?? 'medium',
+    choices: (['low', 'medium', 'high'] as const).map(value => ({ value, label: value.toUpperCase(), action: `graphics-quality-${value}` })),
+    select: graphicsQuality => actions.preferences({ ...state.preferences, graphicsQuality }),
+  })
+  quality.append(element('p', 'modal-subtitle',
     'Low: 1× and opaque menus · Medium: up to 2× · High: native display resolution. Race resolution applies next race.'))
   frame.body.append(quality)
 }
@@ -165,41 +183,28 @@ export function appendControlOptions(frame: ModalFrame, state: AppSnapshot, acti
   const controlChoices = <K extends 'steeringLayout' | 'steeringHand' | 'controlSize' | 'pedalMode'>(
     title: string, key: K, values: readonly NonNullable<AppSnapshot['preferences'][K]>[], fallback: NonNullable<AppSnapshot['preferences'][K]>,
   ): void => {
-    const section = createUiSurface('section', 'setup-section')
-    section.append(element('h3', 'setup-label', title))
-    const row = element('div', 'choice-row')
-    row.setAttribute('role', 'group')
-    row.setAttribute('aria-label', title)
-    for (const value of values) {
-      const selected = (state.preferences[key] ?? fallback) === value
-      const label = key === 'pedalMode' ? value === 'auto' ? 'AUTO-ACCELERATE' : 'MANUAL PEDALS' : value.toUpperCase()
-      const choice = button(label, `${key}-${value}`, () => actions.preferences({ ...state.preferences, [key]: value }), `setup-choice${selected ? ' active' : ''}`)
-      choice.setAttribute('aria-pressed', String(selected))
-      row.append(choice)
-    }
-    section.append(row)
-    frame.body.append(section)
+    frame.body.append(createPreferenceChoices({
+      title,
+      selected: state.preferences[key] ?? fallback,
+      choices: values.map(value => ({
+        value,
+        label: key === 'pedalMode' ? value === 'auto' ? 'AUTO-ACCELERATE' : 'MANUAL PEDALS' : value.toUpperCase(),
+        action: `${key}-${value}`,
+      })),
+      select: value => actions.preferences({ ...state.preferences, [key]: value }),
+    }))
   }
   controlChoices('Pedals', 'pedalMode', ['auto', 'manual'], 'auto')
   controlChoices('Steering layout', 'steeringLayout', ['drag', 'buttons'], 'drag')
   controlChoices('Steering hand', 'steeringHand', ['left', 'right'], 'left')
   controlChoices('Control size', 'controlSize', ['standard', 'large'], 'standard')
-  const steering = createUiSurface('section', 'setup-section')
-  steering.append(element('h3', 'setup-label', 'Steering sensitivity'))
-  const choices = element('div', 'choice-row')
-  choices.setAttribute('role', 'group')
-  choices.setAttribute('aria-label', 'Steering sensitivity')
-  for (const [label, value] of [['Low', 0.75], ['Normal', 1], ['High', 1.5]] as const) {
-    const selected = (state.preferences.steeringSensitivity ?? 1) === value
-    const choice = button(
-      label,
-      `steering-sensitivity-${label.toLowerCase()}`,
-      () => actions.preferences({ ...state.preferences, steeringSensitivity: value }),
-      `setup-choice${selected ? ' active' : ''}`,
-    )
-    choice.setAttribute('aria-pressed', String(selected))
-    choices.append(choice)
-  }
-  steering.append(choices)
+  const steering = createPreferenceChoices({
+    title: 'Steering sensitivity',
+    selected: state.preferences.steeringSensitivity ?? 1,
+    choices: ([['Low', 0.75], ['Normal', 1], ['High', 1.5]] as const).map(([label, value]) => ({
+      label, value, action: `steering-sensitivity-${label.toLowerCase()}`,
+    })),
+    select: steeringSensitivity => actions.preferences({ ...state.preferences, steeringSensitivity }),
+  })
   if (state.preferences.steeringLayout !== 'buttons') frame.body.append(steering)
 }
