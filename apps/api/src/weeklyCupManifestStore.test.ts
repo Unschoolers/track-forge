@@ -1,0 +1,108 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import type { ApiConfig } from './config.js'
+import { historicalCupManifest } from './historicalCupManifest.js'
+import { createFutureCupManifest, lockCupForResult, readCupManifest, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
+
+vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+const config = {} as ApiConfig
+const week = WEEKLY_CUP_START + 14
+const cup = weeklyCup(week)
+const before = cup.startsAt - 1000
+const active = cup.startsAt + 1000
+const changed = { ...cup, title: 'Alternate Cup' }
+
+type Row = { id: string; userId: string; _etag?: string }
+const rows = new Map<string, Row>()
+const key = (id: string, partition: string) => partition + '/' + id
+let version = 0
+const replace = vi.fn()
+const create = vi.fn()
+
+function save(row: Row) {
+  rows.set(key(row.id, row.userId), structuredClone({ ...row, _etag: String(++version) }))
+}
+
+beforeEach(() => {
+  rows.clear()
+  version = 0
+  vi.clearAllMocks()
+  create.mockImplementation(async (row: Row) => {
+    if (rows.has(key(row.id, row.userId))) throw { code: 409 }
+    save(row)
+    return {}
+  })
+  replace.mockImplementation(async (row: Row, options: { accessCondition: { condition: string } }) => {
+    if (rows.get(key(row.id, row.userId))?._etag !== options.accessCondition.condition) throw { code: 412 }
+    save(row)
+    return {}
+  })
+  vi.mocked(cosmosContainer).mockReturnValue({
+    items: { create },
+    item: (id: string, partition: string) => ({
+      read: async () => {
+        const resource = rows.get(key(id, partition))
+        if (!resource) throw { code: 404 }
+        return { resource: structuredClone(resource) }
+      },
+      replace,
+    }),
+  } as unknown as ReturnType<typeof cosmosContainer>)
+})
+
+it('initializes only future weeks and never overwrites a manifest on duplicate creation', async () => {
+  await expect(createFutureCupManifest(config, cup, active)).rejects.toMatchObject({ status: 409 })
+  expect(create).not.toHaveBeenCalled()
+  const original = await createFutureCupManifest(config, cup, before)
+  expect(await readCupManifest(config, week)).toMatchObject(original)
+  await expect(createFutureCupManifest(config, changed, before)).rejects.toMatchObject({ status: 409 })
+  expect(await readCupManifest(config, week)).toMatchObject(original)
+})
+
+it('replaces an unlocked active Cup, retains the original revision and rejects stale scores', async () => {
+  const original = await createFutureCupManifest(config, cup, before)
+  const updated = await replaceOpenCupManifest(config, original.revision, changed, active)
+  expect(updated.revision).not.toBe(original.revision)
+  expect(rows.get(key('revision:' + original.revision, original.userId))).toMatchObject({ snapshot: cup })
+  await expect(lockCupForResult(config, week, original.revision, active)).rejects.toMatchObject({ status: 409 })
+  await lockCupForResult(config, week, updated.revision, active)
+  expect(await readCupManifest(config, week)).toMatchObject({ revision: updated.revision, admission: 'locked' })
+  await lockCupForResult(config, week, updated.revision, active)
+  await expect(replaceOpenCupManifest(config, updated.revision, cup, active)).rejects.toMatchObject({ status: 409 })
+})
+
+it('serializes a simultaneous first score and admin replacement using the same ETag', async () => {
+  const original = await createFutureCupManifest(config, cup, before)
+  const results = await Promise.allSettled([
+    lockCupForResult(config, week, original.revision, active),
+    replaceOpenCupManifest(config, original.revision, changed, active),
+  ])
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+  const row = await readCupManifest(config, week)
+  if (results[0]?.status === 'fulfilled') {
+    expect(row).toMatchObject({ revision: original.revision, admission: 'locked' })
+  } else {
+    expect(row).toMatchObject({ snapshot: changed, admission: 'open' })
+  }
+})
+
+it('preserves completed history, rejects inactive score admission and never auto-creates an absent active week', async () => {
+  const history = historicalCupManifest(week - 7)
+  save(history)
+  expect(await readCupManifest(config, week - 7)).toMatchObject(history)
+  await expect(replaceOpenCupManifest(config, history.revision, history.snapshot, active)).rejects.toMatchObject({ status: 409 })
+  await expect(lockCupForResult(config, week - 7, history.revision, active)).rejects.toMatchObject({ status: 409 })
+  await expect(lockCupForResult(config, week, 'a'.repeat(64), active)).rejects.toMatchObject({ status: 409 })
+  expect(create).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
+})
+
+it('fails closed when the persisted revision does not match its snapshot', async () => {
+  const original = await createFutureCupManifest(config, cup, before)
+  const corrupted: CupManifest = { ...original, snapshot: changed }
+  save(corrupted)
+  await expect(readCupManifest(config, week)).rejects.toThrow('Invalid stored Cup manifest')
+  await expect(lockCupForResult(config, week, original.revision, active)).rejects.toThrow('Invalid stored Cup manifest')
+  expect(replace).not.toHaveBeenCalled()
+})
