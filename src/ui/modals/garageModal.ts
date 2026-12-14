@@ -286,7 +286,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const id = awardOutfit(award)
     const finish = () => {
       update()
-      outfitPanel.querySelector<HTMLButtonElement>('[data-action="' + trigger.dataset.action + '"]')?.focus()
+      outfitPanel.querySelector<HTMLButtonElement>(`[data-action="${trigger.dataset.action}"]`)?.focus()
       if (!award.revealed) actions.revealCard?.(award.week)
     }
     const canEquip = actions.outfit && !paintSnapshot?.readOnly && !paintSnapshot?.unavailable &&
