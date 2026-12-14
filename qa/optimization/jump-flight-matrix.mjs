@@ -73,8 +73,9 @@ function measureFlightTrial(runLaneCheck, path, scenario, trial) {
 }
 
 function flightTrials(cars, difficulties) {
+  const conditions = [1, 4331].flatMap(seed => ['solo', 'traffic'].map(mode => ({ seed, mode })))
   return cars.flatMap(car => difficulties.flatMap(difficulty =>
-    [1, 4331].flatMap(seed => ['solo', 'traffic'].map(mode => ({ car, difficulty, seed, mode })))))
+    conditions.map(condition => ({ car, difficulty, ...condition }))))
 }
 
 function summarizeOrdering(cars) {
