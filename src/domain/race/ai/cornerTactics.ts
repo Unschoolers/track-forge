@@ -28,20 +28,14 @@ export interface CornerTactics {
 }
 
 function readCornerPhase(past: number, near: number, peakNext: number) {
-  const approaching = Math.abs(peakNext) > Math.abs(near) * 1.3 && Math.abs(peakNext) > 0.03
+  const approaching = isApproaching(near, peakNext)
   // A sharp apex can fall away in the very next sample; that's still the
   // turning phase until curvature is *declining* relative to the approach.
-  const atApex = Math.abs(near) > 0.029 &&
-    Math.abs(near) >= Math.abs(past) * 0.85 &&
-    Math.abs(near) >= Math.abs(peakNext) * 0.85
+  const atApex = isAtApex(past, near, peakNext)
   // On very sharp corners all rotation can be concentrated at a single
   // path sample. The previous turn still matters after the instantaneous
   // apex: this is the exit phase, not another straight to attack at full gas.
-  const exiting = !atApex && (
-    (Math.abs(near) > 0.025 && Math.abs(peakNext) < Math.abs(near) * 0.62) ||
-    (Math.abs(past) > 0.055 && Math.abs(near) < Math.abs(past) * 0.5 &&
-      Math.abs(peakNext) < Math.abs(past) * 0.5)
-  )
+  const exiting = !atApex && isExiting(past, near, peakNext)
   const phase: CornerPhase = atApex ? 'turn'
     : approaching ? 'approach'
     : exiting ? 'exit'
@@ -50,6 +44,15 @@ function readCornerPhase(past: number, near: number, peakNext: number) {
     Math.abs(near) > 0.025 && Math.abs(peakNext) > 0.08
   const sign = Math.sign(reversal || approaching ? peakNext : exiting ? past : near)
   return { phase, reversal, sign, exiting }
+}
+
+function isApproaching(near: number, next: number): boolean { return Math.abs(next) > Math.abs(near) * 1.3 && Math.abs(next) > 0.03 }
+function isAtApex(past: number, near: number, next: number): boolean {
+  return Math.abs(near) > 0.029 && Math.abs(near) >= Math.abs(past) * 0.85 && Math.abs(near) >= Math.abs(next) * 0.85
+}
+function isExiting(past: number, near: number, next: number): boolean {
+  return (Math.abs(near) > 0.025 && Math.abs(next) < Math.abs(near) * 0.62) ||
+    (Math.abs(past) > 0.055 && Math.abs(near) < Math.abs(past) * 0.5 && Math.abs(next) < Math.abs(past) * 0.5)
 }
 
 function pursuitScaleForPhase(phase: CornerTactics['phase'], bend: number): number {

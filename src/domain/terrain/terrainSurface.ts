@@ -247,6 +247,43 @@ function turnPriority(
   return turn === 1 ? 0 : turn === 0 ? 1 : turn === 3 ? 2 : 3
 }
 
+function nextContourEdge(
+  current: BoundaryEdge,
+  candidates: readonly number[],
+  visited: ReadonlySet<number>,
+  edges: readonly BoundaryEdge[],
+): number | undefined {
+  return candidates.filter((candidate) => !visited.has(candidate))
+    .sort((leftIndex, rightIndex) => {
+      const left = edges[leftIndex]
+      const right = edges[rightIndex]
+      if (!left || !right) return leftIndex - rightIndex
+      return turnPriority(current, left) - turnPriority(current, right) || leftIndex - rightIndex
+    })[0]
+}
+
+function traceBoundary(first: BoundaryEdge, startIndex: number, edges: readonly BoundaryEdge[],
+  outgoing: ReadonlyMap<string, number[]>, visited: Set<number>): Vector2[] {
+  const points: Vector2[] = [first.start]
+  let currentIndex = startIndex
+  while (!visited.has(currentIndex)) {
+    visited.add(currentIndex)
+    const current = edges[currentIndex]
+    if (!current) break
+    points.push(current.end)
+    if (pointKey(current.end) === pointKey(first.start)) break
+    const next = nextContourEdge(
+      current,
+      outgoing.get(`${current.component}|${pointKey(current.end)}`) ?? [],
+      visited,
+      edges,
+    )
+    if (next === undefined) break
+    currentIndex = next
+  }
+  return points
+}
+
 /**
  * Traces exposed directed half-edges with the filled component on the right.
  * Component-qualified vertices prevent diagonal islands from being stitched
@@ -269,30 +306,7 @@ function traceContours(
     if (visited.has(startIndex)) continue
     const first = edges[startIndex]
     if (!first) continue
-    const points: Vector2[] = [first.start]
-    let currentIndex = startIndex
-    while (!visited.has(currentIndex)) {
-      visited.add(currentIndex)
-      const current = edges[currentIndex]
-      if (!current) break
-      points.push(current.end)
-      if (pointKey(current.end) === pointKey(first.start)) break
-      const next = (
-        outgoing.get(`${current.component}|${pointKey(current.end)}`) ?? []
-      )
-        .filter((candidate) => !visited.has(candidate))
-        .sort((leftIndex, rightIndex) => {
-          const left = edges[leftIndex]
-          const right = edges[rightIndex]
-          if (!left || !right) return leftIndex - rightIndex
-          return (
-            turnPriority(current, left) - turnPriority(current, right) ||
-            leftIndex - rightIndex
-          )
-        })[0]
-      if (next === undefined) break
-      currentIndex = next
-    }
+    const points = traceBoundary(first, startIndex, edges, outgoing, visited)
     if (points.length >= 4) {
       const last = points.at(-1)
       const closed =

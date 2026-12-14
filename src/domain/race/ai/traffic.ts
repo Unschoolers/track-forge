@@ -56,6 +56,30 @@ function isAheadCandidate(observation: TrafficObservation, atOpenStart: boolean)
   return !alongsideAtStart && signedDistance >= 0 && laneGap <= TRAFFIC_CLEARANCE
 }
 
+function projectedGap(vehicle: RaceVehicle, other: RaceVehicle, path: RoadPath, reversed: boolean): number {
+  const count = path.points.length
+  const indexAt = (index: number) =>
+    path.closed
+      ? (index + count) % count
+      : Math.max(0, Math.min(count - 1, index))
+  const before = path.points[indexAt(vehicle.pathIndex - 1)]
+  const after = path.points[indexAt(vehicle.pathIndex + 1)]
+  if (before && after) {
+    const dx = after.x - before.x
+    const dy = after.y - before.y
+    const tangentLength = Math.hypot(dx, dy)
+    if (tangentLength > 0) {
+      const projection =
+        (((other.x - vehicle.x) * dx + (other.y - vehicle.y) * dy) /
+          tangentLength) *
+        (reversed ? -1 : 1)
+      // Preserve the local signed gap, including side-by-side overlap.
+      return projection
+    }
+  }
+  return 0
+}
+
 function forwardDistance(
   vehicle: RaceVehicle,
   other: RaceVehicle,
@@ -78,26 +102,7 @@ function forwardDistance(
   // Traffic measures the physical gap, independent of the relocated lap line.
   const direct = (otherDistance - vehicleDistance) * (reversed ? -1 : 1)
   if (direct === 0 && vehicle.pathIndex === other.pathIndex) {
-    const count = path.points.length
-    const indexAt = (index: number) =>
-      path.closed
-        ? (index + count) % count
-        : Math.max(0, Math.min(count - 1, index))
-    const before = path.points[indexAt(vehicle.pathIndex - 1)]
-    const after = path.points[indexAt(vehicle.pathIndex + 1)]
-    if (before && after) {
-      const dx = after.x - before.x
-      const dy = after.y - before.y
-      const tangentLength = Math.hypot(dx, dy)
-      if (tangentLength > 0) {
-        const projection =
-          (((other.x - vehicle.x) * dx + (other.y - vehicle.y) * dy) /
-            tangentLength) *
-          (reversed ? -1 : 1)
-        // Preserve the local signed gap, including side-by-side overlap.
-        return projection
-      }
-    }
+    return projectedGap(vehicle, other, path, reversed)
   }
   return path.closed && direct < 0 ? direct + length : direct
 }

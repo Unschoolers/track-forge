@@ -381,6 +381,16 @@ function reconcileVehicleSupport(
     return vehicle.grounded && !waterContact ? { ...vehicle, waterRecoveryProtected: false } : vehicle
   }
   if (!waterContact) return vehicle
+  return recoverWaterContact(state, vehicle, previous, missedCheckpoint, events)
+}
+
+function recoverWaterContact(
+  state: RaceState,
+  vehicle: RaceVehicle,
+  previous: RaceVehicle | undefined,
+  missedCheckpoint: RaceState['missedCheckpoint'],
+  events: RaceEvent[],
+): RaceVehicle {
   if (vehicle.player ? missedCheckpoint : vehicle.missedCheckpoint) {
     return recoverMissedCheckpointAtWater(state, vehicle, previous, missedCheckpoint, events)
   }

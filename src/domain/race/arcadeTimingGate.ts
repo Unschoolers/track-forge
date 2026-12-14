@@ -78,6 +78,26 @@ function confirmedGateBypass(race: RaceState, previous: RaceVehicle, vehicle: Ra
     (!race.path.closed && finish || clearlyBeyondGate(race.path, position, vehicle, race.reversed))
 }
 
+function missedGateAfterMotion(
+  race: RaceState,
+  context: {
+    gate: number
+    position: number
+    pending: RaceState['missedCheckpoint']
+    crossedLine: boolean
+    onRoad: boolean
+    wasOnRoad: () => boolean
+    confirmedBypass: boolean
+  },
+): RaceState['missedCheckpoint'] {
+  const { gate, position, pending, crossedLine, onRoad, wasOnRoad, confirmedBypass } = context
+  const crossedOutsideRoad = crossedLine && (!onRoad || !wasOnRoad())
+  if ((!crossedOutsideRoad && !confirmedBypass) || pending) return pending
+  const geometry = roadGateGeometry(race.path, position)
+  if (!geometry) return undefined
+  return { gate, remainingSeconds: MISSED_GATE_GRACE_SECONDS, position: geometry.center }
+}
+
 function clearGridApproachAfterStartCrossing(
   race: RaceState,
   previous: RaceVehicle,
@@ -136,18 +156,10 @@ export function advanceArcadeTimingGate(
   // The infinite extension of a stripe can intersect the incoming asphalt
   // of a sharp bend. That alone is not a missed gate while still on the road.
   // A true off-road bypass or confirmed route progression remains a miss.
-  const crossedOutsideRoad = crossedLine && (!onRoad || !wasOnRoad())
-  if (!crossedOutsideRoad && !confirmedBypass) return { vehicle, missedCheckpoint: pending }
-  if (pending) return { vehicle, missedCheckpoint: pending }
-
-  const geometry = roadGateGeometry(path, position)
-  if (!geometry) return { vehicle, missedCheckpoint: undefined }
   return {
     vehicle,
-    missedCheckpoint: {
-      gate,
-      remainingSeconds: MISSED_GATE_GRACE_SECONDS,
-      position: geometry.center,
-    },
+    missedCheckpoint: missedGateAfterMotion(
+      race, { gate, position, pending, crossedLine, onRoad, wasOnRoad, confirmedBypass },
+    ),
   }
 }

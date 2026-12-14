@@ -245,6 +245,24 @@ function validAuthoredTreeSeason(command: EditorCommand): boolean {
   }
 }
 
+function trimClosedCircuit(state: EditorState): EditorState {
+  if (roadControlLength(state) <= MAX_ROAD_CONTROL_LENGTH) return state
+  const count = recoverableCircuitPointCount(state)
+  return count === undefined ? state : patchEditorState(state, { points: state.points.slice(0, count) })
+}
+
+function smoothRoadPoint(state: EditorState, repair: { index: number }): EditorState {
+  const point = state.points[repair.index]
+  if (!point) return state
+  const points = [...state.points]
+  points[repair.index] = {
+    ...point,
+    curve: 'smooth',
+    tension: 0.35,
+  }
+  return patchEditorState(state, { points })
+}
+
 function validateTreeCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
   if (command.type !== 'add-tree' && command.type !== 'move-tree') return undefined
   const position = command.type === 'add-tree' ? command.tree : command.position
@@ -564,20 +582,10 @@ const editorCommandHandlers: EditorCommandHandlers = {
   'apply-track-repair'(state, command) {
     const repair = command.repair
     if (repair.type === 'remove-road-after-closed-circuit') {
-      if (roadControlLength(state) <= MAX_ROAD_CONTROL_LENGTH) return state
-      const count = recoverableCircuitPointCount(state)
-      return count === undefined ? state : patchEditorState(state, { points: state.points.slice(0, count) })
+      return trimClosedCircuit(state)
     }
     if (repair.type === 'smooth-point') {
-      const point = state.points[repair.index]
-      if (!point) return state
-      const points = [...state.points]
-      points[repair.index] = {
-        ...point,
-        curve: 'smooth',
-        tension: 0.35,
-      }
-      return patchEditorState(state, { points })
+      return smoothRoadPoint(state, repair)
     }
     if (repair.type === 'remove-tree') {
       if (!state.trees[repair.index]) return state

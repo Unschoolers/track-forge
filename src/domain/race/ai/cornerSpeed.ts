@@ -53,6 +53,19 @@ export function sweepingPavementAllowance(path: RoadPath, index: number, reverse
 
   const count = path.points.length
   const direction = reversed ? -1 : 1
+  const scan = scanPavementSweep(path, index, direction)
+  const paved = count > 0 && scan.paved && hasRecentPavement(path, index, direction)
+  const sweep = 1 - clamp((scan.peakTurn - PAVEMENT_FULL_PACE_TURN) /
+    (PAVEMENT_BASE_PACE_TURN - PAVEMENT_FULL_PACE_TURN), 0, 1)
+  // Signed turn cancels through a switchback even though both bends need grip.
+  const directionChanges = scan.absoluteTurn - Math.abs(scan.netTurn)
+  const allowance = paved ? sweep * (1 - clamp(directionChanges / PAVEMENT_SWITCHBACK_TURN, 0, 1)) : 0
+  preview.set(key, allowance)
+  return allowance
+}
+
+function scanPavementSweep(path: RoadPath, index: number, direction: number) {
+  const count = path.points.length
   let paved = count > 0
   let peakTurn = 0
   let absoluteTurn = 0
@@ -60,30 +73,26 @@ export function sweepingPavementAllowance(path: RoadPath, index: number, reverse
   for (const offset of PAVEMENT_PREVIEW) {
     const rawIndex = index + direction * offset
     if (!path.closed && (rawIndex < 0 || rawIndex >= count)) break
-    const sample = path.points[((rawIndex % count) + count) % count]
-    if (sample?.surface !== 'street') {
-      paved = false
-      break
-    }
+    if (path.points[wrappedIndex(rawIndex, count)]?.surface !== 'street') { paved = false; break }
     const turn = turnAmountAt(path, rawIndex, 6)
     peakTurn = Math.max(peakTurn, Math.abs(turn))
     absoluteTurn += Math.abs(turn)
     netTurn += turn
   }
-  // Keep a margin through surface transitions in either travel direction.
+  return { paved, peakTurn, absoluteTurn, netTurn }
+}
+
+function hasRecentPavement(path: RoadPath, index: number, direction: number): boolean {
+  const count = path.points.length
   for (const offset of RECENT_SURFACE_SAMPLES) {
     const rawIndex = index - direction * offset
     if (!path.closed && (rawIndex < 0 || rawIndex >= count)) break
-    if (path.points[((rawIndex % count) + count) % count]?.surface !== 'street') paved = false
+    if (path.points[wrappedIndex(rawIndex, count)]?.surface !== 'street') return false
   }
-  const sweep = 1 - clamp((peakTurn - PAVEMENT_FULL_PACE_TURN) /
-    (PAVEMENT_BASE_PACE_TURN - PAVEMENT_FULL_PACE_TURN), 0, 1)
-  // Signed turn cancels through a switchback even though both bends need grip.
-  const directionChanges = absoluteTurn - Math.abs(netTurn)
-  const allowance = paved ? sweep * (1 - clamp(directionChanges / PAVEMENT_SWITCHBACK_TURN, 0, 1)) : 0
-  preview.set(key, allowance)
-  return allowance
+  return true
 }
+
+function wrappedIndex(index: number, count: number): number { return ((index % count) + count) % count }
 
 /** Wider steering targets work best where the road bends and grip stay consistent. */
 export function racingPavementAllowance(path: RoadPath, index: number, reversed: boolean): number {

@@ -89,18 +89,7 @@ function questSummary(quests: Record<string, unknown>): HTMLElement {
   return section
 }
 
-function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly unknown[], rawSeasonal: readonly unknown[]): HTMLElement {
-  const section = createUiSurface('section', 'admin-player-progression-block', 'dense')
-  section.append(element('h3', '', 'Racer collection'))
-  const cards = rawCards.flatMap(parseCard)
-  const cardGrid = createUiSurface('div', 'admin-player-card-grid', 'dense')
-  for (const card of cards.sort((a, b) => b.week - a.week).slice(0, RECENT_CARDS)) cardGrid.append(cardTile(card))
-  if (cards.length) {
-    const label = `${cards.length} racer card${cards.length === 1 ? '' : 's'}`
-    section.append(element('p', 'admin-muted admin-player-collection-count', label + (cards.length > RECENT_CARDS ? ` · latest ${RECENT_CARDS}` : '')))
-    section.append(cardGrid)
-  }
-  const seasonal = rawSeasonal.flatMap(parseSeasonalProgress)
+function appendSeasonProgress(section: HTMLElement, seasonal: Record<string, unknown>[]) {
   const rewardLabels = new Map<string, string>()
   for (const item of seasonal) {
     const entry = record(item)
@@ -119,6 +108,26 @@ function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly un
     }
     section.append(seasonSection)
   }
+  return rewardLabels
+}
+
+function appendRecentCards(section: HTMLElement, cards: RacerCardAward[]): void {
+  const cardGrid = createUiSurface('div', 'admin-player-card-grid', 'dense')
+  for (const card of cards.sort((a, b) => b.week - a.week).slice(0, RECENT_CARDS)) cardGrid.append(cardTile(card))
+  if (cards.length) {
+    const label = `${cards.length} racer card${cards.length === 1 ? '' : 's'}`
+    section.append(element('p', 'admin-muted admin-player-collection-count', label + (cards.length > RECENT_CARDS ? ` · latest ${RECENT_CARDS}` : '')))
+    section.append(cardGrid)
+  }
+}
+
+function collectionSummary(rawCards: readonly unknown[], rawOutfits: readonly unknown[], rawSeasonal: readonly unknown[]): HTMLElement {
+  const section = createUiSurface('section', 'admin-player-progression-block', 'dense')
+  section.append(element('h3', '', 'Racer collection'))
+  const cards = rawCards.flatMap(parseCard)
+  appendRecentCards(section, cards)
+  const seasonal = rawSeasonal.flatMap(parseSeasonalProgress)
+  const rewardLabels = appendSeasonProgress(section, seasonal)
   const outfits = canonicalOwnedOutfits(rawOutfits.filter(isCollectibleOutfit))
   if (outfits.length) {
     section.append(element('p', 'admin-muted admin-player-collection-count', `${outfits.length} owned outfits`))

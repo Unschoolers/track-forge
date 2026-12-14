@@ -18,6 +18,8 @@ const strictCognitivePaths = [
   'apps/api/src/**',
   'apps/api/validation/**',
   'src/application/**',
+  'src/domain/**',
+  'src/migrations/**',
   'src/ui/modals/trackMarketCard.ts',
   'src/ui/modals/trackMarketCatalog.ts',
   'src/ui/modals/trackMarketFilters.ts',

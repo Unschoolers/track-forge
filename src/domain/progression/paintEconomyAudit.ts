@@ -57,31 +57,34 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
     return issues
   }
   if (tx.sequence === 1) issues.push('opening')
-  if (tx.type === 'live-event-reward') {
-    if (!validLiveEventReward(tx.sourceId, tx.delta)) issues.push('live-event-reward')
-    return issues
-  }
-  if (tx.type === 'inbox-gift') {
-    if (!validGiftSource(tx.sourceId)) issues.push('gift-source')
-    const { total, negative } = rewardDelta(tx)
-    if (total < 1 || total > 100 || negative) issues.push('gift-amount')
-    return issues
-  }
-  if (tx.type === 'paint-conversion') {
-    if (!validPaintConversion(tx.sourceId, tx.delta)) issues.push('conversion-amount')
-    return issues
-  }
-  if (tx.type === 'driver-level-reward') {
-    if (!validDriverLevelReward(tx.sourceId, tx.delta, tx.driverLevels)) issues.push('driver-level-amount')
-    return issues
-  }
-  if (tx.type === 'quest-reward') {
-    appendQuestIssues(tx, issues)
-  } else {
-    const issue = purchaseIssue(tx)
-    if (issue) issues.push(issue)
-  }
+  appendTransactionTypeIssues(tx, issues)
   return issues
+}
+
+function appendTransactionTypeIssues(tx: PaintTransaction, issues: PaintEconomyIssue[]): void {
+  switch (tx.type) {
+    case 'live-event-reward':
+      if (!validLiveEventReward(tx.sourceId, tx.delta)) issues.push('live-event-reward')
+      break
+    case 'inbox-gift': appendGiftIssues(tx, issues); break
+    case 'paint-conversion':
+      if (!validPaintConversion(tx.sourceId, tx.delta)) issues.push('conversion-amount')
+      break
+    case 'driver-level-reward':
+      if (!validDriverLevelReward(tx.sourceId, tx.delta, tx.driverLevels)) issues.push('driver-level-amount')
+      break
+    case 'quest-reward': appendQuestIssues(tx, issues); break
+    default: {
+      const issue = purchaseIssue(tx)
+      if (issue) issues.push(issue)
+    }
+  }
+}
+
+function appendGiftIssues(tx: PaintTransaction, issues: PaintEconomyIssue[]): void {
+  if (!validGiftSource(tx.sourceId)) issues.push('gift-source')
+  const { total, negative } = rewardDelta(tx)
+  if (total < 1 || total > 100 || negative) issues.push('gift-amount')
 }
 
 function appendQuestIssues(tx: PaintTransaction, issues: PaintEconomyIssue[]): void {
@@ -124,29 +127,46 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
   for (const tx of transactions) {
     const defects = paintEconomyIssues(tx)
     for (const defect of defects) issues[defect] = (issues[defect] ?? 0) + 1
-    if (tx.type === 'opening-balance') {
-      openings++
-      legacyOpenings += Number(Boolean(tx.legacyImported))
-      continue
-    }
-    if (tx.type === 'paint-purchase') {
-      unlocks++
-      accumulatePaintDelta(spent, tx, -1)
-      continue
-    }
-    // Gifts, exchanges and driver rewards reconcile the wallet but are not quest drops or unlock purchases.
-    if (tx.type === 'live-event-reward' || tx.type === 'inbox-gift' || tx.type === 'paint-conversion' || tx.type === 'driver-level-reward') continue
-    claims++
-    accumulatePaintDelta(earned, tx, 1)
-    const source = questSource(tx)
-    if (!source) continue
-    if (source.period === 'weekly') weeklyClaims++; else dailyClaims++
-    // An invalid transaction remains observable in actual counts, but only valid reward rules define expectations.
-    if (defects.length) continue
-    addExpectedDrops(expected400, tx, source)
+    const counts = accumulateTransaction(tx, defects, { earned, spent, expected400 })
+    openings += counts.openings
+    legacyOpenings += counts.legacyOpenings
+    claims += counts.claims
+    dailyClaims += counts.dailyClaims
+    weeklyClaims += counts.weeklyClaims
+    unlocks += counts.unlocks
   }
   assertSafeTotals(earned, spent, expected400)
   return { transactions: transactions.length, openings, legacyOpenings, claims, dailyClaims, weeklyClaims, unlocks, earned, spent, expected400, issues }
+}
+
+type PaintAccumulators = { earned: PaintInventory; spent: PaintInventory; expected400: PaintInventory }
+type PaintCounts = { openings: number; legacyOpenings: number; claims: number; dailyClaims: number; weeklyClaims: number; unlocks: number }
+
+function accumulateTransaction(tx: PaintTransaction, defects: readonly PaintEconomyIssue[], totals: PaintAccumulators): PaintCounts {
+  const counts: PaintCounts = { openings: 0, legacyOpenings: 0, claims: 0, dailyClaims: 0, weeklyClaims: 0, unlocks: 0 }
+  if (tx.type === 'opening-balance') {
+    counts.openings = 1
+    counts.legacyOpenings = Number(Boolean(tx.legacyImported))
+    return counts
+  }
+  if (tx.type === 'paint-purchase') {
+    counts.unlocks = 1
+    accumulatePaintDelta(totals.spent, tx, -1)
+    return counts
+  }
+  if (isNonQuestReward(tx.type)) return counts
+  counts.claims = 1
+  accumulatePaintDelta(totals.earned, tx, 1)
+  const source = questSource(tx)
+  if (!source) return counts
+  if (source.period === 'weekly') counts.weeklyClaims = 1
+  else counts.dailyClaims = 1
+  if (!defects.length) addExpectedDrops(totals.expected400, tx, source)
+  return counts
+}
+
+function isNonQuestReward(type: PaintTransaction['type']): boolean {
+  return type === 'live-event-reward' || type === 'inbox-gift' || type === 'paint-conversion' || type === 'driver-level-reward'
 }
 
 export interface PaintWalletAudit {

@@ -16,6 +16,17 @@ function visibleEditorSurfaces(screen: HTMLElement) {
   return { groupSurfaces, surfaces: new Set([...groupSurfaces, ...actionSurfaces]) }
 }
 
+function editorGlassOptions(group: boolean, highQuality: boolean): GlassOptions {
+  return {
+    mode: 'backdrop', fit: true, clip: false,
+    radius: 18, refraction: group ? 14 : 18,
+    bezel: group ? 0.45 : 0.75, curvature: 3,
+    chroma: 0, blur: 0, specular: 0.85, specularWidth: 2,
+    mapScale: highQuality ? 1 : 0.75,
+    fallback: 'none',
+  }
+}
+
 /** Native Chromium compositing of the live world. No canvas reads, secondary
  * textures or animation loop. The existing paint is the explicit fallback. */
 export function attachEditorGlass(
@@ -54,15 +65,7 @@ export function attachEditorGlass(
       for (const surface of surfaces) {
         if (lenses.has(surface)) continue
         const group = groupSurfaces.includes(surface)
-        const options: GlassOptions = {
-          mode: 'backdrop', fit: true, clip: false,
-          radius: 18, refraction: group ? 14 : 18,
-          bezel: group ? 0.45 : 0.75, curvature: 3,
-          chroma: 0, blur: 0, specular: 0.85, specularWidth: 2,
-          mapScale: root.dataset.graphicsQuality === 'high' ? 1 : 0.75,
-          fallback: 'none',
-        }
-        const lens = module.createGlass(surface, options)
+        const lens = module.createGlass(surface, editorGlassOptions(group, root.dataset.graphicsQuality === 'high'))
         lenses.set(surface, lens)
         surface.dataset.editorGlass = group ? 'group' : 'action'
       }

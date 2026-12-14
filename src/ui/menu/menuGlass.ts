@@ -24,32 +24,41 @@ const menuSurfaces = [
   { screen: '.app-exit-modal', backdrop: '.app-exit-modal .modal-card', groups: '' },
 ] as const
 
+type MenuConfig = { backdrop: string; groups: string }
+
+function menuConfiguration(screen: HTMLElement): MenuConfig | undefined {
+  const known = menuSurfaces.find(item => screen.matches(item.screen))
+  if (known) return known
+  if (screen.matches('.modal-overlay[data-ui-material="glass"]')) {
+    return { backdrop: '.modal-overlay[data-ui-material="glass"] > .modal-card', groups: '' }
+  }
+  if (screen.matches('.tf-menu[data-ui-material="glass"]')) {
+    return { backdrop: '.tf-menu[data-ui-material="glass"] > .tf-menu-media', groups: '' }
+  }
+  return undefined
+}
+
+function actionSelectorFor(screen: HTMLElement): string {
+  if (screen.matches('.title-screen')) return 'button.title-screen__start'
+  if (screen.matches('.race-setup-modal')) return `${standardActions}, .race-preparation-sections .setup-choice:not(.lighting-toggle)`
+  if (screen.matches('.cup-modal')) return `${standardActions}, button.cup-destination, button.cup-featured`
+  if (screen.matches('.editor-menu-modal, .track-share-modal')) return `${standardActions}, button.track-icon-action`
+  return standardActions
+}
+
 /** One upstream lens per independent action or semantic group, never nested. */
 export function attachMenuGlass(
   root: HTMLElement,
   screen: HTMLElement | undefined,
   load: () => Promise<unknown> = () => import('../../vendor/liquidglass/components.js'),
 ): () => void {
-  const config = screen && (menuSurfaces.find(item => screen.matches(item.screen)) ??
-    (screen.matches('.modal-overlay[data-ui-material="glass"]')
-      ? { backdrop: '.modal-overlay[data-ui-material="glass"] > .modal-card', groups: '' }
-      : screen.matches('.tf-menu[data-ui-material="glass"]')
-        ? { backdrop: '.tf-menu[data-ui-material="glass"] > .tf-menu-media', groups: '' }
-        : undefined))
+  const config = screen && menuConfiguration(screen)
   if (!screen || !config) return () => undefined
   // Paint and optical material share this capability marker, even on Low or
   // when a browser cannot render SVG lenses.
   screen.dataset.menuMaterial = 'static'
   const groupSelector = [config.groups, explicitGlassGroups].filter(Boolean).join(', ')
-  const actionsSelector = screen.matches('.title-screen')
-    ? 'button.title-screen__start'
-    : screen.matches('.race-setup-modal')
-    ? `${standardActions}, .race-preparation-sections .setup-choice:not(.lighting-toggle)`
-    : screen.matches('.cup-modal')
-    ? `${standardActions}, button.cup-destination, button.cup-featured`
-    : screen.matches('.editor-menu-modal, .track-share-modal')
-      ? `${standardActions}, button.track-icon-action`
-      : standardActions
+  const actionsSelector = actionSelectorFor(screen)
   if (root.dataset.graphicsQuality === 'low' ||
       typeof ResizeObserver === 'undefined' || !window.CSS?.supports?.('filter', 'url(#liquidglass)')) return () => undefined
 

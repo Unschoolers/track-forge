@@ -19,13 +19,8 @@ function oldestFirst(left: Track, right: Track): number {
   return left.createdAt - right.createdAt || left.id.localeCompare(right.id)
 }
 
-/** Only known inbox-created copies are eligible for physical retirement.
- * A separately imported marketplace/file copy or intentional fork is preserved. */
-export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string, syncOwner?: string, pinned: ReadonlySet<string> = new Set()): Promise<readonly ChallengeTrackMerge[]> {
-  const ordered = [...tracks].sort(oldestFirst)
-  const originals = ordered.filter(track => track.origin !== 'imported')
-  const signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[] = []
-  const merges: ChallengeTrackMerge[] = []
+async function indexCanonicalTracks(ordered: readonly Track[], pinned: ReadonlySet<string>, syncOwner: string | undefined,
+  signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[], merges: ChallengeTrackMerge[]): Promise<void> {
   // Prefer the deterministic ID, then lexical ID, independently of device clocks.
   const canonicalRows = ordered.filter(track => track.inboxCourse).sort((a, b) =>
     Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
@@ -37,6 +32,16 @@ export async function planInboxChallengeTrackMigration(tracks: readonly Track[],
     if (canonical && !pinned.has(track.id)) merges.push({ canonical, duplicate: track })
     else signed.push({ track, course })
   }
+}
+
+/** Only known inbox-created copies are eligible for physical retirement.
+ * A separately imported marketplace/file copy or intentional fork is preserved. */
+export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string, syncOwner?: string, pinned: ReadonlySet<string> = new Set()): Promise<readonly ChallengeTrackMerge[]> {
+  const ordered = [...tracks].sort(oldestFirst)
+  const originals = ordered.filter(track => track.origin !== 'imported')
+  const signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[] = []
+  const merges: ChallengeTrackMerge[] = []
+  await indexCanonicalTracks(ordered, pinned, syncOwner, signed, merges)
   for (const track of ordered) {
     if (track.origin !== 'imported' || !track.inboxChallengeOrigin || !track.creatorChallenge) continue
     const course = await verifiedChallengeCourse(track)

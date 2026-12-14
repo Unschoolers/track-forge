@@ -72,6 +72,42 @@ export function roadGateGeometry(path: RoadPath, position: number) {
   return { lower, center: { x: a.x + dx * fraction, y: a.y + dy * fraction }, tangent }
 }
 
+interface GateSpanScan {
+  readonly path: RoadPath
+  readonly position: number
+  readonly radius: number
+  readonly center: Vector2
+  readonly tangent: Vector2
+  readonly direction: -1 | 1
+  readonly span: { min: number; max: number }
+}
+
+function extendGateSpan(scan: GateSpanScan): { min: number; max: number } {
+  const { path, position, radius, center, tangent, direction, span } = scan
+  const count = path.points.length
+  const lower = Math.floor(position)
+  const start = direction < 0 ? lower : Math.ceil(position)
+  let { min, max } = span
+  for (let step = 0; step <= Math.min(12, count - 1); step++) {
+    const raw = start + direction * step
+    if (!path.closed && (raw < 0 || raw >= count)) break
+    const sample = path.points[((raw % count) + count) % count]
+    if (!sample) break
+    const dx = sample.x - center.x
+    const dy = sample.y - center.y
+    const along = dx * tangent.x + dy * tangent.y
+    if (Math.abs(along) > radius) break
+    const across = -dx * tangent.y + dy * tangent.x
+    const half = Math.sqrt(Math.max(0, radius * radius - along * along))
+    const left = across - half
+    const right = across + half
+    if (left > max || right < min) break
+    min = Math.min(min, left)
+    max = Math.max(max, right)
+  }
+  return { min, max }
+}
+
 /**
  * The cross-section of the contiguous local road at the gate. In a sharp
  * corner the inner verge is farther along the stripe than the nominal road
@@ -85,28 +121,11 @@ export function roadGateSpan(path: RoadPath, position: number, radius: number): 
   let max = radius
   if (!geometry || !Number.isFinite(radius) || radius <= 0) return { min, max }
   const { center, tangent } = geometry
-  const count = path.points.length
-  const lower = Math.floor(position)
-  for (const direction of [-1, 1]) {
-    const start = direction < 0 ? lower : Math.ceil(position)
-    for (let step = 0; step <= Math.min(12, count - 1); step++) {
-      const raw = start + direction * step
-      if (!path.closed && (raw < 0 || raw >= count)) break
-      const sample = path.points[((raw % count) + count) % count]
-      if (!sample) break
-      const dx = sample.x - center.x
-      const dy = sample.y - center.y
-      const along = dx * tangent.x + dy * tangent.y
-      if (Math.abs(along) > radius) break
-      const across = -dx * tangent.y + dy * tangent.x
-      const half = Math.sqrt(Math.max(0, radius * radius - along * along))
-      const left = across - half
-      const right = across + half
-      if (left > max || right < min) break
-      min = Math.min(min, left)
-      max = Math.max(max, right)
-    }
-  }
+  const span = { min, max }
+  const extended = extendGateSpan({ path, position, radius, center, tangent, direction: -1, span })
+  const result = extendGateSpan({ path, position, radius, center, tangent, direction: 1, span: extended })
+  min = result.min
+  max = result.max
   return { min, max }
 }
 

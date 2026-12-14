@@ -132,6 +132,22 @@ export function planMissedCheckpointRecovery(
 }
 
 /** Search around the followed sample without jumping to a spatially close arm. */
+function searchRecoverySamples(first: number, limit: number, anchor: number, trailingFirst: boolean,
+  safeAt: (progress: number) => number | undefined): number | undefined {
+  const maxOffset = Math.max(anchor - first, limit - anchor)
+  for (let offset = 0; offset <= maxOffset; offset++) {
+    // No temporary two-element arrays while searching long or malformed roads.
+    const trailing = trailingFirst ? anchor - offset : anchor + offset
+    const found = safeAt(trailing)
+    if (found !== undefined) return found
+    if (offset === 0) continue
+    const leading = trailingFirst ? anchor + offset : anchor - offset
+    const alternative = safeAt(leading)
+    if (alternative !== undefined) return alternative
+  }
+  return undefined
+}
+
 export function safeFallbackRecoveryTarget(course: RecoveryCourse, vehicle: RaceVehicle): number | undefined {
   const { path, reversed, startPathIndex } = course
   const count = path.points.length
@@ -153,16 +169,5 @@ export function safeFallbackRecoveryTarget(course: RecoveryCourse, vehicle: Race
     const index = sample(progress)
     return isSafeRoadRecoverySample(path, index) ? index : undefined
   }
-  const maxOffset = Math.max(anchor - first, limit - anchor)
-  for (let offset = 0; offset <= maxOffset; offset++) {
-    // No temporary two-element arrays while searching long or malformed roads.
-    const trailing = path.closed || !reversed ? anchor - offset : anchor + offset
-    const found = safeAt(trailing)
-    if (found !== undefined) return found
-    if (offset === 0) continue
-    const leading = path.closed || !reversed ? anchor + offset : anchor - offset
-    const alternative = safeAt(leading)
-    if (alternative !== undefined) return alternative
-  }
-  return undefined
+  return searchRecoverySamples(first, limit, anchor, path.closed || !reversed, safeAt)
 }

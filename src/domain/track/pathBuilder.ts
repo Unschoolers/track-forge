@@ -32,6 +32,10 @@ export function trackPointSectionId(
   return point.id ?? `section-${index}`
 }
 
+function segmentFraction(start: number, end: number, target: number): number {
+  return end > start ? (target - start) / (end - start) : 0
+}
+
 function resampleByDistance(
   samples: readonly RoadPathPoint[],
   totalLength: number,
@@ -58,13 +62,8 @@ function resampleByDistance(
     const end =
       samples[segmentIndex + 1] ?? (closed ? samples[0] : samples.at(-1))
     if (!start || !end) continue
-    const startDistance = start.distance
-    const endDistance =
-      segmentIndex + 1 < samples.length ? end.distance : totalLength
-    const ratio =
-      endDistance > startDistance
-        ? (target - startDistance) / (endDistance - startDistance)
-        : 0
+    const endDistance = segmentIndex + 1 < samples.length ? end.distance : totalLength
+    const ratio = segmentFraction(start.distance, endDistance, target)
     result.push({
       x: start.x + (end.x - start.x) * ratio,
       y: start.y + (end.y - start.y) * ratio,
@@ -76,6 +75,40 @@ function resampleByDistance(
     })
   }
   return result
+}
+
+function sampleRoadSegment(
+  samples: RoadPathPoint[],
+  controls: readonly PathControl[],
+  index: number,
+  closed: boolean,
+  totalLength: number,
+): number {
+  const count = controls.length
+  const previousIndex = closed ? (index - 1 + count) % count : Math.max(0, index - 1)
+  const nextIndex = closed ? (index + 1) % count : index + 1
+  const followingIndex = closed ? (index + 2) % count : Math.min(count - 1, index + 2)
+  const previous = controls[previousIndex]
+  const start = controls[index]
+  const end = controls[nextIndex]
+  const following = controls[followingIndex]
+  if (!previous || !start || !end || !following) return totalLength
+  const divisions = Math.max(4, Math.ceil(distance(start.point, end.point) / 9))
+  const curve = roadCurve(previous.point, start.point, end.point, following.point)
+  for (let step = 0; step < divisions; step += 1) {
+    const position = curve(step / divisions)
+    const prior = samples.at(-1)
+    if (prior) totalLength += distance(prior, position)
+    samples.push({
+      ...position,
+      surface: start.point.surface,
+      distance: totalLength,
+      segment: start.sourceIndex,
+      sectionId: trackPointSectionId(start.point, start.sourceIndex),
+      structure: start.point.structure ?? 'surface',
+    })
+  }
+  return totalLength
 }
 
 function normalizePathControls(
@@ -256,49 +289,7 @@ function sampleRoadCenterline(points: readonly TrackPoint[], routeKind: RouteKin
   const segmentCount = closed ? count : count - 1
 
   for (let index = 0; index < segmentCount; index += 1) {
-    const previousIndex = closed
-      ? (index - 1 + count) % count
-      : Math.max(0, index - 1)
-    const nextIndex = closed ? (index + 1) % count : index + 1
-    const followingIndex = closed
-      ? (index + 2) % count
-      : Math.min(count - 1, index + 2)
-    const previousControl = controls[previousIndex]
-    const startControl = controls[index]
-    const endControl = controls[nextIndex]
-    const followingControl = controls[followingIndex]
-    if (
-      !previousControl ||
-      !startControl ||
-      !endControl ||
-      !followingControl
-    ) {
-      continue
-    }
-    const p0 = previousControl.point
-    const p1 = startControl.point
-    const p2 = endControl.point
-    const p3 = followingControl.point
-
-    const segmentLength = distance(p1, p2)
-    const divisions = Math.max(4, Math.ceil(segmentLength / 9))
-    const curve = roadCurve(p0, p1, p2, p3)
-    for (let step = 0; step < divisions; step += 1) {
-      const position = curve(step / divisions)
-      const previous = samples.at(-1)
-      if (previous) totalLength += distance(previous, position)
-      samples.push({
-        ...position,
-        surface: p1.surface,
-        distance: totalLength,
-        segment: startControl.sourceIndex,
-        sectionId: trackPointSectionId(
-          startControl.point,
-          startControl.sourceIndex,
-        ),
-        structure: startControl.point.structure ?? 'surface',
-      })
-    }
+    totalLength = sampleRoadSegment(samples, controls, index, closed, totalLength)
   }
   if (closed) {
     const firstSample = samples[0]
