@@ -22,7 +22,7 @@ export interface LaneOptions {
 	readonly help: boolean
 }
 
-export function parseLaneOptions(args: readonly string[]): LaneOptions {
+function readLaneArguments(args: readonly string[]) {
 	const values = new Map<string, string>()
 	const trackFiles: string[] = []
 	let strict = false
@@ -62,6 +62,11 @@ export function parseLaneOptions(args: readonly string[]): LaneOptions {
 		if (name === '--track') trackFiles.push(value)
 		else values.set(name, value)
 	}
+	return { values, trackFiles, strict, failOnRegressions, help }
+}
+
+export function parseLaneOptions(args: readonly string[]): LaneOptions {
+	const { values, trackFiles, strict, failOnRegressions, help } = readLaneArguments(args)
 	const number = (
 		name: string,
 		fallback: number,

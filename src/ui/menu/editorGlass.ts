@@ -7,6 +7,15 @@ type GlassModule = Pick<typeof import('@/vendor/liquidglass/liquid-glass.js'), '
 const groups = '.editor-toolbox-items, .editor-view-items, .editor-context-dock, .point-control, .crossing-control, .start-control, .diagnostic-panel'
 const actions = '.topbar > button, .history-actions > button, .editor-toolbox-summary, .editor-view-summary, .editor-actions > button, .status-pill'
 
+function visibleEditorSurfaces(screen: HTMLElement) {
+  const visible = (element: HTMLElement) => !element.closest('[hidden]') &&
+    (!element.closest('details:not([open])') || element.matches('details > summary'))
+  const groupSurfaces = [...screen.querySelectorAll<HTMLElement>(groups)].filter(visible)
+  const actionSurfaces = [...screen.querySelectorAll<HTMLElement>(actions)].filter(surface =>
+    visible(surface) && !groupSurfaces.some(group => group.contains(surface)))
+  return { groupSurfaces, surfaces: new Set([...groupSurfaces, ...actionSurfaces]) }
+}
+
 /** Native Chromium compositing of the live world. No canvas reads, secondary
  * textures or animation loop. The existing paint is the explicit fallback. */
 export function attachEditorGlass(
@@ -37,12 +46,7 @@ export function attachEditorGlass(
 
   function sync(): void {
     if (disposed || failed || preference.matches || module?.engine !== 'blink' || !root.contains(screen)) return
-    const visible = (element: HTMLElement) => !element.closest('[hidden]') &&
-      (!element.closest('details:not([open])') || element.matches('details > summary'))
-    const groupSurfaces = [...screen.querySelectorAll<HTMLElement>(groups)].filter(visible)
-    const actionSurfaces = [...screen.querySelectorAll<HTMLElement>(actions)].filter(surface =>
-      visible(surface) && !groupSurfaces.some(group => group.contains(surface)))
-    const surfaces = new Set([...groupSurfaces, ...actionSurfaces])
+    const { groupSurfaces, surfaces } = visibleEditorSurfaces(screen)
     for (const [surface, lens] of lenses) {
       if (!surfaces.has(surface)) remove(surface, lens)
     }

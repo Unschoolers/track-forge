@@ -53,6 +53,21 @@ function opticsFor(lighting: LightingMode, horizon = false): GlassOptions {
     : { lightAngle: 120, specular: 0.45, specularWidth: 1.5 }
 }
 
+function createLightingPainter({ base, next, label, toggle }: {
+  base: HTMLElement; next: HTMLElement; label: HTMLElement; toggle: HTMLButtonElement
+}) {
+  return (lighting: LightingMode, progress: number) => {
+    const position = progress * lastFrame
+    const index = Math.floor(position)
+    paintFrame(base, lighting, index)
+    // At rest, also load the opposite sheet without displaying it.
+    paintFrame(next, lighting, progress === 1 ? 0 : Math.min(lastFrame, index + 1))
+    next.style.opacity = String(position - index)
+    label.textContent = labelFor(progress < 0.5 ? opposite(lighting) : lighting)
+    paintGlassIllumination(toggle, lighting === 'day' ? progress : 1 - progress)
+  }
+}
+
 type GlassModule = { createGlass: (target: HTMLElement, options: GlassOptions) => GlassController }
 
 /** Owns only decorative pixels. Race state changes synchronously via the native
@@ -77,16 +92,8 @@ export function attachLightingArtwork(
   let started: number | undefined
   let stage = -1
 
-  const paint = (progress: number) => {
-    const position = progress * lastFrame
-    const index = Math.floor(position)
-    paintFrame(base, lighting, index)
-    // At rest, also load the opposite sheet without displaying it.
-    paintFrame(next, lighting, progress === 1 ? 0 : Math.min(lastFrame, index + 1))
-    next.style.opacity = String(position - index)
-    label.textContent = labelFor(progress < 0.5 ? opposite(lighting) : lighting)
-    paintGlassIllumination(toggle, lighting === 'day' ? progress : 1 - progress)
-  }
+  const painter = createLightingPainter({ base, next, label, toggle })
+  const paint = (progress: number) => painter(lighting, progress)
   const applyOptics = (progress: number) => {
     const phase = progress < 0.3 ? 0 : progress < 0.7 ? 1 : 2
     if (phase === stage) return
