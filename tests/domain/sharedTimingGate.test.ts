@@ -38,8 +38,8 @@ describe('shared checkpoint authority', () => {
 
   it('clears grid approach at the physical start line before a late first checkpoint', () => {
     const race = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 2, recoveryCheckpoints: [0.9, 0.95] })
-    const staged = race.vehicles[0]!
-    const { center, tangent } = roadGateGeometry(path, race.startPathIndex)!
+    const staged = requireFixture(race.vehicles[0])
+    const { center, tangent } = requireFixture(roadGateGeometry(path, race.startPathIndex))
     const before = { ...staged, pathIndex: path.points.length - 1, x: center.x - tangent.x * 2, y: center.y - tangent.y * 2 }
     const atStart = { ...before, pathIndex: 1, x: center.x + tangent.x * 2, y: center.y + tangent.y * 2 }
     const crossed = advanceArcadeTimingGate(race, before, atStart, { elapsed: 1, onRoad: true, wasOnRoad: () => true })

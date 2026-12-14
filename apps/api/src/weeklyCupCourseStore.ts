@@ -1,0 +1,57 @@
+import { MAX_CUP_COURSE_BYTES, decodeRemoteCupCourse, isRemoteCupCourseId, type RemoteCupCourse } from '../../../src/domain/race/remoteCupCourse.js'
+import type { CupDraft } from './adminCupDrafts.js'
+import type { ApiConfig } from './config.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
+import { prepareCupCourse } from './publicationValidation.js'
+import { digest } from './trackBackup.js'
+import { HttpError } from './http.js'
+
+const partition = 'weekly-cup-courses-v1'
+type CourseRow = RemoteCupCourse & {
+  readonly id: string; readonly userId: typeof partition; readonly kind: 'weekly-cup-course'; readonly ttl: -1
+}
+
+export async function readRemoteCupCourse(config: ApiConfig, trackId: string): Promise<RemoteCupCourse | undefined> {
+  if (!isRemoteCupCourseId(trackId)) throw new HttpError(400, 'Invalid Cup course ID.')
+  let row: CourseRow | undefined
+  try {
+    row = (await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(trackId, partition).read<CourseRow>())).resource
+  } catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
+  const course = decodeRemoteCupCourse(row)
+  if (!row || !course || row.id !== trackId || course.trackId !== trackId || row.userId !== partition ||
+      row.kind !== 'weekly-cup-course' || row.ttl !== -1 || digest(course.content) !== course.contentDigest)
+    throw new Error('Invalid stored Cup course.')
+  return course
+}
+
+async function prepareDraftCourse(draft: CupDraft, index: number, validate: typeof prepareCupCourse): Promise<CourseRow> {
+  const track = draft.tracks[index]
+  const id = draft.definition.trackIds[index]
+  if (!track || !isRemoteCupCourseId(id) || id !== 'official-event-' + digest(track.content) ||
+      id !== 'official-event-' + track.revision) throw new Error('Invalid frozen draft course.')
+  const result = await validate(track.content, id)
+  if (!result.valid) throw new HttpError(400, 'Cup course is no longer race-ready: ' + result.reason)
+  const row: CourseRow = { id, trackId: id, userId: partition, kind: 'weekly-cup-course', ttl: -1,
+    content: result.content, contentDigest: digest(result.content) }
+  if (Buffer.byteLength(JSON.stringify(row), 'utf8') > MAX_CUP_COURSE_BYTES)
+    throw new HttpError(413, 'Cup course exceeds storage limit.')
+  return row
+}
+
+async function storeCourse(config: ApiConfig, row: CourseRow): Promise<void> {
+  try { await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(row)) }
+  catch (error) { if (!isConflictError(error)) throw error }
+  const committed = await readRemoteCupCourse(config, row.id)
+  if (!committed || committed.content !== row.content || committed.contentDigest !== row.contentDigest)
+    throw new Error('Cup course revision conflicts with stored content.')
+}
+
+/** Internal only: validate every round before writing. Partial storage cannot
+ * activate an event; the publication service must separately commit its manifest. */
+export async function storeDraftCupCourses(config: ApiConfig, draft: CupDraft, validate = prepareCupCourse): Promise<void> {
+  if (draft.tracks.length !== 3 || draft.definition.trackIds.length !== 3 ||
+      new Set(draft.definition.trackIds).size !== 3) throw new Error('Invalid Cup lineup.')
+  const rows = await Promise.all([0, 1, 2].map(index => prepareDraftCourse(draft, index, validate)))
+  for (const row of rows) await storeCourse(config, row)
+}
