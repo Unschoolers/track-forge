@@ -61,7 +61,7 @@ function raceSeed(seed: number, laps = 1, difficulty: DifficultyId = 'hard', pla
 				stats.seconds += RACE_TICK_SECONDS
 				stats.maxDistance = Math.max(stats.maxDistance, context.nearest.distance)
 				stats.current += RACE_TICK_SECONDS
-				if (stats.current >= 1 && stats.current < 1 + RACE_TICK_SECONDS) stats.longExcursions++
+				stats.longExcursions += Number(stats.current >= 1 && stats.current < 1 + RACE_TICK_SECONDS)
 			} else stats.current = 0
 			offRoad.set(car.id, stats)
 			if (car.nextSector !== previous.nextSector || car.lap !== previous.lap)
