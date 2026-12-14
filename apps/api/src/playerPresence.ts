@@ -3,13 +3,18 @@ import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 
 const DAY = 86_400_000
+const ACTIVITY_PAGE_SIZE = 100
 type Presence = { id: 'inbox-presence'; kind: 'inbox-presence'; userId: string; lastConnectedAt: number; _etag?: string }
 type ActivityRow = { userId?: string; lastConnectedAt?: number; _ts?: number }
 
 type ActivityQueryContainer = ReturnType<typeof cosmosContainer>['items']
 
-async function readActivityRows<T>(items: ActivityQueryContainer, query: string, parameter?: { name: string; value: number }): Promise<T[]> {
-  return (await withCosmosRetry(() => items.query<T>({ query, ...(parameter ? { parameters: [parameter] } : {}) }).fetchAll())).resources
+async function forEachActivityRow<T>(items: ActivityQueryContainer, query: string, visit: (row: T) => void, parameter?: { name: string; value: number }): Promise<void> {
+  const iterator = items.query<T>({ query, ...(parameter ? { parameters: [parameter] } : {}) }, { maxItemCount: ACTIVITY_PAGE_SIZE })
+  while (iterator.hasMoreResults()) {
+    const page = await withCosmosRetry(() => iterator.fetchNext())
+    for (const row of page.resources ?? []) visit(row)
+  }
 }
 
 function validatePresence(row: Presence, userId: string): void {
@@ -65,23 +70,33 @@ export async function activePlayerActivity(config: ApiConfig, now: number): Prom
   const players = cosmosContainer(config, 'players')
   const cutoffParam = { name: '@cutoff', value: cutoff }
   const secondsParam = { name: '@seconds', value: Math.floor(cutoff / 1000) }
-  const [presence, progress, sessions, deleting] = await Promise.all([
-    readActivityRows<ActivityRow>(players.items, 'SELECT c.userId,c.lastConnectedAt FROM c WHERE c.kind = "inbox-presence" AND c.lastConnectedAt >= @cutoff', cutoffParam),
-    readActivityRows<ActivityRow>(players.items, 'SELECT c.userId,c._ts FROM c WHERE c.id = "progress" AND c._ts >= @seconds', secondsParam),
-    process.env.TRACKFORGE_SESSIONS_ENABLED === 'true'
-      ? readActivityRows<ActivityRow>(cosmosContainer(config, 'sessions').items, 'SELECT c.userId,c._ts FROM c WHERE c.kind = "device-session" AND c._ts >= @seconds', secondsParam)
-      : Promise.resolve([] as ActivityRow[]),
-    readActivityRows<string | { userId?: string }>(players.items, 'SELECT VALUE c.userId FROM c WHERE c.kind = "account-deletion-job"'),
-  ])
   const lastActivity = new Map<string, number>()
-  const include = (row: ActivityRow, timestamp: number) => {
-    if (typeof row.userId !== 'string' || !/^[0-9]{1,128}$/.test(row.userId) || !Number.isSafeInteger(timestamp)) return
-    lastActivity.set(row.userId, Math.max(lastActivity.get(row.userId) ?? 0, timestamp))
+  const include = (userId: unknown, timestamp: unknown) => {
+    if (typeof userId !== 'string' || !/^[0-9]{1,128}$/.test(userId) || typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp)) return
+    lastActivity.set(userId, Math.max(lastActivity.get(userId) ?? 0, timestamp))
   }
-  for (const row of presence) if (typeof row.lastConnectedAt === 'number') include(row, row.lastConnectedAt)
-  for (const row of [...progress, ...sessions]) if (typeof row._ts === 'number') include(row, row._ts * 1000)
-  const excluded = new Set(deleting.map(row => typeof row === 'string' ? row : row.userId).filter((id): id is string => typeof id === 'string'))
-  return [...lastActivity].filter(([id]) => !excluded.has(id))
+  await Promise.all([
+    forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c.lastConnectedAt FROM c WHERE c.kind = "inbox-presence" AND c.lastConnectedAt >= @cutoff', row => {
+      include(row.userId, row.lastConnectedAt)
+    }, cutoffParam),
+    forEachActivityRow<ActivityRow>(players.items, 'SELECT c.userId,c._ts FROM c WHERE c.id = "progress" AND c._ts >= @seconds', row => {
+      include(row.userId, typeof row._ts === 'number' ? row._ts * 1000 : row._ts)
+    }, secondsParam),
+    ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? [
+      forEachActivityRow<ActivityRow>(cosmosContainer(config, 'sessions').items, 'SELECT c.userId,c._ts FROM c WHERE c.kind = "device-session" AND c._ts >= @seconds', row => {
+        include(row.userId, typeof row._ts === 'number' ? row._ts * 1000 : row._ts)
+      }, secondsParam),
+    ] : []),
+  ])
+  const deleting = new Set<string>()
+  // Read the deletion fence after activity pages, so accounts whose deletion
+  // starts during aggregation are still excluded from both consumers.
+  await forEachActivityRow<string | { userId?: string }>(players.items,
+    'SELECT VALUE c.userId FROM c WHERE c.kind = "account-deletion-job"', row => {
+      const id = typeof row === 'string' ? row : row?.userId
+      if (typeof id === 'string') deleting.add(id)
+    })
+  return [...lastActivity].filter(([id]) => !deleting.has(id))
     .map(([userId, lastActivityAt]) => ({ userId, lastActivityAt }))
 }
 
