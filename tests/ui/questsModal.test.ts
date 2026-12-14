@@ -211,3 +211,15 @@ it('shows the event end separately from the grace period and keeps completed rew
     vi.useRealTimers()
   }
 })
+
+it('shows confirmed remote paint odds instead of the bundled Blue forecast', () => {
+  const ledger = newQuestLedger(Date.UTC(2026, 10, 30))
+  const modal = createQuestsModal({ ledger, error: null, source: 'cloud', featuredPaintCar: 'green' }, vi.fn(), vi.fn())
+  expect(modal.textContent).toContain('Green paint boost')
+  expect(modal.querySelector('[data-paint-car="green"] [data-paint-rarity="Super rare"]')?.textContent).toContain('3%')
+  expect(modal.querySelector('[data-paint-car="blue"] [data-paint-rarity="Super rare"]')?.textContent).toContain('1%')
+  const unavailable = createQuestsModal({ ledger, error: null, source: 'cloud', featuredPaintCar: null }, vi.fn(), vi.fn())
+  expect(unavailable.textContent).toContain('Weekly paint boost unavailable')
+  expect(unavailable.querySelector('.paint-collection-featured')).toBeNull()
+  expect(unavailable.querySelector('.paint-collection-rarity')?.textContent).not.toContain('%')
+})
