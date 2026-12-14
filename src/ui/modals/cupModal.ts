@@ -83,7 +83,7 @@ function cupMenuView(state: AppSnapshot): CupMenuView | undefined {
   return state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined)
 }
 
-export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined; reconnectRequired?: boolean | undefined }): HTMLElement {
+function cupMenuContent(state: AppSnapshot) {
   const view = cupMenuView(state)
   const now = Date.now()
   const weekId = weeklyCupId(now)
@@ -91,7 +91,14 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const verified = menu?.status === 'ready' ? menu : undefined
   const weekly = verified?.configuration.snapshot ?? (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
   const extraReward = weekly?.extraReward
-  const frame = createModalFrame(view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
+  const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
+  const title = view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship'
+  return { view, now, weekId, menu, weekly, extraReward, tracks, title }
+}
+
+export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined; reconnectRequired?: boolean | undefined }): HTMLElement {
+  const { view, now, weekId, menu, weekly, extraReward, tracks, title } = cupMenuContent(state)
+  const frame = createModalFrame(title, '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
   frame.overlay.dataset.cupView = view ?? 'hub'
   function configureHeader(): void {
@@ -100,7 +107,6 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   configureHeader()
   const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
-  const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
   const findTrack = (id: string): Track | undefined => tracks.find(track => track.id === id)
   const checkpoint = state.cupProgress?.checkpoint
   const preview = (id: string | undefined): SVGSVGElement | undefined => {
