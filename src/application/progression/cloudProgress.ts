@@ -11,6 +11,7 @@ import { isTrackTag } from '@/domain/track/trackDiscovery'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { credentialExpiry, abortableCredential } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
@@ -26,21 +27,6 @@ export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, C
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
 
 const INVENTORY_FRESH_MS = 5 * 60_000
-
-// Unverified JWT metadata is only a scheduling hint; the API still verifies the token.
-function credentialExpiry(token: string): number | null {
-  try {
-    const payload = token.split('.')[1]
-    if (!payload) return null
-    const value: unknown = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))
-    if (!object(value) || typeof value.exp !== 'number' || !Number.isSafeInteger(value.exp) || value.exp <= 0 ||
-        !Number.isSafeInteger(value.exp * 1000)) return null
-    return value.exp * 1000
-  } catch {
-    // Opaque or malformed credential metadata cannot be used to predict expiry.
-    return null
-  }
-}
 
 class ExpiredCredential extends Error {}
 class TemporaryAccountFailure extends Error {}
@@ -963,23 +949,6 @@ export class CloudProgressClient implements CloudProgressPort {
     if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)
     return this.account
   }
-}
-
-/** Credential Manager itself may outlive the boot budget. Ignore late results. */
-function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return pending
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-    if (signal.aborted) abort()
-    void pending.then(value => {
-      signal.removeEventListener('abort', abort)
-      resolve(value)
-    }, error => {
-      signal.removeEventListener('abort', abort)
-      reject(error)
-    })
-  })
 }
 
 function isLiveEventRoute(path: string): boolean {
