@@ -78,7 +78,7 @@ function isDownloading(state: DownloadState): boolean {
 function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotesTarget: (version: string) => void, onEmpty: () => void) {
   let active: DownloadState | null = null
   let timer: number | undefined
-  let polling = false
+  let pollingGeneration: number | null = null
   let removing = false
   let generation = 0
   let lastProgressAt = Date.now()
@@ -117,9 +117,9 @@ function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotes
   const refresh = async (restoring = false) => {
     // Modal construction runs before its root is attached to the document.
     if (!restoring && !panel.isConnected) { stop(); return }
-    if (removing || polling) return
-    polling = true
+    if (removing || pollingGeneration === generation) return
     const requestGeneration = generation
+    pollingGeneration = requestGeneration
     try {
       const state = await updates.current()
       if (requestGeneration !== generation || !panel.isConnected) return
@@ -130,7 +130,9 @@ function createDownloadSession(panel: HTMLElement, status: HTMLElement, setNotes
       // Keep monitoring after a transient bridge failure rather than freezing the last snapshot.
       if (restoring) onEmpty()
       status.textContent = updateError(error, 'Could not read download status.')
-    } finally { polling = false }
+    } finally {
+      if (pollingGeneration === requestGeneration) pollingGeneration = null
+    }
   }
   const monitor = () => {
     stop()
