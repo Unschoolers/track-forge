@@ -68,6 +68,27 @@ function appendEventChallenge(event: InboxEvent, row: HTMLElement): void {
   row.append(card)
 }
 
+interface InboxState {
+  cursor: string | undefined
+  busy: boolean
+  unread: number
+  filter: 'new' | 'all'
+  reveal: HTMLElement | undefined
+}
+
+interface InboxContext {
+  access: InboxAccess
+  frame: ReturnType<typeof createModalFrame>
+  status: HTMLElement
+  list: HTMLElement
+  abort: AbortController
+  rows: Map<string, InboxMessage>
+  state: InboxState
+  alive: () => boolean
+  controls: ReturnType<typeof createInboxControls>
+  createMessageRow: (message: InboxMessage) => HTMLElement
+}
+
 export function createInboxModal(access: InboxAccess, close: () => void) {
   const frame = createModalFrame('Inbox', 'Your race news and rewards', close, 'inbox-modal')
   const status = element('p', 'inbox-status', 'Loading messages…')
@@ -76,20 +97,35 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   list.setAttribute('aria-label', 'Messages')
   const abort = new AbortController()
   const rows = new Map<string, InboxMessage>()
-  let cursor: string | undefined
-  let busy = false
-  let unread = 0
-  let filter: 'new' | 'all' = 'new'
-  let reveal: HTMLElement | undefined
+  const state: InboxState = { cursor: undefined, busy: false, unread: 0, filter: 'new', reveal: undefined }
   const alive = () => !abort.signal.aborted && access.current()
-  const more = button('Load more', 'inbox-more', () => { void load(cursor) })
-  const retry = button('Refresh', 'inbox-refresh', () => { void load(undefined) })
-  const all = button('Mark all as read and claim gifts', 'inbox-read-all', () => { void completeAll() })
+  const controls = createInboxControls(frame, state, status, list, {
+    load: before => loadInbox(context, before),
+    completeAll: () => completeInboxMessages(context),
+    selectFilter: next => selectInboxFilter(context, next),
+  })
+  const createMessageRow = createInboxMessageRenderer(access, {
+    open: (message, navigate) => openInboxMessage(context, message, navigate),
+    claim: message => claimInboxGift(context, message),
+    resolveFriend: (id, action) => resolveInboxFriend(context, id, action),
+    moderate: (id, action, reason) => moderateInboxChallenge(context, id, action, reason),
+  })
+  const context: InboxContext = { access, frame, status, list, abort, rows, state, alive, controls, createMessageRow }
+  void loadInbox(context)
+  return { element: frame.overlay, dispose: () => abort.abort() }
+}
+
+function createInboxControls(frame: ReturnType<typeof createModalFrame>, state: InboxState, status: HTMLElement, list: HTMLElement, actions: {
+  load: (before?: string) => Promise<void>; completeAll: () => Promise<void>; selectFilter: (next: InboxState['filter']) => void
+}) {
+  const more = button('Load more', 'inbox-more', () => { void actions.load(state.cursor) })
+  const retry = button('Refresh', 'inbox-refresh', () => { void actions.load(undefined) })
+  const all = button('Mark all as read and claim gifts', 'inbox-read-all', () => { void actions.completeAll() })
   const filters = element('div', 'inbox-filters')
   filters.setAttribute('role', 'group')
   filters.setAttribute('aria-label', 'Filter messages')
-  const newMessages = button('Unread & gifts', 'inbox-filter-new', () => selectFilter('new'), 'setup-choice active')
-  const allMessages = button('All', 'inbox-filter-all', () => selectFilter('all'), 'setup-choice')
+  const newMessages = button('Unread & gifts', 'inbox-filter-new', () => actions.selectFilter('new'), 'setup-choice active')
+  const allMessages = button('All', 'inbox-filter-all', () => actions.selectFilter('all'), 'setup-choice')
   newMessages.setAttribute('aria-pressed', 'true')
   allMessages.setAttribute('aria-pressed', 'false')
   filters.append(newMessages, allMessages)
@@ -98,20 +134,16 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   frame.body.append(filters, status, list)
   frame.footer.append(all, retry, more)
 
-  function visibleMessages(): InboxMessage[] {
-    return [...rows.values()].filter(message => filter === 'all' || message.readAt === null || hasUnclaimedGift(message))
-  }
+  return { more, retry, all, filters, newMessages, allMessages }
+}
 
-  function selectFilter(next: 'new' | 'all'): void {
-    if (busy || reveal || filter === next || !alive()) return
-    filter = next
-    for (const [choice, selected] of [[newMessages, next === 'new'], [allMessages, next === 'all']] as const) {
-      choice.classList.toggle('active', selected)
-      choice.setAttribute('aria-pressed', String(selected))
-    }
-    showRows()
-  }
-
+function createInboxMessageRenderer(access: InboxAccess, callbacks: {
+  open: (message: InboxMessage, navigate: boolean) => Promise<void>
+  claim: (message: InboxMessage) => Promise<void>
+  resolveFriend: (id: string, action: 'accept' | 'decline' | 'block') => Promise<void>
+  moderate: (id: string, action: 'block' | 'report', reason?: CommunityReportReason) => Promise<void>
+}) {
+  const { open, claim, resolveFriend, moderate } = callbacks
   function appendGift(message: InboxMessage, row: HTMLElement, actions: HTMLElement): void {
     const { event } = message
     if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
@@ -124,17 +156,6 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         actions.append(collect)
       }
     }
-  }
-
-  function showRows(): void {
-    list.replaceChildren()
-    const visible = visibleMessages()
-    for (const message of visible) list.append(createMessageRow(message))
-    const count = unread >= 8 ? '8+' : String(unread)
-    newMessages.textContent = `Unread & gifts${unread ? ` · ${count} unread` : ''}`
-    status.textContent = inboxStatus(visible.length, count)
-    more.hidden = !cursor || (filter === 'new' && unread === 0)
-    updateControls()
   }
 
   function createMessageRow(message: InboxMessage): HTMLElement {
@@ -164,14 +185,6 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     return actions
   }
 
-  function inboxStatus(visibleCount: number, count: string): string {
-    if (visibleCount && filter === 'new' && unread === 0) return 'Unclaimed gifts'
-    if (visibleCount) return `${count} unread`
-    if (filter === 'all') return 'No messages yet.'
-    if (unread > 0) return `${count} unread · Load more to see older messages.`
-    return 'You’re all caught up.'
-  }
-
   function appendFriendActions(actions: HTMLElement, id: string): void {
     if (!access.resolveFriend) return
     actions.append(
@@ -179,24 +192,6 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       button('Decline', `inbox-friend-decline-${id}`, () => { void resolveFriend(id, 'decline') }),
       button('Block', `inbox-friend-block-${id}`, () => { void resolveFriend(id, 'block') }, 'button button-danger'),
     )
-  }
-
-  async function resolveFriend(id: string, action: 'accept' | 'decline' | 'block'): Promise<void> {
-    if (busy || !alive() || !access.resolveFriend) return
-    busy = true
-    updateControls()
-    try {
-      await access.resolveFriend(id, action, abort.signal)
-      if (!alive()) return
-      const page = await access.list(undefined, abort.signal)
-      if (!alive()) return
-      applyPage(page)
-    } catch (error) {
-      if (alive()) {
-        console.error('Friend request resolution failed', error)
-        status.textContent = 'Unable to update friend request. Refresh and retry.'
-      }
-    } finally { busy = false; updateControls() }
   }
 
   function appendSafetyActions(actions: HTMLElement, id: string): void {
@@ -220,187 +215,262 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     actions.append(details)
   }
 
-  async function moderate(id: string, action: 'block' | 'report', reason?: CommunityReportReason): Promise<void> {
-    if (busy || !alive()) return
-    busy = true
-    updateControls()
-    try {
-      if (action === 'block') {
-        if (!access.blockChallenge) throw new Error('Blocking is unavailable.')
-        await access.blockChallenge(id, abort.signal)
-      } else {
-        if (!access.reportChallenge || !reason) throw new Error('Reporting is unavailable.')
-        await access.reportChallenge(id, reason, abort.signal)
-      }
-      if (alive() && action === 'report') status.textContent = 'Report sent.'
-    } catch (error) {
-      if (alive()) {
-        console.error('Challenge safety action failed', error)
-        status.textContent = 'Unable to complete safety action. Retry.'
-      }
-      return
-    } finally { busy = false; updateControls() }
-    if (alive() && action === 'block') await load()
-  }
+  return createMessageRow
+}
 
-  function updateControls(): void {
-    retry.disabled = more.disabled = newMessages.disabled = allMessages.disabled = busy || Boolean(reveal)
-    const canComplete = Boolean(unread > 0 || cursor || [...rows.values()].some(hasUnclaimedGift))
-    all.disabled = busy || Boolean(reveal) || !canComplete
-    all.hidden = !canComplete
-    for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy || Boolean(reveal)
-  }
+function visibleInboxMessages(context: InboxContext): InboxMessage[] {
+  const { state, rows } = context
+  return [...rows.values()].filter(message => state.filter === 'all' || message.readAt === null || hasUnclaimedGift(message))
+}
 
-  function applyPage(page: InboxPage, before?: string): void {
-    if (!before) rows.clear()
-    for (const message of page.items) rows.set(message.id, message)
-    cursor = page.nextBefore
-    unread = page.unread
-    access.changed(unread)
-    showRows()
-  }
 
-  function showGiftReceipts(receipts: ReadonlyMap<string, PaintTransaction>, missing: boolean): void {
+function selectInboxFilter(context: InboxContext, next: InboxState['filter']): void {
+  const { state, alive, controls: { newMessages, allMessages } } = context
+  if (state.busy || state.reveal || state.filter === next || !alive()) return
+  state.filter = next
+  for (const [choice, selected] of [[newMessages, next === 'new'], [allMessages, next === 'all']] as const) {
+    choice.classList.toggle('active', selected)
+    choice.setAttribute('aria-pressed', String(selected))
+  }
+  showInboxRows(context)
+}
+
+
+function showInboxRows(context: InboxContext): void {
+  const { state, list, status, controls: { newMessages, more }, createMessageRow } = context
+  list.replaceChildren()
+  const visible = visibleInboxMessages(context)
+  for (const message of visible) list.append(createMessageRow(message))
+  const count = state.unread >= 8 ? '8+' : String(state.unread)
+  newMessages.textContent = `Unread & gifts${state.unread ? ` · ${count} unread` : ''}`
+  status.textContent = inboxStatus(state, visible.length, count)
+  more.hidden = !state.cursor || (state.filter === 'new' && state.unread === 0)
+  updateInboxControls(context)
+}
+
+
+function inboxStatus(state: InboxState, visibleCount: number, count: string): string {
+  if (visibleCount && state.filter === 'new' && state.unread === 0) return 'Unclaimed gifts'
+  if (visibleCount) return `${count} unread`
+  if (state.filter === 'all') return 'No messages yet.'
+  if (state.unread > 0) return `${count} unread · Load more to see older messages.`
+  return 'You’re all caught up.'
+}
+
+
+function updateInboxControls(context: InboxContext): void {
+  const { state, rows, list, controls: { retry, more, newMessages, allMessages, all } } = context
+  retry.disabled = more.disabled = newMessages.disabled = allMessages.disabled = state.busy || Boolean(state.reveal)
+  const canComplete = Boolean(state.unread > 0 || state.cursor || [...rows.values()].some(hasUnclaimedGift))
+  all.disabled = state.busy || Boolean(state.reveal) || !canComplete
+  all.hidden = !canComplete
+  for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = state.busy || Boolean(state.reveal)
+}
+
+
+function applyInboxPage(context: InboxContext, page: InboxPage, before?: string): void {
+  const { state, rows, access } = context
+  if (!before) rows.clear()
+  for (const message of page.items) rows.set(message.id, message)
+  state.cursor = page.nextBefore
+  state.unread = page.unread
+  access.changed(state.unread)
+  showInboxRows(context)
+}
+
+
+function showInboxGiftReceipts(context: InboxContext, receipts: ReadonlyMap<string, PaintTransaction>, missing: boolean): void {
+  const { state, alive, status, list, frame, controls: { filters, retry } } = context
+  if (!alive()) return
+  if (missing) status.textContent += ' · Gift details unavailable. See Garage → Appearance → History.'
+  const rewards: PaintReward[] = PAINT_IDS.flatMap(color => {
+    let count = 0
+    for (const receipt of receipts.values()) count += receipt.delta[color] ?? 0
+    return count > 0 ? [{ color, count }] : []
+  })
+  if (!rewards.length) return
+  state.reveal = createPaintRewardReveal(rewards, () => {
+    state.reveal?.remove()
+    state.reveal = undefined
+    filters.hidden = list.hidden = frame.footer.hidden = false
+    updateInboxControls(context)
+    retry.focus()
+  })
+  filters.hidden = list.hidden = frame.footer.hidden = true
+  frame.body.append(state.reveal)
+  state.reveal.querySelector('button')?.focus()
+  updateInboxControls(context)
+}
+
+
+async function resolveInboxFriend(context: InboxContext, id: string, action: 'accept' | 'decline' | 'block'): Promise<void> {
+  const { state, alive, access, abort, status } = context
+  if (state.busy || !alive() || !access.resolveFriend) return
+  state.busy = true
+  updateInboxControls(context)
+  try {
+    await access.resolveFriend(id, action, abort.signal)
     if (!alive()) return
-    if (missing) status.textContent += ' · Gift details unavailable. See Garage → Appearance → History.'
-    const rewards: PaintReward[] = PAINT_IDS.flatMap(color => {
-      let count = 0
-      for (const receipt of receipts.values()) count += receipt.delta[color] ?? 0
-      return count > 0 ? [{ color, count }] : []
-    })
-    if (!rewards.length) return
-    reveal = createPaintRewardReveal(rewards, () => {
-      reveal?.remove()
-      reveal = undefined
-      filters.hidden = list.hidden = frame.footer.hidden = false
-      updateControls()
-      retry.focus()
-    })
-    filters.hidden = list.hidden = frame.footer.hidden = true
-    frame.body.append(reveal)
-    reveal.querySelector('button')?.focus()
-    updateControls()
-  }
-
-  async function completeAll(): Promise<void> {
-    if (busy || reveal || !alive()) return
-    busy = true
-    updateControls()
-    const receipts = new Map<string, PaintTransaction>()
-    let missing = false
-    status.textContent = 'Marking messages read and claiming gifts…'
-    try {
-      await completeInbox({ ...access, current: alive, claimed: transaction => {
-        if (transaction) receipts.set(transaction.id, transaction)
-        else missing = true
-      } }, abort.signal)
-      if (!alive()) return
-      const page = await access.list(undefined, abort.signal)
-      if (!alive()) return
-      applyPage(page)
-      if (page.unread === 0 && (receipts.size || missing)) status.textContent = '0 unread · Gifts collected'
-    } catch (error) {
-      if (alive()) {
-        console.error('Inbox bulk completion failed', error)
-        status.textContent = 'Could not finish all messages. Retry Mark all or Refresh.'
-      }
-    } finally {
-      busy = false
-      updateControls()
-      showGiftReceipts(receipts, missing)
+    const page = await access.list(undefined, abort.signal)
+    if (!alive()) return
+    applyInboxPage(context, page)
+  } catch (error) {
+    if (alive()) {
+      console.error('Friend request resolution failed', error)
+      status.textContent = 'Unable to update friend request. Refresh and retry.'
     }
-  }
+  } finally { state.busy = false; updateInboxControls(context) }
+}
 
-  async function load(before?: string): Promise<void> {
-    if (busy || !alive()) return
-    busy = true
-    updateControls()
-    try {
-      const page = await access.list(before, abort.signal)
-      if (!alive()) return
-      applyPage(page, before)
-      // An unread message may sit behind a full page of read history.
-      while (filter === 'new' && unread > 0 && cursor && visibleMessages().length === 0) {
-        const previous = cursor
-        const older = await access.list(previous, abort.signal)
-        if (!alive()) return
-        if (older.nextBefore && older.nextBefore >= previous) throw new Error('Inbox pagination did not advance.')
-        applyPage(older, previous)
-      }
-    } catch (error) {
-      if (alive()) {
-        console.error('Inbox read failed', error)
-        status.textContent = 'Unable to load messages. Refresh to retry.'
-      }
-    } finally {
-      busy = false
-      updateControls()
+
+async function moderateInboxChallenge(context: InboxContext, id: string, action: 'block' | 'report', reason?: CommunityReportReason): Promise<void> {
+  const { state, alive, access, abort, status } = context
+  if (state.busy || !alive()) return
+  state.busy = true
+  updateInboxControls(context)
+  try {
+    if (action === 'block') {
+      if (!access.blockChallenge) throw new Error('Blocking is unavailable.')
+      await access.blockChallenge(id, abort.signal)
+    } else {
+      if (!access.reportChallenge || !reason) throw new Error('Reporting is unavailable.')
+      await access.reportChallenge(id, reason, abort.signal)
     }
-  }
+    if (alive() && action === 'report') status.textContent = 'Report sent.'
+  } catch (error) {
+    if (alive()) {
+      console.error('Challenge safety action failed', error)
+      status.textContent = 'Unable to complete safety action. Retry.'
+    }
+    return
+  } finally { state.busy = false; updateInboxControls(context) }
+  if (alive() && action === 'block') await loadInbox(context)
+}
 
-  async function open(message: InboxMessage, navigate: boolean): Promise<void> {
-    if (busy || !alive()) return
-    busy = true
-    updateControls()
-    try {
-      if (message.readAt === null) {
-        await access.read(message.id, abort.signal)
-        if (!alive()) return
-        // Refresh the saturated unread count from the server instead of subtracting from 8+.
-        const page = await access.list(undefined, abort.signal)
-        if (!alive()) return
-        mergeReadPage(rows, page, message)
-        unread = page.unread
-        access.changed(unread)
-        showRows()
-      }
-      if (navigate && alive() && message.event.kind === 'track-challenge' && access.openChallenge) {
-        status.textContent = 'Opening challenge…'
-        await access.openChallenge(message.id, message.event.revision, abort.signal)
-      } else {
-        const action = inboxAction(message.event)
-        if (navigate && alive() && action) access.navigate(action)
-      }
-    } catch (error) {
-      if (alive()) {
-        console.error('Inbox acknowledgement failed', error)
-        status.textContent = navigate && message.event.kind === 'track-challenge' ? 'Unable to open challenge. Retry the message.' : 'Unable to update message. Refresh to retry.'
-      }
-    } finally { busy = false; updateControls() }
-  }
 
-  async function claim(message: InboxMessage): Promise<void> {
-    if (busy || reveal || !alive() || !access.claim) return
-    busy = true
-    updateControls()
-    const receipts = new Map<string, PaintTransaction>()
-    let missing = false
-    try {
-      const transaction = await access.claim(message.id, abort.signal)
-      if (!alive()) return
+async function completeInboxMessages(context: InboxContext): Promise<void> {
+  const { state, alive, access, abort, status } = context
+  if (state.busy || state.reveal || !alive()) return
+  state.busy = true
+  updateInboxControls(context)
+  const receipts = new Map<string, PaintTransaction>()
+  let missing = false
+  status.textContent = 'Marking messages read and claiming gifts…'
+  try {
+    await completeInbox({ ...access, current: alive, claimed: transaction => {
       if (transaction) receipts.set(transaction.id, transaction)
       else missing = true
+    } }, abort.signal)
+    if (!alive()) return
+    const page = await access.list(undefined, abort.signal)
+    if (!alive()) return
+    applyInboxPage(context, page)
+    if (page.unread === 0 && (receipts.size || missing)) status.textContent = '0 unread · Gifts collected'
+  } catch (error) {
+    if (alive()) {
+      console.error('Inbox bulk completion failed', error)
+      status.textContent = 'Could not finish all messages. Retry Mark all or Refresh.'
+    }
+  } finally {
+    state.busy = false
+    updateInboxControls(context)
+    showInboxGiftReceipts(context, receipts, missing)
+  }
+}
+
+
+async function loadInbox(context: InboxContext, before?: string): Promise<void> {
+  const { state, alive, access, abort, status } = context
+  if (state.busy || !alive()) return
+  state.busy = true
+  updateInboxControls(context)
+  try {
+    const page = await access.list(before, abort.signal)
+    if (!alive()) return
+    applyInboxPage(context, page, before)
+    // An unread message may sit behind a full page of read history.
+    while (state.filter === 'new' && state.unread > 0 && state.cursor && visibleInboxMessages(context).length === 0) {
+      const previous = state.cursor
+      const older = await access.list(previous, abort.signal)
+      if (!alive()) return
+      if (older.nextBefore && older.nextBefore >= previous) throw new Error('Inbox pagination did not advance.')
+      applyInboxPage(context, older, previous)
+    }
+  } catch (error) {
+    if (alive()) {
+      console.error('Inbox read failed', error)
+      status.textContent = 'Unable to load messages. Refresh to retry.'
+    }
+  } finally {
+    state.busy = false
+    updateInboxControls(context)
+  }
+}
+
+
+async function openInboxMessage(context: InboxContext, message: InboxMessage, navigate: boolean): Promise<void> {
+  const { state, alive, access, abort, status, rows } = context
+  if (state.busy || !alive()) return
+  state.busy = true
+  updateInboxControls(context)
+  try {
+    if (message.readAt === null) {
       await access.read(message.id, abort.signal)
       if (!alive()) return
-      if (message.event.kind === 'admin-announcement') rows.set(message.id, { ...message, readAt: message.readAt ?? Date.now(), event: { ...message.event, claimed: true } })
-      showRows()
+      // Refresh the saturated unread count from the server instead of subtracting from 8+.
       const page = await access.list(undefined, abort.signal)
       if (!alive()) return
-      applyPage(page)
-    } catch (error) {
-      if (alive()) {
-        console.error('Inbox gift claim failed', error)
-        status.textContent = receipts.size || missing
-          ? 'Gift collected. Unable to refresh messages. Refresh to retry.'
-          : 'Unable to claim gift. Refresh to retry.'
-      }
-    } finally {
-      busy = false
-      updateControls()
-      showGiftReceipts(receipts, missing)
+      mergeReadPage(rows, page, message)
+      state.unread = page.unread
+      access.changed(state.unread)
+      showInboxRows(context)
     }
-  }
-
-  void load()
-  return { element: frame.overlay, dispose: () => abort.abort() }
+    if (navigate && alive() && message.event.kind === 'track-challenge' && access.openChallenge) {
+      status.textContent = 'Opening challenge…'
+      await access.openChallenge(message.id, message.event.revision, abort.signal)
+    } else {
+      const action = inboxAction(message.event)
+      if (navigate && alive() && action) access.navigate(action)
+    }
+  } catch (error) {
+    if (alive()) {
+      console.error('Inbox acknowledgement failed', error)
+      status.textContent = navigate && message.event.kind === 'track-challenge' ? 'Unable to open challenge. Retry the message.' : 'Unable to update message. Refresh to retry.'
+    }
+  } finally { state.busy = false; updateInboxControls(context) }
 }
+
+
+async function claimInboxGift(context: InboxContext, message: InboxMessage): Promise<void> {
+  const { state, alive, access, abort, status, rows } = context
+  if (state.busy || state.reveal || !alive() || !access.claim) return
+  state.busy = true
+  updateInboxControls(context)
+  const receipts = new Map<string, PaintTransaction>()
+  let missing = false
+  try {
+    const transaction = await access.claim(message.id, abort.signal)
+    if (!alive()) return
+    if (transaction) receipts.set(transaction.id, transaction)
+    else missing = true
+    await access.read(message.id, abort.signal)
+    if (!alive()) return
+    if (message.event.kind === 'admin-announcement') rows.set(message.id, { ...message, readAt: message.readAt ?? Date.now(), event: { ...message.event, claimed: true } })
+    showInboxRows(context)
+    const page = await access.list(undefined, abort.signal)
+    if (!alive()) return
+    applyInboxPage(context, page)
+  } catch (error) {
+    if (alive()) {
+      console.error('Inbox gift claim failed', error)
+      status.textContent = receipts.size || missing
+        ? 'Gift collected. Unable to refresh messages. Refresh to retry.'
+        : 'Unable to claim gift. Refresh to retry.'
+    }
+  } finally {
+    state.busy = false
+    updateInboxControls(context)
+    showInboxGiftReceipts(context, receipts, missing)
+  }
+}
+
