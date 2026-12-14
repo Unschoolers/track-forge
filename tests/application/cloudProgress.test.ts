@@ -4,6 +4,7 @@ import { CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE } from '@
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
 import { expect, it, vi } from 'vitest'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
+import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { newQuestLedger } from '@/domain/progression/quests'
 
 const identity = () => ({
@@ -728,4 +729,20 @@ it('loads and persists current community consent without repeating the acceptanc
   transport.mockResolvedValueOnce(accepted('other', 'obsolete'))
   await reopened.signIn()
   expect(reopened.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
+})
+
+it('fetches the requested Cup revision using the authenticated transport and rejects mismatched payloads', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const week = WEEKLY_CUP_START + 14
+  const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'bundled', snapshot: weeklyCup(week) }
+  transport.mockResolvedValueOnce(new Response(JSON.stringify(configuration)))
+  await expect(client.weeklyCupConfiguration(week)).resolves.toEqual(configuration)
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/weekly-cup?week=' + week,
+    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ ...configuration, snapshot: weeklyCup(week - 7) })))
+  await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('Invalid cloud response')
+  transport.mockResolvedValueOnce(new Response('', { status: 404 }))
+  await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('404')
 })
