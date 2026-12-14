@@ -1,4 +1,4 @@
-import { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
+import type { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
 import { GarageFlow } from '@/application/race/garageFlow'
 import { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
@@ -46,7 +46,7 @@ export function createLibraryCoordinators(dependencies: AppControllerDependencie
         )),
     now,
   })
-  const transactions: TrackLibraryTransactions = new TrackLibraryTransactions({
+  const transactions = new TrackLibraryTransactions({
     library,
     ...(dependencies.receivedGhosts ? { receivedGhosts: dependencies.receivedGhosts } : {}),
     ...(dependencies.localSigner ? { localSigner: dependencies.localSigner } : {}),
@@ -63,7 +63,7 @@ export function createLibraryCoordinators(dependencies: AppControllerDependencie
     selectSoloRaceTrack: (track, preferences) => trackFlow.selectSoloRaceTrack(track, preferences),
     applyTrackMutation: result => trackFlow.applyTrackMutation(result, true),
   })
-  const cloud: CloudGameCoordinator = new CloudGameCoordinator({
+  const cloud = new CloudGameCoordinator({
     cloudProgress: dependencies.cloudProgress,
     cloudActivityQueue: dependencies.cloudActivityQueue,
     cloudRewardQueue: dependencies.cloudRewardQueue,
@@ -74,7 +74,7 @@ export function createLibraryCoordinators(dependencies: AppControllerDependencie
     isDestroyed: wiring.isDestroyed,
     librarySnapshot: () => trackFlow.librarySnapshot(),
   })
-  const editor: EditorGameCoordinator = new EditorGameCoordinator({
+  const editor = new EditorGameCoordinator({
     trackStore: dependencies.trackStore,
     geometry: dependencies.geometry,
     library,
@@ -91,10 +91,10 @@ export function createLibraryCoordinators(dependencies: AppControllerDependencie
   })
   const trackFlow: TrackLibraryFlow = new TrackLibraryFlow({
     library,
-    transactions: transactions,
-    editor: editor,
-    cupFlow: () => cupFlow,
-    nearbyFlow: () => nearbyFlow,
+    transactions,
+    editor,
+    cupFlow: wiring.cupFlow,
+    nearbyFlow: wiring.nearbyFlow,
     nearby: dependencies.nearby,
     preferencesStore: dependencies.preferencesStore,
     trackStore: dependencies.trackStore,
@@ -112,7 +112,7 @@ type LibraryCoordinators = ReturnType<typeof createLibraryCoordinators>
 export function createPlayerCoordinators(dependencies: AppControllerDependencies, wiring: ControllerWiring, group: LibraryCoordinators, ranked: RankedGameCoordinator) {
   const { now, stateAccess } = wiring
   const { library, transactions, cloud, editor, trackFlow } = group
-  const identity: PlayerIdentityCoordinator = new PlayerIdentityCoordinator({
+  const identity = new PlayerIdentityCoordinator({
     cloudProgress: dependencies.cloudProgress,
     preferencesStore: dependencies.preferencesStore,
     nearby: dependencies.nearby,
@@ -128,7 +128,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     isEditorDirty: () => editor.isDirty(),
     persist: (result, complete) => transactions.completePersistence(result, complete),
   })
-  const race: RaceGameCoordinator = new RaceGameCoordinator({
+  const race = new RaceGameCoordinator({
     raceSession: dependencies.raceSession,
     challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
     challengeEpoch: () => dependencies.cloudProgress?.accountEpoch?.(),
@@ -138,9 +138,9 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     lastRaceStore: dependencies.lastRaceStore,
     trackStore: dependencies.trackStore,
     geometry: dependencies.geometry,
-    ranked: ranked,
-    cloud: cloud,
-    cupFlow: () => cupFlow,
+    ranked,
+    cloud,
+    cupFlow: wiring.cupFlow,
     nearbyActive: () => wiring.nearbyFlow().activeRace,
     recordNearbyQuestWin: () => wiring.nearbyFlow().recordNearbyQuestWin(),
     ...stateAccess,
@@ -148,10 +148,10 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     scoresForTracks: tracks => trackFlow.scoresForTracks(tracks),
     librarySnapshot: () => trackFlow.librarySnapshot(),
   })
-  const garage: GarageFlow = new GarageFlow({
+  const garage = new GarageFlow({
     raceSession: dependencies.raceSession,
     preferencesStore: dependencies.preferencesStore,
-    cloud: cloud,
+    cloud,
     nearbyActive: () => wiring.nearbyFlow().activeRace,
     rememberRace: () => race.rememberRace(),
     ...stateAccess,
@@ -208,7 +208,7 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
   const { stateAccess } = wiring
   const { library, transactions, cloud, editor, trackFlow } = group
   const { identity, race } = player
-  const cupFlow: CupFlow = new CupFlow({
+  const cupFlow = new CupFlow({
     ...stateAccess,
     tracks: () => library.list(),
     librarySnapshot: () => trackFlow.librarySnapshot(),
@@ -222,8 +222,8 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
     raceSession: dependencies.raceSession,
     geometry: dependencies.geometry,
   })
-  const cupPractice: CupPracticeFlow = new CupPracticeFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
-  const nearbyFlow: NearbyGameCoordinator = new NearbyGameCoordinator({
+  const cupPractice = new CupPracticeFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
+  const nearbyFlow = new NearbyGameCoordinator({
     nearby: dependencies.nearby,
     raceSession: dependencies.raceSession,
     library,
@@ -237,17 +237,17 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
     economyAvailable: () => cloud.economyAvailable(),
     recordQuestActivity: event => cloud.recordQuestActivity(event),
   })
-  const navigation: AppNavigation = new AppNavigation({
+  const navigation = new AppNavigation({
     preferencesStore: dependencies.preferencesStore,
     nearby: dependencies.nearby,
     library,
-    trackFlow: trackFlow,
-    editor: editor,
-    nearbyFlow: nearbyFlow,
-    race: race,
-    cupFlow: cupFlow,
-    identity: identity,
-    cloud: cloud,
+    trackFlow,
+    editor,
+    nearbyFlow,
+    race,
+    cupFlow,
+    identity,
+    cloud,
     hasPersonalSync: Boolean(dependencies.personalSync),
     ...stateAccess,
     dispatch: wiring.dispatch,
