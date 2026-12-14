@@ -1,0 +1,99 @@
+import { isWeeklyCupId } from './cupLeaderboard.js'
+import type { EarlyCupAdvance, CupScheduleSlot } from './cupEarlyAdvance.js'
+
+const DAY = 86_400_000
+const MAX_WRITERS = 32
+const tokenPattern = /^[a-f0-9]{32}$/
+const revisionPattern = /^[a-f0-9]{64}$/
+export type CupWritePurpose = 'score' | 'schedule'
+export interface CupWriter {
+  readonly token: string
+  readonly week: number
+  readonly purpose: CupWritePurpose
+}
+export interface CupLifecycle {
+  readonly week: number
+  readonly writers: readonly CupWriter[]
+  readonly advanceToken: string | null
+  readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance } | null
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+function validToken(value: unknown): value is string {
+  return typeof value === 'string' && tokenPattern.test(value)
+}
+function decodeSlot(value: unknown): CupScheduleSlot | undefined {
+  if (!object(value) || !isWeeklyCupId(value.week) || typeof value.revision !== 'string' ||
+      !revisionPattern.test(value.revision) || typeof value.startsAt !== 'number' || typeof value.endsAt !== 'number' ||
+      !Number.isSafeInteger(value.startsAt) || !Number.isSafeInteger(value.endsAt) || value.startsAt >= value.endsAt) return
+  return { week: value.week, revision: value.revision, startsAt: value.startsAt, endsAt: value.endsAt }
+}
+export function decodeEarlyAdvance(value: unknown, week: number): EarlyCupAdvance | undefined {
+  if (!object(value) || value.schemaVersion !== 1) return
+  const previous = decodeSlot(value.previous), next = decodeSlot(value.next)
+  if (!previous || !next || previous.week !== week || next.week !== week + 7 ||
+      previous.startsAt !== week * DAY || previous.endsAt !== next.startsAt ||
+      next.startsAt >= (week + 7) * DAY || next.endsAt !== (week + 14) * DAY) return
+  return { schemaVersion: 1, previous, next }
+}
+function decodeWriter(value: unknown, week: number): CupWriter | undefined {
+  if (!object(value) || !validToken(value.token) || (value.week !== week && value.week !== week + 7) ||
+      (value.purpose !== 'score' && value.purpose !== 'schedule')) return
+  return { token: value.token, week: value.week, purpose: value.purpose }
+}
+function decodeCommit(value: unknown, week: number): CupLifecycle['committed'] | undefined {
+  if (value === null) return null
+  if (!object(value) || !validToken(value.token)) return
+  const plan = decodeEarlyAdvance(value.plan, week)
+  return plan ? { token: value.token, plan } : undefined
+}
+export function newCupLifecycle(week: number): CupLifecycle {
+  if (!isWeeklyCupId(week)) throw new Error('Invalid Cup lifecycle week.')
+  return { week, writers: [], advanceToken: null, committed: null }
+}
+export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
+  if (!object(value) || !isWeeklyCupId(value.week) || !Array.isArray(value.writers) ||
+      value.writers.length > MAX_WRITERS || (value.advanceToken !== null && !validToken(value.advanceToken))) return
+  const week = value.week
+  const writers: CupWriter[] = []
+  for (const raw of value.writers) {
+    const writer = decodeWriter(raw, week)
+    if (!writer || writers.some(existing => existing.token === writer.token)) return
+    writers.push(writer)
+  }
+  const committed = decodeCommit(value.committed, week)
+  if (committed === undefined || (value.advanceToken !== null && (writers.length > 0 || committed))) return
+  if (committed && writers.some(writer => writer.week !== committed.plan.next.week || writer.purpose !== 'score' || writer.token === committed.token)) return
+  return { week, writers, advanceToken: value.advanceToken, committed }
+}
+/** The caller must hold a reservation across the entire external write, including retries.
+ * No elapsed-time expiry: a timed-out remote write can still commit. */
+export function reserveCupWriter(state: CupLifecycle, writer: CupWriter): CupLifecycle | undefined {
+  if (!decodeWriter(writer, state.week) || state.advanceToken !== null) return
+  const existing = state.writers.find(value => value.token === writer.token)
+  if (existing) return existing.week === writer.week && existing.purpose === writer.purpose ? state : undefined
+  if (state.committed && (writer.week !== state.committed.plan.next.week || writer.purpose !== 'score' ||
+      writer.token === state.committed.token)) return
+  if (state.writers.length >= MAX_WRITERS) return
+  return { ...state, writers: [...state.writers, writer] }
+}
+export function releaseCupWriter(state: CupLifecycle, token: string): CupLifecycle {
+  const writers = state.writers.filter(writer => writer.token !== token)
+  return writers.length === state.writers.length ? state : { ...state, writers }
+}
+export function reserveCupAdvance(state: CupLifecycle, token: string): CupLifecycle | undefined {
+  if (!validToken(token) || state.writers.length || state.committed) return
+  if (state.advanceToken !== null) return state.advanceToken === token ? state : undefined
+  return { ...state, advanceToken: token }
+}
+export function abortCupAdvance(state: CupLifecycle, token: string): CupLifecycle | undefined {
+  if (state.committed || state.advanceToken !== token) return
+  return { ...state, advanceToken: null }
+}
+export function commitCupAdvance(state: CupLifecycle, token: string, plan: EarlyCupAdvance): CupLifecycle | undefined {
+  if (state.committed) return state.committed.token === token ? state : undefined
+  if (state.advanceToken !== token || state.writers.length || !decodeEarlyAdvance(plan, state.week)) return
+  return { ...state, advanceToken: null, committed: { token, plan } }
+}

@@ -7,7 +7,6 @@ import { readCupManifest } from './weeklyCupManifestStore.js'
 import type { ApiConfig } from './config.js'
 import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { initializeAutomaticCup } from './automaticCupSchedule.js'
-import { previewEarlyCupAdvance } from './adminCupAdvancePreview.js'
 import { adminPublicationReadiness, mutateCupPublication } from './adminCupPublicationActions.js'
 import { privatePracticeCourse } from './adminCupPublicationPreview.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
@@ -35,7 +34,6 @@ export async function adminCupDraftHandler(request: HttpRequest, context: Invoca
     if (request.method === 'GET') return response(200, { items: await listCupDrafts(config) }, origin)
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, MAX_CUP_DRAFT_BYTES + 4096)
-    if (body.action === 'advance-preview') return response(200, await previewEarlyCupAdvance(config, Date.now()), origin)
     if (body.action === 'initialize-automatic') {
       const manifest = await initializeAutomaticCup(config, body)
       return response(200, { revision: manifest.revision, week: manifest.snapshot.week, title: manifest.snapshot.title }, origin)
