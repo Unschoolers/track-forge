@@ -539,20 +539,26 @@ export class RaceSession implements RaceSessionPort {
     const store = this.dependencies.ghostStore
     if (!track || !setup || setup.previewSkin || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
         !player || (!store && !setup.cupPractice) || result.outcome !== 'finished' || result.playerTime === null) return result
-    const frames = this.recording?.finish(player, result.playerTime)
-    if (!frames) return result
-    const splits = this.timing.complete(setup.laps)
-    const conditions = recordedConditions(track, setup)
-    const appearance = this.recording?.appearance
-    this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
-      run: { car: setup.car, time: result.playerTime, frames, conditions, ...(appearance ? { appearance } : {}),
-        ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}), ...(splits ? { splits } : {}) } }
-    if (setup.cupPractice || !store) return result
+    const captured = this.captureFinishedGhost(track, setup, player, result.playerTime)
+    if (!captured || setup.cupPractice || !store) return result
+    const { frames, splits, conditions, appearance } = captured
     const previous = store.load(track, setup)
     const saved = store.record(track, { ...setup, conditions, ...(appearance ? { appearance } : {}) }, result.playerTime, frames, splits)
     const best = store.load(track, setup)
     const failed = !saved && (!previous || result.playerTime < previous.time)
     return { ...result, ghostSaved: saved, ghostSaveFailed: failed, ...(best ? { savedGhostTime: best.time } : {}) }
+  }
+
+  private captureFinishedGhost(track: Track, setup: RaceSetup, player: RaceState['vehicles'][number], time: number) {
+    const frames = this.recording?.finish(player, time)
+    if (!frames) return undefined
+    const splits = this.timing.complete(setup.laps)
+    const conditions = recordedConditions(track, setup)
+    const appearance = this.recording?.appearance
+    this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
+      run: { car: setup.car, time, frames, conditions, ...(appearance ? { appearance } : {}),
+        ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}), ...(splits ? { splits } : {}) } }
+    return { frames, splits, conditions, appearance }
   }
 
   private emitPositionChange(snapshot: RaceSessionSnapshot): void {
