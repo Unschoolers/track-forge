@@ -174,7 +174,12 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   function showDraft(row: Summary) {
     const detail = draftDetails(row)
     detail.dataset.date = row.definition.date
-    detail.append(element('p', 'admin-cup-readiness', '3 frozen exports validated · practice: not recorded'))
+    const readiness = element('p', 'admin-cup-readiness', '3 frozen exports validated · practice: not checked')
+    const draftId = element('input', 'admin-announcement-input')
+    draftId.value = row.id
+    draftId.readOnly = true
+    draftId.addEventListener('focus', () => draftId.select())
+    detail.append(readiness, field('Private draft ID · paste in game Championship', draftId))
     const actions = element('div', 'admin-actions')
     for (const [index, track] of row.tracks.entries()) {
       actions.append(button('Download round ' + (index + 1), 'admin-cup-download-' + index, () => { void run(async () => {
@@ -208,6 +213,16 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
       preflight.replaceChildren()
       const value = await request({ action: 'publication-preview', id: row.id })
       if (current()) preflight.replaceChildren(publicationPreview(value, row.id))
+    }) }, 'tf-menu-action'))
+    actions.append(button('Check practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
+      const value = await request({ action: 'practice-receipt', id: row.id })
+      if (!current()) return
+      if (!value || typeof value !== 'object' || !('receipt' in value)) throw new Error('Invalid practice receipt response.')
+      if (value.receipt === null) { readiness.textContent = '3 frozen exports validated · practice: not recorded'; return }
+      if (typeof value.receipt !== 'object' || !('draftId' in value.receipt) || value.receipt.draftId !== row.id ||
+          !('recordedAt' in value.receipt) || typeof value.receipt.recordedAt !== 'number' || !Number.isFinite(value.receipt.recordedAt))
+        throw new Error('Invalid practice receipt response.')
+      readiness.textContent = '3 frozen rounds · practice recorded ' + new Date(value.receipt.recordedAt).toLocaleString()
     }) }, 'tf-menu-action'))
     detail.append(actions, preflight)
     return detail

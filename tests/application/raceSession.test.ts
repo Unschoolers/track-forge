@@ -1048,3 +1048,21 @@ it('keeps an owner preview unranked, including retry', () => {
   expect(ghostStore.load).not.toHaveBeenCalled()
   session.destroy()
 })
+
+it('captures private Cup evidence in memory without writing scores or personal ghosts', () => {
+  const scoreStore = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
+  const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
+  const session = new RaceSession({ scoreStore, ghostStore, random: { next: () => 0.5 }, feedback: createFeedback(), step: finishFirstVehicle })
+  const practice = { ...setup, laps: 1, mode: 'time-trial' as const, cupPractice: true as const }
+  session.start(track, practice)
+  session.advance(3.7, noInput)
+  session.advance(.02, noInput)
+  expect(session.snapshot().result).toMatchObject({ featureLab: true, playerTime: 12.5, newRecord: false, highScores: [] })
+  expect(session.creatorGhostChallenge(track, practice, true)).toMatchObject({ car: practice.car, laps: 1, time: 12.5 })
+  expect(session.creatorGhostChallenge(track, practice)).toBeNull()
+  expect(scoreStore.record).not.toHaveBeenCalled()
+  expect(scoreStore.forTrack).not.toHaveBeenCalled()
+  expect(ghostStore.record).not.toHaveBeenCalled()
+  expect(ghostStore.load).not.toHaveBeenCalled()
+  session.destroy()
+})

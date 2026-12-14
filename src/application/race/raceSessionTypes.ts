@@ -11,6 +11,8 @@ export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-pra
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
   readonly previewSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinId
+  /** Owner-only private Cup test; never contributes to records or progression. */
+  readonly cupPractice?: true
   readonly showBestGhost?: boolean
   /** Explicit remote opponent; null never falls back to a local personal best. */
   readonly weeklyGhost?: GhostRun | null

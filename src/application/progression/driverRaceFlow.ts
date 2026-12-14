@@ -19,7 +19,7 @@ interface Run {
 
 function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined {
   const { track, setup } = snapshot
-  if (!track || !setup || setup.previewSkin) return undefined
+  if (!track || !setup || setup.previewSkin || setup.cupPractice) return undefined
   const mode = setup.mode ?? 'normal'
   if (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') return undefined
   const { signedSource: _signedSource, signedChallengeSource: _signedChallengeSource, inboxCourse: _inboxCourse,

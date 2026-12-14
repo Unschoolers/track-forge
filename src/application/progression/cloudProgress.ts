@@ -763,6 +763,10 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
+  cupPractice(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return this.accountRequest('weekly-cup/practice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) }, response => response.json(), signal)
+  }
   weeklyCupConfiguration(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
     return this.accountRequest(`weekly-cup?week=${week}`, { method: 'GET' }, async response => {
       const config = decodeWeeklyCupConfiguration(await response.json())

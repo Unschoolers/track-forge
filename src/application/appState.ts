@@ -112,6 +112,7 @@ export interface AppSnapshot {
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
+  readonly cupPractice?: { readonly title: string; readonly round: number; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
   readonly weeklyCupLoading?: boolean
   readonly weeklyCupMenu?: { readonly week: number; readonly status: 'loading' | 'unavailable' } |
     { readonly week: number; readonly status: 'ready'; readonly configuration: WeeklyCupConfiguration; readonly courses: readonly Track[] } | undefined
@@ -213,6 +214,8 @@ export type AppCommand =
   | { readonly type: 'set-race-lighting'; readonly lighting: LightingMode }
   | { readonly type: 'set-race-weather'; readonly weather: WeatherId }
   | { readonly type: 'race-again' }
+  | { readonly type: 'start-cup-practice'; readonly draftId: string }
+  | { readonly type: 'next-cup-practice' }
   | { readonly type: 'open-cup' }
   | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
   | { readonly type: 'cup-add-track' }

@@ -66,6 +66,10 @@ function isNewRecord(time: number | null, previous: number | undefined): boolean
   return time !== null && (previous === undefined || time < previous)
 }
 
+function raceResultTiming(track: Track, state: RaceState, splits: readonly RaceSplit[]) {
+  return { routeKind: normalizeRouteKind(track.routeKind), splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1 }
+}
+
 /** Record a completed race once, preserving category matching and write failures. */
 export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
     if (!track || !setup) return null
@@ -76,9 +80,9 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
     if (!outcome) return null
     const playerTime = outcome === 'finished' ? player.finishedAt : null
     const identity = { outcome, trackId: track.id, trackName: track.name, playerTime }
-    const timing = { routeKind: normalizeRouteKind(track.routeKind), splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1 }
+    const timing = raceResultTiming(track, state, splits)
     const unrecorded = { ...identity, newRecord: false, highScores: [] }
-    if (setup.previewSkin) {
+    if (setup.previewSkin || setup.cupPractice) {
       return {
         ...unrecorded, ...timing, featureLab: true, mode: setup.mode ?? 'normal',
         playerPlace: ranked.indexOf(player) + 1, standings: ranked.map(toRaceStanding),
