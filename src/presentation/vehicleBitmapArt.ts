@@ -88,6 +88,6 @@ export function seasonalVehicleBitmap(id: VehicleSkinId | undefined): SeasonalVe
   if (id === undefined) return undefined
   const adapter = SEASONAL_VEHICLE_ART[id]
   const bitmap = adapter.bitmap()
-  if (!bitmap) throw new Error('Seasonal vehicle artwork is not loaded: ' + id)
+  if (!bitmap) throw new Error(`Seasonal vehicle artwork is not loaded: ${id}`)
   return { id, car: VEHICLE_SKINS[id].car, bitmap, bounds: adapter.bounds() }
 }

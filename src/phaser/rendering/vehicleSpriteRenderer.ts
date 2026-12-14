@@ -19,7 +19,7 @@ export interface VehicleBodyPainter {
   drawPlayer?(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, moving?: boolean): boolean
 }
 
-const skinTextureKey = (skin: SeasonalVehicleBitmap): string => 'trackforge-vehicle-' + skin.id.replace(':', '-')
+const skinTextureKey = (skin: SeasonalVehicleBitmap): string => `trackforge-vehicle-${skin.id.replace(':', '-')}`
 const textureKey = (car: CarId): string => `trackforge-vehicle-${car}`
 const paintTextureKey = (car: CarId, paint: PaintChoice): string => `trackforge-player-paint-${car}-${paint}`
 
@@ -74,7 +74,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     for (const vehicleSkin of this.skins.values()) {
       if (vehicleSkin.car !== car) continue
       const key = skinTextureKey(vehicleSkin)
-      if (!scene.textures.exists(key) && !scene.textures.addImage(key, vehicleSkin.bitmap)) throw new Error('Could not register seasonal vehicle artwork: ' + vehicleSkin.id)
+      if (!scene.textures.exists(key) && !scene.textures.addImage(key, vehicleSkin.bitmap)) throw new Error(`Could not register seasonal vehicle artwork: ${vehicleSkin.id}`)
       this.sun?.texture(key, 'vintage')
     }
   }

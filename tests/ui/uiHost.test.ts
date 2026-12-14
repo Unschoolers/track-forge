@@ -220,7 +220,7 @@ describe('DomUiHost', () => {
         liveEvents: [{ id, title: 'Red Fury', startsAt: now - 1000, challenge: {
           objective: 'finish', car: 'red', target: 10, durationHours: 72, rewardColor: 'gold', rewardCount: 1,
         }, count: 10, claimed: false }] } })
-      const claim = root.querySelector<HTMLButtonElement>('[data-action="claim-live-event-' + id + '"]')
+      const claim = root.querySelector<HTMLButtonElement>(`[data-action="claim-live-event-${id}"]`)
       expect(claim).not.toBeNull()
       claim?.click()
       expect(port.dispatch).toHaveBeenCalledWith({ type: 'claim-live-event', eventId: id })

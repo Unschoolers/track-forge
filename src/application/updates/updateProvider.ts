@@ -176,7 +176,7 @@ export class PlayUpdateProvider implements UpdateProvider {
   async check(): Promise<UpdateInfo | null> {
     if (!Number.isSafeInteger(this.versionCode) || this.versionCode < 1) throw new Error('Installed Play version is unavailable.')
     const response = await this.fetchVersion(`${this.baseUrl}/trackforge/client-version`, {
-      headers: { 'X-TrackForge-Client': 'play/' + this.versionCode },
+      headers: { 'X-TrackForge-Client': `play/${this.versionCode}` },
       cache: 'no-store', signal: AbortSignal.timeout(10_000),
     })
     if (!response.ok) throw new Error(`Update check failed (HTTP ${response.status}).`)
@@ -186,6 +186,6 @@ export class PlayUpdateProvider implements UpdateProvider {
     if (!value.required) return null
     if (!('minimum' in value) || typeof value.minimum !== 'string' || !/^[1-9]\d{0,9}$/.test(value.minimum) ||
         Number(value.minimum) <= this.versionCode) throw new Error('Invalid Play minimum version.')
-    return { version: 'play-' + value.minimum, url: 'https://play.google.com/store/apps/details?id=io.trackforge.app', store: 'play' }
+    return { version: `play-${value.minimum}`, url: 'https://play.google.com/store/apps/details?id=io.trackforge.app', store: 'play' }
   }
 }

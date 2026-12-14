@@ -15,8 +15,8 @@ vi.mock('./weeklyCupCourseStore.js', () => ({ readRemoteCupCourse: vi.fn() }))
 
 const week = WEEKLY_CUP_START + 14
 const revision = 'a'.repeat(64)
-const trackId = 'official-event-' + 'b'.repeat(64)
-const manifest = { id: 'manifest' as const, userId: 'weekly-cup:' + week, kind: 'weekly-cup-manifest' as const,
+const trackId = `official-event-${'b'.repeat(64)}`
+const manifest = { id: 'manifest' as const, userId: `weekly-cup:${week}`, kind: 'weekly-cup-manifest' as const,
   schemaVersion: 1 as const, ttl: -1 as const, admission: 'open' as const, _etag: '1',
   revision, snapshot: { ...weeklyCup(week), trackIds: [trackId, 'official-one', 'official-two'] } }
 const course = { trackId, content: '{}', contentDigest: 'c'.repeat(64) }
@@ -37,7 +37,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.resetAllMocks() })
 it('returns only a course belonging to the selected published manifest revision', async () => {
   expect(await weeklyCupCourseHandler(request(), context)).toMatchObject({ status: 200, jsonBody: course })
   vi.mocked(readRemoteCupCourse).mockClear()
-  for (const patch of [{ revision: 'd'.repeat(64) }, { trackId: 'official-event-' + 'e'.repeat(64) }]) {
+  for (const patch of [{ revision: 'd'.repeat(64) }, { trackId: `official-event-${'e'.repeat(64)}` }]) {
     expect((await weeklyCupCourseHandler(request(patch), context)).status).toBe(404)
   }
   vi.mocked(readCupManifest).mockResolvedValueOnce(undefined)

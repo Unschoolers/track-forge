@@ -27,15 +27,15 @@ const context = { error: vi.fn() } as unknown as InvocationContext
 function googleToken(sub: string) {
   const encode = (data: unknown) => Buffer.from(JSON.stringify(data)).toString('base64url')
   const now = Math.floor(Date.now() / 1000)
-  const token = encode({ alg: 'RS256', kid: 'key' }) + '.' + encode({
+  const token = `${encode({ alg: 'RS256', kid: 'key' })}.${encode({
     aud: clientId, iss: 'https://accounts.google.com', sub, iat: now, exp: now + 3600,
-  })
-  return token + '.' + sign('RSA-SHA256', Buffer.from(token), key.privateKey).toString('base64url')
+  })}`
+  return `${token}.${sign('RSA-SHA256', Buffer.from(token), key.privateKey).toString('base64url')}`
 }
 
 function request(token: string | undefined, body: unknown, urlOrigin?: string, method = 'POST') {
   return {
-    method, headers: new Headers({ ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    method, headers: new Headers({ ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(urlOrigin ? { Origin: urlOrigin } : {}) }),
     query: new URLSearchParams({ kind: 'track' }), text: async () => JSON.stringify(body),
   } as unknown as HttpRequest
@@ -58,7 +58,7 @@ function setup() {
   } as Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>)
   const rows = { players: new Map(), tracks: new Map(), records: new Map(), ghosts: new Map(), sessions: new Map(), inbox: new Map() } as Record<Name, Map<string, Item>>
   let revision = 0
-  const mapKey = (partition: unknown, id: string) => partition + ':' + id
+  const mapKey = (partition: unknown, id: string) => `${partition}:${id}`
   const seed = (name: Name, row: Item) => {
     rows[name].set(mapKey(row[fields[name]], row.id), { ...row, _etag: String(++revision) })
   }
@@ -161,8 +161,8 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   const rankedBoard = digest('ranked')
   for (const sub of [owner, other]) {
     seed('players', { id: 'progress', userId: sub })
-    seed('players', { id: 'owner:' + digest(sub), userId: 'player-name-registry-v1', kind: 'player-name-owner', owner: sub })
-    seed('players', { id: 'name:' + digest(sub), userId: 'player-name-registry-v1', kind: 'player-name-reservation', owner: sub })
+    seed('players', { id: `owner:${digest(sub)}`, userId: 'player-name-registry-v1', kind: 'player-name-owner', owner: sub })
+    seed('players', { id: `name:${digest(sub)}`, userId: 'player-name-registry-v1', kind: 'player-name-reservation', owner: sub })
     seed('tracks', { id: digest('track'), trackId: syncKey(sub), userId: sub, kind: 'personal-sync' })
     if (sub === owner) seed('tracks', { id: 'published', trackId: digest(JSON.stringify(['public-track-v1', sub, 'local-track'])),
       userId: sub, localTrackId: 'local-track', kind: 'public-track' })
@@ -188,7 +188,7 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   expect(marker()?.userId).toBe(owner)
   const id = device.refreshToken.split('.')[1]
   const secret = () => randomBytes(32).toString('base64url')
-  const refresh = { refreshToken: device.refreshToken, nextRefreshToken: 'tf1r.' + id + '.' + secret(), nextAccessToken: 'tf1a.' + id + '.' + secret() }
+  const refresh = { refreshToken: device.refreshToken, nextRefreshToken: `tf1r.${id}.${secret()}`, nextAccessToken: `tf1a.${id}.${secret()}` }
   const [oldClient, sessionClient, renewal, issueAgain, repeat] = await Promise.all([
     personalSyncHandler(request(legacyToken, {}), context),
     personalSyncHandler(request(device.accessToken, {}), context),
@@ -198,7 +198,7 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   ])
   expect([oldClient.status, sessionClient.status, renewal.status, issueAgain.status, repeat.status]).toEqual([410, 410, 410, 410, 202])
   await timer()
-  expect(rows.players.get(owner + ':progress')).toBeDefined()
+  expect(rows.players.get(`${owner}:progress`)).toBeDefined()
   now += DELETION_GRACE_MS + 1
   await timer()
   for (let i = 0; i < 3 && marker()?.releaseAfter === null; i++) {
@@ -206,15 +206,15 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
     await timer()
   }
   expect(marker()?.releaseAfter).toBe(now + DELETION_FENCE_MS)
-  expect(rows.players.get(owner + ':progress')).toBeUndefined()
-  expect(rows.players.get(other + ':progress')).toBeDefined()
-  expect(rows.records.get(board + ':cup-podium-final-v1')).toBeDefined()
+  expect(rows.players.get(`${owner}:progress`)).toBeUndefined()
+  expect(rows.players.get(`${other}:progress`)).toBeDefined()
+  expect(rows.records.get(`${board}:cup-podium-final-v1`)).toBeDefined()
   expect(rows.records.size).toBe(4)
   expect(rows.ghosts.size).toBe(3)
   expect(rows.tracks.size).toBe(1)
   expect([...rows.tracks.values()].some(row => row.kind === 'public-track' && row.userId === owner)).toBe(false)
   expect(rows.sessions.size).toBe(1)
-  expect([...rows.inbox.keys()]).toEqual([other + ':challenge:unrelated'])
+  expect([...rows.inbox.keys()]).toEqual([`${other}:challenge:unrelated`])
   expect((await personalSyncHandler(request(legacyToken, {}), context)).status).toBe(410)
   expect((await personalSyncHandler(request(device.accessToken, {}), context)).status).toBe(401)
   expect((await personalSyncHandler(request(secondDevice.accessToken, {}), context)).status).not.toBe(410)
@@ -223,7 +223,7 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   seed('players', { id: 'late-write', userId: owner })
   now += DELETION_FENCE_MS + 1
   await timer()
-  expect(rows.players.get(owner + ':late-write')).toBeUndefined()
+  expect(rows.players.get(`${owner}:late-write`)).toBeUndefined()
   expect(marker()).toBeUndefined()
   expect((await personalSyncHandler(request(legacyToken, {}), context)).status).toBe(401)
 })
@@ -236,14 +236,14 @@ it('backs off failed jobs and still processes the following owner', async () => 
     seed('players', { id: 'progress', userId: sub })
     expect((await accountDeletionHandler(request(googleToken(sub), { confirm: true }, origin), context)).status).toBe(202)
   }
-  failDelete.add(owner + ':progress')
+  failDelete.add(`${owner}:progress`)
   now += DELETION_GRACE_MS
   await timer()
   expect(marker()?.failures).toBe(1)
   expect(marker()?.nextAttempt).toBe(now + 5 * 60_000)
   expect(marker(other)?.releaseAfter).toBe(now + DELETION_FENCE_MS)
-  expect(rows.players.get(other + ':progress')).toBeUndefined()
-  expect(rows.players.get(owner + ':progress')).toBeDefined()
+  expect(rows.players.get(`${other}:progress`)).toBeUndefined()
+  expect(rows.players.get(`${owner}:progress`)).toBeDefined()
   expect(accountDeletionEnabled()).toBe(true)
 })
 
@@ -255,8 +255,8 @@ async function advanceDeletionUntil(timer: () => Promise<unknown>, advanceClock:
 }
 function expectVoteErasedOnce(tracks: ReturnType<typeof setup>['rows']['tracks'], ids: readonly string[], voter: string): void {
   for (const id of ids) {
-    expect(tracks.get(id + ':published')?.score).toBe(2)
-    expect(tracks.has(id + ':' + publicTrackVoteId(voter))).toBe(false)
+    expect(tracks.get(`${id}:published`)?.score).toBe(2)
+    expect(tracks.has(`${id}:${publicTrackVoteId(voter)}`)).toBe(false)
   }
 }
 
@@ -270,12 +270,12 @@ it('resumes a paged legacy scan and reconciles votes once while other owners pro
   const ownerCupKeys = new Set<string>()
   const unrelatedCupKeys = new Set<string>()
   for (let i = 0; i < 140; i++) {
-    const board = digest('legacy-board-' + i)
+    const board = digest(`legacy-board-${i}`)
     const sub = i % 5 === 0 ? owner : unrelated
     const id = digest(JSON.stringify(['casual-cup-best', board, sub]))
     seed('records', { id, leaderboardId: board, kind: 'casual-cup-best' })
     const keys = sub === owner ? ownerCupKeys : unrelatedCupKeys
-    keys.add(board + ':' + id)
+    keys.add(`${board}:${id}`)
   }
   for (const sub of [owner, other]) {
     seed('players', { id: 'progress', userId: sub })
@@ -292,15 +292,15 @@ it('resumes a paged legacy scan and reconciles votes once while other owners pro
   }
   for (const trackId of ownedTracks) seed('tracks', { id: 'published', kind: 'public-track', trackId, userId: owner })
   const permanentCode = 'ABCDE'
-  seed('tracks', { id: 'public-code-index', trackId: 'public-code:' + permanentCode, kind: 'public-track-code-index',
+  seed('tracks', { id: 'public-code-index', trackId: `public-code:${permanentCode}`, kind: 'public-track-code-index',
     code: permanentCode, ownerTrackId: ownedTracks[0], userId: owner })
   seed('tracks', { id: 'public-code-claim', trackId: ownedTracks[0], kind: 'public-track-code-claim',
     code: permanentCode, userId: owner })
-  failDelete.add(owner + ':progress')
+  failDelete.add(`${owner}:progress`)
   now += DELETION_GRACE_MS
   const before = mutations()
   await timer()
-  expect(rows.sessions.has(otherSession + ':' + otherSession)).toBe(false)
+  expect(rows.sessions.has(`${otherSession}:${otherSession}`)).toBe(false)
   expect(marker()?.checkpoint).toEqual(expect.objectContaining({ cursor: expect.any(String) }))
   expect(marker()?.releaseAfter).toBeNull()
   expect(mutations() - before).toBeLessThan(ownerCupKeys.size)
@@ -312,12 +312,12 @@ it('resumes a paged legacy scan and reconciles votes once while other owners pro
   expect([...ownerCupKeys].some(key => rows.records.has(key))).toBe(false)
   expect(new Set(rows.records.keys())).toEqual(unrelatedCupKeys)
   expectVoteErasedOnce(rows.tracks, votedTracks, owner)
-  expect(ownedTracks.every(trackId => !rows.tracks.has(trackId + ':published'))).toBe(true)
-  expect(rows.tracks.get('public-code:' + permanentCode + ':public-code-index'))
+  expect(ownedTracks.every(trackId => !rows.tracks.has(`${trackId}:published`))).toBe(true)
+  expect(rows.tracks.get(`public-code:${permanentCode}:public-code-index`))
     .toMatchObject({ code: permanentCode, kind: 'public-track-code-index' })
-  expect(rows.tracks.get('public-code:' + permanentCode + ':public-code-index')).not.toHaveProperty('ownerTrackId')
-  expect(rows.tracks.get('public-code:' + permanentCode + ':public-code-index')).not.toHaveProperty('userId')
-  expect(rows.tracks.has(ownedTracks[0] + ':public-code-claim')).toBe(false)
+  expect(rows.tracks.get(`public-code:${permanentCode}:public-code-index`)).not.toHaveProperty('ownerTrackId')
+  expect(rows.tracks.get(`public-code:${permanentCode}:public-code-index`)).not.toHaveProperty('userId')
+  expect(rows.tracks.has(`${ownedTracks[0]}:public-code-claim`)).toBe(false)
   expect((await personalSyncHandler(request(ownerToken, {}), context)).status).toBe(410)
 
   failDelete.clear()
@@ -341,7 +341,7 @@ it.each(['no resource', '404'])('resumes a verified board after a lost checkpoin
     seed('records', { id: otherRecordId, leaderboardId: board, userId: other, kind: 'verified-best' })
     seed('ghosts', { id: digest('retained'), ghostId: ghostPartition(board, otherRecordId), kind: 'verified-ghost' })
     for (let i = 0; i < 54; i++) {
-      seed('ghosts', { id: digest('saved-version-' + i), ghostId: ghostPartition(board), kind: 'verified-ghost' })
+      seed('ghosts', { id: digest(`saved-version-${i}`), ghostId: ghostPartition(board), kind: 'verified-ghost' })
     }
   }
   const token = googleToken(owner)
@@ -351,16 +351,16 @@ it.each(['no resource', '404'])('resumes a verified board after a lost checkpoin
   const savedCheckpoint = marker()?.checkpoint
   expect(savedCheckpoint).toEqual(expect.objectContaining({ recordBoard: expect.any(String) }))
   const board = (savedCheckpoint as { recordBoard: string }).recordBoard
-  expect(rows.records.has(board + ':' + recordId)).toBe(true)
+  expect(rows.records.has(`${board}:${recordId}`)).toBe(true)
   // Leave one version so the next batch removes it and the pointer, then fail
   // the job write. The other board keeps the same record ID in its partition.
   const versions = [...rows.ghosts.entries()].filter(([, row]) => row.ghostId === ghostPartition(board))
   expect(versions.length).toBeGreaterThan(1)
   for (const [key] of versions.slice(1)) rows.ghosts.delete(key)
-  lostReplace.add(owner + ':' + deletionJobId)
+  lostReplace.add(`${owner}:${deletionJobId}`)
   now += timerInterval
   await timer()
-  expect(rows.records.has(board + ':' + recordId)).toBe(false)
+  expect(rows.records.has(`${board}:${recordId}`)).toBe(false)
   expect(marker()?.checkpoint).toEqual(savedCheckpoint)
   expect(marker()?.failures).toBe(1)
   expect((await personalSyncHandler(request(token, {}), context)).status).toBe(410)
@@ -376,7 +376,7 @@ it.each(['no resource', '404'])('resumes a verified board after a lost checkpoin
   expect(rows.records.size).toBe(2)
   expect(rows.ghosts.size).toBe(2)
   expect([...rows.records.values()].every(row => row.userId === other)).toBe(true)
-  for (const rankedBoard of boards) expect(rows.ghosts.has(ghostPartition(rankedBoard, otherRecordId) + ':' + digest('retained'))).toBe(true)
+  for (const rankedBoard of boards) expect(rows.ghosts.has(`${ghostPartition(rankedBoard, otherRecordId)}:${digest('retained')}`)).toBe(true)
 })
 
 it('exposes bounded refresh timings to allowed origins without changing rotation semantics', async () => {
@@ -384,8 +384,8 @@ it('exposes bounded refresh timings to allowed origins without changing rotation
   vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
   const device = await issueSession(sessionStore(getConfig()), owner)
   const id = device.refreshToken.split('.')[1]
-  const nextRefreshToken = 'tf1r.' + id + '.' + randomBytes(32).toString('base64url')
-  const nextAccessToken = 'tf1a.' + id + '.' + randomBytes(32).toString('base64url')
+  const nextRefreshToken = `tf1r.${id}.${randomBytes(32).toString('base64url')}`
+  const nextAccessToken = `tf1a.${id}.${randomBytes(32).toString('base64url')}`
   const body = { refreshToken: device.refreshToken, nextRefreshToken, nextAccessToken }
   const result = await deviceSessionHandler('refresh')(request(undefined, body, origin), context)
   expect(result.status).toBe(200)
@@ -394,7 +394,7 @@ it('exposes bounded refresh timings to allowed origins without changing rotation
   expect(headers.get('Access-Control-Allow-Origin')).toBe(origin)
   const timing = headers.get('Server-Timing') ?? ''
   for (const metric of ['session-read', 'deletion-check', 'session-replace', 'refresh-total']) {
-    expect(timing).toMatch(new RegExp(metric + ';dur=\\d+'))
+    expect(timing).toMatch(new RegExp(`${metric};dur=\\d+`))
   }
   expect(timing).not.toContain(id)
   expect(timing).not.toContain(nextRefreshToken)

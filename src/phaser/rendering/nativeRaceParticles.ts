@@ -71,7 +71,7 @@ export function particleTexture(scene: Phaser.Scene, shape: ParticleShape): stri
   if (scene.textures.exists(key)) return key
   const size = shape === 'puff' ? CLOUD_TEXTURE_SIZE : 16
   const texture = scene.textures.createCanvas(key, shape === 'wind' ? 64 : size, size)
-  if (!texture) throw new Error('Could not create race particle texture: ' + shape)
+  if (!texture) throw new Error(`Could not create race particle texture: ${shape}`)
   const ctx = texture.context
   if (shape === 'puff') {
     const pixels = ctx.createImageData(size, size)
@@ -173,7 +173,7 @@ export class NativeRaceParticles {
     if (this.low && item.kind !== 'water-ripple' && (item.emissionId ?? 0) % 2 !== 0) return
     const style = raceParticleStyle(item, this.desert)
     const lower = this.emitters.get(style.shape)
-    if (!lower) throw new Error('Missing particle emitter: ' + style.shape)
+    if (!lower) throw new Error(`Missing particle emitter: ${style.shape}`)
     let upper = this.upperEmitters.get(style.shape)
     // Both height layers share the original live budget for this shape.
     if (lower.getAliveParticleCount() + (upper?.getAliveParticleCount() ?? 0) >= this.budget(style.shape)) return

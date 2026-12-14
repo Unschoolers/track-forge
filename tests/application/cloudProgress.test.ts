@@ -419,7 +419,7 @@ it('verifies downloaded track content against its immutable revision hash', asyn
   await client.signIn()
   transport.mockResolvedValueOnce(new Response(content))
   await expect(client.restoreTrackBackup(trackId, digest)).resolves.toBe(content)
-  transport.mockResolvedValueOnce(new Response(content + ' '))
+  transport.mockResolvedValueOnce(new Response(`${content} `))
   await expect(client.restoreTrackBackup(trackId, digest)).rejects.toThrow('checksum')
 })
 
@@ -483,7 +483,7 @@ it('keeps a valid Google ID token and renews only once it expires', async () => 
   let now = 1_800_000_000_000
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
   try {
-    const token = (expires: number) => 'header.' + btoa(JSON.stringify({ exp: expires / 1000 })) + '.signature'
+    const token = (expires: number) => `header.${btoa(JSON.stringify({ exp: expires / 1000 }))}.signature`
     const google = returningIdentity()
     google.requestCredential.mockResolvedValueOnce(token(now + 3600_000))
     google.requestAutomaticCredential.mockImplementationOnce(async () => token(now + 3600_000))
@@ -562,7 +562,7 @@ it.each([404, 503])('retains the failed account route and HTTP %s until a succes
     .mockResolvedValueOnce(new Response('', { status }))
     .mockResolvedValueOnce(new Response(JSON.stringify({ userId: 'player', progress: null, authOnly: true })))
   const client = new CloudProgressClient('https://game.example/api', google, transport, 'discover', undefined, { maxAttempts: 1 })
-  await expect(client.signIn()).rejects.toThrow('Cloud server temporarily unavailable (session; HTTP ' + status + ')')
+  await expect(client.signIn()).rejects.toThrow(`Cloud server temporarily unavailable (session; HTTP ${status})`)
   expect(client.connectionDiagnostics().lastAccountFailure).toEqual({ route: 'session', status })
   expect(client.snapshot()).toBeUndefined()
   expect(google.requestCredential).toHaveBeenCalledOnce()
@@ -738,7 +738,7 @@ it('recovers a durable live reward after cleanup and rejects a malformed event o
   const id = '2fe6c525-e061-4ec0-a9de-c7234a285691'
   const transaction = {
     kind: 'paint-transaction', type: 'live-event-reward', schemaVersion: 1, economyVersion: 1,
-    id: 'paint:event:' + id, sourceId: 'event:' + id, timestamp: 1000, sequence: 2, delta: { gold: 1 },
+    id: `paint:event:${id}`, sourceId: `event:${id}`, timestamp: 1000, sequence: 2, delta: { gold: 1 },
   }
   const ledger = newQuestLedger(0)
   const progress = {
@@ -767,7 +767,7 @@ it('fetches the requested Cup revision using the authenticated transport and rej
   const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'bundled', snapshot: weeklyCup(week) }
   transport.mockResolvedValueOnce(new Response(JSON.stringify(configuration)))
   await expect(client.weeklyCupConfiguration(week)).resolves.toEqual(configuration)
-  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/weekly-cup?week=' + week,
+  expect(transport).toHaveBeenLastCalledWith(`https://game.example/api/trackforge/weekly-cup?week=${week}`,
     expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ ...configuration, snapshot: weeklyCup(week - 7) })))
   await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('Invalid Weekly Cup configuration.')
@@ -787,7 +787,7 @@ it('sends the exact frozen Cup revision with publication without changing legacy
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ accepted: true, action: 'publish' })))
   await client.publishCupResult(run, 'Player', undefined, undefined, revision)
   expect(transport).toHaveBeenLastCalledWith(expect.stringContaining('cup-leaderboard?'),
-    expect.objectContaining({ body: expect.stringContaining('"cupRevision":"' + revision + '"') }))
+    expect.objectContaining({ body: expect.stringContaining(`"cupRevision":"${revision}"`) }))
 })
 
 it('preserves the authoritative featured car from cloud inventory and rejects malformed metadata', async () => {

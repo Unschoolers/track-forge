@@ -104,7 +104,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     return [...errors.flatMap(([, message]) => message ? [message] : []), ...liveChallenge.validate(false)]
   }
   function showValidationSummary(errors: string[]) {
-    setStatus(errors.length ? 'Cannot ' + (editing ? 'save changes' : 'send announcement') + '. ' + errors.join(' ') : '', errors.length > 0)
+    setStatus(errors.length ? `Cannot ${editing ? 'save changes' : 'send announcement'}. ${errors.join(' ')}` : '', errors.length > 0)
   }
   function updatePreview() {
     previewTitle.textContent = title.value.trim() || 'Announcement title'
@@ -113,7 +113,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     previewGift.classList.toggle('admin-announcement-field-error', !validGiftQuantity())
     previewGift.textContent = hasChallenge ? 'Live challenge rewards are guaranteed; random spray cans cannot be combined.' :
       !validGiftQuantity() ? 'Invalid reward: enter 0–100 whole spray cans.' :
-        Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
+        Number(cans.value) > 0 ? `${cans.value} random spray cans · Claim in inbox` : 'No attached reward'
   }
   for (const field of [title, body, cans]) field.addEventListener('input', () => {
     updatePreview()
@@ -140,7 +140,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   const label = (text: string, field: HTMLInputElement | HTMLTextAreaElement) => {
     const node = element('label', 'admin-announcement-field', text)
     const error = element('span', 'admin-announcement-field-error')
-    error.id = 'admin-announcement-' + fieldErrors.size + '-error'
+    error.id = `admin-announcement-${fieldErrors.size}-error`
     error.hidden = true
     field.setAttribute('aria-describedby', error.id)
     fieldErrors.set(field, error)
@@ -197,11 +197,11 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     for (const item of items) {
       const row = createUiSurface('article', 'admin-case admin-announcement-row', 'dense')
       const summary = element('div', 'admin-announcement-row-summary')
-      const delivery = item.state === 'sending' ? 'Sending · ' + item.audience + ' eligible' : 'Published · ' + item.audience + ' eligible'
+      const delivery = item.state === 'sending' ? `Sending · ${item.audience} eligible` : `Published · ${item.audience} eligible`
       summary.append(element('div', '', ''), element('span', 'admin-announcement-state', delivery))
       summary.firstElementChild?.append(element('h3', '', item.title), element('p', 'admin-muted', new Date(item.createdAt).toLocaleString()))
       row.append(summary, element('p', 'admin-announcement-body admin-announcement-history-body', item.body),
-        element('p', 'admin-muted admin-announcement-gift', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans ? item.sprayCans + ' spray cans per player' : 'No gift attached'))
+        element('p', 'admin-muted admin-announcement-gift', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans ? `${item.sprayCans} spray cans per player` : 'No gift attached'))
       const menu = element('details', 'admin-row-actions')
       menu.append(element('summary', '', 'Manage announcement'))
       const controls = element('div', 'admin-actions')
@@ -217,7 +217,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     const data = decodeList(await request())
     if (!current()) return
     audience = data.audience
-    audienceLabel.textContent = audience + ' eligible players · estimated from the last 90 days'
+    audienceLabel.textContent = `${audience} eligible players · estimated from the last 90 days`
     showRows(data.items)
   }
   async function load() {
@@ -237,7 +237,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     validationAttempted = false
     const sprayCans = Number(cans.value)
     const challenge = liveChallenge.getValue()
-    if (!draftId && !window.confirm('Send to approximately ' + audience + ' players' + (sprayCans ? ' with ' + sprayCans + ' cans each (' + audience * sprayCans + ' total)' : '') + (challenge ? ' with a live challenge' : '') + '?')) return
+    if (!draftId && !window.confirm(`Send to approximately ${audience} players${sprayCans ? ` with ${sprayCans} cans each (${audience * sprayCans} total)` : ''}${challenge ? ' with a live challenge' : ''}?`)) return
     draftId ??= crypto.randomUUID()
     await publish({ id: draftId, title: title.value.trim(), body: body.value.trim(), sprayCans,
       createdAt: Date.now(), state: 'sending', audience, delivered: 0, ...(challenge ? { challenge } : {}) })
@@ -252,9 +252,9 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
         next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans,
           ...(item.challenge ? { challenge: item.challenge } : {}) }))
         if (!current()) return
-        setStatus('Delivering ' + next.delivered + '/' + next.audience + '…')
+        setStatus(`Delivering ${next.delivered}/${next.audience}…`)
       } while (next.state === 'sending')
-      setStatus('Published for ' + next.audience + ' eligible players.')
+      setStatus(`Published for ${next.audience} eligible players.`)
       if (draftId === item.id) {
         draftId = undefined
         resetComposer()
@@ -262,7 +262,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       }
       await update()
     } catch (error) {
-      if (current()) setStatus('Unable to send. ' + (error instanceof Error ? error.message : 'Send failed.') + ' Refresh or resume the same announcement; do not create a duplicate.', true)
+      if (current()) setStatus(`Unable to send. ${error instanceof Error ? error.message : 'Send failed.'} Refresh or resume the same announcement; do not create a duplicate.`, true)
     } finally { setBusy(false) }
   }
   function resetComposer() {

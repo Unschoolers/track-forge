@@ -68,7 +68,7 @@ function carCard(car: CarId, paint: PlayerPaint, inventory: Record<string, unkno
       const canvas = createPaintedVehicleBitmap(image, car, finish)
       canvas.className = image.className
       canvas.setAttribute('role', 'img')
-      canvas.setAttribute('aria-label', image.alt + ' · ' + paintName(finish))
+      canvas.setAttribute('aria-label', `${image.alt} · ${paintName(finish)}`)
       image.replaceWith(canvas)
     }, { once: true })
   }

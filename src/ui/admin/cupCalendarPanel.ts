@@ -22,12 +22,12 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const card = createUiSurface('article', 'admin-calendar-slot', 'dense')
   card.dataset.featuredCar = cup.car
   const heading = element('div', 'admin-calendar-heading')
-  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : date + ' · UTC'),
+  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : `${date} · UTC`),
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : 'neutral'))
   card.append(heading, element('h3', '', cup.title),
-    element('p', 'admin-car', CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.length + ' rounds'),
-    element('p', 'admin-muted', 'Starts ' + date + ' · 00:00 UTC'),
-    element('p', 'admin-muted', 'Racer cards + podium' + (cup.extraReward ? ' · ' + VEHICLE_SKINS[cup.extraReward.skinId].label : '')))
+    element('p', 'admin-car', `${CAR_SPECS[cup.car].name} · ${cup.trackIds.length} rounds`),
+    element('p', 'admin-muted', `Starts ${date} · 00:00 UTC`),
+    element('p', 'admin-muted', `Racer cards + podium${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
   if (admission === 'open' || (!active && admission === 'automatic')) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
@@ -40,7 +40,7 @@ function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPo
   if (!slot.cancelAvailable || !policy || !cancel) return undefined
   const { revision, snapshot } = slot.configuration
   return () => {
-    if (confirmCupRelease(policy, 'Cancel ' + snapshot.title + ' and restore the automatic rotation?'))
+    if (confirmCupRelease(policy, `Cancel ${snapshot.title} and restore the automatic rotation?`))
       cancel({ action: 'cancel-scheduled', week: snapshot.week, revision, confirmed: revision,
         releasePolicy: policy, releaseVerified: true })
   }

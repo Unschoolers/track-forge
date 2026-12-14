@@ -48,7 +48,7 @@ function openManifest(value: CupSnapshot): CupManifest {
 /** Keep immutable revision content, including replaced definitions. A revision
  * record alone is not evidence of activation; the manifest is authoritative. */
 async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promise<void> {
-  const row: RevisionRecord = { id: 'revision:' + manifest.revision, userId: manifest.userId,
+  const row: RevisionRecord = { id: `revision:${manifest.revision}`, userId: manifest.userId,
     kind: 'weekly-cup-revision', schemaVersion: 1, revision: manifest.revision, snapshot: manifest.snapshot, ttl: -1 }
   const container = cosmosContainer(config, 'inbox')
   try { await withCosmosRetry(() => container.items.create(row)) }

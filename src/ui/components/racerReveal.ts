@@ -10,7 +10,7 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 export function racerCardWeek(week: number): string {
   const format = (time: number) => new Date(time).toISOString().slice(0, 10)
   const cup = weeklyCup(week)
-  return format(cup.startsAt) + ' – ' + format(cup.endsAt - 1)
+  return `${format(cup.startsAt)} – ${format(cup.endsAt - 1)}`
 }
 
 export function createRacerReveal(car: CarId, close: () => void, award: RacerCardAward,
@@ -46,9 +46,9 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     const x = Math.max(-.5, Math.min(.5, (event.clientX - bounds.left) / bounds.width - .5))
     const y = Math.max(-.5, Math.min(.5, (event.clientY - bounds.top) / bounds.height - .5))
     card.dataset.inspecting = 'true'
-    card.style.setProperty('--card-tilt-x', (-y * 16) + 'deg')
-    card.style.setProperty('--card-tilt-y', (x * 20) + 'deg')
-    card.style.setProperty('--card-foil-x', (x * 44) + '%')
+    card.style.setProperty('--card-tilt-x', `${-y * 16}deg`)
+    card.style.setProperty('--card-tilt-y', `${x * 20}deg`)
+    card.style.setProperty('--card-foil-x', `${x * 44}%`)
   }
   stage.addEventListener('pointerdown', tilt)
   stage.addEventListener('pointermove', tilt)
@@ -71,8 +71,8 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
     const label = reward.kind === 'card' ? 'Racer' : reward.label
-    const detail = reward.kind === 'card' ? ' · World #' + reward.award.rank + ' · ' + racerCardWeek(reward.award.week) : ' · Cosmetic only'
-    status.textContent = CAR_SPECS[car].name + ' ' + label + ' · ' + rarity + (preview ? ' · Preview only' : detail)
+    const detail = reward.kind === 'card' ? ` · World #${reward.award.rank} · ${racerCardWeek(reward.award.week)}` : ' · Cosmetic only'
+    status.textContent = `${CAR_SPECS[car].name} ${label} · ${rarity}${preview ? ' · Preview only' : detail}`
     flip.textContent = 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip

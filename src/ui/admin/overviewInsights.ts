@@ -16,7 +16,7 @@ function upcomingDraft(value: unknown, now: number) {
     .sort((a, b) => a.definition.date.localeCompare(b.definition.date))[0]
   if (!next) return element('p', 'admin-muted', 'No upcoming private draft.')
   const result = element('div')
-  result.append(element('strong', '', next.definition.title), element('p', 'admin-muted', next.definition.date + ' UTC · 3 tracks validated'),
+  result.append(element('strong', '', next.definition.title), element('p', 'admin-muted', `${next.definition.date} UTC · 3 tracks validated`),
     adminStatus('Practice unverified', 'attention'))
   return result
 }
@@ -28,7 +28,7 @@ export function overviewInsights(request: OverviewRequest, open: (id: string) =>
       const data = decodeActivity(await request('analytics'))
       const result = element('div')
       const counts = element('div', 'admin-activity-counts')
-      counts.append(...data.windows.map(row => adminMetric(row.days + ' days', row.count)))
+      counts.append(...data.windows.map(row => adminMetric(`${row.days} days`, row.count)))
       result.append(counts, element('p', 'admin-muted', 'Estimated active players'))
       return result
     } },
@@ -36,7 +36,7 @@ export function overviewInsights(request: OverviewRequest, open: (id: string) =>
       const { roundTrip, checkedAt } = await measureApi(() => request('health'))
       const result = element('div')
       result.append(adminStatus('API reachable', 'healthy'), element('p', 'admin-muted',
-        roundTrip + ' ms · ' + checkedAt.toLocaleTimeString()))
+        `${roundTrip} ms · ${checkedAt.toLocaleTimeString()}`))
       return result
     } },
     { label: 'Next private draft', id: 'draft', read: async () => upcomingDraft(await request('cup-drafts'), Date.now()) },

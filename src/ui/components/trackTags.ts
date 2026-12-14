@@ -20,7 +20,7 @@ export function createTagPicker(selected: Set<TrackTagId>, prefix: string, label
   }
   group.append(count)
   for (const tag of TRACK_TAGS) {
-    const control = button(tag.label, prefix + '-' + tag.id, () => {
+    const control = button(tag.label, `${prefix}-${tag.id}`, () => {
       if (selected.has(tag.id)) selected.delete(tag.id)
       else if (selected.size < MAX_TRACK_TAGS) selected.add(tag.id)
       refresh()

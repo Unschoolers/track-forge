@@ -45,7 +45,7 @@ it('runs real packaged physics twice and generates the same finish and ghost', a
   await expect(verifyRaceProof(session, '111', track, JSON.stringify({ version: 1, sessionId: 'other', controls: [[1, 0, 1, 0, 0]] }), now + 60_000)).rejects.toThrow('session')
   await expect(verifyRaceProof(session, '111', track, JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[1, 0, 1, 0, 0]], time: 1 }), now + 60_000)).rejects.toThrow('envelope')
   await expect(verifyRaceProof(session, '222', track, proof, now + 60_000)).rejects.toThrow('session')
-  await expect(verifyRaceProof(session, '111', track + ' ', proof, now + 60_000)).rejects.toThrow('revision')
+  await expect(verifyRaceProof(session, '111', `${track} `, proof, now + 60_000)).rejects.toThrow('revision')
   await expect(verifyRaceProof(session, '111', track, proof, session.expiresAt)).rejects.toThrow('expired')
   await expect(verifyRaceProof(session, '111', track, encode([[simulated.ticks + 1, 0, 1, 0, 0]]), now + 60_000)).rejects.toThrow('after finish')
   await expect(verifyRaceProof(session, '111', track, encode([[60, 0, 0, 0, 0]]), now + 60_000)).rejects.toThrow('before finish')

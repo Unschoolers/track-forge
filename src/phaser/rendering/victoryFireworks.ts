@@ -12,7 +12,7 @@ const BURSTS = [
 
 function sparkTexture(scene: Phaser.Scene, key: string, color: string): string {
   const texture = scene.textures.createCanvas(key, 24, 24)
-  if (!texture) throw new Error('Could not create victory firework texture: ' + key)
+  if (!texture) throw new Error(`Could not create victory firework texture: ${key}`)
   const ctx = texture.context
   // Canvas particles use precolored textures; their renderer does not apply tint.
   const glow = ctx.createRadialGradient(12, 12, 0, 12, 12, 12)

@@ -90,9 +90,9 @@ function paintSnowBase(context: CanvasRenderingContext2D, patch: MaterialPatch, 
   context.rotate(patch.angle)
   context.scale(patch.radiusX * scaleX, patch.radiusY * scaleY)
   const gradient = context.createRadialGradient(0, 0, .12, 0, 0, 1)
-  gradient.addColorStop(0, 'rgba(' + color + ',' + opacity + ')')
-  gradient.addColorStop(.68, 'rgba(' + color + ',' + opacity * .85 + ')')
-  gradient.addColorStop(1, 'rgba(' + color + ',0)')
+  gradient.addColorStop(0, `rgba(${color},${opacity})`)
+  gradient.addColorStop(.68, `rgba(${color},${opacity * .85})`)
+  gradient.addColorStop(1, `rgba(${color},0)`)
   context.fillStyle = gradient
   context.fillRect(-1, -1, 2, 2)
   context.restore()
@@ -145,9 +145,9 @@ function paintContactShadow(context: CanvasRenderingContext2D, patch: MaterialPa
   context.scale(shadow.radiusX, shadow.radiusY)
   const gradient = context.createRadialGradient(0, 0, .08, 0, 0, 1)
   const color = night ? '18,28,42' : '43,54,66'
-  gradient.addColorStop(0, 'rgba(' + color + ',' + shadow.opacity + ')')
-  gradient.addColorStop(.62, 'rgba(' + color + ',' + shadow.opacity * .68 + ')')
-  gradient.addColorStop(1, 'rgba(' + color + ',0)')
+  gradient.addColorStop(0, `rgba(${color},${shadow.opacity})`)
+  gradient.addColorStop(.62, `rgba(${color},${shadow.opacity * .68})`)
+  gradient.addColorStop(1, `rgba(${color},0)`)
   context.fillStyle = gradient
   context.fillRect(-1, -1, 2, 2)
   context.restore()

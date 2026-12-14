@@ -14,7 +14,7 @@ export class CareerPresenter {
     const { overlay, career, careerRedemption: receipt } = state
     if (overlay.type !== 'career' || !career || career.owner !== overlay.owner) return undefined
     if (receipt?.owner === career.owner) {
-      const frame = createModalFrame('Level ' + receipt.level + ' rewards', 'Career milestone claimed', close, 'career-modal career-reveal')
+      const frame = createModalFrame(`Level ${receipt.level} rewards`, 'Career milestone claimed', close, 'career-modal career-reveal')
       frame.body.append(createPaintRewardReveal(receipt.paints, () => controller.dispatch({ type: 'dismiss-career-reward' })))
       return frame.overlay
     }

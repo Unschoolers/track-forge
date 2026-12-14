@@ -16,7 +16,7 @@ import { bakeGroundSun } from './groundSunBake'
 const groundMaps = { grass, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
 const carMaps = { blue, red, green, yellow, vintage } satisfies Record<CarId | 'vintage', string>
 export const RACE_SUN_DEFAULTS = { intensity: 1.3, ambient: .50, color: 0xffffff } as const
-const mapKey = (name: string): string => 'race-sun-normal-' + name
+const mapKey = (name: string): string => `race-sun-normal-${name}`
 
 export interface RaceSunConfig {
   readonly angle: number
@@ -92,7 +92,7 @@ export class RaceSun {
 
   start(points: readonly Vector2[]): void {
     for (const key of this.loadedKeys) {
-      if (!this.scene.textures.exists(key)) throw new Error('Missing race sun normal map: ' + key)
+      if (!this.scene.textures.exists(key)) throw new Error(`Missing race sun normal map: ${key}`)
     }
     const sun = raceSunPlacement(points, this.config.angle)
     const channel = Math.round(this.config.ambient * 255)
@@ -107,24 +107,24 @@ export class RaceSun {
   }
 
   texture(base: string, normal: 'ground' | CarId | 'vintage'): string {
-    const key = 'race-sun-lit-' + base
+    const key = `race-sun-lit-${base}`
     if (this.litKeys.has(key)) return key
     const source = this.scene.textures.get(base).getSourceImage()
     const normalImage = this.scene.textures.get(mapKey(normal)).getSourceImage()
-    if (!(normalImage instanceof HTMLImageElement)) throw new Error('Expected normal-map image: ' + normal)
+    if (!(normalImage instanceof HTMLImageElement)) throw new Error(`Expected normal-map image: ${normal}`)
     if (!(source instanceof HTMLImageElement || source instanceof HTMLCanvasElement)) {
-      throw new Error('Unsupported race sun diffuse texture: ' + base)
+      throw new Error(`Unsupported race sun diffuse texture: ${base}`)
     }
     if (normal === 'ground') {
       const canvas = bakeGroundSun(source, normalImage, this.config)
-      if (!this.scene.textures.addCanvas(key, canvas)) throw new Error('Could not register sunlit ground: ' + key)
+      if (!this.scene.textures.addCanvas(key, canvas)) throw new Error(`Could not register sunlit ground: ${key}`)
       this.litKeys.add(key)
       return key
     }
     const texture = source instanceof HTMLImageElement
       ? this.scene.textures.addImage(key, source)
       : this.scene.textures.addCanvas(key, source)
-    if (!texture) throw new Error('Could not register lit texture: ' + key)
+    if (!texture) throw new Error(`Could not register lit texture: ${key}`)
     this.litKeys.add(key)
     texture.setDataSource(normalImage)
     return key

@@ -59,8 +59,8 @@ export function createHomeScreen(
   brand.append(title)
   const rank = racer && equippedRacerRank(racer.car, state.quests)
   if (rank) {
-    const badge = element('span', 'home-rank', 'World #' + rank)
-    badge.setAttribute('aria-label', 'Racer card · World #' + rank)
+    const badge = element('span', 'home-rank', `World #${rank}`)
+    badge.setAttribute('aria-label', `Racer card · World #${rank}`)
     brand.append(badge)
   }
   header.append(brand)
@@ -196,7 +196,7 @@ export function updateInboxShortcut(shortcut: HTMLElement, unread: number): void
     badge.hidden = unread === 0
     badge.textContent = count
   }
-  const label = unread ? 'Inbox · ' + count + ' unread' : 'Inbox'
+  const label = unread ? `Inbox · ${count} unread` : 'Inbox'
   action?.setAttribute('aria-label', label)
   if (action) action.title = label
 }

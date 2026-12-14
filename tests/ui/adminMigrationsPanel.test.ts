@@ -15,7 +15,7 @@ it('requires a fresh dry run and explicit confirmation before applying a batch',
     return { done: false, next: 'cursor', digest, operations: applied ? 0 : 1, counts: { pending: applied ? 0 : 1 } }
   })
   const panel = createMigrationsPanel(send, () => true)
-  const control = (id: string) => requireFixture(panel.querySelector<HTMLButtonElement>('[data-action="' + id + '"]'))
+  const control = (id: string) => requireFixture(panel.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
   await vi.waitFor(() => expect(control('migration-dry-run').disabled).toBe(false))
   expect(control('migration-apply').disabled).toBe(true)
   control('migration-dry-run').click()

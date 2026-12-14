@@ -17,23 +17,23 @@ const fake = vi.hoisted(() => {
   const failure = (code: number) => Object.assign(new Error('Cosmos error'), { code })
   const item = (id: string, userId: string) => ({
     async read() {
-      const value = id === 'progress' ? documents.get(userId) : receipts.get(userId + ':' + id)
+      const value = id === 'progress' ? documents.get(userId) : receipts.get(`${userId}:${id}`)
       if (!value) throw failure(404)
       return { resource: structuredClone(value) }
     },
     async replace(next: PlayerProgress | Record<string, unknown>, options: { accessCondition: { condition: string } }) {
-      const previous = id === 'progress' ? documents.get(userId) : receipts.get(userId + ':' + id)
+      const previous = id === 'progress' ? documents.get(userId) : receipts.get(`${userId}:${id}`)
       if (!previous || previous._etag !== options.accessCondition.condition) throw failure(412)
       if (next.userId !== userId || next.id !== id) throw Error('Partition mismatch')
       const value = { ...structuredClone(next), _etag: String(++etag) }
       if (id === 'progress') documents.set(userId, value as PlayerProgress & { _etag: string })
-      else receipts.set(userId + ':' + id, value)
+      else receipts.set(`${userId}:${id}`, value)
       return { resource: value }
     },
   })
   const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }], userId: string) => {
     const [create, replace] = operations
-    const key = userId + ':' + create.resourceBody.id
+    const key = `${userId}:${create.resourceBody.id}`
     const current = documents.get(userId)
     if (receipts.has(key)) return { result: [{ statusCode: 409 }, { statusCode: 424 }] }
     if (!current || current._etag !== replace.ifMatch) return { result: [{ statusCode: 424 }, { statusCode: 412 }] }
@@ -79,7 +79,7 @@ const fake = vi.hoisted(() => {
   })
   return { documents, receipts, item, batch, query, rewardReadGate, create: async (next: PlayerProgress | Record<string, unknown>) => {
     if (next.id !== 'progress') {
-      const key = next.userId + ':' + next.id
+      const key = `${next.userId}:${next.id}`
       if (receipts.has(key)) throw failure(409)
       const resource = { ...structuredClone(next), _etag: String(++etag) }
       receipts.set(key, resource)
@@ -205,7 +205,7 @@ it('commits one exact reward receipt across concurrent claims and retry after ro
   const before = await readProgress(config, '111')
   if (!before) throw new Error('Missing progress')
   const claim = { period: 'daily', periodId: before.ledger.daily.id, reward: 'win' } as const
-  const command = { type: 'quest-reward', sourceId: 'quest:daily:' + claim.periodId + ':win' } as const
+  const command = { type: 'quest-reward', sourceId: `quest:daily:${claim.periodId}:win` } as const
   const redeem = (time: number) => changeProgressWithReceipt(config, '111', current => claimReward(current, time, claim), command, time)
   const [a, b] = await Promise.all([redeem(now), redeem(now)])
   expect(a.transaction).toEqual(b.transaction)
@@ -235,8 +235,8 @@ it('returns descending history in bounded pages and never includes another playe
   await initializeProgress(config, '222', now)
   await ensurePaintLedger(config, '222', now)
   for (let sequence = 2; sequence <= 30; sequence++) {
-    const sourceId = 'quest:daily:' + sequence + ':win'
-    fake.receipts.set('111:paint:' + sourceId, { id: 'paint:' + sourceId, kind: 'paint-transaction', userId: '111',
+    const sourceId = `quest:daily:${sequence}:win`
+    fake.receipts.set(`111:paint:${sourceId}`, { id: `paint:${sourceId}`, kind: 'paint-transaction', userId: '111',
       schemaVersion: 1, economyVersion: 1, type: 'quest-reward', sourceId, sequence, timestamp: now, delta: { cyan: 10 } })
   }
   const doc = fake.documents.get('111')
@@ -278,7 +278,7 @@ it('keeps historical participation evidence but never delivers retired pending o
   expect(await deliverWeeklyCupEntitlement(config, '111', week, later)).toBeNull()
   expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0, failed: 0 })
   expect((await readProgress(config, '111'))?.ownedOutfits).toEqual([])
-  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'pending' })
+  expect(fake.receipts.get(`111:reward:cup:${week}`)).toMatchObject({ status: 'pending' })
   expect(await inspectRewardIntegrity(config, '111')).toMatchObject({ sampled: 1, pending: 0 })
 })
 
@@ -289,13 +289,13 @@ it('archives an earned unclaimed quest before rollover and grants the original p
   await commitVerifiedActivity(config, '111', now, verifiedWin('old-quest'))
   const later = now + 86400000
   await commitVerifiedActivity(config, '111', later, verifiedWin('new-quest', later))
-  const source = 'quest:daily:' + periodIds(now).daily + ':win'
-  expect(fake.receipts.get('111:reward:' + source)).toMatchObject({ status: 'pending' })
+  const source = `quest:daily:${periodIds(now).daily}:win`
+  expect(fake.receipts.get(`111:reward:${source}`)).toMatchObject({ status: 'pending' })
   await Promise.all([reconcileRewardEntitlements(config, '111', later), reconcileRewardEntitlements(config, '111', later)])
   const stored = await readProgress(config, '111')
   expect(stored?.ledger.balance).toBe(10)
   expect(stored?.ledger.daily.claimed).toEqual([])
-  expect(fake.receipts.get('111:paint:' + source)).toMatchObject({ timestamp: later, earnedAt: later - 1 })
+  expect(fake.receipts.get(`111:paint:${source}`)).toMatchObject({ timestamp: later, earnedAt: later - 1 })
   expect(await inspectPaintWallet(config, '111')).toMatchObject({ complete: true, matches: true, totals: { issues: {} } })
   expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0 })
 })
@@ -347,7 +347,7 @@ it('returns the exact conversion receipt when a competing request commits betwee
   let winner: Awaited<ReturnType<typeof exchange>> | undefined
   const spy = vi.spyOn(fake, 'item').mockImplementation((id, userId) => {
     const item = originalItem(id, userId)
-    if (id !== 'paint:' + economy.sourceId || intercepted) return item
+    if (id !== `paint:${economy.sourceId}` || intercepted) return item
     intercepted = true
     return { ...item, read: async () => {
       try { return await item.read() }

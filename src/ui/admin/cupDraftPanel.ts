@@ -35,19 +35,19 @@ function option(label: string, value: string) {
 }
 function draftDetails(row: Summary) {
   const detail = createUiSurface('section', 'admin-case admin-cup-draft', 'dense')
-  const date = new Date(row.definition.date + 'T00:00:00Z')
+  const date = new Date(`${row.definition.date}T00:00:00Z`)
   detail.append(element('h3', '', row.definition.title),
     element('p', 'admin-cup-private-badge', 'PRIVATE DRAFT'),
-    element('p', 'admin-muted', row.definition.car + ' · ' + row.definition.date + ' · 00:00 UTC'),
-    element('p', '', 'Local start: ' + date.toLocaleString()),
-    element('p', '', 'Standard ranked card and podium rewards' + (row.definition.extraReward ? ' · Top ' + row.definition.extraReward.topRank + ': ' + row.definition.extraReward.skinId : '')))
+    element('p', 'admin-muted', `${row.definition.car} · ${row.definition.date} · 00:00 UTC`),
+    element('p', '', `Local start: ${date.toLocaleString()}`),
+    element('p', '', `Standard ranked card and podium rewards${row.definition.extraReward ? ` · Top ${row.definition.extraReward.topRank}: ${row.definition.extraReward.skinId}` : ''}`))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
     const item = element('li')
-    item.append(element('span', 'admin-muted', 'ROUND ' + (index + 1)), element('strong', '', track.name))
+    item.append(element('span', 'admin-muted', `ROUND ${index + 1}`), element('strong', '', track.name))
     list.append(item)
   })
-  detail.append(list, element('p', 'admin-muted', 'Revision ' + row.id.slice(0, 12)))
+  detail.append(list, element('p', 'admin-muted', `Revision ${row.id.slice(0, 12)}`))
   return detail
 }
 export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>) {
@@ -63,7 +63,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   car.append(...CAR_IDS.map(id => option(CAR_SPECS[id].name, id)))
   const skin = element('select', 'admin-announcement-input')
   const rank = element('select', 'admin-announcement-input')
-  rank.append(...[1, 2, 3].map(value => option('Top ' + value, String(value))))
+  rank.append(...[1, 2, 3].map(value => option(`Top ${value}`, String(value))))
   const files = Array.from({ length: 3 }, () => {
     const input = element('input', 'admin-announcement-input')
     input.type = 'file'
@@ -98,7 +98,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   updateSkins()
   const rounds = element('fieldset', 'admin-cup-rounds')
   rounds.append(element('legend', '', '3 · Add tracks in race order'))
-  files.forEach((file, index) => { rounds.append(field('Round ' + (index + 1) + ' · Track Forge export', file)) })
+  files.forEach((file, index) => { rounds.append(field(`Round ${index + 1} · Track Forge export`, file)) })
   form.append(
     element('h3', 'admin-cup-step', '1 · Name the event'),
     field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
@@ -170,7 +170,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   }
   async function saveDraft() {
     const next = prepared
-    if (!next || busy || !current() || !window.confirm('Save this private Cup draft: ' + next.row.definition.title + '? No player will see it.')) return
+    if (!next || busy || !current() || !window.confirm(`Save this private Cup draft: ${next.row.definition.title}? No player will see it.`)) return
     await run(async () => {
       await request({ action: 'save', draft: next.draft, confirmed: next.row.id })
       if (!current()) return
@@ -198,11 +198,11 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     detail.append(readiness, field('Private draft ID · paste in game Championship', draftId))
     const actions = element('div', 'admin-actions')
     for (const [index, track] of row.tracks.entries()) {
-      actions.append(button('Download round ' + (index + 1), 'admin-cup-download-' + index, () => { void run(async () => {
+      actions.append(button(`Download round ${index + 1}`, `admin-cup-download-${index}`, () => { void run(async () => {
         const value = await request({ action: 'open', id: row.id }) as { files?: unknown }
         if (!current()) return
         if (!Array.isArray(value.files) || typeof value.files[index] !== 'string') throw new Error('Missing frozen track export.')
-        download(value.files[index], 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
+        download(value.files[index], `round-${index + 1}-${track.revision.slice(0, 12)}.trackforge.json`)
       }) }, 'tf-menu-action'))
     }
     actions.append(button('Download ordered practice set', 'admin-cup-practice', () => { void run(async () => {
@@ -212,13 +212,13 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
         throw new Error('Missing frozen track exports.')
       for (const [index, track] of row.tracks.entries()) {
         const content = value.files[index]
-        if (typeof content !== 'string') throw new Error('Missing frozen track export for round ' + (index + 1) + '.')
-        download(content, 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
+        if (typeof content !== 'string') throw new Error(`Missing frozen track export for round ${index + 1}.`)
+        download(content, `round-${index + 1}-${track.revision.slice(0, 12)}.trackforge.json`)
       }
       status.textContent = 'Download requests sent in Cup order. If your browser blocks multiple downloads, use the individual round buttons above. Practice each round manually; no completion is recorded.'
     }) }, 'tf-menu-action'))
     actions.append(button('Delete draft', 'admin-cup-delete', () => {
-      if (busy || !current() || !window.confirm('Permanently delete private draft ' + row.definition.title + '?')) return
+      if (busy || !current() || !window.confirm(`Permanently delete private draft ${row.definition.title}?`)) return
       void run(async () => {
         await request({ action: 'delete', id: row.id, confirmed: row.id })
         if (current()) { status.textContent = 'Draft deleted.'; await load() }
@@ -238,7 +238,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
       if (typeof value.receipt !== 'object' || !('draftId' in value.receipt) || value.receipt.draftId !== row.id ||
           !('recordedAt' in value.receipt) || typeof value.receipt.recordedAt !== 'number' || !Number.isFinite(value.receipt.recordedAt))
         throw new Error('Invalid practice receipt response.')
-      readiness.textContent = '3 frozen rounds · practice recorded ' + new Date(value.receipt.recordedAt).toLocaleString()
+      readiness.textContent = `3 frozen rounds · practice recorded ${new Date(value.receipt.recordedAt).toLocaleString()}`
     }) }, 'tf-menu-action'))
     detail.append(actions, preflight)
     return detail

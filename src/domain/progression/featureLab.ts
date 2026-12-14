@@ -26,8 +26,8 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
   const features: SeasonalFeature[] = Object.values(sources).flat()
   const ids = new Set<string>()
   for (const feature of features) {
-    const key = feature.kind + ':' + feature.id
-    if (ids.has(key)) throw new Error('Duplicate seasonal feature: ' + key)
+    const key = `${feature.kind}:${feature.id}`
+    if (ids.has(key)) throw new Error(`Duplicate seasonal feature: ${key}`)
     ids.add(key)
   }
   return features

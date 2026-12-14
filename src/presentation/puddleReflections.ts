@@ -19,7 +19,7 @@ export interface PuddleReflection {
 const CELL = 192
 const HALF_ROAD = ROAD_GEOMETRY.surfaceWidth / 2
 const COMPRESSION = .65
-const key = (x: number, y: number) => x + ':' + y
+const key = (x: number, y: number) => `${x}:${y}`
 
 function indexRoad(ribbon: readonly RoadRibbonSample[]): Map<string, RoadRibbonSample[]> {
   const cells = new Map<string, RoadRibbonSample[]>()

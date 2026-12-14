@@ -222,7 +222,7 @@ async function logout(): Promise<void> {
       googleSlot.hidden = true
       authRetry.hidden = false
     } else {
-      status.textContent = 'Sign-out not confirmed. ' + (error instanceof Error ? error.message : 'Retry.')
+      status.textContent = `Sign-out not confirmed. ${error instanceof Error ? error.message : 'Retry.'}`
       account.open = true
     }
   } finally {
@@ -256,9 +256,9 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
   try {
     const token = await sessionClient.token()
     if (session !== epoch || authBusy) throw new Error('Account changed.')
-    const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/' + route, {
+    const response = await fetch(`${endpoint.replace(/\/$/, '')}/api/trackforge/admin/${route}`, {
       method: body ? 'POST' : 'GET',
-      headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
     })
     if (session !== epoch) throw new Error('Account changed.')
@@ -278,7 +278,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   navigationCoordinator.select(next)
   decisionFeedback.clear()
   refresh.disabled = false
-  status.textContent = next === 'lab' && seasonalEvents ? 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '') : ''
+  status.textContent = next === 'lab' && seasonalEvents ? `Simulation only · No real grants${rememberWarning ? ` · ${rememberWarning}` : ''}` : ''
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
@@ -310,7 +310,7 @@ function refreshTab(explicitRefresh = false): Promise<void> {
 }
 function refreshLab(explicitRefresh: boolean) {
   if (shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) return loadLab()
-  status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
+  status.textContent = `Simulation only · No real grants${rememberWarning ? ` · ${rememberWarning}` : ''}`
   return Promise.resolve()
 }
 async function loadLab(): Promise<void> {
@@ -326,7 +326,7 @@ async function loadLab(): Promise<void> {
     if (!Array.isArray(result.seasonalEvents)) throw new Error('Invalid Feature Lab response.')
     seasonalEvents = decodeSeasonalQuestFeatures(result.seasonalEvents)
     panelCache.delete('lab')
-    status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
+    status.textContent = `Simulation only · No real grants${rememberWarning ? ` · ${rememberWarning}` : ''}`
   } catch (error) { if (session === epoch && navigationCoordinator.isCurrent('lab', ticket)) failure(error) }
   finally { if (session === epoch && navigationCoordinator.isCurrent('lab', ticket)) { refresh.disabled = false; render() } }
 }
@@ -343,7 +343,7 @@ async function loadQueue(): Promise<void> {
     if (session !== epoch || !navigationCoordinator.isCurrent(destination, ticket)) return
     queueMs = performance.now() - started
     queue = next
-    status.textContent = decisionFeedback.current || rememberWarning || 'Updated ' + new Date().toLocaleTimeString()
+    status.textContent = decisionFeedback.current || rememberWarning || `Updated ${new Date().toLocaleTimeString()}`
     render()
   } catch (error) { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) status.textContent = decisionFeedback.queueRefreshFailure(error instanceof Error ? error.message : 'Request failed.') }
   finally { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) refresh.disabled = false }
@@ -369,7 +369,7 @@ async function renderEvidence(data: ModerationEvidence, session: number, target:
     }, 'tf-menu-action')
     target.append(download)
   } else {
-    target.append(element('h3', '', data.name ?? 'Cup entry'), element('p', '', ((data.timeMs ?? 0) / 1000).toFixed(3) + ' seconds'))
+    target.append(element('h3', '', data.name ?? 'Cup entry'), element('p', '', `${((data.timeMs ?? 0) / 1000).toFixed(3)} seconds`))
     for (const ghost of data.ghosts ?? []) {
       const points = ghost.replay?.frames ?? []
       if (points.length) target.append(createTrackPreview({ points, closed: false }))
@@ -397,14 +397,14 @@ async function inspect(item: ModerationCase, index: number, target: HTMLElement)
         previous.disabled = index === 0
         const next = button('Next', 'admin-evidence-next', () => { void inspect(item, index + 1, target) }, 'tf-menu-action')
         next.disabled = index + 1 >= item.evidenceCount
-        navigation.append(previous, element('span', '', (index + 1) + ' / ' + item.evidenceCount), next)
+        navigation.append(previous, element('span', '', `${index + 1} / ${item.evidenceCount}`), next)
         target.append(navigation)
       }
     }
   }
 }
 async function decide(item: ModerationCase, action: Decision): Promise<void> {
-  if (busy || !window.confirm(action.replaceAll('-', ' ') + ' — ' + item.title + '? This applies to the reports in this case.')) return
+  if (busy || !window.confirm(`${action.replaceAll('-', ' ')} — ${item.title}? This applies to the reports in this case.`)) return
   busy = true
   decisionFeedback.clear()
   const session = epoch
@@ -471,7 +471,7 @@ async function restoreSession(): Promise<void> {
     } else {
       status.textContent = error instanceof AdminDeviceStorageError
         ? 'Browser storage is unavailable. You can sign in for this visit only.'
-        : 'Could not restore your session. ' + (error instanceof Error ? error.message : 'Retry.')
+        : `Could not restore your session. ${error instanceof Error ? error.message : 'Retry.'}`
       authRetry.hidden = false
       googleSlot.hidden = !(error instanceof AdminDeviceStorageError)
     }

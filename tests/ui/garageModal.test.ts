@@ -15,7 +15,7 @@ describe('garage modal', () => {
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, null, snapshot)
     const control = (action: string) => {
       const found = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
-      if (!found) throw new Error('Missing control: ' + action)
+      if (!found) throw new Error(`Missing control: ${action}`)
       return found
     }
     const hero = modal.querySelector<HTMLElement>('.garage-hero')
@@ -95,7 +95,7 @@ describe('garage modal', () => {
       null, undefined, false, undefined, 'weekly-cup')
     const control = (id: string) => {
       const found = modal.querySelector<HTMLButtonElement>(`[data-action="${id}"]`)
-      if (!found) throw new Error('Missing control: ' + id)
+      if (!found) throw new Error(`Missing control: ${id}`)
       return found
     }
     const launch = control('start-weekly-cup')
@@ -119,7 +119,7 @@ describe('garage modal', () => {
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, null, { ledger, error: null })
     const control = (name: string) => {
       const button = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
-      if (!button) throw new Error('Missing control: ' + name)
+      if (!button) throw new Error(`Missing control: ${name}`)
       return button
     }
     control('garage-paint-tab').click()
@@ -143,8 +143,8 @@ describe('garage modal', () => {
     const save = vi.fn()
     const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save })
     const control = (action: string): HTMLButtonElement => {
-      const result = modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
-      if (!result) throw new Error('Missing control: ' + action)
+      const result = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+      if (!result) throw new Error(`Missing control: ${action}`)
       return result
     }
     const index = () => control('garage-minus-speed').closest('.garage-stat-row')?.querySelector('.garage-stat-label')?.textContent
@@ -176,8 +176,8 @@ describe('garage modal', () => {
     const ledger = { ...newQuestLedger(Date.UTC(2026, 10, 23)), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, paint: select }, null, { ledger, error: null })
     const control = (action: string) => {
-      const result = modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
-      if (!result) throw new Error('Missing control: ' + action)
+      const result = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+      if (!result) throw new Error(`Missing control: ${action}`)
       return result
     }
     control('garage-minus-braking').click()
@@ -221,12 +221,12 @@ describe('garage modal', () => {
     const builds = { ...DEFAULT_PLAYER_BUILDS, [car]: { ...factory, speed: factory.speed + 1, braking: factory.braking - 1 } }
     const modal = createGarageModal(builds, car, { close: vi.fn(), save: vi.fn() })
     const control = (action: string) => {
-      const result = modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
-      if (!result) throw new Error('Missing control: ' + action)
+      const result = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+      if (!result) throw new Error(`Missing control: ${action}`)
       return result
     }
     const segments = (attribute: PlayerAttribute) =>
-      Array.from(control('garage-minus-' + attribute).closest('.garage-stat-row')?.querySelectorAll('.garage-stat-meter span') ?? [], segment => segment.className)
+      Array.from(control(`garage-minus-${attribute}`).closest('.garage-stat-row')?.querySelectorAll('.garage-stat-meter span') ?? [], segment => segment.className)
     const stock = (points: number) => [...Array(points).fill('filled'), ...Array(10 - points).fill('')]
     expect(segments('speed')).toEqual([...Array(factory.speed).fill('filled'), 'added', ...Array(9 - factory.speed).fill('')])
     expect(segments('braking')).toEqual([...Array(factory.braking - 1).fill('filled'), 'removed', ...Array(10 - factory.braking).fill('')])
@@ -261,7 +261,7 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
   const snapshot = { ledger, error: null, source: 'cloud' as const, ownedOutfits: ['blue:night'], equippedOutfits: { blue: 'blue:default' } }
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, null,
     { ...snapshot, equippedOutfits: { blue: 'blue:night' }, readOnly: true })
-  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]'))
+  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-paint-tab').click()
   expect(control('paint-blue-violet').disabled).toBe(true)
   control('paint-blue-violet').click()
@@ -280,7 +280,7 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   const outfit = vi.fn()
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, null,
     { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] })
-  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]'))
+  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-outfit-tab').click()
   expect(modal.querySelector('.racer-collection')?.textContent).toContain('Cards earned in Weekly Cup events appear here.')
   expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
@@ -295,9 +295,9 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   control('garage-outfit-red:podium-racer').click()
   expect(outfit).toHaveBeenCalledWith('red', 'red:podium-racer')
   for (const car of ['green', 'yellow']) {
-    control('garage-car-' + car).click()
+    control(`garage-car-${car}`).click()
     expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
-    expect(control('garage-outfit-' + car + ':podium-racer').disabled).toBe(true)
+    expect(control(`garage-outfit-${car}:podium-racer`).disabled).toBe(true)
   }
 })
 
@@ -333,8 +333,8 @@ it('reveals an earned Legendary card and keeps the best rank with repeat Cup his
   const outfit = vi.fn()
   const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit }, null,
     { ledger: newQuestLedger(0), error: null, ownedOutfits: [id], racerCards: [first, best] }, true)
-  const action = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
-  expect(action('garage-inspect-' + id)?.getAttribute('aria-label')).toContain('World #1')
+  const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+  expect(action(`garage-inspect-${id}`)?.getAttribute('aria-label')).toContain('World #1')
   expect(modal.querySelector('.racer-collection-rank')?.textContent).toBe('World #1')
   expect(modal.querySelector('.racer-collection-rarity')?.textContent).toBe('Legendary')
   expect(modal.querySelector<HTMLDetailsElement>('.racer-collection details')?.open).toBe(false)
@@ -354,18 +354,18 @@ it('prioritizes the equipped collectible and shows the account avatar across sel
   const car = weeklyCup(week).car
   const award = { week, car, rank: 1, entrants: 100, revealed: true }
   const id = awardOutfit(award)
-  const podium = car + ':podium-racer'
+  const podium = `${car}:podium-racer`
   const outfit = vi.fn()
   const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit }, null,
     { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
       equippedOutfits: { [car]: id }, racerCards: [award] }, true)
-  const action = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
+  const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
   const collection = modal.querySelector('.garage-racer-collection')
   expect(modal.querySelector('.garage-equipped-avatar-art')).not.toBeNull()
   expect(collection?.textContent).toContain('Equipped account avatar')
   expect(action('garage-clear-avatar')).not.toBeNull()
   action('garage-clear-avatar')?.click()
-  expect(outfit).toHaveBeenCalledWith(car, car + ':default')
+  expect(outfit).toHaveBeenCalledWith(car, `${car}:default`)
   expect(collection?.firstElementChild?.textContent).toContain('racer collection')
   expect(collection?.querySelector('.racer-collection-card[data-equipped="true"]')?.textContent).toContain('Equipped')
   expect(collection?.querySelector('.garage-racer-card[data-compact="true"][data-equipped="false"]')).not.toBeNull()
@@ -380,16 +380,16 @@ it('inspects existing racer cards without starting a new reward reveal', () => {
   const car = weeklyCup(week).car
   const award = { week, car, rank: 1, entrants: 100, revealed: true }
   const id = awardOutfit(award)
-  const podium = car + ':podium-racer'
+  const podium = `${car}:podium-racer`
   const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null,
     { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
       equippedOutfits: { [car]: id }, racerCards: [award] }, true)
-  const action = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
-  action('garage-inspect-' + id)?.click()
+  const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+  action(`garage-inspect-${id}`)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   expect(action('racer-reveal-equip')?.hidden).toBe(true)
   action('racer-reveal-flip')?.click()
-  action('garage-reveal-avatar-' + car)?.click()
+  action(`garage-reveal-avatar-${car}`)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   action('racer-reveal-flip')?.click()
 })
@@ -423,7 +423,7 @@ it('shows the locked Vintage body only for Yellow and equips it after cloud owne
   const outfit = vi.fn()
   const snapshot = { ledger: newQuestLedger(0), error: null, source: 'cloud' as const }
   const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn(), outfit, paint: vi.fn() }, null, snapshot)
-  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]'))
+  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-paint-tab').click()
   expect(control('garage-vintage-skin').disabled).toBe(true)
   expect(control('garage-vintage-skin').textContent).toContain('Locked · Vintage Cup top 3')
@@ -468,7 +468,7 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
     { ledger, error: null, source: 'cloud' })
   const control = (name: string) => {
     const node = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
-    if (!node) throw new Error('Missing control: ' + name)
+    if (!node) throw new Error(`Missing control: ${name}`)
     return node
   }
   control('garage-paint-tab').click()
@@ -503,7 +503,7 @@ it('opens transaction history directly from Appearance and returns there without
   const history = vi.fn(async () => ({ items: [], unread: 0 }))
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), history }, null,
     { ledger: newQuestLedger(0), error: null, source: 'cloud' })
-  const control = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
+  const control = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
   control('garage-paint-tab')?.click()
   expect(history).not.toHaveBeenCalled()
   expect(control('garage-appearance-history')?.getAttribute('aria-label')).toBe('Transaction history')

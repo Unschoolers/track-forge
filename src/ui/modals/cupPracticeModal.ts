@@ -28,7 +28,7 @@ export function createCupPracticeEntry(state: AppSnapshot, start: (id: string) =
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
-  const frame = createModalFrame(practice.title, 'PRIVATE PRACTICE · Round ' + practice.round + ' of 3', undefined, 'results-modal')
+  const frame = createModalFrame(practice.title, `PRIVATE PRACTICE · Round ${practice.round} of 3`, undefined, 'results-modal')
   frame.body.append(element('p', 'cup-format-note', result.trackName),
     element('h3', '', result.playerTime === null ? 'Round not completed' : formatRaceTime(result.playerTime)),
     element('p', 'cup-format-note', 'No ranked result, XP, record or reward saved.'))

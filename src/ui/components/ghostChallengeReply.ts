@@ -78,7 +78,7 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
   const label = element('span', 'ghost-reply-send-label')
   send.append(label)
   for (const id of action.equippedReactions?.() ?? DEFAULT_REACTION_LOADOUT) {
-    const choice = button('', 'ghost-reaction-' + id, () => {
+    const choice = button('', `ghost-reaction-${id}`, () => {
       if (action.status !== 'ready') return
       action.reaction = action.reaction === id ? undefined : id
       refresh()

@@ -10,8 +10,8 @@ export function attachGlassTouch(root: HTMLElement): () => void {
   const paint = ({ button, bounds }: Press, event: PointerEvent) => {
     const x = clamp((event.clientX - bounds.left) / Math.max(1, bounds.width) * 100)
     const y = clamp((event.clientY - bounds.top) / Math.max(1, bounds.height) * 100)
-    button.style.setProperty('--glass-touch-x', x.toFixed(1) + '%')
-    button.style.setProperty('--glass-touch-y', y.toFixed(1) + '%')
+    button.style.setProperty('--glass-touch-x', `${x.toFixed(1)}%`)
+    button.style.setProperty('--glass-touch-y', `${y.toFixed(1)}%`)
   }
 
   const release = (id: number) => {

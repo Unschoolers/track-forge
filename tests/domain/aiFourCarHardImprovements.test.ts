@@ -57,7 +57,7 @@ describe('four-car race safety', () => {
           seconds: scenario.seconds, laps: scenario.laps, startRatio: scenario.startRatio,
           ...(scenario.gridPositions ? { gridPositions: scenario.gridPositions } : {}),
         })
-        const context = scenario.name + '/' + mode
+        const context = `${scenario.name}/${mode}`
         expect(result.vehicles[0]?.finishedAt, context).not.toBeNull()
         expect(Number.isFinite(result.vehicles[0]?.finishedAt), context).toBe(true)
         expect(result.issues.filter(issue => issue.code === 'invalid-state'), context).toEqual([])

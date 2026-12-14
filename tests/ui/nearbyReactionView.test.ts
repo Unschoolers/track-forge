@@ -11,7 +11,7 @@ function setup(host: boolean) {
     state: () => ({ phase: 'racing', round: 1, role: host ? 'host' : 'guest', slot: host ? 0 : 1 }),
     finished: () => true, endpoints: () => ['peer'], now: () => Date.now(), send,
   })
-  const view = createNearbyReactionView(reactions, slot => 'Racer ' + slot)
+  const view = createNearbyReactionView(reactions, slot => `Racer ${slot}`)
   const receive = (slot: number, reaction: RaceReaction, sequence = 1) =>
     reactions.receive({ type: 'reaction', slot, round: 1, sequence, reaction }, !host, host ? slot : undefined)
   return { view, receive, send, reactions }
@@ -59,7 +59,7 @@ describe('Nearby reaction presentation', () => {
     expect(reactions.send('cool')).toBe(true)
     view.cleanup()
     vi.advanceTimersByTime(1000)
-    const recreated = createNearbyReactionView(reactions, slot => 'Racer ' + slot)
+    const recreated = createNearbyReactionView(reactions, slot => `Racer ${slot}`)
     const control = recreated.element.querySelector<HTMLButtonElement>('[data-action="nearby-reaction-cool"]')
     expect(control?.disabled).toBe(true)
     vi.advanceTimersByTime(1000)

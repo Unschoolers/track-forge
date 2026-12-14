@@ -319,7 +319,7 @@ export class CloudProgressClient implements CloudProgressPort {
       body: JSON.stringify(finish) }, async response => decodeCareerReceipt(await response.json(), finish.raceId))
   }
   readCareerReceipt(raceId: string) {
-    return this.accountRequest('driver-receipt?' + new URLSearchParams({ raceId }), { method: 'GET' },
+    return this.accountRequest(`driver-receipt?${new URLSearchParams({ raceId })}`, { method: 'GET' },
       async response => decodeCareerReceipt(await response.json(), raceId))
   }
   async paint(car: CarId, choice: PaintChoice) {
@@ -341,7 +341,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async listTrackBackups(cursor?: string): Promise<CloudTrackPage> {
     if (cursor && cursor.length > 8192) throw new Error('Invalid track backup cursor.')
-    return this.trackRequest(`library${cursor ? '?' + new URLSearchParams({ cursor }) : ''}`, { method: 'GET' },
+    return this.trackRequest(`library${cursor ? `?${new URLSearchParams({ cursor })}` : ''}`, { method: 'GET' },
       async (response, userId) => {
         const value: unknown = await response.json()
         if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 ||
@@ -686,7 +686,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async paintHistory(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage> {
     if (before !== undefined && (!Number.isSafeInteger(before) || before < 2)) throw new Error('Invalid history cursor.')
     if (!this.account?.progress) throw new Error('Paint inventory unavailable.')
-    return this.accountRequest('paint-history' + (before === undefined ? '' : `?before=${before}`), { method: 'GET' }, async response => {
+    return this.accountRequest(`paint-history${before === undefined ? '' : `?before=${before}`}`, { method: 'GET' }, async response => {
       const page = decodePaintHistory(await response.json())
       if (!page || (before !== undefined && page.items.some(item => item.sequence >= before))) throw new Error('Invalid paint history.')
       return page

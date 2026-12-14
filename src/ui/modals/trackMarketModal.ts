@@ -34,7 +34,7 @@ function statusLine(): HTMLParagraphElement {
 
 function formatGhostTime(seconds: number): string {
   const durationClass = classifyGhostDuration(seconds)
-  return durationClass === 'unknown' ? 'Time unavailable' : formatRaceTime(seconds) + ' · ' + durationClass
+  return durationClass === 'unknown' ? 'Time unavailable' : `${formatRaceTime(seconds)} · ${durationClass}`
 }
 
 function normalizeSearch(value: string): string {
@@ -248,13 +248,13 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     const checkbox = element('input')
     checkbox.type = 'checkbox'
     checkbox.value = tag.id
-    checkbox.dataset.action = 'market-filter-tag-' + tag.id
+    checkbox.dataset.action = `market-filter-tag-${tag.id}`
     label.append(checkbox, element('span', '', tag.label))
     tagOptions.append(label)
   }
   tagFilter.append(tagOptions)
   const syncTagControls = () => {
-    tagSummary.textContent = selectedTags.size ? 'Tags · ' + selectedTags.size : 'Any tag'
+    tagSummary.textContent = selectedTags.size ? `Tags · ${selectedTags.size}` : 'Any tag'
     tagOptions.querySelectorAll<HTMLInputElement>('input').forEach(input => {
       input.disabled = busy || (!input.checked && selectedTags.size >= 3)
     })
@@ -314,7 +314,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       const friend = creatorFriend
       const label = friend === undefined ? 'Check friendship' : friend === null ? 'Add friend' :
         friend.state === 'incoming' ? 'Accept request' : friend.state === 'outgoing' ? 'Request sent' : 'Already friends'
-      const action = createMenuAction(label, 'market-friend-' + item.trackId, () => run(async () => {
+      const action = createMenuAction(label, `market-friend-${item.trackId}`, () => run(async () => {
         if (!marketClient.actOnFriend || !marketClient.creatorFriend) throw new Error('Friend actions unavailable.')
         if (friend?.state === 'incoming') await marketClient.actOnFriend(friend.id, 'accept')
         creatorFriend = await marketClient.creatorFriend(item.trackId, friend === null)
@@ -323,7 +323,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       action.disabled = busy || friend?.state === 'outgoing' || friend?.state === 'accepted'
       group.append(action)
       if (friend?.state === 'accepted' && marketClient.snapshot()?.trackChallengesAllowed) {
-        const challenge = createMenuAction('Challenge creator', 'market-challenge-' + item.trackId, () => {
+        const challenge = createMenuAction('Challenge creator', `market-challenge-${item.trackId}`, () => {
           if (!busy && current()) challengeCreator?.(friend)
         })
         challenge.disabled = busy || !challengeCreator
@@ -332,7 +332,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       }
     }
     if (!creator) {
-      const more = createMenuAction('More circuits by creator', 'market-more-creator-' + item.trackId, () => changeCreator(item))
+      const more = createMenuAction('More circuits by creator', `market-more-creator-${item.trackId}`, () => changeCreator(item))
       more.disabled = busy
       group.append(more)
     }
@@ -340,14 +340,14 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   function safetyControls(item: PublicTrackListing): HTMLElement {
     const group = element('div', 'market-safety-actions')
     const expanded = safetyItem === item.trackId
-    const toggle = iconAction('Creator actions', 'more', 'market-safety-' + item.trackId, () => {
+    const toggle = iconAction('Creator actions', 'more', `market-safety-${item.trackId}`, () => {
       if (busy || !current()) return
       safetyItem = expanded ? undefined : item.trackId
       reportKind = undefined
       moderationExpanded = false
       creatorFriend = undefined
       render()
-      list.querySelector<HTMLElement>('[data-action="market-safety-' + item.trackId + '"]')?.focus()
+      list.querySelector<HTMLElement>(`[data-action="market-safety-${item.trackId}"]`)?.focus()
       if (!expanded && canUseFriends()) run(async refreshCatalog => {
         if (!marketClient.creatorFriend) throw new Error('Creator friendship unavailable.')
         creatorFriend = await marketClient.creatorFriend(item.trackId)
@@ -362,12 +362,12 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     if (!expanded) return group
     creatorActions(item, group)
     if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
-      const moderation = createMenuAction('Report or block', 'market-moderation-' + item.trackId, () => {
+      const moderation = createMenuAction('Report or block', `market-moderation-${item.trackId}`, () => {
         if (busy || !current()) return
         moderationExpanded = !moderationExpanded
         reportKind = undefined
         render()
-        list.querySelector<HTMLElement>('[data-action="market-moderation-' + item.trackId + '"]')?.focus()
+        list.querySelector<HTMLElement>(`[data-action="market-moderation-${item.trackId}"]`)?.focus()
       })
       moderation.disabled = busy
       moderation.setAttribute('aria-expanded', String(moderationExpanded))
@@ -376,10 +376,10 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     if (!moderationExpanded) return group
     if (marketClient.reportPublicTrack) {
       for (const kind of ['track', 'creator'] as const) {
-        const choose = createMenuAction(kind === 'track' ? 'Report track' : 'Report creator', 'market-report-' + kind + '-' + item.trackId, () => {
+        const choose = createMenuAction(kind === 'track' ? 'Report track' : 'Report creator', `market-report-${kind}-${item.trackId}`, () => {
           reportKind = kind
           render()
-          list.querySelector<HTMLElement>('[data-action="market-report-reason-' + item.trackId + '"]')?.focus()
+          list.querySelector<HTMLElement>(`[data-action="market-report-reason-${item.trackId}"]`)?.focus()
         })
         choose.disabled = busy
         choose.setAttribute('aria-pressed', String(reportKind === kind))
@@ -388,14 +388,14 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       if (reportKind) {
         const kind = reportKind
         const reason = element('select', 'market-report-reason')
-        reason.dataset.action = 'market-report-reason-' + item.trackId
-        reason.setAttribute('aria-label', 'Reason for reporting ' + item.name)
+        reason.dataset.action = `market-report-reason-${item.trackId}`
+        reason.setAttribute('aria-label', `Reason for reporting ${item.name}`)
         for (const [code, label] of COMMUNITY_REPORT_REASONS) {
           const option = element('option', '', label)
           option.value = code
           reason.append(option)
         }
-        const send = createMenuAction('Send report', 'market-report-send-' + item.trackId, () => {
+        const send = createMenuAction('Send report', `market-report-send-${item.trackId}`, () => {
           const code = COMMUNITY_REPORT_REASONS.find(([value]) => value === reason.value)?.[0]
           if (!code) return
           run(async () => {
@@ -412,7 +412,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       }
     }
     if (marketClient.blockPublicCreator) {
-      const block = createMenuAction('Block creator', 'market-block-' + item.trackId, () => run(async () => {
+      const block = createMenuAction('Block creator', `market-block-${item.trackId}`, () => run(async () => {
         if (!marketClient.blockPublicCreator) throw new Error('Creator blocking unavailable.')
         await marketClient.blockPublicCreator(item.trackId)
         items.length = 0
@@ -431,7 +431,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   }
   function render(): void {
     creatorScope.hidden = !creator
-    creatorLabel.textContent = creator ? 'Circuits by ' + creator.author : ''
+    creatorLabel.textContent = creator ? `Circuits by ${creator.author}` : ''
     clearCreator.disabled = busy
     search.disabled = busy
     searchToggle.disabled = busy
@@ -454,7 +454,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       blockedPanel.append(element('h3', 'market-track-title', 'Blocked creators'))
       if (!blockedCreators.length) blockedPanel.append(element('p', 'modal-subtitle', 'No blocked creators.'))
       for (const creator of blockedCreators) {
-        const unblock = createMenuAction('Unblock ' + creator.name, 'market-unblock-' + creator.key, () => run(async () => {
+        const unblock = createMenuAction(`Unblock ${creator.name}`, `market-unblock-${creator.key}`, () => run(async () => {
           if (!marketClient.unblockPublicCreator || !marketClient.listBlockedCreators) throw new Error('Blocked creators unavailable.')
           await marketClient.unblockPublicCreator(creator.key)
           blockedCreators = await marketClient.listBlockedCreators()
@@ -470,7 +470,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     pagination.hidden = pageIndex === 0 && !cursor
     previous.disabled = busy || pageIndex === 0
     more.disabled = busy || !cursor
-    pageLabel.textContent = 'Page ' + (pageIndex + 1)
+    pageLabel.textContent = `Page ${pageIndex + 1}`
     renderCards()
   }
   function importAction(item: PublicTrackListing, intent: 'race' | 'save'): HTMLButtonElement {
@@ -498,8 +498,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         }
       }, true)
     const action = intent === 'race'
-      ? createMenuAction('Race', 'market-race-' + item.trackId, invoke, 'primary')
-      : iconAction('Save to library', 'bookmark', 'market-download-' + item.trackId, invoke, 'market-card-save')
+      ? createMenuAction('Race', `market-race-${item.trackId}`, invoke, 'primary')
+      : iconAction('Save to library', 'bookmark', `market-download-${item.trackId}`, invoke, 'market-card-save')
     action.disabled = busy
     action.setAttribute('aria-label', (intent === 'race' ? 'Race ' : 'Save to library: ') + item.name)
     return action
@@ -508,18 +508,18 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     return Boolean(!creator || canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator)
   }
   function createMarketSummary(item: PublicTrackListing): HTMLElement {
-    const creatorAction = !creator ? button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link') : undefined
+    const creatorAction = !creator ? button(item.author, `market-creator-${item.trackId}`, () => changeCreator(item), 'market-creator-link') : undefined
     if (creatorAction) {
-      creatorAction.setAttribute('aria-label', 'More circuits by ' + item.author)
+      creatorAction.setAttribute('aria-label', `More circuits by ${item.author}`)
       creatorAction.disabled = busy
       creatorAction.title = item.author
     }
     const summary = createTrackSummary({ ...(item.preview ? { path: item.preview, environmentId: item.preview.environmentId } : {}), title: item.name, author: item.author,
-      ...(item.ghostTime !== undefined ? { ghostTime: 'Ghost · ' + formatGhostTime(item.ghostTime), ghostClass: 'market-ghost-time' } : {}),
+      ...(item.ghostTime !== undefined ? { ghostTime: `Ghost · ${formatGhostTime(item.ghostTime)}`, ghostClass: 'market-ghost-time' } : {}),
       ...(creatorAction ? { authorAction: creatorAction } : {}) })
     const identityMeta = element('span', 'market-identity-meta')
     const ghost = summary.copy.querySelector('.market-ghost-time')
-    if (item.shortCode) identityMeta.append(element('span', 'market-track-code', '#' + item.shortCode))
+    if (item.shortCode) identityMeta.append(element('span', 'market-track-code', `#${item.shortCode}`))
     if (ghost) {
       ghost.textContent = ghost.textContent?.replace(/^Ghost · /, '') ?? ''
       identityMeta.append(ghost)
@@ -538,9 +538,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   function createMarketVotes(item: PublicTrackListing): HTMLElement {
     const votes = element('div', 'market-votes')
     votes.setAttribute('role', 'group')
-    votes.setAttribute('aria-label', 'Vote for ' + item.name)
+    votes.setAttribute('aria-label', `Vote for ${item.name}`)
     for (const [label, value] of [['↑', 1], ['↓', -1]] as const) {
-      const control = button(label, 'market-vote-' + (value === 1 ? 'up-' : 'down-') + item.trackId, () => run(async () => {
+      const control = button(label, `market-vote-${value === 1 ? 'up-' : 'down-'}${item.trackId}`, () => run(async () => {
         const next: PublicTrackVote = item.myVote === value ? 0 : value
         if (!marketClient.votePublicTrack) throw new Error('Track voting unavailable.')
         const updated = await marketClient.votePublicTrack(item.trackId, item.revision, next)
@@ -560,7 +560,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       control.disabled = busy || item.isOwner || !marketClient.votePublicTrack
       if (value === -1) {
         const score = element('span', 'market-score', String(item.score))
-        score.setAttribute('aria-label', 'Score ' + item.score)
+        score.setAttribute('aria-label', `Score ${item.score}`)
         votes.append(score)
       }
       votes.append(control)
@@ -571,7 +571,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     const row = createUiSurface('article', 'track-card market-card')
     const actions = element('div', 'market-track-actions')
     if (item.isOwner) {
-      actions.append(element('span', 'market-owned-label', 'Published by you · Score ' + item.score))
+      actions.append(element('span', 'market-owned-label', `Published by you · Score ${item.score}`))
     } else {
       actions.append(importAction(item, 'race'), importAction(item, 'save'), createMarketVotes(item))
       if (canShowCardSafety()) {
@@ -648,7 +648,7 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
     if (!current()) throw new Error('Account or screen changed.')
     const listing = await publishPublicTrack(track.id, content, COMMUNITY_POLICY_VERSION)
     if (!current()) throw new Error('Account or screen changed.')
-    if (listing.shortCode) status.textContent = 'Published · #' + listing.shortCode
+    if (listing.shortCode) status.textContent = `Published · #${listing.shortCode}`
     if (listing.shortCode) await onPublishedCode?.(listing.shortCode)
     close()
   }), 'primary')

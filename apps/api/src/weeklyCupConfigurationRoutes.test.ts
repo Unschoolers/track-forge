@@ -41,7 +41,7 @@ it('returns a historical revision without revealing future Cup configurations', 
   const historic = await weeklyCupConfigurationHandler(request(String(WEEKLY_CUP_START + 7)), context)
   expect(historic.status).toBe(200)
   expect(decodeWeeklyCupConfiguration(historic.jsonBody)?.snapshot.extraReward).toEqual({ skinId: 'yellow:vintage', topRank: 3 })
-  for (const invalid of [String(WEEKLY_CUP_START + 21), String(WEEKLY_CUP_START + 1), 'bad', '0' + WEEKLY_CUP_START])
+  for (const invalid of [String(WEEKLY_CUP_START + 21), String(WEEKLY_CUP_START + 1), 'bad', `0${WEEKLY_CUP_START}`])
     expect((await weeklyCupConfigurationHandler(request(invalid), context)).status).toBe(400)
 })
 

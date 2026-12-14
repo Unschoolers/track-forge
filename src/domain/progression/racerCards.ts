@@ -35,7 +35,7 @@ export function racerCardRarity(rank: number, entrants: number): RacerCardRarity
 }
 
 export function racerCardOutfit(car: CarId, rarity: RacerCardRarity): string {
-  return car + ':' + RACER_CARD_FEATURES[rarity].id
+  return `${car}:${RACER_CARD_FEATURES[rarity].id}`
 }
 
 export function awardOutfit(award: RacerCardAward): string {

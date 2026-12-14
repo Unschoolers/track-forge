@@ -95,11 +95,11 @@ describe('AI cornering on the Kids room mixed-surface circuit', () => {
     const hard = raceRivals(seed, 'hard')
     const hardTimes = hard.opponents.map(vehicle => `${vehicle.car}:${vehicle.finishedAt?.toFixed(2) ?? 'DNF'}`).join(',')
     const times = opponents.map(vehicle => vehicle.finishedAt ?? Infinity)
-    const diagnostic = opponents.map(vehicle =>
+    const diagnostic = `${opponents.map(vehicle =>
       `${vehicle.car}: ${vehicle.finishedAt?.toFixed(2) ?? 'DNF'}s, lap=${vehicle.lap}, gate=${vehicle.nextSector}`,
-    ).join('; ') + `; hard=${hardTimes}; hardRecoveries=${hard.recoveries.join('; ')}; recoveries=${recoveries.join('; ')}; ` + opponents.map(v =>
+    ).join('; ')}; hard=${hardTimes}; hardRecoveries=${hard.recoveries.join('; ')}; recoveries=${recoveries.join('; ')}; ${opponents.map(v =>
       `${v.car} splits=${splits.get(v.id)?.join('/') ?? ''} surfaces=${JSON.stringify(surfaces.get(v.id))}`,
-    ).join('; ')
+    ).join('; ')}`
     // The player's 1:12.900 was in Green: Red specializes in pavement, not
     // this circuit's dirt/ice. All cars should finish cleanly, but don't
     // demand that Red or Yellow match Green's player lap times.

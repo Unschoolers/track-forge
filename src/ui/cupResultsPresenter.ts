@@ -50,7 +50,7 @@ function cupFinishStatus(state: AppSnapshot, archived: boolean, expired: boolean
 function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmission>>, expired: boolean, wrongAccount: boolean): string {
   const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
   const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
-  return name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : wrongAccount ? ' · Original account required' : '')
+  return `${name + (run.board === 'weekly-v2' ? '' : ` · ${run.difficulty}`)} · ${formatRaceTime(time / 1000)}${expired ? ' · Closed' : wrongAccount ? ' · Original account required' : ''}`
 }
 
 /** Only the frozen personal-ghost race can motivate the personal mastery objective. */
@@ -81,7 +81,7 @@ export class CupResultsPresenter {
   }
 
   private publishCompletedCup(index?: number): void {
-    if (hasAcceptedCommunityPolicy(this.runtime.cloudProgress) || window.confirm('Publish this Cup result and accept the community rules?\n\n' + COMMUNITY_POLICY))
+    if (hasAcceptedCommunityPolicy(this.runtime.cloudProgress) || window.confirm(`Publish this Cup result and accept the community rules?\n\n${COMMUNITY_POLICY}`))
       this.controller.dispatch({ type: 'cup-publish-completed', ...(index === undefined ? {} : { index }) })
   }
 
@@ -93,7 +93,7 @@ export class CupResultsPresenter {
       cup.index === cupRoundCount(cup) - 1 && owner && cloud?.publishCupResult && !cloud.requiresReconnect?.() &&
       (!cupPublicationOwner(cup) || cupPublicationOwner(cup) === owner)
     const prompt = hasAcceptedCommunityPolicy(cloud) ? 'Publish this Cup result? Cancel to finish without posting.' :
-      'Publish this Cup result and accept the community rules? Cancel to finish without posting.\n\n' + COMMUNITY_POLICY
+      `Publish this Cup result and accept the community rules? Cancel to finish without posting.\n\n${COMMUNITY_POLICY}`
     const localOnly = canPublish && !window.confirm(prompt)
     this.controller.dispatch({ type: 'next-cup-race', ...(localOnly ? { localOnly: true } : {}) })
   }
@@ -121,7 +121,7 @@ export class CupResultsPresenter {
     if (!pending.length) return
     const body = modal.querySelector('.modal-body')
     const list = createUiSurface('section', 'cup-pending-results', 'dense')
-    list.append(element('h3', 'cup-lineup-heading', 'Saved results · ' + pending.length))
+    list.append(element('h3', 'cup-lineup-heading', `Saved results · ${pending.length}`))
     const cloud = this.runtime.cloudProgress
     const owner = cloud?.snapshot()?.userId
     const rememberedOwner = owner ?? cloud?.rememberedUserId?.()
@@ -140,9 +140,9 @@ export class CupResultsPresenter {
     const bound = cupPublicationOwner(cup)
     const wrongAccount = Boolean(bound && bound !== owner)
     const label = element('span', 'cup-track-name', pendingCupLabel(run, expired, wrongAccount))
-    const retry = button('Retry', 'cup-pending-retry-' + index, () => this.publishCompletedCup(index), 'button')
+    const retry = button('Retry', `cup-pending-retry-${index}`, () => this.publishCompletedCup(index), 'button')
     retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || wrongAccount)
-    const discard = button('Discard', 'cup-pending-discard-' + index, () => {
+    const discard = button('Discard', `cup-pending-discard-${index}`, () => {
       if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
     }, 'button')
     discard.disabled = Boolean(state.cupPublishing || (!expired && bound && bound !== rememberedOwner))

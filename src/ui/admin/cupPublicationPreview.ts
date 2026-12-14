@@ -13,7 +13,7 @@ const targetLabels = {
 type Publish = (body: Record<string, unknown>) => void
 
 function releasePolicyLabel(policy: CupPublicationPolicy): string {
-  return 'GitHub APK / EXE ' + policy.github + (policy.play === null ? ' · Google Play not released' : ' · Google Play ' + policy.play)
+  return `GitHub APK / EXE ${policy.github}${policy.play === null ? ' · Google Play not released' : ` · Google Play ${policy.play}`}`
 }
 
 export function confirmCupRelease(policy: CupPublicationPolicy, operation: string): boolean {
@@ -53,14 +53,14 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   panel.append(element('h3', '', 'Publication preflight'),
     element('p', '', targetLabels[status]),
-    element('p', 'admin-muted', 'Validated configuration revision: ' + configuration.revision.slice(0, 12)),
+    element('p', 'admin-muted', `Validated configuration revision: ${configuration.revision.slice(0, 12)}`),
     element('p', 'admin-muted', practice ? 'Exact-revision practice recorded.' : 'Exact-revision practice completion required.'))
-  panel.append(element('p', 'admin-muted', policy ? 'Enforced release policy: ' + releasePolicyLabel(policy) :
+  panel.append(element('p', 'admin-muted', policy ? `Enforced release policy: ${releasePolicyLabel(policy)}` :
     'Publishing is not available until compatible minimum versions are enforced for released clients.'))
   if (available && policy && publish) {
     const label = status === 'replaceable' ? 'Replace Cup' : 'Publish scheduled Cup'
     panel.append(button(label, 'admin-cup-publish', () => {
-      if (confirmCupRelease(policy, label + ': ' + configuration.snapshot.title + '?'))
+      if (confirmCupRelease(policy, `${label}: ${configuration.snapshot.title}?`))
         publish({ action: 'publish', id: draftId, confirmed: draftId, revision: configuration.revision, expectedRevision,
           releasePolicy: policy, releaseVerified: true })
     }, 'tf-menu-action tf-menu-action--primary'))

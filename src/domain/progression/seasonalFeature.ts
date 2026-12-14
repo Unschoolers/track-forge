@@ -57,5 +57,5 @@ export function visitSeasonalFeature<Result>(feature: SeasonalFeature, adapters:
     case 'live-challenge': return adapters['live-challenge'](feature)
   }
   const unsupported: never = feature
-  throw new Error('Unregistered seasonal feature: ' + String(unsupported))
+  throw new Error(`Unregistered seasonal feature: ${String(unsupported)}`)
 }

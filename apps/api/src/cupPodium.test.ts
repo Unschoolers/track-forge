@@ -22,7 +22,7 @@ const players = new Map<string, Row>()
 const grants = new Set<string>()
 const awards = new Map<string, Parameters<typeof grantRacerCard>[1]>()
 const standingsQueries = vi.fn()
-const key = (partition: string, id: string) => partition + ':' + id
+const key = (partition: string, id: string) => `${partition}:${id}`
 function addResult(owner: string, timeMs: number, car = weeklyCup(week).car) {
   const id = digest(JSON.stringify(['casual-cup-best', board, owner]))
   records.set(key(board, id), { id, kind: 'casual-cup-best', leaderboardId: board, timeMs, car })
@@ -65,9 +65,9 @@ beforeEach(() => {
       },
     } as unknown as ReturnType<typeof cosmosContainer>
   })
-  vi.mocked(grantVintageSkin).mockImplementation(progress => { grants.add(progress.userId + ':vintage'); return progress })
+  vi.mocked(grantVintageSkin).mockImplementation(progress => { grants.add(`${progress.userId}:vintage`); return progress })
   vi.mocked(grantRacerCard).mockImplementation((progress, award) => { awards.set(progress.userId, award); return progress })
-  vi.mocked(grantCollectibleOutfit).mockImplementation((progress, id) => { grants.add(progress.userId + ':' + id); return progress })
+  vi.mocked(grantCollectibleOutfit).mockImplementation((progress, id) => { grants.add(`${progress.userId}:${id}`); return progress })
   vi.mocked(changeProgress).mockImplementation(async (_config, owner, fn) => fn({ userId: owner } as Parameters<typeof fn>[0]))
 })
 
@@ -86,12 +86,12 @@ it('settles all finishers with ties and retains ranks after closed withdrawal', 
   expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'third', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'tied', week, 'normal', close)).toBe(reward)
-  expect(await settlePodium(config, 'fourth', week, 'normal', close)).toBe(weeklyCup(week).car + ':s1-common')
+  expect(await settlePodium(config, 'fourth', week, 'normal', close)).toBe(`${weeklyCup(week).car}:s1-common`)
   expect(awards.get('tied')).toMatchObject({ rank: 3, entrants: 5, revealed: false })
   expect(awards.get('fourth')).toMatchObject({ rank: 5, entrants: 5 })
   expect(await settlePodium(config, 'wrong-car', week, 'normal', close)).toBeNull()
   expect(await settlePodium(config, 'missing', week, 'normal', close)).toBeNull()
-  expect([...grants]).toEqual(['first:' + reward, 'third:' + reward, 'tied:' + reward])
+  expect([...grants]).toEqual([`first:${reward}`, `third:${reward}`, `tied:${reward}`])
   expect(standingsQueries).toHaveBeenCalledTimes(5)
   expect(records.size).toBe(6)
   const query = standingsQueries.mock.calls[0]?.[0].query

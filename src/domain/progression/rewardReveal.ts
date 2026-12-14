@@ -26,6 +26,6 @@ export function podiumAvatarReveal(car: CarId, revealed: boolean, preview = fals
 /** Configured event outfits currently use the car's existing avatar artwork. */
 export function seasonalAvatarReveal(avatar: AvatarReward, revealed: boolean, preview = false): RewardReveal {
   const car = outfitCar(avatar.outfitId)
-  if (!car) throw new Error('Invalid avatar outfit: ' + avatar.outfitId)
+  if (!car) throw new Error(`Invalid avatar outfit: ${avatar.outfitId}`)
   return { kind: 'avatar', car, ...avatar, revealed, preview, artwork: 'racer' }
 }

@@ -13,7 +13,7 @@ it('renders the three approximate player activity windows', async () => {
   const bars = [...panel.querySelectorAll<HTMLElement>('[role="meter"]')]
   expect(bars).toHaveLength(3)
   expect(bars.map(bar => bar.style.getPropertyValue('--activity-fill-percent'))).toEqual([
-    (4 / 26 * 100) + '%', (12 / 26 * 100) + '%', '100%'
+    `${4 / 26 * 100}%`, `${12 / 26 * 100}%`, '100%'
   ])
   expect(bars.map(bar => bar.getAttribute('aria-valuenow'))).toEqual(['4', '12', '26'])
 })
