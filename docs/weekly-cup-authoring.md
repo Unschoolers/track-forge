@@ -98,7 +98,7 @@ These receipts record structurally validated, owner-reported practice evidence, 
 
 ## Authoritative Cup menu
 
-When an authenticated compatible player opens Championship or navigates to Weekly, the menu fetches the current server definition. The Weekly view loads course previews via the immutable course cache. A failed lookup is presented as unavailable rather than as a bundled event; obsolete async responses cannot replace a newer view. Existing unauthenticated and legacy adapters retain their bundled preview, which is not permission to start a remote competition. Remote start still revalidates the exact configuration separately.
+When an authenticated compatible player opens Championship or navigates to Weekly, the menu fetches the current server definition. Both the hub and Weekly view hydrate the current lineup through the immutable course cache before marking the menu ready. A matching revision alone is insufficient to skip refresh if a remote course is absent. Failed course downloads keep the menu unavailable, with explicit retry in the Weekly view; no local substitute is allowed. A failed lookup is presented as unavailable rather than as a bundled event; obsolete async responses cannot replace a newer view. Existing unauthenticated and legacy adapters retain their bundled preview, which is not permission to start a remote competition. Remote start still revalidates the exact configuration separately.
 
 ## Publication commit and scheduled cancellation
 

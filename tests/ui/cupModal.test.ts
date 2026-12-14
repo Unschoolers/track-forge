@@ -339,8 +339,11 @@ it('does not misrepresent a failed authoritative lookup as a bundled event', () 
     const hub = createCupModal(initial, actions())
     expect(hub.querySelector('.cup-featured')).toBeNull()
     expect(hub.textContent).toContain('Weekly Cup unavailable')
-    const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    const callbacks = actions()
+    const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
     expect(weekly.querySelector<HTMLButtonElement>('.modal-footer .button-primary')?.disabled).toBe(true)
+    weekly.querySelector<HTMLButtonElement>('[data-action="retry-weekly-cup"]')?.click()
+    expect(callbacks.navigate).toHaveBeenCalledWith('weekly')
   } finally { vi.useRealTimers() }
 })
 
