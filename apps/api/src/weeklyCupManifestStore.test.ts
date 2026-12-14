@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
+import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { historicalCupManifest } from './historicalCupManifest.js'
 import { createFutureCupManifest, lockCupForResult, readCupManifest, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 
@@ -19,6 +20,7 @@ const key = (id: string, partition: string) => partition + '/' + id
 let version = 0
 const replace = vi.fn()
 const create = vi.fn()
+const read = vi.fn()
 
 function save(row: Row) {
   rows.set(key(row.id, row.userId), structuredClone({ ...row, _etag: String(++version) }))
@@ -38,14 +40,14 @@ beforeEach(() => {
     save(row)
     return {}
   })
+  read.mockImplementation(async (id: string, partition: string) => {
+    const resource = rows.get(key(id, partition))
+    return resource ? { statusCode: 200, resource: structuredClone(resource) } : { statusCode: 404, resource: undefined }
+  })
   vi.mocked(cosmosContainer).mockReturnValue({
     items: { create },
     item: (id: string, partition: string) => ({
-      read: async () => {
-        const resource = rows.get(key(id, partition))
-        if (!resource) throw { code: 404 }
-        return { resource: structuredClone(resource) }
-      },
+      read: () => read(id, partition),
       replace,
     }),
   } as unknown as ReturnType<typeof cosmosContainer>)
@@ -105,4 +107,22 @@ it('fails closed when the persisted revision does not match its snapshot', async
   await expect(readCupManifest(config, week)).rejects.toThrow('Invalid stored Cup manifest')
   await expect(lockCupForResult(config, week, original.revision, active)).rejects.toThrow('Invalid stored Cup manifest')
   expect(replace).not.toHaveBeenCalled()
+})
+
+it('resolves an absent legacy manifest when Cosmos returns a 404 response instead of throwing', async () => {
+  expect(await readCupManifest(config, week)).toBeUndefined()
+  expect(await resolveCupConfiguration(config, week)).toMatchObject({ source: 'bundled', snapshot: cup })
+  expect(create).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
+})
+
+it('still handles a thrown 404 without masking malformed success or storage failures', async () => {
+  read.mockRejectedValueOnce({ code: 404 })
+  await expect(readCupManifest(config, week)).resolves.toBeUndefined()
+  read.mockResolvedValueOnce({ statusCode: 200, resource: undefined })
+  await expect(resolveCupConfiguration(config, week)).rejects.toThrow('Missing Cup manifest resource.')
+  const denied = { statusCode: 403 }
+  read.mockRejectedValueOnce(denied)
+  await expect(resolveCupConfiguration(config, week)).rejects.toBe(denied)
+  expect(create).not.toHaveBeenCalled()
 })

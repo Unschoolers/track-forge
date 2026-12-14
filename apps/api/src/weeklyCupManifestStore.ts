@@ -22,7 +22,12 @@ function manifestItem(config: ApiConfig, week: number) {
 export async function readCupManifest(config: ApiConfig, week: number): Promise<StoredManifest | undefined> {
   const item = manifestItem(config, week)
   let row: StoredManifest | undefined
-  try { row = (await withCosmosRetry(() => item.read<StoredManifest>())).resource }
+  try {
+    const response = await withCosmosRetry(() => item.read<StoredManifest>())
+    // The Cosmos SDK returns an empty ItemResponse for a point-read 404.
+    if (response.statusCode === 404 && response.resource === undefined) return undefined
+    row = response.resource
+  }
   catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
   if (!row) throw new Error('Missing Cup manifest resource.')
   const snapshot = decodeCupSnapshot(row.snapshot)
