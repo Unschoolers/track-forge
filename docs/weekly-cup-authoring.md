@@ -70,6 +70,12 @@ The internal manifest store uses the same reserved `weekly-cup:<week>` inbox par
 
 Only future weeks may be initialized by this primitive. An absent active legacy week might already have scores, so it must not be automatically created or replaced. The compatible-client cutover and migration must establish its admission boundary separately. No public write route or gameplay integration exists in this slice; owner authorization, course availability, test receipts, cancellation, score/settlement integration and client compatibility remain mandatory gates before using these primitives in production. A result admission lock may conservatively survive a later failed leaderboard write. Revision content is retained even if a concurrent replacement loses; the manifest alone selects the active revision.
 
+## Client compatibility preflight
+
+The online solo Cup start fetches the requested week using the existing authenticated cloud transport and validates its versioned configuration before requesting the leader ghost. The compatibility client accepts only a bundled response whose exact settings match its local calendar; incompatible or unavailable responses prevent a race start, rather than silently selecting different courses. Deploy the API before releasing this client. The observed revision is retained in the checkpoint and completed outbox identity, including across save/reload. Legacy checkpoints remain readable.
+
+This is not remote Cup playback yet: the garage, course lookup, resume, ghost and reward flows still require migration. The revision is not yet sent with score submission or checked for admission by the leaderboard. Remote course caching and revision-aware resumes/publication must be completed before owner publishing is enabled.
+
 ## Remote course storage and delivery
 
 Validated draft exports can be projected to public frozen track snapshots, retaining race geometry and creator attribution but excluding private routing metadata, signatures, discovery codes and embedded ghosts. The existing draft source digest identifies each immutable course; a separate SHA-256 digest verifies its frozen payload. The API validates all three rounds before create-only writes in the reserved course partition. Repeated writes of identical content are safe; conflicting bytes are rejected. The manifest must not be activated until every course is stored successfully.
