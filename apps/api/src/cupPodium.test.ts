@@ -35,7 +35,10 @@ beforeEach(() => {
     const rows = name === 'records' ? records : players
     return {
       item: (id: string, partition: string) => ({
-        read: async () => ({ resource: rows.get(key(partition, id)) }),
+        read: async () => {
+          const resource = rows.get(key(partition, id))
+          return { resource, statusCode: resource ? 200 : 404 }
+        },
         replace: async (row: Row) => { rows.set(key(partition, id), { ...row, _etag: 'updated' }) },
       }),
       items: {
@@ -158,7 +161,9 @@ it('settles the persisted featured car and records the published revision on the
   expect(await settlePodium(config, 'bundled-car', week, 'normal', close)).toBeNull()
 })
 
-it('recovers a lost Vintage grant acknowledgement without duplicating the podium rewards', async () => {
+it('recovers a lost Vintage grant acknowledgement without duplicating the podium rewards when no manifest exists', async () => {
+  const manifestStore = await vi.importActual<typeof import('./weeklyCupManifestStore.js')>('./weeklyCupManifestStore.js')
+  vi.mocked(readCupManifest).mockImplementation(manifestStore.readCupManifest)
   const real = await vi.importActual<typeof import('./progress.js')>('./progress.js')
   vi.mocked(grantVintageSkin).mockImplementation(real.grantVintageSkin)
   vi.mocked(grantRacerCard).mockImplementation(real.grantRacerCard)
