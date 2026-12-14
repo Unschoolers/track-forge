@@ -1,3 +1,4 @@
+import { cupCourseRaceRevision } from '../../../src/domain/race/remoteCupCourse.js'
 import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
@@ -436,14 +437,14 @@ it('enforces the selected remote Cup car and revision before admitting leaderboa
   vi.setSystemTime(now)
   const f = setup()
   const week = weeklyCupId(now)
-  const snapshot = { ...weeklyCup(week), title: 'Green Cup', car: 'green' as const,
+  const snapshot = { ...weeklyCup(week), trackIds: ['official-event-' + 'a'.repeat(64), 'official-event-' + 'b'.repeat(64), 'official-event-' + 'c'.repeat(64)], title: 'Green Cup', car: 'green' as const,
     reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer' }
   const manifest = { ...historicalCupManifest(week), snapshot, admission: 'open' as const,
     revision: cupSnapshotRevision(snapshot), _etag: '1' }
   vi.mocked(readCupManifest).mockResolvedValue(manifest)
   const run = { board: SOLO_WEEKLY_BOARD, week, difficulty: 'normal', car: snapshot.car,
     rounds: snapshot.trackIds.map(() => ({ points: 10, timeMs: 20000 })) }
-  const ghosts = snapshot.trackIds.map(trackId => ({ trackId, revision: 0,
+  const ghosts = snapshot.trackIds.map(trackId => ({ trackId, revision: cupCourseRaceRevision(trackId),
     replay: { car: snapshot.car, laps: 1, time: 20, frames: [
       { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
       { t: 20, x: 1, y: 1, angle: 0, z: 0, structureRunId: null }] } }))
@@ -457,6 +458,7 @@ it('enforces the selected remote Cup car and revision before admitting leaderboa
   expect((await publish({ cupRevision: undefined })).status).toBe(426)
   expect((await publish({ cupRevision: 'a'.repeat(64) })).status).toBe(409)
   expect((await publish({ ghosts: undefined })).status).toBe(400)
+  expect((await publish({ ghosts: ghosts.map(ghost => ({ ...ghost, revision: 0 })) })).status).toBe(400)
   expect(f.rows.size).toBe(0)
   expect(lockCupForResult).not.toHaveBeenCalled()
   expect((await publish()).status).toBe(200)

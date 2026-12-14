@@ -1,3 +1,4 @@
+import { matchesRemoteCupGhostRevisions } from '../../../src/domain/race/cupPractice.js'
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../src/domain/race/weeklyCupGhost.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
@@ -119,7 +120,7 @@ async function readLeaderGhost(store: CupStore, origin: string | undefined) {
   const row = top.resources[0]
   if (row?.ghosts && (await hiddenForViewer([row]))(row)) return response(200, { leader: null }, origin)
   const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week, cupConfigurationResolver(configuration)) : null
-  if (row?.ghosts && !leader) throw new Error('Invalid stored leader replay.')
+  if (row?.ghosts && (!leader || !matchesRemoteCupGhostRevisions(leader.rounds))) throw new Error('Invalid stored leader replay.')
   return response(200, { leader }, origin)
 }
 
@@ -215,7 +216,7 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
   if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
   const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run, cupConfigurationResolver(configuration))
-  if (body.ghosts !== undefined && !ghosts) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
+  if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
   if (configuration?.source === 'published' && (board !== SOLO_WEEKLY_BOARD || !ghosts))
     throw new HttpError(400, 'Published Cups require complete solo ghost recordings.')
   if (configuration) await admitConfiguredCupResult(config, configuration, body.cupRevision, now)
