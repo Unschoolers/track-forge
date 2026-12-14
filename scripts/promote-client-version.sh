@@ -6,11 +6,13 @@ case "$channel" in
   github)
     [[ "$version" =~ ^[1-9][0-9]{0,9}\.[1-9][0-9]{0,5}$ ]]
     setting=TRACKFORGE_MIN_GITHUB_BUILD
+    advance_setting=TRACKFORGE_CUP_ADVANCE_GITHUB_BUILD
     ;;
   play)
     [[ "$version" =~ ^[1-9][0-9]{0,9}$ ]]
     (( version <= 2100000000 ))
     setting=TRACKFORGE_MIN_PLAY_VERSION_CODE
+    advance_setting=TRACKFORGE_CUP_ADVANCE_PLAY_BUILD
     ;;
   *) echo 'Invalid release channel.' >&2; exit 1 ;;
 esac
@@ -32,13 +34,18 @@ if ! grep -Eiq '^access-control-allow-headers: .*x-trackforge-client' <<< "$head
   exit 1
 fi
 current=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$setting'].value | [0]" -o tsv --only-show-errors)
-if [[ "$current" == "$version" ]]; then
+if [[ "${3:-}" != '' && "${3:-}" != 'cup-advance-v1' ]]; then
+  echo 'Invalid release compatibility contract.' >&2; exit 1
+fi
+settings=("$setting=$version")
+if [[ "${3:-}" == 'cup-advance-v1' ]]; then settings+=("$advance_setting=$version"); fi
+if [[ "$current" == "$version" && "${3:-}" == '' ]]; then
   echo "Release policy already current."
 elif [[ -n "$current" && "$current" != null ]] && [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" != "$version" ]]; then
   echo 'Refusing to lower the minimum client version.' >&2
   exit 1
 else
-  az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings "$setting=$version" --output none --only-show-errors
+  az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings "${settings[@]}" --output none --only-show-errors
 fi
 # App settings refresh may restart the Function App. Verify both old and current identities.
 for attempt in {1..24}; do

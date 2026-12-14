@@ -4,6 +4,7 @@ import type { ApiConfig } from './config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { HttpError } from './http.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
+import { cupAdvanceReleasePolicy } from './cupPublicationRelease.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 
 /** Read-only planning against the authoritative selected manifests.
@@ -22,5 +23,6 @@ export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
   const plan = planEarlyCupAdvance(previous, next, now)
   if (!plan) throw new HttpError(409, 'The next Cup cannot be advanced at this time.')
   return { plan, previousTitle: snapshot.title, nextTitle: next.snapshot.title,
-    previousCar: snapshot.car, nextCar: next.snapshot.car, rewards: 'normal-podium' as const }
+    previousCar: snapshot.car, nextCar: next.snapshot.car, rewards: 'normal-podium' as const,
+    releasePolicy: cupAdvanceReleasePolicy(), ready: !lifecycle?.state.writers.length && now < snapshot.endsAt - 300000 }
 }
