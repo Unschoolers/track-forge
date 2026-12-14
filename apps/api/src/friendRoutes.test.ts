@@ -85,6 +85,6 @@ it('routes badge-only reads through authenticated inbox projection and rejects c
   expect(await inboxHandler(request('v=2&friends=1&challenges=1&unreadOnly=1'), context)).toMatchObject({ status: 200, jsonBody: { items: [], unread: 3 } })
   expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), { before: undefined, announcements: true, challenges: true, friends: true, unreadOnly: true })
   vi.mocked(listInbox).mockClear()
-  expect((await inboxHandler(request('unreadOnly=1&before=1800000000000:' + 'a'.repeat(64)), context)).status).toBe(400)
+  expect((await inboxHandler(request(`unreadOnly=1&before=1800000000000:${'a'.repeat(64)}`), context)).status).toBe(400)
   expect(listInbox).not.toHaveBeenCalled()
 })

@@ -12,7 +12,7 @@ import { personalHash } from '@/application/progression/cloudProgressWire'
 const draftId = 'a'.repeat(64)
 const revision = 'b'.repeat(64)
 const original = createStarterTrack(asTrackId('local-track'), 1)
-const ids = ['1', '2', '3'].map(value => 'official-event-' + value.repeat(64))
+const ids = ['1', '2', '3'].map(value => `official-event-${value.repeat(64)}`)
 const tracks = ids.map(id => freezeCupCourse(original, id))
 const snapshot = { ...weeklyCup(WEEKLY_CUP_START), trackIds: ids }
 

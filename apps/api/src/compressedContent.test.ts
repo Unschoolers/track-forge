@@ -23,7 +23,7 @@ it('bounds decompression and rejects corrupted, noncanonical or mismatched paylo
   expect(() => decodeContent({ ...payload, bytes: 4 }, 100)).toThrow()
   expect(() => decodeContent({ ...payload, bytes: 6 }, 100)).toThrow()
   expect(() => decodeContent({ ...payload, bytes: 101 }, 100)).toThrow()
-  expect(() => decodeContent({ ...payload, data: payload.data + '!' }, 100)).toThrow()
+  expect(() => decodeContent({ ...payload, data: `${payload.data}!` }, 100)).toThrow()
   expect(() => decodeContent({ ...payload, data: 'AAAA' }, 100)).toThrow()
   expect(() => decodeContent({ ...payload, data: gzipSync(Buffer.from([255])).toString('base64'), bytes: 1 }, 100)).toThrow('UTF-8')
 })

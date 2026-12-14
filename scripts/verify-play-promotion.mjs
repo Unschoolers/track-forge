@@ -6,7 +6,7 @@ export function verifyPlayPromotion(run, version, repository) {
     throw new Error('Invalid Play version code.')
   if (run?.path !== '.github/workflows/play-aab.yml' || run.event !== 'workflow_dispatch' ||
       run.head_branch !== 'main' || run.status !== 'completed' || run.conclusion !== 'success' ||
-      run.display_title !== 'Play AAB ' + version || run.head_repository?.full_name !== repository ||
+      run.display_title !== `Play AAB ${version}` || run.head_repository?.full_name !== repository ||
       !/^[a-f0-9]{40}$/.test(run.head_sha ?? ''))
     throw new Error('Expected successful signed Play AAB run from main for the exact version.')
   return run.head_sha

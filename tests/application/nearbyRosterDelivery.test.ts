@@ -20,7 +20,7 @@ describe('NearbyRosterDelivery', () => {
     const publish = (revision: number) => queue.publish(['slow', 'fast'], {
       revision, failed, settled, superseded,
       send: async id => {
-        sent.push(id + ':' + revision)
+        sent.push(`${id}:${revision}`)
         if (id === 'slow' && revision === 1) await old.promise
         if (id === 'slow' && revision === 5) await latest.promise
       },

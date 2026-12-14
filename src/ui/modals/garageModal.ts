@@ -72,7 +72,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const choiceStates = new Map<CarId, HTMLElement>()
   for (const car of CAR_IDS) {
     if (tuneOnly && car !== initialCar) continue
-    const choice = button(CAR_SPECS[car].name, 'garage-car-' + car, () => { selected = car; update() }, 'garage-car-choice')
+    const choice = button(CAR_SPECS[car].name, `garage-car-${car}`, () => { selected = car; update() }, 'garage-car-choice')
     choice.style.setProperty('--car-color', CAR_SPECS[car].color)
     const image = element('img')
     image.src = vehicleBitmapUrl(car)
@@ -207,7 +207,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
           updatePaintPanel()
           status.textContent = 'Neon saved'
         })
-        choice.setAttribute('aria-label', name + ' neon')
+        choice.setAttribute('aria-label', `${name} neon`)
         choice.classList.add('garage-neon-choice')
         choice.setAttribute('aria-pressed', String(color === neonColor))
         choice.style.setProperty('--neon-color', color ? PAINT_COLORS[color].swatch : '#d3e3f1')
@@ -265,7 +265,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   }
 
   function avatarInspectAction(reward: Extract<RewardReveal, { kind: 'avatar' }>): string {
-    return 'garage-reveal-seasonal-' + reward.outfitId
+    return `garage-reveal-seasonal-${reward.outfitId}`
   }
 
   function openAvatarReward(reward: Extract<RewardReveal, { kind: 'avatar' }>, triggerAction: string): void {
@@ -286,7 +286,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const id = awardOutfit(award)
     const finish = () => {
       update()
-      outfitPanel.querySelector<HTMLButtonElement>('[data-action="' + trigger.dataset.action + '"]')?.focus()
+      outfitPanel.querySelector<HTMLButtonElement>(`[data-action="${trigger.dataset.action}"]`)?.focus()
       if (!award.revealed) actions.revealCard?.(award.week)
     }
     const canEquip = actions.outfit && !paintSnapshot?.readOnly && !paintSnapshot?.unavailable &&
@@ -354,7 +354,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     frame.overlay.style.setProperty('--garage-accent', spec.color)
     hero.style.setProperty('--garage-accent', color)
     const vintage = selected === 'yellow' && paintSnapshot?.vintageSkin === 'equipped'
-    const key = selected + ':' + equipped + ':' + vintage
+    const key = `${selected}:${equipped}:${vintage}`
     if (activeTab !== 'paint') {
       artKey = ''
       art.replaceChildren()
@@ -369,7 +369,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         preview.draggable = false
       } else {
         preview.setAttribute('role', 'img')
-        preview.setAttribute('aria-label', spec.name + ' in ' + equipped)
+        preview.setAttribute('aria-label', `${spec.name} in ${equipped}`)
       }
       art.replaceChildren(preview)
     }
@@ -416,7 +416,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const newlyOwned = (id: string) => paintSnapshot !== undefined &&
       !paintSnapshot.ownedOutfits?.includes(id) && Boolean(snapshot?.ownedOutfits?.includes(id))
     const newAvatar = activeTab === 'outfits' && snapshot?.avatarRewards?.find(reward =>
-      reward.outfitId.startsWith(selected + ':') && newlyOwned(reward.outfitId))
+      reward.outfitId.startsWith(`${selected}:`) && newlyOwned(reward.outfitId))
     const reward = newAvatar ? seasonalAvatarReveal(newAvatar, false) : undefined
     paintSnapshot = snapshot
     error.textContent = nextNotice ?? ''

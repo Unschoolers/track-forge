@@ -23,7 +23,7 @@ const behaviorPreserving = flags.includes('--behavior-preserving')
 const comparisons = records(afterPath).map(({ task, result }) => {
   const id = trialKey(task)
   const old = baseline.get(id)
-  if (!old || seen.has(id)) throw new Error('Unmatched or duplicate trial: ' + id)
+  if (!old || seen.has(id)) throw new Error(`Unmatched or duplicate trial: ${id}`)
   seen.add(id)
   validatePhysicsRecord(old, `baseline ${id}`)
   validatePhysicsRecord(result, `candidate ${id}`)
@@ -68,9 +68,9 @@ for (const car of [...new Set(comparisons.map(row => row.car))]) {
     recoveriesAfter: rows.reduce((sum, row) => sum + row.recoveriesAfter, 0),
     regressions: rows.filter(row => row.regression).length }))
 }
-console.log('FLEET_ACCEPTANCE ' + JSON.stringify(acceptance))
-for (const row of summary.timingReviews) console.log('APPROVED_TIMING_REVIEW ' + JSON.stringify(row))
-for (const row of timingWarnings) console.warn('TIMING_REVIEW_WARNING ' + JSON.stringify(row))
+console.log(`FLEET_ACCEPTANCE ${JSON.stringify(acceptance)}`)
+for (const row of summary.timingReviews) console.log(`APPROVED_TIMING_REVIEW ${JSON.stringify(row)}`)
+for (const row of timingWarnings) console.warn(`TIMING_REVIEW_WARNING ${JSON.stringify(row)}`)
 if (!acceptance.eligible) {
   console.error(JSON.stringify(regressions))
   process.exitCode = 1

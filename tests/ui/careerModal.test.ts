@@ -30,22 +30,22 @@ it.each([
   const progress = { totalXp, mastery: {}, claimedLevels: [] }
   const modal = createCareerModal({ ...career, progress }, undefined, 'rewards', actions())
   const shortcut = createCareerShortcut(progress, vi.fn())
-  const label = totalXp.toLocaleString() + ' / ' + nextXp.toLocaleString() + ' XP'
+  const label = `${totalXp.toLocaleString()} / ${nextXp.toLocaleString()} XP`
   for (const view of [modal, shortcut]) {
     expect(view.querySelector('.career-xp-copy')?.textContent).toBe(label)
     const meter = view.querySelector('[role="progressbar"]')
     expect(meter?.getAttribute('aria-valuenow')).toBe(String(xp))
     expect(meter?.getAttribute('aria-valuemax')).toBe(String(required))
   }
-  expect(modal.querySelector('.career-hero')?.textContent).toContain((required - xp).toLocaleString() + ' XP until your next level')
+  expect(modal.querySelector('.career-hero')?.textContent).toContain(`${(required - xp).toLocaleString()} XP until your next level`)
   expect(modal.querySelector('.career-hero')?.textContent).toContain('LIFETIME XP')
-  expect(modal.querySelector('.career-xp-copy')?.textContent).toContain(nextXp.toLocaleString() + ' XP')
+  expect(modal.querySelector('.career-xp-copy')?.textContent).toContain(`${nextXp.toLocaleString()} XP`)
 })
 
 it('allows claiming each earned level individually, never locked or claimed nodes', () => {
   const handlers = actions()
   const modal = createCareerModal(career, undefined, 'rewards', handlers)
-  const node = (level: number) => modal.querySelector('[data-level="' + level + '"]')
+  const node = (level: number) => modal.querySelector(`[data-level="${level}"]`)
   expect(node(2)?.getAttribute('data-reward-state')).toBe('claimed')
   expect(node(2)?.querySelector('button')).toBeNull()
   expect(node(4)?.getAttribute('data-reward-state')).toBe('locked')

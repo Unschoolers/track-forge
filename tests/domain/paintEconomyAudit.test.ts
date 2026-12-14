@@ -6,11 +6,11 @@ import { periodIds } from '@/domain/progression/quests'
 
 const now = Date.UTC(2026, 10, 30)
 const tx = (sequence: number, type: PaintTransaction['type'], sourceId: string, delta: PaintTransaction['delta'], timestamp = now): PaintTransaction => ({
-  id: 'paint:' + sourceId, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence, type, sourceId, delta, timestamp,
+  id: `paint:${sourceId}`, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence, type, sourceId, delta, timestamp,
 })
 const opening = tx(1, 'opening-balance', 'opening', { violet: 30 })
-const daily = tx(2, 'quest-reward', 'quest:daily:' + periodIds(now).daily + ':win', { cyan: 10 })
-const weekly = tx(3, 'quest-reward', 'quest:weekly:' + periodIds(now).weekly + ':win', { cyan: 24, silver: 1 })
+const daily = tx(2, 'quest-reward', `quest:daily:${periodIds(now).daily}:win`, { cyan: 10 })
+const weekly = tx(3, 'quest-reward', `quest:weekly:${periodIds(now).weekly}:win`, { cyan: 24, silver: 1 })
 const unlock = tx(4, 'paint-purchase', 'unlock:blue:violet', { violet: -30 }, now + 1000)
 
 it('measures expected drops by featured car and does not count openings as earnings', () => {
@@ -45,7 +45,7 @@ it('detects balance drift, impossible weekly drops, bad purchase amount and miss
 it('does not report a reconciled wallet when a purchase exceeds its historical balance', () => {
   const prior = tx(1, 'opening-balance', 'opening', {})
   const debit = tx(2, 'paint-purchase', 'unlock:blue:violet', { violet: -30 })
-  const grant = tx(3, 'quest-reward', 'quest:daily:' + periodIds(now).daily + ':win', { violet: 10 })
+  const grant = tx(3, 'quest-reward', `quest:daily:${periodIds(now).daily}:win`, { violet: 10 })
   const audit = auditPaintWallet(createPaintInventory(), 3, [grant, debit, prior])
   expect(audit.matches).toBe(false)
   expect(audit.negativeHistoricalBalances).toBeGreaterThan(0)

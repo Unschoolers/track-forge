@@ -14,7 +14,7 @@ vi.mock('./weeklyCupCourseStore.js', () => ({ prepareDraftCupCourses: vi.fn() })
 const config = {} as ApiConfig
 const tracks = ['one', 'two', 'three'].map(content => ({ content, name: content, revision: digest(content) }))
 const definition: CupDraft['definition'] = { kind: 'special', date: '2027-01-04', car: 'green', title: 'Practice Cup',
-  id: 'practice', trackIds: ['official-event-' + digest('one'), 'official-event-' + digest('two'), 'official-event-' + digest('three')] }
+  id: 'practice', trackIds: [`official-event-${digest('one')}`, `official-event-${digest('two')}`, `official-event-${digest('three')}`] }
 const draft: CupDraft = { id: cupDraftRevision(definition, tracks), userId: 'admin-cup-drafts-v1', kind: 'admin-cup-draft',
   state: 'draft', definition, tracks, createdAt: 0, ttl: -1 }
 const courses = definition.trackIds.map(trackId => ({ trackId, content: trackId, contentDigest: digest(trackId) }))
@@ -64,7 +64,7 @@ it('rejects stale configuration, mismatched course bytes and incomplete or wrong
 
 it('does not reuse completion evidence if the frozen course projection changes', async () => {
   await recordCupPracticeReceipt(config, draft, body, 100)
-  vi.mocked(prepareDraftCupCourses).mockResolvedValue(courses.map(course => ({ ...course, contentDigest: digest(course.content + 'changed') })))
+  vi.mocked(prepareDraftCupCourses).mockResolvedValue(courses.map(course => ({ ...course, contentDigest: digest(`${course.content}changed`) })))
   expect(await readCupPracticeReceipt(config, draft)).toBeNull()
   await expect(recordCupPracticeReceipt(config, draft, body, 200)).rejects.toMatchObject({ status: 409 })
 })

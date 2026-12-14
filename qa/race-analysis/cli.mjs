@@ -18,7 +18,7 @@ const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const [command, ...args] = process.argv.slice(2)
 const flags = new Set(args.filter((v) => v.startsWith('--')))
 function flagValue(name) {
-  const index = args.indexOf('--' + name)
+  const index = args.indexOf(`--${name}`)
   return index < 0 ? undefined : args[index + 1]
 }
 
@@ -90,17 +90,17 @@ function printReport(command, files) {
     console.log(data.track.name + ' · ' + data.setup.difficulty + ' · ' +
       data.ruleset + ' · ' + data.observationType + ' ' +
       data.observationEnd + 's')
-    console.log('Geometry fingerprint: ' + data.track.fingerprint)
+    console.log(`Geometry fingerprint: ${data.track.fingerprint}`)
     console.table(data.vehicles.map((v) => ({
       car: v.car, id: v.id, avg: v.averageSpeed, max: v.maxSpeed,
       braking: v.brakingSeconds, grass: v.grassSeconds,
       curbs: v.events['curb-hit'] ?? 0, recoveries: v.recoveries.length,
       ...(data.ruleset === 'simulation' ? { collisions: v.events.collision ?? 0, barriers: v.events['barrier-collision'] ?? 0 } : {}),
       lap: v.completedLaps,
-      finish: v.finishTime === null ? 'not finished in export' : v.finishTime.toFixed(3) + 's',
+      finish: v.finishTime === null ? 'not finished in export' : `${v.finishTime.toFixed(3)}s`,
     })))
     for (const v of data.vehicles) {
-      console.log('DIAGNOSTICS ' + JSON.stringify({ id: v.id, car: v.car, ...v.diagnostics }))
+      console.log(`DIAGNOSTICS ${JSON.stringify({ id: v.id, car: v.car, ...v.diagnostics })}`)
     }
     console.table(data.hotspots.slice(0, 12).map((h) => ({
       car: h.car, id: h.id, from: h.pathIndexFrom, to: h.pathIndexTo,
@@ -108,7 +108,7 @@ function printReport(command, files) {
       curbs: h.counts['curb-hit'] ?? 0,
       times: h.times.slice(0, 8).join(', '),
     })))
-    if (data.droppedEvents) console.warn('Replay dropped events: ' + data.droppedEvents)
+    if (data.droppedEvents) console.warn(`Replay dropped events: ${data.droppedEvents}`)
   } else {
     if (data.warnings.length) console.warn('WARNING:', data.warnings.join('; '))
     console.table(data.comparisons)
@@ -121,7 +121,7 @@ if (command === 'difficulty') {
     const result = await runDifficultyComparison(args)
     if (flags.has('--json')) console.log(JSON.stringify(result, null, 2))
     else {
-      console.log('DIFFICULTY_COMPARISON ' + JSON.stringify({ ...result, sections: undefined }))
+      console.log(`DIFFICULTY_COMPARISON ${JSON.stringify({ ...result, sections: undefined })}`)
       console.table(result.sections.slice(0, 12).map(section => ({
         from: section.pathIndexFrom, to: section.pathIndexTo, delta: section.secondsDelta,
         normalSpeed: section.normal.meanSpeed, hardSpeed: section.hard.meanSpeed,

@@ -213,7 +213,7 @@ const eventCourseSources = import.meta.glob<unknown>('./courses/*.json', { eager
 export const EVENT_COURSES = Object.entries(eventCourseSources).sort(([left], [right]) => left.localeCompare(right)).map(([file, source]) => {
   const track = decodeTrack(source, 0)
   if (track?.origin !== 'seeded' || !track.id.startsWith('official-'))
-    throw new Error('Invalid built-in event course: ' + file)
+    throw new Error(`Invalid built-in event course: ${file}`)
   return { track }
 })
 

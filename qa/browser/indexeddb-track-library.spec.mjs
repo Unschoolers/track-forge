@@ -47,7 +47,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     const staleRepo = await IndexedDbTrackRepository.open()
     const before = repo.find(source.id)
     const copies = Array.from({ length: 8 }, (_, i) => ({
-      ...source, id: 'copy-' + i, name: 'Copy ' + i, origin: 'imported',
+      ...source, id: `copy-${i}`, name: `Copy ${i}`, origin: 'imported',
     }))
     const committed = await repo.saveMany(copies)
     const overwrite = await staleRepo.saveMany([
@@ -209,7 +209,7 @@ test('keeps the retired source when the migration destination changes in another
     const parsed = await parseSharedTrackImport(content)
     if (!parsed.ok) throw new Error('Signed fixture rejected')
     const legacy = { ...parsed.track, id: 'qa-legacy', origin: 'imported', signedSource: parsed.signedSource,
-      inboxChallengeOrigin: { owner: 'qa-account', id: '1796688000000:' + 'a'.repeat(64) } }
+      inboxChallengeOrigin: { owner: 'qa-account', id: `1796688000000:${'a'.repeat(64)}` } }
     const target = { ...canonicalChallengeTrack(legacy), id: 'qa-target' }
     const repo = await IndexedDbTrackRepository.open()
     if (!await repo.saveMany([legacy, target])) throw new Error('Migration fixtures not saved')

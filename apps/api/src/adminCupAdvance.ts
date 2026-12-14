@@ -31,7 +31,7 @@ async function confirmedSelections(config: ApiConfig, expected: ReturnType<typeo
 }
 async function freezeStandings(config: ApiConfig, week: number, car: string): Promise<readonly number[]> {
   const result = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<number>({
-    query: 'SELECT TOP ' + (MAX_FROZEN_CUP_TIMES + 1) + ' VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC',
+    query: `SELECT TOP ${MAX_FROZEN_CUP_TIMES + 1} VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK }, { name: '@car', value: car }],
   }, { partitionKey: weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY), consistencyLevel: 'Strong' }).fetchAll())
   if (!validFrozenCupTimes(result.resources)) throw new HttpError(409, 'Standings exceed the supported closure limit or contain invalid times.')

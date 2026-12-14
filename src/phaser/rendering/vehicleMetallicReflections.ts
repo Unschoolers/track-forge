@@ -27,11 +27,11 @@ export class VehicleMetallicReflections {
   constructor(private readonly scene: Phaser.Scene, private readonly light: MetallicReflectionLight) {}
 
   stage(paintKey: string, mask: HTMLCanvasElement): void {
-    const key = paintKey + '-reflection'
+    const key = `${paintKey}-reflection`
     const height = Math.max(1, Math.round(mask.height * MASK_WIDTH / mask.width))
     const reducedMask = createVehiclePaintContext(MASK_WIDTH, height)
     reducedMask.drawImage(mask, 0, 0, MASK_WIDTH, height)
-    if (!this.scene.textures.addCanvas(key, reducedMask.canvas)) throw new Error('Could not register metallic paint mask: ' + paintKey)
+    if (!this.scene.textures.addCanvas(key, reducedMask.canvas)) throw new Error(`Could not register metallic paint mask: ${paintKey}`)
     this.textures.set(paintKey, key)
   }
 

@@ -36,7 +36,7 @@ function inspectCalls(path, source, additions) {
   // Vite's existing Rolldown parser handles TypeScript syntax. TypeScript 7's
   // native compiler no longer exposes the old JavaScript compiler API.
   const { program, errors } = parseSync(path, source, { lang: 'ts' })
-  if (errors.length) throw new Error('Cannot parse ' + path + ': ' + errors.map(error => error.message).join('; '))
+  if (errors.length) throw new Error(`Cannot parse ${path}: ${errors.map(error => error.message).join('; ')}`)
   const lines = additions.map(item => item.line)
   const lineAt = offset => source.slice(0, offset).split('\n').length
   const failures = []
@@ -47,7 +47,7 @@ function inspectCalls(path, source, additions) {
       const start = lineAt(node.start)
       const end = lineAt(node.end - 1)
       const changed = lines.find(line => line >= start && line <= end)
-      if (changed !== undefined) failures.push(path + ':' + changed + ': ' + message)
+      if (changed !== undefined) failures.push(`${path}:${changed}: ${message}`)
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) for (const child of value) visit(child)
@@ -72,7 +72,7 @@ function inspectOpticalStyles(file, additions) {
     const index = source.search(rawOptics)
     if (index >= 0) {
       const offset = source.slice(0, index).split('\n').length - 1
-      failures.push(file + ':' + block[offset].line + ': Use the shared LiquidGlass.dev adapter; do not author custom optical filters.')
+      failures.push(`${file}:${block[offset].line}: Use the shared LiquidGlass.dev adapter; do not author custom optical filters.`)
     }
   }
   return failures
@@ -119,7 +119,7 @@ export function inspectUiDiff(diff, readSource = path => readFileSync(path, 'utf
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const base = process.argv[2] ?? 'HEAD'
   // Compare against a commit, never execute an untrusted revision as a command.
-  const commit = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', base + '^{commit}'], { encoding: 'utf8' }).trim()
+  const commit = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${base}^{commit}`], { encoding: 'utf8' }).trim()
   const diff = execFileSync('git', ['diff', '--no-ext-diff', '--unified=0', commit, '--', 'src/ui', 'src/styles'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
   const failures = inspectUiDiff(diff)
   if (failures.length) {

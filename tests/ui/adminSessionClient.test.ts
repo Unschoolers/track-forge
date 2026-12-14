@@ -3,8 +3,8 @@ import { expect, it, vi } from 'vitest'
 import { AdminSessionClient } from '@/ui/admin/adminSessionClient'
 import type { AdminDeviceStore, RememberedAdminDevice } from '@/ui/admin/adminDeviceStore'
 
-const id = 'admin-' + 'a'.repeat(32)
-const initial = { id, accessToken: 'tfa1.' + id + '.initial', expiresAt: 3_000_000, accessExpiresAt: 100_000 }
+const id = `admin-${'a'.repeat(32)}`
+const initial = { id, accessToken: `tfa1.${id}.initial`, expiresAt: 3_000_000, accessExpiresAt: 100_000 }
 function fixture() {
   let device: RememberedAdminDevice | undefined
   let now = 1000
@@ -25,7 +25,7 @@ function fixture() {
     expect(body.signature).toMatch(/^[A-Za-z0-9_-]{86}$/)
     expect(init?.headers).not.toHaveProperty('Authorization')
     if (url.endsWith('/logout')) return new Response(null, { status: 204 })
-    return Response.json({ ...initial, accessToken: 'tfa1.' + id + '.renewed', accessExpiresAt: now + 100000 })
+    return Response.json({ ...initial, accessToken: `tfa1.${id}.renewed`, accessExpiresAt: now + 100000 })
   })
   const create = () => new AdminSessionClient('https://example.test', store, send, () => now)
   return { store, send, create, advance: (value: number) => { now = value } }

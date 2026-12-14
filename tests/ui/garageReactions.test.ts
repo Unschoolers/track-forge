@@ -10,7 +10,7 @@ it('lets players choose a slot and replace it with an unlocked reaction, not a l
   let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
   const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
   const panel = createGarageReactionPanel({ read: () => ({ totalXp: 6000, equipped, canEdit: true }), save })
-  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]'))
+  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
   expect(panel.root.querySelectorAll('.garage-reaction-slot')).toHaveLength(8)
   expect(control('equip-reaction-trash-talk').disabled).toBe(true)
   control('reaction-slot-3').click()
@@ -29,7 +29,7 @@ it('previews only the tapped reaction and restarts playback on repeated taps', (
   let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
   const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
   const panel = createGarageReactionPanel({ read: () => ({ totalXp: 6000, equipped, canEdit: true }), save })
-  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]'))
+  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
   const playing = () => [...panel.root.querySelectorAll('.garage-reaction-preview')]
   expect(playing()).toHaveLength(0)
   control('reaction-slot-3').click()
@@ -52,7 +52,7 @@ it('lets a downgraded player equip a grandfathered reaction without unlocking la
   let equipped: readonly RaceReaction[] = DEFAULT_REACTION_LOADOUT
   const save = vi.fn((ids: readonly RaceReaction[]) => { equipped = ids; return true })
   const panel = createGarageReactionPanel({ read: () => ({ totalXp: 8020, legacyReactionLevel: 10, equipped, canEdit: true }), save })
-  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>('[data-action="equip-reaction-' + id + '"]'))
+  const control = (id: string) => requireFixture(panel.root.querySelector<HTMLButtonElement>(`[data-action="equip-reaction-${id}"]`))
   expect(control('brake-failure').disabled).toBe(false)
   expect(control('overheated').disabled).toBe(true)
   control('brake-failure').click()

@@ -16,7 +16,7 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
   const conversion = convert ? createConversionSelection(convert) : undefined
   for (const car of CAR_IDS) {
     const group = createUiSurface('section', 'paint-collection-car')
-    const label = car.charAt(0).toUpperCase() + car.slice(1) + ' car'
+    const label = `${car.charAt(0).toUpperCase() + car.slice(1)} car`
     group.dataset.paintCar = car
     group.setAttribute('aria-label', label)
     const heading = element('h4', 'paint-collection-heading')
@@ -52,7 +52,7 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
   const cost = paintUnlockCost(car, color)
   if (cost === undefined) throw new Error('Missing paint unlock cost')
   const count = ledger.inventory[color]
-  const item = select ? button('', 'paint-convert-select-' + color, select, 'paint-collection-item')
+  const item = select ? button('', `paint-convert-select-${color}`, select, 'paint-collection-item')
     : createUiSurface('div', 'paint-collection-item', 'dense')
   if (select) {
     item.setAttribute('aria-label', `${entry.label}, ${count} cans, conversion available`)
@@ -64,7 +64,7 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
   item.dataset.paintState = owned ? 'owned' : count >= cost ? 'available' : 'locked'
   const rate = featured === null ? undefined : paintDropRate(car, color, featured)
   item.append(createSprayCanIcon(color), element('strong', undefined, entry.label),
-    element('span', 'paint-collection-rarity', `${paintRarity(car, color)}${rate === undefined ? '' : ' · ' + rate + '%'}`))
+    element('span', 'paint-collection-rarity', `${paintRarity(car, color)}${rate === undefined ? '' : ` · ${rate}%`}`))
   if (owned) {
     item.append(element('span', 'paint-collection-count', `${count} ${count === 1 ? 'can' : 'cans'}`),
       element('span', 'paint-collection-owned', '✓ Unlocked'))
@@ -92,7 +92,7 @@ function createConversionSelection(convert: ConvertPaint) {
   return {
     select(group: HTMLElement, car: CarId, color: PaintColor, target: PaintColor) {
       clear()
-      selected = group.querySelector<HTMLButtonElement>('[data-action="paint-convert-select-' + color + '"]')
+      selected = group.querySelector<HTMLButtonElement>(`[data-action="paint-convert-select-${color}"]`)
       selected?.setAttribute('aria-pressed', 'true')
       const exchange = `${PAINT_CONVERSION_COST} ${PAINT_COLORS[color].label} cans → 1 ${PAINT_COLORS[target].label} can`
       const summary = element('p', 'modal-subtitle', exchange)

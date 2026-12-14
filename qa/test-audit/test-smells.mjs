@@ -79,7 +79,7 @@ for (const result of results) {
 const affectedFiles = new Set(findings.map(finding => finding.file)).size
 const report = { complete: diagnostics.length === 0, scannedFiles: results.length, affectedFiles, totalFindings: findings.length, counts, diagnostics, findings }
 mkdirSync(reportDir, { recursive: true })
-writeFileSync(resolve(reportDir, 'smells.json'), JSON.stringify(report, null, 2) + '\n')
+writeFileSync(resolve(reportDir, 'smells.json'), `${JSON.stringify(report, null, 2)}\n`)
 console.log('## Vitest / SonarJS test smells')
 console.log(`Scanned ${results.length} files; ${findings.length} findings in ${affectedFiles} files.`)
 console.log('| Rule | Findings |\n| --- | ---: |')

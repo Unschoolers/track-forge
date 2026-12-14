@@ -33,8 +33,8 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   const current = getCarPaint(ledger.paintGarage, car)
   const meta = element('div', 'garage-paint-meta')
   const equippedLabel = current.equipped === 'factory' ? 'Factory' : PAINT_COLORS[current.equipped].label
-  const equippedStatus = element('span', 'garage-paint-equipped', 'Equipped · ' + equippedLabel)
-  equippedStatus.setAttribute('aria-label', 'Current finish: ' + equippedLabel)
+  const equippedStatus = element('span', 'garage-paint-equipped', `Equipped · ${equippedLabel}`)
+  equippedStatus.setAttribute('aria-label', `Current finish: ${equippedLabel}`)
   equippedStatus.style.setProperty('--paint-swatch', current.equipped === 'factory' ? '#d3e3f1' : PAINT_COLORS[current.equipped].swatch)
   const syncing = snapshot.source === 'cloud' && snapshot.readOnly && error === SYNCING
   const wallet = element('span', 'garage-paint-wallet', syncing ? 'Syncing…' :

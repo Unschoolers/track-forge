@@ -3,8 +3,8 @@ import { puddleBasinGLSL } from '@/presentation/stormPuddles'
 /** Single Phaser shader pass. Light uniforms are deliberately fixed and
  * expanded at compile time: no WebGL uniform-array indexing restrictions. */
 export function wetRoadFragment(high: boolean, lightCount: number, scenery = false): string {
-  const lights = Array.from({ length: lightCount }, (_, i) => 'uniform vec4 light' + i + ';').join('\n')
-  const contributions = Array.from({ length: lightCount }, (_, i) => 'reflections += reflection(light' + i + ', world, n);').join('\n')
+  const lights = Array.from({ length: lightCount }, (_, i) => `uniform vec4 light${i};`).join('\n')
+  const contributions = Array.from({ length: lightCount }, (_, i) => `reflections += reflection(light${i}, world, n);`).join('\n')
   return `
 precision highp float;
 varying vec2 outTexCoord;

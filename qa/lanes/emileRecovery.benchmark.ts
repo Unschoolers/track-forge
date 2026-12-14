@@ -90,7 +90,7 @@ it('reports production Émile field and recovery telemetry for matched compariso
     for (const playerCar of difficulty === 'hard' ? CAR_IDS : (['blue', 'yellow'] as const)) {
       const result = raceSeed(4331, 2, difficulty, playerCar)
       expect(result.opponents).toHaveLength(3)
-      console.log('EMILE_DIAGNOSTIC ' + JSON.stringify({ difficulty, playerCar, ...result }))
+      console.log(`EMILE_DIAGNOSTIC ${JSON.stringify({ difficulty, playerCar, ...result })}`)
     }
   }
 }, 60000)

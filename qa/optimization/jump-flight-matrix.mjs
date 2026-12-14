@@ -21,7 +21,7 @@ function observeFlights(flights, completed, previous, result) {
   for (const vehicle of result.state.vehicles) {
     if (prior.get(vehicle.id)?.finishedAt !== null) continue
     if (vehicle.jumpLaunched) {
-      if (flights.has(vehicle.id)) throw new Error('Overlapping intentional flights: ' + vehicle.id)
+      if (flights.has(vehicle.id)) throw new Error(`Overlapping intentional flights: ${vehicle.id}`)
       flights.set(vehicle.id, {
         takeoff: result.state.elapsed, speed: vehicle.speed, peakZ: vehicle.z,
         bridgeFall: false, recovered: false, landed: false,
@@ -66,9 +66,9 @@ function measureFlightTrial(runLaneCheck, path, scenario, trial) {
     rows.push(row)
     const label = [row.scenario, car, difficulty, seed, mode, row.vehicle].join('/')
     if (row.flights.some(flight => flight.bridgeFall || flight.recovered))
-      failures.push(label + ': intentional flight triggered recovery')
+      failures.push(`${label}: intentional flight triggered recovery`)
     if (mode === 'solo' && (row.seconds === null || row.launches !== scenario.laps * path.roadSurface.jumpLips.length || row.landings !== row.launches))
-      failures.push(label + ': incomplete authored jump traversal')
+      failures.push(`${label}: incomplete authored jump traversal`)
   }
 }
 
@@ -100,17 +100,17 @@ try {
   const trials = flightTrials(CAR_IDS, DIFFICULTY_IDS)
   for (const scenario of JUMP_STUDY_SCENARIOS) {
     const path = prepareLanePath(decodeTrackInput(scenario.track)[0])
-    if (!path.roadSurface.jumpLips.length) throw new Error('Missing compiled jump: ' + scenario.id)
+    if (!path.roadSurface.jumpLips.length) throw new Error(`Missing compiled jump: ${scenario.id}`)
     for (const trial of trials) measureFlightTrial(runLaneCheck, path, scenario, trial)
   }
   // Report pace ordering without inventing a new acceptance tolerance.
   const ordering = summarizeOrdering(CAR_IDS)
   await mkdir(out, { recursive: true })
-  await writeFile(resolve(out, 'flight-matrix.json'), JSON.stringify({ rows, ordering, failures }, null, 2) + '\n')
-  console.log('JUMP_FLIGHT_RESULT ' + JSON.stringify({
+  await writeFile(resolve(out, 'flight-matrix.json'), `${JSON.stringify({ rows, ordering, failures }, null, 2)}\n`)
+  console.log(`JUMP_FLIGHT_RESULT ${JSON.stringify({
     trials: rows.length, failures, ordering,
     solo: rows.filter(row => row.mode === 'solo' && row.seed === 1).map(({ flights, ...row }) => row),
-  }))
+  })}`)
   if (failures.length) process.exitCode = 1
 } finally {
   await server.close()
