@@ -140,7 +140,7 @@ export class RankedRecords {
       await authorize()
       const previous = await this.records.read(record.leaderboardId, record.id)
       if (previous) this.requirePreviousRecord(previous, record, race.userId)
-      if (previous && previous.sessionId === record.sessionId) {
+      if (previous?.sessionId === record.sessionId) {
         const replayed = await this.replayCommittedSession(previous, record, content, authorize)
         if (replayed) return replayed
         continue
@@ -150,10 +150,14 @@ export class RankedRecords {
       // A failed compare-and-swap can leave an orphan, not a dangling best pointer.
       await this.ghosts.createOnly(ghostKey(record), content)
       await authorize()
-      const won = previous ? await this.records.replace(record, previous._etag) : await this.records.create(record)
+      const won = await this.publishBest(record, previous)
       if (won) return { improved: true, best: publicRecord(record, race.userId) }
     }
     throw new HttpError(HTTP_STATUS.conflict, 'Ranked record changed; retry the same verified race.')
+  }
+
+  private publishBest(record: RankedRecord, previous: StoredRecord | null) {
+    return previous ? this.records.replace(record, previous._etag) : this.records.create(record)
   }
 
   private requirePreviousRecord(previous: StoredRecord, record: RankedRecord, userId: string): void {

@@ -10,6 +10,50 @@ interface Announcement {
 }
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
+function validGiftQuantity(cans: HTMLInputElement) {
+  const quantity = Number(cans.value)
+  return !cans.validity.badInput && Number.isSafeInteger(quantity) && quantity >= Number(cans.min) && quantity <= Number(cans.max)
+}
+
+function fieldValidationErrors(fieldsToValidate: {
+  title: HTMLInputElement
+  body: HTMLTextAreaElement
+  cans: HTMLInputElement
+  liveChallenge: ReturnType<typeof createLiveChallengeFields>
+  fieldErrors: Map<HTMLInputElement | HTMLTextAreaElement, HTMLElement>
+  validationAttempted: boolean
+}): string[] {
+  const { title, body, cans, liveChallenge, fieldErrors, validationAttempted } = fieldsToValidate
+  const validGift = validGiftQuantity(cans)
+  const fields = [
+    [title, title.value.trim() ? '' : 'Enter a title.'],
+    [body, body.value.trim() ? '' : 'Enter a message.'],
+    [cans, validGift ? '' : 'Enter 0–100 whole spray cans, or leave blank for no reward.'],
+  ] as const
+  for (const [field, message] of fields) {
+    const visible = Boolean(message) && (validationAttempted || field === cans)
+    const error = fieldErrors.get(field)
+    if (error) {
+      error.textContent = visible ? message : ''
+      error.hidden = !visible
+    }
+    if (visible) field.setAttribute('aria-invalid', 'true')
+    else field.removeAttribute('aria-invalid')
+  }
+  return [...fields.flatMap(([, message]) => message ? [message] : []), ...liveChallenge.validate(false)]
+}
+
+async function sendAnnouncement(item: Announcement, request: AdminRequest, current: () => boolean, progress: (message: string) => void): Promise<Announcement> {
+  let next = item
+  do {
+    next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans,
+      ...(item.challenge ? { challenge: item.challenge } : {}) }))
+    if (!current()) return next
+    progress(`Delivering ${next.delivered}/${next.audience}…`)
+  } while (next.state === 'sending')
+  return next
+}
+
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -77,31 +121,12 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   const previewBody = element('p', 'admin-announcement-body')
   const previewGift = element('p', 'admin-muted')
   preview.append(element('p', 'admin-kicker', 'PLAYER INBOX PREVIEW'), previewTitle, previewBody, previewGift)
-  function validGiftQuantity() {
-    const quantity = Number(cans.value)
-    return !cans.validity.badInput && Number.isSafeInteger(quantity) && quantity >= Number(cans.min) && quantity <= Number(cans.max)
-  }
   function setStatus(message: string, error = false) {
     status.classList.toggle('admin-announcement-error-summary', error)
     status.textContent = message
   }
   function validateFields() {
-    const errors = [
-      [title, title.value.trim() ? '' : 'Enter a title.'],
-      [body, body.value.trim() ? '' : 'Enter a message.'],
-      [cans, validGiftQuantity() ? '' : 'Enter 0–100 whole spray cans, or leave blank for no reward.'],
-    ] as const
-    for (const [field, message] of errors) {
-      const visible = Boolean(message) && (validationAttempted || field === cans)
-      const error = fieldErrors.get(field)
-      if (error) {
-        error.textContent = visible ? message : ''
-        error.hidden = !visible
-      }
-      if (visible) field.setAttribute('aria-invalid', 'true')
-      else field.removeAttribute('aria-invalid')
-    }
-    return [...errors.flatMap(([, message]) => message ? [message] : []), ...liveChallenge.validate(false)]
+    return fieldValidationErrors({ title, body, cans, liveChallenge, fieldErrors, validationAttempted })
   }
   function showValidationSummary(errors: string[]) {
     setStatus(errors.length ? `Cannot ${editing ? 'save changes' : 'send announcement'}. ${errors.join(' ')}` : '', errors.length > 0)
@@ -110,9 +135,9 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     previewTitle.textContent = title.value.trim() || 'Announcement title'
     previewBody.textContent = body.value.trim() || 'Your message appears here.'
     const hasChallenge = liveChallenge.enabled
-    previewGift.classList.toggle('admin-announcement-field-error', !validGiftQuantity())
+    previewGift.classList.toggle('admin-announcement-field-error', !validGiftQuantity(cans))
     previewGift.textContent = hasChallenge ? 'Live challenge rewards are guaranteed; random spray cans cannot be combined.' :
-      !validGiftQuantity() ? 'Invalid reward: enter 0–100 whole spray cans.' :
+      !validGiftQuantity(cans) ? 'Invalid reward: enter 0–100 whole spray cans.' :
         Number(cans.value) > 0 ? `${cans.value} random spray cans · Claim in inbox` : 'No attached reward'
   }
   for (const field of [title, body, cans]) field.addEventListener('input', () => {
@@ -247,13 +272,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     setBusy(true)
     setStatus('Publishing announcement…')
     try {
-      let next = item
-      do {
-        next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans,
-          ...(item.challenge ? { challenge: item.challenge } : {}) }))
-        if (!current()) return
-        setStatus(`Delivering ${next.delivered}/${next.audience}…`)
-      } while (next.state === 'sending')
+      const next = await sendAnnouncement(item, request, current, setStatus)
+      if (!current()) return
       setStatus(`Published for ${next.audience} eligible players.`)
       if (draftId === item.id) {
         draftId = undefined

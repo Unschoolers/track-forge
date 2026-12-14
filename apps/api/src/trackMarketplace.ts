@@ -520,17 +520,21 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
     query: 'SELECT * FROM c WHERE c.kind = @kind AND NOT IS_DEFINED(c.discoveryVersion)',
     parameters: [{ name: '@kind', value: 'public-track' }],
   }, { maxItemCount: maxItems, ...(cursor ? { continuationToken: cursor } : {}) })
+  async function nextDiscoveryPage() {
+    let page = await iterator.fetchNext()
+    for (let emptyPages = 0; !page.resources?.length && iterator.hasMoreResults(); emptyPages++) {
+      if (emptyPages >= 32) throw new Error('Discovery backfill iterator did not produce a resumable page.')
+      page = await iterator.fetchNext()
+    }
+    return page
+  }
   let inspected = 0
   let updated = 0
   let skipped = 0
   let conflicts = 0
   const invalidTrackIds: string[] = []
   if (iterator.hasMoreResults()) {
-    let page = await iterator.fetchNext()
-    for (let emptyPages = 0; !(page.resources?.length) && iterator.hasMoreResults(); emptyPages++) {
-      if (emptyPages >= 32) throw new Error('Discovery backfill iterator did not produce a resumable page.')
-      page = await iterator.fetchNext()
-    }
+    const page = await nextDiscoveryPage()
     for (const row of page.resources ?? []) {
       inspected++
       const outcome = await backfillDiscoveryRow(container, row, apply, validate)

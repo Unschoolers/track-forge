@@ -134,6 +134,10 @@ async function readListingFeed<T>(store: SyncStore, kind: ListingFeedKind, after
   return { rows, more: rows.length > pageSize || iterator.hasMoreResults() }
 }
 
+function validateLegacyKey(legacyKey: unknown): void {
+  if (legacyKey !== undefined && (typeof legacyKey !== 'string' || !legacyKey || legacyKey.length > 512)) throw new Error('Invalid legacy sync key.')
+}
+
 async function mergeListingFeeds({ store, current, legacy, after, userId, kind, pageSize, recordQuery }: ListingMergeInput):
 Promise<{ rows: SyncRow[]; after: string | null; more: boolean; legacyLookups: number }> {
   let currentIndex = 0, legacyIndex = 0, legacyLookups = 0
@@ -143,7 +147,7 @@ Promise<{ rows: SyncRow[]; after: string | null; more: boolean; legacyLookups: n
   while (rows.length < pageSize && (currentIndex < current.rows.length || legacyIndex < legacy.rows.length)) {
     const currentRow = current.rows[currentIndex]
     const legacyKey = legacy.rows[legacyIndex]
-    if (legacyKey !== undefined && (typeof legacyKey !== 'string' || !legacyKey || legacyKey.length > 512)) throw new Error('Invalid legacy sync key.')
+    validateLegacyKey(legacyKey)
     if (currentRow && (legacyKey === undefined || currentRow.key <= legacyKey)) {
       metadata(currentRow, userId, kind)
       rows.push(currentRow)
@@ -239,6 +243,17 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
 }
 
 
+async function readSyncRequest(request: HttpRequest, store: SyncStore, origin: string | undefined, context: InvocationContext) {
+  if (store.kind === 'track' && request.query.get('action') === 'received-challenge') {
+    const replay = await readReceivedReplay(store, request.query.get('key') ?? '')
+    return response(HTTP_STATUS.ok, replay, origin)
+  }
+  if (request.query.has('action')) throw new HttpError(HTTP_STATUS.badRequest, 'Unknown private sync action.')
+  const id = request.query.get('id')
+  return await (id ? getItem(store, id, request.query.get('key'), origin)
+    : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25, context))
+}
+
 export async function personalSyncHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -252,14 +267,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     const kind = rawKind as Kind
     const store = createSyncStore(cosmosContainer(config, kinds[kind][0]), userId, kind)
     if (request.method === 'GET') {
-      if (kind === 'track' && request.query.get('action') === 'received-challenge') {
-        const replay = await readReceivedReplay(store, request.query.get('key') ?? '')
-        return response(HTTP_STATUS.ok, replay, origin)
-      }
-      if (request.query.has('action')) throw new HttpError(HTTP_STATUS.badRequest, 'Unknown private sync action.')
-      const id = request.query.get('id')
-      return await (id ? getItem(store, id, request.query.get('key'), origin)
-        : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25, context))
+      return await readSyncRequest(request, store, origin, context)
     }
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const action = request.query.get('action')

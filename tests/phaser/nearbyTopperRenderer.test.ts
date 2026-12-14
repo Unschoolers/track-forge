@@ -132,8 +132,8 @@ it('renders the remote equipped paint instead of using local or factory paint', 
   const draw = vi.fn(() => true)
   const drawPaint = vi.fn(() => true)
   renderNearbyVehicle(graphics, { ...pose, car: 'yellow', paint: 'gold', skin: 'yellow:vintage', neonColor: 'cyan' }, { draw, drawPaint })
-  expect(drawPaint).toHaveBeenCalledExactlyOnceWith('yellow', 'gold', pose.x, pose.y, pose.angle,
-    VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE, graphics.depth, 'yellow:vintage', 'cyan')
+  expect(drawPaint).toHaveBeenCalledExactlyOnceWith('yellow', 'gold', pose.x, { y: pose.y, angle: pose.angle,
+    scaleX: VEHICLE_VISUAL_SCALE, scaleY: VEHICLE_VISUAL_SCALE, depth: graphics.depth, skinId: 'yellow:vintage', neonColor: 'cyan' })
   expect(draw).not.toHaveBeenCalled()
   renderNearbyVehicle(graphics, pose, { draw, drawPaint })
   expect(draw).toHaveBeenCalledOnce()

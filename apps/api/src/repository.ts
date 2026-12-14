@@ -236,33 +236,36 @@ async function recoverConversionConflict(config: ApiConfig, userId: string, econ
   return { progress, transaction };
 }
 
+async function tryProgressChange(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy: EconomyCommand | undefined, now: number) {
+  const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, `paint:${economy.sourceId}`) : null;
+  const current = await ensurePaintLedger(config, userId, now);
+  if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
+  if (duplicate) return { progress: current, transaction: duplicate };
+  await preserveExpiredQuestRewards(config, current, now);
+  let next: PlayerProgress;
+  try { next = change(current); }
+  catch (error) { return recoverConversionConflict(config, userId, economy, error); }
+  if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
+  if (next === current) return { progress: current };
+  const document = nextDocument(current, next);
+  const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
+  if (Object.keys(delta).length) {
+    return commitInventoryChange(config, current, document, delta, { economy, now });
+  }
+  try {
+    await container(config).item("progress", userId).replace(document, {
+      accessCondition: { type: "IfMatch", condition: current._etag ?? "" }
+    });
+    return { progress: document };
+  } catch (error) {
+    if (!isPreconditionFailedError(error)) throw error;
+  }
+}
+
 export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, `paint:${economy.sourceId}`) : null;
-    const current = await ensurePaintLedger(config, userId, now);
-    if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
-    if (duplicate) return { progress: current, transaction: duplicate };
-    await preserveExpiredQuestRewards(config, current, now);
-    let next: PlayerProgress;
-    try { next = change(current); }
-    catch (error) { return recoverConversionConflict(config, userId, economy, error); }
-    if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
-    if (next === current) return { progress: current };
-    const document = nextDocument(current, next);
-    const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
-    if (Object.keys(delta).length) {
-      const committed = await commitInventoryChange(config, current, document, delta, { economy, now });
-      if (committed) return committed;
-      continue;
-    }
-    try {
-      await container(config).item("progress", userId).replace(document, {
-        accessCondition: { type: "IfMatch", condition: current._etag ?? "" }
-      });
-      return { progress: document };
-    } catch (error) {
-      if (!isPreconditionFailedError(error)) throw error;
-    }
+    const committed = await tryProgressChange(config, userId, change, economy, now);
+    if (committed) return committed;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Inventory changed; retry.");
 }

@@ -15,6 +15,8 @@ const files = execFileSync('git', ['ls-files', '-z', '--', 'src', 'apps/api/src'
 if (!files.length) throw new Error('No production sources selected for cognitive complexity.')
 
 const strictCognitivePaths = [
+  'apps/api/src/**',
+  'apps/api/validation/**',
   'src/application/multiplayer/nearbyRace.ts',
   'src/application/appController.ts',
   'src/application/appControllerComposition.ts',
@@ -74,7 +76,8 @@ if (!check?.messages.some(message => message.ruleId === 'sonarjs/cognitive-compl
     check.messages.some(message => message.fatal)) {
   throw new Error('Cognitive complexity detector self-check failed.')
 }
-for (const filePath of strictCognitivePaths) {
+for (const scope of strictCognitivePaths) {
+  const filePath = scope.replace('**', 'quality-probe.ts')
   const [strictCheck] = await checker.lintText(probe, { filePath })
   if (!strictCheck?.messages.some(message => message.ruleId === 'sonarjs/cognitive-complexity' && message.severity === 2) ||
       strictCheck.messages.some(message => message.fatal)) {

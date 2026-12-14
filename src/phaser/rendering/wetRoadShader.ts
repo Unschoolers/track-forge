@@ -1,5 +1,26 @@
 import { puddleBasinGLSL } from '@/presentation/stormPuddles'
 
+const reflectionFunctions = `float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+vec3 reflection(vec4 source, vec2 world, vec3 n) {
+  vec2 delta = source.xy - world;
+  float radius = source.z;
+  if (radius < 1.0 || dot(delta, delta) > radius * radius * 2.25) return vec3(0.0);
+  vec2 across = vec2(viewAxis.y, -viewAxis.x);
+  vec2 distorted = delta + n.xy * 12.0;
+  float along = dot(distorted, viewAxis);
+  float side = dot(distorted, across);
+  float streak = exp(-4.0 * (side * side / (radius * radius * .16) + along * along / (radius * radius)));
+  vec3 halfVector = normalize(normalize(vec3(delta, radius * .6)) + vec3(0.0, 0.0, 1.0));
+  float specular = pow(max(dot(n, halfVector), 0.0), 14.0);
+  vec3 tint = source.w < 0.0 ? vec3(1.0, .08, .13) : (radius > 75.0 ? vec3(1.0, .63, .27) : vec3(.80, .91, 1.0));
+  return tint * streak * (.25 + .75 * specular) * abs(source.w);
+}
+
+`
+
 /** Single Phaser shader pass. Light uniforms are deliberately fixed and
  * expanded at compile time: no WebGL uniform-array indexing restrictions. */
 export function wetRoadFragment(high: boolean, lightCount: number, scenery = false): string {
@@ -20,26 +41,7 @@ uniform float night;
 uniform float flash;
 ${lights}
 
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-vec3 reflection(vec4 source, vec2 world, vec3 n) {
-  vec2 delta = source.xy - world;
-  float radius = source.z;
-  if (radius < 1.0 || dot(delta, delta) > radius * radius * 2.25) return vec3(0.0);
-  vec2 across = vec2(viewAxis.y, -viewAxis.x);
-  vec2 distorted = delta + n.xy * 12.0;
-  float along = dot(distorted, viewAxis);
-  float side = dot(distorted, across);
-  float streak = exp(-4.0 * (side * side / (radius * radius * .16) + along * along / (radius * radius)));
-  vec3 halfVector = normalize(normalize(vec3(delta, radius * .6)) + vec3(0.0, 0.0, 1.0));
-  float specular = pow(max(dot(n, halfVector), 0.0), 14.0);
-  vec3 tint = source.w < 0.0 ? vec3(1.0, .08, .13) : (radius > 75.0 ? vec3(1.0, .63, .27) : vec3(.80, .91, 1.0));
-  return tint * streak * (.25 + .75 * specular) * abs(source.w);
-}
-
-void main() {
+${reflectionFunctions}void main() {
   vec4 mask = texture2D(roadMask, outTexCoord);
   if (mask.a < .01) { gl_FragColor = vec4(0.0); return; }
   // Phaser's shader UV origin is bottom-left; track and light positions are top-left.

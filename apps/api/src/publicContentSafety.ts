@@ -98,6 +98,14 @@ function reportBatchCommitted(statuses: readonly number[]): boolean {
   return false
 }
 
+function nextReportQuota(quota: Quota | undefined, userId: string, day: number) {
+  const count = quota?.day === day ? quota.count : 0
+  if (count >= maxReportsPerDay) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Daily reporting limit reached. Try again tomorrow.')
+  const resourceBody: Quota = { id: quotaId, userId, day, count: count + 1 }
+  return quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody }
+    : { operationType: 'Create' as const, resourceBody }
+}
+
 function reportSubmissionControls(players: Container) {
   return {
     async report(userId: string, trackId: string, creatorKey: string, input: ReportInput, now: number): Promise<void> {
@@ -107,11 +115,7 @@ function reportSubmissionControls(players: Container) {
       for (let attempt = 0; attempt < 4; attempt++) {
         if (await read<Report>(players, id, userId)) return
         const quota = await read<Quota>(players, quotaId, userId)
-        const count = quota?.day === day ? quota.count : 0
-        if (count >= maxReportsPerDay) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Daily reporting limit reached. Try again tomorrow.')
-        const resourceBody: Quota = { id: quotaId, userId, day, count: count + 1 }
-        const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody }
-          : { operationType: 'Create' as const, resourceBody }
+        const update = nextReportQuota(quota, userId, day)
         try {
           const batch = await withCosmosRetry(() => players.items.batch([{ operationType: 'Create' as const, resourceBody: row }, update], userId))
           const statuses = batch.result?.map(item => item.statusCode) ?? []

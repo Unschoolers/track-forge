@@ -245,6 +245,26 @@ function validAuthoredTreeSeason(command: EditorCommand): boolean {
   }
 }
 
+function validateTreeCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
+  if (command.type !== 'add-tree' && command.type !== 'move-tree') return undefined
+  const position = command.type === 'add-tree' ? command.tree : command.position
+  if (command.type === 'move-tree' && !isSceneryPosition(position)) return { state, rejection: null }
+  const rejection = treePlacementRejection(state.terrain, position)
+  return rejection ? { state, rejection } : undefined
+}
+
+function validateSceneryPropCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
+  if (command.type !== 'add-scenery-prop' && command.type !== 'move-scenery-prop') return undefined
+  const adding = command.type === 'add-scenery-prop'
+  const prop = adding ? command.prop : state.scenery[command.index]
+  if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return { state, rejection: null }
+  const position = adding ? command.prop : command.position
+  if (!isSceneryPosition(position)) return { state, rejection: INVALID_SCENERY_POSITION_REJECTION }
+  if (adding && state.scenery.length >= MAX_SCENERY_PROPS) return { state, rejection: SCENERY_CAPACITY_REJECTION }
+  const rejection = treePlacementRejection(state.terrain, position)
+  return rejection ? { state, rejection } : undefined
+}
+
 function validateSceneryCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
   if (!validAuthoredSceneryTransform(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery scale or rotation.' } }
@@ -252,21 +272,7 @@ function validateSceneryCommand(state: EditorState, command: EditorCommand): Edi
   if (!validAuthoredTreeSeason(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid tree season.' } }
   }
-  if (command.type === 'add-tree' || command.type === 'move-tree') {
-    const position = command.type === 'add-tree' ? command.tree : command.position
-    if (command.type === 'move-tree' && !isSceneryPosition(position)) return { state, rejection: null }
-    const rejection = treePlacementRejection(state.terrain, position)
-    if (rejection) return { state, rejection }
-  }
-  if (command.type === 'add-scenery-prop' || command.type === 'move-scenery-prop') {
-    const prop = command.type === 'add-scenery-prop' ? command.prop : state.scenery[command.index]
-    const position = command.type === 'add-scenery-prop' ? command.prop : command.position
-    if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return { state, rejection: null }
-    if (!isSceneryPosition(position)) return { state, rejection: INVALID_SCENERY_POSITION_REJECTION }
-    if (command.type === 'add-scenery-prop' && state.scenery.length >= MAX_SCENERY_PROPS) return { state, rejection: SCENERY_CAPACITY_REJECTION }
-    const rejection = treePlacementRejection(state.terrain, position)
-    if (rejection) return { state, rejection }
-  }
+  return validateTreeCommand(state, command) ?? validateSceneryPropCommand(state, command)
 }
 
 function applyTerrainPaint(state: EditorState, command: Extract<EditorCommand, { type: 'paint-terrain' }>): EditorCommandResult {

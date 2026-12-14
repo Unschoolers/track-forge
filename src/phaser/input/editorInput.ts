@@ -518,7 +518,10 @@ export class EditorInputController {
     this.dependencies.dispatch({ type: gesture.type === 'tree' ? 'erase-tree' : 'erase-scenery-prop', index: gesture.index })
   }
 
-  private commitSceneryPlacement(gesture: SceneryGesture, choice: Exclude<EditorSceneryChoice, 'erase-scenery'>): void {
+  private commitSceneryPlacement(
+    gesture: SceneryGesture,
+    choice: Exclude<EditorSceneryChoice, 'erase-scenery'>,
+  ): void {
     const rejection = treePlacementRejection(this.dependencies.editor().terrain, gesture.position)
     if (rejection || !isSceneryPosition(gesture.position)) {
       this.dependencies.onRejected?.(rejection ?? INVALID_SCENERY_POSITION_REJECTION)
@@ -591,13 +594,24 @@ export class EditorInputController {
   }
 
   private paintTerrainAt(world: Vector2): void {
-    if (!this.terrainStroke) {
-      const brush = this.dependencies.terrainBrush?.() ?? {
-        kind: 'hill' as const,
-        radius: DEFAULT_TERRAIN_BRUSH_RADIUS,
-      }
-      const baseTerrain = this.dependencies.editor().terrain
-      this.terrainStroke = {
+    const stroke = this.terrainStroke ?? this.startTerrainStroke()
+    if (stroke.rejected) return
+    const start = stroke.lastWorld ?? world
+    const distance = Math.hypot(world.x - start.x, world.y - start.y)
+    const divisions = Math.max(1, Math.ceil(distance / 16))
+    const dirtyCells = this.collectTerrainStrokeCells(stroke, world, start, divisions)
+    if (!dirtyCells) return
+    stroke.lastWorld = { ...world }
+    this.updateTerrainStrokePreview(stroke, world, dirtyCells)
+  }
+
+  private startTerrainStroke(): TerrainStroke {
+    const brush = this.dependencies.terrainBrush?.() ?? {
+      kind: 'hill' as const,
+      radius: DEFAULT_TERRAIN_BRUSH_RADIUS,
+    }
+    const baseTerrain = this.dependencies.editor().terrain
+    const stroke: TerrainStroke = {
         kind: brush.kind,
         radius: brush.radius,
         baseTerrain,
@@ -615,13 +629,16 @@ export class EditorInputController {
         sparseCells: undefined,
         preview: undefined,
       }
-    }
-    const stroke = this.terrainStroke
-    if (stroke.rejected) return
-    const start = stroke.lastWorld ?? world
-    const distance = Math.hypot(world.x - start.x, world.y - start.y)
-    const divisions = Math.max(1, Math.ceil(distance / 16))
-    let changed = false
+    this.terrainStroke = stroke
+    return stroke
+  }
+
+  private collectTerrainStrokeCells(
+    stroke: TerrainStroke,
+    world: Vector2,
+    start: Vector2,
+    divisions: number,
+  ): TerrainCellCoordinate[] | undefined {
     const dirtyCells: TerrainCellCoordinate[] = []
     for (let step = stroke.lastWorld ? 1 : 0; step <= divisions; step += 1) {
       const ratio = step / divisions
@@ -632,17 +649,24 @@ export class EditorInputController {
       const brush = planTerrainCellsInBrush(position, stroke.radius)
       if (!brush.ok) {
         this.rejectTerrainStroke(TERRAIN_COORDINATE_BOUNDS_REJECTION)
-        return
+        return undefined
       }
       for (const cell of brush.cells) {
         const result = this.addTerrainStrokeCell(stroke, cell)
-        if (result === 'rejected') return
+        if (result === 'rejected') return undefined
         if (result === 'unchanged') continue
         dirtyCells.push(cell)
-        changed = true
       }
     }
-    stroke.lastWorld = { ...world }
+    return dirtyCells
+  }
+
+  private updateTerrainStrokePreview(
+    stroke: TerrainStroke,
+    world: Vector2,
+    dirtyCells: TerrainCellCoordinate[],
+  ): void {
+    const changed = dirtyCells.length > 0
     if (changed) {
       this.terrainPreviewRevision += 1
       stroke.revision = this.terrainPreviewRevision

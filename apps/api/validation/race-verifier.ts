@@ -45,26 +45,31 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
   if (!initial) throw new Error('Missing replay player.')
   const ghost = new GhostRecording(initial)
   const random = replayRandom(setup.seed)
+  function advanceTick(steering: number, throttle: number, braking: number, recover: number): ReplayOutcome | undefined {
+    // Match RaceSession.resetPlayer: an accepted manual reset occurs before
+    // advancing the running tick. Ignored requests return the same state.
+    if (recover === 1) state = applyReplayRecovery(state, ghost)
+    const before = state.vehicles[0]
+    const tick = state.tick + 1
+    const next = stepSoloReplayTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
+    state = next.state
+    const player = state.vehicles[0]
+    if (!player || !before) throw new Error('Missing replay player.')
+    if (state.tick !== tick || ![player.x, player.y, player.z, player.angle, state.elapsed].every(Number.isFinite)) {
+      throw new Error('Non-finite replay state.')
+    }
+    if (next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
+      ghost.recover(before, player, state.elapsed)
+    }
+    if (state.phase === 'finished') return finishReplay(state, next.events, player, ghost, { routeKind, reversed })
+    ghost.sample(player, state.elapsed)
+    return undefined
+  }
   const runTicks = (): ReplayOutcome => {
     for (const [count, steering, throttle, braking, recover] of controls) {
       for (let i = 0; i < count; i++) {
-        // Match RaceSession.resetPlayer: an accepted manual reset occurs before
-        // advancing the running tick. Ignored requests return the same state.
-        if (recover === 1) state = applyReplayRecovery(state, ghost)
-        const before = state.vehicles[0]
-        const tick = state.tick + 1
-        const next = stepSoloReplayTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
-        state = next.state
-        const player = state.vehicles[0]
-        if (!player || !before) throw new Error('Missing replay player.')
-        if (state.tick !== tick || ![player.x, player.y, player.z, player.angle, state.elapsed].every(Number.isFinite)) {
-          throw new Error('Non-finite replay state.')
-        }
-        if (next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
-          ghost.recover(before, player, state.elapsed)
-        }
-        if (state.phase === 'finished') return finishReplay(state, next.events, player, ghost, { routeKind, reversed })
-        ghost.sample(player, state.elapsed)
+        const outcome = advanceTick(steering, throttle, braking, recover)
+        if (outcome) return outcome
       }
     }
     return { finished: false, reason: 'Replay ended before finish.' }

@@ -48,6 +48,14 @@ type Change = (state: CupLifecycle) => CupLifecycle | undefined
 /** CAS the single lifecycle record. All participating callers must share the
  * same nominal-week partition and hold reservations until writes are resolved.
  * No public mutation route may invoke this until all writers are integrated. */
+async function writeLifecycle(container: ReturnType<typeof cosmosContainer>, week: number, next: CupLifecycle, previous: StoredCupLifecycle | undefined) {
+  const document = row(week, next)
+  if (previous) {
+    const item = container.item(ID, document.userId)
+    await withCosmosRetry(() => item.replace(document, { accessCondition: { type: 'IfMatch', condition: previous.etag } }))
+  } else await withCosmosRetry(() => container.items.create(document))
+}
+
 export async function changeCupLifecycle(config: ApiConfig, week: number, change: Change): Promise<CupLifecycle> {
   const container = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -58,11 +66,7 @@ export async function changeCupLifecycle(config: ApiConfig, week: number, change
     if (next.week !== week || !decodeCupLifecycle(next)) throw new Error('Invalid Cup lifecycle change.')
     if (next === current) return current
     try {
-      const document = row(week, next)
-      if (previous) {
-        const item = container.item(ID, document.userId)
-        await withCosmosRetry(() => item.replace(document, { accessCondition: { type: 'IfMatch', condition: previous.etag } }))
-      } else await withCosmosRetry(() => container.items.create(document))
+      await writeLifecycle(container, week, next, previous)
       return next
     } catch (error) {
       if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
