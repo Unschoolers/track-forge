@@ -41,6 +41,10 @@ const strictQualityPaths = [
   'qa/lanes/options.ts',
   'qa/lanes/emileRecovery.benchmark.ts',
   'qa/visual/race-sun.mjs',
+  'qa/optimization/jump-flight-matrix.mjs',
+  'qa/optimization/reliability.mjs',
+  'qa/optimization/balance/runner.mjs',
+  'qa/lanes/aiFourCarHardImprovements.benchmark.ts',
 ]
 
 function sourceFiles(paths = []) {
