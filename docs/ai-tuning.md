@@ -14,7 +14,10 @@ bonus. Recalculate every physics tick; a rival ahead by validated lap or gate
 progress is never eligible. On flat road, enforce the current permitted AI
 longitudinal speed, including after assistance expires; gravity and airborne
 motion retain their existing safety limits. Never infer a lap-sized gap from
-an ambiguous same-sector circuit wrap.
+an ambiguous same-sector circuit wrap. Catch-up power is for straight road
+segments only. The braking planner extends its preview with speed squared and
+keeps the stock corner apex and tire/brake force model. The bonus must not
+raise corner targets, grip, steering authority or service-brake force.
 Difficulty changes the driving policy rather than engine power. Garage
 builds belong only to the player; same-color AI
 rivals remain stock. Validate straight-line parity and the upgraded Green
