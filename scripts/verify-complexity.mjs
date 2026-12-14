@@ -29,6 +29,8 @@ const strictQualityPaths = [
   'src/application/race/rankedRaceFlow.ts',
   'src/application/progression/personalSyncReconciliation.ts',
   'src/infrastructure/feedback/webAudioAdapter.ts',
+  'src/ui/modals/trackMarketFilters.ts',
+  'src/ui/modals/trackMarketCard.ts',
   'src/application/library/trackLibraryTransactions.ts',
   'src/ui/uiHost.ts',
   'qa/browser/weather-render-fixture.mjs',
