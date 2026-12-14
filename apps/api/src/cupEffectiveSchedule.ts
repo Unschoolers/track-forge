@@ -1,5 +1,5 @@
 import { isWeeklyCupId, weeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
-import type { WeeklyCupConfiguration } from '../../../src/domain/race/weeklyCupConfiguration.js'
+import type { CupEffectiveWindow, WeeklyCupConfiguration } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from './config.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { HttpError } from './httpError.js'
@@ -32,4 +32,31 @@ export async function closedCupCandidateWeek(config: ApiConfig, now: number): Pr
     if (closed && now >= closed.endsAt + PODIUM_SETTLEMENT_GRACE_MS) return week
   }
   return normal
+}
+
+/** The nominal snapshot remains the revision payload; lifecycle only changes its time window. */
+export async function effectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<CupEffectiveWindow | undefined> {
+  const { week, startsAt, endsAt } = selection.snapshot
+  const [own, preceding] = await Promise.all([readCupLifecycle(config, week),
+    isWeeklyCupId(week - 7) ? readCupLifecycle(config, week - 7) : undefined])
+  const closed = own?.state.committed?.plan.previous
+  const advanced = preceding?.state.committed?.plan.next
+  if (!closed && !advanced) return undefined
+  for (const slot of [closed, advanced]) {
+    if (slot && (slot.week !== week || slot.revision !== selection.revision))
+      throw new Error('Cup lifecycle revision differs from selected manifest.')
+  }
+  return { startsAt: advanced?.startsAt ?? startsAt, endsAt: closed?.endsAt ?? endsAt }
+}
+export async function withEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<WeeklyCupConfiguration> {
+  const effectiveWindow = await effectiveCupWindow(config, selection)
+  return effectiveWindow ? { ...selection, effectiveWindow } : selection
+}
+
+export async function isAdvancedSelection(config: ApiConfig, week: number): Promise<boolean> {
+  const own = await readCupLifecycle(config, week)
+  if (own?.state.committed) return true
+  if (!isWeeklyCupId(week - 7)) return false
+  const prior = await readCupLifecycle(config, week - 7)
+  return prior?.state.committed?.plan.next.week === week
 }

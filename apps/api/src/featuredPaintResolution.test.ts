@@ -5,7 +5,11 @@ import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderb
 import type { ApiConfig } from './config.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { resolveFeaturedPaintCar } from './featuredPaintResolution.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
+import { newCupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('./weeklyCupResolution.js', () => ({ resolveCupConfiguration: vi.fn() }))
 const config = {} as ApiConfig
 const week = WEEKLY_CUP_START + 14
@@ -33,4 +37,17 @@ it('preserves the legacy rotation before Cups existed and propagates authoritati
   expect(resolveCupConfiguration).not.toHaveBeenCalled()
   vi.mocked(resolveCupConfiguration).mockRejectedValueOnce(new Error('Manifest unavailable'))
   await expect(resolveFeaturedPaintCar(config, now)).rejects.toThrow('Manifest unavailable')
+})
+
+it('changes featured paint at the exact cutoff without changing quest period identity', async () => {
+  const previous = { schemaVersion: 1 as const, source: 'bundled' as const, revision: 'a'.repeat(64), snapshot: weeklyCup(week) }
+  const next = { schemaVersion: 1 as const, source: 'published' as const, revision: 'b'.repeat(64),
+    snapshot: { ...weeklyCup(week + 7), car: 'green' as const } }
+  const plan = planEarlyCupAdvance(previous, next, now)!
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
+    { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)
+  vi.mocked(resolveCupConfiguration).mockImplementation(async (_config, id) => id === week ? previous : next)
+  expect(await resolveFeaturedPaintCar(config, now - 1)).toBe(previous.snapshot.car)
+  expect(await resolveFeaturedPaintCar(config, now)).toBe('green')
+  expect(periodIds(now).weekly).toBe(periodIds(now - 1).weekly)
 })

@@ -5,8 +5,12 @@ import { decodeWeeklyCupConfiguration } from '../../../src/domain/race/weeklyCup
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
 import { historicalCupManifest } from './historicalCupManifest.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
+import { newCupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { weeklyCupConfigurationHandler } from './weeklyCupConfigurationRoutes.js'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
@@ -54,4 +58,21 @@ it('requires game authentication, valid origin and read-only methods', async () 
   expect((await weeklyCupConfigurationHandler(request(), context)).status).toBe(401)
   vi.mocked(gameUser).mockRejectedValueOnce(new HttpError(426, 'Update.'))
   expect((await weeklyCupConfigurationHandler(request(), context)).status).toBe(426)
+})
+
+it('returns the advanced Cup on the current route without changing either original revision', async () => {
+  const week = WEEKLY_CUP_START + 14
+  const current = historicalCupManifest(week), next = historicalCupManifest(week + 7)
+  const cutoff = current.snapshot.startsAt + 1000
+  const plan = planEarlyCupAdvance(current, next, cutoff)!
+  vi.setSystemTime(cutoff)
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
+    { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)
+  const result = await weeklyCupConfigurationHandler(request(), context)
+  expect(result.status).toBe(200)
+  expect(decodeWeeklyCupConfiguration(result.jsonBody)).toMatchObject({ revision: next.revision, snapshot: next.snapshot,
+    effectiveWindow: { startsAt: cutoff, endsAt: next.snapshot.endsAt } })
+  expect(decodeWeeklyCupConfiguration((await weeklyCupConfigurationHandler(request(String(week)), context)).jsonBody))
+    .toMatchObject({ revision: current.revision, effectiveWindow: { startsAt: current.snapshot.startsAt, endsAt: cutoff } })
+  expect((await weeklyCupConfigurationHandler(request(String(week + 14)), context)).status).toBe(400)
 })
