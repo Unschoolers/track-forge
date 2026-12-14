@@ -78,6 +78,21 @@ function confirmedGateBypass(race: RaceState, previous: RaceVehicle, vehicle: Ra
     (!race.path.closed && finish || clearlyBeyondGate(race.path, position, vehicle, race.reversed))
 }
 
+function clearGridApproachAfterStartCrossing(
+  race: RaceState,
+  previous: RaceVehicle,
+  vehicle: RaceVehicle,
+  onRoad: boolean,
+  wasOnRoad: () => boolean,
+): RaceVehicle {
+  if (!previous.gridApproach || !onRoad || !wasOnRoad()) return vehicle
+  const crossing = roadGateCrossingFraction(
+    race.path, previous, vehicle, race.startPathIndex,
+    { roadRadius: timingGateCrossingRadius(ROAD_GEOMETRY.onRoadRadius, true), reversed: race.reversed, roadEnvelopeRadius: ROAD_GEOMETRY.onRoadRadius },
+  )
+  return crossing === undefined ? vehicle : { ...vehicle, gridApproach: false }
+}
+
 export function advanceArcadeTimingGate(
   race: RaceState,
   previous: RaceVehicle,
@@ -90,12 +105,7 @@ export function advanceArcadeTimingGate(
   const missedCheckpoint = previous.player ? race.missedCheckpoint : previous.missedCheckpoint
   const count = path.points.length
   if (count < 2 || previous.finishedAt !== null) return { vehicle, missedCheckpoint }
-  if (previous.gridApproach && onRoad && wasOnRoad() && roadGateCrossingFraction(
-    path, previous, vehicle, race.startPathIndex,
-    { roadRadius: timingGateCrossingRadius(ROAD_GEOMETRY.onRoadRadius, true), reversed, roadEnvelopeRadius: ROAD_GEOMETRY.onRoadRadius },
-  ) !== undefined) {
-    vehicle = { ...vehicle, gridApproach: false }
-  }
+  vehicle = clearGridApproachAfterStartCrossing(race, previous, vehicle, onRoad, wasOnRoad)
   // Sweep the same physical motion through consecutive gates in chronological
   // order, including tightly spaced authored stripes in a single tick.
   let gate = previous.nextSector

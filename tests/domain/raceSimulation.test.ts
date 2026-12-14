@@ -373,7 +373,7 @@ describe('race simulation', () => {
     const ahead = requireFixture(race.vehicles[1])
     const atLaterCheckpoint = { ...behind, id: 'later-checkpoint', pathIndex: 10, nextSector: 3 }
     const physicallyFarther = { ...ahead, id: 'farther-index', pathIndex: path.points.length - 3, nextSector: 2 }
-    expect(rankVehicles([physicallyFarther, atLaterCheckpoint], path.points.length, race.startPathIndex, race.reversed, 'circuit', race.timingGates).map(({ id }) => id))
+    expect(rankVehicles([physicallyFarther, atLaterCheckpoint], path.points.length, race.startPathIndex, race.reversed, 'circuit').map(({ id }) => id))
       .toEqual(['later-checkpoint', 'farther-index'])
   })
 

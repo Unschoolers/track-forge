@@ -744,7 +744,7 @@ export class RaceSession implements RaceSessionPort {
     result: RaceResult | null,
   ): RaceSessionSnapshot {
     const routeKind = normalizeRouteKind(track?.routeKind)
-    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, routeKind, state.timingGates)
+    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, routeKind)
     const standings = ranked.map(toRaceStanding)
     const player = ranked.find((vehicle) => vehicle.player)
     const nearbyPosition = setup?.mode === 'nearby' && player

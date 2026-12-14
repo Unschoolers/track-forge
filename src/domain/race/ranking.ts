@@ -25,7 +25,6 @@ export function rankVehicles(
   startPathIndex = 0,
   reversed = false,
   routeKind: RouteKind = 'circuit',
-  timingGates?: readonly number[],
 ): readonly RaceVehicle[] {
   return vehicles
     .map((vehicle, gridIndex) => ({ vehicle, gridIndex }))
@@ -40,10 +39,8 @@ export function rankVehicles(
       }
       const lapDifference = right.vehicle.lap - left.vehicle.lap
       if (lapDifference !== 0) return lapDifference
-      if (timingGates) {
-        const sectorDifference = right.vehicle.nextSector - left.vehicle.nextSector
-        if (sectorDifference !== 0) return sectorDifference
-      }
+      const sectorDifference = right.vehicle.nextSector - left.vehicle.nextSector
+      if (sectorDifference !== 0) return sectorDifference
       const progressDifference =
         raceProgress(right.vehicle, pathLength, startPathIndex, reversed, routeKind) -
         raceProgress(left.vehicle, pathLength, startPathIndex, reversed, routeKind)
