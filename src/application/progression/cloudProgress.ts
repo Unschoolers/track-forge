@@ -4,10 +4,11 @@ import { CloudMarketplaceClient } from './cloudMarketplaceClient'
 import { CloudRankedClient } from './cloudRankedClient'
 import { CloudCupClient } from './cloudCupClient'
 import { CloudStorageClient } from './cloudStorageClient'
+import { CloudSocialClient } from './cloudSocialClient'
 import type { CloudAccountAccess } from './cloudAccountAccess'
 import type { ReplayControl } from '@/domain/race/replayContract'
-import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
-import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
+import type { InboxPage } from '@/domain/progression/inbox'
+import type { Friend, FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { RemoteCupCourse } from '@/domain/race/remoteCupCourse'
@@ -20,13 +21,13 @@ import { credentialExpiry, abortableCredential } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
-import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
+import { decodePaintHistory, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CloudAccount, CupBoardContext, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
-import { buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, isDigest, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
+import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
@@ -62,6 +63,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private readonly marketplace = new CloudMarketplaceClient(this.accountAccess)
   private readonly ranked = new CloudRankedClient(this.accountAccess)
   private readonly cup = new CloudCupClient(this.accountAccess.request)
+  private readonly social = new CloudSocialClient(this.accountAccess.request, () => this.account)
   private readonly storageClient = new CloudStorageClient(this.accountAccess.request,
     () => this.account?.trackBackupsAllowed === true, () => this.account?.personalRecordsAllowed === true)
   constructor(baseUrl: string, private readonly identity: GoogleIdentityPort,
@@ -395,132 +397,28 @@ export class CloudProgressClient implements CloudProgressPort {
   downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }> {
     return this.storageClient.downloadPersonal(kind, id, signal, key)
   }
-  async inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> {
-    if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    return this.accountRequest(`inbox?${new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(this.account.friendsAllowed ? { friends: '1' } : {}), ...(before ? { before } : {}), ...(unreadOnly ? { unreadOnly: '1' } : {}) })}`, { method: 'GET' }, async response => {
-      const page = decodeInboxPage(await response.json())
-      if (!page) throw new Error('Invalid inbox response.')
-      return page
-    }, signal)
+  inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> { return this.social.inbox(before, signal, unreadOnly) }
+  friends(signal?: AbortSignal): Promise<readonly Friend[]> { return this.social.friends(signal) }
+  findFriend(name: string, signal?: AbortSignal): Promise<string> { return this.social.findFriend(name, signal) }
+  creatorFriend(trackId: string, request = false, signal?: AbortSignal): Promise<Friend | null> { return this.social.creatorFriend(trackId, request, signal) }
+  requestFriend(name: string, signal?: AbortSignal): Promise<void> { return this.social.requestFriend(name, signal) }
+  actOnFriend(id: string, action: FriendAction, signal?: AbortSignal): Promise<void> { return this.social.actOnFriend(id, action, signal) }
+  sendTrackChallenge(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void> {
+    return this.social.sendTrackChallenge(recipient, content, policyVersion, signal)
   }
-
-  async friends(signal?: AbortSignal): Promise<readonly Friend[]> {
-    if (!this.account?.friendsAllowed) throw new Error('Friends unavailable.')
-    return this.accountRequest('friends', { method: 'GET' }, async response => {
-      const items = decodeFriends(await response.json())
-      if (!items) throw new Error('Invalid friends response.')
-      return items
-    }, signal)
+  replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
+    return this.social.replyTrackChallenge(id, content, reaction, signal)
   }
-
-  async findFriend(name: string, signal?: AbortSignal): Promise<string> {
-    if (!normalizeDisplayName(name)) throw new Error('Enter an exact player name.')
-    return this.friendRequest({ action: 'find', name }, async response => {
-      const result: unknown = await response.json()
-      if (!object(result) || typeof result.name !== 'string' || normalizeDisplayName(result.name) !== result.name)
-        throw new Error('Invalid player lookup.')
-      return result.name
-    }, signal)
-  }
-
-  async creatorFriend(trackId: string, request = false, signal?: AbortSignal): Promise<Friend | null> {
-    if (!isDigest(trackId)) throw new Error('Invalid public track.')
-    return this.friendRequest({ action: request ? 'creator-request' : 'creator-status', trackId }, async response => {
-      const result: unknown = await response.json()
-      if (!object(result)) throw new Error('Invalid creator friendship.')
-      if (result.friend === null && !request) return null
-      const friend = decodeFriend(result.friend)
-      if (!friend) throw new Error('Invalid creator friendship.')
-      return friend
-    }, signal)
-  }
-
-  async requestFriend(name: string, signal?: AbortSignal): Promise<void> {
-    if (!normalizeDisplayName(name)) throw new Error('Enter an exact player name.')
-    await this.friendMutation({ action: 'request', name }, signal)
-  }
-
-  async actOnFriend(id: string, action: FriendAction, signal?: AbortSignal): Promise<void> {
-    if (!relationshipId(id)) throw new Error('Invalid friendship.')
-    await this.friendMutation({ action, id }, signal)
-  }
-
-  private async friendMutation(body: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
-    await this.friendRequest(body, async response => {
-      const result: unknown = await response.json()
-      if (!object(result) || result.accepted !== true) throw new Error('Invalid friend acknowledgement.')
-    }, signal)
-  }
-
-  private friendRequest<T>(body: Record<string, unknown>, decode: (response: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!this.account?.friendsAllowed) throw new Error('Friends unavailable.')
-    return this.accountRequest('friends', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, decode, signal)
-  }
-
-  async sendTrackChallenge(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void> {
-    if (!relationshipId(recipient) || policyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Enter a player name and accept the community rules.')
-    validatePublicTrackContent(content)
-    await this.trackChallengeMutation('inbox/challenges', { recipient, content, policyVersion }, signal)
-  }
-
-  async replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
-    if (!inboxId(id)) throw new Error('Invalid challenge.')
-    validatePublicTrackContent(content)
-    await this.trackChallengeMutation(`inbox/challenges/${encodeURIComponent(id)}`,
-      { action: 'reply', content, policyVersion: COMMUNITY_POLICY_VERSION, ...(reaction === undefined ? {} : { reaction }) }, signal)
-  }
-
-  async downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> {
-    if (!this.account?.trackChallengesAllowed || !inboxId(id) || !isDigest(revision)) throw new Error('Track challenge unavailable.')
-    return this.accountRequest(`inbox/challenges/${encodeURIComponent(id)}`, { method: 'GET' }, async response => {
-      const result: unknown = await response.json()
-      if (!object(result) || typeof result.content !== 'string') throw new Error('Invalid challenge response.')
-      validatePublicTrackContent(result.content)
-      if (await personalHash(result.content) !== revision) throw new Error('Challenge track changed.')
-      return result.content
-    }, signal)
-  }
-
-  async blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> {
-    if (!inboxId(id)) throw new Error('Invalid challenge.')
-    await this.trackChallengeMutation(`inbox/challenges/${encodeURIComponent(id)}`, { action: 'block' }, signal)
-  }
-
-  async reportChallengeSender(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void> {
-    if (!inboxId(id)) throw new Error('Invalid challenge.')
-    await this.trackChallengeMutation(`inbox/challenges/${encodeURIComponent(id)}`, { action: 'report', reason }, signal)
-  }
-
-  private async trackChallengeMutation(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
-    if (!this.account?.trackChallengesAllowed) throw new Error('Track challenges unavailable.')
-    await this.accountRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, async response => {
-      const result: unknown = await response.json()
-      if (!object(result) || result.accepted !== true) throw new Error('Invalid challenge acknowledgement.')
-    }, signal)
-  }
-
+  downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> { return this.social.downloadTrackChallenge(id, revision, signal) }
+  blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> { return this.social.blockChallengeSender(id, signal) }
+  reportChallengeSender(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void> { return this.social.reportChallengeSender(id, reason, signal) }
   async claimInboxGift(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined> {
-    const transaction = await this.accountRequest('inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, action: 'claim' }) }, async response => {
-      const result: unknown = await response.json()
-      if (!object(result) || result.claimed !== true) throw new Error('Invalid gift acknowledgement.')
-      // Older deployed APIs acknowledge the claim without returning its receipt.
-      if (!('transaction' in result)) return undefined
-      const receipt = decodePaintTransaction(result.transaction)
-      if (receipt?.type !== 'inbox-gift' || !receipt.sourceId.startsWith('inbox:') || receipt.id !== `paint:${receipt.sourceId}`) throw new Error('Invalid gift receipt.')
-      return receipt
-    }, signal)
+    const transaction = await this.social.claimInboxGift(id, signal)
     // Refresh the wallet projection from the server after the atomic claim.
     await this.refresh(signal, false)
     return transaction
   }
-
-  async markInboxRead(id: string, signal?: AbortSignal): Promise<void> {
-    if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    await this.accountRequest('inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }, async response => {
-      const result: unknown = await response.json()
-      if (!object(result) || result.read !== true) throw new Error('Invalid inbox acknowledgement.')
-    }, signal)
-  }
+  markInboxRead(id: string, signal?: AbortSignal): Promise<void> { return this.social.markInboxRead(id, signal) }
 
   async paintHistory(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage> {
     if (before !== undefined && (!Number.isSafeInteger(before) || before < 2)) throw new Error('Invalid history cursor.')

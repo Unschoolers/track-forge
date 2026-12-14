@@ -29,6 +29,7 @@ const strictCognitivePaths = [
   'src/application/progression/personalSyncManifest.ts',
   'src/application/progression/personalSyncRun.ts',
   'src/application/progression/personalSyncTrackMerge.ts',
+  'src/application/progression/cloudSocialClient.ts',
   'src/ui/modals/trackMarketCard.ts',
   'src/ui/modals/trackMarketCatalog.ts',
   'src/ui/modals/trackMarketFilters.ts',
