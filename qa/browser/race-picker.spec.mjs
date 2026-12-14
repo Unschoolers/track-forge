@@ -131,7 +131,7 @@ test('track library keeps its layout, cards and scroll across filters', async ({
       // at the DomUiHost boundary. Keep representative one-card and search
       // layout checks once, plus empty/full geometry at every viewport.
       if (viewport.width === 390) {
-        const add = picker.getByRole('button', { name: 'Add ' + longName + ' to favorites', exact: true })
+        const add = picker.getByRole('button', { name: `Add ${longName} to favorites`, exact: true })
         await add.click()
         await favorites.click()
         await expect(cards).toHaveCount(1)
@@ -145,7 +145,7 @@ test('track library keeps its layout, cards and scroll across filters', async ({
         expect(await measure()).toEqual(baseline)
         await picker.getByRole('button', { name: 'Close search' }).click()
         await expect(cards).toHaveCount(1)
-        await picker.getByRole('button', { name: 'Remove ' + longName + ' from favorites', exact: true }).click()
+        await picker.getByRole('button', { name: `Remove ${longName} from favorites`, exact: true }).click()
         await expect(cards).toHaveCount(0)
       }
       await all.click()

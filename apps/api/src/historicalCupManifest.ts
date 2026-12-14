@@ -2,7 +2,7 @@ import { isWeeklyCupId, weeklyCup } from '../../../src/domain/race/cupLeaderboar
 import { digest } from './trackBackup.js'
 import { cupSnapshotRevisionPayload, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
 
-export const cupWeekPartition = (week: number) => 'weekly-cup:' + week
+export const cupWeekPartition = (week: number) => `weekly-cup:${week}`
 
 export interface HistoricalCupManifest {
   readonly id: 'manifest'
@@ -12,6 +12,7 @@ export interface HistoricalCupManifest {
   readonly revision: string
   readonly admission: 'closed'
   readonly snapshot: CupSnapshot
+  readonly displayTitle?: string
   readonly ttl: -1
 }
 

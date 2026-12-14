@@ -12,7 +12,8 @@ export async function resolveCupConfiguration(config: ApiConfig, week: number): 
   if (manifest) {
     const bundled = manifest.admission === 'closed' && manifest.revision === cupSnapshotRevision(weeklyCup(week))
     return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: manifest.revision,
-      source: bundled ? 'bundled' : 'published', snapshot: manifest.snapshot }
+      source: bundled ? 'bundled' : 'published', snapshot: manifest.snapshot,
+      ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) }
   }
   const snapshot = weeklyCup(week)
   return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: cupSnapshotRevision(snapshot), source: 'bundled', snapshot }

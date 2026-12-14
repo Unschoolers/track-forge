@@ -16,7 +16,7 @@ function decodeAccess(value: unknown): Access {
   if (!value || typeof value !== 'object') throw new Error('Invalid admin session response.')
   const row = value as Partial<Access>
   if (typeof row.id !== 'string' || !/^admin-[a-f0-9]{32}$/.test(row.id) ||
-      typeof row.accessToken !== 'string' || !row.accessToken.startsWith('tfa1.' + row.id + '.') ||
+      typeof row.accessToken !== 'string' || !row.accessToken.startsWith(`tfa1.${row.id}.`) ||
       typeof row.accessExpiresAt !== 'number' || !Number.isSafeInteger(row.accessExpiresAt) ||
       typeof row.expiresAt !== 'number' || !Number.isSafeInteger(row.expiresAt) ||
       row.accessExpiresAt > row.expiresAt) throw new Error('Invalid admin session response.')
@@ -35,15 +35,15 @@ export class AdminSessionClient {
     private readonly send: typeof fetch = (input, init) => fetch(input, init), private readonly now: () => number = Date.now) {}
 
   private async call(action: 'exchange' | 'refresh' | 'logout', body: object, credential?: string): Promise<unknown> {
-    const response = await this.send(this.endpoint.replace(/\/$/, '') + '/api/trackforge/admin/session/' + action, {
+    const response = await this.send(`${this.endpoint.replace(/\/$/, '')}/api/trackforge/admin/session/${action}`, {
       method: 'POST', credentials: 'omit', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', ...(credential ? { Authorization: 'Bearer ' + credential } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(credential ? { Authorization: `Bearer ${credential}` } : {}) },
       body: JSON.stringify(body),
     })
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => null)
       const message = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
-        ? body.error : 'Admin session request failed (' + response.status + ').'
+        ? body.error : `Admin session request failed (${response.status}).`
       throw new AdminSessionError(response.status, message)
     }
     return response.status === 204 ? undefined : response.json()

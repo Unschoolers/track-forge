@@ -57,7 +57,7 @@ const jumpLayout = (id, surface, rampLength, group) => ({
       [400, -300], [520, -180], [520, 180], [400, 300],
       [0, 300], [-400, 300], [-520, 180], [-520, -180], [-500, -300],
     ].map(([x, y], index) => ({
-      x, y, surface, id: id + '-' + index,
+      x, y, surface, id: `${id}-${index}`,
       ...(index === 2 ? { structure: 'jump' } : {}),
     })),
     trees: [], terrain: { cellSize: 32, cells: [] },

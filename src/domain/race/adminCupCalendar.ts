@@ -12,6 +12,8 @@ export interface AdminCupCalendar {
   readonly currentWeek: number
   readonly slots: readonly AdminCupCalendarSlot[]
   readonly releasePolicy?: CupPublicationPolicy | null
+  readonly endEditAvailable?: boolean
+  readonly endEditPolicy?: CupPublicationPolicy | null
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -37,6 +39,10 @@ export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undef
     slots.push(slot)
   }
   const releasePolicy = value.releasePolicy == null ? null : decodeCupPublicationPolicy(value.releasePolicy)
-  if (releasePolicy === undefined) return undefined
-  return { currentWeek, slots, ...(value.releasePolicy === undefined ? {} : { releasePolicy }) }
+  const endEditPolicy = value.endEditPolicy == null ? null : decodeCupPublicationPolicy(value.endEditPolicy)
+  if (releasePolicy === undefined || endEditPolicy === undefined ||
+      (value.endEditAvailable !== undefined && typeof value.endEditAvailable !== 'boolean')) return undefined
+  return { currentWeek, slots, ...(value.releasePolicy === undefined ? {} : { releasePolicy }),
+    ...(value.endEditAvailable === true ? { endEditAvailable: true } : {}),
+    ...(value.endEditPolicy === undefined ? {} : { endEditPolicy }) }
 }

@@ -44,7 +44,7 @@ function validateStudyFocus({ reference, baselineOnly, focus, gameplayImprovemen
 
 function options(args) {
   const take = (key, fallback) => {
-    const i = args.indexOf('--' + key)
+    const i = args.indexOf(`--${key}`)
     return i === -1 ? fallback : args[i + 1]
   }
   const cars = take('cars', DEFAULT_CARS.join(',')).split(',').filter(Boolean)
@@ -88,7 +88,7 @@ if (args.help) {
   if (reference && referenceRuns.size !== reference.length) throw new Error('Duplicate reference trials')
   function referenceFor(task) {
     const result = referenceRuns.get(trialKey(task))
-    if (!result) throw new Error('Missing original-physics reference: ' + trialKey(task))
+    if (!result) throw new Error(`Missing original-physics reference: ${trialKey(task)}`)
     return result
   }
   if (!args.baselineOnly && !calibration.length)
@@ -168,10 +168,10 @@ if (args.help) {
     const shortlisted = args.cars.flatMap(car =>
       screening.filter(x => x.car === car && (args.reference || x.score.eligible))
         .sort((a, b) => compareScores(a.score, b.score)).slice(0, args.reference ? args.trials : 2))
-    console.log('shortlist: ' + JSON.stringify(shortlisted.map(x => ({
+    console.log(`shortlist: ${JSON.stringify(shortlisted.map(x => ({
       car: x.car, id: x.id, changes: x.changes,
       calibrationGainPct: Number((100 * x.score.improvement).toFixed(3)),
-    }))))
+    })))}`)
 
     // Validation includes the *calibration* circuits under traffic plus
     // held-out scenarios, two deterministic seeds, and identical rival grids.
@@ -221,11 +221,11 @@ if (args.help) {
       ...PHYSICS_ACCEPTANCE,
     }))
     const combinedAcceptance = reference ? assessFleet(combinedComparisons, { gameplayImprovement: args.gameplayImprovement }) : null
-    if (reference) console.log('AI_RECALIBRATION_RESULT ' + JSON.stringify({
+    if (reference) console.log(`AI_RECALIBRATION_RESULT ${JSON.stringify({
       perCarWinners: perCarWinners.map(row => ({ car: row.car, changes: row.changes, gainPercent: 100 * row.score.improvement, recoveriesReduced: row.score.recoveriesReduced })),
       combinedFailures: combinedComparisons.filter(row => !row.eligible),
       combinedComparisons: combinedComparisons.length, acceptance: combinedAcceptance,
-    }))
+    })}`)
     const reports = screening.map(x => ({
       id: x.id, car: x.car, changes: x.changes,
       calibration: { eligible: x.score.eligible,
@@ -267,23 +267,21 @@ if (args.help) {
       } : null,
       elapsedMs: Math.round(performance.now() - began),
     }
-    if (best && args.sampleTelemetry) {
-      // Collect high-resolution diagnostics only for the recommended policy.
-      // The scoring dataset is lightweight; telemetry is for investigation.
-      const desert = scenarios.find(x => x.id === 'desert-reverse')
-      if (desert) {
-        const baseline = { id: `telemetry-base-${best.car}`, car: best.car, changes: {} }
-        const winner = { ...best, id: `telemetry-${best.id}` }
-        await batch([baseline, winner].map(c =>
-          ({ ...trial(best.car, desert, args.seeds[0], 'solo', c), telemetry: true })),
-        'winner detailed telemetry')
-      }
+    // Collect high-resolution diagnostics only for the recommended policy.
+    // The scoring dataset is lightweight; telemetry is for investigation.
+    const desert = best && args.sampleTelemetry ? scenarios.find(x => x.id === 'desert-reverse') : undefined
+    if (best && desert) {
+      const baseline = { id: `telemetry-base-${best.car}`, car: best.car, changes: {} }
+      const winner = { ...best, id: `telemetry-${best.id}` }
+      await batch([baseline, winner].map(c =>
+        ({ ...trial(best.car, desert, args.seeds[0], 'solo', c), telemetry: true })),
+      'winner detailed telemetry')
     }
     await mkdir(args.out, { recursive: true })
     await writeFile(resolve(args.out, 'baseline-results.json'), JSON.stringify(records.filter(({ task }) => task.candidateId === `base-${task.car}`).map(({ task, result }) => ({ task,
       result: { ...result, samples: args.behaviorPreserving ? result.samples : [] } }))))
     await Promise.all([
-      writeFile(resolve(args.out, 'summary.json'), JSON.stringify(result, null, 2) + '\n'),
+      writeFile(resolve(args.out, 'summary.json'), `${JSON.stringify(result, null, 2)}\n`),
       writeFile(resolve(args.out, 'runs.jsonl'),
         jsonLines(records.flatMap(item => item.result.rows))),
       writeFile(resolve(args.out, 'events.jsonl'),
@@ -292,7 +290,7 @@ if (args.help) {
         jsonLines(records.flatMap(item => item.result.samples))),
     ])
     if (reference && !combinedAcceptance.eligible) process.exitCode = 1
-    console.log('AI_OPTIMIZER_RESULT ' + JSON.stringify({
+    console.log(`AI_OPTIMIZER_RESULT ${JSON.stringify({
       recommendation: result.recommendation &&
         { car: result.recommendation.car, changes: result.recommendation.changes,
           matchedGainPercent: result.recommendation.matchedGainPercent },
@@ -302,7 +300,7 @@ if (args.help) {
       })),
       elapsedMs: result.elapsedMs,
       output: args.out,
-    }))
+    })}`)
   } finally {
     await pool.close()
   }

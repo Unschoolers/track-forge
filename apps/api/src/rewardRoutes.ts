@@ -65,7 +65,7 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
           ['reward-total', finished - started],
         ] as const
         return { ...reply, headers: { ...reply.headers,
-          'Server-Timing': timing.map(([name, duration]) => name + ';dur=' + Math.round(duration)).join(', '),
+          'Server-Timing': timing.map(([name, duration]) => `${name};dur=${Math.round(duration)}`).join(', '),
           ...(origin ? { 'Access-Control-Expose-Headers': 'Server-Timing' } : {}),
         } }
       }

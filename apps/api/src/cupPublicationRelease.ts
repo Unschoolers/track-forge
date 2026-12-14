@@ -14,10 +14,10 @@ export function cupPublicationReleasePolicy(): CupPublicationPolicy | null {
     github: process.env.TRACKFORGE_MIN_GITHUB_BUILD,
     play: process.env.TRACKFORGE_MIN_PLAY_VERSION_CODE || null,
   })
-  if (!policy || clientVersion('github/' + policy.github, { github: FIRST_COMPATIBLE_GITHUB_BUILD }).required) return null
+  if (!policy || clientVersion(`github/${policy.github}`, { github: FIRST_COMPATIBLE_GITHUB_BUILD }).required) return null
   const minimums = { github: policy.github, play: policy.play ?? undefined }
-  if (clientVersion('github/' + policy.github, minimums).required ||
-      (policy.play !== null && clientVersion('play/' + policy.play, minimums).required)) return null
+  if (clientVersion(`github/${policy.github}`, minimums).required ||
+      (policy.play !== null && clientVersion(`play/${policy.play}`, minimums).required)) return null
   return policy
 }
 
@@ -41,5 +41,17 @@ export function cupAdvanceReleasePolicy(): CupPublicationPolicy | null {
 }
 export function requireCupAdvanceRelease(body: Record<string, unknown>): void {
   if (!cupAdvanceReleasePolicy()) throw new HttpError(409, 'Release a compatible APK and EXE (and Play build if released) before advancing.')
+  requireCupPublicationRelease(body)
+}
+
+export function cupCalendarReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupAdvanceReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_CALENDAR_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_CALENDAR_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupCalendarRelease(body: Record<string, unknown>): void {
+  if (!cupCalendarReleasePolicy()) throw new HttpError(409, 'Release and enforce the calendar-compatible APK and EXE before editing the end date.')
   requireCupPublicationRelease(body)
 }

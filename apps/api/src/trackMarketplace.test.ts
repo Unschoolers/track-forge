@@ -251,7 +251,7 @@ it('applies discovery filters and exact hash-prefixed codes before pagination', 
 
 function codeIndexContainer() {
   const documents = new Map<string, Record<string, unknown>>()
-  const address = (partition: string, id: string) => partition + ':' + id
+  const address = (partition: string, id: string) => `${partition}:${id}`
   const create = vi.fn(async (document: Record<string, unknown>) => {
     const key = address(String(document.trackId), String(document.id))
     if (documents.has(key)) throw { statusCode: 409 }
@@ -304,7 +304,7 @@ it('recovers when an index create commits but its response is lost before the cl
 it('backfills legacy listings by bounded resumable pages without skipping a page tail', async () => {
   const legacyRows = ['one', 'two', 'three'].map((key, index): PublicTrackRow => {
     const trackId = digest(key)
-    return { id: 'published', trackId, userId: 'owner-' + key, localTrackId: key, kind: 'public-track', revision: digest(content),
+    return { id: 'published', trackId, userId: `owner-${key}`, localTrackId: key, kind: 'public-track', revision: digest(content),
       name: 'Old name', author: 'Creator', authorVerified: false, publishedAt: index, _etag: String(index), payload: encodeContent(content, 6_000_000) }
   })
   const calls: { options?: { maxItemCount: number; continuationToken?: string } }[] = []

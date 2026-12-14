@@ -17,7 +17,7 @@ import cityscape from '@/assets/normal-maps/environments/cityscape/roads.png?url
 import kidsRoom from '@/assets/normal-maps/environments/kids-room/roads.png?url&no-inline'
 
 const NORMALS = { grass: meadow, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
-const normalKey = (environment: TrackEnvironmentId) => 'weather-road-normal-' + environment
+const normalKey = (environment: TrackEnvironmentId) => `weather-road-normal-${environment}`
 const QUALITY = {
   high: { maskSize: 2048, reflectionSize: 1024, lamps: 8, vehicles: 8 },
   medium: { maskSize: 1024, reflectionSize: 512, lamps: 2, vehicles: 4 },
@@ -44,7 +44,7 @@ function paintMask(context: CanvasRenderingContext2D, quads: readonly RoadRibbon
     const r = Math.round((dx / length * .5 + .5) * 255)
     const g = Math.round((dy / length * .5 + .5) * 255)
     const [a, b, c, d] = quad.road
-    context.fillStyle = 'rgb(' + r + ',' + g + ',255)'
+    context.fillStyle = `rgb(${r},${g},255)`
     context.beginPath()
     context.moveTo(a.x, a.y); context.lineTo(b.x, b.y)
     context.lineTo(c.x, c.y); context.lineTo(d.x, d.y)
@@ -98,7 +98,7 @@ export class WetRoadMaterial {
     const quads = wetRoadQuads(geometry)
     const plan = planWetRoadMask(quads, this.config.maskSize)
     if (!plan) return
-    const key = 'weather-road-mask-' + ++maskId
+    const key = `weather-road-mask-${++maskId}`
     const mask = scene.textures.createCanvas(key, plan.width, plan.height)
     if (!mask) throw new Error('Could not create wet road mask')
     this.maskKey = key
@@ -112,13 +112,13 @@ export class WetRoadMaterial {
       return
     }
     const normal = normalKey(environment)
-    if (!scene.textures.exists(normal)) throw new Error('Missing bundled wet road normal map: ' + environment)
-    this.reflectionKey = track ? createPuddleReflectionTexture(scene, key + '-reflection', plan, geometry, track, environment, night, this.config.reflectionSize) : undefined
+    if (!scene.textures.exists(normal)) throw new Error(`Missing bundled wet road normal map: ${environment}`)
+    this.reflectionKey = track ? createPuddleReflectionTexture(scene, `${key}-reflection`, plan, geometry, track, environment, night, this.config.reflectionSize) : undefined
     const textures = this.reflectionKey ? [key, normal, this.reflectionKey] : [key, normal]
     const size = [plan.extent.x, plan.extent.y]
     const origin = [plan.origin.x, plan.origin.y]
     this.shader = scene.add.shader({
-      name: 'trackforge-wet-road-' + quality,
+      name: `trackforge-wet-road-${quality}`,
       fragmentSource: wetRoadFragment(quality === 'high', this.lights.length, !!this.reflectionKey),
       setupUniforms: (setUniform: (name: string, value: number | number[]) => void) => {
         setUniform('roadMask', 0); setUniform('roadNormals', 1)
@@ -127,7 +127,7 @@ export class WetRoadMaterial {
         setUniform('viewAxis', this.viewAxis); setUniform('time', this.elapsed)
         setUniform('wetness', this.wetness); setUniform('night', Number(this.night))
         setUniform('flash', this.flash)
-        for (const [i, light] of this.lights.entries()) setUniform('light' + i, light)
+        for (const [i, light] of this.lights.entries()) setUniform(`light${i}`, light)
       },
     }, x, y, plan.extent.x, plan.extent.y, textures).setDepth(depth)
   }
@@ -137,7 +137,7 @@ export class WetRoadMaterial {
     this.elapsed = elapsed
     this.flash = flash
     this.viewAxis[0] = Math.sin(rotation); this.viewAxis[1] = Math.cos(rotation)
-    const cell = Math.floor(x / 128) + ':' + Math.floor(y / 128)
+    const cell = `${Math.floor(x / 128)}:${Math.floor(y / 128)}`
     if (cell !== this.lampCell) {
       this.lampCell = cell
       const lamps = nearbyLamps(this.lamps, x, y, this.config.lamps)

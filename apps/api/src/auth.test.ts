@@ -11,13 +11,13 @@ const cert = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
 function jwt(overrides: Record<string, unknown> = {}, key = keys.privateKey) {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
   const now = Math.floor(Date.now() / 1000)
-  const data = encode({ alg: 'RS256', kid: 'test' }) + '.' + encode({
+  const data = `${encode({ alg: 'RS256', kid: 'test' })}.${encode({
     aud: audience, iss: 'https://accounts.google.com', sub: '1234567', iat: now, exp: now + 3600, ...overrides,
-  })
-  return data + '.' + sign('RSA-SHA256', Buffer.from(data), key).toString('base64url')
+  })}`
+  return `${data}.${sign('RSA-SHA256', Buffer.from(data), key).toString('base64url')}`
 }
 function request(token: string) {
-  return { headers: new Headers({ Authorization: 'Bearer ' + token }) } as HttpRequest
+  return { headers: new Headers({ Authorization: `Bearer ${token}` }) } as HttpRequest
 }
 beforeEach(() => {
   vi.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({ certs: { test: cert }, format: 'PEM' } as Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>)

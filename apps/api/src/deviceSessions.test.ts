@@ -26,7 +26,7 @@ function memoryStore() {
 const secret = () => randomBytes(32).toString('base64url')
 function rotation(refreshToken: string) {
   const id = refreshToken.split('.')[1]
-  return { refreshToken, nextRefreshToken: 'tf1r.' + id + '.' + secret(), nextAccessToken: 'tf1a.' + id + '.' + secret() }
+  return { refreshToken, nextRefreshToken: `tf1r.${id}.${secret()}`, nextAccessToken: `tf1a.${id}.${secret()}` }
 }
 it('issues an opaque session bound to the verified subject and stores hashes only', async () => {
   const { store, snapshot } = memoryStore()
@@ -66,7 +66,7 @@ it('rejects a cross-family rotation and allows only one competing rotation', asy
   const { store } = memoryStore()
   const issued = await issueSession(store, '123', 0)
   const first = rotation(issued.refreshToken), second = rotation(issued.refreshToken)
-  await expect(rotateSession(store, { ...first, nextAccessToken: 'tf1a.' + 'f'.repeat(32) + '.' + secret() }, 1)).rejects.toMatchObject({ status: 400 })
+  await expect(rotateSession(store, { ...first, nextAccessToken: `tf1a.${'f'.repeat(32)}.${secret()}` }, 1)).rejects.toMatchObject({ status: 400 })
   const results = await Promise.allSettled([rotateSession(store, first, 1), rotateSession(store, second, 1)])
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
   expect(results.filter(result => result.status === 'rejected')).toHaveLength(1)

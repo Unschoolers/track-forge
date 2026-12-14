@@ -1,4 +1,5 @@
-import { isWeeklyCupId } from './cupLeaderboard.js'
+import { decodeCalendarAdjustments, type CupCalendarAdjustment } from './cupCalendarAdjustment.js'
+import { isWeeklyCupId, WEEKLY_CUP_START } from './cupLeaderboard.js'
 import type { EarlyCupAdvance, CupScheduleSlot } from './cupEarlyAdvance.js'
 
 const DAY = 86_400_000
@@ -18,6 +19,8 @@ export interface CupLifecycle {
   readonly week: number
   readonly writers: readonly CupWriter[]
   readonly advanceToken: string | null
+  /** Calendar authority, stored only on the fixed inaugural-week lifecycle row. */
+  readonly calendarAdjustments?: readonly CupCalendarAdjustment[]
   readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance; readonly frozenTimes?: readonly number[] } | null
 }
 
@@ -69,20 +72,29 @@ export function newCupLifecycle(week: number): CupLifecycle {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Cup lifecycle week.')
   return { week, writers: [], advanceToken: null, committed: null }
 }
-export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
-  if (!object(value) || !isWeeklyCupId(value.week) || !Array.isArray(value.writers) ||
-      value.writers.length > MAX_WRITERS || (value.advanceToken !== null && !validToken(value.advanceToken))) return
-  const week = value.week
+function decodeWriters(values: readonly unknown[], week: number): CupWriter[] | undefined {
   const writers: CupWriter[] = []
-  for (const raw of value.writers) {
+  for (const raw of values) {
     const writer = decodeWriter(raw, week)
     if (!writer || writers.some(existing => existing.token === writer.token)) return
     writers.push(writer)
   }
+  return writers
+}
+
+export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
+  if (!object(value) || !isWeeklyCupId(value.week) || !Array.isArray(value.writers) ||
+      value.writers.length > MAX_WRITERS || (value.advanceToken !== null && !validToken(value.advanceToken))) return
+  const week = value.week
+  const writers = decodeWriters(value.writers, week)
+  if (!writers) return
   const committed = decodeCommit(value.committed, week)
   if (committed === undefined || (value.advanceToken !== null && (writers.length > 0 || committed))) return
   if (committed && writers.some(writer => writer.week !== committed.plan.next.week || writer.purpose !== 'score' || writer.token === committed.token)) return
-  return { week, writers, advanceToken: value.advanceToken, committed }
+  const calendarAdjustments = value.calendarAdjustments === undefined ? undefined : decodeCalendarAdjustments(value.calendarAdjustments)
+  if (value.calendarAdjustments !== undefined && (week !== WEEKLY_CUP_START || !calendarAdjustments)) return
+  return { week, writers, advanceToken: value.advanceToken, committed,
+    ...(calendarAdjustments === undefined ? {} : { calendarAdjustments }) }
 }
 /** Only reservations that have never crossed the durable mutation boundary can
  * be reclaimed. A paused caller must CAS its token into writing before I/O. */

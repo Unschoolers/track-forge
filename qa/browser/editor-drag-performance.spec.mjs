@@ -40,7 +40,7 @@ test('profiles live road dragging on a large track', async ({ page, context }, t
     const samples = { terrain: [], world: [], geometry: [], chrome: [], frame: [] }
     const wrap = (prototype, method, key) => {
       const original = prototype[method]
-      if (typeof original !== 'function') throw new Error('Missing profiler method: ' + method)
+      if (typeof original !== 'function') throw new Error(`Missing profiler method: ${method}`)
       prototype[method] = function (...args) {
         const start = performance.now()
         try { return original.apply(this, args) }

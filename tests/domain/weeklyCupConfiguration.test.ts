@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupDisplayTitle, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 const cup = weeklyCup(WEEKLY_CUP_START + 7)
 
@@ -33,4 +33,16 @@ it('decodes effective time independently of the immutable revision payload', () 
   expect(decodeWeeklyCupConfiguration({ ...value, effectiveWindow })?.effectiveWindow).toEqual(effectiveWindow)
   expect(decodeWeeklyCupConfiguration({ ...value, effectiveWindow: { ...effectiveWindow, endsAt: cup.endsAt + 1 } })).toBeUndefined()
   expect(decodeWeeklyCupConfiguration({ ...value, effectiveWindow: { ...effectiveWindow, startsAt: cup.startsAt + 1 } })).toBeUndefined()
+})
+
+it('keeps a corrected display title outside the immutable revision and rejects invalid overrides', () => {
+  const value = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: cup }
+  const renamed = decodeWeeklyCupConfiguration({ ...value, displayTitle: 'Green Monster' })
+  if (!renamed) throw new Error('Expected valid title correction.')
+  expect(cupDisplayTitle(renamed)).toBe('Green Monster')
+  expect(renamed.snapshot).toEqual(cup)
+  expect(cupSnapshotRevisionPayload(renamed.snapshot)).toBe(cupSnapshotRevisionPayload(cup))
+  expect(renamed.revision).toBe(value.revision)
+  for (const displayTitle of ['', '   ', ' Too much space ', 'a'.repeat(81), 'a\nb', 123, null])
+    expect(decodeWeeklyCupConfiguration({ ...value, displayTitle })).toBeUndefined()
 })

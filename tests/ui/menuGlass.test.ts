@@ -167,7 +167,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     const { root } = setup()
     const screen = document.createElement('div')
     screen.className = name
-    screen.innerHTML = content + '<footer class="modal-footer"><button class="button">Back</button></footer>'
+    screen.innerHTML = `${content}<footer class="modal-footer"><button class="button">Back</button></footer>`
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, async () => undefined)
     await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(2))
@@ -182,8 +182,8 @@ describe('LiquidGlass.dev menu adapter', () => {
     const { root } = setup()
     const screen = document.createElement('div')
     screen.className = 'track-library-modal track-market-modal'
-    screen.innerHTML = '<div class="track-list">' + Array.from({ length: 12 }, () =>
-      '<article class="track-card" data-ui-surface="glass"><div data-ui-surface="dense">Preview</div><button class="track-card-select">Race</button><button class="track-card-favorite">Star</button></article>').join('') + '</div>'
+    screen.innerHTML = `<div class="track-list">${Array.from({ length: 12 }, () =>
+      '<article class="track-card" data-ui-surface="glass"><div data-ui-surface="dense">Preview</div><button class="track-card-select">Race</button><button class="track-card-favorite">Star</button></article>').join('')}</div>`
     root.append(screen)
     let notify: (entries: { target: Element; isIntersecting: boolean }[]) => void = () => { throw new Error('Observer not initialized') }
     const observe = vi.fn(), unobserve = vi.fn(), disconnect = vi.fn()
@@ -417,12 +417,12 @@ describe('LiquidGlass.dev menu adapter', () => {
     const { root } = setup('high')
     const screen = document.createElement('div')
     screen.className = className
-    screen.innerHTML = '<section class="modal-card"><button class="modal-close">Close</button>' + controls + '</section>'
+    screen.innerHTML = `<section class="modal-card"><button class="modal-close">Close</button>${controls}</section>`
     root.append(screen)
     const cleanup = attachMenuGlass(root, screen, async () => undefined)
     await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(count))
     for (const panel of screen.querySelectorAll('lg-panel')) {
-      expect(panel.getAttribute('backdrop')).toBe('.' + className + ' .modal-card')
+      expect(panel.getAttribute('backdrop')).toBe(`.${className} .modal-card`)
       expect(panel.getAttribute('chroma')).toBe('0.08')
     }
     expect(screen.querySelector('select lg-panel, lg-panel lg-panel')).toBeNull()

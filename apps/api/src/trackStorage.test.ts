@@ -9,12 +9,12 @@ const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge
 function fixture(partition: 'trackId' | 'ghostId') {
   const rows = new Map<string, Record<string, unknown>>()
   const create = vi.fn(async (row: Record<string, unknown>) => {
-    const key = row[partition] + ':' + row.id
+    const key = `${row[partition]}:${row.id}`
     if (rows.has(key)) throw { code: 409 }
     rows.set(key, structuredClone(row))
     return { resource: row }
   })
-  const read = vi.fn(async (id: string, pk: string) => ({ resource: rows.get(pk + ':' + id) }))
+  const read = vi.fn(async (id: string, pk: string) => ({ resource: rows.get(`${pk}:${id}`) }))
   const query = vi.fn((_spec: unknown) => ({
     fetchNext: async () => ({ resources: [...rows.values()], continuationToken: undefined }),
   }))
@@ -48,7 +48,7 @@ it('stores metadata and payload together and never exposes payload in metadata r
 it('stores immutable compressed ghost documents and rejects digest mismatches', async () => {
   const { rows } = fixture('ghostId')
   const content = '{"frames":[1,2,3]}'
-  const key = digest('owner/category') + '/' + digest(content) + '.json'
+  const key = `${digest('owner/category')}/${digest(content)}.json`
   const store = cosmosGhostContent(config, 1000)
   await store.createOnly(key, content)
   await store.createOnly(key, content)

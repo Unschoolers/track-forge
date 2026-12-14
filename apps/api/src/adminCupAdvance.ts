@@ -10,6 +10,7 @@ import { weeklyBoardPartition, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { historicalCupManifest } from './historicalCupManifest.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { digest, isDigest } from './trackBackup.js'
+import { readCalendarAdjustments } from './cupEffectiveSchedule.js'
 import { HttpError } from './http.js'
 
 function confirmation(body: Record<string, unknown>) {
@@ -30,7 +31,7 @@ async function confirmedSelections(config: ApiConfig, expected: ReturnType<typeo
 }
 async function freezeStandings(config: ApiConfig, week: number, car: string): Promise<readonly number[]> {
   const result = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<number>({
-    query: 'SELECT TOP ' + (MAX_FROZEN_CUP_TIMES + 1) + ' VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC',
+    query: `SELECT TOP ${MAX_FROZEN_CUP_TIMES + 1} VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK }, { name: '@car', value: car }],
   }, { partitionKey: weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY), consistencyLevel: 'Strong' }).fetchAll())
   if (!validFrozenCupTimes(result.resources)) throw new HttpError(409, 'Standings exceed the supported closure limit or contain invalid times.')
@@ -50,6 +51,7 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
   const observed = await readCupLifecycle(config, week, 'Strong')
   if (observed?.state.committed?.token === token) return observed.state.committed.plan
   requireCupAdvanceRelease(body)
+  if ((await readCalendarAdjustments(config)).length) throw new HttpError(409, 'Use Edit end date on the adjusted calendar.')
   ensureEarlyWindow(week, clock())
   const initial = observed?.state ?? newCupLifecycle(week)
   const reserved = reserveCupAdvance(reapUnstartedCupWriters(initial, clock()), token)

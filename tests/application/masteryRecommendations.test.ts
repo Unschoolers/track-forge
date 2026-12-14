@@ -14,8 +14,8 @@ vi.mock('@/domain/track/trackValidation', () => ({ validateTrack: () => ({ ready
 const preferences: Preferences = { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true,
   dynamicZoomEnabled: true, comfortCameraEnabled: true }
 function track(index: number): Track {
-  const base = createStarterTrack(asTrackId('career-test-' + index), index)
-  return { ...base, name: 'Track ' + index, points: base.points.map(point => ({ ...point, x: point.x * (3 + index / 100) })) }
+  const base = createStarterTrack(asTrackId(`career-test-${index}`), index)
+  return { ...base, name: `Track ${index}`, points: base.points.map(point => ({ ...point, x: point.x * (3 + index / 100) })) }
 }
 const complete: TrackMastery = { winningCars: CAR_IDS, hardWin: true, cleanFinish: true, beatPersonalGhost: true }
 const get = vi.fn((course: Pick<Track, 'points'>) => ({

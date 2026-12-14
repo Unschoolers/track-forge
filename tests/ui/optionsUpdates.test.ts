@@ -9,6 +9,8 @@ const native = vi.hoisted(() => ({
   current: vi.fn(),
   install: vi.fn(),
   download: vi.fn(),
+  cancel: vi.fn(),
+  openBrowser: vi.fn(),
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -153,6 +155,60 @@ describe('home update shortcut', () => {
   })
 })
 
+
+describe('Android download recovery', () => {
+  const version = 'android-build-999-1'
+  const pending = { downloadId: 22, version, downloaded: 0, total: -1, state: 'pending' }
+
+  it('recovers from a rejected status poll without losing the install action', async () => {
+    vi.useFakeTimers()
+    try {
+      native.current.mockReset()
+        .mockResolvedValueOnce(pending)
+        .mockRejectedValueOnce(new Error('Native bridge interrupted'))
+        .mockResolvedValue({ ...pending, downloaded: 42, total: 42, state: 'complete' })
+      const overlay = showAvailableUpdate(version)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(overlay.textContent).toContain('Native bridge interrupted')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull()
+    } finally {
+      document.body.replaceChildren()
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports stalled downloads and allows the verified release to open in a browser', async () => {
+    vi.useFakeTimers()
+    try {
+      native.current.mockReset().mockResolvedValue(pending)
+      native.openBrowser.mockReset().mockResolvedValue(undefined)
+      const overlay = showAvailableUpdate(version)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(overlay.textContent).toContain('No progress for 30 seconds')
+      requireFixture(overlay.querySelector<HTMLButtonElement>('[data-action="browser-update"]')).click()
+      expect(native.openBrowser).toHaveBeenCalledWith({ version })
+    } finally {
+      document.body.replaceChildren()
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the native failure reason and restores the download action after removal', async () => {
+    native.current.mockReset().mockResolvedValue({
+      ...pending, state: 'failed', reason: 1006, reasonMessage: 'Not enough storage',
+    })
+    native.cancel.mockReset().mockResolvedValue(undefined)
+    const overlay = showAvailableUpdate(version)
+    await vi.waitFor(() => expect(overlay.textContent).toContain('Not enough storage (code 1006)'))
+    requireFixture(overlay.querySelector<HTMLButtonElement>('[data-action="cancel-update"]')).click()
+    await vi.waitFor(() => expect(overlay.querySelector('[data-action="download-update"]')).not.toBeNull())
+    expect(native.cancel).toHaveBeenCalledOnce()
+    expect(overlay.querySelector('[data-action="browser-update"]')).not.toBeNull()
+  })
+})
 
 describe('release notes shortcut', () => {
   it('opens the aggregated build history from a compact icon and returns without losing the APK action', async () => {

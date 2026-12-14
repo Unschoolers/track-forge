@@ -569,7 +569,7 @@ describe('AppController', () => {
     const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
     let nextId = 0
     const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined, {
-      createTrackId: () => asTrackId('market-copy-' + ++nextId),
+      createTrackId: () => asTrackId(`market-copy-${++nextId}`),
     })
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-track-market' })
@@ -2395,15 +2395,15 @@ describe('cloud gameplay inventory', () => {
     const transport = vi.fn<typeof fetch>(async (url, init) => {
       let transaction: unknown
       if (String(url).endsWith('/events')) return new Response(JSON.stringify({ events: [], liveEvents: liveEvent ? [liveEvent] : [] }))
-      if (liveEvent && String(url).endsWith('/events/' + liveEvent.id + '/claim')) {
+      if (liveEvent && String(url).endsWith(`/events/${liveEvent.id}/claim`)) {
         const { rewardColor, rewardCount } = liveEvent.challenge
         ledger = { ...ledger, balance: ledger.balance + rewardCount, inventory: { ...ledger.inventory, [rewardColor]: ledger.inventory[rewardColor] + rewardCount } }
         revision++
-        const sourceId = 'event:' + liveEvent.id
+        const sourceId = `event:${liveEvent.id}`
         liveEvent = { ...liveEvent, claimed: true }
         return new Response(JSON.stringify({ event: liveEvent,
           progress: { ledger, revision, ownedOutfits: [], legacyImported: true },
-          transaction: { id: 'paint:' + sourceId, kind: 'paint-transaction', type: 'live-event-reward',
+          transaction: { id: `paint:${sourceId}`, kind: 'paint-transaction', type: 'live-event-reward',
             schemaVersion: 1, economyVersion: 1, sequence: 3, sourceId, timestamp: 500, delta: { [rewardColor]: rewardCount } } }))
       }
       if (String(url).endsWith('/paint')) {
@@ -2417,8 +2417,8 @@ describe('cloud gameplay inventory', () => {
         const claim = JSON.parse(String(init?.body))
         ledger = claimQuestReward(ledger, 500, claim, () => 0)
         revision++
-        const sourceId = 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward
-        transaction = { id: 'paint:' + sourceId, kind: 'paint-transaction', type: 'quest-reward', schemaVersion: 1,
+        const sourceId = `quest:${claim.period}:${claim.periodId}:${claim.reward}`
+        transaction = { id: `paint:${sourceId}`, kind: 'paint-transaction', type: 'quest-reward', schemaVersion: 1,
           economyVersion: 1, sequence: 3, sourceId, timestamp: 500, delta: { cyan: 10 } }
       }
       return new Response(JSON.stringify({ userId: 'cloud-player',
@@ -2498,7 +2498,7 @@ describe('cloud gameplay inventory', () => {
     await vi.waitFor(() => expect(controller.snapshot().quests?.liveEvents?.[0]?.claimed).toBe(true))
     expect(controller.snapshot().questRedemption).toEqual([{ color: 'gold', count: 1 }])
     expect(controller.snapshot().quests?.ledger.inventory.gold).toBe(1)
-    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/events/' + event.id + '/claim'))).toHaveLength(1)
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith(`/events/${event.id}/claim`))).toHaveLength(1)
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -2944,19 +2944,27 @@ it('prepares the published car and starts a downloaded Cup course without import
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(Date.UTC(2026, 11, 14))
   const week = Date.now() / 86400000
-  const id = 'official-event-' + 'a'.repeat(64)
+  const ids = ['a', 'b', 'c'].map(letter => `official-event-${letter.repeat(64)}`)
+  const id = requireFixture(ids[0])
   const first = requireFixture(CUP_CIRCUITS[0]).track
-  const frozen = freezeCupCourse(first, id)
-  const content = JSON.stringify(frozen)
   const configuration: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'b'.repeat(64), source: 'published',
     snapshot: { ...weeklyCup(week), car: 'green', title: 'Remote Cup', reward: 'green:world-cup-racer',
-      podiumReward: 'green:podium-racer', trackIds: [id, ...DEFAULT_CUP_TRACK_IDS.slice(1, 3)] } }
-  const download = vi.fn(async () => ({ trackId: id, content, contentDigest: await personalHash(content) }))
+      podiumReward: 'green:podium-racer', trackIds: ids } }
+  const download = vi.fn(async (_week: number, _revision: string, trackId: string) => {
+    const content = JSON.stringify(freezeCupCourse(first, trackId))
+    return { trackId, content, contentDigest: await personalHash(content) }
+  })
   const cloud = { snapshot: () => ({ userId: '123', progress: null }),
     weeklyCupConfiguration: async () => configuration, weeklyCupCourse: download, weeklyLeaderGhost: async () => null } as unknown as CloudProgressPort
   const { controller, raceSession, trackStore } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
   try {
     controller.dispatch({ type: 'open-cup' })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
+      status: 'ready', courses: ids.map(trackId => expect.objectContaining({ id: trackId })),
+    }))
+    controller.dispatch({ type: 'cup-navigate', view: 'weekly' })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready' }))
+    controller.dispatch({ type: 'cup-refresh-weekly' })
     controller.dispatch({ type: 'prepare-weekly-cup', week })
     await vi.waitFor(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', car: 'green' }))
     controller.dispatch({ type: 'start-weekly-cup', week })
@@ -2965,7 +2973,7 @@ it('prepares the published car and starts a downloaded Cup course without import
     expect(raceSession.snapshot().track?.id).toBe(id)
     expect(raceSession.snapshot().setup?.car).toBe('green')
     expect(trackStore.find(asTrackId(id))).toBeUndefined()
-    expect(download).toHaveBeenCalledOnce()
+    expect(download).toHaveBeenCalledTimes(3)
   } finally { controller.destroy(); vi.useRealTimers() }
 })
 

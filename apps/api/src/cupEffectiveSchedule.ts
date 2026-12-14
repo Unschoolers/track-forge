@@ -1,14 +1,21 @@
-import { isWeeklyCupId, weeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
+import { adjustedCupWeekAt, adjustedCupWindow } from '../../../src/domain/race/cupCalendarAdjustment.js'
+import { isWeeklyCupId, weeklyCupId, WEEKLY_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
 import type { CupEffectiveWindow, WeeklyCupConfiguration } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from './config.js'
 import { reapUnstartedCupWriters } from '../../../src/domain/race/cupLifecycle.js'
 import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
 import { HttpError } from './httpError.js'
 
+export async function readCalendarAdjustments(config: ApiConfig) {
+  return (await readCupLifecycle(config, WEEKLY_CUP_START, 'Strong'))?.state.calendarAdjustments ?? []
+}
+
 /** Competition identity is distinct from the nominal UTC week. */
 export async function activeCupWeek(config: ApiConfig, now: number): Promise<number> {
   const nominal = weeklyCupId(now)
   if (!isWeeklyCupId(nominal)) return nominal
+  const shifted = adjustedCupWeekAt(await readCalendarAdjustments(config), now)
+  if (shifted !== undefined) return shifted
   const plan = (await readCupLifecycle(config, nominal))?.state.committed?.plan
   return plan && now >= plan.next.startsAt ? plan.next.week : nominal
 }
@@ -22,13 +29,16 @@ export async function requireCupSettlementReady(config: ApiConfig, selection: We
     : observed
   const closed = state?.committed?.plan.previous
   if (closed && closed.revision !== selection.revision) throw new Error('Closed Cup revision differs from selected manifest.')
+  const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)
   if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
-      now < (closed?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
+      now < (closed?.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
     throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
   return state?.committed?.frozenTimes
 }
 
 export async function closedCupCandidateWeek(config: ApiConfig, now: number): Promise<number> {
+  const shifted = adjustedCupWeekAt(await readCalendarAdjustments(config), now - PODIUM_SETTLEMENT_GRACE_MS)
+  if (shifted !== undefined) return shifted - 7
   const normal = Math.floor((now - PODIUM_SETTLEMENT_GRACE_MS) / 86400000) - 7
   const nominal = weeklyCupId(now)
   for (const week of [nominal, nominal - 7]) {
@@ -40,22 +50,31 @@ export async function closedCupCandidateWeek(config: ApiConfig, now: number): Pr
 }
 
 /** The nominal snapshot remains the revision payload; lifecycle only changes its time window. */
-export async function effectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<CupEffectiveWindow | undefined> {
+async function resolveEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
   const { week, startsAt, endsAt } = selection.snapshot
   const [own, preceding] = await Promise.all([readCupLifecycle(config, week),
     isWeeklyCupId(week - 7) ? readCupLifecycle(config, week - 7) : undefined])
   const closed = own?.state.committed?.plan.previous
   const advanced = preceding?.state.committed?.plan.next
-  if (!closed && !advanced) return undefined
+  const adjustments = await readCalendarAdjustments(config)
+  const anchor = adjustments.find(item => item.week === week)
+  if (anchor && anchor.revision !== selection.revision) throw new Error('Adjusted Cup revision differs from selected manifest.')
   for (const slot of [closed, advanced]) {
     if (slot && (slot.week !== week || slot.revision !== selection.revision))
       throw new Error('Cup lifecycle revision differs from selected manifest.')
   }
-  return { startsAt: advanced?.startsAt ?? startsAt, endsAt: closed?.endsAt ?? endsAt }
+  const shifted = adjustedCupWindow(adjustments, week)
+  if (shifted) return { window: shifted, adjusted: true }
+  if (!closed && !advanced) return undefined
+  return { window: { startsAt: advanced?.startsAt ?? startsAt, endsAt: closed?.endsAt ?? endsAt }, adjusted: false }
+}
+export async function effectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<CupEffectiveWindow | undefined> {
+  return (await resolveEffectiveCupWindow(config, selection))?.window
 }
 export async function withEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<WeeklyCupConfiguration> {
-  const effectiveWindow = await effectiveCupWindow(config, selection)
-  return effectiveWindow ? { ...selection, effectiveWindow } : selection
+  const effective = await resolveEffectiveCupWindow(config, selection)
+  if (!effective) return selection
+  return { ...selection, effectiveWindow: effective.window, ...(effective.adjusted ? { calendarAdjusted: true as const } : {}) }
 }
 
 export async function isAdvancedSelection(config: ApiConfig, week: number): Promise<boolean> {

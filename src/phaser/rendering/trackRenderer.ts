@@ -150,36 +150,36 @@ export function renderRaceTrackGeometryBase(
   const curbBatchSize = bakeToyCurbs ? 16 : batchSize(curbs.length)
   for (let i = 0; i < curbs.length; i += curbBatchSize) {
     const batch = curbs.slice(i, i + curbBatchSize)
-    if (bakeToyCurbs) {
-      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
-      for (const curb of batch) {
-        left = Math.min(left, curb.start.x, curb.end.x)
-        top = Math.min(top, curb.start.y, curb.end.y)
-        right = Math.max(right, curb.start.x, curb.end.x)
-        bottom = Math.max(bottom, curb.start.y, curb.end.y)
+    if (!bakeToyCurbs) {
+      renderCurbBatch(batch)
+      continue
+    }
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+    for (const curb of batch) {
+      left = Math.min(left, curb.start.x, curb.end.x)
+      top = Math.min(top, curb.start.y, curb.end.y)
+      right = Math.max(right, curb.start.x, curb.end.x)
+      bottom = Math.max(bottom, curb.start.y, curb.end.y)
+    }
+    const bounds = { left: left - 8, top: top - 8, right: right + 8, bottom: bottom + 8 }
+    const width = Math.ceil(bounds.right - bounds.left)
+    const height = Math.ceil(bounds.bottom - bounds.top)
+    const pixels = width * height
+    if (fitsStaticCurbTexture(width, height, staticCurbTexturePixels)) {
+      const graphics = scene.add.graphics()
+      const texture = `race-toy-curbs-${++nextToyCurbTexture}`
+      try {
+        graphics.translateCanvas(-bounds.left, -bounds.top)
+        renderCurbSegments(graphics, batch, night, environmentId)
+        graphics.generateTexture(texture, width, height)
+      } finally {
+        graphics.destroy()
       }
-      const bounds = { left: left - 8, top: top - 8, right: right + 8, bottom: bottom + 8 }
-      const width = Math.ceil(bounds.right - bounds.left)
-      const height = Math.ceil(bounds.bottom - bounds.top)
-      const pixels = width * height
-      if (fitsStaticCurbTexture(width, height, staticCurbTexturePixels)) {
-        const graphics = scene.add.graphics()
-        const texture = `race-toy-curbs-${++nextToyCurbTexture}`
-        try {
-          graphics.translateCanvas(-bounds.left, -bounds.top)
-          renderCurbSegments(graphics, batch, night, environmentId)
-          graphics.generateTexture(texture, width, height)
-        } finally {
-          graphics.destroy()
-        }
-        if (!scene.textures.exists(texture)) throw new Error('Could not create static toy curb texture')
-        staticCurbTextures.push(texture)
-        staticCurbTexturePixels += pixels
-        const image = scene.add.image(bounds.left, bounds.top, texture).setOrigin(0).setDepth(markingsDepth)
-        batches.push({ drawable: image, bounds })
-      } else {
-        renderCurbBatch(batch)
-      }
+      if (!scene.textures.exists(texture)) throw new Error('Could not create static toy curb texture')
+      staticCurbTextures.push(texture)
+      staticCurbTexturePixels += pixels
+      const image = scene.add.image(bounds.left, bounds.top, texture).setOrigin(0).setDepth(markingsDepth)
+      batches.push({ drawable: image, bounds })
     } else {
       renderCurbBatch(batch)
     }

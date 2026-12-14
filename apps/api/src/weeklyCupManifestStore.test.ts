@@ -8,7 +8,7 @@ import { historicalCupManifest } from './historicalCupManifest.js'
 import { changeCupLifecycle } from './cupLifecycleStore.js'
 import { reserveCupAdvance, commitCupAdvance } from '../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
-import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
+import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, renamePublishedCup, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 const config = {} as ApiConfig
@@ -20,7 +20,7 @@ const changed = { ...cup, title: 'Alternate Cup' }
 
 type Row = { id: string; userId: string; _etag?: string }
 const rows = new Map<string, Row>()
-const key = (id: string, partition: string) => partition + '/' + id
+const key = (id: string, partition: string) => `${partition}/${id}`
 let version = 0
 const replace = vi.fn()
 const create = vi.fn()
@@ -70,7 +70,7 @@ it('replaces an unlocked active Cup, retains the original revision and rejects s
   const original = await createFutureCupManifest(config, cup, before)
   const updated = await replaceOpenCupManifest(config, original.revision, changed, active)
   expect(updated.revision).not.toBe(original.revision)
-  expect(rows.get(key('revision:' + original.revision, original.userId))).toMatchObject({ snapshot: cup })
+  expect(rows.get(key(`revision:${original.revision}`, original.userId))).toMatchObject({ snapshot: cup })
   await expect(lockCupForResult(config, week, original.revision, active)).rejects.toMatchObject({ status: 409 })
   await lockCupForResult(config, week, updated.revision, active)
   expect(await readCupManifest(config, week)).toMatchObject({ revision: updated.revision, admission: 'locked' })
@@ -161,4 +161,19 @@ it('blocks replacement of an advanced successor even before its first result', a
   await changeCupLifecycle(config, week - 7, state => commitCupAdvance(state, token, plan))
   await expect(replaceOpenCupManifest(config, selected.revision, changed, before)).rejects.toMatchObject({ status: 409 })
   expect(await readCupManifest(config, week)).toMatchObject(selected)
+})
+
+it('renames a locked published Cup without changing its revision, admission, snapshot or practice history', async () => {
+  const original = await createFutureCupManifest(config, cup, before)
+  await lockCupForResult(config, week, original.revision, active)
+  const body = { week, revision: original.revision, expectedTitle: cup.title, title: 'Green Monster' }
+  const renamed = await renamePublishedCup(config, body)
+  expect(renamed).toMatchObject({ snapshot: cup, revision: original.revision, admission: 'locked', displayTitle: body.title })
+  expect(await resolveCupConfiguration(config, week)).toMatchObject({ snapshot: cup, revision: original.revision, displayTitle: body.title })
+  expect(rows.get(key(`revision:${original.revision}`, original.userId))).toMatchObject({ snapshot: cup })
+  await expect(renamePublishedCup(config, { ...body, title: 'Stale edit' })).rejects.toMatchObject({ status: 409 })
+  await expect(renamePublishedCup(config, { ...body, expectedTitle: body.title, title: '  ' })).rejects.toMatchObject({ status: 400 })
+  await expect(renamePublishedCup(config, { ...body, revision: 'a'.repeat(64) })).rejects.toMatchObject({ status: 409 })
+  await lockCupForResult(config, week, original.revision, active)
+  expect(await readCupManifest(config, week)).toMatchObject({ displayTitle: body.title })
 })

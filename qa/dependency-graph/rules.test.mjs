@@ -56,5 +56,5 @@ test('rejects type-only cycles, reverse imports, adapters and Node built-ins', (
     'no-circular-dependencies', 'domain-stays-independent',
     'application-stays-independent-of-adapters',
     'no-host-frameworks-in-domain-or-application', 'no-node-builtins-in-domain',
-  ]) assert.ok(result.output.includes(rule), 'Missing rule ' + rule + ': ' + result.output)
+  ]) assert.ok(result.output.includes(rule), `Missing rule ${rule}: ${result.output}`)
 })

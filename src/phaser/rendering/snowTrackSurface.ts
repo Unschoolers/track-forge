@@ -29,7 +29,7 @@ function acquire(manager: Phaser.Textures.TextureManager, pixels: number) {
     return { texture: existing, pool }
   }
   if (pool.count >= POOL_LIMIT) throw new Error('Snow track texture pool exhausted')
-  const texture = manager.addDynamicTexture('snow-trail-gpu-' + pool.count, pixels, pixels)
+  const texture = manager.addDynamicTexture(`snow-trail-gpu-${pool.count}`, pixels, pixels)
   if (!texture) throw new Error('Could not allocate GPU snow trail texture')
   pool.count++
   return { texture, pool }
@@ -112,7 +112,7 @@ function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pix
         context.lineTo(segment.to.x, segment.to.y)
         context.stroke()
       }
-      const color = (tint: number, alpha: number) => 'rgba(' + (tint >> 16) + ',' + ((tint >> 8) & 255) + ',' + (tint & 255) + ',' + alpha + ')'
+      const color = (tint: number, alpha: number) => `rgba(${tint >> 16},${(tint >> 8) & 255},${tint & 255},${alpha})`
       stroke(segment.width + 2, color(night ? profile.nightRim : profile.rim, night ? profile.nightRimAlpha : profile.rimAlpha))
       stroke(segment.width, color(profile.center, Math.min(1, segment.strength * (night ? .7 : 1))))
       context.restore()

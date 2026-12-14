@@ -10,12 +10,12 @@ function transactionLabel(tx: PaintTransaction): string {
   if (tx.type === 'paint-purchase') return 'Paint unlocked'
   if (tx.type === 'paint-conversion') return 'Paint converted'
   if (tx.type === 'driver-level-reward') return tx.driverLevels
-    ? 'Driver level ' + tx.driverLevels.to
+    ? `Driver level ${tx.driverLevels.to}`
     : 'Driver level reward'
   if (tx.type === 'live-event-reward') return 'Live challenge reward'
   if (tx.type === 'inbox-gift') return 'Track Forge gift'
   const parts = tx.sourceId.split(':')
-  return (parts[1] === 'weekly' ? 'Weekly' : 'Daily') + ' mission · ' + (parts[3] ?? 'reward')
+  return `${parts[1] === 'weekly' ? 'Weekly' : 'Daily'} mission · ${parts[3] ?? 'reward'}`
 }
 
 function transactionRow(tx: PaintTransaction): HTMLElement {
@@ -32,7 +32,7 @@ function transactionRow(tx: PaintTransaction): HTMLElement {
     const count = tx.delta[color]
     if (!count) continue
     const chip = element('span', 'paint-history-color')
-    chip.append(createSprayCanIcon(color), element('span', undefined, PAINT_COLORS[color].label + ' ' + (count > 0 ? '+' : '') + count))
+    chip.append(createSprayCanIcon(color), element('span', undefined, `${PAINT_COLORS[color].label} ${count > 0 ? '+' : ''}${count}`))
     colors.append(chip)
   }
   row.append(heading, date, colors)

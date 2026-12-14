@@ -31,7 +31,7 @@ describe('Android CI selection', () => {
       'scripts/android-ci-native-required.d.mts']
     for (const event of ['pull_request', 'push']) {
       for (const file of files) {
-        expect(buildPolicy(event, baseSha, () => file + '\0'), file)
+        expect(buildPolicy(event, baseSha, () => `${file}\0`), file)
           .toEqual({ native: false, android: false, windows: false, release: false })
       }
       expect(buildPolicy(event, baseSha, () => [...files, 'src-tauri/src/main.rs'].join('\0')))
@@ -77,7 +77,7 @@ describe('Independent native targets', () => {
     ['unknown/new-file', true, true],
   ] as const)('scopes %s to Android=%s and Windows=%s without publishing on PR or push', (path, android, windows) => {
     expect(nativeScope([path])).toEqual({ android, windows })
-    const diff = () => path + '\0'
+    const diff = () => `${path}\0`
     const expected = { native: android || windows, android, windows, release: false }
     expect(buildPolicy('pull_request', baseSha, diff)).toEqual(expected)
     expect(buildPolicy('push', baseSha, diff)).toEqual(expected)
@@ -95,7 +95,7 @@ describe('Independent native targets', () => {
 describe('Explicit release eligibility', () => {
   const testPaths = ['tests/ui/a.test.ts', 'qa/browser/a.spec.mjs', 'qa/production/a.spec.mjs',
     'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'scripts/android-ci-native-required.d.mts', 'README.md', 'playwright.mobile.config.mjs']
-  const diffOf = (paths: string[]) => () => paths.join('\0') + '\0'
+  const diffOf = (paths: string[]) => () => `${paths.join('\0')}\0`
 
   it('verifies test/docs-only and empty main pushes without releasing', () => {
     expect(buildPolicy('push', baseSha, diffOf(testPaths))).toEqual({ native: false, android: false, windows: false, release: false })
@@ -148,8 +148,8 @@ describe('Explicit release eligibility', () => {
 it('keeps full web checks and gates publishing on Android, JavaScript, and Windows verification', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   expect(workflow).toMatch(/\n {2}push:\s*\n {4}branches: \[main\]\s*\n {2}pull_request:\s*\n {4}types:.*\n {2}workflow_dispatch:/)
-  // Match the standalone web build, not the distinct build:admin script.
-  expect(workflow.match(/^ +run: npm run build[ \t]*$/gm)).toHaveLength(1)
+  // CI typechecks once up front, then bundles the same verified sources.
+  expect(workflow.match(/^ +run: npx --no-install vite build[ \t]*$/gm)).toHaveLength(1)
   const verifyJob = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
   expect(verifyJob.match(/npm ci/g)).toHaveLength(1)
   expect(verifyJob).toContain('npm run test:ai:matrix')
@@ -233,7 +233,7 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
   for (const step of ['Assemble separate unsigned cloud account preview APK', 'Verify unsigned preview APK metadata',
     'Upload unsigned preview for isolated signing', 'Compile portable Windows application with embedded game assets',
     'Validate and stage standalone Windows executable', 'Upload portable Windows executable']) {
-    expect(workflow).toContain('- name: ' + step + '\n        ' + releaseOnly)
+    expect(workflow).toContain(`- name: ${step}\n        ${releaseOnly}`)
   }
   expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --timings")
   expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge --locked --timings")
@@ -302,7 +302,7 @@ describe('Consolidated frontend QA selection', () => {
 describe('Standalone admin release isolation', () => {
   const paths = ['src/ui/admin/main.ts', 'src/ui/admin/admin.css', 'apps/admin/index.html',
     'apps/admin/vite.config.ts', '.github/workflows/admin-pages.yml', 'tests/ui/adminAnnouncementPanel.test.ts']
-  const diff = (...files: string[]) => () => files.join('\0') + '\0'
+  const diff = (...files: string[]) => () => `${files.join('\0')}\0`
   it('does not publish or compile native games for admin-only changes', () => {
     expect(requiresRelease(paths)).toBe(false)
     expect(requiresNative(paths)).toBe(false)
@@ -327,7 +327,7 @@ it('does not release the game when only admin authentication changes', () => {
   const paths = ['apps/api/src/adminSessions.ts', 'apps/api/src/adminSessionRoutes.ts', 'apps/api/src/adminIdentity.ts',
     'apps/api/src/index.ts', 'src/ui/admin/adminSessionClient.ts', 'src/ui/admin/adminDeviceStore.ts',
     'src/ui/admin/main.ts', 'tests/ui/adminSessionClient.test.ts', 'docs/admin-dashboard.md']
-  const diff = () => paths.join('\0') + '\0'
+  const diff = () => `${paths.join('\0')}\0`
   expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
   expect(qaScope('pull_request', baseSha, diff)).toEqual({ lanes: false, mobile: false, physics: false })
 })
@@ -395,4 +395,22 @@ it('starts development browser shards independently of frontend verification whi
   expect(workflow).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
   expect(qaScope('workflow_dispatch', '')).toEqual({ lanes: true, mobile: true, physics: false })
   expect(qaScope('push', baseSha)).toEqual({ lanes: false, mobile: false, physics: false })
+})
+
+it('fails fast on frontend static errors before expensive tests and avoids a redundant typecheck', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const web = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const steps = ['npm ci', 'run: npm run typecheck', 'run: npm run lint', 'run: npm run verify:complexity',
+    'run: npm run test:fast -- --maxWorkers=4', 'run: npm run test:ai:matrix', 'run: npx --no-install vite build']
+  let previous = -1
+  for (const step of steps) {
+    const position = web.indexOf(step)
+    expect(position, step).toBeGreaterThan(previous)
+    previous = position
+  }
+  expect(web.match(/run: npm run typecheck/g)).toHaveLength(1)
+  expect(web).not.toMatch(/^ +run: npm run build[ \t]*$/m)
+  expect(web).not.toContain('continue-on-error')
+  const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
+  expect(scripts.build).toBe('npm run typecheck && vite build')
 })

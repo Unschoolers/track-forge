@@ -14,7 +14,7 @@ function setup(outcome: RaceResult['outcome'] = 'finished', playerCount = 2) {
   const rival: Racer = { slot: 1, car: 'red', identity: DEFAULT_PLAYER_IDENTITY,
     name: undefined, local: false, time: undefined, left: false }
   const racers = [local, rival, ...Array.from({ length: playerCount - 2 }, (_, index): Racer => ({
-    ...rival, slot: index + 2, name: 'Racer ' + (index + 2), time: 50 + index,
+    ...rival, slot: index + 2, name: `Racer ${index + 2}`, time: 50 + index,
   }))]
   let changed: () => void = () => undefined
   const nearby = {

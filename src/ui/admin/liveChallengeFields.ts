@@ -21,7 +21,7 @@ function paintDescription(color: PaintColor): string {
 
 export function describeLiveChallenge(challenge: LiveChallenge): string {
   const objective = challenge.objective === 'finish' ? 'Finish' : 'Win'
-  const selectedCar = challenge.car ? challenge.car[0]?.toUpperCase() + challenge.car.slice(1) + ' car' : 'any car'
+  const selectedCar = challenge.car ? `${challenge.car[0]?.toUpperCase() + challenge.car.slice(1)} car` : 'any car'
   const color = PAINT_COLORS[challenge.rewardColor].label
   const rarity = paintRarity(paintOwner(challenge.rewardColor), challenge.rewardColor)
   return `${objective} ${challenge.target} races with ${selectedCar} within ${challenge.durationHours} hours. Reward: ${challenge.rewardCount} guaranteed ${rarity} ${color} paint can${challenge.rewardCount === 1 ? '' : 's'}.`
@@ -108,7 +108,7 @@ export function createLiveChallengeFields() {
   const errorId = (label: string, field: HTMLInputElement | HTMLSelectElement) => {
     const labelNode = element('label', 'admin-announcement-field', label)
     const error = element('span', 'admin-announcement-field-error')
-    error.id = 'admin-live-challenge-' + errors.size + '-error'
+    error.id = `admin-live-challenge-${errors.size}-error`
     error.hidden = true
     field.setAttribute('aria-describedby', error.id)
     errors.set(field, error)

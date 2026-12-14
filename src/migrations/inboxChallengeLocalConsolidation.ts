@@ -20,7 +20,7 @@ interface Dependencies {
 }
 
 function requireWrite(ok: boolean, name: string): void {
-  if (!ok) throw new Error('Could not persist inbox migration: ' + name)
+  if (!ok) throw new Error(`Could not persist inbox migration: ${name}`)
 }
 
 function remapCup(cup: CircuitCup, map: (id: string) => string): CircuitCup {

@@ -78,6 +78,44 @@ function printReport(baseline, runtime, out) {
   console.log(`Reports: ${out}`)
 }
 
+async function measurePlayerLapStudy({ pool, seeds, holdoutScenarios, tunePlayerPilot, trials, summary, records }) {
+  // One matched seed per candidate is sufficient for the deterministic Hard
+  // pilot screen; all user-supplied seeds remain in the stock AI study.
+  const tasks = playerLapTasks(BALANCE_SCENARIOS, holdoutScenarios, seeds[0])
+  const measured = await Promise.all(tasks.map(async task => ({ task, result: await pool.submit(task) })))
+  summary.playerLaps = summarizePlayerLaps(measured.map(record => ({
+    ...toRun(record), perturbation: record.task.playerPerturbation,
+    group: record.task.group, nonRecoveryErrors: record.result.events.filter(event =>
+      event.severity === 'error' && event.code !== 'recovery').map(event => event.code),
+  })))
+  records.push(...measured)
+  console.log(`PLAYER_LAP_SENSITIVITY ${JSON.stringify(summary.playerLaps.effects)}`)
+  console.log(`PLAYER_LAP_COVERAGE ${JSON.stringify(summary.playerLaps.coverage)}`)
+  if (tunePlayerPilot) {
+    const pilot = await tunePlayerPilots({ pool, baselines: measured, trials })
+    records.push(...pilot.records)
+    const optimized = pilot.selectedRecords.map(record => ({ ...toRun(record),
+      perturbation: record.task.playerPerturbation, group: record.task.group,
+      nonRecoveryErrors: record.result.events.filter(event =>
+        event.severity === 'error' && event.code !== 'recovery').map(event => event.code) }))
+    summary.tunedPlayerLaps = summarizePlayerLaps(optimized)
+    summary.playerPilot = { attemptedPerBuild: pilot.attemptedPerBuild, builds: pilot.builds,
+      holdoutPassed: pilot.builds.every(build => build.holdout.eligible) }
+    console.log(`PLAYER_PILOT_VALIDATION ${JSON.stringify(summary.playerPilot.builds.map(build => ({
+      car: build.car, perturbation: build.perturbation, selected: build.selected?.id ?? 'stock',
+      calibrationGainSeconds: build.selected?.score.meanGainSeconds ?? 0,
+      holdoutGainSeconds: build.holdout.meanGainSeconds, holdoutDecision: build.holdout.decision,
+      rejectedReasons: build.holdout.rejectedReasons, errors: build.errors,
+    })))}`)
+    console.log(`PLAYER_PATH_JUMP_EXAMPLES ${JSON.stringify(summary.playerPilot.builds.filter(build =>
+      build.perturbation.delta === 0).map(build => ({ car: build.car, examples: build.pathJumpExamples })))}`)
+    console.log(`TUNED_PLAYER_LAP_SENSITIVITY ${JSON.stringify(summary.tunedPlayerLaps.effects)}`)
+    console.log(`TUNED_PLAYER_LAP_COVERAGE ${JSON.stringify(summary.tunedPlayerLaps.coverage)}`)
+    if (!summary.playerPilot.holdoutPassed) console.warn('Player pilot validation rejected; do not fit point weights from this study')
+    // Garage point characterization is now the standalone qa:garage physics matrix.
+  }
+}
+
 export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePlayerPilot, trials, holdoutFiles }) {
   const physicsRevision = await sourceRevision()
   const holdoutScenarios = !tune && !playerLaps ? [] : holdoutFiles.length
@@ -129,47 +167,11 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
       }
       summary.tuned = buildBalanceReport(BALANCE_SCENARIOS, tuned.map(toRun), { seeds })
     }
-    if (playerLaps) {
-      // One matched seed per candidate is sufficient for the deterministic Hard
-      // pilot screen; all user-supplied seeds remain in the stock AI study.
-      const tasks = playerLapTasks(BALANCE_SCENARIOS, holdoutScenarios, seeds[0])
-      const measured = await Promise.all(tasks.map(async task => ({ task, result: await pool.submit(task) })))
-      summary.playerLaps = summarizePlayerLaps(measured.map(record => ({
-        ...toRun(record), perturbation: record.task.playerPerturbation,
-        group: record.task.group, nonRecoveryErrors: record.result.events.filter(event =>
-          event.severity === 'error' && event.code !== 'recovery').map(event => event.code),
-      })))
-      records.push(...measured)
-      console.log('PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.playerLaps.effects))
-      console.log('PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.playerLaps.coverage))
-      if (tunePlayerPilot) {
-        const pilot = await tunePlayerPilots({ pool, baselines: measured, trials })
-        records.push(...pilot.records)
-        const optimized = pilot.selectedRecords.map(record => ({ ...toRun(record),
-          perturbation: record.task.playerPerturbation, group: record.task.group,
-          nonRecoveryErrors: record.result.events.filter(event =>
-            event.severity === 'error' && event.code !== 'recovery').map(event => event.code) }))
-        summary.tunedPlayerLaps = summarizePlayerLaps(optimized)
-        summary.playerPilot = { attemptedPerBuild: pilot.attemptedPerBuild, builds: pilot.builds,
-          holdoutPassed: pilot.builds.every(build => build.holdout.eligible) }
-        console.log('PLAYER_PILOT_VALIDATION ' + JSON.stringify(summary.playerPilot.builds.map(build => ({
-          car: build.car, perturbation: build.perturbation, selected: build.selected?.id ?? 'stock',
-          calibrationGainSeconds: build.selected?.score.meanGainSeconds ?? 0,
-          holdoutGainSeconds: build.holdout.meanGainSeconds, holdoutDecision: build.holdout.decision,
-          rejectedReasons: build.holdout.rejectedReasons, errors: build.errors,
-        }))))
-        console.log('PLAYER_PATH_JUMP_EXAMPLES ' + JSON.stringify(summary.playerPilot.builds.filter(build =>
-          build.perturbation.delta === 0).map(build => ({ car: build.car, examples: build.pathJumpExamples }))))
-        console.log('TUNED_PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.tunedPlayerLaps.effects))
-        console.log('TUNED_PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.tunedPlayerLaps.coverage))
-        if (!summary.playerPilot.holdoutPassed) console.warn('Player pilot validation rejected; do not fit point weights from this study')
-        // Garage point characterization is now the standalone qa:garage physics matrix.
-      }
-    }
+    if (playerLaps) await measurePlayerLapStudy({ pool, seeds, holdoutScenarios, tunePlayerPilot, trials, summary, records })
     await mkdir(out, { recursive: true })
     await Promise.all([
-      writeFile(resolve(out, 'baseline-results.json'), JSON.stringify(baselines) + '\n'),
-      writeFile(resolve(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n'),
+      writeFile(resolve(out, 'baseline-results.json'), `${JSON.stringify(baselines)}\n`),
+      writeFile(resolve(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`),
       writeFile(resolve(out, 'runs.jsonl'), jsonLines(records.flatMap(record => record.result.rows))),
       writeFile(resolve(out, 'events.jsonl'), jsonLines(records.flatMap(record => record.result.events))),
     ])

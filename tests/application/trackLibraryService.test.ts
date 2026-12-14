@@ -185,7 +185,7 @@ describe('TrackLibraryService', () => {
 })
 
 it('keeps the original inbox message after rehydrating and only reuses the same challenge and account', async () => {
-  const origin = { id: '1796688000000:' + 'a'.repeat(64), owner: 'account-a' }
+  const origin = { id: `1796688000000:${'a'.repeat(64)}`, owner: 'account-a' }
   const source = { ...createStarterTrack(asTrackId('received'), 1), origin: 'imported' as const,
     signedSource: 'signed course', inboxChallengeOrigin: origin,
     creatorChallenge: { car: 'blue' as const, laps: 1 as const, time: 5, frames: [
@@ -201,6 +201,6 @@ it('keeps the original inbox message after rehydrating and only reuses the same 
   const reopened = setup([loaded]).service
   expect(reopened.findMarketplaceCopy(source)).toEqual(loaded)
   expect(reopened.findMarketplaceCopy({ ...source, inboxChallengeOrigin: { ...origin, owner: 'account-b' } })).toBeUndefined()
-  expect(reopened.findMarketplaceCopy({ ...source, inboxChallengeOrigin: { ...origin, id: '1796688000000:' + 'b'.repeat(64) } })).toBeUndefined()
+  expect(reopened.findMarketplaceCopy({ ...source, inboxChallengeOrigin: { ...origin, id: `1796688000000:${'b'.repeat(64)}` } })).toBeUndefined()
   expect(decodeTrack({ ...loaded, inboxChallengeOrigin: { id: 'bad', owner: 'account-a' } }, 600)?.inboxChallengeOrigin).toBeUndefined()
 })

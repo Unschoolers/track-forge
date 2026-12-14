@@ -36,12 +36,12 @@ it('validates every configured event against the immutable race-ready course cat
   const tracks = new Map(OFFICIAL_COURSES.map(entry => [String(entry.track.id), entry.track]))
   expect(tracks.size).toBe(OFFICIAL_COURSES.length)
   for (const event of WEEKLY_EVENTS) {
-    const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
+    const week = Date.parse(`${event.date}T00:00:00Z`) / 86_400_000
     expect(weeklyCup(week).title).toBe(event.title)
     expect(weeklyCup(week).car).toBe(featuredPaintCar(week))
     for (const id of event.trackIds) {
       const track = tracks.get(id)
-      if (!track) throw new Error('Missing event course: ' + id)
+      if (!track) throw new Error(`Missing event course: ${id}`)
       const { path } = geometry.get(track)
       expect(validateTrack(track, path.totalLength, path).ready, id).toBe(true)
     }

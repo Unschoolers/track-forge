@@ -53,6 +53,11 @@ jobs:
           fi
           node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"
       - run: npm ci
+      - name: Typecheck frontend before expensive verification
+        run: npm run typecheck
+      - run: npm run lint
+      - name: Enforce maximum cyclomatic complexity (20)
+        run: npm run verify:complexity
       - name: Verify release policy promotion
         run: node --test scripts/promote-client-version.test.mjs scripts/verify-play-promotion.test.mjs
       - name: Enforce shared UI material
@@ -73,10 +78,6 @@ jobs:
       - run: npm run qa:race:test
       - run: npm run qa:optimize:test
       - run: npm run test:fast -- --maxWorkers=4
-      - run: npm run lint
-      - name: Enforce maximum cyclomatic complexity (20)
-        if: ${{ !cancelled() }}
-        run: npm run verify:complexity
 
       - name: Deterministic AI matrix
         timeout-minutes: 12
@@ -96,8 +97,9 @@ jobs:
         run: |
           node scripts/android-build-policy.mjs version "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/trackforge-version.env"
           cat "$RUNNER_TEMP/trackforge-version.env" >> "$GITHUB_OUTPUT"
+      # TypeScript was already checked on this checkout; do not compile it twice.
       - name: Build web assets with embedded release identity
-        run: npm run build
+        run: npx --no-install vite build
         env:
           VITE_TRACKFORGE_UPDATE_CHANNEL: production
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
@@ -754,5 +756,5 @@ jobs:
       - name: Enforce the published GitHub build
         if: steps.published.outputs.promote == 'true'
         run: |
-          bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-advance-v1
+          bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-calendar-v2
           echo "Verified production GitHub minimum: $BUILD_RUN.$BUILD_ATTEMPT." >> "$GITHUB_STEP_SUMMARY"

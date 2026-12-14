@@ -46,7 +46,7 @@ describe('Championship menu', () => {
     expect(overlay.querySelector('[data-action="cup-add-track"]')).toBeNull()
     expect(overlay.querySelector('[data-action="start-cup"]')).toBeNull()
     for (const view of ['classic', 'curated', 'custom', 'leaderboard', 'nearby']) {
-      overlay.querySelector<HTMLButtonElement>('[data-action="cup-select-' + view + '"]')?.click()
+      overlay.querySelector<HTMLButtonElement>(`[data-action="cup-select-${view}"]`)?.click()
       expect(callbacks.navigate).toHaveBeenLastCalledWith(view)
     }
   })
@@ -59,7 +59,7 @@ describe('Championship menu', () => {
     const lineup = overlay.querySelector('ol.cup-track-list')
     expect(lineup?.getAttribute('aria-label')).toBe('Cup track order')
     expect(lineup?.querySelectorAll('li')).toHaveLength(2)
-    expect([...overlay.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual(['1. ' + track.name, '2. ' + second.name])
+    expect([...overlay.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual([`1. ${track.name}`, `2. ${second.name}`])
     overlay.querySelector<HTMLButtonElement>('[data-action="cup-down-0"]')?.click()
     expect(callbacks.moveTrack).toHaveBeenCalledExactlyOnceWith(0, 1)
     overlay.querySelector<HTMLButtonElement>('[data-action="cup-remove-1"]')?.click()
@@ -314,7 +314,7 @@ it('renders the published car, event title and downloaded course rather than the
   try {
     vi.setSystemTime(Date.UTC(2026, 11, 14))
     const week = Date.now() / 86400000
-    const remote = freezeCupCourse({ ...track, name: 'Remote Harbor' }, 'official-event-' + 'a'.repeat(64))
+    const remote = freezeCupCourse({ ...track, name: 'Remote Harbor' }, `official-event-${'a'.repeat(64)}`)
     const snapshot = { ...weeklyCup(week), car: 'green' as const, title: 'Green Harbor Cup',
       reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer',
       special: 'green-harbor', trackIds: [remote.id, ...weeklyCup(week).trackIds.slice(1)] }
@@ -339,8 +339,11 @@ it('does not misrepresent a failed authoritative lookup as a bundled event', () 
     const hub = createCupModal(initial, actions())
     expect(hub.querySelector('.cup-featured')).toBeNull()
     expect(hub.textContent).toContain('Weekly Cup unavailable')
-    const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    const callbacks = actions()
+    const weekly = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
     expect(weekly.querySelector<HTMLButtonElement>('.modal-footer .button-primary')?.disabled).toBe(true)
+    weekly.querySelector<HTMLButtonElement>('[data-action="retry-weekly-cup"]')?.click()
+    expect(callbacks.navigate).toHaveBeenCalledWith('weekly')
   } finally { vi.useRealTimers() }
 })
 

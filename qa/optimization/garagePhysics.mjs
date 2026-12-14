@@ -19,9 +19,9 @@ try {
     totalMs: finished - started, experiments: report.rows.length * report.experimentsPerRow }
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   await mkdir(out, { recursive: true })
-  await writeFile(resolve(out, 'summary.json'), JSON.stringify({ revision, ...report, runtime }, null, 2) + '\n')
-  console.log('GARAGE_PHYSICS_RESULT ' + JSON.stringify({ revision, tuningRevision: report.tuningRevision,
-    rows: report.rows.length, pointDeltas: report.pointDeltas.length, ...runtime, out }))
+  await writeFile(resolve(out, 'summary.json'), `${JSON.stringify({ revision, ...report, runtime }, null, 2)}\n`)
+  console.log(`GARAGE_PHYSICS_RESULT ${JSON.stringify({ revision, tuningRevision: report.tuningRevision,
+    rows: report.rows.length, pointDeltas: report.pointDeltas.length, ...runtime, out })}`)
 } finally {
   await server.close()
 }

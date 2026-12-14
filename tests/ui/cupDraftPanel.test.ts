@@ -46,9 +46,9 @@ it('shows drafts in schedule order and keeps individual exports separate from in
     expect(panel.element.textContent).toContain('No track downloads or imports are needed.')
     expect(panel.element.querySelector('[data-action="admin-cup-copy-practice-id"]')).not.toBeNull()
     for (let index = 0; index < 3; index++) {
-      panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-download-' + index + '"]')?.click()
+      panel.element.querySelector<HTMLButtonElement>(`[data-action="admin-cup-download-${index}"]`)?.click()
       await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(index + 1))
-      await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-download-' + index + '"]')?.disabled).toBe(false))
+      await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>(`[data-action="admin-cup-download-${index}"]`)?.disabled).toBe(false))
     }
     expect(request).toHaveBeenCalledWith({ action: 'open', id })
     expect(panel.element.querySelectorAll('[data-action^="admin-cup-download-"]')).toHaveLength(6)
@@ -100,4 +100,29 @@ it('explains included Legendary rewards independently of the optional body skin 
   car.dispatchEvent(new Event('change'))
   expect(skin.disabled).toBe(false)
   expect(skin.textContent).toContain('Vintage 1920')
+})
+
+it('reuses the exact saved track exports when changing the featured vehicle', async () => {
+  const id = 'a'.repeat(64)
+  const row = { id, definition: { title: 'Green Monster', id: 'green-monster', date: '2026-12-21', car: 'green' },
+    tracks: ['A', 'B', 'C'].map((name, index) => ({ name, revision: String(index + 1).repeat(64) })) }
+  const files = ['track-one', 'track-two', 'track-three']
+  const request = vi.fn(async (body?: Record<string, unknown>) => {
+    if (body?.action === 'open') return { ...row, files }
+    if (body?.action === 'preview') return { ...row, id: 'b'.repeat(64), definition: { ...row.definition, car: 'red' } }
+    return { items: [row] }
+  })
+  const panel = createCupDraftPanel(request, () => true)
+  await panel.refresh()
+  panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-reuse-draft"]')?.click()
+  await vi.waitFor(() => expect(panel.element.textContent).toContain('Reusing frozen rounds: A · B · C'))
+  const car = panel.element.querySelector('select')
+  if (!car) throw new Error('Missing featured car selector.')
+  car.value = 'red'
+  car.dispatchEvent(new Event('change'))
+  panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'preview', draft: {
+    title: 'Green Monster', eventId: 'green-monster', date: '2026-12-21', car: 'red', tracks: files,
+  } }))
+  expect(panel.element.textContent).toContain('Actual test races have not been completed.')
 })

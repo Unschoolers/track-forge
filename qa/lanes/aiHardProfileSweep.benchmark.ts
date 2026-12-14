@@ -327,7 +327,7 @@ sweep('measures bounded car-specific Hard controller candidates on Kids Room and
     }
     outcomes[car] = results
   }
-  console.log('AI_PROFILE_SWEEP ' + JSON.stringify(outcomes))
+  console.log(`AI_PROFILE_SWEEP ${JSON.stringify(outcomes)}`)
   expect(outcomes.blue).toHaveLength(cases.blue.length)
   expect(outcomes.green).toHaveLength(cases.green.length)
   expect(outcomes.red).toHaveLength(cases.red.length)

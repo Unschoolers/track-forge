@@ -29,7 +29,7 @@ export function createTrackSummary(options: TrackSummaryOptions): TrackSummaryPa
     : element('span', 'track-preview market-preview-unavailable', 'Preview unavailable')
   const copy = createTrackCardCopy(options.title, options.author, options.environmentId, options.authorAction)
   if (options.ghostTime) {
-    const ghost = element('span', `track-summary-ghost${options.ghostClass ? ' ' + options.ghostClass : ''}`, options.ghostTime)
+    const ghost = element('span', `track-summary-ghost${options.ghostClass ? ` ${options.ghostClass}` : ''}`, options.ghostTime)
     copy.append(ghost)
   }
   if (options.actions?.length) {

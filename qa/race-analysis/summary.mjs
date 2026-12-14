@@ -2,11 +2,11 @@ import { diagnoseTimeline } from './diagnostics.mjs'
 import { createHash } from 'node:crypto'
 
 function assert(valid, reason) {
-  if (!valid) throw new Error('Invalid Track Forge export: ' + reason)
+  if (!valid) throw new Error(`Invalid Track Forge export: ${reason}`)
 }
 const finite = (n) => typeof n === 'number' && Number.isFinite(n)
 const round = (n) => Math.round(n * 1000) / 1000
-const identity = (v) => (v.player ? 'player' : 'AI') + ':' + v.car
+const identity = (v) => `${v.player ? 'player' : 'AI'}:${v.car}`
 
 /** Read the original replay contract, including historical Simulation races. */
 export function replayRuleset(exported) {
@@ -70,7 +70,7 @@ export function groupHotspots(events, binSize = 50) {
   for (const event of events) {
     if (!interesting.has(event.type)) continue
     const bin = Math.floor(event.pathIndex / binSize)
-    const key = event.id + ':' + bin
+    const key = `${event.id}:${bin}`
     const group = groups.get(key) ?? {
       id: event.id, car: event.car, pathIndexFrom: bin * binSize,
       pathIndexTo: (bin + 1) * binSize - 1, counts: {}, times: [],
@@ -98,7 +98,7 @@ function validateFrames(frames, statsById) {
   for (const vehicle of frames[0].vehicles) {
     assert(vehicle && typeof vehicle.id === 'string' && vehicle.id.length > 0 &&
       typeof vehicle.car === 'string' && vehicle.car.length > 0, 'invalid vehicle in frame 0')
-    assert(!statsById.has(vehicle.id), 'duplicate vehicle ' + vehicle.id + ' in frame 0')
+    assert(!statsById.has(vehicle.id), `duplicate vehicle ${vehicle.id} in frame 0`)
     statsById.set(vehicle.id, createVehicleStats(vehicle))
   }
   assert(statsById.size > 0, 'no vehicles')
@@ -106,25 +106,25 @@ function validateFrames(frames, statsById) {
 }
 
 function validateFrame(frame, index, frames, statsById) {
-  assert(frame && finite(frame.t), 'invalid timestamp at frame ' + index)
-  if (index > 0) assert(frame.t >= frames[index - 1].t, 'nonmonotonic telemetry at frame ' + (index - 1))
-  assert(Array.isArray(frame.vehicles), 'missing vehicles in frame ' + index)
+  assert(frame && finite(frame.t), `invalid timestamp at frame ${index}`)
+  if (index > 0) assert(frame.t >= frames[index - 1].t, `nonmonotonic telemetry at frame ${index - 1}`)
+  assert(Array.isArray(frame.vehicles), `missing vehicles in frame ${index}`)
   const seen = new Set()
   for (const vehicle of frame.vehicles) validateFrameVehicle(vehicle, index, seen, statsById)
-  for (const id of statsById.keys()) assert(seen.has(id), 'missing vehicle ' + id + ' in frame ' + index)
+  for (const id of statsById.keys()) assert(seen.has(id), `missing vehicle ${id} in frame ${index}`)
 }
 
 function validateFrameVehicle(vehicle, index, seen, statsById) {
   assert(vehicle && typeof vehicle.id === 'string' && vehicle.id.length > 0,
-    'invalid vehicle in frame ' + index)
-  assert(!seen.has(vehicle.id), 'duplicate vehicle ' + vehicle.id + ' in frame ' + index)
+    `invalid vehicle in frame ${index}`)
+  assert(!seen.has(vehicle.id), `duplicate vehicle ${vehicle.id} in frame ${index}`)
   const initial = statsById.get(vehicle.id)
-  assert(initial, 'unexpected vehicle ' + vehicle.id + ' in frame ' + index)
+  assert(initial, `unexpected vehicle ${vehicle.id} in frame ${index}`)
   assert(vehicle.car === initial.car && (vehicle.player === true) === initial.player,
-    'changed vehicle identity ' + vehicle.id + ' in frame ' + index)
-  assert(finite(vehicle.speed), 'invalid speed for vehicle ' + vehicle.id + ' in frame ' + index)
+    `changed vehicle identity ${vehicle.id} in frame ${index}`)
+  assert(finite(vehicle.speed), `invalid speed for vehicle ${vehicle.id} in frame ${index}`)
   assert(vehicle.finishedAt === null || (finite(vehicle.finishedAt) && vehicle.finishedAt >= 0),
-    'invalid finish time for vehicle ' + vehicle.id + ' in frame ' + index)
+    `invalid finish time for vehicle ${vehicle.id} in frame ${index}`)
   seen.add(vehicle.id)
 }
 
@@ -292,7 +292,7 @@ export function compareRaces(before, after) {
   if (a.ruleset !== b.ruleset) warnings.push('Different handling rulesets (Arcade vs Simulation)')
   if (a.track.fingerprint !== b.track.fingerprint) warnings.push('Different track geometry/terrain')
   for (const key of ['difficulty', 'laps', 'mode', 'car']) {
-    if (a.setup?.[key] !== b.setup?.[key]) warnings.push('Different ' + key)
+    if (a.setup?.[key] !== b.setup?.[key]) warnings.push(`Different ${key}`)
   }
   if (JSON.stringify(a.setup?.gridPositions) !== JSON.stringify(b.setup?.gridPositions))
     warnings.push('Different physical starting grid')

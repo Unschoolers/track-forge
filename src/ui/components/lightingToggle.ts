@@ -39,11 +39,11 @@ export function updateLightingToggle(toggle: HTMLButtonElement, lighting: Lighti
 function paintFrame(layer: HTMLElement, lighting: LightingMode, index: number): void {
   const source = index === 0 ? opposite(lighting) : lighting
   const frame = index === 0 ? lastFrame : index
-  const key = source + ':' + frame
+  const key = `${source}:${frame}`
   if (layer.dataset.skyFrame === key) return
   layer.dataset.skyFrame = key
-  layer.style.backgroundImage = 'url("' + sheetFor(source) + '")'
-  layer.style.backgroundPosition = (frame % 4) * 100 / 3 + '% ' + Math.floor(frame / 4) * 50 + '%'
+  layer.style.backgroundImage = `url("${sheetFor(source)}")`
+  layer.style.backgroundPosition = `${(frame % 4) * 100 / 3}% ${Math.floor(frame / 4) * 50}%`
 }
 
 function opticsFor(lighting: LightingMode, horizon = false): GlassOptions {

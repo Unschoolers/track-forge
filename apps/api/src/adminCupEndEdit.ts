@@ -1,0 +1,61 @@
+import { adjustedCupWeekAt, adjustedCupWindow, shortenCupWindow, CUP_END_EDIT_BUFFER_MS, type CupCalendarAdjustment } from '../../../src/domain/race/cupCalendarAdjustment.js'
+import { isWeeklyCupId, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
+import type { ApiConfig } from './config.js'
+import { HttpError } from './http.js'
+import { activeCupWeek, readCalendarAdjustments, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
+import { changeCupLifecycle } from './cupLifecycleStore.js'
+import { lockCupForResult, readCupManifest } from './weeklyCupManifestStore.js'
+import { requireCupCalendarRelease } from './cupPublicationRelease.js'
+
+function decodeCommand(body: Record<string, unknown>) {
+  const { week, revision, expectedEnd, endsAt } = body
+  if (body.action !== 'edit-end-date' || body.confirmed !== true || !isWeeklyCupId(week) ||
+      typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
+      typeof expectedEnd !== 'number' || !Number.isSafeInteger(expectedEnd) ||
+      typeof endsAt !== 'number' || !Number.isSafeInteger(endsAt)) throw new HttpError(400, 'Confirm the selected active Cup and both end dates.')
+  return { week, revision, expectedEnd, endsAt }
+}
+function conflict(): never {
+  throw new HttpError(409, 'The Cup or calendar changed, or the new end is invalid. Refresh the calendar.')
+}
+
+async function activeSelection(config: ApiConfig, command: ReturnType<typeof decodeCommand>, now: number) {
+  if (await activeCupWeek(config, now) !== command.week) conflict()
+  const manifest = await readCupManifest(config, command.week, 'Strong')
+  if (!manifest || manifest.revision !== command.revision || manifest.admission === 'closed') conflict()
+  const selected = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
+    snapshot: manifest.snapshot, revision: manifest.revision })
+  // The first edit follows an already committed early advance, before its nominal start.
+  // This prevents a competing legacy advance operation from racing the initial anchor.
+  if (!selected.effectiveWindow || (!selected.calendarAdjusted && now >= selected.snapshot.startsAt)) conflict()
+  const current: CupCalendarAdjustment = { week: command.week, revision: command.revision, ...selected.effectiveWindow }
+  return current
+}
+
+/** One CAS publishes a new end and the entire derived future calendar. No
+ * score records, practice receipts, frozen courses or revision hashes change. */
+export async function editActiveCupEnd(config: ApiConfig, body: Record<string, unknown>, clock = Date.now) {
+  const command = decodeCommand(body)
+  requireCupCalendarRelease(body)
+  const now = clock()
+  const current = await activeSelection(config, command, now)
+  if (current.endsAt === command.endsAt) return current
+  if (current.endsAt !== command.expectedEnd) conflict()
+  const history = await readCalendarAdjustments(config)
+  if (!shortenCupWindow(history, current, command.endsAt, now)) conflict()
+  const next = await readCupManifest(config, current.week + 7, 'Strong')
+  if (next?.admission !== 'open') throw new HttpError(409, 'Initialize or publish the next Cup before shortening this Cup.')
+  // Freeze the active ruleset, even if no score has been published yet.
+  await lockCupForResult(config, current.week, current.revision, clock())
+  await changeCupLifecycle(config, WEEKLY_CUP_START, state => {
+    const existing = state.calendarAdjustments ?? []
+    const time = clock()
+    const activeWeek = adjustedCupWeekAt(existing, time)
+    const window = adjustedCupWindow(existing, current.week)
+    if (existing.length ? activeWeek !== current.week || window?.endsAt !== current.endsAt :
+        time >= current.week * 86400000 - CUP_END_EDIT_BUFFER_MS) return
+    const updated = shortenCupWindow(existing, current, command.endsAt, time)
+    return updated ? { ...state, calendarAdjustments: updated } : undefined
+  })
+  return { ...current, endsAt: command.endsAt }
+}

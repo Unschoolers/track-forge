@@ -20,7 +20,7 @@ function lobbyRoster(snapshot: LobbySnapshot, localSlot: ReturnType<NearbyRace['
 
 function lobbyPlayerName(player: LobbySnapshot['lobbyPlayers'][number], local: boolean): string {
   if (player.name) return player.name + (local ? ' (You)' : '')
-  return local ? 'You' : 'Player ' + (player.slot + 1)
+  return local ? 'You' : `Player ${player.slot + 1}`
 }
 
 function lobbyFeedback(snapshot: LobbySnapshot): string {
@@ -38,7 +38,7 @@ function lobbyMetadata(snapshot: LobbySnapshot): string[] {
     snapshot.lighting === 'night' ? 'Night race' : 'Day race',
     weatherDefinition(snapshot.weather).label,
     ...(snapshot.hostCar ? ['Host car'] : []),
-    ...(snapshot.cup ? ['Cup ' + (snapshot.cup.index + 1) + '/' + snapshot.cup.total] : []),
+    ...(snapshot.cup ? [`Cup ${snapshot.cup.index + 1}/${snapshot.cup.total}`] : []),
   ]
   return metadata
 }
@@ -50,13 +50,13 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   const heading = element('div', 'nearby-lobby-roster-header')
   const players = lobbyRoster(snapshot, localSlot)
   const accepted = players.filter(player => player.status === 'ready').length
-  const count = element('span', 'nearby-lobby-count', accepted + '/' + players.length + ' READY')
+  const count = element('span', 'nearby-lobby-count', `${accepted}/${players.length} READY`)
   count.setAttribute('role', 'status')
   count.dataset.pending = String(snapshot.readyPending || snapshot.unlockPending)
   heading.append(element('h3', 'setup-label', 'PLAYERS'), count)
   const roster = element('ol', 'nearby-lobby-players')
   for (const { player, local, car, status } of players) {
-    const row = element('li', 'nearby-lobby-player' + (local ? ' player' : ''))
+    const row = element('li', `nearby-lobby-player${local ? ' player' : ''}`)
     row.dataset.slot = String(player.slot)
     row.dataset.status = status
     const swatch = element('span', 'nearby-lobby-car-color')

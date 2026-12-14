@@ -79,7 +79,7 @@ it('aligns weekly collectible color with the four-car paint boost rotation', () 
   for (let index = 0; index < 12; index++) {
     const week = WEEKLY_CUP_START + index * 7
     expect(weeklyCup(week).car).toBe(featuredPaintCar(week))
-    expect(weeklyCup(week).reward).toBe(featuredPaintCar(week) + ':world-cup-racer')
+    expect(weeklyCup(week).reward).toBe(`${featuredPaintCar(week)}:world-cup-racer`)
   }
   expect(Array.from({ length: 9 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'yellow', 'yellow', 'green', 'red', 'blue', 'red', 'green', 'yellow'])
 })

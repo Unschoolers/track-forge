@@ -122,8 +122,10 @@ break
     if (!background) this.update({ ...this.state, weeklyCupMenu: { week, status: 'loading' } })
     try {
       const configuration = await this.fetchWeeklyConfiguration(cloud, undefined, controller.signal)
+      if (!this.weeklyStartCurrent(controller, overlay)) return
       if (background && this.sameWeeklyMenu(configuration)) return
-      const courses = overlay.view === 'weekly' ? [...(await this.loadWeeklyCourses(configuration, controller.signal)).values()] : []
+      // Ready means the complete frozen lineup is available, including on the hub.
+      const courses = [...(await this.loadWeeklyCourses(configuration, controller.signal)).values()]
       if (!this.weeklyStartCurrent(controller, overlay)) return
       this.assertWeeklyStartIdentity(configuration.snapshot.week, owner, epoch, cloud, configuration)
       this.update({ ...this.state, weeklyCupMenu: { week: configuration.snapshot.week, status: 'ready', configuration, courses } })
@@ -142,7 +144,8 @@ break
 
   private sameWeeklyMenu(configuration: WeeklyCupConfiguration): boolean {
     const menu = this.state.weeklyCupMenu
-    if (menu?.status !== 'ready' || menu.configuration.revision !== configuration.revision) return false
+    if (menu?.status !== 'ready' || menu.configuration.revision !== configuration.revision || menu.configuration.displayTitle !== configuration.displayTitle) return false
+    if (configuration.snapshot.trackIds.some(id => isRemoteCupCourseId(id) && !menu.courses.some(course => course.id === id))) return false
     const before = menu.configuration.effectiveWindow ?? menu.configuration.snapshot
     const after = configuration.effectiveWindow ?? configuration.snapshot
     return before.startsAt === after.startsAt && before.endsAt === after.endsAt
