@@ -1,4 +1,4 @@
-import { createSyncStore, currentSyncDocument, projection, metadata, newer, kinds, type Kind, type SyncStore, type SyncRow, type SyncDocument } from './personalSyncStore.js'
+import { createSyncStore, currentSyncDocument, projection, metadata, kinds, type Kind, type SyncStore, type SyncRow, type SyncDocument } from './personalSyncStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
@@ -8,6 +8,7 @@ import { isConflictError, isPreconditionFailedError } from './cosmosErrors.js'
 import { decodeContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
 import { readReceivedReplay } from './receivedReplay.js'
+import { withCosmosRetry } from './cosmosErrors.js'
 
 async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ key: string; content: string; baseHash?: string | null }> {
   const raw = await request.text()
@@ -59,44 +60,118 @@ async function getItem(store: SyncStore, id: string, key: string | null, origin:
   return response(200, { ...info, content }, origin)
 }
 
+interface ListingCursor { readonly currentAfter: string | null; readonly legacyAfter: string | null }
+const encodeListingCursor = (cursor: ListingCursor) => cursor.currentAfter === cursor.legacyAfter
+  ? `latest:${cursor.currentAfter}`
+  : `sync2:${Buffer.from(JSON.stringify(cursor)).toString('base64url')}`
+
+function decodeListingCursor(value: string | null): ListingCursor | null {
+  if (!value) return null
+  if (value.startsWith('latest:')) {
+    const key = value.slice(7)
+    if (!key || key.length > 512) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
+    return { currentAfter: key, legacyAfter: key }
+  }
+  if (!value.startsWith('sync2:') || value.length > 1400) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(value.slice(6))) throw new Error('Invalid cursor')
+    const parsed: unknown = JSON.parse(Buffer.from(value.slice(6), 'base64url').toString())
+    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid cursor')
+    const cursor = parsed as Partial<ListingCursor>
+    const validKey = (key: unknown) => key === null || (typeof key === 'string' && key.length > 0 && key.length <= 512)
+    if (!validKey(cursor.currentAfter) || !validKey(cursor.legacyAfter)) throw new Error('Invalid cursor')
+    return { currentAfter: cursor.currentAfter ?? null, legacyAfter: cursor.legacyAfter ?? null }
+  } catch {
+    throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
+  }
+}
+
+async function latestLegacy(store: SyncStore, key: string, recordQuery: (charge: number | undefined, rows: number) => void): Promise<SyncRow | undefined> {
+  const { container, scope, filter, partition, userId, kind } = store
+  const params = [...scope, { name: '@key', value: key }]
+  const candidates = await withCosmosRetry(() => container.items.query<SyncRow>({
+    query: `SELECT TOP 2 ${projection}${filter} AND c.key = @key AND NOT IS_DEFINED(c.schemaVersion) ORDER BY c.createdAt DESC`,
+    parameters: params,
+  }, { partitionKey: partition }).fetchAll())
+  recordQuery(candidates.requestCharge, candidates.resources.length)
+  const first = candidates.resources[0]
+  if (!first) return undefined
+  let row = first
+  if (candidates.resources[1]?.createdAt === first.createdAt) {
+    const tied = await withCosmosRetry(() => container.items.query<SyncRow>({
+      query: `SELECT TOP 1 ${projection}${filter} AND c.key = @key AND c.createdAt = @createdAt AND NOT IS_DEFINED(c.schemaVersion) ORDER BY c.id DESC`,
+      parameters: [...params, { name: '@createdAt', value: first.createdAt }],
+    }, { partitionKey: partition }).fetchAll())
+    recordQuery(tied.requestCharge, tied.resources.length)
+    row = tied.resources[0] ?? first
+  }
+  if (row) metadata(row, userId, kind)
+  return row
+}
+
 async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize: number, context: InvocationContext) {
   const { container, scope, filter, partition, userId, kind } = store
-  if (cursor && (!cursor.startsWith('latest:') || cursor.length > 519 || cursor.length === 7)) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
-  // Order by key so all versions of a key are contiguous across Cosmos pages.
-  // Finish a complete key before returning it; no payloads are read here.
-  const iterator = container.items.query<SyncRow>({
-    query: `SELECT ${projection}${filter}${cursor ? ' AND c.key > @after' : ''} ORDER BY c.key ASC`,
-    parameters: [...scope, ...(cursor ? [{ name: '@after', value: cursor.slice(7) }] : [])],
-  }, { partitionKey: partition, maxItemCount: 100 })
-  const latest = new Map<string, SyncRow>()
+  const parsedCursor = decodeListingCursor(cursor)
+  let requestCharge: number | null = 0
+  let queryCount = 0
+  let retrievedRows = 0
+  const recordQuery = (charge: number | undefined, rows: number) => {
+    queryCount++
+    retrievedRows += rows
+    requestCharge = requestCharge !== null && Number.isFinite(charge) ? requestCharge + (charge ?? 0) : null
+  }
+  const feed = async <T>(schema: 'current' | 'legacy', after: string | null) => {
+    const predicate = schema === 'current' ? ' AND c.schemaVersion = 2' : ' AND NOT IS_DEFINED(c.schemaVersion)'
+    const projectionSql = schema === 'current' ? `TOP ${pageSize + 1} ${projection}` : `DISTINCT TOP ${pageSize + 1} VALUE c.key`
+    const result = await withCosmosRetry(() => container.items.query<T>({
+      query: `SELECT ${projectionSql}${filter}${predicate}${after ? ' AND c.key > @after' : ''} ORDER BY c.key ASC`,
+      parameters: [...scope, ...(after ? [{ name: '@after', value: after }] : [])],
+    }, { partitionKey: partition }).fetchAll())
+    recordQuery(result.requestCharge, result.resources.length)
+    return result.resources
+  }
   const started = performance.now()
-  let cosmosPages = 0, retrievedRows = 0, requestCharge: number | null = 0
-  let more = false
-  do {
-    const page = await iterator.fetchNext()
-    cosmosPages++
-    retrievedRows += page.resources.length
-    requestCharge = requestCharge !== null && Number.isFinite(page.requestCharge) ? requestCharge + page.requestCharge : null
-    more = foldSyncPage(page.resources, latest, userId, kind, pageSize)
-  } while (!more && iterator.hasMoreResults())
-  const rows = [...latest.values()]
+  const [current, legacy] = await Promise.all([
+    feed<SyncRow>('current', parsedCursor?.currentAfter ?? null),
+    feed<string>('legacy', parsedCursor?.legacyAfter ?? null),
+  ])
+  let currentIndex = 0, legacyIndex = 0
+  let legacyLookups = 0
+  let currentAfter = parsedCursor?.currentAfter ?? null, legacyAfter = parsedCursor?.legacyAfter ?? null
+  const rows: SyncRow[] = []
+  // Both ordered feeds advance through the same global keyset. At each merge
+  // step every candidate at or before the selected key has been consumed or
+  // rejected, so the legacy cursor remains valid and no rejected key repeats.
+  while (rows.length < pageSize && (currentIndex < current.length || legacyIndex < legacy.length)) {
+    const currentRow = current[currentIndex]
+    const legacyKey = legacy[legacyIndex]
+    if (legacyKey !== undefined && (typeof legacyKey !== 'string' || !legacyKey || legacyKey.length > 512)) throw new Error('Invalid legacy sync key.')
+    if (currentRow && (legacyKey === undefined || currentRow.key <= legacyKey)) {
+      metadata(currentRow, userId, kind)
+      rows.push(currentRow)
+      currentAfter = legacyAfter = currentRow.key
+      currentIndex++
+      if (legacyKey === currentRow.key) legacyIndex++
+      continue
+    }
+    if (legacyKey !== undefined) {
+      legacyLookups++
+      const row = await latestLegacy(store, legacyKey, recordQuery)
+      if (row) rows.push(row)
+      currentAfter = legacyAfter = legacyKey
+      legacyIndex++
+    }
+  }
+  const more = currentIndex < current.length || legacyIndex < legacy.length ||
+    current.length === pageSize + 1 || legacy.length === pageSize + 1
   const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
   const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash,
     ...(row.retirementMigrated ? { migrated: true, ...(row.retirementReplay ? { replay: row.retirementReplay } : {}) } : {}) }] : [])
-  const last = rows.at(-1)
-  context.log?.('Personal sync listing metrics', { kind, pageSize, cosmosPages, retrievedRows,
-    returnedKeys: rows.length, requestCharge, durationMs: Math.round(performance.now() - started) })
-  return response(200, { items, ...(retirements.length ? { retirements } : {}), ...(more && last ? { cursor: `latest:${last.key}` } : {}) }, origin)
-}
-
-function foldSyncPage(rows: readonly SyncRow[], latest: Map<string, SyncRow>, userId: string, kind: SyncStore['kind'], pageSize: number): boolean {
-  for (const row of rows) {
-    metadata(row, userId, kind)
-    const previous = latest.get(row.key)
-    if (!previous && latest.size === pageSize) return true
-    if (newer(row, previous)) latest.set(row.key, row)
-  }
-  return false
+  context.log?.('Personal sync listing metrics', { kind, pageSize, currentCandidates: current.length, legacyKeys: legacy.length,
+    legacyLookups, retrievedRows, returnedKeys: rows.length,
+    queryCount, requestCharge, durationMs: Math.round(performance.now() - started) })
+  return response(200, { items, ...(retirements.length ? { retirements } : {}),
+    ...(more ? { cursor: encodeListingCursor({ currentAfter, legacyAfter }) } : {}) }, origin)
 }
 
 function validateSyncWrite(current: SyncDocument | null, previous: SyncRow | undefined,
@@ -140,8 +215,10 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   if (current && !etag) throw new Error('Current sync document has no ETag.')
   const document = currentSyncDocument(store, key, body.content, hash, previous)
   try {
-    if (etag) await container.item(document.id, partition).replace(document, { accessCondition: { type: 'IfMatch', condition: etag } })
-    else await container.items.create(document)
+    if (etag) await withCosmosRetry(() => container.item(document.id, partition).replace(document, {
+      accessCondition: { type: 'IfMatch', condition: etag },
+    }))
+    else await withCosmosRetry(() => container.items.create(document))
   } catch (error) {
     if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
     const committed = await readCurrent(key)
