@@ -789,3 +789,12 @@ it('sends the exact frozen Cup revision with publication without changing legacy
   expect(transport).toHaveBeenLastCalledWith(expect.stringContaining('cup-leaderboard?'),
     expect.objectContaining({ body: expect.stringContaining('"cupRevision":"' + revision + '"') }))
 })
+
+it('preserves the authoritative featured car from cloud inventory and rejects malformed metadata', async () => {
+  const progress = { ledger: newQuestLedger(Date.UTC(2026, 10, 30)), ownedOutfits: [], equippedOutfits: {}, revision: 1, legacyImported: true, featuredPaintCar: 'green' }
+  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: 'player', progress })))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  expect(await client.signIn()).toMatchObject({ progress: { featuredPaintCar: 'green' } })
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ userId: 'player', progress: { ...progress, featuredPaintCar: 'purple' } })))
+  await expect(client.refresh()).rejects.toThrow('Invalid cloud inventory response')
+})
