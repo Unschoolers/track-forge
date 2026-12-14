@@ -1,4 +1,4 @@
-name: Normalize API HTTP status constants once
+name: Normalize API HTTP status constants and verify
 on:
   push:
     branches: [quality/no-magic-numbers-or-eslint-directives]
