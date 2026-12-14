@@ -208,7 +208,7 @@ function readPublicationRun(store: CupStore, body: Record<string, unknown>) {
 }
 
 async function publishCup(store: CupStore, body: Record<string, unknown>) {
-  const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, configuration } = store
+  const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, now, configuration } = store
   const { run, name } = readPublicationRun(store, body)
   const creatorKey = creatorSafetyKey(userId)
   if (await safety.suspended(creatorKey)) throw new HttpError(403, 'Public publishing is suspended.')
