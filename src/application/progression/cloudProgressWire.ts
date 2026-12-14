@@ -33,6 +33,7 @@ import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestCl
 export interface CloudProgress {
   readonly driverProgress?: DriverProgressSnapshot
   readonly ledger: QuestLedger
+  readonly featuredPaintCar?: CarId
   readonly racerCards?: readonly RacerCardAward[]
   readonly avatarRewards?: readonly AvatarReward[]
   readonly ownedOutfits: readonly string[]
@@ -494,7 +495,7 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
       !validProgressRevision(value.revision) || typeof value.legacyImported !== 'boolean') return undefined
   const ledger = value.ledger
-  if (!validQuestLedger(ledger)) return undefined
+  if (!validQuestLedger(ledger) || (value.featuredPaintCar !== undefined && !isCarId(value.featuredPaintCar))) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
   const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
   if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
@@ -505,6 +506,7 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   const career = decodeOptionalCareer(value.driverProgress)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
+    ...(isCarId(value.featuredPaintCar) ? { featuredPaintCar: value.featuredPaintCar } : {}),
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}),
