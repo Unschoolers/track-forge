@@ -6,6 +6,7 @@ import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weekl
 import { digest } from './trackBackup.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./repository.js', () => ({ changeProgress: vi.fn() }))
 vi.mock('./progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn(), grantVintageSkin: vi.fn() }))
