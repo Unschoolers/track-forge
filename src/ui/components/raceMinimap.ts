@@ -104,31 +104,7 @@ export function createRaceMinimap(): {
 	}
 
 	function prepare(path: RoadPath, runId: number | undefined): void {
-		const points = samplePoints(path.points)
-		const projection = points.length > 0 ? mapProjection(points) : undefined
-		const nextSvg = svgElement('svg')
-		nextSvg.setAttribute('viewBox', `0 0 ${VIEW_SIZE} ${VIEW_SIZE}`)
-		nextSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-		nextSvg.setAttribute('role', 'img')
-		nextSvg.setAttribute('aria-label', 'Race minimap')
-		const nextRoute = svgElement('path')
-		nextRoute.setAttribute('data-kind', 'route')
-		nextRoute.setAttribute('aria-hidden', 'true')
-		if (points.length > 0 && projection) {
-			const commands = points.map((point, index) => {
-				const mapped = projection(point)
-				return `${index === 0 ? 'M' : 'L'}${mapped.x.toFixed(2)},${mapped.y.toFixed(2)}`
-			})
-			if (path.closed && points.length > 2) commands.push('Z')
-			nextRoute.setAttribute('d', commands.join(' '))
-		} else {
-			nextRoute.setAttribute('d', '')
-		}
-		const nextMarkerLayer = svgElement('g')
-		nextMarkerLayer.setAttribute('aria-hidden', 'true')
-		const nextPlayerLayer = svgElement('g')
-		nextPlayerLayer.setAttribute('aria-hidden', 'true')
-		nextSvg.append(nextRoute, nextMarkerLayer, nextPlayerLayer)
+		const { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection } = createMinimapLayers(path)
 		root.replaceChildren(nextSvg)
 		svg = nextSvg
 		route = nextRoute
@@ -150,56 +126,10 @@ export function createRaceMinimap(): {
 			return
 		let marker = markers.get(key)
 		if (!marker) {
-			let heading: SVGLineElement | undefined
-			if (kind === 'player') {
-				heading = svgElement('line')
-				heading.setAttribute('data-kind', 'heading')
-				heading.setAttribute('data-map-heading', '')
-				heading.setAttribute('aria-hidden', 'true')
-				heading.setAttribute('visibility', 'hidden')
-			}
-			const node = svgElement('circle')
-			node.setAttribute('data-kind', kind)
-			if (kind === 'player') node.setAttribute('data-map-player', '')
-			node.setAttribute('aria-hidden', 'true')
-			node.setAttribute(
-				'r',
-				kind === 'player' ? '3.4' : kind === 'ghost' ? '2.7' : '2.4',
-			)
-			const layer = kind === 'player' ? playerLayer : markerLayer
-			if (heading) layer.append(heading)
-			layer.append(node)
-			marker = { node, ...(heading ? { heading } : {}), x: NaN, y: NaN }
+			marker = createMinimapMarker(kind, markerLayer, playerLayer)
 			markers.set(key, marker)
 		}
-		const mapped = project(point)
-		if (mapped.x !== marker.x) {
-			setAttributeIfChanged(marker.node, 'cx', mapped.x.toFixed(2))
-			marker.x = mapped.x
-		}
-		if (mapped.y !== marker.y) {
-			setAttributeIfChanged(marker.node, 'cy', mapped.y.toFixed(2))
-			marker.y = mapped.y
-		}
-		if (!marker.heading) return
-		if (angle === undefined || !Number.isFinite(angle)) {
-			setAttributeIfChanged(marker.heading, 'visibility', 'hidden')
-			return
-		}
-		const headingLength = 8
-		const endX = Math.max(
-			0,
-			Math.min(VIEW_SIZE, mapped.x + Math.cos(angle) * headingLength),
-		)
-		const endY = Math.max(
-			0,
-			Math.min(VIEW_SIZE, mapped.y + Math.sin(angle) * headingLength),
-		)
-		setAttributeIfChanged(marker.heading, 'x1', mapped.x.toFixed(2))
-		setAttributeIfChanged(marker.heading, 'y1', mapped.y.toFixed(2))
-		setAttributeIfChanged(marker.heading, 'x2', endX.toFixed(2))
-		setAttributeIfChanged(marker.heading, 'y2', endY.toFixed(2))
-		setAttributeIfChanged(marker.heading, 'visibility', 'visible')
+		positionMinimapMarker(marker, project(point), angle)
 	}
 
 	function update(
@@ -224,35 +154,127 @@ export function createRaceMinimap(): {
 		}
 		setHidden(false)
 
-		const present = new Set<string>()
-		for (const vehicle of state.vehicles) {
-			const key = `vehicle:${vehicle.id}`
-			if (!finitePoint(vehicle)) continue
-			present.add(key)
-			updateMarker(
-				key,
-				vehicle.player ? 'player' : 'vehicle',
-				vehicle,
-				vehicle.player ? vehicle.angle : undefined,
-			)
-		}
-		nearby.forEach((pose, index) => {
-			const key = `nearby:${index}`
-			if (!finitePoint(pose)) return
-			present.add(key)
-			updateMarker(key, 'nearby', pose)
-		})
-		if (snapshot.ghost && finitePoint(snapshot.ghost)) {
-			present.add('ghost:saved')
-			updateMarker('ghost:saved', 'ghost', snapshot.ghost)
-		}
-		for (const [key, marker] of markers) {
-			if (present.has(key)) continue
-			marker.node.remove()
-			marker.heading?.remove()
-			markers.delete(key)
-		}
+		updateMinimapMarkers(state, nearby, snapshot.ghost, markers, updateMarker)
 	}
 
 	return { element: root, update }
+}
+
+function createMinimapLayers(path: RoadPath) {
+	const points = samplePoints(path.points)
+	const projection = points.length > 0 ? mapProjection(points) : undefined
+	const nextSvg = svgElement('svg')
+	nextSvg.setAttribute('viewBox', `0 0 ${VIEW_SIZE} ${VIEW_SIZE}`)
+	nextSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+	nextSvg.setAttribute('role', 'img')
+	nextSvg.setAttribute('aria-label', 'Race minimap')
+	const nextRoute = svgElement('path')
+	nextRoute.setAttribute('data-kind', 'route')
+	nextRoute.setAttribute('aria-hidden', 'true')
+	if (points.length > 0 && projection) {
+		const commands = points.map((point, index) => {
+			const mapped = projection(point)
+			return `${index === 0 ? 'M' : 'L'}${mapped.x.toFixed(2)},${mapped.y.toFixed(2)}`
+		})
+		if (path.closed && points.length > 2) commands.push('Z')
+		nextRoute.setAttribute('d', commands.join(' '))
+	} else {
+		nextRoute.setAttribute('d', '')
+	}
+	const nextMarkerLayer = svgElement('g')
+	nextMarkerLayer.setAttribute('aria-hidden', 'true')
+	const nextPlayerLayer = svgElement('g')
+	nextPlayerLayer.setAttribute('aria-hidden', 'true')
+	nextSvg.append(nextRoute, nextMarkerLayer, nextPlayerLayer)
+	return { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection }
+}
+
+function createMinimapMarker(kind: string, markerLayer: SVGGElement, playerLayer: SVGGElement): Marker {
+	let heading: SVGLineElement | undefined
+	if (kind === 'player') {
+		heading = svgElement('line')
+		heading.setAttribute('data-kind', 'heading')
+		heading.setAttribute('data-map-heading', '')
+		heading.setAttribute('aria-hidden', 'true')
+		heading.setAttribute('visibility', 'hidden')
+	}
+	const node = svgElement('circle')
+	node.setAttribute('data-kind', kind)
+	if (kind === 'player') node.setAttribute('data-map-player', '')
+	node.setAttribute('aria-hidden', 'true')
+	node.setAttribute(
+		'r',
+		kind === 'player' ? '3.4' : kind === 'ghost' ? '2.7' : '2.4',
+	)
+	const layer = kind === 'player' ? playerLayer : markerLayer
+	if (heading) layer.append(heading)
+	layer.append(node)
+	return { node, ...(heading ? { heading } : {}), x: NaN, y: NaN }
+}
+
+function positionMinimapMarker(marker: Marker, mapped: MapPoint, angle?: number): void {
+	if (mapped.x !== marker.x) {
+		setAttributeIfChanged(marker.node, 'cx', mapped.x.toFixed(2))
+		marker.x = mapped.x
+	}
+	if (mapped.y !== marker.y) {
+		setAttributeIfChanged(marker.node, 'cy', mapped.y.toFixed(2))
+		marker.y = mapped.y
+	}
+	if (!marker.heading) return
+	if (angle === undefined || !Number.isFinite(angle)) {
+		setAttributeIfChanged(marker.heading, 'visibility', 'hidden')
+		return
+	}
+	const headingLength = 8
+	const endX = Math.max(
+		0,
+		Math.min(VIEW_SIZE, mapped.x + Math.cos(angle) * headingLength),
+	)
+	const endY = Math.max(
+		0,
+		Math.min(VIEW_SIZE, mapped.y + Math.sin(angle) * headingLength),
+	)
+	setAttributeIfChanged(marker.heading, 'x1', mapped.x.toFixed(2))
+	setAttributeIfChanged(marker.heading, 'y1', mapped.y.toFixed(2))
+	setAttributeIfChanged(marker.heading, 'x2', endX.toFixed(2))
+	setAttributeIfChanged(marker.heading, 'y2', endY.toFixed(2))
+	setAttributeIfChanged(marker.heading, 'visibility', 'visible')
+}
+
+function updateMinimapMarkers(
+	state: NonNullable<RaceSessionSnapshot['state']>,
+	nearby: readonly GhostPose[],
+	ghost: RaceSessionSnapshot['ghost'],
+	markers: Map<string, Marker>,
+	updateMarker: (key: string, kind: string, point: Vector2, angle?: number) => void,
+): void {
+	const present = new Set<string>()
+	for (const vehicle of state.vehicles) {
+		const key = `vehicle:${vehicle.id}`
+		if (!finitePoint(vehicle)) continue
+		present.add(key)
+		updateMarker(
+			key,
+			vehicle.player ? 'player' : 'vehicle',
+			vehicle,
+			vehicle.player ? vehicle.angle : undefined,
+		)
+	}
+	nearby.forEach((pose, index) => {
+		const key = `nearby:${index}`
+		if (!finitePoint(pose)) return
+		present.add(key)
+		updateMarker(key, 'nearby', pose)
+	})
+	if (ghost && finitePoint(ghost)) {
+		present.add('ghost:saved')
+		updateMarker('ghost:saved', 'ghost', ghost)
+	}
+	for (const [key, marker] of markers) {
+		if (present.has(key)) continue
+		marker.node.remove()
+		marker.heading?.remove()
+		markers.delete(key)
+	}
 }
