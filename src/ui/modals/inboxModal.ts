@@ -27,6 +27,16 @@ interface InboxAccess {
   navigate(action: InboxAction): void
 }
 
+function mergeReadPage(rows: Map<string, InboxMessage>, page: InboxPage, message: InboxMessage): void {
+  if (!page.items.some(item => item.id === message.id)) {
+    rows.set(message.id, { ...message, readAt: Date.now() })
+    return
+  }
+  for (const item of page.items) {
+    if (rows.has(item.id)) rows.set(item.id, item)
+  }
+}
+
 function copy(message: InboxMessage): { title: string; description: string; action?: string } {
   const event = message.event
   switch (event.kind) {
@@ -332,9 +342,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         // Refresh the saturated unread count from the server instead of subtracting from 8+.
         const page = await access.list(undefined, abort.signal)
         if (!alive()) return
-        if (page.items.some(item => item.id === message.id)) {
-          for (const item of page.items) if (rows.has(item.id)) rows.set(item.id, item)
-        } else rows.set(message.id, { ...message, readAt: Date.now() })
+        mergeReadPage(rows, page, message)
         unread = page.unread
         access.changed(unread)
         showRows()

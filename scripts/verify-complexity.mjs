@@ -23,12 +23,25 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/ui/screens/raceHud.ts',
+  'src/ui/screens/raceHudControls.ts',
+  'src/ui/screens/raceHudCues.ts',
+  'src/ui/screens/raceHudDom.ts',
+  'src/ui/screens/raceHudFps.ts',
+  'src/ui/screens/raceHudHeader.ts',
   'src/application/multiplayer/nearbyRace.ts',
   'src/application/race/raceFeedback.ts',
   'src/application/race/raceResultRecorder.ts',
   'src/application/race/rankedRaceFlow.ts',
   'src/application/progression/personalSyncReconciliation.ts',
   'src/infrastructure/feedback/webAudioAdapter.ts',
+  'src/ui/modals/optionsModal.ts',
+  'src/ui/modals/optionsContracts.ts',
+  'src/ui/modals/optionsTabs.ts',
+  'src/ui/modals/optionsPreferences.ts',
+  'src/ui/modals/optionsAndroidUpdates.ts',
+  'src/ui/modals/optionsUpdates.ts',
+  'src/ui/modals/optionsUpdateShared.ts',
   'src/application/library/trackLibraryTransactions.ts',
   'src/ui/uiHost.ts',
   'qa/browser/weather-render-fixture.mjs',
@@ -41,6 +54,10 @@ const strictQualityPaths = [
   'qa/lanes/options.ts',
   'qa/lanes/emileRecovery.benchmark.ts',
   'qa/visual/race-sun.mjs',
+  'qa/optimization/jump-flight-matrix.mjs',
+  'qa/optimization/reliability.mjs',
+  'qa/optimization/balance/runner.mjs',
+  'qa/lanes/aiFourCarHardImprovements.benchmark.ts',
 ]
 
 function sourceFiles(paths = []) {
@@ -68,7 +85,7 @@ const checker = new ESLint({
         complexity: ['error', { max: limit, variant: 'classic' }],
         'max-lines': ['error', fileLineLimit],
         'max-lines-per-function': ['warn', { max: 80, skipBlankLines: true, skipComments: true }],
-        'max-depth': ['warn', 3],
+        'max-depth': ['error', 3],
         'max-params': ['warn', 5],
         'max-nested-callbacks': ['error', 3],
         'no-restricted-syntax': ['error', { selector: 'TSAnyKeyword', message: 'Use a precise type or unknown with narrowing instead of any.' }],
@@ -78,7 +95,6 @@ const checker = new ESLint({
       files: strictQualityPaths.map(path => sourceExtension.test(path) ? path : `${path}/**`),
       rules: {
         'max-lines-per-function': 'error',
-        'max-depth': 'error',
         'max-params': 'error',
       },
     },
@@ -124,10 +140,11 @@ function isAdvisory(message) {
 // Verify the actual ESLint configuration and the same classification used
 // by the scan. Advisory and blocking rules must retain their intended severity.
 const [probe] = await checker.lintText(
-  'function example(a: any, b: number, c: number, d: number, e: number, f: number) {}\na(() => b(() => c(() => d(() => {}))))',
+  'function example(a: any, b: number, c: number, d: number, e: number, f: number) { if (a) { if (b) { if (c) { if (d) { return e } } } } }\na(() => b(() => c(() => d(() => {}))))',
   { filePath: 'src/quality-probe.ts' },
 )
 if (!probe?.messages.some(message => message.ruleId === 'max-params' && isAdvisory(message)) ||
+    !probe.messages.some(message => message.ruleId === 'max-depth' && message.severity === 2) ||
     !probe.messages.some(message => message.ruleId === 'no-restricted-syntax' && !isAdvisory(message)) ||
     !probe.messages.some(message => message.ruleId === 'max-nested-callbacks' && !isAdvisory(message)) ||
     probe.messages.some(message => message.fatal)) {

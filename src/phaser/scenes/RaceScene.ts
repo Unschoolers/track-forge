@@ -715,21 +715,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private updateTerrainVisibility(viewport: WorldBounds): void {
-    if (this.terrainChunks.length) {
-      const next = terrainVisibilityWindow(viewport, this.terrainVisibilityBounds)
-      if (next) {
-        this.terrainVisibilityBounds = next
-        this.hillBatches = this.hillPrimitives = this.waterBatches = this.waterPrimitives = 0
-        for (const { graphics, bounds, hill, primitives } of this.terrainChunks) {
-          const visible = terrainChunkVisible(bounds, next)
-          if (graphics.visible !== visible) graphics.setVisible(visible)
-          if (visible) {
-            if (hill) { this.hillBatches++; this.hillPrimitives += primitives }
-            else { this.waterBatches++; this.waterPrimitives += primitives }
-          }
-        }
-      }
-    }
+    this.updateTerrainChunkVisibility(viewport)
     const nextStaticWindow = terrainVisibilityWindow(viewport, this.staticGraphicsVisibilityBounds)
     if (nextStaticWindow) {
       this.staticGraphicsVisibilityBounds = nextStaticWindow
@@ -748,6 +734,21 @@ export class RaceScene extends Phaser.Scene {
         if (graphics.visible !== visible) graphics.setVisible(visible)
         if (visible) { this.bridgeBatches++; this.bridgePrimitives += primitives }
       }
+    }
+  }
+
+  private updateTerrainChunkVisibility(viewport: WorldBounds): void {
+    if (!this.terrainChunks.length) return
+    const next = terrainVisibilityWindow(viewport, this.terrainVisibilityBounds)
+    if (!next) return
+    this.terrainVisibilityBounds = next
+    this.hillBatches = this.hillPrimitives = this.waterBatches = this.waterPrimitives = 0
+    for (const { graphics, bounds, hill, primitives } of this.terrainChunks) {
+      const visible = terrainChunkVisible(bounds, next)
+      if (graphics.visible !== visible) graphics.setVisible(visible)
+      if (!visible) continue
+      if (hill) { this.hillBatches++; this.hillPrimitives += primitives }
+      else { this.waterBatches++; this.waterPrimitives += primitives }
     }
   }
 

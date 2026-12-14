@@ -77,6 +77,14 @@ export interface SceneControllerPort {
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
 }
 
+function collectTerrainPreviewCells(regions: ReturnType<typeof buildTerrainPreviewRegions>): Map<string, TerrainCell> {
+  const cells = new Map<string, TerrainCell>()
+  for (const region of regions) {
+    for (const cell of region.terrain.cells) cells.set(`${cell.column}:${cell.row}`, cell)
+  }
+  return cells
+}
+
 export class EditorScene extends Phaser.Scene {
   private groundRenderer: GroundTextureRenderer | undefined
   private environmentSceneryRenderer: SceneryRenderer | undefined
@@ -672,10 +680,7 @@ export class EditorScene extends Phaser.Scene {
       if (regions.length === 0) {
         this.terrainPreviewImpacts = []
       } else {
-        const candidateCells = new Map<string, TerrainCell>()
-        for (const region of regions) {
-          for (const cell of region.terrain.cells) candidateCells.set(`${cell.column}:${cell.row}`, cell)
-        }
+        const candidateCells = collectTerrainPreviewCells(regions)
         const candidate = this.geometry.get({
           routeKind: snapshot.editor.routeKind,
           points: snapshot.editor.points,
