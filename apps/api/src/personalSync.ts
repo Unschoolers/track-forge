@@ -60,30 +60,13 @@ async function getItem(store: SyncStore, id: string, key: string | null, origin:
   return response(200, { ...info, content }, origin)
 }
 
-interface ListingCursor { readonly currentAfter: string | null; readonly legacyAfter: string | null }
-const encodeListingCursor = (cursor: ListingCursor) => cursor.currentAfter === cursor.legacyAfter
-  ? `latest:${cursor.currentAfter}`
-  : `sync2:${Buffer.from(JSON.stringify(cursor)).toString('base64url')}`
+const encodeListingCursor = (key: string) => `latest:${key}`
 
-function decodeListingCursor(value: string | null): ListingCursor | null {
+function decodeListingCursor(value: string | null): string | null {
   if (!value) return null
-  if (value.startsWith('latest:')) {
-    const key = value.slice(7)
-    if (!key || key.length > 512) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
-    return { currentAfter: key, legacyAfter: key }
-  }
-  if (!value.startsWith('sync2:') || value.length > 1400) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
-  try {
-    if (!/^[A-Za-z0-9_-]+$/.test(value.slice(6))) throw new Error('Invalid cursor')
-    const parsed: unknown = JSON.parse(Buffer.from(value.slice(6), 'base64url').toString())
-    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid cursor')
-    const cursor = parsed as Partial<ListingCursor>
-    const validKey = (key: unknown) => key === null || (typeof key === 'string' && key.length > 0 && key.length <= 512)
-    if (!validKey(cursor.currentAfter) || !validKey(cursor.legacyAfter)) throw new Error('Invalid cursor')
-    return { currentAfter: cursor.currentAfter ?? null, legacyAfter: cursor.legacyAfter ?? null }
-  } catch {
-    throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
-  }
+  const key = value.startsWith('latest:') ? value.slice(7) : ''
+  if (!key || key.length > 512) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
+  return key
 }
 
 async function latestLegacy(store: SyncStore, key: string, recordQuery: (charge: number | undefined, rows: number) => void): Promise<SyncRow | undefined> {
@@ -109,29 +92,61 @@ async function latestLegacy(store: SyncStore, key: string, recordQuery: (charge:
   return row
 }
 
-async function mergeListingFeeds(
-  store: SyncStore,
-  { current, legacy }: { current: readonly SyncRow[]; legacy: readonly string[] },
-  parsedCursor: ListingCursor,
-  pageSize: number,
-  recordQuery: (charge: number | undefined, rows: number) => void,
-) {
-  const { userId, kind } = store
-  let currentIndex = 0, legacyIndex = 0
-  let legacyLookups = 0
-  let currentAfter = parsedCursor.currentAfter, legacyAfter = parsedCursor.legacyAfter
+interface ListingMetrics { requestCharge: number | null; queryCount: number; retrievedRows: number }
+interface ListingFeed<T> { readonly rows: readonly T[]; readonly more: boolean }
+type ListingFeedKind = 'current' | 'legacy'
+interface ListingMergeInput {
+  readonly store: SyncStore
+  readonly current: ListingFeed<SyncRow>
+  readonly legacy: ListingFeed<string>
+  readonly after: string | null
+  readonly userId: string
+  readonly kind: Kind
+  readonly pageSize: number
+  readonly recordQuery: (charge: number | undefined, rows: number) => void
+}
+
+function recordListingQuery(metrics: ListingMetrics, charge: number | undefined, rows: number): void {
+  metrics.queryCount++
+  metrics.retrievedRows += rows
+  metrics.requestCharge = metrics.requestCharge !== null && Number.isFinite(charge)
+    ? metrics.requestCharge + (charge ?? 0) : null
+}
+
+async function readListingFeed<T>(store: SyncStore, kind: ListingFeedKind, after: string | null,
+  pageSize: number, metrics: ListingMetrics): Promise<ListingFeed<T>> {
+  const { container, scope, filter, partition } = store
+  const current = kind === 'current'
+  const select = current ? `TOP ${pageSize + 1} ${projection}` : 'DISTINCT VALUE c.key'
+  const predicate = current ? ' AND IS_DEFINED(c.schemaVersion)' : ' AND NOT IS_DEFINED(c.schemaVersion)'
+  const iterator = container.items.query<T>({
+    query: `SELECT ${select}${filter}${predicate}${after ? ' AND c.key > @after' : ''} ORDER BY c.key ASC`,
+    parameters: [...scope, ...(after ? [{ name: '@after', value: after }] : [])],
+  }, { partitionKey: partition, maxItemCount: pageSize + 1 })
+  const rows: T[] = []
+  while (rows.length <= pageSize && iterator.hasMoreResults()) {
+    const page = await withCosmosRetry(() => iterator.fetchNext())
+    const resources = page.resources ?? []
+    recordListingQuery(metrics, page.requestCharge, resources.length)
+    rows.push(...resources)
+  }
+  return { rows, more: rows.length > pageSize || iterator.hasMoreResults() }
+}
+
+async function mergeListingFeeds({ store, current, legacy, after, userId, kind, pageSize, recordQuery }: ListingMergeInput):
+Promise<{ rows: SyncRow[]; after: string | null; more: boolean; legacyLookups: number }> {
+  let currentIndex = 0, legacyIndex = 0, legacyLookups = 0
   const rows: SyncRow[] = []
-  // Both ordered feeds advance through the same global keyset. At each merge
-  // step every candidate at or before the selected key has been consumed or
-  // rejected, so the legacy cursor remains valid and no rejected key repeats.
-  while (rows.length < pageSize && (currentIndex < current.length || legacyIndex < legacy.length)) {
-    const currentRow = current[currentIndex]
-    const legacyKey = legacy[legacyIndex]
+  // Both ordered feeds share the keyset cursor: every candidate at or before
+  // an emitted key has already been consumed or rejected in the merged order.
+  while (rows.length < pageSize && (currentIndex < current.rows.length || legacyIndex < legacy.rows.length)) {
+    const currentRow = current.rows[currentIndex]
+    const legacyKey = legacy.rows[legacyIndex]
     if (legacyKey !== undefined && (typeof legacyKey !== 'string' || !legacyKey || legacyKey.length > 512)) throw new Error('Invalid legacy sync key.')
     if (currentRow && (legacyKey === undefined || currentRow.key <= legacyKey)) {
       metadata(currentRow, userId, kind)
       rows.push(currentRow)
-      currentAfter = legacyAfter = currentRow.key
+      after = currentRow.key
       currentIndex++
       if (legacyKey === currentRow.key) legacyIndex++
       continue
@@ -140,52 +155,32 @@ async function mergeListingFeeds(
       legacyLookups++
       const row = await latestLegacy(store, legacyKey, recordQuery)
       if (row) rows.push(row)
-      currentAfter = legacyAfter = legacyKey
+      after = legacyKey
       legacyIndex++
     }
   }
-  const more = currentIndex < current.length || legacyIndex < legacy.length ||
-    current.length === pageSize + 1 || legacy.length === pageSize + 1
-  return { rows, more, currentAfter, legacyAfter, legacyLookups }
+  return { rows, after, legacyLookups, more: current.more || legacy.more || currentIndex < current.rows.length || legacyIndex < legacy.rows.length }
 }
 
 async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize: number, context: InvocationContext) {
-  const { container, scope, filter, partition, userId, kind } = store
-  const parsedCursor = decodeListingCursor(cursor) ?? { currentAfter: null, legacyAfter: null }
-  let requestCharge: number | null = 0
-  let queryCount = 0
-  let retrievedRows = 0
-  const recordQuery = (charge: number | undefined, rows: number) => {
-    queryCount++
-    retrievedRows += rows
-    requestCharge = requestCharge !== null && Number.isFinite(charge) ? requestCharge + (charge ?? 0) : null
-  }
-  const feed = async <T>(schema: 'current' | 'legacy', after: string | null) => {
-    const predicate = schema === 'current' ? ' AND c.schemaVersion = 2' : ' AND NOT IS_DEFINED(c.schemaVersion)'
-    const projectionSql = schema === 'current' ? `TOP ${pageSize + 1} ${projection}` : `DISTINCT TOP ${pageSize + 1} VALUE c.key`
-    const result = await withCosmosRetry(() => container.items.query<T>({
-      query: `SELECT ${projectionSql}${filter}${predicate}${after ? ' AND c.key > @after' : ''} ORDER BY c.key ASC`,
-      parameters: [...scope, ...(after ? [{ name: '@after', value: after }] : [])],
-    }, { partitionKey: partition }).fetchAll())
-    recordQuery(result.requestCharge, result.resources.length)
-    return result.resources
-  }
+  const { userId, kind } = store
+  let after = decodeListingCursor(cursor)
+  const metrics: ListingMetrics = { requestCharge: 0, queryCount: 0, retrievedRows: 0 }
+  const recordQuery = (charge: number | undefined, rows: number) => recordListingQuery(metrics, charge, rows)
   const started = performance.now()
   const [current, legacy] = await Promise.all([
-    feed<SyncRow>('current', parsedCursor.currentAfter),
-    feed<string>('legacy', parsedCursor.legacyAfter),
+    readListingFeed<SyncRow>(store, 'current', after, pageSize, metrics),
+    readListingFeed<string>(store, 'legacy', after, pageSize, metrics),
   ])
-  const { rows, more, currentAfter, legacyAfter, legacyLookups } = await mergeListingFeeds(
-    store, { current, legacy }, parsedCursor, pageSize, recordQuery,
-  )
-  const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
-  const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash,
+  const merged = await mergeListingFeeds({ store, current, legacy, after, userId, kind, pageSize, recordQuery })
+  const items = merged.rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
+  const retirements = merged.rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash,
     ...(row.retirementMigrated ? { migrated: true, ...(row.retirementReplay ? { replay: row.retirementReplay } : {}) } : {}) }] : [])
-  context.log?.('Personal sync listing metrics', { kind, pageSize, currentCandidates: current.length, legacyKeys: legacy.length,
-    legacyLookups, retrievedRows, returnedKeys: rows.length,
-    queryCount, requestCharge, durationMs: Math.round(performance.now() - started) })
+  context.log?.('Personal sync listing metrics', { kind, pageSize, currentCandidates: current.rows.length, legacyKeys: legacy.rows.length,
+    legacyLookups: merged.legacyLookups, retrievedRows: metrics.retrievedRows, returnedKeys: merged.rows.length,
+    queryCount: metrics.queryCount, requestCharge: metrics.requestCharge, durationMs: Math.round(performance.now() - started) })
   return response(200, { items, ...(retirements.length ? { retirements } : {}),
-    ...(more ? { cursor: encodeListingCursor({ currentAfter, legacyAfter }) } : {}) }, origin)
+    ...(merged.more && merged.after ? { cursor: encodeListingCursor(merged.after) } : {}) }, origin)
 }
 
 function validateSyncWrite(current: SyncDocument | null, previous: SyncRow | undefined,
