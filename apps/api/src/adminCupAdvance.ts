@@ -18,6 +18,16 @@ function confirmation(body: Record<string, unknown>) {
   const { week, previousRevision, nextRevision } = body
   return { week, previousRevision, nextRevision, token: digest(JSON.stringify([week, previousRevision, nextRevision])).slice(0, 32) }
 }
+async function confirmedSelections(config: ApiConfig, expected: ReturnType<typeof confirmation>) {
+  const { week } = expected
+  const [current, next] = await Promise.all([readCupManifest(config, week), readCupManifest(config, week + 7)])
+  const legacy = current ? undefined : historicalCupManifest(week)
+  const previous = current ?? legacy
+  if (!previous || current?.admission === 'closed' || next?.admission !== 'open' ||
+      previous.revision !== expected.previousRevision || next.revision !== expected.nextRevision)
+    throw new HttpError(409, 'Cup selection changed. Review the current and next Cup again.')
+  return { previous, next, legacy }
+}
 async function freezeStandings(config: ApiConfig, week: number, car: string): Promise<readonly number[]> {
   const result = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<number>({
     query: 'SELECT TOP ' + (MAX_FROZEN_CUP_TIMES + 1) + ' VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC',
@@ -44,12 +54,7 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
   const initial = observed?.state ?? newCupLifecycle(week)
   const reserved = reserveCupAdvance(initial, token)
   if (!reserved) throw new HttpError(409, 'Cup writes are in progress or the Cup already advanced.')
-  const [current, next] = await Promise.all([readCupManifest(config, week), readCupManifest(config, week + 7)])
-  const legacy = current ? undefined : historicalCupManifest(week)
-  const previous = current ?? legacy
-  if (!previous || current?.admission === 'closed' || next?.admission !== 'open' ||
-      previous.revision !== expected.previousRevision || next.revision !== expected.nextRevision)
-    throw new HttpError(409, 'Cup selection changed. Review the current and next Cup again.')
+  const { previous, next, legacy } = await confirmedSelections(config, expected)
   const times = await freezeStandings(config, week, previous.snapshot.car)
   const cutoff = clock()
   ensureEarlyWindow(week, cutoff)

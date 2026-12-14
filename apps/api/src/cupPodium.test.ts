@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from './cloudCosmos.js'
 import { changeProgress } from './repository.js'
 import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin } from './progress.js'
-import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, WITHDRAWN_CUP_RANK } from './cupPodium.js'
+import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, frozenCupCounts, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { digest } from './trackBackup.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
@@ -226,4 +226,11 @@ it('does not grant podium rewards while a durable score reservation is unresolve
   addResult('first', 100)
   await expect(settlePodium(config, 'first', week, 'normal', close)).rejects.toThrow('finalized')
   expect(awards.size).toBe(0)
+})
+
+it('keeps tied ranks and the original entrant count from the anonymous closure snapshot', () => {
+  const times = [100, 200, 200, 400]
+  expect(frozenCupCounts(times, 200)).toEqual({ entrants: 4, faster: 1 })
+  expect(frozenCupCounts(times, 400)).toEqual({ entrants: 4, faster: 3 })
+  expect(() => frozenCupCounts(times, 300)).toThrow('missing from frozen')
 })

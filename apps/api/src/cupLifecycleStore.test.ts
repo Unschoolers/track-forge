@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { commitCupAdvance, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '../../../src/domain/race/cupLifecycle.js'
-import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
+import { changeCupLifecycle, readCupLifecycle, commitCupLifecycleSnapshot } from './cupLifecycleStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 
@@ -18,6 +18,7 @@ let etag = 0
 const read = vi.fn()
 const create = vi.fn()
 const replace = vi.fn()
+const batch = vi.fn()
 function persist(row: Record<string, unknown>) { stored = structuredClone({ ...row, _etag: String(++etag) }) }
 beforeEach(() => {
   stored = undefined
@@ -32,7 +33,7 @@ beforeEach(() => {
     if (stored?._etag !== options.accessCondition.condition) throw { code: 412 }
     persist(row)
   })
-  vi.mocked(cosmosContainer).mockReturnValue({ items: { create }, item: () => ({ read, replace }) } as unknown as ReturnType<typeof cosmosContainer>)
+  vi.mocked(cosmosContainer).mockReturnValue({ items: { create, batch }, item: () => ({ read, replace }) } as unknown as ReturnType<typeof cosmosContainer>)
 })
 it('serializes a racing result reservation and early closure on the same conditional record', async () => {
   const results = await Promise.allSettled([
@@ -61,4 +62,25 @@ it('fails closed on corrupt success and denied reads instead of creating a fresh
   read.mockRejectedValueOnce({ code: 403 })
   await expect(readCupLifecycle(config, week)).rejects.toEqual({ code: 403 })
   expect(create).not.toHaveBeenCalled()
+})
+
+it('commits a frozen closure with an optimistic batch, and rejects a completed intervening writer', async () => {
+  await changeCupLifecycle(config, week, state => reserveCupWriter(state, writer))
+  await changeCupLifecycle(config, week, state => releaseCupWriter(state, writer.token))
+  const observed = (await readCupLifecycle(config, week))!
+  const closed = commitCupAdvance(reserveCupAdvance(observed.state, owner)!, owner, plan, [100, 100, 200])!
+  batch.mockImplementation(async (operations: { ifMatch?: string; resourceBody: Record<string, unknown> }[]) => {
+    const op = operations[0]!
+    if (op.ifMatch !== stored?._etag) return { result: [{ statusCode: 412 }] }
+    persist(op.resourceBody)
+    return { result: [{ statusCode: 200 }] }
+  })
+  await changeCupLifecycle(config, week, state => reserveCupWriter(state, writer))
+  await changeCupLifecycle(config, week, state => releaseCupWriter(state, writer.token))
+  await expect(commitCupLifecycleSnapshot(config, observed, closed)).rejects.toMatchObject({ status: 409 })
+  expect((await readCupLifecycle(config, week))?.state.committed).toBeNull()
+  const fresh = (await readCupLifecycle(config, week))!
+  await commitCupLifecycleSnapshot(config, fresh, closed)
+  expect((await readCupLifecycle(config, week))?.state.committed?.frozenTimes).toEqual([100, 100, 200])
+  await expect(commitCupLifecycleSnapshot(config, fresh, closed)).resolves.toBeUndefined()
 })

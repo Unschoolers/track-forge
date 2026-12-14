@@ -107,6 +107,7 @@ it('fails closed when the persisted revision does not match its snapshot', async
   const original = await createFutureCupManifest(config, cup, before)
   const corrupted: CupManifest = { ...original, snapshot: changed }
   save(corrupted)
+  replace.mockClear()
   await expect(readCupManifest(config, week)).rejects.toThrow('Invalid stored Cup manifest')
   await expect(lockCupForResult(config, week, original.revision, active)).rejects.toThrow('Invalid stored Cup manifest')
   expect(replace).not.toHaveBeenCalled()
@@ -137,6 +138,7 @@ it('archives only closed legacy weeks and preserves the authoritative existing m
   expect(archived).toMatchObject(historicalCupManifest(week - 7))
   expect(await archiveClosedLegacyCup(config, week - 7, active)).toEqual(archived)
   const managed = await createFutureCupManifest(config, changed, before)
+  replace.mockClear()
   expect(await archiveClosedLegacyCup(config, week, cup.endsAt)).toMatchObject(managed)
   expect(replace).not.toHaveBeenCalled()
 })
