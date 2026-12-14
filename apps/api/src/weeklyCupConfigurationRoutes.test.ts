@@ -1,0 +1,56 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
+import { decodeWeeklyCupConfiguration } from '../../../src/domain/race/weeklyCupConfiguration.js'
+import { gameUser } from './auth.js'
+import { HttpError } from './http.js'
+import { historicalCupManifest } from './historicalCupManifest.js'
+import { weeklyCupConfigurationHandler } from './weeklyCupConfigurationRoutes.js'
+
+vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('./config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
+const context = { error: vi.fn() } as unknown as InvocationContext
+const request = (week?: string, method = 'GET', origin?: string) => ({
+  method, headers: new Headers(origin ? { origin } : {}),
+  query: new URLSearchParams(week === undefined ? {} : { week }),
+}) as unknown as HttpRequest
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-14T00:00:00Z'))
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', 'https://game.example')
+  vi.mocked(gameUser).mockResolvedValue('111')
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.resetAllMocks() })
+
+it('serves the exact current configuration at the UTC rollover, with a stable revision', async () => {
+  const result = await weeklyCupConfigurationHandler(request(), context)
+  expect(result.status).toBe(200)
+  const config = decodeWeeklyCupConfiguration(result.jsonBody)
+  expect(config).toEqual({ schemaVersion: 1, source: 'bundled',
+    revision: historicalCupManifest(WEEKLY_CUP_START + 14).revision, snapshot: weeklyCup(WEEKLY_CUP_START + 14) })
+  vi.setSystemTime(new Date('2026-12-13T23:59:59.999Z'))
+  const previous = await weeklyCupConfigurationHandler(request(), context)
+  expect(decodeWeeklyCupConfiguration(previous.jsonBody)?.snapshot).toEqual(weeklyCup(WEEKLY_CUP_START + 7))
+})
+
+it('returns a historical revision without revealing future Cup configurations', async () => {
+  const historic = await weeklyCupConfigurationHandler(request(String(WEEKLY_CUP_START + 7)), context)
+  expect(historic.status).toBe(200)
+  expect(decodeWeeklyCupConfiguration(historic.jsonBody)?.snapshot.extraReward).toEqual({ skinId: 'yellow:vintage', topRank: 3 })
+  for (const invalid of [String(WEEKLY_CUP_START + 21), String(WEEKLY_CUP_START + 1), 'bad', '0' + WEEKLY_CUP_START])
+    expect((await weeklyCupConfigurationHandler(request(invalid), context)).status).toBe(400)
+})
+
+it('requires game authentication, valid origin and read-only methods', async () => {
+  expect((await weeklyCupConfigurationHandler(request(undefined, 'OPTIONS', 'https://game.example'), context)).status).toBe(204)
+  expect((await weeklyCupConfigurationHandler(request(undefined, 'POST'), context)).status).toBe(405)
+  expect((await weeklyCupConfigurationHandler(request(undefined, 'GET', 'https://other.example'), context)).status).toBe(403)
+  expect(gameUser).not.toHaveBeenCalled()
+  vi.mocked(gameUser).mockRejectedValueOnce(new HttpError(401, 'Sign in.'))
+  expect((await weeklyCupConfigurationHandler(request(), context)).status).toBe(401)
+  vi.mocked(gameUser).mockRejectedValueOnce(new HttpError(426, 'Update.'))
+  expect((await weeklyCupConfigurationHandler(request(), context)).status).toBe(426)
+})
