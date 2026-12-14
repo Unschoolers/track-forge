@@ -63,6 +63,12 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   return content
 }
 
+function paintOddsLabel(rarity: string | undefined, rate: number | undefined, accessible = false): string {
+  if (!rarity) return 'Legacy'
+  if (rate === undefined) return rarity
+  return accessible ? `${rarity}, ${rate}% per car` : `${rarity} · ${rate}%`
+}
+
 function paintChoice(car: CarId, paint: PaintColor, snapshot: QuestSnapshot,
   select: (car: CarId, paint: PaintChoice) => void): HTMLButtonElement {
   const { ledger } = snapshot
@@ -81,7 +87,7 @@ function paintChoice(car: CarId, paint: PaintColor, snapshot: QuestSnapshot,
   action.style.setProperty('--paint-swatch', entry.swatch)
   action.dataset.paintState = equipped ? 'equipped' : owned ? 'owned' : affordable ? 'available' : 'locked'
   action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
-    element('span', 'garage-paint-rarity', rarity ? `${rarity}${rate === undefined ? '' : ' · ' + rate + '%'}` : 'Legacy'))
+    element('span', 'garage-paint-rarity', paintOddsLabel(rarity, rate)))
   if (!owned) {
     action.append(element('span', 'garage-paint-count', `${ledger.inventory[paint]}/${cost} cans`))
     if (cost !== undefined) {
@@ -93,7 +99,7 @@ function paintChoice(car: CarId, paint: PaintColor, snapshot: QuestSnapshot,
     }
   }
   action.append(element('span', 'garage-paint-state', equipped ? '✓ Equipped · Tap to remove' : owned ? 'Owned · Equip' : affordable ? 'Unlock & equip' : 'Locked'))
-  action.setAttribute('aria-label', `${entry.label}, ${rarity ? `${rarity}${rate === undefined ? '' : ', ' + rate + '% per car'}` : 'Legacy'}, ${equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
+  action.setAttribute('aria-label', `${entry.label}, ${paintOddsLabel(rarity, rate, true)}, ${equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
   action.setAttribute('aria-pressed', String(equipped))
   action.disabled = Boolean(snapshot.readOnly) || (!equipped && !owned && !affordable)
   return action
