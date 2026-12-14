@@ -1,0 +1,106 @@
+import { isWeeklyCupId, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { decodeCupSnapshot, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import type { ApiConfig } from './config.js'
+import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
+import { cupSnapshotRevision, cupWeekPartition, type HistoricalCupManifest } from './historicalCupManifest.js'
+import { HttpError } from './http.js'
+
+type Admission = 'open' | 'locked' | 'closed'
+export type CupManifest = Omit<HistoricalCupManifest, 'admission'> & { readonly admission: Admission }
+type StoredManifest = CupManifest & { readonly _etag: string }
+type RevisionRecord = Omit<CupManifest, 'id' | 'kind' | 'admission'> & {
+  readonly id: string
+  readonly kind: 'weekly-cup-revision'
+}
+
+function manifestItem(config: ApiConfig, week: number) {
+  if (!isWeeklyCupId(week)) throw new HttpError(400, 'Invalid Cup week.')
+  return cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week))
+}
+
+export async function readCupManifest(config: ApiConfig, week: number): Promise<StoredManifest | undefined> {
+  const item = manifestItem(config, week)
+  let row: StoredManifest | undefined
+  try { row = (await withCosmosRetry(() => item.read<StoredManifest>())).resource }
+  catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
+  if (!row) throw new Error('Missing Cup manifest resource.')
+  const snapshot = decodeCupSnapshot(row.snapshot)
+  if (!snapshot || snapshot.week !== week || row.id !== 'manifest' || row.userId !== cupWeekPartition(week) ||
+      row.kind !== 'weekly-cup-manifest' || row.schemaVersion !== 1 || row.ttl !== -1 ||
+      !['open', 'locked', 'closed'].includes(row.admission) || !row._etag || row.revision !== cupSnapshotRevision(snapshot))
+    throw new Error('Invalid stored Cup manifest.')
+  return { ...row, snapshot }
+}
+
+function openManifest(value: CupSnapshot): CupManifest {
+  const snapshot = decodeCupSnapshot(value)
+  if (!snapshot) throw new HttpError(400, 'Invalid Cup configuration.')
+  return { id: 'manifest', userId: cupWeekPartition(snapshot.week), kind: 'weekly-cup-manifest',
+    schemaVersion: 1, revision: cupSnapshotRevision(snapshot), snapshot, admission: 'open', ttl: -1 }
+}
+
+/** Keep immutable revision content, including replaced definitions. A revision
+ * record alone is not evidence of activation; the manifest is authoritative. */
+async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promise<void> {
+  const row: RevisionRecord = { id: 'revision:' + manifest.revision, userId: manifest.userId,
+    kind: 'weekly-cup-revision', schemaVersion: 1, revision: manifest.revision, snapshot: manifest.snapshot, ttl: -1 }
+  const container = cosmosContainer(config, 'inbox')
+  try { await withCosmosRetry(() => container.items.create(row)) }
+  catch (error) { if (!isConflictError(error)) throw error }
+  const stored = (await withCosmosRetry(() => container.item(row.id, row.userId).read<RevisionRecord>())).resource
+  const snapshot = decodeCupSnapshot(stored?.snapshot)
+  if (!stored || !snapshot || stored.id !== row.id || stored.userId !== row.userId || stored.kind !== row.kind ||
+      stored.schemaVersion !== 1 || stored.ttl !== -1 || stored.revision !== row.revision ||
+      cupSnapshotRevision(snapshot) !== row.revision) throw new Error('Cup revision content conflicts.')
+}
+
+/** No implicit initialization of an active legacy week: it may already contain
+ * scores. The coordinated migration must establish that admission boundary. */
+export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
+  const manifest = openManifest(snapshot)
+  if (manifest.snapshot.startsAt <= now) throw new HttpError(409, 'Only future Cups can be initialized.')
+  await preserveRevision(config, manifest)
+  try { await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest)) }
+  catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(409, 'Cup already exists. Refresh its revision.') }
+  return manifest
+}
+
+async function requireRevision(config: ApiConfig, week: number, revision: string): Promise<StoredManifest> {
+  const row = await readCupManifest(config, week)
+  if (!row || row.revision !== revision) throw new HttpError(409, 'Cup revision changed. Refresh the Cup.')
+  return row
+}
+
+async function compareAndSet(config: ApiConfig, previous: StoredManifest, next: CupManifest): Promise<void> {
+  const item = manifestItem(config, previous.snapshot.week)
+  try { await withCosmosRetry(() => item.replace(next, { accessCondition: { type: 'IfMatch', condition: previous._etag } })) }
+  catch (error) {
+    if (!isPreconditionFailedError(error)) throw error
+    throw new HttpError(409, 'Cup changed concurrently. Refresh and retry.')
+  }
+}
+
+/** Internal persistence primitive only. The caller must authorize, verify track
+ * availability and test receipts, and enforce the compatible-client cutover. */
+export async function replaceOpenCupManifest(config: ApiConfig, revision: string, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
+  const next = openManifest(snapshot)
+  const previous = await requireRevision(config, next.snapshot.week, revision)
+  if (previous.admission !== 'open' || previous.snapshot.endsAt <= now)
+    throw new HttpError(409, 'This Cup is locked or completed.')
+  await preserveRevision(config, previous)
+  await preserveRevision(config, next)
+  await compareAndSet(config, previous, next)
+  return next
+}
+
+/** Call before accepting a result, after validating the exact event revision.
+ * A failed downstream score write may conservatively leave the Cup locked. */
+export async function lockCupForResult(config: ApiConfig, week: number, revision: string, now: number): Promise<void> {
+  if (week !== weeklyCupId(now)) throw new HttpError(409, 'This Cup is not active.')
+  const row = await requireRevision(config, week, revision)
+  if (row.admission === 'locked') return
+  if (row.admission !== 'open') throw new HttpError(409, 'This Cup is closed.')
+  const { _etag: _, ...manifest } = row
+  await compareAndSet(config, row, { ...manifest, admission: 'locked' })
+}
