@@ -4,6 +4,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { rewardHandler } from './rewardRoutes.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
+import { HttpError } from './http.js'
 import { reconcilePodiumCandidates } from './cupPodium.js'
 import { recordWeeklyCupEntitlement, reconcileRewardEntitlements } from './repository.js'
 import { weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
@@ -68,4 +69,39 @@ it('reports bounded reconciliation timings without changing reward results or CO
   expect(headers.get('Access-Control-Expose-Headers')).toBe('Server-Timing')
   expect(headers.get('Server-Timing')).toMatch(/^reward-auth;dur=\d+, reward-podium;dur=\d+, reward-entitlements;dur=\d+, reward-total;dur=\d+$/)
   expect(vi.mocked(reconcilePodiumCandidates).mock.invocationCallOrder[0]).toBeLessThan(requireFixture(vi.mocked(reconcileRewardEntitlements).mock.invocationCallOrder[0]))
+})
+
+
+it('reconciles other entitlements when podium settlement fails and preserves its retryable response', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('111')
+  vi.mocked(reconcilePodiumCandidates).mockRejectedValue(new HttpError(409, 'Weekly standings are being finalized. Try again shortly.'))
+  vi.mocked(reconcileRewardEntitlements).mockResolvedValue({
+    recovered: 1, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
+    audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 4,
+    currentQuestEntitlements: 0, completedSeasonal: 0, recent: [],
+  })
+
+  const result = await rewardHandler('reconcile')(request({}), context)
+
+  expect(reconcileRewardEntitlements).toHaveBeenCalledWith(config, '111', expect.any(Number))
+  expect(result.status).toBe(409)
+  expect(result.jsonBody).toEqual({ error: 'Weekly standings are being finalized. Try again shortly.' })
+})
+
+it('keeps a retryable entitlement error observable after attempting podium reconciliation', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('111')
+  vi.mocked(reconcilePodiumCandidates).mockResolvedValue(0)
+  vi.mocked(reconcileRewardEntitlements).mockRejectedValue(new HttpError(409, 'Initialize your inventory first.'))
+
+  const result = await rewardHandler('reconcile')(request({}), context)
+
+  expect(reconcilePodiumCandidates).toHaveBeenCalled()
+  expect(result.status).toBe(409)
+  expect(result.jsonBody).toEqual({ error: 'Initialize your inventory first.' })
 })
