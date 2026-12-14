@@ -132,6 +132,22 @@ function pointMoveTargets(track, index) {
   return targets
 }
 
+function* pointMoveCandidates(track, indices, fractions) {
+  for (const index of indices) {
+    const point = track.points[index]
+    if (!point) continue
+    for (const target of pointMoveTargets(track, index)) {
+      for (const fraction of fractions) {
+        const candidate = {
+          x: point.x + (target.x - point.x) * fraction,
+          y: point.y + (target.y - point.y) * fraction,
+        }
+        yield { index, point, candidate }
+      }
+    }
+  }
+}
+
 function findValidPointMove(track, editorState, applyCommand, preferredIndex) {
   const count = track.points.length
   if (count < 2) return { move: null, reason: 'the track has fewer than two points.' }
@@ -144,31 +160,17 @@ function findValidPointMove(track, editorState, applyCommand, preferredIndex) {
   let attempts = 0
   const maximumAttempts = 128
 
-  for (const index of indices) {
-    const point = track.points[index]
-    if (!point) continue
-    const targets = pointMoveTargets(track, index)
-
-    for (const target of targets) {
-      for (const fraction of fractions) {
-        if (attempts >= maximumAttempts) break
-        const candidate = {
-          x: point.x + (target.x - point.x) * fraction,
-          y: point.y + (target.y - point.y) * fraction,
-        }
-        if (candidate.x === point.x && candidate.y === point.y) continue
-        const command = { type: 'move-point', index, point: candidate }
-        attempts += 1
-        const result = applyCommand(editorState, command)
-        const moved = result.state.points[index]
-        if (!result.rejection && moved && (moved.x !== point.x || moved.y !== point.y)) {
-          return { move: { command, index, original: point }, reason: '' }
-        }
-        if (result.rejection) lastRejection = result.rejection.message
-      }
-      if (attempts >= maximumAttempts) break
-    }
+  for (const { index, point, candidate } of pointMoveCandidates(track, indices, fractions)) {
     if (attempts >= maximumAttempts) break
+    if (candidate.x === point.x && candidate.y === point.y) continue
+    const command = { type: 'move-point', index, point: candidate }
+    attempts += 1
+    const result = applyCommand(editorState, command)
+    const moved = result.state.points[index]
+    if (!result.rejection && moved && (moved.x !== point.x || moved.y !== point.y)) {
+      return { move: { command, index, original: point }, reason: '' }
+    }
+    if (result.rejection) lastRejection = result.rejection.message
   }
   return {
     move: null,
