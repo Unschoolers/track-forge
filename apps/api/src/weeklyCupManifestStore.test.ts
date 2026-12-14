@@ -4,7 +4,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { historicalCupManifest } from './historicalCupManifest.js'
-import { createFutureCupManifest, lockCupForResult, readCupManifest, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
+import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 const config = {} as ApiConfig
@@ -125,4 +125,23 @@ it('still handles a thrown 404 without masking malformed success or storage fail
   read.mockRejectedValueOnce(denied)
   await expect(resolveCupConfiguration(config, week)).rejects.toBe(denied)
   expect(create).not.toHaveBeenCalled()
+})
+
+it('archives only closed legacy weeks and preserves the authoritative existing manifest', async () => {
+  await expect(archiveClosedLegacyCup(config, week, active)).rejects.toMatchObject({ status: 409 })
+  expect(create).not.toHaveBeenCalled()
+  const archived = await archiveClosedLegacyCup(config, week - 7, active)
+  expect(archived).toMatchObject(historicalCupManifest(week - 7))
+  expect(await archiveClosedLegacyCup(config, week - 7, active)).toEqual(archived)
+  const managed = await createFutureCupManifest(config, changed, before)
+  expect(await archiveClosedLegacyCup(config, week, cup.endsAt)).toMatchObject(managed)
+  expect(replace).not.toHaveBeenCalled()
+})
+
+it('preserves a concurrent winner during closed legacy archival and propagates storage failures', async () => {
+  const history = historicalCupManifest(week - 7)
+  create.mockImplementationOnce(async () => { save(history); throw { code: 409 } })
+  await expect(archiveClosedLegacyCup(config, week - 7, active)).resolves.toMatchObject(history)
+  read.mockRejectedValueOnce({ code: 403 })
+  await expect(archiveClosedLegacyCup(config, week - 14, active)).rejects.toEqual({ code: 403 })
 })

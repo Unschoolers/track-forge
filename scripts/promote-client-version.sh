@@ -21,7 +21,8 @@ if [[ "${TRACKFORGE_API_URL:-}" != 'https://trackforge-api-prod-b4hnfbdydqc7buf4
 fi
 url="$TRACKFORGE_API_URL/api/trackforge/client-version"
 # Verify the compatible API and the new native header's CORS contract before changing production.
-if ! curl --fail --silent --show-error --max-time 15 -H "X-TrackForge-Client: $channel/$version" "$url" | jq -e '.required == false' >/dev/null; then
+# First Play promotion may open an explicitly unreleased channel, never an outdated client.
+if ! curl --fail --silent --show-error --max-time 15 -H "X-TrackForge-Client: $channel/$version" "$url" | jq -e --arg channel "$channel" '(.required == false) or ($channel == "play" and .required == true and .unreleased == true and .minimum == null)' >/dev/null; then
   echo 'Published client is not accepted by the deployed release policy.' >&2
   exit 1
 fi

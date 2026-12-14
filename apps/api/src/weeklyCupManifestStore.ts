@@ -3,7 +3,7 @@ import { decodeCupSnapshot, type CupSnapshot } from '../../../src/domain/race/we
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
-import { cupSnapshotRevision, cupWeekPartition, type HistoricalCupManifest } from './historicalCupManifest.js'
+import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest, type HistoricalCupManifest } from './historicalCupManifest.js'
 import { HttpError } from './http.js'
 
 type Admission = 'open' | 'locked' | 'closed'
@@ -69,6 +69,19 @@ export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSn
   try { await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest)) }
   catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(409, 'Cup already exists. Refresh its revision.') }
   return manifest
+}
+
+/** Archive a completed bundled week without opening admission or modifying existing history. */
+export async function archiveClosedLegacyCup(config: ApiConfig, week: number, now: number): Promise<CupManifest> {
+  if (!isWeeklyCupId(week) || week >= weeklyCupId(now)) throw new HttpError(409, 'Only closed legacy Cups can be archived.')
+  const existing = await readCupManifest(config, week)
+  if (existing) return existing
+  const manifest = historicalCupManifest(week)
+  try { await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest)) }
+  catch (error) { if (!isConflictError(error)) throw error }
+  const stored = await readCupManifest(config, week)
+  if (!stored) throw new Error('Closed Cup archive was not committed.')
+  return stored
 }
 
 async function requireRevision(config: ApiConfig, week: number, revision: string): Promise<StoredManifest> {

@@ -151,3 +151,10 @@ it('does not offer an unpublished Play update', async () => {
     async () => new Response(JSON.stringify({ required: false })))
   expect(await provider.check()).toBeNull()
 })
+
+
+it('reports unreleased Play services without offering an invalid update', async () => {
+  const provider = new PlayUpdateProvider('https://example.test/api', 1234,
+    async () => new Response(JSON.stringify({ required: true, unreleased: true })))
+  await expect(provider.check()).rejects.toThrow('Google Play online services are not released yet.')
+})

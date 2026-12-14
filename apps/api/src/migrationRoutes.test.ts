@@ -30,7 +30,7 @@ it('registers a function-key authenticated POST route', () => {
 
 it('refuses completed and unknown migration IDs without invoking a registered handler', async () => {
   const f = fixture()
-  for (const id of ['inbox-challenges-v1', 'track-library-repair-v2', 'track-archives-v1']) {
+  for (const id of ['inbox-challenges-v1', 'track-library-repair-v2', 'track-archives-v1', 'weekly-cup-history-v1']) {
     expect((await f.invoke({ mode: 'dry-run' }, id)).status).toBe(410)
   }
   expect((await f.invoke({ mode: 'dry-run' }, 'unknown')).status).toBe(404)
@@ -104,4 +104,15 @@ it('requires the owner session and approved origin for admin migrations', async 
   const digest = (dry.jsonBody as { digest: string }).digest
   expect((await adminMigrationHandler(request({ mode: 'apply', digest }, undefined, ADMIN_ORIGIN), context, f.registry, allow)).status).toBe(200)
   expect(f.migration.apply).toHaveBeenCalledOnce()
+})
+
+it('lists the historical Cup migration as retired and refuses owner writes', async () => {
+  const allow = vi.fn(async () => {})
+  const catalog = { method: 'GET', params: {}, headers: new Headers({ origin: ADMIN_ORIGIN }) } as unknown as HttpRequest
+  const result = await adminMigrationHandler(catalog, context, undefined, allow)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ available: ['track-library-audit-v1'],
+    completed: expect.arrayContaining(['weekly-cup-history-v1']) })
+  const retired = await adminMigrationHandler(request({ mode: 'apply', digest: 'b'.repeat(64) }, 'weekly-cup-history-v1', ADMIN_ORIGIN), context, undefined, allow)
+  expect(retired.status).toBe(410)
 })

@@ -36,3 +36,18 @@ it('publishes only the confirmed ready draft and exact current policy', () => {
       expectedRevision: null, releasePolicy, releaseVerified: true })
   } finally { confirmation.mockRestore() }
 })
+
+it('publishes a GitHub-only draft with explicit unreleased Play confirmation', () => {
+  const releasePolicy = { github: '4040.1', play: null }
+  const publish = vi.fn()
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = publicationPreview({ ...response, target: { status: 'future' }, publicationAvailable: true,
+      practiceRecorded: true, releasePolicy }, id, publish)
+    expect(panel.textContent).toContain('GitHub APK / EXE 4040.1')
+    expect(panel.textContent).toContain('Google Play not released')
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-publish"]')?.click()
+    expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('Google Play not released'))
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ releasePolicy, releaseVerified: true }))
+  } finally { confirmation.mockRestore() }
+})
