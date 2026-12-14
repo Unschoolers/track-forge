@@ -4,6 +4,7 @@ import './adminAnalyticsRoutes.js'
 import './adminMarketRoutes.js'
 import './driverRaceRoutes.js'
 import './clientVersionRoutes.js'
+import { resolveFeaturedPaintCar } from './featuredPaintResolution.js'
 import { claimDriverLevel } from './driverProgressRepository.js'
 import './accountDeletionRoutes.js'
 import { accountDeletionEnabled } from './accountDeletionStore.js'
@@ -65,7 +66,8 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
       return { progress: (await changeProgressWithReceipt(config, userId, current => acknowledgeRacerCard(current, body), undefined, now)).progress }
     case 'claim': {
       const claim = decodeQuestClaim(body)
-      return changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
+      const featured = await resolveFeaturedPaintCar(config, now)
+      return changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim, featured),
         { type: 'quest-reward', sourceId: `quest:${claim.period}:${claim.periodId}:${claim.reward}` }, now)
     }
     case 'driver-claim':
