@@ -71,12 +71,13 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (result.car !== cup.car) return null
   const { entrants, faster } = await readPodiumCounts(config, board, cup.car, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
-  await changeProgress(config, userId, current => {
+  // Re-read progress after an ambiguous write. The week and permanent ownership keys make replay idempotent.
+  await withCosmosRetry(() => changeProgress(config, userId, current => {
     const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
     const next = grantRacerCard(current, award)
     const podium = reward.podiumOutfitId ? grantCollectibleOutfit(next, reward.podiumOutfitId) : next
     return reward.skinId ? skinGrants[reward.skinId](podium) : podium
-  })
+  }))
   return reward.podiumOutfitId ?? reward.cardOutfitId
 }
 
@@ -96,7 +97,10 @@ export async function reconcilePodiumCandidates(config: ApiConfig, userId: strin
     const reward = await settlePodium(config, userId, row.week, row.difficulty, now)
     if (reward) recovered++
     const { _etag, ...document } = row
-    try { await players.item(row.id, userId).replace({ ...document, status: 'settled' }, { accessCondition: { type: 'IfMatch', condition: _etag } }) }
+    try {
+      await withCosmosRetry(() => players.item(row.id, userId).replace({ ...document, status: 'settled' },
+        { accessCondition: { type: 'IfMatch', condition: _etag } }))
+    }
     catch (error) { if (!isPreconditionFailedError(error)) throw error }
   }
   return recovered

@@ -146,6 +146,10 @@ it('uses the actual production settlement for every registered special Cup place
     if (event.extraReward) {
       const { topRank, skinId } = event.extraReward
       expect(weeklyPlacementReward(week, topRank, 100).skinId).toBe(skinId)
+      const smallField = weeklyPlacementReward(week, topRank, 4)
+      expect(smallField.skinId).toBe(skinId)
+      expect(racerCardRarity(smallField.award.rank, smallField.award.entrants)).toBe("Legendary")
+      expect(weeklyPlacementReward(week, 4, 4).skinId).toBeUndefined()
       expect(weeklyPlacementReward(week, topRank + 1, 100).skinId).toBeUndefined()
     }
     for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
