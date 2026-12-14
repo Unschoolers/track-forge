@@ -29,6 +29,14 @@ const strictCognitivePaths = [
   'src/application/progression/personalSyncManifest.ts',
   'src/application/progression/personalSyncRun.ts',
   'src/application/progression/personalSyncTrackMerge.ts',
+  'src/ui/modals/trackMarketCard.ts',
+  'src/ui/modals/trackMarketCatalog.ts',
+  'src/ui/modals/trackMarketFilters.ts',
+  'src/ui/modals/trackMarketModal.ts',
+  'src/ui/modals/trackMarketOperations.ts',
+  'src/ui/modals/trackMarketSafety.ts',
+  'src/ui/modals/trackMarketToolbar.ts',
+  'src/ui/modals/trackPublicationModal.ts',
 ]
 
 const parserOptions = plugins => ({
