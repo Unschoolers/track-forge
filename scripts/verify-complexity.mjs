@@ -23,6 +23,7 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/application/progression/cloudHttp.ts',
   'src/ui/screens/raceHud.ts',
   'src/ui/screens/raceHudControls.ts',
   'src/ui/screens/raceHudCues.ts',
