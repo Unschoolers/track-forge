@@ -7,8 +7,8 @@ const { treeRenderCalls, destroySprites } = vi.hoisted(() => ({
 
 vi.mock('phaser', () => ({ default: { Scene: class {} } }))
 vi.mock('@/phaser/rendering/treeRenderer', () => ({
-  renderTrees: (graphics: object, trees: readonly object[], ...args: unknown[]) => {
-    treeRenderCalls.push({ graphics, trees, canopy: args[5] as object })
+  renderTrees: (graphics: object, trees: readonly object[], _night: boolean, options: { canopyGraphics: object }) => {
+    treeRenderCalls.push({ graphics, trees, canopy: options.canopyGraphics })
   },
   destroyTreeSprites: destroySprites,
 }))

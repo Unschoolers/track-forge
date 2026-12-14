@@ -58,14 +58,14 @@ describe('environment material contracts', () => {
   it('draws distinct world-distance anchored materials for every road surface and theme', () => {
     for (const environment of settings) {
       const perSurface = surfaces.map((surface) => {
-        const strokes = environmentRoadStrokes(environment, surface, from, to, false)
+        const strokes = environmentRoadStrokes(environment, surface, from, { to, night: false })
         const combined = [
-          ...environmentRoadStrokes(environment, surface, from, middle, false),
-          ...environmentRoadStrokes(environment, surface, middle, to, false),
+          ...environmentRoadStrokes(environment, surface, from, { to: middle, night: false }),
+          ...environmentRoadStrokes(environment, surface, middle, { to, night: false }),
         ]
         expect(strokes.length).toBeGreaterThan(3)
         expect(roundStrokes(combined)).toEqual(roundStrokes(strokes))
-        expect(environmentRoadStrokes(environment, surface, from, to, true)).not.toEqual(strokes)
+        expect(environmentRoadStrokes(environment, surface, from, { to, night: true })).not.toEqual(strokes)
         for (const stroke of strokes) {
           expect(stroke.start.y).toBeGreaterThanOrEqual(-35)
           expect(stroke.start.y).toBeLessThanOrEqual(35)
@@ -87,8 +87,8 @@ describe('environment material contracts', () => {
     ['cityscape', 'dirt', [0xd8c9b2, 0x5e5c55, 0xe4d7ba], [0xb1aba0, 0x292f32, 0xc3bfb5]],
     ['cityscape', 'ice', [0xf2ffff, 0xffffff, 0xa8dfe7], [0x9ecddd, 0x8ab9c8, 0x658d9f]],
   ] as const)('preserves %s %s material palettes without shifting stroke geometry', (environment, surface, dayColors, nightColors) => {
-    const day = environmentRoadStrokes(environment, surface, from, to, false)
-    const night = environmentRoadStrokes(environment, surface, from, to, true)
+    const day = environmentRoadStrokes(environment, surface, from, { to, night: false })
+    const night = environmentRoadStrokes(environment, surface, from, { to, night: true })
     expect([...new Set(day.map(stroke => stroke.color))]).toEqual(dayColors)
     expect([...new Set(night.map(stroke => stroke.color))]).toEqual(nightColors)
     expect(night.map(({ color: _color, ...stroke }) => stroke))
@@ -101,14 +101,14 @@ describe('environment material contracts', () => {
       expect(roadColorsForEnvironment(surface, 'cityscape')).not.toBe(SURFACE_SPECS[surface])
       expect(roadColorsForEnvironment(surface, 'desert')).not.toBe(SURFACE_SPECS[surface])
     }
-    expect(environmentRoadStrokes('cityscape', 'ice', to, from, false)).toEqual([])
-    expect(environmentRoadStrokes('grass', 'street', from, from, false)).toEqual([])
+    expect(environmentRoadStrokes('cityscape', 'ice', to, { to: from, night: false })).toEqual([])
+    expect(environmentRoadStrokes('grass', 'street', from, { to: from, night: false })).toEqual([])
     expect(environmentRoadStrokes('desert', 'dirt', from,
-      { ...to, distance: Number.POSITIVE_INFINITY }, false)).toEqual([])
+      { to: { ...to, distance: Number.POSITIVE_INFINITY }, night: false })).toEqual([])
   })
 
   it('preserves the Kids Room generator exactly', () => {
-    expect(environmentRoadStrokes('kids-room', 'ice', from, to, false))
+    expect(environmentRoadStrokes('kids-room', 'ice', from, { to, night: false }))
       .toEqual(kidsRoomRoadStrokes('ice', from, to, false))
   })
 })

@@ -51,101 +51,9 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
   const home = () => context.controller.dispatch({ type: 'go-home' })
   const openLibrary = (purpose: 'edit' | 'race') => context.controller.dispatch({ type: 'open-track-library', purpose })
   if (state.mode === 'home') {
-    const screen = createHomeScreen(state, {
-          edit: () => openLibrary('edit'),
-          race: () => openLibrary('race'),
-          discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
-          nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
-          raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
-          cup: () => context.controller.dispatch({ type: 'open-cup' }),
-          resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
-          quests: () => context.controller.dispatch({ type: 'open-quests' }),
-          career: () => context.controller.dispatch({ type: 'open-career' }),
-          inbox: context.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
-          friends: context.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
-          unreadInbox: context.unreadInbox,
-          garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
-          placeRacer: placement => {
-            const preferences = context.controller.snapshot().preferences
-            const avatarPlacements = normalizeAvatarPlacements({ home: placement })
-            context.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
-            return context.controller.snapshot().preferences.avatarPlacements === avatarPlacements
-          },
-          options: () =>
-            context.controller.dispatch({
-              type: 'open-options',
-              returnTo: 'home',
-              ...(homeSyncStatus(context.runtime) === 'error' ? { tab: 'profile' as const } : {}),
-            }),
-          updates: context.availableUpdate ? () =>
-            context.controller.dispatch({
-              type: 'open-options',
-              returnTo: 'home',
-              tab: 'updates',
-            }) : undefined,
-        })
-    bindHomeSyncStatus(screen, context)
-    return screen
+    return createHostHomeScreen(state, context, openLibrary)
   } else if (state.mode === 'editor') {
-    const geometry = context.runtime.geometry.get({
-      routeKind: state.editor.routeKind,
-      points: state.editor.points,
-      terrain: state.editor.terrain,
-      ...(state.editor.start ? { start: state.editor.start } : {}),
-    })
-    return createEditorChrome(state, {
-            home,
-            race: () => openLibrary('race'),
-            menu: () =>
-              context.controller.dispatch({ type: 'open-editor-menu' }),
-            save: () =>
-              context.controller.dispatch({
-                type: 'save-current-track',
-              }),
-            load: () => openLibrary('edit'),
-            tool: (tool) =>
-              context.controller.dispatch({
-                type: 'set-editor-tool',
-                tool,
-              }),
-            surface: (surface) =>
-              context.controller.dispatch({
-                type: 'set-editor-surface',
-                surface,
-              }),
-            structure: (structure) =>
-              context.controller.dispatch({
-                type: 'set-editor-structure',
-                structure,
-              }),
-            terrainMode: (mode) =>
-              context.controller.dispatch({
-                type: 'set-editor-terrain-mode',
-                mode,
-              }),
-            terrainRadius: (radius) =>
-              context.controller.dispatch({
-                type: 'set-editor-terrain-radius',
-                radius,
-              }),
-            scenery: (choice) =>
-              context.controller.dispatch({ type: 'set-editor-scenery', choice }),
-            camera: (action) =>
-              context.controller.dispatch({
-                type: 'request-editor-camera',
-                action,
-              }),
-            toggleGrid: () =>
-              context.controller.dispatch({
-                type: 'toggle-editor-grid',
-              }),
-            dismissScenery: () =>
-              context.controller.dispatch({ type: 'select-editor-scenery', target: null }),
-            previewSceneryRotation: (target, rotation) =>
-              context.controller.dispatch({ type: 'preview-scenery-rotation', target, rotation }),
-            edit: (command) =>
-              context.controller.dispatch({ type: 'editor', command }),
-          }, geometry, context.editorDiagnosticsMemo)
+    return createHostEditorScreen(state, context, home, openLibrary)
   } else {
     const raceHud = createRaceHud(
       state,
@@ -161,4 +69,108 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
     context.setCleanup(() => raceHud.destroy())
     return raceHud.element
   }
+}
+
+function createHostHomeScreen(
+  state: AppSnapshot,
+  context: ScreenContext,
+  openLibrary: (purpose: 'edit' | 'race') => void,
+): HTMLElement {
+  const screen = createHomeScreen(state, {
+        edit: () => openLibrary('edit'),
+        race: () => openLibrary('race'),
+        discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
+        nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
+        raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
+        cup: () => context.controller.dispatch({ type: 'open-cup' }),
+        resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
+        quests: () => context.controller.dispatch({ type: 'open-quests' }),
+        career: () => context.controller.dispatch({ type: 'open-career' }),
+        inbox: context.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
+        friends: context.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
+        unreadInbox: context.unreadInbox,
+        garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
+        placeRacer: placement => {
+          const preferences = context.controller.snapshot().preferences
+          const avatarPlacements = normalizeAvatarPlacements({ home: placement })
+          context.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
+          return context.controller.snapshot().preferences.avatarPlacements === avatarPlacements
+        },
+        options: () =>
+          context.controller.dispatch({
+            type: 'open-options',
+            returnTo: 'home',
+            ...(homeSyncStatus(context.runtime) === 'error' ? { tab: 'profile' as const } : {}),
+          }),
+        updates: context.availableUpdate ? () =>
+          context.controller.dispatch({
+            type: 'open-options',
+            returnTo: 'home',
+            tab: 'updates',
+          }) : undefined,
+      })
+  bindHomeSyncStatus(screen, context)
+  return screen
+}
+
+function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home: () => void, openLibrary: (purpose: 'edit' | 'race') => void): HTMLElement {
+  const geometry = context.runtime.geometry.get({
+    routeKind: state.editor.routeKind,
+    points: state.editor.points,
+    terrain: state.editor.terrain,
+    ...(state.editor.start ? { start: state.editor.start } : {}),
+  })
+  return createEditorChrome(state, {
+          home,
+          race: () => openLibrary('race'),
+          menu: () =>
+            context.controller.dispatch({ type: 'open-editor-menu' }),
+          save: () =>
+            context.controller.dispatch({
+              type: 'save-current-track',
+            }),
+          load: () => openLibrary('edit'),
+          tool: (tool) =>
+            context.controller.dispatch({
+              type: 'set-editor-tool',
+              tool,
+            }),
+          surface: (surface) =>
+            context.controller.dispatch({
+              type: 'set-editor-surface',
+              surface,
+            }),
+          structure: (structure) =>
+            context.controller.dispatch({
+              type: 'set-editor-structure',
+              structure,
+            }),
+          terrainMode: (mode) =>
+            context.controller.dispatch({
+              type: 'set-editor-terrain-mode',
+              mode,
+            }),
+          terrainRadius: (radius) =>
+            context.controller.dispatch({
+              type: 'set-editor-terrain-radius',
+              radius,
+            }),
+          scenery: (choice) =>
+            context.controller.dispatch({ type: 'set-editor-scenery', choice }),
+          camera: (action) =>
+            context.controller.dispatch({
+              type: 'request-editor-camera',
+              action,
+            }),
+          toggleGrid: () =>
+            context.controller.dispatch({
+              type: 'toggle-editor-grid',
+            }),
+          dismissScenery: () =>
+            context.controller.dispatch({ type: 'select-editor-scenery', target: null }),
+          previewSceneryRotation: (target, rotation) =>
+            context.controller.dispatch({ type: 'preview-scenery-rotation', target, rotation }),
+          edit: (command) =>
+            context.controller.dispatch({ type: 'editor', command }),
+        }, geometry, context.editorDiagnosticsMemo)
 }

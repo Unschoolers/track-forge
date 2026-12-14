@@ -76,9 +76,11 @@ export function renderTerrain(
   graphics: Phaser.GameObjects.Graphics,
   surface: TerrainSurface,
   night: boolean,
-  detail: TerrainPresentationDetail = 'full',
-  palette: EnvironmentPalette = night ? GRASS_ENVIRONMENT.night : GRASS_ENVIRONMENT.day,
-  regionalCache?: RegionalTerrainMeshCache,
+  { detail = 'full', palette = night ? GRASS_ENVIRONMENT.night : GRASS_ENVIRONMENT.day, regionalCache }: {
+    detail?: TerrainPresentationDetail | undefined
+    palette?: EnvironmentPalette | undefined
+    regionalCache?: RegionalTerrainMeshCache | undefined
+  } = {},
 ): void {
   renderTerrainPrimitives(graphics, buildTerrainPresentation(surface, detail, regionalCache), night, palette)
 }
@@ -241,26 +243,40 @@ function renderTerrainImpactPrimitive(
 ): void {
   switch (primitive.kind) {
     case 'water':
-      graphics.fillStyle(palette?.waterFill ?? (night ? 0x5ca7c2 : 0x2f9fc6), 0.28)
-      for (const triangle of primitive.triangles) fillPreviewTriangle(graphics, triangle, bounds)
+      renderImpactTriangles(graphics, primitive.triangles, bounds,
+        palette?.waterFill ?? (night ? 0x5ca7c2 : 0x2f9fc6), 0.28)
       break
     case 'shoreline':
       break
     case 'hill-shadow':
-      graphics.fillStyle(0x08120d, night ? 0.1 : 0.14)
-      for (const triangle of primitive.triangles) fillPreviewTriangle(graphics, triangle, bounds)
+      renderImpactTriangles(graphics, primitive.triangles, bounds, 0x08120d, night ? 0.1 : 0.14)
       break
     case 'hill-slope':
-      for (const facet of primitive.facets) {
-        graphics.fillStyle(hillColorAtHeight(palette?.hillSlope ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.22)
-        fillPreviewTriangle(graphics, facet.triangle, bounds)
-      }
+      renderImpactFacets(graphics, primitive.facets, bounds,
+        hillColorAtHeight(palette?.hillSlope ?? (night ? 0x8cb873 : 0x72bd68), primitive.height))
       break
     case 'hill-plateau':
-      graphics.fillStyle(hillColorAtHeight(palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.28)
-      for (const triangle of primitive.triangles) fillPreviewTriangle(graphics, triangle, bounds)
+      renderImpactTriangles(graphics, primitive.triangles, bounds,
+        hillColorAtHeight(palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.28)
       break
   }
+}
+
+function renderImpactTriangles(
+  graphics: Phaser.GameObjects.Graphics, triangles: readonly TerrainTriangle[],
+  bounds: TerrainPreviewBounds, color: number, alpha: number,
+): void {
+  graphics.fillStyle(color, alpha)
+  for (const triangle of triangles) fillPreviewTriangle(graphics, triangle, bounds)
+}
+
+function renderImpactFacets(
+  graphics: Phaser.GameObjects.Graphics,
+  facets: readonly Extract<import('@/phaser/rendering/terrainMesh').TerrainPrimitive, { kind: 'hill-slope' }>['facets'][number][],
+  bounds: TerrainPreviewBounds, color: number,
+): void {
+  graphics.fillStyle(color, 0.22)
+  for (const facet of facets) fillPreviewTriangle(graphics, facet.triangle, bounds)
 }
 
 function renderTerrainImpactContours(
@@ -302,9 +318,7 @@ export function renderTerrainImpactPreview(
   graphics: Phaser.GameObjects.Graphics,
   surface: TerrainSurface,
   roadSegments: readonly TerrainPreviewRoadSegment[],
-  night: boolean,
-  bounds: TerrainPreviewBounds,
-  palette?: EnvironmentPalette,
+  { night, bounds, palette }: { night: boolean; bounds: TerrainPreviewBounds; palette?: EnvironmentPalette | undefined },
 ): void {
   // Impact overlays only need one quad per terrain cell, not four.
   for (const primitive of buildTerrainPresentation(surface, 'overview')) {

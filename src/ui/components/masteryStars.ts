@@ -77,7 +77,7 @@ export class MasteryResultPresenter {
     const { receipt } = career
     const panel = createUiSurface('section', 'mastery-result', 'dense')
     const count = receipt.newStars
-    const title = count ? `+${count} MASTERY ${count === 1 ? 'STAR' : 'STARS'}` : mastery ? 'TRACK MASTERY' : 'CAREER XP'
+    const title = masteryTitle(count, Boolean(mastery))
     const heading = element('strong', 'mastery-result-heading', title)
     heading.setAttribute('role', 'status')
     panel.append(heading)
@@ -104,16 +104,7 @@ export class MasteryResultPresenter {
     const duration = (count - 1) * 180 + 480
     const animate = !reveal.complete && elapsed < duration && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     if (!animate) reveal.complete = true
-    const skip = button('Skip animation', 'skip-mastery-animation', finish, 'button mastery-skip')
-    function finish() {
-      reveal.complete = true
-      panel.classList.remove('mastery-animating')
-      if (document.activeElement === skip) {
-        const heading = panel.querySelector<HTMLElement>('.mastery-result-heading')
-        if (heading) { heading.tabIndex = -1; heading.focus() }
-      }
-      skip.remove()
-    }
+    const skip = button('Skip animation', 'skip-mastery-animation', () => finishMasteryReveal(panel, reveal, skip), 'button mastery-skip')
     if (animate) panel.classList.add('mastery-animating')
     for (let i = 0; i < count; i++) {
       const slot = star(true, undefined, true)
@@ -122,15 +113,12 @@ export class MasteryResultPresenter {
         slot.dataset.animate = 'true'
         slot.style.setProperty('--mastery-delay', `${delay}ms`)
         const glyph = slot.querySelector('.mastery-star-glyph')
-        glyph?.addEventListener('animationstart', () => {
-          if (panel.isConnected && !reveal.complete && !reveal.played.has(i)) {
-            reveal.played.add(i)
-            cue()
-          }
-        }, { once: true })
+        glyph?.addEventListener('animationstart', () => playMasteryCue(panel, reveal, i, cue), { once: true })
         if (i === count - 1) {
-          glyph?.addEventListener('animationend', finish, { once: true })
-          glyph?.addEventListener('animationcancel', () => { if (panel.isConnected) finish() }, { once: true })
+          glyph?.addEventListener('animationend', () => finishMasteryReveal(panel, reveal, skip), { once: true })
+          glyph?.addEventListener('animationcancel', () => {
+            if (panel.isConnected) finishMasteryReveal(panel, reveal, skip)
+          }, { once: true })
         }
       }
       strip.append(slot)
@@ -138,4 +126,34 @@ export class MasteryResultPresenter {
     panel.append(strip)
     if (animate) panel.append(skip)
   }
+}
+
+function playMasteryCue(
+  panel: HTMLElement,
+  reveal: { complete: boolean; played: Set<number> },
+  index: number,
+  cue: () => void,
+): void {
+  if (!panel.isConnected || reveal.complete || reveal.played.has(index)) return
+  reveal.played.add(index)
+  cue()
+}
+
+function finishMasteryReveal(
+  panel: HTMLElement,
+  reveal: { complete: boolean; played: Set<number> },
+  skip: HTMLButtonElement,
+): void {
+  reveal.complete = true
+  panel.classList.remove('mastery-animating')
+  if (document.activeElement === skip) {
+    const heading = panel.querySelector<HTMLElement>('.mastery-result-heading')
+    if (heading) { heading.tabIndex = -1; heading.focus() }
+  }
+  skip.remove()
+}
+
+function masteryTitle(count: number, mastery: boolean): string {
+  if (!count) return mastery ? 'TRACK MASTERY' : 'CAREER XP'
+  return `+${count} MASTERY ${count === 1 ? 'STAR' : 'STARS'}`
 }

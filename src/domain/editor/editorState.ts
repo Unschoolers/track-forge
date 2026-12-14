@@ -245,6 +245,44 @@ function validAuthoredTreeSeason(command: EditorCommand): boolean {
   }
 }
 
+function trimClosedCircuit(state: EditorState): EditorState {
+  if (roadControlLength(state) <= MAX_ROAD_CONTROL_LENGTH) return state
+  const count = recoverableCircuitPointCount(state)
+  return count === undefined ? state : patchEditorState(state, { points: state.points.slice(0, count) })
+}
+
+function smoothRoadPoint(state: EditorState, repair: { index: number }): EditorState {
+  const point = state.points[repair.index]
+  if (!point) return state
+  const points = [...state.points]
+  points[repair.index] = {
+    ...point,
+    curve: 'smooth',
+    tension: 0.35,
+  }
+  return patchEditorState(state, { points })
+}
+
+function validateTreeCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
+  if (command.type !== 'add-tree' && command.type !== 'move-tree') return undefined
+  const position = command.type === 'add-tree' ? command.tree : command.position
+  if (command.type === 'move-tree' && !isSceneryPosition(position)) return { state, rejection: null }
+  const rejection = treePlacementRejection(state.terrain, position)
+  return rejection ? { state, rejection } : undefined
+}
+
+function validateSceneryPropCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
+  if (command.type !== 'add-scenery-prop' && command.type !== 'move-scenery-prop') return undefined
+  const adding = command.type === 'add-scenery-prop'
+  const prop = adding ? command.prop : state.scenery[command.index]
+  if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return { state, rejection: null }
+  const position = adding ? command.prop : command.position
+  if (!isSceneryPosition(position)) return { state, rejection: INVALID_SCENERY_POSITION_REJECTION }
+  if (adding && state.scenery.length >= MAX_SCENERY_PROPS) return { state, rejection: SCENERY_CAPACITY_REJECTION }
+  const rejection = treePlacementRejection(state.terrain, position)
+  return rejection ? { state, rejection } : undefined
+}
+
 function validateSceneryCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
   if (!validAuthoredSceneryTransform(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery scale or rotation.' } }
@@ -252,21 +290,7 @@ function validateSceneryCommand(state: EditorState, command: EditorCommand): Edi
   if (!validAuthoredTreeSeason(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid tree season.' } }
   }
-  if (command.type === 'add-tree' || command.type === 'move-tree') {
-    const position = command.type === 'add-tree' ? command.tree : command.position
-    if (command.type === 'move-tree' && !isSceneryPosition(position)) return { state, rejection: null }
-    const rejection = treePlacementRejection(state.terrain, position)
-    if (rejection) return { state, rejection }
-  }
-  if (command.type === 'add-scenery-prop' || command.type === 'move-scenery-prop') {
-    const prop = command.type === 'add-scenery-prop' ? command.prop : state.scenery[command.index]
-    const position = command.type === 'add-scenery-prop' ? command.prop : command.position
-    if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return { state, rejection: null }
-    if (!isSceneryPosition(position)) return { state, rejection: INVALID_SCENERY_POSITION_REJECTION }
-    if (command.type === 'add-scenery-prop' && state.scenery.length >= MAX_SCENERY_PROPS) return { state, rejection: SCENERY_CAPACITY_REJECTION }
-    const rejection = treePlacementRejection(state.terrain, position)
-    if (rejection) return { state, rejection }
-  }
+  return validateTreeCommand(state, command) ?? validateSceneryPropCommand(state, command)
 }
 
 function applyTerrainPaint(state: EditorState, command: Extract<EditorCommand, { type: 'paint-terrain' }>): EditorCommandResult {
@@ -558,20 +582,10 @@ const editorCommandHandlers: EditorCommandHandlers = {
   'apply-track-repair'(state, command) {
     const repair = command.repair
     if (repair.type === 'remove-road-after-closed-circuit') {
-      if (roadControlLength(state) <= MAX_ROAD_CONTROL_LENGTH) return state
-      const count = recoverableCircuitPointCount(state)
-      return count === undefined ? state : patchEditorState(state, { points: state.points.slice(0, count) })
+      return trimClosedCircuit(state)
     }
     if (repair.type === 'smooth-point') {
-      const point = state.points[repair.index]
-      if (!point) return state
-      const points = [...state.points]
-      points[repair.index] = {
-        ...point,
-        curve: 'smooth',
-        tension: 0.35,
-      }
-      return patchEditorState(state, { points })
+      return smoothRoadPoint(state, repair)
     }
     if (repair.type === 'remove-tree') {
       if (!state.trees[repair.index]) return state

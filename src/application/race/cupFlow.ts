@@ -617,6 +617,20 @@ case 'cup-discard-publication': {
     return key
   }
 
+  private savePublicationReceipt(request: CupPublicationRequest): string | undefined {
+    const progress = this.state.cupProgress
+    if (!progress) throw new Error('Local Cup progress is unavailable.')
+    const latest = progress.lastCompleted
+    const saved: CupProgress = {
+      ...progress,
+      pendingPublications: pendingCupPublications(progress).filter(entry => cupPublicationKey(entry) !== request.key),
+      ...(latest && cupPublicationKey(latest) === request.key ? { lastCompletedPublished: true } : {}),
+    }
+    const error = this.saveCupProgress(saved)
+    if (!error) this.update({ ...this.state, cupProgress: saved })
+    return this.publicationSuccessNotice(request.run, error)
+  }
+
   private async submitPublication(cup: CircuitCup, request: CupPublicationRequest): Promise<string | undefined> {
     const ghosts = decodeWeeklySubmissionGhosts(cup.roundGhosts, request.run, cupWeeklyResolver(cup))
     if (cup.solo && cup.leaderGhost !== undefined && !ghosts) throw new Error('Complete replay recordings are required for a new Weekly Cup result.')
@@ -638,17 +652,7 @@ case 'cup-discard-publication': {
     if (request.controller.signal.aborted) return undefined
     this.requirePublicationOwner(request)
     if (!isCupMutationAcknowledgement(result, 'publish') && !result.personalBest) throw new Error('The server did not confirm your result.')
-    const progress = this.state.cupProgress
-    if (!progress) throw new Error('Local Cup progress is unavailable.')
-    const latest = progress.lastCompleted
-    const saved: CupProgress = {
-      ...progress,
-      pendingPublications: pendingCupPublications(progress).filter(entry => cupPublicationKey(entry) !== request.key),
-      ...(latest && cupPublicationKey(latest) === request.key ? { lastCompletedPublished: true } : {}),
-    }
-    const error = this.saveCupProgress(saved)
-    if (!error) this.update({ ...this.state, cupProgress: saved })
-    return this.publicationSuccessNotice(request.run, error)
+    return this.savePublicationReceipt(request)
   }
 
   private requirePublicationOwner(request: CupPublicationRequest): void {

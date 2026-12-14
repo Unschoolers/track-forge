@@ -67,12 +67,7 @@ export function createNearbyRaceModal(
 ): HTMLElement {
   const snapshot = nearby.snapshot()
   const { phase, room, track, error } = snapshot
-  const cup = snapshot.cup
-  const frame = createModalFrame(snapshot.canRematch ? 'Next race' : phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
-    phase === 'idle' ? `Local racing · Up to ${MAX_PLAYERS} players` : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
-    actions.close, phase === 'lobby'
-      ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
-      : 'nearby-race-modal nearby-static-modal')
+  const frame = createNearbyModalFrame(snapshot, track, room, actions.close)
   frame.body.classList.add('menu-buttons')
   if (error) {
     const message = element('p', 'modal-subtitle', error)
@@ -80,11 +75,39 @@ export function createNearbyRaceModal(
     frame.body.append(message)
   }
   nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, frame, snapshot })
-  if (phase === 'lobby' || phase === 'hosting' || snapshot.canRematch || (phase === 'idle' && error)) {
-    frame.body.append(diagnosticsDisclosure(actions.downloadDiagnostics))
-  } else if (phase !== 'idle') frame.body.append(createDiagnosticsControl(actions.downloadDiagnostics))
-  frame.footer.append(button(phase === 'lobby' ? 'LEAVE ROOM' : 'BACK', 'nearby-back', actions.close, phase === 'lobby' ? 'button button-danger' : 'button'))
+  appendNearbyDiagnostics(frame, snapshot, error, actions.downloadDiagnostics)
+  appendNearbyBackButton(frame, phase, actions.close)
   return frame.overlay
+}
+
+function createNearbyModalFrame(
+  snapshot: NearbyModalSnapshot, track: string | undefined, room: string | null, close: () => void,
+): ReturnType<typeof createModalFrame> {
+  const { phase, cup, canRematch } = snapshot
+  const title = canRematch ? 'Next race' : phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race'
+  const subtitle = phase === 'idle' ? `Local racing · Up to ${MAX_PLAYERS} players`
+    : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ')
+    : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`)
+  const className = phase === 'lobby'
+    ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
+    : 'nearby-race-modal nearby-static-modal'
+  return createModalFrame(title, subtitle, close, className)
+}
+
+function appendNearbyDiagnostics(
+  frame: ReturnType<typeof createModalFrame>, snapshot: NearbyModalSnapshot,
+  error: string | null, download: () => Promise<boolean>,
+): void {
+  const disclosure = snapshot.phase === 'lobby' || snapshot.phase === 'hosting' ||
+    snapshot.canRematch || (snapshot.phase === 'idle' && Boolean(error))
+  if (disclosure) frame.body.append(diagnosticsDisclosure(download))
+  else if (snapshot.phase !== 'idle') frame.body.append(createDiagnosticsControl(download))
+}
+
+function appendNearbyBackButton(frame: ReturnType<typeof createModalFrame>, phase: NearbyModalSnapshot['phase'], close: () => void): void {
+  const inLobby = phase === 'lobby'
+  frame.footer.append(button(inLobby ? 'LEAVE ROOM' : 'BACK', 'nearby-back', close,
+    inLobby ? 'button button-danger' : 'button'))
 }
 
 function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): void {
@@ -163,24 +186,26 @@ function renderNearbyScanning({ frame, nearby, actions, connections, snapshot }:
   const { rooms, purpose } = snapshot
       frame.body.append(element('p', 'modal-subtitle', rooms.length ? 'Choose a room to join.' : purpose === 'share' ? 'Looking for nearby track senders…' : 'Looking for races…'))
       for (const [id, name] of rooms) frame.body.append(button(name, `nearby-room-${id}`, () => nearby.connect(id), 'button'))
-      if (connections?.current() === 'lan') {
-        const section = element('section', 'setup-section')
-        section.append(element('h3', 'setup-label', 'CAN’T SEE THE HOST? JOIN BY IP'))
-        const hint = element('p', 'modal-subtitle', 'Enter the host device’s Wi-Fi IPv4 address. This bypasses automatic discovery. Windows Firewall must allow TrackForge on private networks.')
-        const form = element('form', 'name-form')
-        const input = element('input', 'name-input')
-        input.type = 'text'
-        input.inputMode = 'decimal'
-        input.autocomplete = 'off'
-        input.maxLength = 15
-        input.placeholder = '192.168.1.20'
-        input.setAttribute('aria-label', 'LAN host IPv4 address')
-        const join = button('JOIN BY IP', 'nearby-connect-ip', () => actions.connectByIp(input.value), 'button button-primary')
-        form.addEventListener('submit', event => { event.preventDefault(); actions.connectByIp(input.value) })
-        form.append(input, join)
-        section.append(hint, form)
-        frame.body.append(section)
-      }
+      if (connections?.current() === 'lan') frame.body.append(createIpJoinSection(actions.connectByIp))
+}
+
+function createIpJoinSection(connectByIp: (ip: string) => void): HTMLElement {
+  const section = createUiSurface('section', 'setup-section')
+  section.append(element('h3', 'setup-label', 'CAN’T SEE THE HOST? JOIN BY IP'))
+  const hint = element('p', 'modal-subtitle', 'Enter the host device’s Wi-Fi IPv4 address. This bypasses automatic discovery. Windows Firewall must allow TrackForge on private networks.')
+  const form = element('form', 'name-form')
+  const input = element('input', 'name-input')
+  input.type = 'text'
+  input.inputMode = 'decimal'
+  input.autocomplete = 'off'
+  input.maxLength = 15
+  input.placeholder = '192.168.1.20'
+  input.setAttribute('aria-label', 'LAN host IPv4 address')
+  const submit = () => connectByIp(input.value)
+  form.addEventListener('submit', event => { event.preventDefault(); submit() })
+  form.append(input, button('JOIN BY IP', 'nearby-connect-ip', submit, 'button button-primary'))
+  section.append(hint, form)
+  return section
 }
 
 function renderNearbyConnecting({ frame }: NearbyModalContext): void {
@@ -292,7 +317,7 @@ export function createNearbyRaceResults(
     updateResultHeadline(title, dialog, finish, snapshot)
     celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
     if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
-    updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
+    updateNextRaceStatus(nextTrack, status, race, { selectTrack, snapshot, trackName: result.trackName })
     list.update(standings)
   }
   update()
@@ -383,9 +408,7 @@ function updateNextRaceStatus(
   nextTrack: HTMLElement,
   status: HTMLElement,
   race: HTMLButtonElement | null,
-  selectTrack: HTMLButtonElement | null,
-  snapshot: NearbyModalSnapshot,
-  trackName: string,
+  { selectTrack, snapshot, trackName }: { selectTrack: HTMLButtonElement | null; snapshot: NearbyModalSnapshot; trackName: string },
 ): void {
   if (snapshot.role === 'host') {
     nextTrack.textContent = snapshot.cup

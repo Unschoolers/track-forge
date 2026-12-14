@@ -15,7 +15,13 @@ import type { GraphicsQuality } from '@/application/ports/storage'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
 export interface RaceWeatherRenderer {
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[], vehicles: readonly RaceVehicle[], running: boolean): void
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, options: {
+    rotation: number
+    deltaSeconds: number
+    lights: readonly VehicleLightTransform[]
+    vehicles: readonly RaceVehicle[]
+    running: boolean
+  }): void
   destroy(): void
 }
 
@@ -30,9 +36,9 @@ interface WeatherRenderOptions {
 export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | undefined, geometry: TrackGeometry, options: WeatherRenderOptions): RaceWeatherRenderer | undefined {
   const profile = weatherDefinition(weather)
   if (profile.precipitation === 'none' && !profile.lightning && profile.surfaceWeathering === 'none') {
-    const trails = new SnowTrackRenderer(scene, geometry, options.quality, options.night, undefined, options.environment)
+    const trails = new SnowTrackRenderer(scene, geometry, options.quality, { night: options.night, roadCoverage: undefined, environment: options.environment })
     return {
-      render: (_camera, _elapsed, _ratio, _rotation, dt, _lights, vehicles, running) => trails.render(running ? vehicles : [], dt),
+      render: (_camera, _elapsed, _ratio, { deltaSeconds: dt, vehicles, running }) => trails.render(running ? vehicles : [], dt),
       destroy: () => trails.destroy(),
     }
   }
@@ -56,17 +62,23 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       ? new FallingPrecipitation(scene, profile.precipitationIntensity, options.quality, options.night, profile.precipitation) : undefined
     const contactEffects = options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
     this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night, profile.vehicleBehavior.wheelContact === 'snow') : undefined
-    this.snowTracks = new SnowTrackRenderer(scene, geometry, options.quality, options.night, this.snow?.coverage, options.environment, profile.roadWetness > 0)
+    this.snowTracks = new SnowTrackRenderer(scene, geometry, options.quality, { night: options.night, roadCoverage: this.snow?.coverage, environment: options.environment, wet: profile.roadWetness > 0 })
     if (contactEffects) {
       if (profile.vehicleBehavior.wheelContact === 'snow' && this.snow) this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'snow', coverage: this.snow.coverage })
       else if (profile.vehicleBehavior.wheelContact === 'water') this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'water' })
     }
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
     this.atmosphere = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + .5)
-    this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, options.quality, options.night, profile.roadWetness, options.track) : undefined
+    this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, { quality: options.quality, night: options.night, wetness: profile.roadWetness, track: options.track }) : undefined
   }
 
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[], vehicles: readonly RaceVehicle[], running: boolean): void {
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, { rotation, deltaSeconds, lights, vehicles, running }: {
+    rotation: number
+    deltaSeconds: number
+    lights: readonly VehicleLightTransform[]
+    vehicles: readonly RaceVehicle[]
+    running: boolean
+  }): void {
     const ratio = Math.max(1, pixelRatio)
     const zoom = Math.max(.001, camera.zoom)
     const centerX = camera.scrollX + camera.width / 2
@@ -80,7 +92,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.spray?.render(running ? vehicles : [], deltaSeconds)
     this.snowTracks.render(running ? vehicles : [], deltaSeconds)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
-    this.wet?.render(centerX, centerY, rotation, this.clock, intensity, lights)
+    this.wet?.render(centerX, centerY, rotation, { elapsed: this.clock, flash: intensity, vehicles: lights })
     const resized = width !== this.width || height !== this.height
     if (resized) {
       this.width = width

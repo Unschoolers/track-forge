@@ -175,16 +175,24 @@ function collectCellPairs(
   for (let left = 0; left < contents.length; left += 1) {
     for (let right = left + 1; right < contents.length; right += 1) {
       if (++pairChecks > maximumPairChecks) throw new CrossingWorkLimitError()
-      const first = contents[left]
-      const second = contents[right]
-      if (!first || !second) continue
-      const low = first.index < second.index ? first : second
-      const high = first.index < second.index ? second : first
-      if (sourceSegmentsAdjacent(low.index, high.index, route.segmentCount, route.closed)) continue
-      pairs.set(`${low.index}:${high.index}`, [low, high])
+      collectPair(contents[left], contents[right], pairs, route)
     }
   }
   return pairChecks
+}
+
+function collectPair(
+  first: SegmentCandidate | undefined,
+  second: SegmentCandidate | undefined,
+  pairs: Map<string, [SegmentCandidate, SegmentCandidate]>,
+  route: { readonly segmentCount: number; readonly closed: boolean },
+): void {
+  if (!first || !second) return
+  const low = first.index < second.index ? first : second
+  const high = first.index < second.index ? second : first
+  if (!sourceSegmentsAdjacent(low.index, high.index, route.segmentCount, route.closed)) {
+    pairs.set(`${low.index}:${high.index}`, [low, high])
+  }
 }
 
 function crossingCandidates(

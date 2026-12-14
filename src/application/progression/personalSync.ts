@@ -22,12 +22,22 @@ export class PersonalSync {
   }
   private clean: { owner: string; epoch: number | undefined; revisions: string } | undefined
   private pending: { owner: string; epoch: number | undefined; recover: boolean; explicit: boolean; promise: Promise<string> } | undefined
+  private readonly scores: SyncScoreStore
+  private readonly ghosts: SyncGhostStore
+  private readonly canApply: () => boolean
+  private readonly reconcileInboxTracks: ((owner: string, pinned: ReadonlySet<string>) => Promise<unknown>) | undefined
+  private readonly receivedGhosts: ReceivedChallengeGhostStore & SyncRevisionSource | undefined
+  private readonly consolidateRetiredTracks: ((merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>) | undefined
+
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
-    private readonly tracks: TrackStore & SyncRevisionSource, private readonly scores: SyncScoreStore,
-    private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
-    private readonly reconcileInboxTracks?: (owner: string, pinned: ReadonlySet<string>) => Promise<unknown>,
-    private readonly receivedGhosts?: ReceivedChallengeGhostStore & SyncRevisionSource,
-    private readonly consolidateRetiredTracks?: (merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>) {}
+    private readonly tracks: TrackStore & SyncRevisionSource, { scores, ghosts, canApply, reconcileInboxTracks, receivedGhosts, consolidateRetiredTracks }: { scores: SyncScoreStore; ghosts: SyncGhostStore; canApply: () => boolean; reconcileInboxTracks?: ((owner: string, pinned: ReadonlySet<string>) => Promise<unknown>) | undefined; receivedGhosts?: (ReceivedChallengeGhostStore & SyncRevisionSource) | undefined; consolidateRetiredTracks?: ((merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>) | undefined }) {
+    this.scores = scores
+    this.ghosts = ghosts
+    this.canApply = canApply
+    this.reconcileInboxTracks = reconcileInboxTracks
+    this.receivedGhosts = receivedGhosts
+    this.consolidateRetiredTracks = consolidateRetiredTracks
+  }
 
   private localRevisions(): string | undefined {
     const track = this.tracks.syncRevision?.()

@@ -46,8 +46,8 @@ export function createHomeScreen(
     const image = createAvatarSticker(racer.artwork, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
     media.append(image)
     if (actions.placeRacer) {
-      const place = attachAvatarPlacement(screen, media, image, state.preferences.avatarPlacements?.home,
-        actions.placeRacer, [header, content, footer])
+      const place = attachAvatarPlacement(screen, media, image, { value: state.preferences.avatarPlacements?.home,
+        save: actions.placeRacer, chrome: [header, content, footer] })
       content.append(place)
     }
   }

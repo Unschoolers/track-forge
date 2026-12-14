@@ -192,11 +192,7 @@ export class LaneMonitor {
 		observation: Observation,
 		sample: LaneLocation,
 		code: LaneIssueCode,
-		condition: boolean,
-		duration: number,
-		dt: number,
-		severity: LaneIssue['severity'],
-		detail: string,
+		{ condition, duration, dt, severity, detail }: { condition: boolean; duration: number; dt: number; severity: LaneIssue['severity']; detail: string },
 	): void {
 		if (!condition) {
 			observation.durations[code] = 0
@@ -219,7 +215,7 @@ export class LaneMonitor {
 		)
 		this.observeRecoveries(race, result, alreadyFinished, recovered)
 		for (const vehicle of race.vehicles) {
-			this.observeVehicle(previous, race, result, vehicle, dt, recovered, alreadyFinished)
+			this.observeVehicle(previous, race, result, { vehicle, dt, recovered, alreadyFinished })
 		}
 	}
 
@@ -249,10 +245,7 @@ export class LaneMonitor {
 		previous: RaceState,
 		race: RaceState,
 		result: RaceStepResult,
-		vehicle: RaceVehicle,
-		dt: number,
-		recovered: ReadonlySet<string>,
-		alreadyFinished: ReadonlySet<string>,
+		{ vehicle, dt, recovered, alreadyFinished }: { vehicle: RaceVehicle; dt: number; recovered: ReadonlySet<string>; alreadyFinished: ReadonlySet<string> },
 	): void {
 		const observation = this.observations.get(vehicle.id)
 		if (!observation) return
@@ -264,8 +257,8 @@ export class LaneMonitor {
 		const location = this.location(race, vehicle)
 		const valid = finiteVehicle(vehicle) && Number.isInteger(vehicle.pathIndex) &&
 			vehicle.pathIndex >= 0 && vehicle.pathIndex < race.path.points.length
-		this.condition(observation, location, 'invalid-state', !valid, 0, dt, 'error',
-			'Non-finite or invalid vehicle state')
+		this.condition(observation, location, 'invalid-state', { condition: !valid, duration: 0, dt, severity: 'error',
+			detail: 'Non-finite or invalid vehicle state' })
 		if (!valid) return
 		const context = getVehicleStepContext(race.path, vehicle)
 		const lane = (vehicle.x - context.nearest.point.x) * context.normal.x +
@@ -278,12 +271,12 @@ export class LaneMonitor {
 			maxLaneError: Math.max(observation.metrics.maxLaneError, laneError),
 			offRoadSeconds: observation.metrics.offRoadSeconds + (context.onRoad ? 0 : dt),
 		}
-		this.observeLaneConditions(observation, sample, race, vehicle, context, targetLane, laneError, dt)
+		this.observeLaneConditions(observation, sample, race, { vehicle, context, targetLane, laneError, dt })
 		this.observeMissedGate(previous, race, vehicle, sample, context.onRoad)
-		this.observeProgress(previous, race, result, vehicle, sample, observation, recovered, dt)
+		this.observeProgress(previous, race, result, { vehicle, sample, observation, recovered, dt })
 		this.condition(observation, sample, 'stalled',
-			race.elapsed - observation.lastProgressTime >= 5, 0, dt, 'warning',
-			'No forward route progress for at least 5 s')
+			{ condition: race.elapsed - observation.lastProgressTime >= 5, duration: 0, dt, severity: 'warning',
+			detail: 'No forward route progress for at least 5 s' })
 	}
 
 	private createSample(
@@ -305,20 +298,25 @@ export class LaneMonitor {
 	}
 
 	private observeLaneConditions(
-		observation: Observation, sample: LaneSample, race: RaceState, vehicle: RaceVehicle,
-		context: ReturnType<typeof getVehicleStepContext>, targetLane: number, laneError: number, dt: number,
+		observation: Observation, sample: LaneSample, race: RaceState, { vehicle, context, targetLane, laneError, dt }: {
+    vehicle: RaceVehicle
+    context: ReturnType<typeof getVehicleStepContext>
+    targetLane: number
+    laneError: number
+    dt: number
+  },
 	): void {
 		this.condition(observation, sample, 'invalid-lane',
-			!vehicle.player && vehicle.ai !== null && Math.abs(targetLane) > ROAD_GEOMETRY.maxLane,
-			0, dt, 'error', `Planned lane ${targetLane.toFixed(1)} exceeds road lane bounds`)
-		this.condition(observation, sample, 'off-road', !context.onRoad, 0.25, dt, 'warning',
-			'Off the supported road for at least 0.25 s')
-		this.condition(observation, sample, 'lane-deviation', context.onRoad && laneError > 18, 1, dt, 'warning',
-			`Target lane missed by ${laneError.toFixed(1)} units for at least 1 s`)
+			{ condition: !vehicle.player && vehicle.ai !== null && Math.abs(targetLane) > ROAD_GEOMETRY.maxLane,
+			duration: 0, dt, severity: 'error', detail: `Planned lane ${targetLane.toFixed(1)} exceeds road lane bounds` })
+		this.condition(observation, sample, 'off-road', { condition: !context.onRoad, duration: 0.25, dt, severity: 'warning',
+			detail: 'Off the supported road for at least 0.25 s' })
+		this.condition(observation, sample, 'lane-deviation', { condition: context.onRoad && laneError > 18, duration: 1, dt, severity: 'warning',
+			detail: `Target lane missed by ${laneError.toFixed(1)} units for at least 1 s` })
 		const directedSpeed = (vehicle.vx * context.tangent.x + vehicle.vy * context.tangent.y) *
 			(race.reversed ? -1 : 1)
-		this.condition(observation, sample, 'wrong-way', context.onRoad && directedSpeed < -15,
-			0.75, dt, 'warning', 'Moving against race direction for at least 0.75 s')
+		this.condition(observation, sample, 'wrong-way', { condition: context.onRoad && directedSpeed < -15,
+			duration: 0.75, dt, severity: 'warning', detail: 'Moving against race direction for at least 0.75 s' })
 	}
 
 	private observeMissedGate(
@@ -341,8 +339,13 @@ export class LaneMonitor {
 	}
 
 	private observeProgress(
-		previous: RaceState, race: RaceState, result: RaceStepResult, vehicle: RaceVehicle,
-		sample: LaneSample, observation: Observation, recovered: ReadonlySet<string>, dt: number,
+		previous: RaceState, race: RaceState, result: RaceStepResult, { vehicle, sample, observation, recovered, dt }: {
+    vehicle: RaceVehicle
+    sample: LaneSample
+    observation: Observation
+    recovered: ReadonlySet<string>
+    dt: number
+  },
 	): void {
 		const before = previous.vehicles.find(candidate => candidate.id === vehicle.id)
 		const previousDistance = before && race.path.points[before.pathIndex]?.distance
@@ -351,11 +354,11 @@ export class LaneMonitor {
 		const delta = this.progressDelta(race, distance, previousDistance)
 		const jump = Math.abs(delta) > Math.max(40, Math.max(before?.speed ?? 0, vehicle.speed) * dt * 3 + 12)
 		const crossedGate = result.events.some(event => event.type === 'gate-crossed' && event.vehicleId === vehicle.id)
-		const motion = this.progressMotion(race, before, vehicle, jump, crossedGate, delta, dt)
-		this.condition(observation, sample, 'support-reacquired', motion.supportReacquired, 0, dt, 'warning', motion.detail)
-		this.condition(observation, sample, 'local-projection', motion.localProjection, 0, dt, 'warning', motion.detail)
-		this.condition(observation, sample, 'path-jump', jump && !motion.supportReacquired && !motion.localProjection,
-			0, dt, 'error', motion.detail)
+		const motion = this.progressMotion(race, before, vehicle, { jump, crossedGate, delta, dt })
+		this.condition(observation, sample, 'support-reacquired', { condition: motion.supportReacquired, duration: 0, dt, severity: 'warning', detail: motion.detail })
+		this.condition(observation, sample, 'local-projection', { condition: motion.localProjection, duration: 0, dt, severity: 'warning', detail: motion.detail })
+		this.condition(observation, sample, 'path-jump', { condition: jump && !motion.supportReacquired && !motion.localProjection,
+			duration: 0, dt, severity: 'error', detail: motion.detail })
 		if (!jump) observation.progress += delta * (race.reversed ? -1 : 1)
 		if (observation.progress > observation.bestProgress + 6) {
 			observation.bestProgress = observation.progress
@@ -373,7 +376,7 @@ export class LaneMonitor {
 
 	private progressMotion(
 		race: RaceState, before: RaceVehicle | undefined, vehicle: RaceVehicle,
-		jump: boolean, crossedGate: boolean, delta: number, dt: number,
+		{ jump, crossedGate, delta, dt }: { jump: boolean; crossedGate: boolean; delta: number; dt: number },
 	): { supportReacquired: boolean; localProjection: boolean; detail: string } {
 		const displacement = before ? Math.hypot(vehicle.x - before.x, vehicle.y - before.y) : Infinity
 		const motionBound = Math.max(2, Math.max(before?.speed ?? 0, vehicle.speed) * dt * 1.5 + 2)
@@ -383,7 +386,7 @@ export class LaneMonitor {
 			before.nextSector === vehicle.nextSector && before.lap === vehicle.lap &&
 			before.finishedAt === vehicle.finishedAt && !crossedGate && displacement <= motionBound)
 		const localProjection = Boolean(jump && before && !supportReacquired &&
-			isLocalPlayerProjection(race.path, before, vehicle, dt, crossedGate, PLAYER_ROUTE_WINDOW))
+			isLocalPlayerProjection(race.path, before, vehicle, { dt, crossedGate, window: PLAYER_ROUTE_WINDOW }))
 		const detail = progressDetail(vehicle, before, delta, displacement, motionBound)
 		return { supportReacquired, localProjection, detail }
 	}

@@ -88,9 +88,13 @@ export class WetRoadMaterial {
   private elapsed = 0
   private flash = 0
 
+  private readonly night: boolean
+  private readonly wetness: number
+
   constructor(private readonly scene: Phaser.Scene, geometry: TrackGeometry, environment: TrackEnvironmentId,
-    quality: GraphicsQuality, private readonly night: boolean, private readonly wetness: number,
-    track?: Pick<Track, 'trees' | 'scenery'>) {
+    { quality, night, wetness, track }: { quality: GraphicsQuality; night: boolean; wetness: number; track?: (Pick<Track, 'trees' | 'scenery'>) | undefined }) {
+    this.night = night
+    this.wetness = wetness
     const useShader = quality !== 'low' && scene.game.renderer.type === Phaser.WEBGL
     this.config = QUALITY[useShader ? quality : 'low']
     this.lights = Array.from({ length: this.config.lamps + this.config.vehicles }, noLight)
@@ -113,7 +117,7 @@ export class WetRoadMaterial {
     }
     const normal = normalKey(environment)
     if (!scene.textures.exists(normal)) throw new Error(`Missing bundled wet road normal map: ${environment}`)
-    this.reflectionKey = track ? createPuddleReflectionTexture(scene, `${key}-reflection`, plan, geometry, track, environment, night, this.config.reflectionSize) : undefined
+    this.reflectionKey = track ? createPuddleReflectionTexture(scene, `${key}-reflection`, plan, { geometry, track, environment, night, maxSize: this.config.reflectionSize }) : undefined
     const textures = this.reflectionKey ? [key, normal, this.reflectionKey] : [key, normal]
     const size = [plan.extent.x, plan.extent.y]
     const origin = [plan.origin.x, plan.origin.y]
@@ -132,7 +136,7 @@ export class WetRoadMaterial {
     }, x, y, plan.extent.x, plan.extent.y, textures).setDepth(depth)
   }
 
-  render(x: number, y: number, rotation: number, elapsed: number, flash: number, vehicles: readonly VehicleLightTransform[]): void {
+  render(x: number, y: number, rotation: number, { elapsed, flash, vehicles }: { elapsed: number; flash: number; vehicles: readonly VehicleLightTransform[] }): void {
     if (!this.shader) return
     this.elapsed = elapsed
     this.flash = flash

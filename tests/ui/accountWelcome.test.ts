@@ -13,7 +13,7 @@ function mount() {
   })))
   const client = new CloudProgressClient('https://game.example/api', {
     requestCredential, clearCredentialState: vi.fn(async () => undefined),
-  }, transport, true)
+  }, transport, { mode: true })
   const close = vi.fn()
   const root = createAccountWelcomeModal(client, close)
   document.body.append(root)

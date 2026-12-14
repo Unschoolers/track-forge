@@ -6,9 +6,7 @@ interface MarketPage { items: MarketItem[]; cursor?: string }
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
 export interface MarketPanelElement extends HTMLElement { refresh(): Promise<void> }
 
-/** Owner-only, metadata-first catalog review; inspection is fetched only on demand. */
-export function createMarketPanel(request: Request, isCurrent: () => boolean, preview?: (content: string, target: HTMLElement) => Promise<void>): MarketPanelElement {
-  const root = createUiSurface('section', 'admin-marketplace', 'dense')
+function marketSearch(onClear: () => void) {
   const form = element('form', 'admin-market-toolbar')
   form.setAttribute('role', 'search')
   const search = element('input', 'admin-market-search')
@@ -18,12 +16,19 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   submit.type = 'submit'
   const clear = button('Clear', 'admin-market-search-clear', () => {
     search.value = ''
-    void load(undefined, 'reset', '')
+    onClear()
   }, 'tf-menu-action')
   clear.type = 'button'
   const searchActions = element('div', 'admin-market-search-actions')
   searchActions.append(submit, clear)
   form.append(search, searchActions)
+  return { form, search }
+}
+
+/** Owner-only, metadata-first catalog review; inspection is fetched only on demand. */
+export function createMarketPanel(request: Request, isCurrent: () => boolean, preview?: (content: string, target: HTMLElement) => Promise<void>): MarketPanelElement {
+  const root = createUiSurface('section', 'admin-marketplace', 'dense')
+  const { form, search } = marketSearch(() => { void load(undefined, 'reset', '') })
   const results = element('div', 'admin-market-list')
   results.setAttribute('aria-label', 'Published tracks')
   results.setAttribute('role', 'list')
@@ -85,33 +90,7 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
       query = requestedQuery
       cursor = page.cursor
       pageNumber = pageHistory.length + 1
-      results.replaceChildren()
-      if (!page.items.length) results.append(element('p', 'admin-empty', 'No published tracks found.'))
-      for (const item of page.items) {
-        const card = createUiSurface('article', 'admin-market-row', 'dense')
-        card.setAttribute('role', 'listitem')
-        const identity = element('div', 'admin-market-identity')
-        identity.append(element('h2', 'admin-market-title', item.name), element('p', 'admin-market-author', item.author))
-        const metadata = element('div', 'admin-market-metadata')
-        const code = element('span', 'admin-market-code', item.shortCode ?? 'No code')
-        const date = element('time', 'admin-market-date', new Date(item.publishedAt).toLocaleString())
-        date.dateTime = new Date(item.publishedAt).toISOString()
-        const score = element('span', 'admin-market-score', `Score ${item.score}`)
-        metadata.append(code, date, score)
-        if (item.hidden) metadata.append(element('span', 'admin-market-hidden', 'Hidden'))
-        card.append(identity, metadata)
-        const detail = element('details', 'admin-market-inspection')
-        const summary = element('summary', '', 'Inspect publication')
-        const body = element('div')
-        detail.append(summary, body)
-        detail.addEventListener('toggle', () => {
-          if (detail.open && detail.dataset.loaded !== 'true') {
-            void inspect(item, body, detail)
-          }
-        })
-        card.append(detail)
-        results.append(card)
-      }
+      renderMarketPage(results, page, inspect)
       pagination.hidden = !cursor && !pageHistory.length
       previous.disabled = pageHistory.length === 0
       nextButton.disabled = !cursor
@@ -126,4 +105,42 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   const panel = root as MarketPanelElement
   panel.refresh = () => load(pageCursor)
   return panel
+}
+
+function renderMarketPage(results: HTMLElement, page: MarketPage, inspect: Parameters<typeof renderMarketItem>[1]): void {
+  results.replaceChildren()
+  if (!page.items.length) results.append(element('p', 'admin-empty', 'No published tracks found.'))
+  for (const item of page.items) results.append(renderMarketItem(item, inspect))
+}
+
+function renderMarketItem(item: MarketItem, inspect: (item: MarketItem, target: HTMLElement, detail: HTMLDetailsElement) => Promise<void>): HTMLElement {
+  const card = createUiSurface('article', 'admin-market-row', 'dense')
+  card.setAttribute('role', 'listitem')
+  card.append(marketIdentity(item), marketMetadata(item), inspectionDetails(item, inspect))
+  return card
+}
+
+function marketIdentity(item: MarketItem): HTMLElement {
+  const identity = element('div', 'admin-market-identity')
+  identity.append(element('h2', 'admin-market-title', item.name), element('p', 'admin-market-author', item.author))
+  return identity
+}
+
+function marketMetadata(item: MarketItem): HTMLElement {
+  const metadata = element('div', 'admin-market-metadata')
+  const date = element('time', 'admin-market-date', new Date(item.publishedAt).toLocaleString())
+  date.dateTime = new Date(item.publishedAt).toISOString()
+  metadata.append(element('span', 'admin-market-code', item.shortCode ?? 'No code'), date, element('span', 'admin-market-score', `Score ${item.score}`))
+  if (item.hidden) metadata.append(element('span', 'admin-market-hidden', 'Hidden'))
+  return metadata
+}
+
+function inspectionDetails(item: MarketItem, inspect: (item: MarketItem, target: HTMLElement, detail: HTMLDetailsElement) => Promise<void>): HTMLElement {
+  const detail = element('details', 'admin-market-inspection')
+  const body = element('div')
+  detail.append(element('summary', '', 'Inspect publication'), body)
+  detail.addEventListener('toggle', () => {
+    if (detail.open && detail.dataset.loaded !== 'true') void inspect(item, body, detail)
+  })
+  return detail
 }

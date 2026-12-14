@@ -49,7 +49,7 @@ describe('race flyover renderer', () => {
     const track = createStarterTrack(asTrackId('playback'), 1)
     const geometry = new TrackGeometryService().get(track)
     const playback: RaceFlyoverPlayback = { elapsedSeconds: 0 }
-    const view = createRaceFlyover(track, geometry, 'blue', 'day', true, playback)
+    const view = createRaceFlyover(track, geometry, 'blue', { lighting: 'day', ghost: true, playback })
     try {
       const preview = requireFixture(view.element.querySelector('canvas'))
       Object.defineProperties(preview, {
@@ -110,7 +110,7 @@ describe('race flyover renderer', () => {
     const track = { ...base, terrain: { ...base.terrain, get cells() { return readCells() } } }
     const geometry = new TrackGeometryService().get(track)
     readCells.mockClear()
-    const view = createRaceFlyover(track, geometry, 'blue', 'day', false, { elapsedSeconds: 0, speed: 0 })
+    const view = createRaceFlyover(track, geometry, 'blue', { lighting: 'day', ghost: false, playback: { elapsedSeconds: 0, speed: 0 } })
     try {
       const preview = requireFixture(view.element.querySelector('canvas'))
       Object.defineProperties(preview, { clientWidth: { value: 320 }, clientHeight: { value: 150 } })
@@ -150,7 +150,7 @@ describe('race flyover renderer', () => {
     const track = { ...createStarterTrack(asTrackId('ground'), 1), trees: [] }
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
-    createRaceFlyoverRenderer(geometry, track, lighting)(frame.ctx, 320, 150, 0, 'blue', true)
+    createRaceFlyoverRenderer(geometry, track, lighting)(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
     expect(frame.colors[0]).toBe(baseColor)
     expect(frame.methods.get('drawImage')).toHaveBeenCalled()
     expect(frame.methods.get('drawImage')?.mock.invocationCallOrder[0])
@@ -177,7 +177,7 @@ describe('race flyover renderer', () => {
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
 
-    createRaceFlyoverRenderer(geometry, track, 'day')(frame.ctx, 320, 150, 0, 'blue', true)
+    createRaceFlyoverRenderer(geometry, track, 'day')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
 
     expect(frame.colors).toContain(getTrackEnvironment('grass').day.flyoverHill)
     expect(frame.colors).toContain('rgba(20,18,14,.24)')
@@ -191,7 +191,7 @@ describe('race flyover renderer', () => {
     const track = { ...base, environmentId, scenery: [{ ...start, kind }] }
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
-    createRaceFlyoverRenderer(geometry, track, 'night')(frame.ctx, 320, 150, 0, 'blue', true)
+    createRaceFlyoverRenderer(geometry, track, 'night')(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
     expect(frame.colors[0]).toBe(getTrackEnvironment(environmentId).night.flyoverGround)
     expect(frame.methods.get('fill')).toHaveBeenCalled()
   })
@@ -205,7 +205,7 @@ describe('race flyover renderer', () => {
     const first = geometry.path.points[0]
     if (!last || !first) throw new Error('Expected a complete route')
     const seamMiddle = (last.distance + geometry.path.totalLength) / 2
-    render(frame.ctx, 320, 150, (seamMiddle - geometry.start.distance - 45) / 70, 'blue', true)
+    render(frame.ctx, 320, 150, { elapsedSeconds: (seamMiddle - geometry.start.distance - 45) / 70, car: 'blue', ghost: true })
     const camera = frame.methods.get('translate')?.mock.calls[1]
     expect(camera?.[0]).toBeCloseTo(-(last.x + first.x) / 2, 4)
     expect(camera?.[1]).toBeCloseTo(-(last.y + first.y) / 2, 4)
@@ -215,7 +215,7 @@ describe('race flyover renderer', () => {
     const track = createStarterTrack(asTrackId('flyover'), 1)
     const geometry = new TrackGeometryService().get(track)
     const normal = canvas()
-    createRaceFlyoverRenderer(geometry, track, 'day')(normal.ctx, 320, 150, 0, 'blue', false)
+    createRaceFlyoverRenderer(geometry, track, 'day')(normal.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: false })
     expect(normal.colors).toContain('#3a8cff')
     expect(normal.colors).toContain('#ff4f4f')
     expect(normal.colors).toContain('#49d66f')
@@ -225,7 +225,7 @@ describe('race flyover renderer', () => {
       ([x, y]) => x === VEHICLE_VISUAL_SCALE && y === VEHICLE_VISUAL_SCALE,
     )).toHaveLength(3)
     const ghost = canvas()
-    createRaceFlyoverRenderer(geometry, track, 'night')(ghost.ctx, 320, 150, 1, 'blue', true)
+    createRaceFlyoverRenderer(geometry, track, 'night')(ghost.ctx, 320, 150, { elapsedSeconds: 1, car: 'blue', ghost: true })
     expect(ghost.colors).toContain('#3a8cff')
     expect(ghost.colors).not.toContain('#ff4f4f')
     expect(ghost.colors).toContain('#0e2b1d')

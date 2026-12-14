@@ -29,15 +29,8 @@ function decodePlan(value: unknown): Plan | undefined {
 }
 
 export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTMLElement {
-  const root = createUiSurface('section', 'admin-migrations', 'dense')
-  const select = element('select')
-  select.setAttribute('aria-label', 'Reviewed migration')
-  const history = element('ul', 'admin-migration-history')
-  const output = element('dl', 'admin-migration-counts')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
-  const description = element('p', 'admin-muted', 'Inspect a reviewed migration before applying a batch. A fresh dry run is required after every write.')
-  const controls = element('div', 'admin-actions')
+  const view = migrationView()
+  const { root, select, history, output, status, description, controls } = view
   let after: string | undefined
   let plan: Plan | undefined
   let busy = false
@@ -62,13 +55,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   const cancel = button('Cancel apply', 'migration-cancel', () => { confirmed = false; status.textContent = 'No changes applied.'; update() }, 'tf-menu-action')
   select.addEventListener('change', reset)
   function update() {
-    select.disabled = busy
-    dry.disabled = busy || !select.value
-    next.disabled = busy || !plan || plan.next === after || confirmed
-    apply.disabled = busy || !plan?.operations
-    apply.textContent = confirmed ? 'Confirm apply' : 'Review apply'
-    cancel.hidden = !confirmed
-    cancel.disabled = busy
+    updateControls({ select, dry, next, apply, cancel }, { busy, confirmed, plan, after })
   }
   async function run(work: () => Promise<void>) {
     if (busy || !isCurrent()) return
@@ -86,10 +73,6 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   function request(body: Record<string, unknown>) {
     return send(`migrations/${encodeURIComponent(select.value)}`, { ...body, ...(after === undefined ? {} : { after }) })
   }
-  function showCounts(data: Record<string, number>) {
-    output.replaceChildren()
-    for (const [key, value] of Object.entries(data)) output.append(element('dt', undefined, key), element('dd', undefined, value.toLocaleString()))
-  }
   async function loadPlan() {
     plan = undefined
     confirmed = false
@@ -98,7 +81,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
     if (!isCurrent()) return
     plan = decodePlan(raw)
     if (plan && plan.next === after) throw new Error('Migration cursor did not advance.')
-    showCounts(plan?.counts ?? {})
+    showCounts(output, plan?.counts ?? {})
     status.textContent = plan ? `${plan.operations} planned operations in this batch. No writes performed.` : 'Scan exhausted. Run from start to verify remaining operations.'
   }
   async function inspect() { await run(loadPlan) }
@@ -121,17 +104,49 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, output,
     element('h3', undefined, 'Completed and retired'), history)
   update()
-  void run(async () => {
-    const data = await send('migrations')
-    if (!isCurrent()) return
-    if (!object(data)) throw new Error('Invalid migration catalog.')
-    for (const id of ids(data.available)) {
-      const option = element('option', undefined, id)
-      option.value = id
-      select.append(option)
-    }
-    for (const id of ids(data.completed)) history.append(element('li', undefined, id))
-    status.textContent = select.value ? 'Select a migration and run a dry run.' : 'No migrations available.'
-  })
+  void run(() => loadCatalog(send, isCurrent, view))
   return root
+}
+
+function migrationView() {
+  const root = createUiSurface('section', 'admin-migrations', 'dense')
+  const select = element('select')
+  select.setAttribute('aria-label', 'Reviewed migration')
+  const history = element('ul', 'admin-migration-history')
+  const output = element('dl', 'admin-migration-counts')
+  const status = element('p', 'admin-status')
+  status.setAttribute('role', 'status')
+  const description = element('p', 'admin-muted', 'Inspect a reviewed migration before applying a batch. A fresh dry run is required after every write.')
+  const controls = element('div', 'admin-actions')
+  return { root, select, history, output, status, description, controls }
+}
+
+async function loadCatalog(send: Send, isCurrent: () => boolean, { select, history, status }: ReturnType<typeof migrationView>) {
+  const data = await send('migrations')
+  if (!isCurrent()) return
+  if (!object(data)) throw new Error('Invalid migration catalog.')
+  for (const id of ids(data.available)) {
+    const option = element('option', undefined, id)
+    option.value = id
+    select.append(option)
+  }
+  for (const id of ids(data.completed)) history.append(element('li', undefined, id))
+  status.textContent = select.value ? 'Select a migration and run a dry run.' : 'No migrations available.'
+}
+
+function showCounts(output: HTMLElement, data: Record<string, number>) {
+  output.replaceChildren()
+  for (const [key, value] of Object.entries(data)) output.append(element('dt', undefined, key), element('dd', undefined, value.toLocaleString()))
+}
+
+function updateControls({ select, dry, next, apply, cancel }: {
+  select: HTMLSelectElement; dry: HTMLButtonElement; next: HTMLButtonElement; apply: HTMLButtonElement; cancel: HTMLButtonElement
+}, { busy, confirmed, plan, after }: { busy: boolean; confirmed: boolean; plan: Plan | undefined; after: string | undefined }) {
+  select.disabled = busy
+  dry.disabled = busy || !select.value
+  next.disabled = busy || !plan || plan.next === after || confirmed
+  apply.disabled = busy || !plan?.operations
+  apply.textContent = confirmed ? 'Confirm apply' : 'Review apply'
+  cancel.hidden = !confirmed
+  cancel.disabled = busy
 }

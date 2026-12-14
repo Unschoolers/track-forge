@@ -161,30 +161,33 @@ function renderActiveTab(): void {
   list.replaceChildren()
   if (!authenticated) return
   if (isTool(tab)) { mountTool(tab); return }
-  if (tab === 'overview') {
-    if (!overviewPanel) {
-      overviewLoadedAt = Date.now()
-      overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
-      const cup = cupSpotlight(overviewMetrics(overviewLoadedAt, queueMs), () => openDestination('cups'))
-      if (cup) overviewPanel.append(cup)
-      overviewPanel.append(overviewInsights((route, body) => request(body, route), openDestination))
-    }
-    list.append(overviewPanel)
-    return
+  const panel = activePanel()
+  if (panel) list.append(panel)
+}
+
+function activePanel(): HTMLElement | undefined {
+  if (tab === 'overview') return overviewView()
+  if (tab === 'cups') return cupPanel?.element
+  if (tab === 'announcements') return announcementPanel?.element
+  if (tab === 'lab') return seasonalEvents ? panelCache.get('lab', () => createFeatureLabPanel(seasonalEvents ?? [])) : undefined
+  return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
+}
+
+function overviewView(): HTMLElement {
+  if (overviewPanel) return overviewPanel
+  overviewLoadedAt = Date.now()
+  overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
+  const cup = cupSpotlight(overviewMetrics(overviewLoadedAt, queueMs), () => openDestination('cups'))
+  if (cup) overviewPanel.append(cup)
+  overviewPanel.append(overviewInsights((route, body) => request(body, route), openDestination))
+  return overviewPanel
+}
+
+function moderationActions() {
+  return {
+    inspect: (item: ModerationCase, index: number, target: HTMLElement) => { void inspect(item, index, target) },
+    decide: (item: ModerationCase, action: Decision) => { void decide(item, action) },
   }
-  if (tab === 'cups') {
-    if (cupPanel) list.append(cupPanel.element)
-    return
-  }
-  if (tab === 'announcements') {
-    if (announcementPanel) list.append(announcementPanel.element)
-    return
-  }
-  if (tab === 'lab') {
-    if (seasonalEvents) list.append(panelCache.get('lab', () => createFeatureLabPanel(seasonalEvents ?? [])))
-    return
-  }
-  if (queue) list.append(createModerationPanel(queue, showMonitoring, { inspect: (item, index, target) => { void inspect(item, index, target) }, decide: (item, action) => { void decide(item, action) } }))
 }
 
 function resetDashboard(message: string): void {

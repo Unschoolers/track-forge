@@ -298,8 +298,8 @@ describe('terrain editor impact preview', () => {
       graphics as never,
       changed.terrainSurface,
       road,
-      false,
-      region.bounds,
+      { night: false,
+      bounds: region.bounds },
     )
 
     expect(graphics.fillTriangle).toHaveBeenCalled()

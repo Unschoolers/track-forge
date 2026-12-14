@@ -119,6 +119,11 @@
   border-color: #ffc49f;
   text-shadow: none;
 }
+#app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is([data-menu-action-intent='danger'], .button-danger) {
+  --lg-tint: rgb(93 34 49 / 78%);
+  border-color: #98606a;
+  color: #ffadb3;
+}
 #app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is(.setup-choice.active, .toggle-button.active, .editor-segmented-button.active, [aria-pressed='true']) {
   --lg-tint: rgb(185 221 245 / 86%);
   --lg-shadow-2: 0 0 0 1px var(--menu-control-selection-border);
@@ -130,18 +135,13 @@
   --lg-tint: rgb(243 201 120 / 90%);
   border-color: #ffe3a3;
 }
-#app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is([data-menu-action-intent='danger'], .button-danger) {
-  --lg-tint: rgb(93 34 49 / 78%);
-  border-color: #98606a;
-  color: #ffadb3;
-}
 #app .race-setup-modal [data-liquid-glass][data-liquid-glass].setup-choice.active {
   --lg-tint: rgb(185 221 245 / 86%);
   text-shadow: none;
   border-color: var(--menu-control-selection-border);
 }
-#app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass] > lg-panel,
-#title-screen [data-liquid-glass] > lg-panel {
+#title-screen [data-liquid-glass] > lg-panel,
+#app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass] > lg-panel {
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -217,6 +217,7 @@
   background: radial-gradient(ellipse at var(--glass-light-x, 24%) var(--glass-light-y, 0%),
     var(--glass-light-color, rgb(255 255 255 / 15%)), transparent 65%);
 }
+@media (prefers-reduced-motion: no-preference) {
 :is(#app, #title-screen) [data-liquid-glass] > lg-panel,
 #app [data-lighting-art] > :is(.lighting-sky, .lighting-reflection) {
   transition: transform 280ms cubic-bezier(.2, 1.55, .45, 1);
@@ -226,12 +227,6 @@
   transform: scale(1.035, .91);
   transition: transform 90ms ease-out;
 }
-@media (prefers-reduced-motion: reduce) {
-  :is(#app, #title-screen) [data-liquid-glass] > lg-panel,
-  #app [data-lighting-art] > :is(.lighting-sky, .lighting-reflection) {
-    transform: none !important;
-    transition: none !important;
-  }
 }
 
 /* Touch is independent of optical capability. The highlight tracks the contact
@@ -257,9 +252,10 @@
   transition: opacity 65ms ease-out, transform 90ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(#app, #title-screen) button > .tf-glass-touch {
-    transform: none !important;
-    transition: none !important;
+  :is(#app, #title-screen) button > .tf-glass-touch,
+  :is(#app, #title-screen) button[data-glass-pressed]:not(:disabled):not([aria-disabled='true']) > .tf-glass-touch {
+    transform: none;
+    transition: none;
   }
 }
 

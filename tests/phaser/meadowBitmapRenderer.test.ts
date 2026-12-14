@@ -292,7 +292,7 @@ describe('BitmapTileRenderer', () => {
       }]),
       image: vi.fn(() => ({} as HTMLCanvasElement)),
     }
-    const renderer = new BitmapTileRenderer(scene, scheduler, tiles, 0, 1, 4, true)
+    const renderer = new BitmapTileRenderer(scene, scheduler, tiles, { depth: 0, layerOrder: 1, tileLimit: 4, coherentWindow: true })
     const bounds = { left: 0, top: 0, right: 511, bottom: 511 }
     renderer.render({ ...view, zoom: 0.3 }, bounds)
     frame() // Prepare the detailed tile, but leave it pending upload.
@@ -331,7 +331,7 @@ describe('BitmapTileRenderer', () => {
         x: x + tileOffset, y: 0, variant: 0,
       })),
       image: () => ({} as HTMLCanvasElement),
-    }, 0, 1, 48, true)
+    }, { depth: 0, layerOrder: 1, tileLimit: 48, coherentWindow: true })
     renderer.render(view)
     frame()
     frame()
@@ -387,7 +387,7 @@ describe('BitmapTileRenderer', () => {
       visible: vi.fn(() => Array.from({ length: 12 }, (_, x) => ({ x: x + tileOffset, y: 0, variant: 0 }))),
       image: vi.fn(() => canvas),
     }
-    const renderer = new BitmapTileRenderer(scene, scheduler, tiles, 0, 0)
+    const renderer = new BitmapTileRenderer(scene, scheduler, tiles, { depth: 0, layerOrder: 0 })
     const initial = { ...view, rotation: 0 }
     renderer.render(initial)
     scheduler.warmVisible()
@@ -443,7 +443,7 @@ describe('BitmapTileRenderer', () => {
     const renderer = new BitmapTileRenderer(scene, scheduler, {
       visible: () => Array.from({ length: 48 }, (_, x) => ({ x: x + tileOffset, y: 0, variant: 0 })),
       image: () => ({} as HTMLCanvasElement),
-    }, 0, 0)
+    }, { depth: 0, layerOrder: 0 })
     renderer.render(view)
     scheduler.warmVisible()
     tileOffset = 24
@@ -499,14 +499,14 @@ describe('editor water cache lifecycle', () => {
     try {
       const terrain: TerrainMap = { cellSize: 32, cells: [] }
       const geometry = () => ({} as TrackGeometry)
-      renderer.update(geometry(), terrain, '', false, false, 'grass')
+      renderer.update(geometry(), terrain, '', { gestureActive: false, night: false, environment: 'grass' })
       renderer.render(view)
       renderer.warmVisible()
       expect(uploaded).toHaveBeenCalledTimes(2)
       const stableTexture = [...registered].find(key => key.endsWith(':0:0'))
       expect(stableTexture).toBeDefined()
 
-      renderer.update(geometry(), terrain, '', false, false, 'grass')
+      renderer.update(geometry(), terrain, '', { gestureActive: false, night: false, environment: 'grass' })
       expect(removed).toHaveLength(1)
       expect(removed[0]).toMatch(/:1:0$/)
       expect(registered.has(stableTexture ?? '')).toBe(true)
@@ -557,17 +557,17 @@ describe('editor water cache lifecycle', () => {
     const terrain: TerrainMap = { cellSize: 32, cells: [{ column: 0, row: 0, kind: 'water' }] }
     const geometry = () => ({} as TrackGeometry)
     try {
-      renderer.update(geometry(), terrain, '', false, false, environment)
+      renderer.update(geometry(), terrain, '', { gestureActive: false, night: false, environment })
       renderer.render(view)
       renderer.warmVisible()
       expect(uploaded).toHaveBeenCalledTimes(1)
       expect(water.image).toHaveBeenCalledTimes(1)
 
-      renderer.update(geometry(), terrain, '', true, false, environment)
+      renderer.update(geometry(), terrain, '', { gestureActive: true, night: false, environment })
       expect(renderer.hasRoadLayers()).toBe(false)
       renderer.render(view)
       renderer.warmVisible()
-      renderer.update(geometry(), terrain, '', false, false, environment)
+      renderer.update(geometry(), terrain, '', { gestureActive: false, night: false, environment })
       renderer.render(view)
       renderer.warmVisible()
       expect(createWater).toHaveBeenCalledTimes(1)
@@ -575,7 +575,7 @@ describe('editor water cache lifecycle', () => {
       expect(removed).not.toHaveBeenCalled()
       expect(renderer.hasRoadLayers()).toBe(true)
 
-      renderer.update(geometry(), { ...terrain, cells: [] }, '', false, false, environment)
+      renderer.update(geometry(), { ...terrain, cells: [] }, '', { gestureActive: false, night: false, environment })
       expect(removed).toHaveBeenCalledTimes(1)
       expect(renderer.coverage()[5]).toBe(0)
 
@@ -593,25 +593,25 @@ describe('editor water cache lifecycle', () => {
           { column: 0, row: 0, kind: 'water' },
           { column: 1, row: 0, kind: 'hill' },
         ] }
-        renderer.update(geometry(), mixed, 'near', false, false, environment)
+        renderer.update(geometry(), mixed, 'near', { gestureActive: false, night: false, environment })
         renderer.render(view)
         renderer.warmVisible()
         const before = uploaded.mock.calls.length
         const removals = removed.mock.calls.length
-        renderer.update(geometry(), mixed, 'near', true, false, environment)
-        renderer.update(geometry(), mixed, 'near', false, false, environment)
+        renderer.update(geometry(), mixed, 'near', { gestureActive: true, night: false, environment })
+        renderer.update(geometry(), mixed, 'near', { gestureActive: false, night: false, environment })
         renderer.render(view)
         renderer.warmVisible()
         expect(createHill).toHaveBeenCalledTimes(1)
         expect(uploaded).toHaveBeenCalledTimes(before)
         expect(removed).toHaveBeenCalledTimes(removals)
 
-        renderer.update(geometry(), mixed, 'changed-nearby-road', true, false, environment)
+        renderer.update(geometry(), mixed, 'changed-nearby-road', { gestureActive: true, night: false, environment })
         renderer.render(view)
         renderer.warmVisible()
         expect(createHill).toHaveBeenCalledTimes(1)
         expect(removed).toHaveBeenCalledTimes(removals)
-        renderer.update(geometry(), mixed, 'changed-nearby-road', false, false, environment)
+        renderer.update(geometry(), mixed, 'changed-nearby-road', { gestureActive: false, night: false, environment })
         renderer.render(view)
         renderer.warmVisible()
         expect(createHill).toHaveBeenCalledTimes(2)

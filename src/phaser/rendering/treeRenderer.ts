@@ -153,10 +153,12 @@ export function renderStaticTreeCanopies(
   scene: Phaser.Scene,
   texture: string,
   width: number,
-  height: number,
-  depth: number,
-  canopies: readonly TreePrimitive[],
-  frameFor: (tree: TreePrimitive) => string = () => '__BASE',
+  { height, depth, canopies, frameFor = () => '__BASE' }: {
+    height: number
+    depth: number
+    canopies: readonly TreePrimitive[]
+    frameFor?: ((tree: TreePrimitive) => string) | undefined
+  },
 ): void {
   for (let start = 0; start < canopies.length; start += MAX_GPU_TREE_BATCH) {
     const chunk = canopies.slice(start, start + MAX_GPU_TREE_BATCH)
@@ -177,10 +179,12 @@ function renderStaticTreePresentation(
   graphics: Phaser.GameObjects.Graphics,
   canopyGraphics: Phaser.GameObjects.Graphics,
   texture: string,
-  atlas: SceneryAtlasSource | undefined,
-  bitmap: MeadowBitmapArt['tree'] | undefined,
-  primitives: readonly TreePrimitive[],
-  frameFor: (item: TreePrimitive) => string,
+  { atlas, bitmap, primitives, frameFor }: {
+    atlas: SceneryAtlasSource | undefined
+    bitmap: MeadowBitmapArt['tree'] | undefined
+    primitives: readonly TreePrimitive[]
+    frameFor: (item: TreePrimitive) => string
+  },
 ): void {
   for (const shadow of primitives) {
     if (shadow.layer !== 'shadow') continue
@@ -189,8 +193,8 @@ function renderStaticTreePresentation(
   }
   renderStaticTreeCanopies(graphics.scene, texture,
     atlas ? SCENERY_SPRITE_SIZE : bitmap?.width ?? SCENERY_SPRITE_SIZE,
-    atlas ? SCENERY_SPRITE_SIZE : bitmap?.height ?? SCENERY_SPRITE_SIZE,
-    canopyGraphics.depth + 0.01, primitives.filter(item => item.layer === 'canopy'), frameFor)
+    { height: atlas ? SCENERY_SPRITE_SIZE : bitmap?.height ?? SCENERY_SPRITE_SIZE,
+    depth: canopyGraphics.depth + 0.01, canopies: primitives.filter(item => item.layer === 'canopy'), frameFor })
 }
 
 function renderDynamicTreePresentation(
@@ -238,12 +242,14 @@ export function renderTrees(
   graphics: Phaser.GameObjects.Graphics,
   trees: readonly Tree[],
   night: boolean,
-  terrainSurface?: TerrainSurface,
-  environment: TrackEnvironmentId = 'grass',
-  viewBounds?: TreeViewBounds,
-  staticGpuBatch = false,
-  canopyGraphics = graphics,
-  material: SurfaceWeathering = 'none',
+  { terrainSurface, environment = 'grass', viewBounds, staticGpuBatch = false, canopyGraphics = graphics, material = 'none' }: {
+    terrainSurface?: TerrainSurface | undefined
+    environment?: TrackEnvironmentId | undefined
+    viewBounds?: TreeViewBounds | undefined
+    staticGpuBatch?: boolean | undefined
+    canopyGraphics?: Phaser.GameObjects.Graphics | undefined
+    material?: SurfaceWeathering | undefined
+  } = {},
 ): void {
   graphics.clear()
   if (canopyGraphics !== graphics) canopyGraphics.clear()
@@ -266,7 +272,7 @@ export function renderTrees(
     return material === 'snow' ? snowSceneryFrame(kind, item) : kind
   }
   if (texture && staticGpuBatch) {
-    renderStaticTreePresentation(graphics, canopyGraphics, texture, atlas, bitmap, primitives, frameFor)
+    renderStaticTreePresentation(graphics, canopyGraphics, texture, { atlas, bitmap, primitives, frameFor })
     return
   }
   renderDynamicTreePresentation(graphics, canopyGraphics, texture, primitives, frameFor)

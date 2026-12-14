@@ -124,6 +124,17 @@ export class RaceGameCoordinator {
     return { ...cup, roundGhosts: [...rounds, ghost ?? null] }
   }
 
+  private repeatSavedRace(): void {
+    const saved = this.resolveLastRace()
+    if (!saved) {
+      this.dependencies.update({ ...this.state, mode: 'home', raceAgainTrackName: undefined, overlay: { type: 'track-library', purpose: 'race' }, ...this.dependencies.librarySnapshot(), notice: 'Last race is no longer available. Choose a track.' })
+      return
+    }
+    if (saved.race.challenge) {
+      void this.resumeSavedChallenge(saved)
+    } else this.startSavedRace(saved)
+  }
+
   dispatchRaceStart(command: AppCommand): boolean {
     const locked = friendChallengeSetup(this.state.currentTrack)
     switch (command.type) {
@@ -143,14 +154,7 @@ export class RaceGameCoordinator {
         if (this.state.overlay.type === 'race-setup' && !locked) this.dependencies.update({ ...this.state, raceWeather: command.weather })
         break
       case 'race-again': {
-        const saved = this.resolveLastRace()
-        if (!saved) {
-          this.dependencies.update({ ...this.state, mode: 'home', raceAgainTrackName: undefined, overlay: { type: 'track-library', purpose: 'race' }, ...this.dependencies.librarySnapshot(), notice: 'Last race is no longer available. Choose a track.' })
-          break
-        }
-        if (saved.race.challenge) {
-          void this.resumeSavedChallenge(saved)
-        } else this.startSavedRace(saved)
+        this.repeatSavedRace()
         break
       }
       default:

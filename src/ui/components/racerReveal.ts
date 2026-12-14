@@ -14,7 +14,11 @@ export function racerCardWeek(week: number): string {
 }
 
 export function createRacerReveal(car: CarId, close: () => void, award: RacerCardAward,
-  equip?: () => void, autoReveal = false, preview = false): HTMLElement {
+  { equip, autoReveal = false, preview = false }: {
+    equip?: (() => void) | undefined
+    autoReveal?: boolean | undefined
+    preview?: boolean | undefined
+  } = {}): HTMLElement {
   if (car !== award.car) throw new Error('Reward reveal car does not match award')
   return createRewardReveal(cardRewardReveal(award, preview), close, equip, autoReveal)
 }
@@ -39,22 +43,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   front.append(foil, art, caption, badge)
   card.append(back, front)
   stage.append(card)
-  function tilt(event: PointerEvent): void {
-    if (card.dataset.revealed !== 'true' || (event.pointerType !== 'mouse' && !event.buttons)) return
-    const bounds = stage.getBoundingClientRect()
-    if (!bounds.width || !bounds.height) return
-    const x = Math.max(-.5, Math.min(.5, (event.clientX - bounds.left) / bounds.width - .5))
-    const y = Math.max(-.5, Math.min(.5, (event.clientY - bounds.top) / bounds.height - .5))
-    card.dataset.inspecting = 'true'
-    card.style.setProperty('--card-tilt-x', `${-y * 16}deg`)
-    card.style.setProperty('--card-tilt-y', `${x * 20}deg`)
-    card.style.setProperty('--card-foil-x', `${x * 44}%`)
-  }
-  stage.addEventListener('pointerdown', tilt)
-  stage.addEventListener('pointermove', tilt)
-  for (const event of ['pointerleave', 'pointerup', 'pointercancel']) {
-    stage.addEventListener(event, () => { delete card.dataset.inspecting })
-  }
+  attachRevealTilt(stage, card)
   const status = element('p', 'modal-subtitle')
   status.setAttribute('aria-live', 'polite')
 
@@ -107,4 +96,23 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     if (root.isConnected && card.dataset.revealed !== 'true') reveal()
   }))
   return root
+}
+
+function attachRevealTilt(stage: HTMLElement, card: HTMLElement): void {
+  function tilt(event: PointerEvent): void {
+    if (card.dataset.revealed !== 'true' || (event.pointerType !== 'mouse' && !event.buttons)) return
+    const bounds = stage.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return
+    const x = Math.max(-.5, Math.min(.5, (event.clientX - bounds.left) / bounds.width - .5))
+    const y = Math.max(-.5, Math.min(.5, (event.clientY - bounds.top) / bounds.height - .5))
+    card.dataset.inspecting = 'true'
+    card.style.setProperty('--card-tilt-x', `${-y * 16}deg`)
+    card.style.setProperty('--card-tilt-y', `${x * 20}deg`)
+    card.style.setProperty('--card-foil-x', `${x * 44}%`)
+  }
+  stage.addEventListener('pointerdown', tilt)
+  stage.addEventListener('pointermove', tilt)
+  for (const event of ['pointerleave', 'pointerup', 'pointercancel']) {
+    stage.addEventListener(event, () => { delete card.dataset.inspecting })
+  }
 }

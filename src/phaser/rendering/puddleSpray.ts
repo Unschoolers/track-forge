@@ -102,16 +102,27 @@ export class WheelMaterialSpray {
     state.carry += dt
     const trail = state.carry >= this.profile.interval
     if (trail) state.carry %= this.profile.interval
-    for (const wheel of wheels) {
-      const bit = 1 << wheel.index
-      touching |= bit
-      const entering = (state.touching & bit) === 0
-      if (entering || trail) this.emitWheel(vehicle, wheel, entering ? this.profile.burst : this.profile.trail)
-    }
+    touching = this.emitTouchingWheels(vehicle, wheels, state.touching, trail)
     state.touching = touching
   }
 
-  private emitWheel(vehicle: RaceVehicle, wheel: MaterialWheel, count: number): void {
+  private emitTouchingWheels(
+    vehicle: RaceVehicle,
+    wheels: readonly MaterialWheel[],
+    previousTouching: number,
+    trail: boolean,
+  ): number {
+    let touching = 0
+    for (const wheel of wheels) {
+      const bit = 1 << wheel.index
+      touching |= bit
+      const entering = (previousTouching & bit) === 0
+      if (entering || trail) this.emitWheel(vehicle, wheel, entering ? this.profile.burst : this.profile.trail)
+    }
+    return touching
+  }
+
+  private wheelEmission(vehicle: RaceVehicle, wheel: MaterialWheel, count: number) {
     const snow = this.material.kind === 'snow'
     const drift = snow ? Math.min(1, Math.abs(vehicle.slip) / 60) : 0
     const strength = Math.min(1, vehicle.speed / 240 + drift * .5) * wheel.coverage
@@ -123,6 +134,11 @@ export class WheelMaterialSpray {
     const opacity = (snow ? .30 + strength * .30 : .45 + strength * .45) * (this.night ? .8 : 1)
     const lifespan = snow ? 450 + strength * 350 : 240 + strength * 190
     const lifespanVariance = snow ? 150 : 90
+    return { snow, drift, strength, births, c, s, velocityScale, wind, particleSize, opacity, lifespan, lifespanVariance }
+  }
+
+  private emitWheel(vehicle: RaceVehicle, wheel: MaterialWheel, count: number): void {
+    const { snow, drift, strength, births, c, s, velocityScale, wind, particleSize, opacity, lifespan, lifespanVariance } = this.wheelEmission(vehicle, wheel, count)
     for (let i = 0; i < births; i++) {
       if (this.emitter.getAliveParticleCount() >= this.profile.maxAlive) break
       const side = wheel.side * (25 + strength * 110) * (1 + drift * .55) * (.65 + this.random() * .65)

@@ -47,7 +47,7 @@ describe('generated scenery artwork', () => {
     for (const environment of ['grass', 'desert', 'cityscape', 'kids-room'] as const) {
       const kinds = SCENERY_KINDS_BY_ENVIRONMENT[environment]
       const props = kinds.map(kind => ({ kind, x: 12, y: -17 }))
-      const plan = buildSceneryRenderPlan(environment, props, 'night', bounds, resolve)
+      const plan = buildSceneryRenderPlan(environment, props, 'night', { bounds, resolveBitmap: resolve })
       expect(plan.sprites).toHaveLength(kinds.length)
       for (const sprite of plan.sprites) {
         const art = getTrackEnvironment(environment).scenery[sprite.kind]
@@ -61,11 +61,11 @@ describe('generated scenery artwork', () => {
       { kind: 'city-house', x: 1000, y: 0 },
       { kind: 'desert-cactus', x: 0, y: 0 },
     ]
-    const plan = buildSceneryRenderPlan('cityscape', props, 'day', bounds, resolve)
+    const plan = buildSceneryRenderPlan('cityscape', props, 'day', { bounds, resolveBitmap: resolve })
     expect(plan.sprites.map(sprite => sprite.kind)).toEqual(['city-building'])
     expect(plan.primitives).toHaveLength(1)
     expect(resolve).toHaveBeenCalledWith('city-building', false)
-    const fallback = buildSceneryRenderPlan('cityscape', props, 'day', bounds, () => undefined)
+    const fallback = buildSceneryRenderPlan('cityscape', props, 'day', { bounds, resolveBitmap: () => undefined })
     expect(fallback.sprites).toHaveLength(0)
     expect(fallback.primitives.length).toBeGreaterThan(1)
   })
@@ -74,8 +74,8 @@ describe('generated scenery artwork', () => {
     const radius = getTrackEnvironment('cityscape').scenery['city-building']?.radius ?? 0
     expect(radius).toBeGreaterThan(0)
     const prop = { kind: 'city-building' as const, x: bounds.right + radius * 1.2, y: 0 }
-    expect(buildSceneryRenderPlan('cityscape', [prop], 'day', bounds, () => bitmap).sprites).toHaveLength(0)
-    expect(buildSceneryRenderPlan('cityscape', [{ ...prop, rotation: 45 }], 'day', bounds, () => bitmap).sprites).toHaveLength(1)
+    expect(buildSceneryRenderPlan('cityscape', [prop], 'day', { bounds, resolveBitmap: () => bitmap }).sprites).toHaveLength(0)
+    expect(buildSceneryRenderPlan('cityscape', [{ ...prop, rotation: 45 }], 'day', { bounds, resolveBitmap: () => bitmap }).sprites).toHaveLength(1)
   })
 
   it('reuses sprite objects and textures during drag and releases deleted props', () => {
@@ -136,13 +136,13 @@ it('routes only building bodies above ground vehicles, keeping contact shadows a
     { kind: 'city-trash-bin', x: 0, y: 0 },
   ]
   const isBuilding = (kind: SceneryProp['kind']) => kind === 'city-building' || kind === 'city-house'
-  const split = buildSceneryRenderPlan('cityscape', props, 'day', bounds, () => undefined, isBuilding)
-  const original = buildSceneryRenderPlan('cityscape', props, 'day', bounds, () => undefined)
+  const split = buildSceneryRenderPlan('cityscape', props, 'day', { bounds, resolveBitmap: () => undefined, isForeground: isBuilding })
+  const original = buildSceneryRenderPlan('cityscape', props, 'day', { bounds, resolveBitmap: () => undefined })
   expect(split.foregroundPrimitives.length).toBeGreaterThan(0)
   expect(split.primitives.filter(shape => shape.kind === 'ellipse')).toHaveLength(3)
   expect(split.primitives.length + split.foregroundPrimitives.length).toBe(original.primitives.length)
   expect(original.foregroundPrimitives).toEqual([])
-  const bitmapPlan = buildSceneryRenderPlan('cityscape', props, 'night', bounds, () => bitmap, isBuilding)
+  const bitmapPlan = buildSceneryRenderPlan('cityscape', props, 'night', { bounds, resolveBitmap: () => bitmap, isForeground: isBuilding })
   expect(bitmapPlan.primitives).toHaveLength(3)
   expect(bitmapPlan.foregroundPrimitives).toEqual([])
   const sprites = props.map(() => ({

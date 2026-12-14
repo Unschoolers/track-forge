@@ -108,9 +108,9 @@ const checker = new ESLint({
       rules: {
         complexity: ['error', { max: limit, variant: 'classic' }],
         'max-lines': ['error', fileLineLimit],
-        'max-lines-per-function': ['warn', { max: 80, skipBlankLines: true, skipComments: true }],
+        'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
         'max-depth': ['error', 3],
-        'max-params': ['warn', 5],
+        'max-params': ['error', 5],
         'max-nested-callbacks': ['error', 3],
         'no-restricted-syntax': ['error', { selector: 'TSAnyKeyword', message: 'Use a precise type or unknown with narrowing instead of any.' }],
       },
@@ -119,7 +119,6 @@ const checker = new ESLint({
       files: strictQualityPaths.map(path => sourceExtension.test(path) ? path : `${path}/**`),
       rules: {
         'max-lines-per-function': 'error',
-        'max-params': 'error',
       },
     },
     {
@@ -168,7 +167,7 @@ const [probe] = await checker.lintText(
   'function example(a: any, b: number, c: number, d: number, e: number, f: number) { if (a) { if (b) { if (c) { if (d) { return e } } } } }\na(() => b(() => c(() => d(() => {}))))',
   { filePath: 'src/quality-probe.ts' },
 )
-if (!probe?.messages.some(message => message.ruleId === 'max-params' && isAdvisory(message)) ||
+if (!probe?.messages.some(message => message.ruleId === 'max-params' && message.severity === 2) ||
     !probe.messages.some(message => message.ruleId === 'max-depth' && message.severity === 2) ||
     !probe.messages.some(message => message.ruleId === 'no-restricted-syntax' && !isAdvisory(message)) ||
     !probe.messages.some(message => message.ruleId === 'max-nested-callbacks' && !isAdvisory(message)) ||
@@ -176,7 +175,7 @@ if (!probe?.messages.some(message => message.ruleId === 'max-params' && isAdviso
   throw new Error('Quality severity self-check failed.')
 }
 
-// Exercise each promoted rule with the real scoped configuration.
+// Exercise each promoted rule globally and with the real scoped configuration.
 const strictProbeSource = [
   'function example(a, b, c, d, e, f) {',
   'if (a) { if (b) { if (c) { if (d) { return e } } } }',
@@ -184,7 +183,7 @@ const strictProbeSource = [
   '}',
 ].join('\n')
 const strictRules = ['max-lines-per-function', 'max-depth', 'max-params']
-for (const path of strictQualityPaths) {
+for (const path of ['src/quality-probe.ts', ...strictQualityPaths]) {
   const filePath = sourceExtension.test(path) ? path : `${path}/quality-probe.ts`
   const [strictProbe] = await checker.lintText(strictProbeSource, { filePath })
   if (strictProbe?.messages.some(message => message.fatal) ||

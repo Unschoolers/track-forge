@@ -116,7 +116,7 @@ describe('ramp vehicle rendering', () => {
     }
     const upper = recordFills()
     const lower = recordFills()
-    renderBridgeDeck(upper.graphics as never, geometry, false, 'terrain', lower.graphics as never)
+    renderBridgeDeck(upper.graphics as never, geometry, false, { shadowMode: 'terrain', rampApproachGraphics: lower.graphics as never })
     for (const approach of approaches) {
       expect(lower.fills).toContainEqual(approach.polygon)
       expect(upper.fills).not.toContainEqual(approach.polygon)
@@ -159,8 +159,7 @@ describe('ramp vehicle rendering', () => {
     graphics.clear()
     const draw = vi.fn(() => true)
     renderVehicles(graphics as never, [{ ...car, braking: false }], path, { draw })
-    expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle,
-      scale, scale, graphics.depth)
+    expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, { angle: car.angle, scaleX: scale, scaleY: scale, depth: graphics.depth })
     expect(graphics.bodies).toEqual([])
 
   })
@@ -419,12 +418,12 @@ it('makes an intentional airborne car visibly larger and gives it a night shadow
   const player = requireFixture(base.vehicles[0])
   const grounded = { ...player, z: path.roadSurface.at(player.pathIndex, player).height, grounded: true, jumpFlight: false }
   const flying = { ...grounded, z: grounded.z + 32, grounded: false, jumpFlight: true, verticalVelocity: 0 }
-  const draw = vi.fn((_car: string, _x: number, _y: number, _angle: number, _scaleX: number, _scaleY: number, _depth: number) => true)
+  const draw = vi.fn((_car: string, _x: number, _y: number, _pose: { angle: number; scaleX: number; scaleY: number; depth: number }) => true)
   renderVehicles(new Graphics() as never, [grounded, flying], path, { draw })
   expect(draw.mock.calls).toHaveLength(2)
-  expect(draw).toHaveBeenNthCalledWith(2, flying.car, flying.x, flying.y, flying.angle,
-    expect.any(Number), expect.any(Number), 5)
-  expect(draw.mock.calls[1]?.[4]).toBeGreaterThan(draw.mock.calls[0]?.[4] ?? 0)
+  expect(draw).toHaveBeenNthCalledWith(2, flying.car, flying.x, flying.y, { angle: flying.angle,
+    scaleX: expect.any(Number), scaleY: expect.any(Number), depth: 5 })
+  expect(draw.mock.calls[1]?.[3].scaleX).toBeGreaterThan(draw.mock.calls[0]?.[3].scaleX ?? 0)
   expect(projectVehicleShadow(grounded, path.terrainSurface, true)?.center).toEqual({ x: grounded.x, y: grounded.y })
   expect(projectVehicleShadow(flying, path.terrainSurface, true)?.alpha).toBeGreaterThan(0)
 })
@@ -449,8 +448,8 @@ it('scales player, AI, ghost and nearby body art at level two without shifting t
   const draw = vi.fn(() => true)
   const drawPlayer = vi.fn(() => true)
   renderVehicles(new Graphics() as never, [car, { ...car, player: false }], path, { draw, drawPlayer })
-  expect(drawPlayer).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle, scale, scale, 5, Math.abs(car.speed) > 5)
-  expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle, scale, scale, 5)
+  expect(drawPlayer).toHaveBeenCalledWith(car.car, car.x, car.y, { angle: car.angle, scaleX: scale, scaleY: scale, depth: 5, moving: Math.abs(car.speed) > 5 })
+  expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, { angle: car.angle, scaleX: scale, scaleY: scale, depth: 5 })
   const ghost = { car: car.car, x: car.x, y: car.y, z: car.z, angle: car.angle, t: 0, structureRunId: null }
   const graphics = new Graphics()
   renderGhostVehicle(graphics as never, ghost)

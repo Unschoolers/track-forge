@@ -24,42 +24,29 @@ const menuSurfaces = [
   { screen: '.app-exit-modal', backdrop: '.app-exit-modal .modal-card', groups: '' },
 ] as const
 
-/** One upstream lens per independent action or semantic group, never nested. */
-export function attachMenuGlass(
-  root: HTMLElement,
-  screen: HTMLElement | undefined,
-  load: () => Promise<unknown> = () => import('../../vendor/liquidglass/components.js'),
-): () => void {
-  const config = screen && (menuSurfaces.find(item => screen.matches(item.screen)) ??
-    (screen.matches('.modal-overlay[data-ui-material="glass"]')
-      ? { backdrop: '.modal-overlay[data-ui-material="glass"] > .modal-card', groups: '' }
-      : screen.matches('.tf-menu[data-ui-material="glass"]')
-        ? { backdrop: '.tf-menu[data-ui-material="glass"] > .tf-menu-media', groups: '' }
-        : undefined))
-  if (!screen || !config) return () => undefined
-  // Paint and optical material share this capability marker, even on Low or
-  // when a browser cannot render SVG lenses.
-  screen.dataset.menuMaterial = 'static'
-  const groupSelector = [config.groups, explicitGlassGroups].filter(Boolean).join(', ')
-  const actionsSelector = screen.matches('.title-screen')
-    ? 'button.title-screen__start'
-    : screen.matches('.race-setup-modal')
-    ? `${standardActions}, .race-preparation-sections .setup-choice:not(.lighting-toggle)`
-    : screen.matches('.cup-modal')
-    ? `${standardActions}, button.cup-destination, button.cup-featured`
-    : screen.matches('.editor-menu-modal, .track-share-modal')
-      ? `${standardActions}, button.track-icon-action`
-      : standardActions
-  if (root.dataset.graphicsQuality === 'low' ||
-      typeof ResizeObserver === 'undefined' || !window.CSS?.supports?.('filter', 'url(#liquidglass)')) return () => undefined
+type MenuConfig = { backdrop: string; groups: string }
 
-  const preference = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)')
-  const panels = new Map<HTMLElement, HTMLElement>()
-  let disposed = false
-  let loading = false
-  let loaded = false
-  let lightingCleanup: (() => void) | undefined
-  const library = screen.matches('.track-library-modal')
+function menuConfiguration(screen: HTMLElement): MenuConfig | undefined {
+  const known = menuSurfaces.find(item => screen.matches(item.screen))
+  if (known) return known
+  if (screen.matches('.modal-overlay[data-ui-material="glass"]')) {
+    return { backdrop: '.modal-overlay[data-ui-material="glass"] > .modal-card', groups: '' }
+  }
+  if (screen.matches('.tf-menu[data-ui-material="glass"]')) {
+    return { backdrop: '.tf-menu[data-ui-material="glass"] > .tf-menu-media', groups: '' }
+  }
+  return undefined
+}
+
+function actionSelectorFor(screen: HTMLElement): string {
+  if (screen.matches('.title-screen')) return 'button.title-screen__start'
+  if (screen.matches('.race-setup-modal')) return `${standardActions}, .race-preparation-sections .setup-choice:not(.lighting-toggle)`
+  if (screen.matches('.cup-modal')) return `${standardActions}, button.cup-destination, button.cup-featured`
+  if (screen.matches('.editor-menu-modal, .track-share-modal')) return `${standardActions}, button.track-icon-action`
+  return standardActions
+}
+
+function observeGlassVisibility(screen: HTMLElement, sync: () => void) {
   const observed = new Set<HTMLElement>()
   const intersecting = new Set<HTMLElement>()
   // The viewport observer also clips against overflow ancestors. Offscreen
@@ -85,17 +72,6 @@ export function attachMenuGlass(
     return false
   }
 
-  const clear = () => {
-    lightingCleanup?.()
-    lightingCleanup = undefined
-    for (const [surface, panel] of panels) {
-      panel.remove()
-      delete surface.dataset.liquidGlass
-      delete surface.dataset.liquidGlassKind
-    }
-    panels.clear()
-  }
-
   const observeSurfaces = (targets: ReadonlySet<HTMLElement>): void => {
     for (const surface of observed) {
       if (targets.has(surface)) continue
@@ -110,6 +86,56 @@ export function attachMenuGlass(
     }
   }
 
+  return { visibilityObserver, intersecting, inScrollContainer, observeSurfaces, dispose() {
+    visibilityObserver?.disconnect()
+    observed.clear()
+    intersecting.clear()
+  } }
+}
+
+function opticalSurfaces(screen: HTMLElement, visibility: ReturnType<typeof observeGlassVisibility>,
+  { library, actionsSelector, groupSelector }: { library: boolean; actionsSelector: string; groupSelector: string }) {
+  const { visibilityObserver, intersecting, inScrollContainer, observeSurfaces } = visibility
+  const visible = (surface: HTMLElement) => !surface.closest('[hidden], details:not([open]), .avatar-placement-chrome') && !surface.closest(liveContent)
+  const hasContent = (surface: HTMLElement) => [...surface.childNodes].some(node =>
+    node instanceof Element ? !node.matches('lg-panel') : Boolean(node.textContent?.trim()))
+  const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(surface =>
+    visible(surface) && !surface.closest(actionsSelector) &&
+     !(library && surface.closest('.track-card')) && (!surface.matches(explicitGlassGroups) || hasContent(surface)))
+  // The outer semantic group owns the lens. Nested surfaces remain foreground paint.
+  const groups = candidates.filter(surface => !candidates.some(other => other !== surface && other.contains(surface)))
+  const actions = [...screen.querySelectorAll<HTMLElement>(actionsSelector)]
+    .filter(action => visible(action) && !action.closest('.track-card, .cup-track-row') &&
+      !groups.some(group => group.contains(action)))
+  const cards = library && visibilityObserver ? [...screen.querySelectorAll<HTMLElement>('.track-card')].filter(visible) : []
+  const cardSet = new Set(cards)
+  const scrollGroups = new Set(groups.filter(inScrollContainer))
+  const targets = new Set([...cards, ...scrollGroups])
+  observeSurfaces(targets)
+  const opticalGroups = groups.filter(group => !scrollGroups.has(group) || intersecting.has(group))
+  const opticalCards = cards.filter(card => intersecting.has(card) && !groups.some(group => group.contains(card))).slice(0, 8)
+  const surfaces = new Set([...opticalGroups, ...actions, ...opticalCards])
+  return { surfaces, groups, cardSet }
+}
+
+function createLens(surface: HTMLElement, group: boolean, card: boolean, backdrop: string, high: boolean): HTMLElement {
+  const panel = document.createElement('lg-panel')
+  panel.setAttribute('aria-hidden', 'true')
+  panel.setAttribute('backdrop', backdrop)
+  panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .tf-menu-icon-action, .quest-reward, .title-screen__start') ? 'capsule' : '18')
+  const kind = surface.matches('.title-screen__start') ? 'artwork' : group ? 'group' : 'action'
+  const optics = glassOptics(kind, high)
+  for (const [name, value] of Object.entries(optics)) {
+    panel.setAttribute(name === 'specularWidth' ? 'specular-width' : name, String(value))
+  }
+  surface.dataset.liquidGlass = ''
+  surface.dataset.liquidGlassKind = card ? 'card' : group ? 'group' : 'action'
+  return panel
+}
+
+function updateGlassPanels(panels: Map<HTMLElement, HTMLElement>, selection: ReturnType<typeof opticalSurfaces>,
+  backdrop: string, high: boolean): void {
+  const { surfaces, groups, cardSet } = selection
   const removeStalePanels = (surfaces: ReadonlySet<HTMLElement>): void => {
     for (const [surface, panel] of panels) {
       if (surfaces.has(surface)) continue
@@ -120,50 +146,77 @@ export function attachMenuGlass(
     }
   }
 
+  removeStalePanels(surfaces)
+  for (const surface of surfaces) {
+    if (panels.get(surface)?.parentElement === surface) continue
+    const group = groups.includes(surface)
+    const card = cardSet.has(surface)
+    const panel = createLens(surface, group, card, backdrop, high)
+    panels.set(surface, panel)
+    surface.prepend(panel)
+  }
+}
+
+function observeMenuControls(screen: HTMLElement, selector: string, panels: Map<HTMLElement, HTMLElement>, sync: () => void) {
+  const containsControl = (node: Node) => node instanceof Element &&
+    (node.matches(selector) || node.querySelector(selector) !== null)
+  const observer = new MutationObserver(records => {
+    if (records.some(record => record.type === 'attributes'
+      ? containsControl(record.target)
+      : (record.target instanceof Element && record.target.matches(explicitGlassGroups) &&
+          [...record.addedNodes, ...record.removedNodes].some(node => !(node instanceof Element && node.matches('lg-panel')))) ||
+        [...record.addedNodes, ...record.removedNodes].some(containsControl) ||
+        [...record.removedNodes].some(node => node instanceof Element &&
+          [...panels.keys()].some(surface => node === surface || node.contains(surface))))) sync()
+  })
+  observer.observe(screen, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open'] })
+
+  return observer
+}
+
+/** One upstream lens per independent action or semantic group, never nested. */
+export function attachMenuGlass(
+  root: HTMLElement,
+  screen: HTMLElement | undefined,
+  load: () => Promise<unknown> = () => import('../../vendor/liquidglass/components.js'),
+): () => void {
+  const config = screen && menuConfiguration(screen)
+  if (!screen || !config) return () => undefined
+  // Paint and optical material share this capability marker, even on Low or
+  // when a browser cannot render SVG lenses.
+  screen.dataset.menuMaterial = 'static'
+  const groupSelector = [config.groups, explicitGlassGroups].filter(Boolean).join(', ')
+  const actionsSelector = actionSelectorFor(screen)
+  if (root.dataset.graphicsQuality === 'low' ||
+      typeof ResizeObserver === 'undefined' || !window.CSS?.supports?.('filter', 'url(#liquidglass)')) return () => undefined
+
+  const preference = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)')
+  const panels = new Map<HTMLElement, HTMLElement>()
+  let disposed = false
+  let loading = false
+  let loaded = false
+  let lightingCleanup: (() => void) | undefined
+  const library = screen.matches('.track-library-modal')
+  const visibility = observeGlassVisibility(screen, () => sync())
+  const clear = () => {
+    lightingCleanup?.()
+    lightingCleanup = undefined
+    for (const [surface, panel] of panels) {
+      panel.remove()
+      delete surface.dataset.liquidGlass
+      delete surface.dataset.liquidGlassKind
+    }
+    panels.clear()
+  }
+
   const sync = () => {
     if (disposed || !loaded || preference.matches || !root.contains(screen)) return
     const lighting = screen.querySelector<HTMLButtonElement>('.lighting-toggle')
     if (lighting && !lightingCleanup) {
       lightingCleanup = attachLightingArtwork(lighting, root.dataset.graphicsQuality === 'high')
     }
-    const visible = (surface: HTMLElement) => !surface.closest('[hidden], details:not([open]), .avatar-placement-chrome') && !surface.closest(liveContent)
-    const hasContent = (surface: HTMLElement) => [...surface.childNodes].some(node =>
-      node instanceof Element ? !node.matches('lg-panel') : Boolean(node.textContent?.trim()))
-    const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(surface =>
-      visible(surface) && !surface.closest(actionsSelector) &&
-       !(library && surface.closest('.track-card')) && (!surface.matches(explicitGlassGroups) || hasContent(surface)))
-    // The outer semantic group owns the lens. Nested surfaces remain foreground paint.
-    const groups = candidates.filter(surface => !candidates.some(other => other !== surface && other.contains(surface)))
-    const actions = [...screen.querySelectorAll<HTMLElement>(actionsSelector)]
-      .filter(action => visible(action) && !action.closest('.track-card, .cup-track-row') &&
-        !groups.some(group => group.contains(action)))
-    const cards = library && visibilityObserver ? [...screen.querySelectorAll<HTMLElement>('.track-card')].filter(visible) : []
-    const cardSet = new Set(cards)
-    const scrollGroups = new Set(groups.filter(inScrollContainer))
-    const targets = new Set([...cards, ...scrollGroups])
-    observeSurfaces(targets)
-    const opticalGroups = groups.filter(group => !scrollGroups.has(group) || intersecting.has(group))
-    const opticalCards = cards.filter(card => intersecting.has(card) && !groups.some(group => group.contains(card))).slice(0, 8)
-    const surfaces = new Set([...opticalGroups, ...actions, ...opticalCards])
-    removeStalePanels(surfaces)
-    for (const surface of surfaces) {
-      if (panels.get(surface)?.parentElement === surface) continue
-      const group = groups.includes(surface)
-      const card = cardSet.has(surface)
-      const panel = document.createElement('lg-panel')
-      panel.setAttribute('aria-hidden', 'true')
-      panel.setAttribute('backdrop', config.backdrop)
-      panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .tf-menu-icon-action, .quest-reward, .title-screen__start') ? 'capsule' : '18')
-      const kind = surface.matches('.title-screen__start') ? 'artwork' : group ? 'group' : 'action'
-      const optics = glassOptics(kind, root.dataset.graphicsQuality === 'high')
-      for (const [name, value] of Object.entries(optics)) {
-        panel.setAttribute(name === 'specularWidth' ? 'specular-width' : name, String(value))
-      }
-      surface.dataset.liquidGlass = ''
-      surface.dataset.liquidGlassKind = card ? 'card' : group ? 'group' : 'action'
-      panels.set(surface, panel)
-      surface.prepend(panel)
-    }
+    const { surfaces, groups, cardSet } = opticalSurfaces(screen, visibility, { library, actionsSelector, groupSelector })
+    updateGlassPanels(panels, { surfaces, groups, cardSet }, config.backdrop, root.dataset.graphicsQuality === 'high')
   }
 
   const mount = () => {
@@ -182,28 +235,14 @@ export function attachMenuGlass(
   // Updates, release notes and disclosed diagnostics can change in place. Observe
   // only structural/visibility changes involving actual controls, not lens internals.
   const selector = [actionsSelector, groupSelector, library ? '.track-card' : ''].filter(Boolean).join(', ')
-  const containsControl = (node: Node) => node instanceof Element &&
-    (node.matches(selector) || node.querySelector(selector) !== null)
-  const observer = new MutationObserver(records => {
-    if (records.some(record => record.type === 'attributes'
-      ? containsControl(record.target)
-      : (record.target instanceof Element && record.target.matches(explicitGlassGroups) &&
-          [...record.addedNodes, ...record.removedNodes].some(node => !(node instanceof Element && node.matches('lg-panel')))) ||
-        [...record.addedNodes, ...record.removedNodes].some(containsControl) ||
-        [...record.removedNodes].some(node => node instanceof Element &&
-          [...panels.keys()].some(surface => node === surface || node.contains(surface))))) sync()
-  })
-  observer.observe(screen, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open'] })
-
+  const observer = observeMenuControls(screen, selector, panels, sync)
   const onPreference = () => { if (preference.matches) clear(); else mount() }
   preference.addEventListener('change', onPreference)
   mount()
   return () => {
     disposed = true
     observer.disconnect()
-    visibilityObserver?.disconnect()
-    observed.clear()
-    intersecting.clear()
+    visibility.dispose()
     preference.removeEventListener('change', onPreference)
     clear()
   }

@@ -135,7 +135,7 @@ export class EditorScene extends Phaser.Scene {
     super({ key: 'EditorScene' })
   }
 
-  create(): void {
+  private createRenderResources(): void {
     this.groundRenderer = new GroundTextureRenderer(this, true)
     this.gridGraphics = this.add
       .graphics()
@@ -181,6 +181,10 @@ export class EditorScene extends Phaser.Scene {
     // captures preserve painter order even on very large editor tracks.
     this.bitmapRoadRaster = new EditorWorldRaster(this, [this.trackGraphics], WORLD_RENDER_DEPTH.road)
     this.bitmapMarkingRaster = new EditorWorldRaster(this, decorations, ROAD_MARKINGS_DEPTH)
+  }
+
+  create(): void {
+    this.createRenderResources()
     this.currentSnapshot = this.controller.snapshot()
     this.editorInput = new EditorInputController({
       camera: this.editorCamera,
@@ -361,7 +365,7 @@ export class EditorScene extends Phaser.Scene {
       this.editorInput?.cancelActiveGesture()
     }
     const cameraChanged = this.updateCameraForSnapshot(snapshot, previousRenderState)
-    this.renderSnapshotChanges(snapshot, previousRenderState, cameraChanged, gestureContextChanged, previousPreview, oldSnapshot)
+    this.renderSnapshotChanges(snapshot, previousRenderState, cameraChanged, { gestureContextChanged, previousPreview, oldSnapshot })
   }
 
   private updateSceneryRotationPreview(oldSnapshot: AppSnapshot | undefined, snapshot: AppSnapshot): void {
@@ -402,9 +406,11 @@ export class EditorScene extends Phaser.Scene {
     snapshot: AppSnapshot,
     previousRenderState: EditorRenderState | undefined,
     cameraChanged: boolean,
-    gestureContextChanged: boolean | undefined,
-    previousPreview: ReturnType<EditorInputController['sceneryPreview']>,
-    oldSnapshot: AppSnapshot | undefined,
+    { gestureContextChanged, previousPreview, oldSnapshot }: {
+      gestureContextChanged: boolean | undefined
+      previousPreview: ReturnType<EditorInputController['sceneryPreview']>
+      oldSnapshot: AppSnapshot | undefined
+    },
   ): void {
     const renderState = this.editorRenderState(snapshot)
     this.currentRenderState = renderState
@@ -493,23 +499,23 @@ export class EditorScene extends Phaser.Scene {
       this.structureUnderlayGraphics,
       geometry,
       night,
-      'local-ground',
-      snapshot.editor.environmentId,
+      { shadowMode: 'local-ground',
+      environment: snapshot.editor.environmentId },
     )
     renderBridgeDeck(
       this.structureDeckGraphics,
       geometry,
       night,
-      'local-ground',
-      this.structureUnderlayGraphics,
-      snapshot.editor.environmentId,
+      { shadowMode: 'local-ground',
+      rampApproachGraphics: this.structureUnderlayGraphics,
+      environment: snapshot.editor.environmentId },
     )
     renderBridgeSideWalls(
       this.structureWallGraphics,
       geometry,
       night,
-      'local-ground',
-      snapshot.editor.environmentId,
+      { shadowMode: 'local-ground',
+      environment: snapshot.editor.environmentId },
     )
     renderLampPosts(
       this.lampGraphics,
@@ -554,7 +560,7 @@ export class EditorScene extends Phaser.Scene {
   private renderTreeLayers(trees: readonly Tree[]): void {
     const snapshot = this.currentSnapshot
     if (!snapshot || !this.sceneryGraphics) return
-    renderTrees(this.sceneryGraphics, trees, snapshot.currentTrack?.lighting === 'night', this.trackGeometry().path.terrainSurface, snapshot.editor.environmentId, undefined, false, this.treeCanopyGraphics)
+    renderTrees(this.sceneryGraphics, trees, snapshot.currentTrack?.lighting === 'night', { terrainSurface: this.trackGeometry().path.terrainSurface, environment: snapshot.editor.environmentId, viewBounds: undefined, staticGpuBatch: false, canopyGraphics: this.treeCanopyGraphics })
   }
 
   private renderTreeDragPreview(index: number, position: { readonly x: number; readonly y: number }): void {
@@ -564,7 +570,7 @@ export class EditorScene extends Phaser.Scene {
     const rotation = snapshot.sceneryRotationPreview?.target.type === 'tree' && snapshot.sceneryRotationPreview.target.index === index
       ? snapshot.sceneryRotationPreview.rotation
       : tree.rotation
-    renderTrees(this.treePreviewGraphics, [{ ...tree, ...position, ...(rotation === undefined ? {} : { rotation }) }], snapshot.currentTrack?.lighting === 'night', this.trackGeometry().path.terrainSurface, snapshot.editor.environmentId, undefined, false, this.treePreviewCanopyGraphics)
+    renderTrees(this.treePreviewGraphics, [{ ...tree, ...position, ...(rotation === undefined ? {} : { rotation }) }], snapshot.currentTrack?.lighting === 'night', { terrainSurface: this.trackGeometry().path.terrainSurface, environment: snapshot.editor.environmentId, viewBounds: undefined, staticGpuBatch: false, canopyGraphics: this.treePreviewCanopyGraphics })
   }
 
   private resolvePropPreview(snapshot: AppSnapshot, preview: ReturnType<EditorInputController['sceneryPreview']>) {
@@ -700,9 +706,9 @@ export class EditorScene extends Phaser.Scene {
         this.terrainPreviewGraphics,
         impact.surface,
         impact.roadSegments,
-        night,
-        impact.bounds,
-        palette,
+        { night,
+        bounds: impact.bounds,
+        palette },
       )
     }
     renderTerrainPreview(
@@ -737,9 +743,9 @@ export class EditorScene extends Phaser.Scene {
       this.overlayGraphics,
       snapshot.editor,
       geometry,
-      snapshot.editorUi.selectedPoint ?? undefined,
-      snapshot.editorUi.selectedCrossing,
-      this.editorCamera.zoom,
+      { selectedPoint: snapshot.editorUi.selectedPoint ?? undefined,
+      selectedCrossing: snapshot.editorUi.selectedCrossing,
+      zoom: this.editorCamera.zoom },
     )
     const selected = snapshot.editorUi.selectedScenery
     if (snapshot.editorUi.tool === 'tree' && selected) {

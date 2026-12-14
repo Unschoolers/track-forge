@@ -34,6 +34,19 @@ export interface StartGridSample extends Vector2 {
   readonly normal: Vector2
 }
 
+function sampleGridSegment(current: Vector2, previous: Vector2, tangent: Vector2, ratio: number,
+  { reversed, index, path }: { reversed: boolean; index: number; path: RoadPath }): StartGridSample {
+  return {
+    x: current.x + (previous.x - current.x) * ratio,
+    y: current.y + (previous.y - current.y) * ratio,
+    pathIndex: reversed && ratio < 0.5
+      ? (index - 1 + path.points.length) % path.points.length
+      : index,
+    tangent,
+    normal: { x: -tangent.y, y: tangent.x },
+  }
+}
+
 export function samplePathBehindStart(
   path: RoadPath,
   backDistance: number,
@@ -76,15 +89,7 @@ export function samplePathBehindStart(
     }
     if (remaining <= segmentLength || step === path.points.length) {
       const ratio = Math.min(1, remaining / segmentLength)
-      return {
-        x: current.x + (previous.x - current.x) * ratio,
-        y: current.y + (previous.y - current.y) * ratio,
-        pathIndex: reversed && ratio < 0.5
-          ? (index - 1 + path.points.length) % path.points.length
-          : index,
-        tangent,
-        normal: { x: -tangent.y, y: tangent.x },
-      }
+      return sampleGridSegment(current, previous, tangent, ratio, { reversed, index, path })
     }
     remaining -= segmentLength
     current = previous

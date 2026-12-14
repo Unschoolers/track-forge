@@ -122,7 +122,7 @@ if (args.help) {
   // Real moving opponent, intentionally slower, so every chassis gets
   // a meaningful chance to overtake during calibration (especially Yellow).
   const duelOpponentSpeedLimit = 220
-  function trial(car, scenario, seed, mode, candidate, playerCar = car, focusRole = 'player', opponentCar, opponentSpeedLimit) {
+  function trial(car, scenario, seed, { mode, candidate, playerCar = car, focusRole = 'player', opponentCar, opponentSpeedLimit }) {
     return {
       car, playerCar, focusRole, scenarioId: scenario.id, seed, mode, difficulty: 'hard',
       policyKind: args.focus, ...(opponentCar ? { opponentCar } : {}),
@@ -143,10 +143,10 @@ if (args.help) {
     const duelOpponents = { red: 'green', green: 'red', blue: 'red', yellow: 'green' }
     const screeningTask = (candidate, scenario) => trial(
       candidate.car, scenario, args.seeds[0],
-      args.focus === 'passing' ? 'duel' : 'solo', candidate,
-      candidate.car, 'player',
-      args.focus === 'passing' ? duelOpponents[candidate.car] : undefined,
-      args.focus === 'passing' ? duelOpponentSpeedLimit : undefined,
+      { mode: args.focus === 'passing' ? 'duel' : 'solo', candidate,
+      playerCar: candidate.car, focusRole: 'player',
+      opponentCar: args.focus === 'passing' ? duelOpponents[candidate.car] : undefined,
+      opponentSpeedLimit: args.focus === 'passing' ? duelOpponentSpeedLimit : undefined },
     )
     const baselineTasks = baselines.flatMap(base =>
       calibration.map(scenario => screeningTask(base, scenario)))
@@ -190,17 +190,17 @@ if (args.help) {
       ]))
 
     const baseMore = baselines.flatMap(base => allCasesFor(base.car)
-      .map(({ scenario, seed, mode, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit }) => trial(base.car, scenario, seed, mode, base, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit))
+      .map(({ scenario, seed, mode, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit }) => trial(base.car, scenario, seed, { mode, candidate: base, playerCar, focusRole, opponentCar, opponentSpeedLimit: duelOpponentSpeedLimit }))
       .filter(task => !cache.has(`${task.candidateId}/${trialKey(task)}`)))
     await batch(baseMore, 'full-field baselines')
     const finalistTasks = shortlisted.flatMap(candidate => allCasesFor(candidate.car)
-      .map(({ scenario, seed, mode, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit }) => trial(candidate.car, scenario, seed, mode, candidate, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit))
+      .map(({ scenario, seed, mode, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit }) => trial(candidate.car, scenario, seed, { mode, candidate, playerCar, focusRole, opponentCar, opponentSpeedLimit: duelOpponentSpeedLimit }))
       .filter(task => !cache.has(`${task.candidateId}/${trialKey(task)}`)))
     await batch(finalistTasks, 'cross-track solo + traffic validation')
 
     const validation = (reference ? [...baselines, ...shortlisted] : shortlisted).map(candidate => {
       const pairs = allCasesFor(candidate.car).map(({ scenario, seed, mode, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit }) => {
-        const task = trial(candidate.car, scenario, seed, mode, candidate, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit)
+        const task = trial(candidate.car, scenario, seed, { mode, candidate, playerCar, focusRole, opponentCar, opponentSpeedLimit: duelOpponentSpeedLimit })
         return [reference ? referenceFor(task) : get(`base-${candidate.car}`, task), get(candidate.id, task)]
       })
       return { ...candidate, score: assessCandidate(pairs, {
@@ -213,7 +213,7 @@ if (args.help) {
     const perCarWinners = args.cars.flatMap(car => winners.filter(row => row.car === car).slice(0, 1))
     const combinedChanges = Object.fromEntries(perCarWinners.map(row => [row.car, row.changes]))
     const combinedTasks = reference ? args.cars.flatMap(car => allCasesFor(car).map(({ scenario, seed, mode, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit }) => ({
-      ...trial(car, scenario, seed, mode, { id: `combined-${car}`, changes: {} }, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit),
+      ...trial(car, scenario, seed, { mode, candidate: { id: `combined-${car}`, changes: {} }, playerCar, focusRole, opponentCar, opponentSpeedLimit: duelOpponentSpeedLimit }),
       profileOverrides: combinedChanges,
     }))) : []
     await batch(combinedTasks, 'combined per-car profile validation')
@@ -243,7 +243,7 @@ if (args.help) {
       })(),
     }))
     const matrix = args.cars.flatMap(car => allCasesFor(car).map(({ scenario, seed, mode, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit }) => {
-      const task = trial(car, scenario, seed, mode, { id: `base-${car}`, changes: {} }, playerCar, focusRole, opponentCar, duelOpponentSpeedLimit)
+      const task = trial(car, scenario, seed, { mode, candidate: { id: `base-${car}`, changes: {} }, playerCar, focusRole, opponentCar, opponentSpeedLimit: duelOpponentSpeedLimit })
       const run = get(`base-${car}`, task)
       const driver = run.rows.find(row => row.vehicle_id === run.focusVehicleId)
       if (!driver) throw new Error('Missing baseline driver row')
@@ -274,7 +274,7 @@ if (args.help) {
       const baseline = { id: `telemetry-base-${best.car}`, car: best.car, changes: {} }
       const winner = { ...best, id: `telemetry-${best.id}` }
       await batch([baseline, winner].map(c =>
-        ({ ...trial(best.car, desert, args.seeds[0], 'solo', c), telemetry: true })),
+        ({ ...trial(best.car, desert, args.seeds[0], { mode: 'solo', candidate: c }), telemetry: true })),
       'winner detailed telemetry')
     }
     await mkdir(args.out, { recursive: true })

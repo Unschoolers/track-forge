@@ -64,6 +64,17 @@ interface RaceFeedbackStep {
 }
 
 /** Translate race state/events to continuous and one-shot feedback commands. */
+function routeJumpFeedback(feedback: FeedbackPort, player: RaceState['vehicles'][number], events: RaceFeedbackStep['events'], peakLanding: number): void {
+  for (const event of events) {
+    if (event.type === 'vehicle-jumped' && event.vehicleId === player.id) {
+      feedback.handle({ type: 'jump-takeoff', strength: Math.min(1, event.speed / CAR_SPECS[player.car].max) })
+    }
+  }
+  const jumpLanding = events.find(event => event.type === 'vehicle-landed' && event.vehicleId === player.id && event.jump)
+  const landing = jumpLanding?.type === 'vehicle-landed' ? Math.max(0.4, peakLanding, jumpLanding.strength) : peakLanding
+  if (landing > 0.1) feedback.handle({ type: 'landing', strength: landing })
+}
+
 export function routeRaceFeedback(
   feedback: FeedbackPort,
   state: RaceState,
@@ -73,14 +84,7 @@ export function routeRaceFeedback(
     const player = state.vehicles.find((vehicle) => vehicle.player)
     if (player) {
       routePlayerAudio(feedback, player, input)
-      for (const event of events) {
-        if (event.type === 'vehicle-jumped' && event.vehicleId === player.id) {
-          feedback.handle({ type: 'jump-takeoff', strength: Math.min(1, event.speed / CAR_SPECS[player.car].max) })
-        }
-      }
-      const jumpLanding = events.find(event => event.type === 'vehicle-landed' && event.vehicleId === player.id && event.jump)
-      const landing = jumpLanding?.type === 'vehicle-landed' ? Math.max(0.4, peakLanding, jumpLanding.strength) : peakLanding
-      if (landing > 0.1) feedback.handle({ type: 'landing', strength: landing })
+      routeJumpFeedback(feedback, player, events, peakLanding)
       routeRivalFeedback(feedback, state, player)
     }
     if (boostIgnited) feedback.handle({ type: 'boost-ignition' })

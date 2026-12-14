@@ -26,14 +26,14 @@ describe('tree renderer viewport refresh', () => {
       },
     }
 
-    renderTrees(graphics as never, [{ x: 50, y: 50 }], false, undefined, 'desert', {
+    renderTrees(graphics as never, [{ x: 50, y: 50 }], false, { terrainSurface: undefined, environment: 'desert', viewBounds: {
       left: 0, top: 0, right: 100, bottom: 100,
-    })
+    } })
     expect(commands).toHaveLength(3)
 
-    renderTrees(graphics as never, [{ x: 50, y: 50 }, { x: 500, y: 500 }], false, undefined, 'desert', {
+    renderTrees(graphics as never, [{ x: 50, y: 50 }, { x: 500, y: 500 }], false, { terrainSurface: undefined, environment: 'desert', viewBounds: {
       left: 450, top: 450, right: 550, bottom: 550,
-    })
+    } })
 
     expect(clearCount).toBe(2)
     expect(commands).toHaveLength(3)
@@ -46,10 +46,10 @@ it('renders race tree shadows below cars and vector canopy above cars without ch
   const graphics = () => ({ depth: 1, scene: {}, clear: vi.fn(), fillStyle: vi.fn(), fillEllipse: vi.fn() })
   const shadows = graphics()
   const canopies = graphics()
-  renderTrees(shadows as never, [{ x: 50, y: 50 }], false, undefined, 'desert', undefined, false, canopies as never)
+  renderTrees(shadows as never, [{ x: 50, y: 50 }], false, { terrainSurface: undefined, environment: 'desert', viewBounds: undefined, staticGpuBatch: false, canopyGraphics: canopies as never })
   expect(shadows.fillEllipse).toHaveBeenCalledTimes(1)
   expect(canopies.fillEllipse).toHaveBeenCalledTimes(2)
-  renderTrees(shadows as never, [{ x: 50, y: 50 }], true, undefined, 'desert')
+  renderTrees(shadows as never, [{ x: 50, y: 50 }], true, { terrainSurface: undefined, environment: 'desert' })
   expect(shadows.fillEllipse).toHaveBeenCalledTimes(4)
 })
 
@@ -57,7 +57,7 @@ it('keeps every canopy on its higher layer than preview and committed shadows', 
   const graphics = () => ({ depth: 1, scene: {}, clear: vi.fn(), fillStyle: vi.fn(), fillEllipse: vi.fn() })
   const shadows = graphics()
   const canopies = graphics()
-  renderTrees(shadows as never, [{ x: 50, y: 50 }], false, undefined, 'desert', undefined, false, canopies as never)
+  renderTrees(shadows as never, [{ x: 50, y: 50 }], false, { terrainSurface: undefined, environment: 'desert', viewBounds: undefined, staticGpuBatch: false, canopyGraphics: canopies as never })
   expect(shadows.fillEllipse).toHaveBeenCalledTimes(1)
   expect(canopies.fillEllipse).toHaveBeenCalledTimes(2)
 })

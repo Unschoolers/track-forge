@@ -235,19 +235,23 @@ export function drawVehicleArtworkOnCanvas(
   const useVintage = car === 'yellow' && vintage
   const bitmap = useVintage ? getVintageBitmap() : getVehicleBitmap(car)
   if (bitmap) {
-    const bounds = vehicleBitmapBounds(car, useVintage)
-    ctx.drawImage(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
-    if (braking) {
-      for (const lamp of art.taillights) {
-        ctx.beginPath()
-        ctx.arc(lamp.x, lamp.y, 2.1, 0, Math.PI * 2)
-        ctx.fillStyle = '#ff3038'
-        ctx.fill()
-      }
-    }
+    drawVehicleBitmap(ctx, bitmap, { car, vintage: useVintage, art, braking })
     return
   }
-  for (const layer of art.layers) {
+  drawVehicleLayers(ctx, car, art.layers)
+  drawVehicleLights(ctx, art, braking)
+}
+
+function drawVehicleBitmap(ctx: CanvasRenderingContext2D, bitmap: HTMLImageElement,
+  options: { car: CarId; vintage: boolean; art: VehicleArtwork; braking: boolean }): void {
+  const { car, vintage, art, braking } = options
+  const bounds = vehicleBitmapBounds(car, vintage)
+  ctx.drawImage(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
+  if (braking) drawLamps(ctx, art.taillights, 2.1, '#ff3038')
+}
+
+function drawVehicleLayers(ctx: CanvasRenderingContext2D, car: CarId, layers: readonly VehiclePaintLayer[]): void {
+  for (const layer of layers) {
     const color = vehiclePaintColor(car, layer.tone).toString(16).padStart(6, '0')
     ctx.beginPath()
     layer.points.forEach((point, index) => {
@@ -264,17 +268,19 @@ export function drawVehicleArtworkOnCanvas(
       ctx.stroke()
     }
   }
+}
+
+function drawVehicleLights(ctx: CanvasRenderingContext2D, art: VehicleArtwork, braking: boolean): void {
   ctx.globalAlpha = 1
-  for (const lamp of art.headlights) {
+  drawLamps(ctx, art.headlights, 1.7, '#eaf7ff')
+  drawLamps(ctx, art.taillights, braking ? 2.1 : 1.5, braking ? '#ff3038' : '#5b1620')
+}
+
+function drawLamps(ctx: CanvasRenderingContext2D, lamps: readonly Vector2[], radius: number, color: string): void {
+  for (const lamp of lamps) {
     ctx.beginPath()
-    ctx.arc(lamp.x, lamp.y, 1.7, 0, Math.PI * 2)
-    ctx.fillStyle = '#eaf7ff'
-    ctx.fill()
-  }
-  for (const lamp of art.taillights) {
-    ctx.beginPath()
-    ctx.arc(lamp.x, lamp.y, braking ? 2.1 : 1.5, 0, Math.PI * 2)
-    ctx.fillStyle = braking ? '#ff3038' : '#5b1620'
+    ctx.arc(lamp.x, lamp.y, radius, 0, Math.PI * 2)
+    ctx.fillStyle = color
     ctx.fill()
   }
 }

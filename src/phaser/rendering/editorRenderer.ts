@@ -83,9 +83,11 @@ export function renderEditorOverlay(
   graphics: Phaser.GameObjects.Graphics,
   state: EditorState,
   geometry: TrackGeometry,
-  selectedPoint = -1,
-  selectedCrossing: string | null = null,
-  zoom = 1,
+  { selectedPoint = -1, selectedCrossing = null, zoom = 1 }: {
+    selectedPoint?: number | undefined
+    selectedCrossing?: (string | null) | undefined
+    zoom?: number | undefined
+  } = {},
 ): void {
   const screenScale = 1 / Math.max(0.01, zoom)
   for (const [index, point] of state.points.entries()) {

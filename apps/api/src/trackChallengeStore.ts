@@ -52,6 +52,16 @@ function validateQuota(quota: Quota, userId: string, day: number): void {
 
 /** The quota and idempotent document commit together in one account partition.
  * A failed second (recipient) transaction may consume a sender slot, but never sends twice. */
+function nextChallengeQuota(quota: Quota | undefined, userId: string, quotaId: string, day: number, direction: 'send' | 'receive'): ChallengeQuotaWrite {
+  if (quota) validateQuota(quota, userId, day)
+  const count = quota?.day === day ? quota.count : 0
+  if (count >= DAILY_TRACK_CHALLENGE_LIMIT) throw new HttpError(HTTP_STATUS.tooManyRequests, direction === 'send'
+    ? CHALLENGE_SEND_LIMIT_MESSAGE : CHALLENGE_RECEIVE_LIMIT_MESSAGE)
+  const next: Quota = { id: quotaId, userId: userId, kind: 'track-challenge-quota', day, count: count + 1, ttl: QUOTA_TTL }
+  return quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody: next }
+    : { operationType: 'Create' as const, resourceBody: next }
+}
+
 async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, direction: 'send' | 'receive', now: number): Promise<T> {
   const day = Math.floor(now / DAY)
   const quotaId = `challenge-quota:${direction}`
@@ -64,13 +74,7 @@ async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, 
       return prior
     }
     const quota = await read<Quota>(config, document.userId, quotaId)
-    if (quota) validateQuota(quota, document.userId, day)
-    const count = quota?.day === day ? quota.count : 0
-    if (count >= DAILY_TRACK_CHALLENGE_LIMIT) throw new HttpError(HTTP_STATUS.tooManyRequests, direction === 'send'
-      ? CHALLENGE_SEND_LIMIT_MESSAGE : CHALLENGE_RECEIVE_LIMIT_MESSAGE)
-    const next: Quota = { id: quotaId, userId: document.userId, kind: 'track-challenge-quota', day, count: count + 1, ttl: QUOTA_TTL }
-    const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody: next }
-      : { operationType: 'Create' as const, resourceBody: next }
+    const update = nextChallengeQuota(quota, document.userId, quotaId, day, direction)
     if (await commitChallengeBatch(container, document, update)) return document
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Challenge changed. Retry.')

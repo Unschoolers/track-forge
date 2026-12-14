@@ -72,7 +72,7 @@ export class CloudGameCoordinator {
       isBusy: () => this.cloudBusy,
       publish: () => this.cloudSyncEvents.publish(),
       run: operation => this.runCloudMutation(operation, true),
-      synchronize: (cloud, signal, reuseFresh) => this.accountSync.synchronizeAccount(cloud, false, signal, undefined, false, reuseFresh),
+      synchronize: (cloud, signal, reuseFresh) => this.accountSync.synchronizeAccount(cloud, false, signal, { report: undefined, accountOnly: false, reuseFresh }),
     })
   }
 
@@ -365,7 +365,7 @@ export class CloudGameCoordinator {
     if (!cloud?.canRestore?.() || this.state.mode !== 'home' || this.state.overlay.type !== 'none' || this.cloudBusy) return
     this.setCloudBusy(true)
     try {
-      await this.accountSync.synchronizeAccount(cloud, false, signal, report, true)
+      await this.accountSync.synchronizeAccount(cloud, false, signal, { report, accountOnly: true })
       this.cloudError = null
     } catch (error) {
       this.personalSyncNotice = error instanceof Error ? error.message : 'Startup cloud synchronization failed.'
@@ -434,7 +434,7 @@ export class CloudGameCoordinator {
     // Navigation may refresh inventory, but never bypass a server retry hint.
     if (this.automatic.isWaiting()) return
     this.runCloudMutation(async cloud => {
-      await this.accountSync.synchronizeAccount(cloud, false, undefined, undefined, false, reuseFresh)
+      await this.accountSync.synchronizeAccount(cloud, false, undefined, { report: undefined, accountOnly: false, reuseFresh })
       if (this.state.overlay.type === 'quests') await this.loadLiveEvents(cloud)
     }, true)
   }

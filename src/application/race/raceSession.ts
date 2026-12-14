@@ -210,7 +210,7 @@ export class RaceSession implements RaceSessionPort {
     const boostPractice = setup.mode === 'boost-practice'
     this.bestGhost = this.resolveBestGhost(track, setup, nearby, boostPractice)
     const resolved = { ...setup, lighting: setup.lighting ?? track.lighting, mode: setup.mode === 'ghost' && !this.bestGhost ? (routeKind === 'point-to-point' ? 'time-trial' as const : 'normal' as const) : setup.mode ?? 'normal' }
-    const state = this.createInitialState(track, setup, routeKind, resolved.mode, nearby, boostPractice)
+    const state = this.createInitialState(track, setup, routeKind, { resolvedMode: resolved.mode, nearby, boostPractice })
     this.initializeRunRecordings(state, setup, nearby, boostPractice)
     this.runId += 1
     this.publish(this.buildSnapshot(track, resolved, state, null))
@@ -223,9 +223,7 @@ export class RaceSession implements RaceSessionPort {
     track: Track,
     setup: RaceSetup,
     routeKind: RouteKind,
-    resolvedMode: RaceMode,
-    nearby: boolean,
-    boostPractice: boolean,
+    { resolvedMode, nearby, boostPractice }: { resolvedMode: RaceMode; nearby: boolean; boostPractice: boolean },
   ): RaceState {
     const created = createRace({
       path: this.geometry.get(track).path,
@@ -640,6 +638,13 @@ export class RaceSession implements RaceSessionPort {
     return { state, events: next.events, boostIgnited, peakLanding, nearbyFinishTime }
   }
 
+  private recordPlayerRecovery(state: RaceState, before: RaceState['vehicles'][number] | undefined, player: RaceState['vehicles'][number] | undefined, nearby: RaceSessionDependencies['nearby']): void {
+    this.playerRecovered = true
+    this.timing.recover()
+    nearby?.recovered()
+    if (before && player) this.recording?.recover(before, player, state.elapsed)
+  }
+
   private processPlayerEvents(
     next: ReturnType<RaceStep>, state: RaceState, before: RaceState['vehicles'][number] | undefined,
     player: RaceState['vehicles'][number] | undefined, nearby: RaceSessionDependencies['nearby'],
@@ -649,10 +654,7 @@ export class RaceSession implements RaceSessionPort {
       if (event.type !== 'vehicle-recovered' && event.type !== 'gate-crossed') continue
       if (event.vehicleId !== player?.id) continue
       if (event.type === 'vehicle-recovered') {
-        this.playerRecovered = true
-        this.timing.recover()
-        nearby?.recovered()
-        if (before && player) this.recording?.recover(before, player, state.elapsed)
+        this.recordPlayerRecovery(state, before, player, nearby)
         continue
       }
       const time = event.time + (this.startsAt === undefined ? 0 : this.nearbyTimingOffset)
@@ -766,7 +768,7 @@ export class RaceSession implements RaceSessionPort {
       standings,
       result,
       ...this.snapshotGhost(setup, elapsed),
-      telemetry: this.snapshotTelemetry(setup, state, ranked, player, nearbyPosition, latestSplit, elapsed, routeKind),
+      telemetry: this.snapshotTelemetry(setup, state, ranked, { player, nearbyPosition, latestSplit, elapsed, routeKind }),
     }
   }
 
@@ -783,9 +785,7 @@ export class RaceSession implements RaceSessionPort {
 
   private snapshotTelemetry(
     setup: RaceSetup | null, state: RaceState,
-    ranked: ReturnType<typeof rankVehicles>, player: ReturnType<typeof rankVehicles>[number] | undefined,
-    nearbyPosition: { readonly position: number; readonly vehicleCount: number } | null | undefined,
-    latestSplit: RaceSplit | undefined, elapsed: number, routeKind: RouteKind,
+    ranked: ReturnType<typeof rankVehicles>, { player, nearbyPosition, latestSplit, elapsed, routeKind }: { player: ReturnType<typeof rankVehicles>[number] | undefined; nearbyPosition: { readonly position: number; readonly vehicleCount: number } | null | undefined; latestSplit: RaceSplit | undefined; elapsed: number; routeKind: RouteKind },
   ): RaceTelemetry {
     return {
         routeKind,

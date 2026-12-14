@@ -72,7 +72,7 @@ function createCloudDiagnosticsReport(account: CloudAccount | undefined, client:
 }
 
 function accountStatus(account: CloudAccount | undefined, client: CloudProgressPort,
-  info: CloudSyncInfo | undefined, error: string, busy: boolean, syncAvailable: boolean): string {
+  info: CloudSyncInfo | undefined, { error, busy, syncAvailable }: { error: string; busy: boolean; syncAvailable: boolean }): string {
   const connected = Boolean(account)
   const connection = client.connectionDiagnostics?.()
   const reconnect = client.requiresReconnect?.() ?? false
@@ -117,70 +117,123 @@ function connectedStatus(account: CloudAccount, info: CloudSyncInfo | undefined,
   return info?.lastSuccess != null ? 'Connected · Synced' : 'Connected'
 }
 
+interface CloudPanelOptions {
+  disableDeviceSync?: (() => void) | undefined
+  syncInfo?: (() => CloudSyncInfo) | undefined
+  subscribeSync?: ((listener: () => void) => () => void) | undefined
+  registerCleanup?: ((cleanup: () => void) => void) | undefined
+  enableDeviceSync?: ((owner: string) => void) | undefined
+}
+
+interface CloudPanelState {
+  account: CloudAccount | undefined
+  busy: boolean
+  controlsDisabled: boolean
+  error: string
+  result: string
+  deletionStatus: string
+  menuOpen: boolean
+  diagnosticsOpen: boolean
+  disposed: boolean
+}
+
+type CloudPanelContext = {
+  root: HTMLElement
+  client: CloudProgressPort
+  syncDevice: ((recoverMissing?: boolean) => Promise<string>) | undefined
+  options: CloudPanelOptions
+  state: CloudPanelState
+  render: () => void
+  action: (parent: HTMLElement, label: string, id: string, operation: () => Promise<void>, preserveError?: boolean) => void
+  report: (info: CloudSyncInfo | undefined) => ReturnType<typeof createCloudDiagnosticsReport>
+}
+
 export function createCloudProgressPanel(client: CloudProgressPort, _local: QuestLedger | undefined,
-  syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void,
-  syncInfo?: () => CloudSyncInfo, subscribeSync?: (listener: () => void) => () => void,
-  registerCleanup?: (cleanup: () => void) => void, enableDeviceSync?: (owner: string) => void): HTMLElement {
-  const root = element('section', 'cloud-account')
-  let account: CloudAccount | undefined = client.snapshot()
-  let busy = false
-  let controlsDisabled = false
-  let error = ''
-  let result = ''
-  let deletionStatus = ''
-  let menuOpen = false
-  let diagnosticsOpen = false
-  let disposed = false
-  function run(operation: () => Promise<void>, preserveError = false): void {
-    if (busy) return
-    menuOpen = false
-    busy = true
-    if (!preserveError) error = ''
+  syncDevice?: (recoverMissing?: boolean) => Promise<string>, options: CloudPanelOptions = {}): HTMLElement {
+  const root = createUiSurface('section', 'cloud-account', 'dense')
+  const state: CloudPanelState = {
+    account: client.snapshot(), busy: false, controlsDisabled: false, error: '', result: '',
+    deletionStatus: '', menuOpen: false, diagnosticsOpen: false, disposed: false,
+  }
+  const { syncInfo, subscribeSync, registerCleanup } = options
+  const render = () => renderCloudPanel(context)
+  const run = createCloudOperationRunner(client, state, render)
+  const context: CloudPanelContext = {
+    root, client, syncDevice, options, state, render,
+    action(parent, label, id, operation, preserveError = false) {
+      const control = createMenuAction(label, id, () => run(operation, preserveError))
+      control.disabled = state.controlsDisabled
+      parent.append(control)
+    },
+    report: info => createCloudDiagnosticsReport(state.account, client, info, state.error, state.result),
+  }
+  render()
+  const unsubscribe = subscribeSync?.(render)
+  registerCleanup?.(() => { state.disposed = true; unsubscribe?.() })
+  // The controller owns scheduled sync; mounting Profile must not start a competing read.
+  if (!syncInfo && state.account && !client.requiresReconnect?.() && (client.needsRefresh?.() ?? true)) {
+    run(async () => { await client.refresh(undefined, false) })
+  }
+  return root
+}
+
+function createCloudOperationRunner(client: CloudProgressPort, state: CloudPanelState, render: () => void) {
+  return (operation: () => Promise<void>, preserveError = false): void => {
+    if (state.busy) return
+    state.menuOpen = false
+    state.busy = true
+    if (!preserveError) state.error = ''
     render()
     void operation().catch((cause: unknown) => {
-      account = client.snapshot()
-      error = cause instanceof Error ? cause.message : 'Cloud progression unavailable.'
+      state.account = client.snapshot()
+      state.error = cause instanceof Error ? cause.message : 'Cloud progression unavailable.'
     }).finally(() => {
-      busy = false
+      state.busy = false
       render()
     })
   }
-  function report(info: CloudSyncInfo | undefined) {
-    return createCloudDiagnosticsReport(account, client, info, error, result)
+}
+
+function createAccountHeader(context: CloudPanelContext, status: string, syncing: boolean, failed: boolean, { connected, reconnect, serverUnavailable }: {
+  connected: boolean
+  reconnect: boolean
+  serverUnavailable: boolean
+}): HTMLElement {
+  const { state, root, render } = context
+  const row = element('div', 'cloud-account-row')
+  const identity = element('div', 'cloud-account-identity')
+  identity.append(element('h3', 'cloud-account-title', 'Google account'))
+  const line = element('p', 'cloud-account-status', status)
+  line.dataset.status = syncing ? 'busy' : failed || reconnect || serverUnavailable ? 'error' :
+    status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
+  line.setAttribute('role', 'status')
+  identity.append(line)
+  if (status === 'Connected · Sync scheduled') {
+    identity.append(element('p', 'modal-subtitle', 'Automatic sync resumes at home when online.'))
   }
-  const action = (parent: HTMLElement, label: string, id: string, operation: () => Promise<void>, preserveError = false) => {
-    const control = createMenuAction(label, id, () => run(operation, preserveError))
-    control.disabled = controlsDisabled
-    parent.append(control)
-  }
-  function createAccountHeader(status: string, syncing: boolean, failed: boolean, connected: boolean,
-    reconnect: boolean, serverUnavailable: boolean): HTMLElement {
-    const row = element('div', 'cloud-account-row')
-    const identity = element('div', 'cloud-account-identity')
-    identity.append(element('h3', 'cloud-account-title', 'Google account'))
-    const line = element('p', 'cloud-account-status', status)
-    line.dataset.status = syncing ? 'busy' : failed || reconnect || serverUnavailable ? 'error' :
-      status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
-    line.setAttribute('role', 'status')
-    identity.append(line)
-    if (status === 'Connected · Sync scheduled') {
-      identity.append(element('p', 'modal-subtitle', 'Automatic sync resumes at home when online.'))
-    }
-    const more = button('⋯', 'cloud-account-menu', () => {
-      menuOpen = !menuOpen
-      diagnosticsOpen = false
-      render()
-      root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')?.focus()
-    }, 'cloud-account-more')
-    more.setAttribute('aria-label', 'Google account actions')
-    more.setAttribute('aria-expanded', String(menuOpen))
-    more.disabled = busy
-    row.append(accountIcon(), identity, more)
-    return row
-  }
+  const more = button('⋯', 'cloud-account-menu', () => {
+    state.menuOpen = !state.menuOpen
+    state.diagnosticsOpen = false
+    render()
+    root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')?.focus()
+  }, 'cloud-account-more')
+  more.setAttribute('aria-label', 'Google account actions')
+  more.setAttribute('aria-expanded', String(state.menuOpen))
+  more.disabled = state.busy
+  row.append(accountIcon(), identity, more)
+  return row
+}
+
+
+function createCloudAccountActions(context: CloudPanelContext) {
+  const { client, state, action, render, syncDevice, options: { disableDeviceSync, enableDeviceSync, syncInfo } } = context
   function appendAccountActions(menu: HTMLElement,
-    connected: boolean, failed: boolean, reconnect: boolean, serverUnavailable: boolean,
-    restorePending: boolean, setup: boolean): void {
+    connected: boolean, failed: boolean, { reconnect, serverUnavailable, restorePending, setup }: {
+      reconnect: boolean
+      serverUnavailable: boolean
+      restorePending: boolean
+      setup: boolean
+    }): void {
     appendDisconnectAction(menu, connected)
     appendDeletionAction(menu)
     appendReconnectAction(menu, reconnect, serverUnavailable || restorePending)
@@ -191,26 +244,26 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   function appendDisconnectAction(menu: HTMLElement, connected: boolean): void {
     if (connected) action(menu, 'Disconnect', 'cloud-sign-out', async () => {
       disableDeviceSync?.()
-      result = ''
+      state.result = ''
       await client.signOut()
     })
   }
   function appendDeletionAction(menu: HTMLElement): void {
-    if (!account?.accountDeletionAllowed || !client.requestAccountDeletion) return
+    if (!state.account?.accountDeletionAllowed || !client.requestAccountDeletion) return
     action(menu, 'Request account deletion', 'cloud-delete-account', async () => {
       if (!window.confirm('Permanently delete your Track Forge cloud progress, rewards, synced data and leaderboard entries? Your Google account and device-only saves are not deleted.')) return
       await client.requestAccountDeletion?.()
       disableDeviceSync?.()
-      deletionStatus = 'Account deletion requested.'
+      state.deletionStatus = 'Account deletion requested.'
       try { await client.signOut() }
-      catch { deletionStatus += ' Sign out on this device before using cloud features again.' }
+      catch { state.deletionStatus += ' Sign out on this device before using cloud features again.' }
     })
   }
   function appendReconnectAction(menu: HTMLElement, reconnect: boolean, retryConnection: boolean): void {
     if (!reconnect || !client.reconnect) return
     action(menu, retryConnection ? 'Retry connection' : 'Reconnect', 'cloud-reconnect', async () => {
       await client.reconnect?.()
-      if (syncInfo?.().enabled && syncDevice) result = await syncDevice()
+      if (syncInfo?.().enabled && syncDevice) state.result = await syncDevice()
     })
   }
   function appendSignInAction(menu: HTMLElement, connected: boolean, reconnect: boolean): void {
@@ -219,12 +272,12 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     action(menu, enableDeviceSync ? 'Connect & sync' : 'Connect', 'cloud-google-sign-in', async () => {
       if (client.canRestore?.()) {
         try { if (await client.restore?.()) return }
-        catch (cause) { error = cause instanceof Error ? cause.message : 'Automatic sign-in failed.' }
+        catch (cause) { state.error = cause instanceof Error ? cause.message : 'Automatic sign-in failed.' }
       }
       disableDeviceSync?.()
       const connectedAccount = await client.signIn()
       if (connectedAccount.trackBackupsAllowed) enableDeviceSync?.(connectedAccount.userId)
-      error = ''
+      state.error = ''
     })
   }
   function appendSyncAction(menu: HTMLElement, connected: boolean,
@@ -232,40 +285,48 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     if (!connected || reconnect || (!failed && !setup)) return
     action(menu, setup ? 'Enable sync' : 'Sync', 'cloud-device-sync', async () => {
       if (setup && !window.confirm('Synchronize this device’s saved tracks, records and ghosts with this Google account?')) return
-      if (syncDevice) result = await syncDevice()
+      if (syncDevice) state.result = await syncDevice()
       else await client.refresh()
     })
   }
   function appendDiagnosticsLinks(menu: HTMLElement): void {
-    if (account && !account.authOnly && !account.progress) menu.append(createMenuAction('Complete setup', 'cloud-complete-setup', openDiagnostics))
+    if (state.account && !state.account.authOnly && !state.account.progress) menu.append(createMenuAction('Complete setup', 'cloud-complete-setup', openDiagnostics))
     menu.append(createMenuAction('Diagnostics', 'cloud-diagnostics', openDiagnostics))
     function openDiagnostics(): void {
-      menuOpen = false
-      diagnosticsOpen = true
+      state.menuOpen = false
+      state.diagnosticsOpen = true
       render()
     }
   }
-  function appendRewardDetails(panel: HTMLElement, data: ReturnType<typeof report>): void {
-    if (data.pendingRewards === null && !data.rewardIntegrity) return
-    const rewards = data.rewardIntegrity
-    panel.append(element('h4', 'setup-label', 'Reward integrity'),
-      element('p', 'modal-subtitle', 'Queued on device: ' + (data.pendingRewards ?? 'unknown') +
-        ' · Pending on server: ' + (rewards ? rewards.pending + (rewards.pendingMore ? '+' : '') : 'not checked')))
-    if (!rewards) return
-    panel.append(element('p', 'modal-subtitle', `${rewards.sampled} recent entitlements · ${rewards.recovered} recovered in last sync · ${rewards.failed} failed`))
-    for (const reward of rewards.recent.slice(0, 10)) panel.append(element('p', 'modal-subtitle',
-      reward.label + ' · ' + reward.status + ' · ' + new Date(reward.recordedAt).toISOString().slice(0, 10) +
-      (reward.lastFailure ? ` · ${reward.lastFailure} (${reward.attempts} attempts)` : '')))
-  }
+  return appendAccountActions
+}
+
+function appendRewardDetails(panel: HTMLElement, data: ReturnType<typeof createCloudDiagnosticsReport>): void {
+  if (data.pendingRewards === null && !data.rewardIntegrity) return
+  const rewards = data.rewardIntegrity
+  panel.append(element('h4', 'setup-label', 'Reward integrity'),
+    element('p', 'modal-subtitle', 'Queued on device: ' + (data.pendingRewards ?? 'unknown') +
+      ' · Pending on server: ' + (rewards ? rewards.pending + (rewards.pendingMore ? '+' : '') : 'not checked')))
+  if (!rewards) return
+  panel.append(element('p', 'modal-subtitle', `${rewards.sampled} recent entitlements · ${rewards.recovered} recovered in last sync · ${rewards.failed} failed`))
+  for (const reward of rewards.recent.slice(0, 10)) panel.append(element('p', 'modal-subtitle',
+    reward.label + ' · ' + reward.status + ' · ' + new Date(reward.recordedAt).toISOString().slice(0, 10) +
+    (reward.lastFailure ? ` · ${reward.lastFailure} (${reward.attempts} attempts)` : '')))
+}
+
+
+function createCloudDiagnostics(context: CloudPanelContext) {
+  const { client, state, action, report, render, syncDevice, options: { disableDeviceSync, syncInfo } } = context
   function appendRecoveryActions(panel: HTMLElement, info: CloudSyncInfo | undefined): void {
-    if (!account?.trackBackupsAllowed || !account.progress || !syncDevice) return
-    action(panel, 'Recover missing cloud data', 'cloud-device-recover', async () => { result = await syncDevice(true) })
+    if (!state.account?.trackBackupsAllowed || !state.account.progress || !syncDevice) return
+    action(panel, 'Recover missing cloud data', 'cloud-device-recover', async () => { state.result = await syncDevice(true) })
     if (info?.enabled && disableDeviceSync) action(panel, 'Disable automatic sync', 'cloud-device-sync-disable', async () => {
       disableDeviceSync()
-      result = ''
+      state.result = ''
     })
   }
   function appendCloudSetup(panel: HTMLElement): void {
+    const account = state.account
     if (!account || account.authOnly || account.progress) return
     const accountId = element('input', 'name-input')
     accountId.readOnly = true
@@ -288,7 +349,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       }
     }, true)
     appendRecoveryActions(panel, info)
-    if (!account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => {
+    if (!state.account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => {
       disableDeviceSync?.()
       await client.signOut()
     })
@@ -298,59 +359,60 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     details.append(element('summary', undefined, 'Technical details'), element('pre', 'cloud-account-report', JSON.stringify(data, null, 2)))
     panel.append(details)
     panel.append(createMenuAction('Close diagnostics', 'cloud-close-diagnostics', () => {
-      diagnosticsOpen = false
+      state.diagnosticsOpen = false
       render()
     }))
     return panel
   }
+  return createDiagnosticsPanel
+}
+
+function renderCloudPanel(context: CloudPanelContext): void {
+  const { root, client, state, syncDevice, options: { syncInfo } } = context
+  const appendAccountActions = createCloudAccountActions(context)
+  const createDiagnosticsPanel = createCloudDiagnostics(context)
   function appendDeletionMessage(): void {
-    if (!deletionStatus) return
-    const message = element('p', 'modal-subtitle', deletionStatus)
+    if (!state.deletionStatus) return
+    const message = element('p', 'modal-subtitle', state.deletionStatus)
     message.setAttribute('role', 'status')
     root.append(message)
   }
   function renderAccountActions(info: CloudSyncInfo | undefined): void {
-    if (!menuOpen) return
+    if (!state.menuOpen) return
+    const account = state.account
     const connected = Boolean(account)
     const connection = client.connectionDiagnostics?.()
-    const failed = hasCloudSyncFailure(info, connection, error)
+    const failed = hasCloudSyncFailure(info, connection, state.error)
     const reconnect = client.requiresReconnect?.() ?? false
     const serverUnavailable = !connected && accountServerUnavailable(connection)
     const restorePending = !connected && connection?.restorePending === true
     const setup = needsSyncSetup(account, Boolean(syncDevice), info)
     const menu = element('div', 'cloud-account-actions')
-    appendAccountActions(menu, connected, failed, reconnect, serverUnavailable, restorePending, setup)
+    appendAccountActions(menu, connected, failed, { reconnect, serverUnavailable, restorePending, setup })
     root.append(menu)
   }
   function renderDiagnostics(info: CloudSyncInfo | undefined): void {
-    if (diagnosticsOpen) root.append(createDiagnosticsPanel(info))
+    if (state.diagnosticsOpen) root.append(createDiagnosticsPanel(info))
   }
   function render(): void {
-    if (disposed) return
-    account = client.snapshot()
+    if (state.disposed) return
+    state.account = client.snapshot()
     const info = syncInfo?.()
+    const account = state.account
     const connected = Boolean(account)
-    const syncing = busy || Boolean(info?.busy)
-    controlsDisabled = syncing
+    const syncing = state.busy || Boolean(info?.busy)
+    state.controlsDisabled = syncing
     const connection = client.connectionDiagnostics?.()
-    const failed = hasCloudSyncFailure(info, connection, error)
+    const failed = hasCloudSyncFailure(info, connection, state.error)
     const reconnect = client.requiresReconnect?.() ?? false
     const serverUnavailable = !connected && accountServerUnavailable(connection)
-    const status = accountStatus(account, client, info, error, busy, Boolean(syncDevice))
+    const status = accountStatus(account, client, info, { error: state.error, busy: state.busy, syncAvailable: Boolean(syncDevice) })
     // A scheduled automatic restore is pending work, not a failed reconnect.
     const reconnectRequired = reconnect && !connection?.restorePending
-    root.replaceChildren(createAccountHeader(status, syncing, failed, connected, reconnectRequired, serverUnavailable))
+    root.replaceChildren(createAccountHeader(context, status, syncing, failed, { connected, reconnect: reconnectRequired, serverUnavailable }))
     appendDeletionMessage()
     renderAccountActions(info)
     renderDiagnostics(info)
   }
-
   render()
-  const unsubscribe = subscribeSync?.(render)
-  registerCleanup?.(() => { disposed = true; unsubscribe?.() })
-  // The controller owns scheduled sync; mounting Profile must not start a competing read.
-  if (!syncInfo) {
-    if (account && !client.requiresReconnect?.() && (client.needsRefresh?.() ?? true)) run(async () => { await client.refresh(undefined, false) })
-  }
-  return root
 }

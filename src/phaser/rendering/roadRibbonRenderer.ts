@@ -43,9 +43,7 @@ function renderRoadRibbonPass(
   graphics: Phaser.GameObjects.Graphics,
   quads: readonly RoadRibbonQuad[],
   pass: 'edge' | 'road' | 'detail',
-  night: boolean,
-  environmentId: TrackEnvironmentId = 'grass',
-  loopLength?: number,
+  { night, environmentId = 'grass', loopLength }: { night: boolean; environmentId?: TrackEnvironmentId | undefined; loopLength?: number | undefined },
 ): void {
   if (pass === 'detail') {
     renderRibbonDetails(graphics, quads, night, environmentId, loopLength)
@@ -67,7 +65,7 @@ function renderRoadRibbonPass(
 
 function renderRibbonDetails(graphics: Phaser.GameObjects.Graphics, quads: readonly RoadRibbonQuad[], night: boolean, environmentId: TrackEnvironmentId, loopLength?: number): void {
   for (const quad of quads) {
-    for (const stroke of environmentRoadStrokes(environmentId, quad.surface, quad.from, quad.to, night, loopLength)) {
+    for (const stroke of environmentRoadStrokes(environmentId, quad.surface, quad.from, { to: quad.to, night, loopLength })) {
       graphics.lineStyle(stroke.width, stroke.color, stroke.alpha)
       graphics.lineBetween(stroke.start.x, stroke.start.y, stroke.end.x, stroke.end.y)
     }
@@ -97,9 +95,9 @@ export function renderRoadRibbon(
   environmentId: TrackEnvironmentId = 'grass',
 ): void {
   const quads = buildRoadRibbonQuads(path, ribbon)
-  renderRoadRibbonPass(graphics, quads, 'edge', night, environmentId)
-  renderRoadRibbonPass(graphics, quads, 'road', night, environmentId)
-  renderRoadRibbonPass(graphics, quads, 'detail', night, environmentId, path.closed ? path.totalLength : undefined)
+  renderRoadRibbonPass(graphics, quads, 'edge', { night, environmentId })
+  renderRoadRibbonPass(graphics, quads, 'road', { night, environmentId })
+  renderRoadRibbonPass(graphics, quads, 'detail', { night, environmentId, loopLength: path.closed ? path.totalLength : undefined })
 }
 
 export function validBounds({ left, top, right, bottom }: WorldBounds): boolean {
@@ -148,14 +146,14 @@ export function renderRaceRoadRibbon(
     const batch = quads.slice(index, index + chunkSize)
     const bounds = ribbonChunkBounds(batch)
     const edge = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbonPass(edge, batch, 'edge', night, environmentId)
+    renderRoadRibbonPass(edge, batch, 'edge', { night, environmentId })
     edgeChunks.push({ batch, bounds: validBounds(bounds) ? bounds : undefined, edge })
   }
   // Phaser keeps insertion order within one depth. Paint every edge before
   // any road strip so intersecting sections look the same as the shared renderer.
   const chunks = edgeChunks.map(({ batch, bounds, edge }) => {
     const road = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbonPass(road, batch, 'road', night, environmentId)
+    renderRoadRibbonPass(road, batch, 'road', { night, environmentId })
     return { batch, bounds, edge, road }
   })
   // Keep the full painter order consistent with an unchunked ribbon:
@@ -163,7 +161,7 @@ export function renderRaceRoadRibbon(
   // Separate static detail objects share the same bounded visibility window.
   const materials = chunks.map(({ batch }) => {
     const detail = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbonPass(detail, batch, 'detail', night, environmentId, path.closed ? path.totalLength : undefined)
+    renderRoadRibbonPass(detail, batch, 'detail', { night, environmentId, loopLength: path.closed ? path.totalLength : undefined })
     return detail
   })
 

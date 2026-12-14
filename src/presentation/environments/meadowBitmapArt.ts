@@ -130,6 +130,75 @@ function roadAtlas(image: HTMLImageElement): Readonly<Record<'day' | 'night', En
 
 /** Decode the bundled, generated WebP atlases before creating any scenes.
  * No remote requests, per-frame image decoding or silent asset-load failures. */
+const polish = (image: HTMLImageElement, night: boolean) => {
+  const cell = (kind: keyof typeof POLISH_CELLS) => {
+    const [x, y] = POLISH_CELLS[kind]
+    return extract(image, POLISH_TEXTURE_SIZE, x, y, night)
+  }
+  return { water: cell('water'), elevation: cell('elevation'), patch: cell('patch'), bridge: cell('bridge') }
+}
+
+function buildDesert(night: boolean, desertGround: HTMLImageElement, desertPolish: HTMLImageElement, desertRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
+  const detail = polish(desertPolish, night)
+  const highResolutionGround = extract(desertGround, GROUND_ART_SIZE, 0, 0, night)
+  const ground = groundMaterial(highResolutionGround)
+  return {
+    elevationMaterials: createElevationMaterials(ground, {
+      plateau: detail.elevation, slope: detail.elevation,
+      shading: DESERT_TERRAIN_ART[night ? 'night' : 'day'].raised,
+    }),
+    highResolutionGround,
+    road: desertRoads[night ? 'night' : 'day'],
+    water: detail.water,
+    bridge: detail.bridge,
+    sand: tint(ground, night ? 'rgba(125,103,82,0.25)' : 'rgba(250,221,161,0.30)'),
+    patches: [],
+    organicGround: { theme: 'desert', patch: detail.patch },
+    terrainPalette: DESERT_TERRAIN_ART[night ? 'night' : 'day'],
+  }
+}
+
+function buildCity(night: boolean, cityGround: HTMLImageElement, cityPolish: HTMLImageElement, cityRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
+  const detail = polish(cityPolish, night)
+  const highResolutionGround = extract(cityGround, GROUND_ART_SIZE, 0, 0, night)
+  const cobble = groundMaterial(highResolutionGround)
+  return {
+    elevationMaterials: createElevationMaterials(cobble, {
+      plateau: cobble, slope: detail.elevation,
+      shading: CITY_TERRAIN_ART[night ? 'night' : 'day'].raised,
+    }),
+    highResolutionGround,
+    road: cityRoads[night ? 'night' : 'day'],
+    water: detail.water,
+    bridge: detail.bridge,
+    sand: tint(detail.elevation, night ? 'rgba(87,104,109,0.24)' : 'rgba(185,190,180,0.20)'),
+    patches: [],
+    organicGround: { theme: 'cityscape', patch: detail.patch },
+    terrainPalette: CITY_TERRAIN_ART[night ? 'night' : 'day'],
+  }
+}
+
+function buildKids(night: boolean, kidsGround: HTMLImageElement, kidsPolish: HTMLImageElement, kidsRoads: ReturnType<typeof roadAtlas>): EnvironmentBitmapArt {
+  const detail = polish(kidsPolish, night)
+  // The new source is already royal blue; preserve its original fiber detail.
+  const highResolutionGround = extract(kidsGround, GROUND_ART_SIZE, 0, 0, night)
+  const ground = groundMaterial(highResolutionGround)
+  return {
+    elevationMaterials: createElevationMaterials(ground, {
+      plateau: detail.elevation, slope: detail.elevation,
+      shading: KIDS_ROOM_TERRAIN_ART[night ? 'night' : 'day'].raised,
+    }),
+    highResolutionGround,
+    road: kidsRoads[night ? 'night' : 'day'],
+    water: detail.water,
+    bridge: detail.bridge,
+    sand: tint(ground, night ? 'rgba(15,37,71,0.52)' : 'rgba(26,77,139,0.40)'),
+    patches: [],
+    organicGround: { theme: 'kids-room', patch: detail.patch },
+    terrainPalette: KIDS_ROOM_TERRAIN_ART[night ? 'night' : 'day'],
+  }
+}
+
 export function loadEnvironmentBitmapArt(): Promise<void> {
   loading ??= Promise.all([
     loadImage(materialsUrl), loadImage(patchesUrl),
@@ -153,13 +222,6 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     }
     for (const image of [meadowPolish, desertPolish, cityPolish, kidsPolish]) {
       validatePolishAtlas(image.naturalWidth, image.naturalHeight)
-    }
-    const polish = (image: HTMLImageElement, night: boolean) => {
-      const cell = (kind: keyof typeof POLISH_CELLS) => {
-        const [x, y] = POLISH_CELLS[kind]
-        return extract(image, POLISH_TEXTURE_SIZE, x, y, night)
-      }
-      return { water: cell('water'), elevation: cell('elevation'), patch: cell('patch'), bridge: cell('bridge') }
     }
     const meadowRoads = roadAtlas(meadowRoad)
     const desertRoads = roadAtlas(desertRoad)
@@ -185,68 +247,10 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
         sand: tint(extract(materials, 96, 0, 1, night), night ? 'rgba(107, 108, 79, 0.45)' : 'rgba(222, 198, 143, 0.48)'),
       }
     }
-    const buildDesert = (night: boolean): EnvironmentBitmapArt => {
-      const detail = polish(desertPolish, night)
-      const highResolutionGround = extract(desertGround, GROUND_ART_SIZE, 0, 0, night)
-      const ground = groundMaterial(highResolutionGround)
-      return {
-        elevationMaterials: createElevationMaterials(ground, {
-          plateau: detail.elevation, slope: detail.elevation,
-          shading: DESERT_TERRAIN_ART[night ? 'night' : 'day'].raised,
-        }),
-        highResolutionGround,
-        road: desertRoads[night ? 'night' : 'day'],
-        water: detail.water,
-        bridge: detail.bridge,
-        sand: tint(ground, night ? 'rgba(125,103,82,0.25)' : 'rgba(250,221,161,0.30)'),
-        patches: [],
-        organicGround: { theme: 'desert', patch: detail.patch },
-        terrainPalette: DESERT_TERRAIN_ART[night ? 'night' : 'day'],
-      }
-    }
-    const buildCity = (night: boolean): EnvironmentBitmapArt => {
-      const detail = polish(cityPolish, night)
-      const highResolutionGround = extract(cityGround, GROUND_ART_SIZE, 0, 0, night)
-      const cobble = groundMaterial(highResolutionGround)
-      return {
-        elevationMaterials: createElevationMaterials(cobble, {
-          plateau: cobble, slope: detail.elevation,
-          shading: CITY_TERRAIN_ART[night ? 'night' : 'day'].raised,
-        }),
-        highResolutionGround,
-        road: cityRoads[night ? 'night' : 'day'],
-        water: detail.water,
-        bridge: detail.bridge,
-        sand: tint(detail.elevation, night ? 'rgba(87,104,109,0.24)' : 'rgba(185,190,180,0.20)'),
-        patches: [],
-        organicGround: { theme: 'cityscape', patch: detail.patch },
-        terrainPalette: CITY_TERRAIN_ART[night ? 'night' : 'day'],
-      }
-    }
-    const buildKids = (night: boolean): EnvironmentBitmapArt => {
-      const detail = polish(kidsPolish, night)
-      // The new source is already royal blue; preserve its original fiber detail.
-      const highResolutionGround = extract(kidsGround, GROUND_ART_SIZE, 0, 0, night)
-      const ground = groundMaterial(highResolutionGround)
-      return {
-        elevationMaterials: createElevationMaterials(ground, {
-          plateau: detail.elevation, slope: detail.elevation,
-          shading: KIDS_ROOM_TERRAIN_ART[night ? 'night' : 'day'].raised,
-        }),
-        highResolutionGround,
-        road: kidsRoads[night ? 'night' : 'day'],
-        water: detail.water,
-        bridge: detail.bridge,
-        sand: tint(ground, night ? 'rgba(15,37,71,0.52)' : 'rgba(26,77,139,0.40)'),
-        patches: [],
-        organicGround: { theme: 'kids-room', patch: detail.patch },
-        terrainPalette: KIDS_ROOM_TERRAIN_ART[night ? 'night' : 'day'],
-      }
-    }
-    kidsArtwork = { day: buildKids(false), night: buildKids(true) }
-    cityArtwork = { day: buildCity(false), night: buildCity(true) }
+    kidsArtwork = { day: buildKids(false, kidsGround, kidsPolish, kidsRoads), night: buildKids(true, kidsGround, kidsPolish, kidsRoads) }
+    cityArtwork = { day: buildCity(false, cityGround, cityPolish, cityRoads), night: buildCity(true, cityGround, cityPolish, cityRoads) }
     artwork = { day: build(false), night: build(true) }
-    desertArtwork = { day: buildDesert(false), night: buildDesert(true) }
+    desertArtwork = { day: buildDesert(false, desertGround, desertPolish, desertRoads), night: buildDesert(true, desertGround, desertPolish, desertRoads) }
   })
   return loading
 }

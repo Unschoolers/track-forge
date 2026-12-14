@@ -38,7 +38,7 @@ export function createModerationPanel(queue: ModerationQueue, showMonitoring: bo
 
 function createModerationCase(item: ModerationCase, actions: ModerationActions): HTMLElement {
   const card = createUiSurface('article', 'admin-case admin-moderation-case', 'dense')
-  const type = item.scope === 'track' ? 'Marketplace track' : item.scope === 'cup-entry' ? 'Cup result' : 'Creator'
+  const type = caseType(item.scope)
   const heading = element('div', 'admin-moderation-heading')
   const titleGroup = element('div', 'admin-moderation-title')
   titleGroup.append(element('span', 'admin-moderation-type', type), element('h2', '', item.title))
@@ -69,16 +69,7 @@ function createModerationCase(item: ModerationCase, actions: ModerationActions):
   decisions.open = item.requested.length > 0
   decisions.append(element('summary', '', 'Choose a moderation action'))
   const tools = element('div', 'admin-actions admin-moderation-action-list')
-  const options: { action: Decision; label: string }[] = [{ action: 'dismissed', label: 'Dismiss all reports' }]
-  if (item.scope === 'track') options.push({ action: 'track-hidden', label: 'Hide track' })
-  if (item.scope === 'cup-entry') options.push({ action: 'cup-entry-hidden', label: 'Hide racer identity' })
-  if (item.canSuspend) options.push({ action: 'creator-suspended', label: 'Suspend creator' })
-  for (const option of options) {
-    const control = button(option.label, `admin-${option.action}`, () => actions.decide(item, option.action), `tf-menu-action${option.action === 'dismissed' ? '' : ' button-danger'}`)
-    control.disabled = item.requested.some(action => action !== option.action)
-    if (option.action !== 'dismissed') control.classList.add('admin-moderation-destructive')
-    tools.append(control)
-  }
+  for (const option of decisionOptions(item)) tools.append(decisionButton(item, option, actions))
   decisions.append(tools)
   if (item.requested.length) {
     const retry = element('p', 'admin-moderation-retry', `Decision in progress · retry the original action: ${item.requested.join(', ')}`)
@@ -87,4 +78,25 @@ function createModerationCase(item: ModerationCase, actions: ModerationActions):
   }
   card.append(heading, reasons, element('span', 'admin-moderation-type', 'Distinct reporters'), metrics, oldest, evidenceTools, evidence, decisions)
   return card
+}
+
+function caseType(scope: ModerationCase['scope']): string {
+  if (scope === 'track') return 'Marketplace track'
+  if (scope === 'cup-entry') return 'Cup result'
+  return 'Creator'
+}
+
+function decisionOptions(item: ModerationCase): { action: Decision; label: string }[] {
+  const options: { action: Decision; label: string }[] = [{ action: 'dismissed', label: 'Dismiss all reports' }]
+  if (item.scope === 'track') options.push({ action: 'track-hidden', label: 'Hide track' })
+  if (item.scope === 'cup-entry') options.push({ action: 'cup-entry-hidden', label: 'Hide racer identity' })
+  if (item.canSuspend) options.push({ action: 'creator-suspended', label: 'Suspend creator' })
+  return options
+}
+
+function decisionButton(item: ModerationCase, option: { action: Decision; label: string }, actions: ModerationActions): HTMLButtonElement {
+  const control = button(option.label, `admin-${option.action}`, () => actions.decide(item, option.action), `tf-menu-action${option.action === 'dismissed' ? '' : ' button-danger'}`)
+  control.disabled = item.requested.some(action => action !== option.action)
+  if (option.action !== 'dismissed') control.classList.add('admin-moderation-destructive')
+  return control
 }

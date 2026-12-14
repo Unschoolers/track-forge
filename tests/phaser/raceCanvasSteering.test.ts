@@ -80,7 +80,7 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
     setZoom(zoom: number) { this.zoom = zoom },
   }
   let shutdown: (() => void) | undefined
-  const scene = new RaceScene(controller as never, session as never, controls, geometry as never, undefined, undefined, () => pixelRatio)
+  const scene = new RaceScene(controller as never, session as never, controls, { geometry: geometry as never, racePerformance: undefined, frameDiagnostics: undefined, renderPixelRatio: () => pixelRatio })
   Object.assign(scene, {
     game: { canvas },
     add: { graphics: createGraphics },
@@ -208,11 +208,11 @@ describe('race canvas steering', () => {
       // The non-WebGL test scene uses the normal image path.
       expect(renderTrees).toHaveBeenCalledWith(
         expect.objectContaining({ depth: WORLD_RENDER_DEPTH.scenery }), [], false,
-        expect.anything(), 'grass', undefined, false,
-        expect.objectContaining({ depth: WORLD_RENDER_DEPTH.tallScenery }), 'none',
+        { terrainSurface: expect.anything(), environment: 'grass', viewBounds: undefined, staticGpuBatch: false,
+        canopyGraphics: expect.objectContaining({ depth: WORLD_RENDER_DEPTH.tallScenery }), material: 'none' },
       )
       const call = vi.mocked(renderTrees).mock.calls[0]
-      expect(call?.[0]).not.toBe(call?.[7])
+      expect(call?.[0]).not.toBe(call?.[3]?.canopyGraphics)
       for (let i = 1; i <= 10; i++) {
         camera.scrollX = i * 1_000
         camera.scrollY = i * 500

@@ -82,7 +82,11 @@ export function groundSnowBanks(area: MaterialArea, seed = 0x61c88647): readonly
 
 /** Restore the soft coverage that existed before the authored atlas. The
  * artwork adds surface detail, but its transparent gutters cannot erase snow. */
-function paintSnowBase(context: CanvasRenderingContext2D, patch: MaterialPatch, night: boolean, strength: number, scaleX = 1, scaleY = 1): void {
+function paintSnowBase(context: CanvasRenderingContext2D, patch: MaterialPatch, night: boolean, { strength, scaleX = 1, scaleY = 1 }: {
+  strength: number
+  scaleX?: number | undefined
+  scaleY?: number | undefined
+}): void {
   const color = night ? '155,183,211' : '225,239,248'
   const opacity = patch.opacity * strength
   context.save()
@@ -192,8 +196,8 @@ function paintSnowUndercoat(context: CanvasRenderingContext2D, area: MaterialAre
   }
   for (const patch of patches) {
     if (options.surface === 'ground') paintContactShadow(context, patch, options.night, false)
-    else if (options.surface === 'prop') paintSnowBase(context, patch, options.night, 1, 1.25, 1.45)
-    else if (options.surface === 'road') paintSnowBase(context, patch, options.night, .10, .85, .85)
+    else if (options.surface === 'prop') paintSnowBase(context, patch, options.night, { strength: 1, scaleX: 1.25, scaleY: 1.45 })
+    else if (options.surface === 'road') paintSnowBase(context, patch, options.night, { strength: .10, scaleX: .85, scaleY: .85 })
   }
 }
 

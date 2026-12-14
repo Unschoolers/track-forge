@@ -33,26 +33,25 @@ function jumpOverlapsStartGrid(path: RoadPath, startDistance: number, jumpDistan
   return aheadOfGrid >= 0 && aheadOfGrid <= MAX_GRID_BACK + ROAD_GEOMETRY.surfaceWidth / 2
 }
 
-/** Only jump tracks need the additional geometry checks; ordinary tracks keep their existing path. */
-export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): string | undefined {
-  if (!track.points.some(point => point.structure === 'jump')) return undefined
-  if (track.routeKind !== 'point-to-point' && track.start?.reversed) return 'Jump ramps must be raced in the forward direction.'
-  const path = jumpPath(track, compiledPath)
-  const jumpSections = new Set(track.points.flatMap((point, index) =>
+function jumpSectionIds(points: readonly TrackPoint[]): ReadonlySet<string> {
+  return new Set(points.flatMap((point, index) =>
     point.structure === 'jump' ? [trackPointSectionId(point, index)] : []))
-  const compiledSections = new Set(path.points.filter(point => point.structure === 'jump').map(point => point.sectionId))
-  if ([...jumpSections].some(id => !compiledSections.has(id))) return 'A jump section is too short or has no outgoing road.'
-  const lips = path.roadSurface.jumpLips
-  const jumpRunIds = new Set(path.points.flatMap((point, index) => {
+}
+
+function compiledJumpSections(path: RoadPath): ReadonlySet<string> {
+  return new Set(path.points.filter(point => point.structure === 'jump').map(point => point.sectionId))
+}
+
+function jumpRunIds(path: RoadPath): ReadonlySet<string> {
+  return new Set(path.points.flatMap((point, index) => {
     if (point.structure !== 'jump') return []
     const id = path.roadSurface.at(index).structureRunId
     return id ? [id] : []
   }))
-  if (!lips.length || jumpRunIds.size !== lips.length) return 'Each jump must end on ordinary surface road.'
-  const lipRuns = new Set(lips.map(lip => lip.runId))
-  const approachError = validateJumpApproaches(path, lips)
-  if (approachError) return approachError
-  const startDistance = path.closed ? path.totalLength * (track.start?.ratio ?? 0) : 0
+}
+
+/** Only jump tracks need the additional geometry checks; ordinary tracks keep their existing path. */
+function validateRampPlacement(path: RoadPath, startDistance: number, lipRuns: ReadonlySet<string>): string | undefined {
   const jumpSegments = new Set<number>()
   for (const [index, point] of path.points.entries()) {
     if (point.structure !== 'jump') continue
@@ -65,4 +64,21 @@ export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): st
     return 'Jump ramps cannot overlap a road crossing.'
   }
   return undefined
+}
+
+export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): string | undefined {
+  if (!track.points.some(point => point.structure === 'jump')) return undefined
+  if (track.routeKind !== 'point-to-point' && track.start?.reversed) return 'Jump ramps must be raced in the forward direction.'
+  const path = jumpPath(track, compiledPath)
+  const jumpSections = jumpSectionIds(track.points)
+  const compiledSections = compiledJumpSections(path)
+  if ([...jumpSections].some(id => !compiledSections.has(id))) return 'A jump section is too short or has no outgoing road.'
+  const lips = path.roadSurface.jumpLips
+  const runIds = jumpRunIds(path)
+  if (!lips.length || runIds.size !== lips.length) return 'Each jump must end on ordinary surface road.'
+  const lipRuns = new Set(lips.map(lip => lip.runId))
+  const approachError = validateJumpApproaches(path, lips)
+  if (approachError) return approachError
+  const startDistance = path.closed ? path.totalLength * (track.start?.ratio ?? 0) : 0
+  return validateRampPlacement(path, startDistance, lipRuns)
 }

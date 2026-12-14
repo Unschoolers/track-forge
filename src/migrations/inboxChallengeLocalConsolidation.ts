@@ -41,17 +41,22 @@ async function storeReceived(deps: Dependencies, source: Track, target: Track): 
   await deps.received.put({ owner: origin.owner, trackId: target.id, messageId: origin.id, content })
 }
 
+async function verifiedLegacyTracks(deps: Dependencies): Promise<Track[]> {
+  const legacy = deps.tracks.list().filter(track => track.inboxChallengeOrigin)
+  const verified: Track[] = []
+  for (const track of legacy) {
+    if (await verifiedChallengeCourse(track)) verified.push(track)
+  }
+  return verified
+}
+
 /** Source rows stay intact until all dependent writes and the retirement journal commit. */
 export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigrationPort {
   return { list: () => deps.tracks.list(), async consolidate(merges, syncOwner) {
     const entries = await Promise.all(merges.map(async ({ duplicate, canonical }) =>
       [duplicate.id, await createInboxRetirement(duplicate, canonical, syncOwner)] as const))
     const targets = new Map(merges.map(merge => [merge.duplicate.id, merge.canonical]))
-    const legacy = deps.tracks.list().filter(track => track.inboxChallengeOrigin)
-    const verified: Track[] = []
-    for (const track of legacy) {
-      if (await verifiedChallengeCourse(track)) verified.push(track)
-    }
+    const verified = await verifiedLegacyTracks(deps)
     const map = (id: string): string => targets.get(id as TrackId)?.id ?? id
     // Oldest to newest ensures the bounded cache retains the latest challenges.
     verified.sort((a, b) => (a.inboxChallengeOrigin?.id ?? '').localeCompare(b.inboxChallengeOrigin?.id ?? ''))

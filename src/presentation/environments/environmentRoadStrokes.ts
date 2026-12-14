@@ -68,9 +68,7 @@ export function environmentRoadStrokes(
   environment: TrackEnvironmentId,
   surface: SurfaceId,
   from: RoadPoint,
-  to: RoadPoint,
-  night: boolean,
-  loopLength?: number,
+  { to, night, loopLength }: { to: RoadPoint; night: boolean; loopLength?: number | undefined },
 ): readonly RoadMaterialStroke[] {
   if (environment === 'kids-room') return kidsRoomRoadStrokes(surface, from, to, night)
   if (environment === 'grass') return meadowRoadTileStrokes(surface, from, to, night, loopLength)

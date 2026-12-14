@@ -338,12 +338,7 @@ function terrainHeightMesh(
     plateauRun = undefined
   }
 
-  // tileTerrainComponent emits each quad as two consecutive triangles. Both
-  // share one authoritative height/gradient sample and therefore one shade.
-  for (let index = 0; index < triangles.length; index += 2) {
-    const first = triangles[index]
-    const second = triangles[index + 1]
-    if (!first || !second) continue
+  const addTile = (first: TerrainTriangle, second: TerrainTriangle): void => {
     const center = {
       x: (first[0].x + first[2].x) / 2,
       y: (first[0].y + first[2].y) / 2,
@@ -359,20 +354,20 @@ function terrainHeightMesh(
       const bottom = first[2].y
       const left = first[0].x
       const right = first[1].x
-      if (plateauRun && plateauRun.level === plateauLevel && plateauRun.top === top && plateauRun.bottom === bottom &&
-          plateauRun.right === left) {
+      if (plateauRun && plateauRun.level === plateauLevel && plateauRun.top === top &&
+          plateauRun.bottom === bottom && plateauRun.right === left) {
         plateauRun.right = right
       } else {
         flushPlateau()
         plateauRun = { left, right, top, bottom, level: plateauLevel }
       }
-      continue
+      return
     }
     if (isPlateau) {
       const group = plateau.get(plateauLevel)
       if (group) group.push(first, second)
       else plateau.set(plateauLevel, [first, second])
-      continue
+      return
     }
     flushPlateau()
     const shade = geometrySlopeLight(sample.gradient)
@@ -381,6 +376,15 @@ function terrainHeightMesh(
     const facets = [{ triangle: first, shade }, { triangle: second, shade }]
     if (group) group.push(...facets)
     else slopes.set(level, facets)
+  }
+
+  // tileTerrainComponent emits each quad as two consecutive triangles. Both
+  // share one authoritative height/gradient sample and therefore one shade.
+  for (let index = 0; index < triangles.length; index += 2) {
+    const first = triangles[index]
+    const second = triangles[index + 1]
+    if (!first || !second) continue
+    addTile(first, second)
   }
   flushPlateau()
   return {
@@ -473,6 +477,48 @@ function appendLevelGroup<T>(groups: Map<number, T[]>, level: number, values: re
   for (const value of values) group.push(value)
 }
 
+function appendBasePrimitives(
+  primitives: TerrainPrimitive[],
+  waterTriangles: readonly TerrainTriangle[],
+  waterTextureLines: readonly TerrainTextureLine[],
+  shorelineRings: readonly (readonly Vector2[])[],
+  shadowTriangles: readonly TerrainTriangle[],
+): void {
+  const maximum = TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk
+  const waterChunks = chunks(waterTriangles, maximum)
+  const textureChunks = chunks(waterTextureLines, maximum)
+  for (let index = 0; index < Math.max(waterChunks.length, textureChunks.length); index += 1) {
+    primitives.push({ kind: 'water', triangles: waterChunks[index] ?? [], texture: textureChunks[index] ?? [], height: WORLD_ELEVATION.baseHeight })
+  }
+  for (const rings of weightedChunks(shorelineRings, (ring) => ring.length, maximum)) {
+    primitives.push({ kind: 'shoreline', rings, height: WORLD_ELEVATION.baseHeight })
+  }
+  for (const triangles of chunks(shadowTriangles, maximum)) {
+    primitives.push({
+      kind: 'hill-shadow', triangles, height: WORLD_ELEVATION.baseHeight,
+      projectedDistance: WORLD_ELEVATION.levelHeight * WORLD_LIGHTING.shadowLengthPerHeight,
+    })
+  }
+}
+
+function appendHillPrimitives(
+  primitives: TerrainPrimitive[],
+  slopeGroups: Map<number, HillSlopeFacet[]>,
+  plateauGroups: Map<number, TerrainTriangle[]>,
+): void {
+  const maximum = TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk
+  for (const [level, facets] of [...slopeGroups.entries()].sort(([a], [b]) => a - b)) {
+    for (const group of chunks(facets, maximum)) {
+      primitives.push({ kind: 'hill-slope', triangles: group.map(({ triangle }) => triangle), facets: group, height: WORLD_ELEVATION.levelHeight * level })
+    }
+  }
+  for (const [level, grouped] of [...plateauGroups.entries()].sort(([a], [b]) => a - b)) {
+    for (const triangles of chunks(grouped, maximum)) {
+      primitives.push({ kind: 'hill-plateau', triangles, height: WORLD_ELEVATION.levelHeight * level })
+    }
+  }
+}
+
 function buildUncachedPresentation(
   surface: TerrainSurface,
   detail: TerrainPresentationDetail,
@@ -489,63 +535,8 @@ function buildUncachedPresentation(
   }
 
   const primitives: TerrainPrimitive[] = []
-  const waterTriangleChunks = chunks(
-    waterTriangles,
-    TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk,
-  )
-  const waterTextureChunks = chunks(
-    waterTextureLines,
-    TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk,
-  )
-  for (
-    let index = 0;
-    index < Math.max(waterTriangleChunks.length, waterTextureChunks.length);
-    index += 1
-  ) {
-    primitives.push({
-      kind: 'water',
-      triangles: waterTriangleChunks[index] ?? [],
-      texture: waterTextureChunks[index] ?? [],
-      height: WORLD_ELEVATION.baseHeight,
-    })
-  }
-  for (const rings of weightedChunks(
-    shorelineRings,
-    (ring) => ring.length,
-    TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk,
-  )) {
-    primitives.push({
-      kind: 'shoreline',
-      rings,
-      height: WORLD_ELEVATION.baseHeight,
-    })
-  }
-  for (const triangles of chunks(
-    shadowTriangles,
-    TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk,
-  )) {
-    primitives.push({
-      kind: 'hill-shadow',
-      triangles,
-      height: WORLD_ELEVATION.baseHeight,
-      projectedDistance:
-        WORLD_ELEVATION.levelHeight *
-        WORLD_LIGHTING.shadowLengthPerHeight,
-    })
-  }
-  for (const [level, groupedFacets] of [...slopeGroups.entries()].sort(([a], [b]) => a - b)) {
-    for (const facets of chunks(groupedFacets, TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk)) {
-      primitives.push({
-        kind: 'hill-slope', triangles: facets.map(({ triangle }) => triangle), facets,
-        height: WORLD_ELEVATION.levelHeight * level,
-      })
-    }
-  }
-  for (const [level, groupedTriangles] of [...plateauGroups.entries()].sort(([a], [b]) => a - b)) {
-    for (const triangles of chunks(groupedTriangles, TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk)) {
-      primitives.push({ kind: 'hill-plateau', triangles, height: WORLD_ELEVATION.levelHeight * level })
-    }
-  }
+  appendBasePrimitives(primitives, waterTriangles, waterTextureLines, shorelineRings, shadowTriangles)
+  appendHillPrimitives(primitives, slopeGroups, plateauGroups)
 
   const slopeFacets = [...slopeGroups.values()].reduce((count, facets) => count + facets.length, 0)
   const plateauTriangles = [...plateauGroups.values()].reduce((count, triangles) => count + triangles.length, 0)

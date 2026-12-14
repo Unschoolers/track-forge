@@ -12,7 +12,7 @@ import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playe
 describe('garage modal', () => {
   it('keeps Tune focused on the selected build, with vehicle artwork only in Appearance', () => {
     const snapshot = { ledger: newQuestLedger(0), error: null }
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, null, snapshot)
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, { notice: null, initialPaint: snapshot })
     const control = (action: string) => {
       const found = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
       if (!found) throw new Error(`Missing control: ${action}`)
@@ -49,7 +49,7 @@ describe('garage modal', () => {
     const save = vi.fn()
     const close = vi.fn()
     const raceAgain = vi.fn()
-    const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, null, undefined, false, undefined, true)
+    const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, { notice: null, initialPaint: undefined, showCards: false, initialNeon: undefined, rematch: true })
     const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
     expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
     expect(modal.querySelector('[data-action="garage-car-blue"]')).toBeNull()
@@ -71,7 +71,7 @@ describe('garage modal', () => {
   it('saves and retries a paused race in one action, but never retries after a failed save', () => {
     const save = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
     const raceAgain = vi.fn()
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, raceAgain }, null, undefined, false, undefined, 'pause')
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, raceAgain }, { notice: null, initialPaint: undefined, showCards: false, initialNeon: undefined, rematch: 'pause' })
     const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
     const retry = control('garage-race-again')
     expect(retry.textContent).toBe('Retry')
@@ -92,7 +92,7 @@ describe('garage modal', () => {
     const save = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
     const start = vi.fn()
     const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save, raceAgain: start },
-      null, undefined, false, undefined, 'weekly-cup')
+      { notice: null, initialPaint: undefined, showCards: false, initialNeon: undefined, rematch: 'weekly-cup' })
     const control = (id: string) => {
       const found = modal.querySelector<HTMLButtonElement>(`[data-action="${id}"]`)
       if (!found) throw new Error(`Missing control: ${id}`)
@@ -116,7 +116,7 @@ describe('garage modal', () => {
   it('saves neon immediately without a Done button', () => {
     const neon = vi.fn(() => true)
     const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, null, { ledger, error: null })
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, { notice: null, initialPaint: { ledger, error: null } })
     const control = (name: string) => {
       const button = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
       if (!button) throw new Error(`Missing control: ${name}`)
@@ -132,7 +132,7 @@ describe('garage modal', () => {
   it('keeps the garage open when saving a neon color fails', () => {
     const close = vi.fn()
     const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
-    const modal = createGarageModal(undefined, 'blue', { close, save: vi.fn(), paint: vi.fn(), neon: () => false }, null, { ledger, error: null })
+    const modal = createGarageModal(undefined, 'blue', { close, save: vi.fn(), paint: vi.fn(), neon: () => false }, { notice: null, initialPaint: { ledger, error: null } })
     const click = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
     click('garage-paint-tab')
     click('garage-neon-cyan')
@@ -174,7 +174,7 @@ describe('garage modal', () => {
     const select = vi.fn()
     const save = vi.fn()
     const ledger = { ...newQuestLedger(Date.UTC(2026, 10, 23)), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, paint: select }, null, { ledger, error: null })
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, paint: select }, { notice: null, initialPaint: { ledger, error: null } })
     const control = (action: string) => {
       const result = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
       if (!result) throw new Error(`Missing control: ${action}`)
@@ -242,7 +242,7 @@ describe('garage modal', () => {
   })
   it('keeps the panel compact while retaining actionable errors and close behavior', () => {
     const close = vi.fn()
-    const modal = createGarageModal(DEFAULT_PLAYER_BUILDS, 'yellow', { close, save: vi.fn() }, 'Save failed')
+    const modal = createGarageModal(DEFAULT_PLAYER_BUILDS, 'yellow', { close, save: vi.fn() }, { notice: 'Save failed' })
     expect(modal.querySelector('[data-action="garage-car-yellow"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(modal.textContent).not.toContain('Ready to save')
     expect(modal.textContent).not.toContain('Modified builds compete')
@@ -259,8 +259,8 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
   const paint = vi.fn()
   const ledger = { ...newQuestLedger(500), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
   const snapshot = { ledger, error: null, source: 'cloud' as const, ownedOutfits: ['blue:night'], equippedOutfits: { blue: 'blue:default' } }
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, null,
-    { ...snapshot, equippedOutfits: { blue: 'blue:night' }, readOnly: true })
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, { notice: null,
+    initialPaint: { ...snapshot, equippedOutfits: { blue: 'blue:night' }, readOnly: true } })
   const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-paint-tab').click()
   expect(control('paint-blue-violet').disabled).toBe(true)
@@ -278,8 +278,8 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
 
 it('previews the four Legendary racers and preserves legacy podium entitlement without a duplicate', () => {
   const outfit = vi.fn()
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, null,
-    { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] })
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, { notice: null,
+    initialPaint: { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] } })
   const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-outfit-tab').click()
   expect(modal.querySelector('.racer-collection')?.textContent).toContain('Cards earned in Weekly Cup events appear here.')
@@ -303,7 +303,7 @@ it('previews the four Legendary racers and preserves legacy podium entitlement w
 
 it('refreshes a legacy podium entitlement as one owned Legendary racer without an invented card reveal', () => {
   const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [] as string[] }
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null, snapshot)
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, { notice: null, initialPaint: snapshot })
   modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-tab"]')?.click()
   const owned = { ...snapshot, ownedOutfits: ['blue:podium-racer', 'blue:s1-legendary'] }
   refreshGarageModal(modal, owned, null)
@@ -320,8 +320,8 @@ it('reveals an earned Legendary card and keeps the best rank with repeat Cup his
   const best = { ...first, week: week + 28, rank: 1, revealed: true }
   const id = awardOutfit(first)
   const outfit = vi.fn()
-  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit }, null,
-    { ledger: newQuestLedger(0), error: null, ownedOutfits: [id], racerCards: [first, best] }, true)
+  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit }, { notice: null,
+    initialPaint: { ledger: newQuestLedger(0), error: null, ownedOutfits: [id], racerCards: [first, best] }, showCards: true })
   const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
   expect(action(`garage-inspect-${id}`)?.getAttribute('aria-label')).toContain('World #1')
   expect(modal.querySelector('.racer-collection-rank')?.textContent).toBe('World #1')
@@ -345,9 +345,9 @@ it('prioritizes the equipped collectible and shows the account avatar across sel
   const id = awardOutfit(award)
   const podium = `${car}:podium-racer`
   const outfit = vi.fn()
-  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit }, null,
-    { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
-      equippedOutfits: { [car]: id }, racerCards: [award] }, true)
+  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit }, { notice: null,
+    initialPaint: { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
+      equippedOutfits: { [car]: id }, racerCards: [award] }, showCards: true })
   const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
   const collection = modal.querySelector('.garage-racer-collection')
   expect(modal.querySelector('.garage-equipped-avatar-art')).not.toBeNull()
@@ -370,9 +370,9 @@ it('inspects existing racer cards without starting a new reward reveal', () => {
   const award = { week, car, rank: 1, entrants: 100, revealed: true }
   const id = awardOutfit(award)
   const podium = `${car}:podium-racer`
-  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null,
-    { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
-      equippedOutfits: { [car]: id }, racerCards: [award] }, true)
+  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, { notice: null,
+    initialPaint: { ledger: newQuestLedger(0), error: null, ownedOutfits: [id, podium],
+      equippedOutfits: { [car]: id }, racerCards: [award] }, showCards: true })
   const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
   action(`garage-inspect-${id}`)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
@@ -388,7 +388,7 @@ it('automatically flips an earned card after mounting, without acknowledging it 
   const close = vi.fn()
   const week = PODIUM_CUP_START
   const car = weeklyCup(week).car
-  const reveal = createRacerReveal(car, close, { week, car, rank: 3, entrants: 100, revealed: false }, undefined, true)
+  const reveal = createRacerReveal(car, close, { week, car, rank: 3, entrants: 100, revealed: false }, { equip: undefined, autoReveal: true })
   document.body.append(reveal)
   try {
     const card = reveal.querySelector('.racer-reveal-card')
@@ -410,7 +410,7 @@ it('automatically flips an earned card after mounting, without acknowledging it 
 it('shows the locked Vintage body only for Yellow and equips it after cloud ownership arrives', () => {
   const outfit = vi.fn()
   const snapshot = { ledger: newQuestLedger(0), error: null, source: 'cloud' as const }
-  const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn(), outfit, paint: vi.fn() }, null, snapshot)
+  const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn(), outfit, paint: vi.fn() }, { notice: null, initialPaint: snapshot })
   const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-paint-tab').click()
   expect(control('garage-vintage-skin').disabled).toBe(true)
@@ -435,7 +435,7 @@ it('shows the locked Vintage body only for Yellow and equips it after cloud owne
 it('uses the earned seasonal avatar rarity in the same reveal and never equips an unowned reward', () => {
   const outfit = vi.fn()
   const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [] as string[] }
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, null, snapshot, true)
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, { notice: null, initialPaint: snapshot, showCards: true })
   const reward = { outfitId: 'blue:winter', label: 'Winter', rarity: 'Super Rare' as const }
   refreshGarageModal(modal, { ...snapshot, ownedOutfits: [reward.outfitId], avatarRewards: [reward] }, null)
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Super Rare')
@@ -452,8 +452,8 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
     inventory: { ...createPaintInventory(), violet: 24, turquoise: 100 },
     paintGarage: { blue: { owned: ['cyan' as const, 'silver' as const], equipped: 'silver' as const } } }
   const paint = vi.fn()
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, history: vi.fn() }, null,
-    { ledger, error: null, source: 'cloud' })
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, history: vi.fn() }, { notice: null,
+    initialPaint: { ledger, error: null, source: 'cloud' } })
   const control = (name: string) => {
     const node = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
     if (!node) throw new Error(`Missing control: ${name}`)
@@ -489,8 +489,8 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
 
 it('opens transaction history directly from Appearance and returns there without opening collection', async () => {
   const history = vi.fn(async () => ({ items: [], unread: 0 }))
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), history }, null,
-    { ledger: newQuestLedger(0), error: null, source: 'cloud' })
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), history }, { notice: null,
+    initialPaint: { ledger: newQuestLedger(0), error: null, source: 'cloud' } })
   const control = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
   control('garage-paint-tab')?.click()
   expect(history).not.toHaveBeenCalled()
@@ -507,7 +507,7 @@ it('opens transaction history directly from Appearance and returns there without
 it('shows synchronization as status, but keeps genuine inventory failures accessible', () => {
   const snapshot = { ledger: newQuestLedger(0), source: 'cloud' as const, readOnly: true,
     error: 'Synchronizing cloud inventory…' }
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, null, snapshot)
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, { notice: null, initialPaint: snapshot })
   modal.querySelector<HTMLButtonElement>('[data-action="garage-paint-tab"]')?.click()
   expect(modal.querySelector('.garage-paint-wallet[role="status"]')?.textContent).toBe('Syncing…')
   expect(modal.querySelector('.garage-paint-choices [role="alert"]')).toBeNull()

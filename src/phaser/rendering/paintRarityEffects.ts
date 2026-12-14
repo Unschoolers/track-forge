@@ -103,7 +103,11 @@ export class PaintRarityEffects {
     if (this.emit) this.carry %= interval
   }
 
-  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean, neonColor?: PaintColor, alpha = 1): void {
+  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, { moving, neonColor, alpha = 1 }: {
+    moving: boolean
+    neonColor?: PaintColor | undefined
+    alpha?: number | undefined
+  }): void {
     const tier = paintEffectTier(car, paint)
     if (!tier || paint === 'factory') return
     const key = neonTexture(this.scene, neonColor ?? paint)

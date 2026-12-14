@@ -5,8 +5,11 @@ import { button, createUiSurface, element } from '@/ui/dom'
 
 type Snapshot = ReturnType<NearbyRace['snapshot']>
 
-function choices<T extends string>(label: string, prefix: string, options: readonly T[], current: T,
-  select: (value: T) => void, caption: (value: T) => string): HTMLElement {
+function choices<T extends string>(label: string, prefix: string, options: readonly T[], { current, select, caption }: {
+  current: T
+  select: (value: T) => void
+  caption: (value: T) => string
+}): HTMLElement {
   const group = element('div', 'nearby-rule')
   group.setAttribute('role', 'group')
   group.setAttribute('aria-label', label)
@@ -48,11 +51,11 @@ export function createNearbyRaceSettings(nearby: NearbyRace, snapshot: Snapshot)
   if (snapshot.configurableLaps != null) settings.append(lapStepper(nearby, snapshot.configurableLaps, !!snapshot.cup))
   settings.append(
     choices(snapshot.cup ? 'CUP LIGHTING' : 'RACE LIGHTING', 'lighting', ['day', 'night'] as const,
-      snapshot.lighting ?? 'day', value => nearby.setLighting(value), value => value.toUpperCase()),
-    choices('Weather', 'weather', WEATHER_IDS, snapshot.weather,
-      value => nearby.setWeather(value), value => weatherDefinition(value).label),
-    choices('Cars', 'cars', ['free', 'host'] as const, snapshot.hostCar ? 'host' : 'free',
-      value => nearby.setMatchHostCar(value === 'host'), value => value === 'host' ? 'Host car & paint' : 'Free choice'),
+      { current: snapshot.lighting ?? 'day', select: value => nearby.setLighting(value), caption: value => value.toUpperCase() }),
+    choices('Weather', 'weather', WEATHER_IDS, { current: snapshot.weather,
+      select: value => nearby.setWeather(value), caption: value => weatherDefinition(value).label }),
+    choices('Cars', 'cars', ['free', 'host'] as const, { current: snapshot.hostCar ? 'host' : 'free',
+      select: value => nearby.setMatchHostCar(value === 'host'), caption: value => value === 'host' ? 'Host car & paint' : 'Free choice' }),
   )
   return settings
 }

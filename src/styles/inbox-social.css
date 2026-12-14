@@ -2,7 +2,20 @@
    repeated content is dense list material, never a stack of smaller lenses. */
 .home-quest-badge.inbox-badge { width: auto; min-width: 20px; padding-inline: 3px; }
 .home-quest-badge.inbox-badge[hidden] { display: none; }
-#app .inbox-modal [hidden] { display: none !important; }
+.inbox-modal .inbox-status {
+  min-height: 1.2rem;
+  margin: 0;
+  color: var(--menu-muted);
+  font-size: .78rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.friends-modal .inbox-status { margin: 0; }
+.friends-modal .modal-subtitle:empty,
+.friends-modal .inbox-status:empty,
+.friends-modal .friends-secondary[hidden],
+.friends-modal .friends-search [hidden] { display: none; }
+#app .inbox-modal [hidden] { display: none; }
 
 .inbox-modal .modal-card { width: min(42rem, 100%); }
 .inbox-modal .modal-body { display: grid; align-content: start; gap: .65rem; min-height: 0; }
@@ -14,14 +27,6 @@
   margin: 0;
 }
 .inbox-filters .setup-choice { min-width: 0; min-height: 48px; padding-inline: .7rem; }
-.inbox-modal .inbox-status {
-  min-height: 1.2rem;
-  margin: 0;
-  color: var(--menu-muted);
-  font-size: .78rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
 .inbox-modal .inbox-list { display: grid; align-content: start; gap: 0; min-width: 0; }
 .inbox-modal .inbox-row {
   display: grid;
@@ -81,6 +86,10 @@
   min-width: 0;
   margin-block-start: .15rem;
 }
+.friends-toolbar .button { width: auto; min-height: 44px; padding-inline: .85rem; }
+.friends-row-actions > .button { width: auto; min-height: 44px; padding-inline: .75rem; }
+.friends-secondary > .button { width: auto; min-height: 44px; }
+.friends-search-row .button { width: auto; min-width: 72px; padding-inline: .85rem; }
 .inbox-modal .inbox-actions > .button { width: auto; min-width: 44px; min-height: 44px; }
 .inbox-modal .inbox-actions summary { min-height: 44px; padding: .65rem .8rem; cursor: pointer; }
 .inbox-modal .inbox-actions details:not([open]) summary { font-size: .8rem; }
@@ -107,10 +116,6 @@
   gap: .55rem;
   min-height: 0;
 }
-.friends-modal .modal-subtitle:empty,
-.friends-modal .inbox-status:empty,
-.friends-modal .friends-secondary[hidden],
-.friends-modal .friends-search [hidden] { display: none; }
 .friends-toolbar,
 .friends-row-main,
 .friends-identity {
@@ -121,7 +126,6 @@
 }
 .friends-toolbar { justify-content: space-between; gap: .75rem; }
 .friends-toolbar .setup-label { margin: 0; color: var(--menu-control-ink); font-size: .95rem; }
-.friends-toolbar .button { width: auto; min-height: 44px; padding-inline: .85rem; }
 .friends-modal .inbox-list { gap: 0; }
 .friends-modal .friends-row { padding-block: .7rem; }
 .friends-row-main { flex-wrap: nowrap; justify-content: space-between; }
@@ -142,7 +146,6 @@
 }
 .friends-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .friends-row-actions { flex: 0 0 auto; align-items: center; margin-inline-start: auto; }
-.friends-row-actions > .button { width: auto; min-height: 44px; padding-inline: .75rem; }
 .friends-modal .friends-more {
   display: grid;
   place-items: center;
@@ -159,9 +162,7 @@
   padding-block-start: .35rem;
   border-top: 1px solid rgb(220 239 255 / 10%);
 }
-.friends-secondary > .button { width: auto; min-height: 44px; }
 .friends-challenge-requirement { color: var(--menu-muted); font-size: .78rem; }
-.friends-modal .inbox-status { margin: 0; }
 .friends-modal .friends-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -171,7 +172,6 @@
 .friends-search .name-label { margin: 0; color: var(--menu-control-ink); font-size: .8rem; }
 .friends-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; }
 .friends-search-row .name-input { width: 100%; min-width: 0; }
-.friends-search-row .button { width: auto; min-width: 72px; padding-inline: .85rem; }
 .friends-modal .modal-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

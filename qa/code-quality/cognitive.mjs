@@ -15,21 +15,11 @@ const files = execFileSync('git', ['ls-files', '-z', '--', 'src', 'apps/api/src'
 if (!files.length) throw new Error('No production sources selected for cognitive complexity.')
 
 const strictCognitivePaths = [
-  'src/application/multiplayer/nearbyRace.ts',
-  'src/application/appController.ts',
-  'src/application/appControllerComposition.ts',
-  'src/application/appControllerDependencies.ts',
-  'src/application/progression/cloudHttp.ts',
-  'src/application/progression/cloudAccountAccess.ts',
-  'src/application/progression/cloudMarketplaceClient.ts',
-  'src/application/progression/cloudRankedClient.ts',
-  'src/application/progression/cloudCupClient.ts',
-  'src/application/progression/cloudStorageClient.ts',
-  'src/application/progression/personalSync.ts',
-  'src/application/progression/personalSyncManifest.ts',
-  'src/application/progression/personalSyncRun.ts',
-  'src/application/progression/personalSyncTrackMerge.ts',
-  'src/application/progression/cloudSocialClient.ts',
+  'apps/api/src/**',
+  'apps/api/validation/**',
+  'src/application/**',
+  'src/domain/**',
+  'src/migrations/**',
   'src/ui/modals/trackMarketCard.ts',
   'src/ui/modals/trackMarketCatalog.ts',
   'src/ui/modals/trackMarketFilters.ts',
@@ -74,7 +64,8 @@ if (!check?.messages.some(message => message.ruleId === 'sonarjs/cognitive-compl
     check.messages.some(message => message.fatal)) {
   throw new Error('Cognitive complexity detector self-check failed.')
 }
-for (const filePath of strictCognitivePaths) {
+for (const scope of strictCognitivePaths) {
+  const filePath = scope.replace('**', 'quality-probe.ts')
   const [strictCheck] = await checker.lintText(probe, { filePath })
   if (!strictCheck?.messages.some(message => message.ruleId === 'sonarjs/cognitive-complexity' && message.severity === 2) ||
       strictCheck.messages.some(message => message.fatal)) {

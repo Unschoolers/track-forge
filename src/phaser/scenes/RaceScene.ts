@@ -130,16 +130,27 @@ export class RaceScene extends Phaser.Scene {
     this.localCountdownFrame = 'presented'
   }
 
+  private readonly geometry: TrackGeometryService
+  private readonly racePerformance: RacePerformance | undefined
+  private readonly frameDiagnostics: RaceFrameDiagnostics | undefined
+  private readonly renderPixelRatio: () => number
+
   constructor(
     private readonly controller: SceneControllerPort,
     private readonly raceSession: RaceSessionPort,
     private readonly controls: RaceControlsPort,
-    private readonly geometry: TrackGeometryService,
-    private readonly racePerformance?: RacePerformance,
-    private readonly frameDiagnostics?: RaceFrameDiagnostics,
-    private readonly renderPixelRatio: () => number = () => 1,
+    { geometry, racePerformance, frameDiagnostics, renderPixelRatio = () => 1 }: {
+      geometry: TrackGeometryService
+      racePerformance?: RacePerformance | undefined
+      frameDiagnostics?: RaceFrameDiagnostics | undefined
+      renderPixelRatio?: (() => number) | undefined
+    },
   ) {
     super({ key: 'RaceScene' })
+    this.geometry = geometry
+    this.racePerformance = racePerformance
+    this.frameDiagnostics = frameDiagnostics
+    this.renderPixelRatio = renderPixelRatio
   }
 
   preload(): void {
@@ -258,9 +269,9 @@ export class RaceScene extends Phaser.Scene {
       (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined))
     const { paints, skins } = this.remoteVehicleArtwork()
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
-      paints, skin, this.raceSun, rarityEffects, {
+      { nearbyPaints: paints, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
-      }, snapshot.preferences.neonColor, skins)
+      }, neonColor: snapshot.preferences.neonColor, nearbySkins: skins })
   }
 
   /** Include the recorded opponent in the same one-time texture staging as Nearby cars. */
@@ -288,9 +299,9 @@ export class RaceScene extends Phaser.Scene {
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     this.pointerBinding = bindRacePointer(
-      this.game.canvas, 'steering', this.controls, undefined,
-      () => this.controller.snapshot().preferences.steeringSensitivity,
-      () => (this.controller.snapshot().preferences.steeringLayout ?? 'drag') === 'drag',
+      this.game.canvas, 'steering', this.controls, { onChange: undefined,
+      getSensitivity: () => this.controller.snapshot().preferences.steeringSensitivity,
+      canStart: () => (this.controller.snapshot().preferences.steeringLayout ?? 'drag') === 'drag' },
     )
     window.addEventListener('blur', this.onBlur)
     document.addEventListener('visibilitychange', this.onVisibility)
@@ -344,11 +355,11 @@ export class RaceScene extends Phaser.Scene {
     // Trees are static during a race. Build once rather than rebuilding
     // shadow commands and reallocating sprites as the camera moves.
     renderTrees(
-      sceneryGraphics, track.trees, night, geometry.path.terrainSurface,
-      normalizeTrackEnvironmentId(track.environmentId), undefined,
-      this.game.renderer !== undefined && this.game.renderer.type === Phaser.WEBGL && typeof this.add.spriteGPULayer === 'function',
-      treeCanopies,
-      weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
+      sceneryGraphics, track.trees, night, { terrainSurface: geometry.path.terrainSurface,
+      environment: normalizeTrackEnvironmentId(track.environmentId), viewBounds: undefined,
+      staticGpuBatch: this.game.renderer !== undefined && this.game.renderer.type === Phaser.WEBGL && typeof this.add.spriteGPULayer === 'function',
+      canopyGraphics: treeCanopies,
+      material: weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering },
     )
   }
 
@@ -388,13 +399,13 @@ export class RaceScene extends Phaser.Scene {
     }
     const passes = bridgeRenderPasses(presentation)
     drawBatches(passes.underlay, WORLD_RENDER_DEPTH.structureUnderlay, (graphics, items) =>
-      renderBridgeUnderlay(graphics, geometry, bridgeNight, 'terrain', environment, items))
+      renderBridgeUnderlay(graphics, geometry, bridgeNight, { shadowMode: 'terrain', environment, presentation: items }))
     drawBatches(passes.rampApproach, WORLD_RENDER_DEPTH.structureUnderlay, (graphics, items) =>
-      renderBridgeDeck(graphics, geometry, night, 'terrain', graphics, environment, items))
+      renderBridgeDeck(graphics, geometry, night, { shadowMode: 'terrain', rampApproachGraphics: graphics, environment, presentation: items }))
     drawBatches(passes.deck, WORLD_RENDER_DEPTH.structureDeck, (graphics, items) =>
-      renderBridgeDeck(graphics, geometry, night, 'terrain', graphics, environment, items))
+      renderBridgeDeck(graphics, geometry, night, { shadowMode: 'terrain', rampApproachGraphics: graphics, environment, presentation: items }))
     drawBatches(passes.walls, WORLD_RENDER_DEPTH.structureWall, (graphics, items) =>
-      renderBridgeSideWalls(graphics, geometry, night, 'terrain', environment, items))
+      renderBridgeSideWalls(graphics, geometry, night, { shadowMode: 'terrain', environment, presentation: items }))
   }
 
   private createLampLayers(geometry: TrackGeometry, night: boolean): void {
@@ -463,7 +474,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private updateWeather(race: RaceState, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
-    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), rotation, race.paused ? 0 : deltaSeconds, lights, race.vehicles, race.phase === 'running')
+    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), { rotation, deltaSeconds: race.paused ? 0 : deltaSeconds, lights, vehicles: race.vehicles, running: race.phase === 'running' })
   }
 
   private renderCameraAndGround(
@@ -717,23 +728,29 @@ export class RaceScene extends Phaser.Scene {
   private updateTerrainVisibility(viewport: WorldBounds): void {
     this.updateTerrainChunkVisibility(viewport)
     const nextStaticWindow = terrainVisibilityWindow(viewport, this.staticGraphicsVisibilityBounds)
-    if (nextStaticWindow) {
-      this.staticGraphicsVisibilityBounds = nextStaticWindow
-      this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
-      for (const { graphics, bounds } of this.turnSignGraphics) {
-        const visible = terrainChunkVisible(bounds, nextStaticWindow)
-        if (graphics.visible !== visible) graphics.setVisible(visible)
-      }
-      for (const { graphics, bounds } of this.lampGraphics) {
-        const visible = terrainChunkVisible(bounds, nextStaticWindow)
-        if (graphics.visible !== visible) graphics.setVisible(visible)
-        if (visible) this.lampBatches++
-      }
-      for (const { graphics, bounds, primitives } of this.bridgeGraphics) {
-        const visible = terrainChunkVisible(bounds, nextStaticWindow)
-        if (graphics.visible !== visible) graphics.setVisible(visible)
-        if (visible) { this.bridgeBatches++; this.bridgePrimitives += primitives }
-      }
+    if (nextStaticWindow) this.updateStaticTerrainVisibility(nextStaticWindow)
+  }
+
+  private updateStaticTerrainVisibility(window: WorldBounds): void {
+    this.staticGraphicsVisibilityBounds = window
+    this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
+    this.updateVisibleGraphics(this.turnSignGraphics, window)
+    for (const { graphics, bounds } of this.lampGraphics) {
+      const visible = terrainChunkVisible(bounds, window)
+      if (graphics.visible !== visible) graphics.setVisible(visible)
+      if (visible) this.lampBatches++
+    }
+    for (const { graphics, bounds, primitives } of this.bridgeGraphics) {
+      const visible = terrainChunkVisible(bounds, window)
+      if (graphics.visible !== visible) graphics.setVisible(visible)
+      if (visible) { this.bridgeBatches++; this.bridgePrimitives += primitives }
+    }
+  }
+
+  private updateVisibleGraphics(items: readonly { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds }[], window: WorldBounds): void {
+    for (const { graphics, bounds } of items) {
+      const visible = terrainChunkVisible(bounds, window)
+      if (graphics.visible !== visible) graphics.setVisible(visible)
     }
   }
 

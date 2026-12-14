@@ -17,11 +17,11 @@ function mount(rememberedId: string | null) {
   const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
     userId: 'player', progress: null, authOnly: true,
   })))
-  const client = new CloudProgressClient('https://game.example/api', google, transport, true, {
+  const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: true, remembered: {
     read: () => remembered,
     write: userId => { remembered = userId; return true },
     clear: () => { remembered = null; return true },
-  }, { sleep: async () => undefined })
+  }, httpOptions: { sleep: async () => undefined } })
   const root = createCloudProgressPanel(client, undefined)
   document.body.append(root)
   return { root, client, google, transport }
@@ -68,8 +68,8 @@ function connectedPanel(lastError: string | null = null, enabled = true, overrid
     lastError, lastResult: null, pendingActivities: 0, ...overrides }
   const sync = vi.fn(async () => 'Sync completed')
   let refreshPanel: (() => void) | undefined
-  const root = createCloudProgressPanel(client, undefined, sync, undefined, () => info,
-    listener => { refreshPanel = listener; return () => { refreshPanel = undefined } })
+  const root = createCloudProgressPanel(client, undefined, sync, { disableDeviceSync: undefined, syncInfo: () => info,
+    subscribeSync: listener => { refreshPanel = listener; return () => { refreshPanel = undefined } } })
   document.body.append(root)
   const control = (action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   return { root, control, sync, refresh: () => refreshPanel?.() }
@@ -174,8 +174,8 @@ it('updates a mounted Profile on background sync completion without remounting o
   let notify: (() => void) | undefined
   let dispose: (() => void) | undefined
   const unsubscribe = vi.fn()
-  const root = createCloudProgressPanel(client, undefined, undefined, undefined, () => info,
-    listener => { notify = listener; return unsubscribe }, cleanup => { dispose = cleanup })
+  const root = createCloudProgressPanel(client, undefined, undefined, { disableDeviceSync: undefined, syncInfo: () => info,
+    subscribeSync: listener => { notify = listener; return unsubscribe }, registerCleanup: cleanup => { dispose = cleanup } })
   expect(root.textContent).toContain('Syncing data')
   info = { ...info, busy: false, lastSuccess: 200 }
   notify?.()
@@ -217,7 +217,7 @@ it('enables private sync for the verified owner in the same explicit Connect act
   const client = { snapshot: () => connected, signIn, canRestore: () => false } as unknown as CloudProgressPort
   const enable = vi.fn()
   const disable = vi.fn()
-  const root = createCloudProgressPanel(client, undefined, undefined, disable, undefined, undefined, undefined, enable)
+  const root = createCloudProgressPanel(client, undefined, undefined, { disableDeviceSync: disable, syncInfo: undefined, subscribeSync: undefined, registerCleanup: undefined, enableDeviceSync: enable })
   document.body.append(root)
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.textContent).toContain('Connecting enables private sync')
@@ -233,9 +233,9 @@ it('does not re-enable opted-out device sync on same-account reconnect', async (
   const client = { snapshot: () => connected, requiresReconnect: () => !connected, reconnect: vi.fn(async () => { connected = account; return account }) } as unknown as CloudProgressPort
   const enable = vi.fn()
   const sync = vi.fn(async () => 'synced')
-  const root = createCloudProgressPanel(client, undefined, sync, undefined,
-    () => ({ enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0 }),
-    undefined, undefined, enable)
+  const root = createCloudProgressPanel(client, undefined, sync, { disableDeviceSync: undefined,
+    syncInfo: () => ({ enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0 }),
+    subscribeSync: undefined, registerCleanup: undefined, enableDeviceSync: enable })
   document.body.append(root)
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')).click()
@@ -261,10 +261,10 @@ it('does not initiate a competing account refresh when a controller owns synchro
   const account: CloudAccount = { userId: 'player', progress: null }
   const refresh = vi.fn(async () => account)
   const client = { snapshot: () => account, needsRefresh: () => true, refresh } as unknown as CloudProgressPort
-  createCloudProgressPanel(client, undefined, undefined, undefined, () => ({
+  createCloudProgressPanel(client, undefined, undefined, { disableDeviceSync: undefined, syncInfo: () => ({
     enabled: true, busy: false, lastAttempt: 100, lastSuccess: 100,
     lastError: null, lastResult: null, pendingActivities: 0,
-  }))
+  }) })
   expect(refresh).not.toHaveBeenCalled()
 })
 
@@ -295,9 +295,9 @@ it('requires confirmation before requesting deletion, reports acceptance, and di
   const signOut = vi.fn(async () => { current = undefined })
   const disable = vi.fn()
   const client = { snapshot: () => current, requestAccountDeletion, signOut } as unknown as CloudProgressPort
-  const root = createCloudProgressPanel(client, undefined, undefined, disable, () => ({
+  const root = createCloudProgressPanel(client, undefined, undefined, { disableDeviceSync: disable, syncInfo: () => ({
     enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0,
-  }))
+  }) })
   const click = (id: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="${id}"]`)).click()
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
   try {

@@ -58,6 +58,42 @@ function circularDistance(
   return Math.min(direct, Math.max(0, total - direct))
 }
 
+function lampSpacing(bridge: boolean): LampPost['spacing'] { return bridge ? 90 : 150 }
+
+function buildLamp(geometry: TrackGeometry, index: number, position: Vector2, shadowMode: TrackShadowMode,
+  { sample, side, bridge, spacing }: { sample: TrackGeometry['ribbon'][number]; side: -1 | 1; bridge: boolean; spacing: LampPost['spacing'] }): LampPost {
+  const { path } = geometry
+  const height = 18
+  const localRoad = path.roadSurface.at(index, position)
+  const shadow = shadowMode === 'local-ground'
+    ? projectSunShadowOntoLocalGround(position, localRoad.height + height, localRoad.terrainHeight)
+    : projectSunShadowOntoTerrain(position, localRoad.height + height, path.terrainSurface)
+  return {
+    position,
+    roadAnchor: {
+      x: sample.center.x + sample.normal.x * 8 * side,
+      y: sample.center.y + sample.normal.y * 8 * side,
+    },
+    side,
+    height,
+    baseHeight: localRoad.height,
+    terrainHeight: shadow.terrainHeight,
+    shadowEnd: shadow.point,
+    bridge,
+    pathDistance: sample.center.distance,
+    spacing,
+  }
+}
+
+function shouldSkipLamp(
+  geometry: TrackGeometry,
+  sample: TrackGeometry['ribbon'][number],
+): boolean {
+  return circularDistance(sample.center.distance, geometry.start.distance, geometry.path.totalLength) < 72 ||
+    geometry.crossings.some(crossing => crossing.upperSegment === null &&
+      pointDistance(sample.center, crossing.position) < 64)
+}
+
 export function buildLampPosts(
   geometry: TrackGeometry,
   shadowMode: TrackShadowMode = 'terrain',
@@ -93,27 +129,10 @@ export function* prepareLampPosts(
     const bridge =
       roadSurface.structureHeight >=
       ROAD_GEOMETRY.bridgeWallClearance * WORLD_ELEVATION.levelHeight
-    const spacing = bridge ? 90 : 150
+    const spacing = lampSpacing(bridge)
     nextDistance = sample.center.distance + spacing
 
-    if (
-      circularDistance(
-        sample.center.distance,
-        geometry.start.distance,
-        path.totalLength,
-      ) < 72
-    ) {
-      continue
-    }
-    if (
-      geometry.crossings.some(
-        (crossing) =>
-          crossing.upperSegment === null &&
-          pointDistance(sample.center, crossing.position) < 64,
-      )
-    ) {
-      continue
-    }
+    if (shouldSkipLamp(geometry, sample)) continue
 
     const side: -1 | 1 = nextSide
     nextSide = side === -1 ? 1 : -1
@@ -122,26 +141,7 @@ export function* prepareLampPosts(
       y: sample.center.y + sample.normal.y * offset * side,
     }
     if (!spacingIndex.tryAdd(position)) continue
-    const height = 18
-    const localRoad = path.roadSurface.at(index, position)
-    const shadow = shadowMode === 'local-ground'
-      ? projectSunShadowOntoLocalGround(position, localRoad.height + height, localRoad.terrainHeight)
-      : projectSunShadowOntoTerrain(position, localRoad.height + height, path.terrainSurface)
-    posts.push({
-      position,
-      roadAnchor: {
-        x: sample.center.x + sample.normal.x * 8 * side,
-        y: sample.center.y + sample.normal.y * 8 * side,
-      },
-      side,
-      height,
-      baseHeight: localRoad.height,
-      terrainHeight: shadow.terrainHeight,
-      shadowEnd: shadow.point,
-      bridge,
-      pathDistance: sample.center.distance,
-      spacing,
-    })
+    posts.push(buildLamp(geometry, index, position, shadowMode, { sample, side, bridge, spacing }))
   }
   const completed = cache.get(geometry)
   if (completed) return completed

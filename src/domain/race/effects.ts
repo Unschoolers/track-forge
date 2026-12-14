@@ -253,6 +253,16 @@ function emitLandingEvent(
   const cosine = Math.cos(vehicle.angle)
   const sine = Math.sin(vehicle.angle)
   const kind = vehicle.currentSurface === 'street' ? 'landing-dust' : vehicle.currentSurface
+  emitLandingParticles(event, vehicle, particles, { strength, raised, cosine, sine, kind })
+}
+
+function emitLandingParticles(
+  event: RaceEffectEvent,
+  vehicle: RaceVehicle,
+  particles: RaceParticle[],
+  landing: { strength: number; raised: boolean; cosine: number; sine: number; kind: RaceParticle['kind'] },
+): void {
+  const { strength, raised, cosine, sine, kind } = landing
   for (const side of [-1, 1]) for (const axle of [-1, 1]) {
     const count = event.jump ? 3 : 1
     for (let index = 0; index < count; index++) {

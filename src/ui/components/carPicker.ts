@@ -54,28 +54,7 @@ export function createCarPicker(
   section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'))
   const row = element('div', 'car-picker')
   for (const car of CAR_IDS) {
-    const spec = CAR_SPECS[car]
-    const choice = button(
-      spec.name.toUpperCase(),
-      `car-${car}`,
-      () => select(car),
-      `car-choice${car === selected ? ' active' : ''}`,
-    )
-    choice.disabled = options.disabled ?? false
-    choice.prepend(carArtwork(car, options.vintage ?? false, options.paints?.[car]))
-    choice.dataset.car = car
-    choice.style.setProperty('--car-color', spec.color)
-    choice.setAttribute(
-      'aria-pressed',
-      String(car === selected),
-    )
-    appendPaintLabel(choice, car, options.paints?.[car], options.vintage)
-    const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
-    if (ghostLaps?.length) {
-      appendGhostIndicator(choice, `Ghost available for ${ghostLaps.join(', ')} ${ghostLaps.length === 1 && ghostLaps[0] === 1 ? 'lap' : 'laps'}`)
-    }
-    if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice)
-    row.append(choice)
+    row.append(createCarChoice(car, selected, select, options))
   }
   const spec = CAR_SPECS[selected]
   const summary = element('div', 'car-summary')
@@ -107,4 +86,30 @@ export function createCarPicker(
   summary.append(stats)
   section.append(row, summary)
   return section
+}
+
+function createCarChoice(
+  car: CarId,
+  selected: CarId,
+  select: (car: CarId) => void,
+  options: NonNullable<Parameters<typeof createCarPicker>[2]>,
+): HTMLButtonElement {
+  const spec = CAR_SPECS[car]
+  const choice = button(spec.name.toUpperCase(), `car-${car}`, () => select(car),
+    `car-choice${car === selected ? ' active' : ''}`)
+  choice.disabled = options.disabled ?? false
+  choice.prepend(carArtwork(car, options.vintage ?? false, options.paints?.[car]))
+  choice.dataset.car = car
+  choice.style.setProperty('--car-color', spec.color)
+  choice.setAttribute('aria-pressed', String(car === selected))
+  appendPaintLabel(choice, car, options.paints?.[car], options.vintage)
+  const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
+  if (ghostLaps?.length) appendAvailableGhost(choice, ghostLaps)
+  if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice)
+  return choice
+}
+
+function appendAvailableGhost(choice: HTMLButtonElement, laps: readonly number[]): void {
+  const unit = laps.length === 1 && laps[0] === 1 ? 'lap' : 'laps'
+  appendGhostIndicator(choice, `Ghost available for ${laps.join(', ')} ${unit}`)
 }

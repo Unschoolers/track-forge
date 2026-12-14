@@ -118,10 +118,7 @@ function followPosition(
   camera: RaceCameraState,
   target: Vector2,
   player: Vector2 | undefined,
-  viewport: RaceCameraOptions['viewport'],
-  angle: number,
-  zoom: number,
-  positionFollow: number,
+  { viewport, angle, zoom, positionFollow }: { viewport: RaceCameraOptions['viewport']; angle: number; zoom: number; positionFollow: number },
 ): Vector2 {
   let x = camera.x + (target.x - camera.x) * positionFollow
   let y = camera.y + (target.y - camera.y) * positionFollow
@@ -165,8 +162,8 @@ function advanceComfortCamera(
     x: player.x + (hints.target.x - player.x) * tuning.lookAheadFraction,
     y: player.y + (hints.target.y - player.y) * tuning.lookAheadFraction,
   } : hints.target
-  const position = followPosition(camera, target, player, options.viewport, angle, zoom,
-    1 - Math.exp(-dt * tuning.positionResponse))
+  const position = followPosition(camera, target, player, { viewport: options.viewport, angle, zoom,
+    positionFollow: 1 - Math.exp(-dt * tuning.positionResponse) })
   return { ...position, angle, zoom, shake: { x: 0, y: 0 }, comfortAngularVelocity: velocity }
 }
 
@@ -225,7 +222,7 @@ export function advanceRaceCamera(
     RACE_CAMERA_TUNING.minimumZoom,
     RACE_CAMERA_TUNING.maximumZoom,
   )
-  const { x, y } = followPosition(camera, target, hints.preview?.[0], options.viewport, angle, zoom, positionFollow)
+  const { x, y } = followPosition(camera, target, hints.preview?.[0], { viewport: options.viewport, angle, zoom, positionFollow })
   return {
     x,
     y,

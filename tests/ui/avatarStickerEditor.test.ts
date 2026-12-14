@@ -30,7 +30,7 @@ function fixture(title = false, hidden = false) {
   const image = createAvatarSticker('racer.webp', 'racer', value)
   stage.append(image)
   const save = vi.fn(() => true)
-  chrome.append(attachAvatarPlacement(screen, stage, image, value, save, [chrome]))
+  chrome.append(attachAvatarPlacement(screen, stage, image, { value, save, chrome: [chrome] }))
   Object.defineProperty(stage, 'setPointerCapture', { value: vi.fn() })
   vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 400))
   Object.defineProperty(image, 'offsetWidth', { get: () => 160 * Number(image.style.getPropertyValue('--avatar-scale')) })

@@ -31,38 +31,38 @@ export const GRASS_ENVIRONMENT = {
 /** Placeable grassland scenery uses the same saving, undo and collision pipeline as other themes. */
 export const GRASS_SCENERY = {
   'grass-shrub': art('Shrub', GRASS_SHRUB_RADIUS, (night) => [
-    ellipse(5, 9, 27, 18, 0x182c1e, 0.24),
-    ellipse(-10, 0, 17, 16, night ? 0x2b5740 : 0x397c45),
-    ellipse(10, 2, 18, 17, night ? 0x245136 : 0x42894c),
-    ellipse(0, -10, 18, 14, night ? 0x386b4c : 0x64a85f),
-    ellipse(-6, -14, 7, 5, night ? 0x4d7960 : 0x90bf75, 0.7),
+    ellipse(5, 9, 27, { radiusY: 18, color: 0x182c1e, alpha: 0.24 }),
+    ellipse(-10, 0, 17, { radiusY: 16, color: night ? 0x2b5740 : 0x397c45 }),
+    ellipse(10, 2, 18, { radiusY: 17, color: night ? 0x245136 : 0x42894c }),
+    ellipse(0, -10, 18, { radiusY: 14, color: night ? 0x386b4c : 0x64a85f }),
+    ellipse(-6, -14, 7, { radiusY: 5, color: night ? 0x4d7960 : 0x90bf75, alpha: 0.7 }),
   ]),
   'grass-wildflowers': art('Wildflowers', 27, (night) => [
-    ellipse(3, 9, 24, 13, 0x172b1e, 0.18),
-    ellipse(-12, 4, 11, 8, night ? 0x32684a : 0x4d914f),
-    ellipse(7, -2, 13, 9, night ? 0x316044 : 0x569c58),
-    ellipse(16, 7, 8, 7, night ? 0x2b583f : 0x4b8c4d),
-    ellipse(-13, -1, 4, 4, night ? 0xb9a6b9 : 0xffd0e3),
-    ellipse(4, -8, 5, 4, night ? 0xb4afcf : 0xebd8ff),
-    ellipse(14, 3, 4, 4, night ? 0xb5b17e : 0xffe58b),
-    ellipse(-2, 11, 3, 3, night ? 0xb9a6b9 : 0xffd0e3),
+    ellipse(3, 9, 24, { radiusY: 13, color: 0x172b1e, alpha: 0.18 }),
+    ellipse(-12, 4, 11, { radiusY: 8, color: night ? 0x32684a : 0x4d914f }),
+    ellipse(7, -2, 13, { radiusY: 9, color: night ? 0x316044 : 0x569c58 }),
+    ellipse(16, 7, 8, { radiusY: 7, color: night ? 0x2b583f : 0x4b8c4d }),
+    ellipse(-13, -1, 4, { radiusY: 4, color: night ? 0xb9a6b9 : 0xffd0e3 }),
+    ellipse(4, -8, 5, { radiusY: 4, color: night ? 0xb4afcf : 0xebd8ff }),
+    ellipse(14, 3, 4, { radiusY: 4, color: night ? 0xb5b17e : 0xffe58b }),
+    ellipse(-2, 11, 3, { radiusY: 3, color: night ? 0xb9a6b9 : 0xffd0e3 }),
   ]),
   'grass-boulder': art('Mossy boulder', 35, (night) => [
-    ellipse(5, 10, 30, 21, 0x17241d, 0.3),
+    ellipse(5, 10, 30, { radiusY: 21, color: 0x17241d, alpha: 0.3 }),
     polygon([[-27, 6], [-20, -15], [-4, -23], [19, -19], [29, -3], [21, 18], [-12, 20]],
       night ? 0x56665d : 0x89998a),
     polygon([[-20, -12], [-4, -20], [12, -16], [3, -3], [-24, 3]],
       night ? 0x829286 : 0xb7c3ac),
-    ellipse(12, 11, 12, 6, night ? 0x42664a : 0x63965d, 0.86),
+    ellipse(12, 11, 12, { radiusY: 6, color: night ? 0x42664a : 0x63965d, alpha: 0.86 }),
   ]),
   'grass-log': art('Fallen log', 43, (night) => [
-    ellipse(4, 10, 40, 16, 0x17241d, 0.28),
+    ellipse(4, 10, 40, { radiusY: 16, color: 0x17241d, alpha: 0.28 }),
     polygon([[-34, -10], [29, -13], [36, 2], [29, 13], [-34, 11]],
       night ? 0x5c4736 : 0x886347),
     polygon([[-32, -10], [27, -12], [23, -6], [-31, -3]],
       night ? 0x927459 : 0xbc906a),
-    ellipse(30, 0, 7, 12, night ? 0x8c735d : 0xc49b78),
-    ellipse(30, 0, 3, 7, night ? 0x594635 : 0x8b6648),
+    ellipse(30, 0, 7, { radiusY: 12, color: night ? 0x8c735d : 0xc49b78 }),
+    ellipse(30, 0, 3, { radiusY: 7, color: night ? 0x594635 : 0x8b6648 }),
   ]),
 } as const
 
@@ -76,6 +76,17 @@ interface GrassMark {
 }
 
 const textures = new Map<string, readonly GrassMark[]>()
+
+function grassMark(random: () => number, { lighter, darker, mid }: { lighter: number; darker: number; mid: number }, night: boolean, index: number): GrassMark {
+  return { x: random() * GROUND_TILE_SIZE, y: random() * GROUND_TILE_SIZE,
+    radiusX: 0.7 + random() * 1.1, radiusY: 2 + random() * 5,
+    color: index % 6 === 0 ? darker : index % 3 === 0 ? lighter : mid,
+    alpha: night ? 0.24 : 0.27 }
+}
+
+function grassBlades(random: () => number, lighter: number, darker: number, mid: number, night: boolean): GrassMark[] {
+  return Array.from({ length: 430 }, (_, index) => grassMark(random, { lighter, darker, mid }, night, index))
+}
 
 /** Prepare each tile variant once for both the race and the flyover. */
 export function getGrassTexture(variant: number, night: boolean): readonly GrassMark[] {
@@ -101,16 +112,7 @@ export function getGrassTexture(variant: number, night: boolean): readonly Grass
     })
   }
   marks.push(...meadowGroundPatches(variant, night))
-  for (let i = 0; i < 430; i++) {
-    marks.push({
-      x: random() * GROUND_TILE_SIZE,
-      y: random() * GROUND_TILE_SIZE,
-      radiusX: 0.7 + random() * 1.1,
-      radiusY: 2 + random() * 5,
-      color: i % 6 === 0 ? darker : i % 3 === 0 ? lighter : mid,
-      alpha: night ? 0.24 : 0.27,
-    })
-  }
+  marks.push(...grassBlades(random, lighter, darker, mid, night))
   // Sparse pale seed heads add scale without becoming decorative props.
   for (let i = 0; i < 15; i++) {
     marks.push({

@@ -4,9 +4,7 @@ export const ellipse = (
   x: number,
   y: number,
   radiusX: number,
-  radiusY: number,
-  color: number,
-  alpha = 1,
+  { radiusY, color, alpha = 1 }: { radiusY: number; color: number; alpha?: number | undefined },
 ): SceneryPrimitive => ({
   kind: 'ellipse',
   x,

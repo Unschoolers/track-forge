@@ -257,32 +257,9 @@ export function planTerrainPaint(
       return { ok: false, reason: 'coordinate-bounds' }
     }
     const key = terrainCellKey(position)
-    const current = cellsByKey.get(key)
-
-    if (kind === 'ground') {
-      if (current) {
-        cellsByKey.delete(key)
-        changed = true
-        changedCellsByKey.set(key, position)
-      }
-      continue
-    }
-
-    const nextCell: TerrainCell = kind === 'hill2'
-      ? { ...position, kind: 'hill', level: 2 }
-      : kind === 'hill'
-        ? { ...position, kind: 'hill' }
-        : { ...position, kind }
-    if (
-      current?.kind === nextCell.kind &&
-      current.level === nextCell.level
-    ) continue
-    if (!current && cellsByKey.size >= TERRAIN_LIMITS.maximumCells) {
-      return { ok: false, reason: 'maximum-cells' }
-    }
-    cellsByKey.set(key, nextCell)
-    changed = true
-    changedCellsByKey.set(key, position)
+    const result = applyTerrainPaintCell(cellsByKey, changedCellsByKey, key, position, kind)
+    if (!result.ok) return result
+    changed ||= result.changed
   }
 
   if (!changed) return { ok: true, terrain, changedCells: [] }
@@ -297,6 +274,34 @@ export function planTerrainPaint(
           },
     changedCells: [...changedCellsByKey.values()].sort(compareCells),
   }
+}
+
+function applyTerrainPaintCell(
+  cells: Map<string, TerrainCell>,
+  changedCells: Map<string, TerrainCellCoordinate>,
+  key: string,
+  position: TerrainCellCoordinate,
+  kind: TerrainBrushKind,
+): { readonly ok: true; readonly changed: boolean } | { readonly ok: false; readonly reason: 'maximum-cells' } {
+  const current = cells.get(key)
+  if (kind === 'ground') {
+    if (!current) return { ok: true, changed: false }
+    cells.delete(key)
+    changedCells.set(key, position)
+    return { ok: true, changed: true }
+  }
+  const nextCell: TerrainCell = kind === 'hill2'
+    ? { ...position, kind: 'hill', level: 2 }
+    : { ...position, kind }
+  if (current?.kind === nextCell.kind && current.level === nextCell.level) {
+    return { ok: true, changed: false }
+  }
+  if (!current && cells.size >= TERRAIN_LIMITS.maximumCells) {
+    return { ok: false, reason: 'maximum-cells' }
+  }
+  cells.set(key, nextCell)
+  changedCells.set(key, position)
+  return { ok: true, changed: true }
 }
 
 export function paintTerrain(

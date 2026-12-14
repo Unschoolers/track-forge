@@ -22,17 +22,21 @@ export class GarageFlow {
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
+  private openGarage(command: Extract<AppCommand, { type: 'open-garage' }>): void {
+    if (command.returnTo === 'results' || command.returnTo === 'pause') {
+      this.openRaceGarage(command.returnTo)
+      return
+    }
+    if (this.canOpenGarage(command.returnTo)) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo, ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
+      this.dependencies.cloud.refreshCloudGameplay()
+    }
+  }
+
   dispatch(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-garage':
-        if (command.returnTo === 'results' || command.returnTo === 'pause') {
-          this.openRaceGarage(command.returnTo)
-          break
-        }
-        if (this.canOpenGarage(command.returnTo)) {
-          this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo, ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
-          this.dependencies.cloud.refreshCloudGameplay()
-        }
+        this.openGarage(command)
         break
       case 'save-player-builds':
         this.saveBuilds(command)

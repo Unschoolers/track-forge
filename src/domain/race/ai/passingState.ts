@@ -27,32 +27,7 @@ export function advancePassingState(
   const ahead = traffic.ahead
   const cooldownRemaining = Math.max(0, ai.cooldownRemaining - deltaSeconds)
   if (ai.phase === 'follow') {
-    const personality = ai.personality ? PASSING_PERSONALITIES[ai.personality] : DEFAULT_PASSING_PERSONALITY
-    if (
-      cooldownRemaining <= 0 &&
-      ahead &&
-      ahead.distance < tuning.triggerDistance *
-        personality.distance * policy.triggerDistanceScale &&
-      ahead.vehicle.speed + personality.speed +
-        policy.passSpeedAdvantage < vehicle.speed
-    ) {
-      const passLane = choosePassingLane(vehicle, traffic, difficulty,
-        personality.preferredLane, true)
-      if (passLane !== vehicle.lane && passLane !== ai.baseLane) {
-        return {
-          ...ai,
-          phase: 'passing',
-          passTargetId: ahead.vehicle.id,
-          passElapsed: 0,
-          targetLane: passLane,
-          passLane,
-          holdRemaining: tuning.laneHold,
-          cooldownRemaining,
-          clearTime: 0,
-        }
-      }
-    }
-    return { ...ai, targetLane: ai.baseLane, cooldownRemaining }
+    return advanceFollowingState({ vehicle, ai, traffic, difficulty, tuning, policy, ahead, cooldownRemaining })
   }
   const destinationClear = !traffic.nearby.some((entry) =>
     Math.abs(entry.vehicle.lane - ai.baseLane) < Math.max(18, tuning.passClearance) &&
@@ -88,6 +63,25 @@ export function advancePassingState(
       passLane: ai.baseLane,
       cooldownRemaining: tuning.laneHold * 2,
       clearTime: 0,
+    }
+  }
+  return { ...ai, targetLane: ai.baseLane, cooldownRemaining }
+}
+
+function advanceFollowingState({ vehicle, ai, traffic, difficulty, tuning, policy, ahead, cooldownRemaining }: {
+  vehicle: RaceVehicle; ai: AiDriverState; traffic: TrafficState; difficulty: DifficultyId
+  tuning: typeof AI_OVERTAKE[DifficultyId]; policy: CarPassingPolicy
+  ahead: TrafficState['ahead']; cooldownRemaining: number
+}): AiDriverState {
+  const personality = ai.personality ? PASSING_PERSONALITIES[ai.personality] : DEFAULT_PASSING_PERSONALITY
+  const canInitiate = cooldownRemaining <= 0 && ahead &&
+    ahead.distance < tuning.triggerDistance * personality.distance * policy.triggerDistanceScale &&
+    ahead.vehicle.speed + personality.speed + policy.passSpeedAdvantage < vehicle.speed
+  if (canInitiate && ahead) {
+    const passLane = choosePassingLane(vehicle, traffic, difficulty, personality.preferredLane, true)
+    if (passLane !== vehicle.lane && passLane !== ai.baseLane) {
+      return { ...ai, phase: 'passing', passTargetId: ahead.vehicle.id, passElapsed: 0,
+        targetLane: passLane, passLane, holdRemaining: tuning.laneHold, cooldownRemaining, clearTime: 0 }
     }
   }
   return { ...ai, targetLane: ai.baseLane, cooldownRemaining }

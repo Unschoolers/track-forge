@@ -149,14 +149,14 @@ const raceControls = new RaceInputController(
 )
 const cloudProgress = createNativeCloudProgress(storage)
 let canApplyPersonalSync = () => false
-const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync(), async (owner, pinned) => {
+const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, { scores: scoreStore, ghosts: ghostStore, canApply: () => canApplyPersonalSync(), reconcileInboxTracks: async (owner, pinned) => {
   if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin || track.inboxCourse)) {
     await reconcileRestoredInboxTracks(inboxMigration, await localSigner(), owner, pinned)
   }
-}, receivedGhosts, async (merges, owner) => {
+}, receivedGhosts, consolidateRetiredTracks: async (merges, owner) => {
   if (trackStore.isInRecoveryMode()) throw new Error('Track recovery mode prevents migration.')
   await inboxMigration.consolidate(merges, owner)
-}) : undefined
+} }) : undefined
 const controller = new AppController({
   nearby,
   cupStore,
@@ -232,10 +232,10 @@ const sceneHost = new PhaserSceneHost(
   gameContainer,
   controller,
   raceSession,
-  raceControls,
+  { raceControls,
   geometry,
   racePerformance,
-  frameDiagnostics,
+  frameDiagnostics },
 )
 const application = createApplication({ sceneHost, uiHost })
 

@@ -117,6 +117,16 @@ function decodeCupRound(value: unknown, solo: boolean): CupRoundScore | undefine
   return { points: value.points, timeMs: value.timeMs }
 }
 
+function decodeSubmissionRounds(values: readonly unknown[], solo: boolean): CupRoundScore[] | undefined {
+  const rounds: CupRoundScore[] = []
+  for (const round of values) {
+    const decoded = decodeCupRound(round, solo)
+    if (!decoded) return undefined
+    rounds.push(decoded)
+  }
+  return rounds
+}
+
 export function decodeCupSubmission(value: unknown, resolve: ResolveWeeklyCup = weeklyCup): CupSubmission | undefined {
   if (!object(value) || !isCupBoard(value.board) || !isCupDifficulty(value.difficulty) || !isCarId(value.car) ||
     !Array.isArray(value.rounds)) return undefined
@@ -128,12 +138,8 @@ export function decodeCupSubmission(value: unknown, resolve: ResolveWeeklyCup = 
     if (value.rounds.length !== event.trackIds.length) return undefined
     if (value.board === SOLO_WEEKLY_BOARD && value.car !== event.car) return undefined
   } else if (week !== undefined || value.rounds.length !== CUP_BOARDS[value.board].length) return undefined
-  const rounds: CupRoundScore[] = []
-  for (const round of value.rounds as unknown[]) {
-    const decoded = decodeCupRound(round, value.board === SOLO_WEEKLY_BOARD)
-    if (!decoded) return undefined
-    rounds.push(decoded)
-  }
+  const rounds = decodeSubmissionRounds(value.rounds, value.board === SOLO_WEEKLY_BOARD)
+  if (!rounds) return undefined
   return { board: value.board, difficulty: value.difficulty, car: value.car, rounds, ...(isWeeklyCupId(week) ? { week } : {}) }
 }
 /** Display score only: rank and personal-best replacement use exact elapsed milliseconds. */
