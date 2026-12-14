@@ -6,7 +6,7 @@ import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { getConfig, type ApiConfig } from './config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { HttpError, response } from './http.js'
-import { cupPublicationReleasePolicy } from './cupPublicationRelease.js'
+import { cupCalendarReleasePolicy, cupPublicationReleasePolicy } from './cupPublicationRelease.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { activeCupWeek, isAdvancedSelection, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 
@@ -29,7 +29,11 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
   if (!isWeeklyCupId(currentWeek)) throw new HttpError(404, 'Weekly Cup calendar unavailable.')
   const slots = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek)))
-  return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy() }
+  const active = slots[0]
+  const endEditAvailable = Boolean(active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
+    (active.configuration.calendarAdjusted || now < active.configuration.snapshot.startsAt))
+  return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy(),
+    ...(endEditAvailable ? { endEditAvailable, endEditPolicy: cupCalendarReleasePolicy() } : {}) }
 }
 
 export async function adminCupCalendarHandler(request: HttpRequest, context: InvocationContext) {

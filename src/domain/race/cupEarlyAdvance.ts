@@ -2,7 +2,7 @@ import { isWeeklyCupId } from './cupLeaderboard.js'
 import type { WeeklyCupConfiguration } from './weeklyCupConfiguration.js'
 
 // Verified by the protected Play release promotion against the signed build source.
-export const CUP_ADVANCE_CLIENT_CONTRACT = 1
+export const CUP_ADVANCE_CLIENT_CONTRACT = 2
 
 type Selection = Pick<WeeklyCupConfiguration, 'revision' | 'snapshot'>
 
