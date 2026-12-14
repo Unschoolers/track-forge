@@ -4,6 +4,7 @@ import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
 import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
+import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isTrackTag } from '@/domain/track/trackDiscovery'
@@ -796,6 +797,15 @@ export class CloudProgressClient implements CloudProgressPort {
       const leader = decodeWeeklyLeaderGhost(body.leader, week)
       if (!leader) throw new Error('The leaderboard ghost is invalid.')
       return leader
+    }, signal)
+  }
+
+  weeklyCupCourse(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse> {
+    const query = new URLSearchParams({ week: String(week), revision, trackId })
+    return this.accountRequest(`weekly-cup/course?${query}`, { method: 'GET' }, async response => {
+      const course = decodeRemoteCupCourse(await response.json())
+      if (!course || course.trackId !== trackId) throw new Error('Invalid remote Cup course.')
+      return course
     }, signal)
   }
 
