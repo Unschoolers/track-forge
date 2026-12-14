@@ -3,8 +3,8 @@ import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
+import { cupSnapshotRevisionPayload, decodeCupSnapshot, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
 
-type Snapshot = ReturnType<typeof weeklyCup>
 const partition = (week: number) => 'weekly-cup:' + week
 
 export interface HistoricalCupManifest {
@@ -14,14 +14,12 @@ export interface HistoricalCupManifest {
   readonly schemaVersion: 1
   readonly revision: string
   readonly admission: 'closed'
-  readonly snapshot: Snapshot
+  readonly snapshot: CupSnapshot
   readonly ttl: -1
 }
 
-function revisionFor(cup: Snapshot): string {
-  const extra = cup.extraReward
-  return digest(JSON.stringify([1, cup.week, cup.trackIds, cup.car, cup.special, cup.title,
-    extra ? [extra.skinId, extra.topRank] : null, cup.reward, cup.podiumReward, cup.startsAt, cup.endsAt]))
+export function cupSnapshotRevision(cup: CupSnapshot): string {
+  return digest(cupSnapshotRevisionPayload(cup))
 }
 
 /** Freeze the bundled definition without touching existing leaderboard or award records. */
@@ -29,13 +27,14 @@ export function historicalCupManifest(week: number): HistoricalCupManifest {
   if (!isWeeklyCupId(week)) throw new Error('Invalid historical Cup week.')
   const snapshot = weeklyCup(week)
   return { id: 'manifest', userId: partition(week), kind: 'weekly-cup-manifest', schemaVersion: 1,
-    revision: revisionFor(snapshot), admission: 'closed', snapshot, ttl: -1 }
+    revision: cupSnapshotRevision(snapshot), admission: 'closed', snapshot, ttl: -1 }
 }
 
 function matches(row: HistoricalCupManifest, expected: HistoricalCupManifest): boolean {
+  const snapshot = decodeCupSnapshot(row.snapshot)
   return row.id === expected.id && row.userId === expected.userId && row.kind === expected.kind &&
     row.schemaVersion === expected.schemaVersion && row.admission === 'closed' && row.ttl === -1 &&
-    row.revision === expected.revision && Boolean(row.snapshot) && revisionFor(row.snapshot) === expected.revision
+    row.revision === expected.revision && snapshot !== undefined && cupSnapshotRevision(snapshot) === expected.revision
 }
 
 /** A conflict is an operator-visible error, not permission to rewrite history. */
