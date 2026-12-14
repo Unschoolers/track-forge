@@ -1,4 +1,4 @@
-import { RewardFailure, rewardStep } from './rewardFailure.js'
+import { RewardFailure, rewardStep, rewardFailureDetails } from './rewardFailure.js'
 import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../src/domain/progression/rewardFailure.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
@@ -25,7 +25,7 @@ async function reconcileUserRewards(config: ReturnType<typeof getConfig>, userId
     const preservePodium = podium.error instanceof HttpError || !(entitlements.error instanceof HttpError)
     const secondary = preservePodium ? entitlements : podium
     if (!secondary.ok && !(secondary.error instanceof HttpError)) {
-      context.error('Secondary reward reconciliation failed', secondary.error instanceof Error ? secondary.error.name : 'Unknown error')
+      context.error('Secondary reward reconciliation failed', rewardFailureDetails(secondary.error))
     }
   }
   if (!podium.ok && podium.error instanceof HttpError) throw podium.error
@@ -77,12 +77,11 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       const reply = response(503, { error: 'Reward synchronization unavailable.' }, origin)
+      context.error('Reward synchronization failed', rewardFailureDetails(error))
       if (error instanceof RewardFailure) {
-        context.error('Reward synchronization failed', error.stage, error.cause instanceof Error ? error.cause.name : 'Unknown error')
         return { ...reply, headers: { ...reply.headers, [REWARD_FAILURE_HEADER]: error.stage,
           ...(origin ? { 'Access-Control-Expose-Headers': REWARD_FAILURE_HEADER } : {}) } }
       }
-      context.error('Reward synchronization failed', error instanceof Error ? error.name : 'Unknown error')
       return reply
     }
   }
