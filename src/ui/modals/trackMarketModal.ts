@@ -2,7 +2,7 @@ import type { Friend } from '@/domain/progression/friends'
 import type { MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
 import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import { createCommunityConsent } from '@/ui/components/communityConsent'
-import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
+import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { TrackValidationResult } from '@/domain/track/trackValidation'
@@ -13,12 +13,10 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from './modalFrame'
+import { createMarketOperations, errorMessage } from './trackMarketOperations'
+import { MarketSafety } from './trackMarketSafety'
 import { createMarketCard } from './trackMarketCard'
 import { createMarketFilters, createMarketSearch } from './trackMarketFilters'
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Track marketplace is unavailable.'
-}
 
 function accountMessage(client: CloudProgressPort | undefined): string {
   return client?.snapshot()?.userId ? 'Marketplace unavailable for this account. Check your connection and app version.'
@@ -52,7 +50,6 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   tabs.setAttribute('aria-label', 'Sort public tracks')
   const list = element('div', 'track-list market-list')
   list.setAttribute('aria-label', 'Public tracks')
-  let busy = false
   let sort: PublicTrackSort = 'top'
   let cursor: string | undefined
   let searchQuery = ''
@@ -60,36 +57,11 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   let creator: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined
   let pageIndex = 0
   let pageStarts: (string | undefined)[] = [undefined]
-  let safetyItem: string | undefined
-  let reportKind: CommunityReportKind | undefined
-  let moderationExpanded = false
-  let creatorFriend: Friend | null | undefined
-  const canUseFriends = () => marketClient.snapshot()?.friendsAllowed === true && Boolean(marketClient.creatorFriend && marketClient.actOnFriend)
-  let blockedCreators: readonly BlockedCreator[] | undefined
-  const blockedPanel = createUiSurface('section', 'market-safety-panel')
-  blockedPanel.setAttribute('aria-label', 'Blocked creators')
   const items: PublicTrackListing[] = []
   const epoch = client.accountEpoch?.()
   const current = () => frame.overlay.isConnected && client.snapshot()?.userId === accountId &&
     client.snapshot()?.trackBackupsAllowed === true && client.accountEpoch?.() === epoch
-  const run = (operation: (refreshCatalog: () => void) => Promise<void>, retainCatalog = false) => {
-    if (busy || !current()) return
-    busy = true
-    status.textContent = 'Connecting…'
-    const busyButtons = retainCatalog ? [...frame.overlay.querySelectorAll<HTMLButtonElement>('button')]
-      .filter(button => !button.disabled && button.dataset.action !== 'close-dialog' && button.dataset.action !== 'market-back') : []
-    if (retainCatalog) {
-      for (const button of busyButtons) button.setAttribute('aria-disabled', 'true')
-    } else render()
-    let redraw = !retainCatalog
-    void operation(() => { redraw = true }).catch((error: unknown) => { if (current()) status.textContent = errorMessage(error) })
-      .finally(() => {
-        busy = false
-        if (!current()) return
-        if (retainCatalog) busyButtons.forEach(button => { if (button.isConnected) button.removeAttribute('aria-disabled') })
-        if (redraw) render()
-      })
-  }
+  const { run, isBusy } = createMarketOperations(frame.overlay, status, current, render)
   const load = async (next?: string) => {
     const page = await listPublicTracks(next, sort, searchQuery, { ...filters, ...(creator ? { creatorOf: creator.trackId } : {}) })
     if (!current()) throw new Error('Account or screen changed.')
@@ -107,7 +79,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     pageStarts = [undefined]
   }
   const changeCreator = (next: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined) => {
-    if (busy || !current()) return
+    if (isBusy() || !current()) return
     creator = next
     resetCatalog()
     frame.body.scrollTop = 0
@@ -118,7 +90,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const creatorScope = element('div', 'market-creator-scope')
   creatorScope.append(creatorLabel, clearCreator)
   const changeSort = (next: PublicTrackSort) => {
-    if (busy || sort === next) return
+    if (isBusy() || sort === next) return
     sort = next
     resetCatalog()
     run(() => load())
@@ -149,189 +121,42 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   pagination.setAttribute('aria-label', 'Marketplace pages')
   pagination.append(previous, pageLabel, more)
   const search = createMarketSearch(next => {
-    if (busy || !current() || searchQuery === next) return
+    if (isBusy() || !current() || searchQuery === next) return
     searchQuery = next
     resetCatalog()
     run(() => load())
-  }, () => busy)
+  }, () => isBusy())
   const filterControls = createMarketFilters(next => {
-    if (busy || !current() || JSON.stringify(filters) === JSON.stringify(next)) return
+    if (isBusy() || !current() || JSON.stringify(filters) === JSON.stringify(next)) return
     filters = next
     resetCatalog()
     run(() => load())
-  }, () => busy)
-  const manageBlocked = createMenuAction('Blocked creators', 'market-blocked-creators', () => {
-    if (busy) return
-    if (blockedCreators) { blockedCreators = undefined; render(); return }
-    run(async () => {
-      if (!marketClient.listBlockedCreators) throw new Error('Blocked creators unavailable.')
-      blockedCreators = await marketClient.listBlockedCreators()
-      status.textContent = ''
-    })
+  }, () => isBusy())
+  const safety = new MarketSafety({
+    client: marketClient, list, status, current, isBusy, run, render,
+    isCreatorScoped: () => Boolean(creator), changeCreator,
+    clearItems: () => { items.length = 0 }, resetPages: resetPagination, reload: () => load(), challengeCreator,
   })
   toolbar.append(tabs, refresh, search.toggle, filterControls.toggle, search.row, filterControls.root)
   frame.body.append(toolbar, creatorScope, status, list, pagination)
-  // Block management is secondary to browsing, but remains available even on an empty catalog.
-  if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) {
-    const safety = element('details', 'market-community-safety')
-    safety.append(element('summary', 'market-community-summary', 'Community safety'), manageBlocked, blockedPanel)
-    frame.body.append(safety)
-  }
-  function creatorActions(item: PublicTrackListing, group: HTMLElement): void {
-    if (canUseFriends()) {
-      const friend = creatorFriend
-      const label = friend === undefined ? 'Check friendship' : friend === null ? 'Add friend' :
-        friend.state === 'incoming' ? 'Accept request' : friend.state === 'outgoing' ? 'Request sent' : 'Already friends'
-      const action = createMenuAction(label, 'market-friend-' + item.trackId, () => run(async () => {
-        if (!marketClient.actOnFriend || !marketClient.creatorFriend) throw new Error('Friend actions unavailable.')
-        if (friend?.state === 'incoming') await marketClient.actOnFriend(friend.id, 'accept')
-        creatorFriend = await marketClient.creatorFriend(item.trackId, friend === null)
-        status.textContent = creatorFriend?.state === 'outgoing' ? 'Friend request sent.' : ''
-      }))
-      action.disabled = busy || friend?.state === 'outgoing' || friend?.state === 'accepted'
-      group.append(action)
-      if (friend?.state === 'accepted' && marketClient.snapshot()?.trackChallengesAllowed) {
-        const challenge = createMenuAction('Challenge creator', 'market-challenge-' + item.trackId, () => {
-          if (!busy && current()) challengeCreator?.(friend)
-        })
-        challenge.disabled = busy || !challengeCreator
-        group.append(challenge)
-        if (!challengeCreator) group.append(element('p', 'modal-subtitle', 'Select a circuit with your saved ghost to send a challenge.'))
-      }
-    }
-    if (!creator) {
-      const more = createMenuAction('More circuits by creator', 'market-more-creator-' + item.trackId, () => changeCreator(item))
-      more.disabled = busy
-      group.append(more)
-    }
-  }
-  function safetyControls(item: PublicTrackListing): HTMLElement {
-    const group = element('div', 'market-safety-actions')
-    const expanded = safetyItem === item.trackId
-    const toggle = iconAction('Creator actions', 'more', 'market-safety-' + item.trackId, () => {
-      if (busy || !current()) return
-      safetyItem = expanded ? undefined : item.trackId
-      reportKind = undefined
-      moderationExpanded = false
-      creatorFriend = undefined
-      render()
-      list.querySelector<HTMLElement>('[data-action="market-safety-' + item.trackId + '"]')?.focus()
-      if (!expanded && canUseFriends()) run(async refreshCatalog => {
-        if (!marketClient.creatorFriend) throw new Error('Creator friendship unavailable.')
-        creatorFriend = await marketClient.creatorFriend(item.trackId)
-        status.textContent = ''
-        refreshCatalog()
-      }, true)
-    }, 'market-card-more')
-    toggle.disabled = busy
-    toggle.setAttribute('aria-expanded', String(expanded))
-    group.append(toggle)
-    group.classList.toggle('expanded', expanded)
-    if (!expanded) return group
-    creatorActions(item, group)
-    if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
-      const moderation = createMenuAction('Report or block', 'market-moderation-' + item.trackId, () => {
-        if (busy || !current()) return
-        moderationExpanded = !moderationExpanded
-        reportKind = undefined
-        render()
-        list.querySelector<HTMLElement>('[data-action="market-moderation-' + item.trackId + '"]')?.focus()
-      })
-      moderation.disabled = busy
-      moderation.setAttribute('aria-expanded', String(moderationExpanded))
-      group.append(moderation)
-    }
-    if (!moderationExpanded) return group
-    if (marketClient.reportPublicTrack) {
-      for (const kind of ['track', 'creator'] as const) {
-        const choose = createMenuAction(kind === 'track' ? 'Report track' : 'Report creator', 'market-report-' + kind + '-' + item.trackId, () => {
-          reportKind = kind
-          render()
-          list.querySelector<HTMLElement>('[data-action="market-report-reason-' + item.trackId + '"]')?.focus()
-        })
-        choose.disabled = busy
-        choose.setAttribute('aria-pressed', String(reportKind === kind))
-        group.append(choose)
-      }
-      if (reportKind) {
-        const kind = reportKind
-        const reason = element('select', 'market-report-reason')
-        reason.dataset.action = 'market-report-reason-' + item.trackId
-        reason.setAttribute('aria-label', 'Reason for reporting ' + item.name)
-        for (const [code, label] of COMMUNITY_REPORT_REASONS) {
-          const option = element('option', '', label)
-          option.value = code
-          reason.append(option)
-        }
-        const send = createMenuAction('Send report', 'market-report-send-' + item.trackId, () => {
-          const code = COMMUNITY_REPORT_REASONS.find(([value]) => value === reason.value)?.[0]
-          if (!code) return
-          run(async () => {
-            if (!marketClient.reportPublicTrack) throw new Error('Track reporting unavailable.')
-            await marketClient.reportPublicTrack(item.trackId, item.revision, kind, code)
-            safetyItem = undefined
-            reportKind = undefined
-            status.textContent = 'Report sent for review.'
-          })
-        })
-        reason.disabled = busy
-        send.disabled = busy
-        group.append(reason, send)
-      }
-    }
-    if (marketClient.blockPublicCreator) {
-      const block = createMenuAction('Block creator', 'market-block-' + item.trackId, () => run(async () => {
-        if (!marketClient.blockPublicCreator) throw new Error('Creator blocking unavailable.')
-        await marketClient.blockPublicCreator(item.trackId)
-        items.length = 0
-        safetyItem = undefined
-        reportKind = undefined
-        resetPagination()
-        await load()
-        if (blockedCreators && marketClient.listBlockedCreators) blockedCreators = await marketClient.listBlockedCreators()
-        status.textContent = 'Creator blocked. Open Community safety below the tracks to unblock.'
-      }))
-      block.disabled = busy
-      group.append(block)
-    }
-    return group
-  }
+  safety.mount(frame.body)
   function render(): void {
     creatorScope.hidden = !creator
-    creatorLabel.textContent = creator ? 'Circuits by ' + creator.author : ''
-    clearCreator.disabled = busy
-    search.update(busy)
-    filterControls.update(busy, Object.keys(filters).length > 0)
+    creatorLabel.textContent = creator ? `Circuits by ${creator.author}` : ''
+    clearCreator.disabled = isBusy()
+    search.update(isBusy())
+    filterControls.update(isBusy(), Object.keys(filters).length > 0)
     for (const [control, key] of [[top, 'top'], [latest, 'new']] as const) {
       control.classList.toggle('active', sort === key)
       control.setAttribute('aria-pressed', String(sort === key))
-      control.disabled = busy
+      control.disabled = isBusy()
     }
-    refresh.disabled = busy
-    manageBlocked.disabled = busy
-    manageBlocked.setAttribute('aria-expanded', String(Boolean(blockedCreators)))
-    blockedPanel.hidden = !blockedCreators
-    blockedPanel.replaceChildren()
-    if (blockedCreators) {
-      blockedPanel.append(element('h3', 'market-track-title', 'Blocked creators'))
-      if (!blockedCreators.length) blockedPanel.append(element('p', 'modal-subtitle', 'No blocked creators.'))
-      for (const creator of blockedCreators) {
-        const unblock = createMenuAction('Unblock ' + creator.name, 'market-unblock-' + creator.key, () => run(async () => {
-          if (!marketClient.unblockPublicCreator || !marketClient.listBlockedCreators) throw new Error('Blocked creators unavailable.')
-          await marketClient.unblockPublicCreator(creator.key)
-          blockedCreators = await marketClient.listBlockedCreators()
-          resetPagination()
-          await load()
-          status.textContent = 'Creator unblocked.'
-        }))
-        unblock.disabled = busy
-        blockedPanel.append(unblock)
-      }
-    }
+    refresh.disabled = isBusy()
+    safety.renderBlocked()
     pagination.hidden = pageIndex === 0 && !cursor
-    previous.disabled = busy || pageIndex === 0
-    more.disabled = busy || !cursor
-    pageLabel.textContent = 'Page ' + (pageIndex + 1)
+    previous.disabled = isBusy() || pageIndex === 0
+    more.disabled = isBusy() || !cursor
+    pageLabel.textContent = `Page ${pageIndex + 1}`
     renderCards()
   }
   function downloadItem(item: PublicTrackListing, intent: 'race' | 'save'): void {
@@ -358,9 +183,6 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         }
       }, true)
   }
-  function canShowCardSafety(): boolean {
-    return Boolean(!creator || canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator)
-  }
   function voteItem(item: PublicTrackListing, next: PublicTrackVote): void {
     run(async () => {
       if (!marketClient.votePublicTrack) throw new Error('Track voting unavailable.')
@@ -377,10 +199,10 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   }
   function renderCards(): void {
     list.replaceChildren(...items.map(item => createMarketCard(item, {
-      busy, changeCreator: creator ? undefined : changeCreator, download: downloadItem,
+      busy: isBusy(), changeCreator: creator ? undefined : changeCreator, download: downloadItem,
       vote: marketClient.votePublicTrack ? voteItem : undefined,
-      safety: canShowCardSafety() ? safetyControls : undefined,
-      expanded: safetyItem === item.trackId,
+      safety: safety.available() ? item => safety.controls(item) : undefined,
+      expanded: safety.expanded(item.trackId),
     })))
   }
   render()
@@ -445,7 +267,7 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
     if (!current()) throw new Error('Account or screen changed.')
     const listing = await publishPublicTrack(track.id, content, COMMUNITY_POLICY_VERSION)
     if (!current()) throw new Error('Account or screen changed.')
-    if (listing.shortCode) status.textContent = 'Published · #' + listing.shortCode
+    if (listing.shortCode) status.textContent = `Published · #${listing.shortCode}`
     if (listing.shortCode) await onPublishedCode?.(listing.shortCode)
     close()
   }), 'primary')
