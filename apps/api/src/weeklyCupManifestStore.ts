@@ -67,10 +67,14 @@ async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promi
 export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
   const manifest = openManifest(snapshot)
   if (manifest.snapshot.startsAt <= now) throw new HttpError(409, 'Only future Cups can be initialized.')
-  await preserveRevision(config, manifest)
-  try { await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest)) }
-  catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(409, 'Cup already exists. Refresh its revision.') }
-  return manifest
+  return withCupScheduleWriter(config, manifest.snapshot.week, async write => {
+    if (await isAdvancedSelection(config, manifest.snapshot.week))
+      throw new HttpError(409, 'Cup is no longer eligible for scheduling.')
+    await preserveRevision(config, manifest)
+    try { await write(() => withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest))) }
+    catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(409, 'Cup already exists. Refresh its revision.') }
+    return manifest
+  })
 }
 
 /** Archive a completed bundled week without opening admission or modifying existing history. */

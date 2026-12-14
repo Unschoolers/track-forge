@@ -15,7 +15,7 @@ export interface CupLifecycle {
   readonly week: number
   readonly writers: readonly CupWriter[]
   readonly advanceToken: string | null
-  readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance } | null
+  readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance; readonly frozenTimes?: readonly number[] } | null
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -43,11 +43,19 @@ function decodeWriter(value: unknown, week: number): CupWriter | undefined {
       (value.purpose !== 'score' && value.purpose !== 'schedule')) return
   return { token: value.token, week: value.week, purpose: value.purpose }
 }
+export const MAX_FROZEN_CUP_TIMES = 50_000
+
+export function validFrozenCupTimes(value: unknown): value is readonly number[] {
+  return Array.isArray(value) && value.length <= MAX_FROZEN_CUP_TIMES && value.every((time, index) =>
+    Number.isSafeInteger(time) && time > 0 && time <= 14_400_000 && (index === 0 || time >= value[index - 1]))
+}
+
 function decodeCommit(value: unknown, week: number): CupLifecycle['committed'] | undefined {
   if (value === null) return null
   if (!object(value) || !validToken(value.token)) return
   const plan = decodeEarlyAdvance(value.plan, week)
-  return plan ? { token: value.token, plan } : undefined
+  if (!plan || (value.frozenTimes !== undefined && !validFrozenCupTimes(value.frozenTimes))) return undefined
+  return { token: value.token, plan, ...(value.frozenTimes === undefined ? {} : { frozenTimes: value.frozenTimes }) }
 }
 export function newCupLifecycle(week: number): CupLifecycle {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Cup lifecycle week.')
@@ -92,8 +100,9 @@ export function abortCupAdvance(state: CupLifecycle, token: string): CupLifecycl
   if (state.committed || state.advanceToken !== token) return
   return { ...state, advanceToken: null }
 }
-export function commitCupAdvance(state: CupLifecycle, token: string, plan: EarlyCupAdvance): CupLifecycle | undefined {
+export function commitCupAdvance(state: CupLifecycle, token: string, plan: EarlyCupAdvance, frozenTimes?: readonly number[]): CupLifecycle | undefined {
   if (state.committed) return state.committed.token === token ? state : undefined
   if (state.advanceToken !== token || state.writers.length || !decodeEarlyAdvance(plan, state.week)) return
-  return { ...state, advanceToken: null, committed: { token, plan } }
+  if (frozenTimes !== undefined && !validFrozenCupTimes(frozenTimes)) return
+  return { ...state, advanceToken: null, committed: { token, plan, ...(frozenTimes === undefined ? {} : { frozenTimes }) } }
 }

@@ -39,6 +39,12 @@ export const WITHDRAWN_CUP_RANK = 'casual-cup-withdrawn-rank'
 
 interface PodiumCounts { readonly entrants: number; readonly faster: number }
 
+export function frozenCupCounts(times: readonly number[], timeMs: number): PodiumCounts {
+  const faster = times.findIndex(time => time >= timeMs)
+  if (faster < 0 || times[faster] !== timeMs) throw new Error('Result missing from frozen Cup standings.')
+  return { entrants: times.length, faster }
+}
+
 /** Return denominator and strict-faster count from one partition query snapshot. */
 async function readPodiumCounts(config: ApiConfig, board: string, car: string, timeMs: number): Promise<PodiumCounts> {
   const response = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<PodiumCounts>({
@@ -61,7 +67,7 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
   const configuration = await resolveCupConfiguration(config, week)
   const cup = configuration.snapshot
-  await requireCupSettlementReady(config, configuration, now)
+  const frozenTimes = await requireCupSettlementReady(config, configuration, now)
   const board = weeklyBoardPartition(week, difficulty)
   const id = playerRecord(board, userId)
   const records = cosmosContainer(config, 'records')
@@ -70,7 +76,8 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
   if (result.car !== cup.car) return null
-  const { entrants, faster } = await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs))
+  const { entrants, faster } = frozenTimes === undefined ?
+    await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
   // Re-read progress after an ambiguous write. The week and permanent ownership keys make replay idempotent.
   await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => {

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { releaseCupWriter, reserveCupWriter, type CupWritePurpose } from '../../../src/domain/race/cupLifecycle.js'
 import type { ApiConfig } from './config.js'
 import { changeCupLifecycle } from './cupLifecycleStore.js'
@@ -12,9 +13,9 @@ export type CupRecordWrite = <T>(operation: () => Promise<T>) => Promise<T>
  * An uncertain record mutation retains its reservation for explicit recovery.
  * Validation and definitive Cosmos conflicts are safe to release. */
 async function withCupWriter<T>(config: ApiConfig, week: number, purpose: CupWritePurpose,
-  operation: (write: CupRecordWrite) => Promise<T>): Promise<T> {
+  operation: (write: CupRecordWrite) => Promise<T>, targetWeek = week): Promise<T> {
   const token = randomBytes(16).toString('hex')
-  await changeCupLifecycle(config, week, state => reserveCupWriter(state, { token, week, purpose }))
+  await changeCupLifecycle(config, week, state => reserveCupWriter(state, { token, week: targetWeek, purpose }))
   let unresolved = false
   const write: CupRecordWrite = async action => {
     try { return await action() }
@@ -39,5 +40,8 @@ export function withCupScoreWriter<T>(config: ApiConfig, week: number | undefine
 
 export function withCupScheduleWriter<T>(config: ApiConfig, week: number,
   operation: (write: CupRecordWrite) => Promise<T>): Promise<T> {
-  return withCupWriter(config, week, 'schedule', operation)
+  // The predecessor's CAS also fences changes to the successor before activation.
+  if (!isWeeklyCupId(week - 7)) return withCupWriter(config, week, 'schedule', operation)
+  return withCupWriter(config, week - 7, 'schedule', outer =>
+    withCupWriter(config, week, 'schedule', inner => operation(action => outer(() => inner(action)))), week)
 }

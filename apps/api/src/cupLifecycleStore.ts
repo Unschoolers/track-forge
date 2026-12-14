@@ -2,7 +2,7 @@ import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './httpError.js'
-import { cupWeekPartition } from './historicalCupManifest.js'
+import { cupWeekPartition, type HistoricalCupManifest } from './historicalCupManifest.js'
 import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
 
 const ID = 'lifecycle-v1'
@@ -15,13 +15,13 @@ interface LifecycleRow {
   readonly ttl: -1
   readonly state: CupLifecycle
 }
-type Stored = { readonly state: CupLifecycle; readonly etag: string }
+export type StoredCupLifecycle = { readonly state: CupLifecycle; readonly etag: string }
 
 function row(week: number, state: CupLifecycle): LifecycleRow {
   return { id: ID, userId: cupWeekPartition(week), kind: KIND, schemaVersion: 1, ttl: -1, state }
 }
 
-export async function readCupLifecycle(config: ApiConfig, week: number): Promise<Stored | undefined> {
+export async function readCupLifecycle(config: ApiConfig, week: number): Promise<StoredCupLifecycle | undefined> {
   newCupLifecycle(week) // Validate the partition before reading.
   const partition = cupWeekPartition(week)
   const item = cosmosContainer(config, 'inbox').item(ID, partition)
@@ -67,4 +67,31 @@ export async function changeCupLifecycle(config: ApiConfig, week: number, change
     }
   }
   throw new HttpError(409, 'Cup lifecycle is busy. Refresh and retry.')
+}
+
+/** Commit the validated state only if no score/schedule writer has touched the
+ * observed gate. A bundled manifest and the closure become visible together.
+ * A single partition transaction has no intermediate exclusive lock to recover. */
+export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: StoredCupLifecycle | undefined,
+  state: CupLifecycle, legacy?: HistoricalCupManifest): Promise<void> {
+  if (!state.committed || !decodeCupLifecycle(state) || (legacy && legacy.snapshot.week !== state.week))
+    throw new Error('Invalid Cup closure transaction.')
+  const document = row(state.week, state)
+  const operation = observed ? { operationType: 'Replace' as const, id: ID, ifMatch: observed.etag, resourceBody: document } :
+    { operationType: 'Create' as const, resourceBody: document }
+  const operations = legacy ? [operation, { operationType: 'Create' as const, resourceBody: legacy }] : [operation]
+  try {
+    const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.batch(operations, document.userId))
+    const statuses = result.result?.map(item => item.statusCode) ?? []
+    if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return
+    if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Cup closure transaction failed.')
+  } catch (error) {
+    // A lost acknowledgement can leave a successful committed transaction.
+    const saved = await readCupLifecycle(config, state.week)
+    if (saved?.state.committed?.token === state.committed.token) return
+    if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
+  }
+  const saved = await readCupLifecycle(config, state.week)
+  if (saved?.state.committed?.token === state.committed.token) return
+  throw new HttpError(409, 'Cup changed while closing. Refresh and confirm again.')
 }

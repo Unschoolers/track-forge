@@ -13,7 +13,7 @@ export async function activeCupWeek(config: ApiConfig, now: number): Promise<num
 }
 
 /** Settlement never uses a changed ruleset or an unresolved result mutation. */
-export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<void> {
+export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<readonly number[] | undefined> {
   const { week, endsAt } = selection.snapshot
   const state = (await readCupLifecycle(config, week))?.state
   const closed = state?.committed?.plan.previous
@@ -21,6 +21,7 @@ export async function requireCupSettlementReady(config: ApiConfig, selection: We
   if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
       now < (closed?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
     throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
+  return state?.committed?.frozenTimes
 }
 
 export async function closedCupCandidateWeek(config: ApiConfig, now: number): Promise<number> {
