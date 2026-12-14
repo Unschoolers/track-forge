@@ -63,3 +63,9 @@ This is staging only. Downloading frozen track files allows manual practice thro
 Authenticated game clients can request `GET /trackforge/weekly-cup` (or `?week=<UTC Monday day ID>` for a completed week). The response includes `schemaVersion: 1`, a SHA-256 revision, `source: "bundled"` and the resolved snapshot of the car, ordered course IDs, rewards and UTC boundaries. The shared decoder validates the shape without resolving the local calendar. The canonical revision identifies the exact snapshot, not proof of course completion. Future weeks are not exposed.
 
 This endpoint is read-only and does not yet resolve remote published manifests. It explicitly reports the bundled source. Client cache, remote course transfer, authoritative active manifests, atomic score admission and owner publishing remain release gates.
+
+## Client compatibility preflight
+
+The online solo Cup start fetches the requested week using the existing authenticated cloud transport and validates its versioned configuration before requesting the leader ghost. The compatibility client accepts only a bundled response whose exact settings match its local calendar; incompatible or unavailable responses prevent a race start, rather than silently selecting different courses. Deploy the API before releasing this client. The observed revision is retained in the checkpoint and completed outbox identity, including across save/reload. Legacy checkpoints remain readable.
+
+This is not remote Cup playback yet: the garage, course lookup, resume, ghost and reward flows still require migration. The revision is not yet sent with score submission or checked for admission by the leaderboard. Remote course caching and revision-aware resumes/publication must be completed before owner publishing is enabled.
