@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { CUP_RANKING } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
@@ -315,4 +315,24 @@ it('uses a dedicated portrait for every car and both artwork variants', () => {
     expect(racerPortrait(car, 'Super Rare')).toBe(racerPortrait(car, 'Common'))
   }
   expect(urls.size).toBe(8)
+})
+
+it('opens the advanced board and still browses its predecessor before nominal rollover', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const week = WEEKLY_CUP_START + 14
+  vi.setSystemTime(weeklyCup(week).startsAt + 86400000)
+  const snapshot = weeklyCup(week + 7)
+  const currentWeeklyCupConfiguration = vi.fn(async () => ({
+    schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot,
+    effectiveWindow: { startsAt: Date.now(), endsAt: snapshot.endsAt },
+  }))
+  const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [], personalBest: null }))
+  const panel = createCupLeaderboardPanel({ snapshot: () => ({ userId: '123' }), currentWeeklyCupConfiguration,
+    cupLeaderboard: load } as unknown as CloudProgressPort, 'normal')
+  try {
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week + 7))
+    await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.disabled).toBe(false))
+    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week))
+  } finally { panel.cleanup(); vi.useRealTimers() }
 })

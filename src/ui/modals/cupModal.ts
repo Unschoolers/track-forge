@@ -89,7 +89,8 @@ function cupMenuContent(state: AppSnapshot) {
   const nominal = weeklyCupId(now)
   const candidate = state.weeklyCupMenu
   const window = candidate?.status === 'ready' ? candidate.configuration.effectiveWindow ?? candidate.configuration.snapshot : undefined
-  const menu = window && now >= window.startsAt && now < window.endsAt ? candidate : candidate?.week === nominal ? candidate : undefined
+  const menu = window ? (now >= window.startsAt && now < window.endsAt ? candidate : undefined) :
+    candidate?.week === nominal ? candidate : undefined
   const verified = menu?.status === 'ready' ? menu : undefined
   const weekId = verified?.week ?? nominal
   const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow } :

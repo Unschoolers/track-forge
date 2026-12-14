@@ -1,3 +1,4 @@
+import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
 import { weeklyPlacementReward, placementRewardForCup } from '@/domain/progression/weeklyPlacementReward'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { createRewardReveal } from '@/ui/components/racerReveal'
@@ -358,4 +359,17 @@ it('keeps the remote Cup placement reward compatible with the existing Feature L
   const preview = createRewardReveal(cardRewardReveal(award, true), () => undefined)
   expect(preview.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
   expect(preview.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
+})
+
+it('keeps the seasonal preview reward identity and podium tier after an early Cup advance', () => {
+  const previous = weeklyCup(PODIUM_CUP_START), next = weeklyCup(PODIUM_CUP_START + 7)
+  const plan = planEarlyCupAdvance({ snapshot: previous, revision: 'a'.repeat(64) },
+    { snapshot: next, revision: 'b'.repeat(64) }, previous.startsAt + 86400000)
+  expect(plan?.next.endsAt).toBe(next.endsAt)
+  const award = placementRewardForCup(previous, 1, 1)
+  expect(award).toEqual(weeklyPlacementReward(previous.week, 1, 1))
+  expect(award.award).toMatchObject({ week: previous.week, car: previous.car, rank: 1, entrants: 1 })
+  const panel = createFeatureLabPanel([])
+  panel.querySelector<HTMLButtonElement>('[data-action="lab-category-events"]')?.click()
+  expect(panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')).not.toBeNull()
 })

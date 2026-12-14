@@ -87,7 +87,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     boards.append(choice)
     return { value, choice }
   })
-  let week = weeklyCupId(Date.now())
+  let currentWeek = weeklyCupId(Date.now())
+  let week = currentWeek
   const weeklyLabel = element('p', 'modal-subtitle')
   const weekNav = element('div', 'cup-track-actions')
   const previousWeek = button('Previous week', 'cup-week-previous', () => { week -= 7; reset() }, 'button cup-secondary-action')
@@ -255,10 +256,10 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     weeklyLabel.hidden = !weekly
     weekNav.hidden = !weekly
     previousWeek.disabled = busy || week <= WEEKLY_CUP_START
-    nextWeek.disabled = busy || week >= weeklyCupId(Date.now())
+    nextWeek.disabled = busy || week >= currentWeek
     if (weekly && isWeeklyCupId(week)) {
       const info = weeklyCup(week)
-      weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
+      weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === currentWeek ? ' · Active' : ' · Ended')
     }
   }
   function rowFor(entry: CupBoardEntry, rank: number) {
@@ -317,12 +318,19 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     if (disposed || active || !connected || !cloud || !cloud.cupLeaderboard || (isWeeklyCupBoard(board) && !isWeeklyCupId(week))) return
     const selectedBoard = board
     const selectedDifficulty = selectedBoard === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : level
-    const selectedWeek = isWeeklyCupBoard(selectedBoard) ? week : undefined
     const controller = new AbortController()
     active = controller
     controls(true)
     status.textContent = 'Loading…'
     try {
+      if (isWeeklyCupBoard(selectedBoard) && cloud.currentWeeklyCupConfiguration) {
+        const configuration = await cloud.currentWeeklyCupConfiguration(controller.signal)
+        if (controller.signal.aborted || !currentAccount()) return
+        const followCurrent = week === currentWeek
+        currentWeek = configuration.snapshot.week
+        if (followCurrent || week > currentWeek) week = currentWeek
+      }
+      const selectedWeek = isWeeklyCupBoard(selectedBoard) ? week : undefined
       const result = await cloud.cupLeaderboard(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
       if (!controller.signal.aborted && currentAccount() && result) render(result)
     } catch (error) {
