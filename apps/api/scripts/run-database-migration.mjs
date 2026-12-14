@@ -7,7 +7,7 @@ if (!key || !base || !/^[a-z][a-z0-9-]{0,63}$/.test(id ?? '')) throw new Error('
 const url = new URL(base)
 if (url.protocol !== 'https:' || !url.hostname.endsWith('.azurewebsites.net') || url.username || url.password ||
     url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid migration Function App URL.')
-const endpoint = new URL('/api/trackforge/migrations/' + id, url)
+const endpoint = new URL(`/api/trackforge/migrations/${id}`, url)
 const apply = process.env.MIGRATION_APPLY === 'true'
 
 async function call(body) {
@@ -21,7 +21,7 @@ async function call(body) {
         .filter(name => d[name] !== undefined).map(name => [name, d[name]]))
       console.error('Migration diagnostics:', JSON.stringify(diagnostic))
     }
-    throw new Error('Migration endpoint returned HTTP ' + result.status + '; review before retrying.')
+    throw new Error(`Migration endpoint returned HTTP ${result.status}; review before retrying.`)
   }
   return result.json()
 }
@@ -45,14 +45,14 @@ const remaining = Object.create(null)
 const changes = Object.create(null)
 for (let pass = 1; ; pass++) {
   if (pass > 10000) throw new Error('Migration pass limit reached; rerun to continue.')
-  console.log('Planning batch ' + pass)
+  console.log(`Planning batch ${pass}`)
   const plan = await call({ mode: 'dry-run', ...(after ? { after } : {}) })
   if (plan.done === true) break
   if (plan.done !== false || typeof plan.next !== 'string' || !plan.next || plan.next.length > 512 ||
       plan.next === after || cursors.has(plan.next) || !/^[a-f0-9]{64}$/.test(plan.digest)) throw new Error('Invalid migration plan or cursor.')
   const operations = count(plan.operations)
   if (apply && operations > 0) {
-    console.log('Applying verified batch ' + pass)
+    console.log(`Applying verified batch ${pass}`)
     const result = await call({ mode: 'apply', ...(after ? { after } : {}), digest: plan.digest })
     if (result.next !== plan.next || count(result.applied) === 0) throw new Error('Migration did not progress; replan.')
     applied = count(applied + result.applied)
@@ -67,4 +67,4 @@ for (let pass = 1; ; pass++) {
 const summary = { migration: id, mode: apply ? 'apply' : 'dry-run', batches, applied, remaining, changes }
 console.log(JSON.stringify(summary))
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
-  '### Database migration\n\n```json\n' + JSON.stringify(summary, null, 2) + '\n```\n')
+  `### Database migration\n\n\`\`\`json\n${JSON.stringify(summary, null, 2)}\n\`\`\`\n`)

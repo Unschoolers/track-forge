@@ -14,15 +14,15 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
   if (!definition || !Array.isArray(tracks) || tracks.length !== 3 ||
       !Array.isArray(definition.trackIds) || definition.trackIds.length !== 3 ||
       tracks.some((track, index) => !track || typeof track.content !== 'string' ||
-        track.revision !== digest(track.content) || definition.trackIds[index] !== 'official-event-' + track.revision) ||
+        track.revision !== digest(track.content) || definition.trackIds[index] !== `official-event-${track.revision}`) ||
       cupDraftRevision(definition, tracks) !== draft.id) throw new HttpError(409, 'Frozen draft content changed.')
-  const startsAt = Date.parse(definition.date + 'T00:00:00Z')
+  const startsAt = Date.parse(`${definition.date}T00:00:00Z`)
   const week = startsAt / 86400000
   if (!isWeeklyCupId(week) || new Date(startsAt).toISOString().slice(0, 10) !== definition.date ||
       definition.kind !== 'special') throw new HttpError(400, 'Invalid draft schedule.')
   const snapshot = decodeCupSnapshot({ week, startsAt, endsAt: startsAt + 7 * 86400000,
     car: definition.car, special: definition.id, title: definition.title, trackIds: definition.trackIds,
-    extraReward: definition.extraReward, reward: definition.car + ':world-cup-racer', podiumReward: podiumOutfit(definition.car) })
+    extraReward: definition.extraReward, reward: `${definition.car}:world-cup-racer`, podiumReward: podiumOutfit(definition.car) })
   if (!snapshot) throw new HttpError(400, 'Invalid frozen Cup definition.')
   return snapshot
 }

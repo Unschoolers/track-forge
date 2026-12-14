@@ -18,7 +18,7 @@ function createTopperGlyph(icon: TopperIcon): HTMLElement | SVGSVGElement {
 
 export function createTopperMarker(identity: PlayerIdentity): HTMLSpanElement {
   const marker = element('span', 'topper-marker')
-  marker.style.color = '#' + TOPPER_COLORS[identity.color].toString(16).padStart(6, '0')
+  marker.style.color = `#${TOPPER_COLORS[identity.color].toString(16).padStart(6, '0')}`
   marker.append(createTopperGlyph(identity.icon))
   return marker
 }
@@ -58,7 +58,7 @@ export function createTopperSelector(
   for (const color of Object.keys(TOPPER_COLORS) as TopperColor[]) {
     const choice = button(`${color.charAt(0).toUpperCase()}${color.slice(1)}`, `${actionPrefix}-topper-color-${color}`,
       () => change({ ...identity, color }), `setup-choice topper-choice topper-color-choice${color === identity.color ? ' active' : ''}`)
-    choice.style.setProperty('--topper-choice-color', '#' + TOPPER_COLORS[color].toString(16).padStart(6, '0'))
+    choice.style.setProperty('--topper-choice-color', `#${TOPPER_COLORS[color].toString(16).padStart(6, '0')}`)
     choice.setAttribute('aria-label', `${color} topper color`)
     choice.setAttribute('aria-pressed', String(color === identity.color))
     colors.append(choice)

@@ -51,7 +51,7 @@ function meanUnlockAge(openingAt: number | undefined, purchaseTimes: readonly nu
 /** Historical rules remain fixed; changed reward and conversion policies identify their version in the receipt. */
 export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
   const issues: PaintEconomyIssue[] = []
-  if (tx.id !== 'paint:' + tx.sourceId) issues.push('identity')
+  if (tx.id !== `paint:${tx.sourceId}`) issues.push('identity')
   if (tx.type === 'opening-balance') {
     if (tx.sequence !== 1 || tx.sourceId !== 'opening') issues.push('opening')
     return issues

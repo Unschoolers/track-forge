@@ -107,7 +107,7 @@ export function createOptionsModal(
     portrait.alt = 'Equipped racer'
     nameCopy.prepend(portrait)
     const rank = equippedRacerRank(avatar.car, state.quests)
-    if (rank) nameCopy.append(element('span', 'modal-subtitle', 'Racer card · World #' + rank))
+    if (rank) nameCopy.append(element('span', 'modal-subtitle', `Racer card · World #${rank}`))
   }
   nameRow.append(nameCopy, edit)
   profile.append(nameRow)

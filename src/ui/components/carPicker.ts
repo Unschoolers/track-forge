@@ -40,9 +40,9 @@ export function appendCarMasteryIndicator(choice: HTMLElement): void {
 
 function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint?: PaintChoice, vintage?: boolean): void {
   if (!paint || paint === 'factory' || (car === 'yellow' && vintage)) return
-  const label = PAINT_COLORS[paint].label + ' paint'
+  const label = `${PAINT_COLORS[paint].label} paint`
   choice.append(element('span', 'car-choice-paint', label))
-  choice.setAttribute('aria-label', CAR_SPECS[car].name + ', ' + label)
+  choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${label}`)
 }
 
 export function createCarPicker(
@@ -99,7 +99,7 @@ export function createCarPicker(
     const meter = element('span', 'car-stat-meter')
     meter.setAttribute('aria-hidden', 'true')
     for (let index = 0; index < 5; index++) {
-      meter.append(element('span', 'car-stat-segment' + (index < value ? ' filled' : '')))
+      meter.append(element('span', `car-stat-segment${index < value ? ' filled' : ''}`))
     }
     stat.append(meter)
     stats.append(stat)

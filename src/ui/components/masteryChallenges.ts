@@ -9,7 +9,7 @@ import { createUiSurface, element } from '@/ui/dom'
 
 function chassisProgress(challenge: MasteryChallenge): HTMLElement {
   const strip = element('div', 'career-mastery-cars')
-  strip.setAttribute('aria-label', 'Won with ' + challenge.winningCars.length + ' of four cars')
+  strip.setAttribute('aria-label', `Won with ${challenge.winningCars.length} of four cars`)
   for (const car of CAR_IDS) {
     const won = challenge.winningCars.includes(car)
     const slot = element('span', 'career-mastery-car')
@@ -34,8 +34,8 @@ function challengeRow(challenge: MasteryChallenge, readOnly: boolean, race?: (tr
   const action = element('div', 'career-mastery-action')
   const button = createMenuAction(challenge.action, 'race-mastery-challenge', () => race?.(challenge.track.id), 'primary')
   button.disabled = readOnly || !race
-  button.setAttribute('aria-label', challenge.action + ' — ' + challenge.track.name)
-  action.append(element('span', 'career-mastery-bonus', challenge.bonus ? '+' + challenge.bonus + ' mastery XP' : 'Mastery in progress'), button)
+  button.setAttribute('aria-label', `${challenge.action} — ${challenge.track.name}`)
+  action.append(element('span', 'career-mastery-bonus', challenge.bonus ? `+${challenge.bonus} mastery XP` : 'Mastery in progress'), button)
   row.append(heading, element('p', 'career-mastery-goal', challenge.goal), chassisProgress(challenge), action)
   return row
 }
@@ -61,7 +61,7 @@ export function createMasteryChallenges(overview: MasteryOverview | undefined, r
     svg.append(point)
   }
   circuit.append(svg)
-  meter.append(circuit, element('span', 'career-mastery-progress-copy', overview.mastered + ' / ' + overview.total + ' tracks mastered'),
+  meter.append(circuit, element('span', 'career-mastery-progress-copy', `${overview.mastered} / ${overview.total} tracks mastered`),
     createCareerProgressBar(overview.mastered, overview.total, 'Tracks mastered'))
   section.append(meter)
   if (overview.recommendations.length === 0) {

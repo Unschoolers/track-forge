@@ -31,7 +31,7 @@ it('keeps production available during routine deployment and checks readiness af
 it('verifies the same backend dependencies on PRs and main, but deploys only on main', () => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
   const pathList = (event: string) => {
-    const section = workflow.split('  ' + event + ':\n')[1]?.split(/\n {2}[a-z_]+:/)[0] ?? ''
+    const section = workflow.split(`  ${event}:\n`)[1]?.split(/\n {2}[a-z_]+:/)[0] ?? ''
     return section.split('\n').filter(line => line.startsWith('      - ')).sort()
   }
   const push = pathList('push')
@@ -39,7 +39,7 @@ it('verifies the same backend dependencies on PRs and main, but deploys only on 
   for (const path of ['apps/api/**', 'src/domain/**', 'src/application/library/trackImport.ts',
     'src/application/library/trackSignature.ts', 'src/application/race/ghostRecording.ts',
     'src/application/race/ghostReplay.ts', 'tests/fixtures/desertSandAi.trackforge.json', '.github/workflows/deploy-api.yml']) {
-    expect(push).toContain("      - '" + path + "'")
+    expect(push).toContain(`      - '${path}'`)
   }
   expect(workflow).toContain('name: Backend')
   expect(workflow).toContain('workflow_dispatch:')
@@ -84,7 +84,7 @@ it('runs migrations only from main using the existing deployment identity and a 
   expect(workflow).toContain('cancel-in-progress: false')
   expect(workflow).toContain('id-token: write')
   for (const variable of ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']) {
-    expect(workflow).toContain('vars.' + variable)
+    expect(workflow).toContain(`vars.${variable}`)
   }
   expect(workflow).not.toContain('secrets.MIGRATION_FUNCTION_KEY')
   expect(workflow).toContain('--function-name trackForgeDatabaseMigration --query default')

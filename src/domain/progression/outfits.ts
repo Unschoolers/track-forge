@@ -4,9 +4,9 @@ export type OutfitSelection = Readonly<Partial<Record<CarId, string>>>
 export const MAX_COLLECTIBLE_OUTFITS = 128
 
 export const LEGENDARY_RACER_SUFFIX = 's1-legendary'
-export function defaultOutfit(car: CarId): string { return car + ':default' }
-export function legendaryOutfit(car: CarId): string { return car + ':' + LEGENDARY_RACER_SUFFIX }
-export function podiumOutfit(car: CarId): string { return car + ':podium-racer' }
+export function defaultOutfit(car: CarId): string { return `${car}:default` }
+export function legendaryOutfit(car: CarId): string { return `${car}:${LEGENDARY_RACER_SUFFIX}` }
+export function podiumOutfit(car: CarId): string { return `${car}:podium-racer` }
 /** Keep the legacy podium ID for immutable Cup snapshots and old ownership records only. */
 export function canonicalOutfit(id: string): string {
   const car = outfitCar(id)

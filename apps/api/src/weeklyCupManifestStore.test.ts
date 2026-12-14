@@ -20,7 +20,7 @@ const changed = { ...cup, title: 'Alternate Cup' }
 
 type Row = { id: string; userId: string; _etag?: string }
 const rows = new Map<string, Row>()
-const key = (id: string, partition: string) => partition + '/' + id
+const key = (id: string, partition: string) => `${partition}/${id}`
 let version = 0
 const replace = vi.fn()
 const create = vi.fn()
@@ -70,7 +70,7 @@ it('replaces an unlocked active Cup, retains the original revision and rejects s
   const original = await createFutureCupManifest(config, cup, before)
   const updated = await replaceOpenCupManifest(config, original.revision, changed, active)
   expect(updated.revision).not.toBe(original.revision)
-  expect(rows.get(key('revision:' + original.revision, original.userId))).toMatchObject({ snapshot: cup })
+  expect(rows.get(key(`revision:${original.revision}`, original.userId))).toMatchObject({ snapshot: cup })
   await expect(lockCupForResult(config, week, original.revision, active)).rejects.toMatchObject({ status: 409 })
   await lockCupForResult(config, week, updated.revision, active)
   expect(await readCupManifest(config, week)).toMatchObject({ revision: updated.revision, admission: 'locked' })

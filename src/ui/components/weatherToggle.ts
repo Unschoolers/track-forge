@@ -45,7 +45,7 @@ export function createWeatherToggle(weather: WeatherId, select: (weather: Weathe
 export function updateWeatherToggle(toggle: HTMLButtonElement, weather: WeatherId): void {
   if (toggle.dataset.weather === weather) return
   toggle.dataset.weather = weather
-  toggle.setAttribute('aria-label', 'Weather: ' + weatherDefinition(weather).label + '. Next: ' + weatherDefinition(nextWeather(weather)).label)
+  toggle.setAttribute('aria-label', `Weather: ${weatherDefinition(weather).label}. Next: ${weatherDefinition(nextWeather(weather)).label}`)
   toggle.title = weatherDefinition(weather).label
   toggle.setAttribute('aria-pressed', String(weather !== DEFAULT_WEATHER))
   // Keep the mounted LiquidGlass panel and native focus intact.

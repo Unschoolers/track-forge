@@ -11,7 +11,7 @@ it('offers conversion only on eligible My Paints tiles and spends only after Yes
     paintGarage: { blue: { owned: ['cyan', 'violet', 'silver'] as const, equipped: 'cyan' as const } } }
   const snapshot = { ledger, error: null }
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), convert }, null, snapshot)
-  const action = (id: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')
+  const action = (id: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${id}"]`)
   action('garage-paint-tab')?.click()
   expect(action('paint-convert-select-cyan')).toBeNull()
   action('garage-collection-tab')?.click()

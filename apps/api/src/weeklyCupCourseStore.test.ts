@@ -11,7 +11,7 @@ const config = {} as ApiConfig
 const tracks = ['one', 'two', 'three'].map(content => ({ content, revision: digest(content), name: content }))
 const draft: CupDraft = { id: 'draft', userId: 'admin-cup-drafts-v1', kind: 'admin-cup-draft', state: 'draft',
   definition: { date: '2027-01-11', id: 'test', kind: 'special', title: 'Test', car: 'green',
-    trackIds: ['official-event-' + digest('one'), 'official-event-' + digest('two'), 'official-event-' + digest('three')] },
+    trackIds: [`official-event-${digest('one')}`, `official-event-${digest('two')}`, `official-event-${digest('three')}`] },
   tracks, createdAt: 0, ttl: -1 }
 type Row = { id: string; userId: string; content: string; contentDigest: string }
 const rows = new Map<string, Row>()

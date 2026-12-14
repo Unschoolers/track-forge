@@ -27,7 +27,7 @@ interface Chunk {
 /** Bounded, world-space persistent tire marks. One image per occupied chunk,
  * never a sprite per stroke. Only dirty surfaces flush, at most 60/s. */
 export class SnowTrackRenderer {
-  private readonly prefix = 'snow-tracks-' + ++nextRenderer
+  private readonly prefix = `snow-tracks-${++nextRenderer}`
   private readonly sampler = new SnowTrailSampler()
   private readonly chunks = new Map<string, Chunk>()
   private readonly dirty = new Set<string>()
@@ -85,7 +85,7 @@ export class SnowTrackRenderer {
   private paint(segment: SnowTrailSegment): void {
     const material = segment.material ?? 'snow'
     for (const cell of snowTrailChunks(segment)) {
-      const key = this.prefix + ':' + material + ':' + cell.x + ':' + cell.y
+      const key = `${this.prefix}:${material}:${cell.x}:${cell.y}`
       const chunk = this.chunks.get(key) ?? this.createChunk(key, cell, TIRE_TRAIL_PROFILES[material])
       chunk.surface.paint(segment)
       chunk.touched = this.clock

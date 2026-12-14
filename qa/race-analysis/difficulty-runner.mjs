@@ -15,7 +15,7 @@ function validateComparisonArgs(args) {
 /** Run the real AI lab twice with matched course, car, grid, seed and mode. */
 export async function runDifficultyComparison(args) {
   const value = (name, fallback) => {
-    const index = args.indexOf('--' + name)
+    const index = args.indexOf(`--${name}`)
     if (index < 0) return fallback
     if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`Missing --${name} value`)
     return args[index + 1]

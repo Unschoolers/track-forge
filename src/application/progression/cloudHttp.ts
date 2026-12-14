@@ -17,7 +17,7 @@ type RewardServerTiming = Partial<Record<typeof rewardTimingMetrics[number], num
 export function readServerTiming<T extends string>(header: string | null, metrics: readonly T[]): Partial<Record<T, number>> {
   const result: Partial<Record<T, number>> = {}
   for (const metric of metrics) {
-    const value = header?.split(',').find(part => part.trim().startsWith(metric + ';dur='))?.trim().slice(metric.length + 5)
+    const value = header?.split(',').find(part => part.trim().startsWith(`${metric};dur=`))?.trim().slice(metric.length + 5)
     if (value === undefined || !/^\d{1,7}$/.test(value)) continue
     result[metric] = Number(value)
   }

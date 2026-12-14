@@ -8,7 +8,7 @@ export async function advanceCountdown(page) {
       const race = qa.snapshot().race
       if (!race || race.paused) throw new Error('Expected an active local race')
       if (race.phase === 'running') return race.elapsed
-      if (race.phase !== 'countdown') throw new Error('Unexpected race phase: ' + race.phase)
+      if (race.phase !== 'countdown') throw new Error(`Unexpected race phase: ${race.phase}`)
       if (chunk < 20) qa.advanceRace(0.25)
     }
     throw new Error('Countdown did not complete within five simulated seconds')

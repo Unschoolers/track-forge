@@ -68,8 +68,8 @@ describe('race music transitions', () => {
   }
 
   function deckFor(track: Track): FakeSound {
-    const deck = decks.get(track + '.mp3')
-    if (!deck) throw new Error('No sound for ' + track)
+    const deck = decks.get(`${track}.mp3`)
+    if (!deck) throw new Error(`No sound for ${track}`)
     return deck
   }
 

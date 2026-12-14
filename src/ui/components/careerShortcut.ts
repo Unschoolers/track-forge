@@ -3,9 +3,9 @@ import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 export function formatCareerXp(totalXp: number, { level, xp, required }: DriverLevel): string {
-  if (level === MAX_DRIVER_LEVEL) return totalXp.toLocaleString() + ' XP · Max level'
+  if (level === MAX_DRIVER_LEVEL) return `${totalXp.toLocaleString()} XP · Max level`
   const nextLifetimeXp = totalXp - xp + required
-  return totalXp.toLocaleString() + ' / ' + nextLifetimeXp.toLocaleString() + ' XP'
+  return `${totalXp.toLocaleString()} / ${nextLifetimeXp.toLocaleString()} XP`
 }
 
 export function createCareerProgressBar(xp: number, required: number, label = 'Experience within current driver level'): HTMLElement {
@@ -16,7 +16,7 @@ export function createCareerProgressBar(xp: number, required: number, label = 'E
   bar.setAttribute('aria-valuemax', String(required))
   bar.setAttribute('aria-valuenow', String(xp))
   const fill = element('span', 'career-progress-fill')
-  fill.style.width = (required > 0 ? 100 * xp / required : 0) + '%'
+  fill.style.width = `${required > 0 ? 100 * xp / required : 0}%`
   bar.append(fill)
   return bar
 }
@@ -38,6 +38,6 @@ export function createCareerShortcut(progress: DriverProgressSnapshot, open: () 
   const arrow = element('span', 'career-chevron', '›')
   arrow.setAttribute('aria-hidden', 'true')
   control.append(mark, main, arrow)
-  control.setAttribute('aria-label', 'Career, level ' + level + ', ' + pending + ' unclaimed rewards')
+  control.setAttribute('aria-label', `Career, level ${level}, ${pending} unclaimed rewards`)
   return control
 }

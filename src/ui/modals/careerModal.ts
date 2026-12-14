@@ -30,11 +30,11 @@ function careerHero(progress: DriverProgressSnapshot): HTMLElement {
   const info = createUiSurface('div', 'career-hero-info', 'dense')
   const complete = level === MAX_DRIVER_LEVEL
   info.append(element('span', 'career-kicker', complete ? 'CAREER COMPLETE' : 'NEXT CHECKPOINT'),
-    element('h3', undefined, 'Level ' + Math.min(MAX_DRIVER_LEVEL, level + 1)),
+    element('h3', undefined, `Level ${Math.min(MAX_DRIVER_LEVEL, level + 1)}`),
     createCareerProgressBar(xp, required),
     element('span', 'career-kicker career-lifetime-label', 'LIFETIME XP'),
     element('p', 'career-xp-copy', formatCareerXp(progress.totalXp, current)),
-    element('p', 'career-xp-copy', complete ? 'Maximum level reached' : (required - xp).toLocaleString() + ' XP until your next level'))
+    element('p', 'career-xp-copy', complete ? 'Maximum level reached' : `${(required - xp).toLocaleString()} XP until your next level`))
   hero.append(marker, info)
   return hero
 }
@@ -59,19 +59,19 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
   const art = createUiSurface('div', 'career-reward-art', 'artwork')
   const cans = element('span', 'career-can-stack')
   cans.append(createSprayCanIcon('cyan'), createSprayCanIcon('silver'), createSprayCanIcon('turquoise'))
-  art.append(cans, element('strong', undefined, '×' + driverLevelRewardCans(level - 1, level)))
+  art.append(cans, element('strong', undefined, `×${driverLevelRewardCans(level - 1, level)}`))
   const info = element('div', 'career-reward-info')
   if (featuredLabel) info.append(element('span', 'career-kicker', featuredLabel))
   info.append(element('strong', undefined, 'Paint drop'),
-    element('small', undefined, driverLevelThreshold(level).toLocaleString() + ' lifetime XP · random cans'))
+    element('small', undefined, `${driverLevelThreshold(level).toLocaleString()} lifetime XP · random cans`))
   if (claimed && level > current) info.append(element('small', undefined, 'Previously claimed'))
   const reaction = careerReactionReward(level, career.progress)
   if (reaction) info.append(reaction)
   row.append(art, info)
   if (ready) {
-    const control = createMenuAction('Claim', 'claim-driver-level-' + level, () => claim(level), 'primary')
+    const control = createMenuAction('Claim', `claim-driver-level-${level}`, () => claim(level), 'primary')
     control.disabled = career.readOnly
-    control.setAttribute('aria-label', 'Claim level ' + level + ' reward')
+    control.setAttribute('aria-label', `Claim level ${level} reward`)
     row.append(control)
   } else row.append(element('span', 'career-node-status', claimed ? '✓ Claimed' : 'Locked'))
   node.append(marker, row)
@@ -118,7 +118,7 @@ export function createCareerModal(career: Career, overview: MasteryOverview | un
   const tabs = element('nav', 'career-tabs')
   tabs.setAttribute('aria-label', 'Career view')
   for (const choice of ['rewards', 'mastery'] as const) {
-    const control = createMenuAction(choice === 'rewards' ? 'Rewards' : 'Mastery', 'career-tab-' + choice, () => actions.select(choice))
+    const control = createMenuAction(choice === 'rewards' ? 'Rewards' : 'Mastery', `career-tab-${choice}`, () => actions.select(choice))
     control.setAttribute('aria-pressed', String(tab === choice))
     tabs.append(control)
   }

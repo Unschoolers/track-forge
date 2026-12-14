@@ -385,7 +385,7 @@ export class PersonalSync {
       }
       // Tracks can carry much larger payloads; bound memory and network pressure.
       for await (const { item, value } of settledWindows(candidates, kind === 'track' ? 2 : 4, fetchItem)) {
-        emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
+        emit(.5 * checked++ / candidates.length, `Checking ${label} · ${checked}/${candidates.length}`)
         check()
         if (!value) continue
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
@@ -442,7 +442,7 @@ export class PersonalSync {
         }
       }
       for await (const { item: [itemKey], value: outcome } of settledWindows(entries, kind === 'track' ? 1 : 2, send)) {
-        emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)
+        emit(.5 + .5 * pushed++ / entries.length, `Synchronizing ${label} · ${pushed}/${entries.length}`)
         check()
         if (!outcome) continue
         if (outcome.type === 'oversized') {

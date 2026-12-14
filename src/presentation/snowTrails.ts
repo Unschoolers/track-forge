@@ -34,7 +34,7 @@ export class SnowTrailSampler {
     const width = 3.2 + drift * 1.8
     const strength = .24 + drift * .15 + (vehicle.braking ? .10 : 0)
     return rearSnowWheels(vehicle).flatMap((point, index) => {
-      const key = vehicle.id + ':' + index
+      const key = `${vehicle.id}:${index}`
       const previous = this.previous.get(key)
       const selected = accepts(point, vehicle)
       const material = selected === true ? 'snow' : selected
@@ -61,8 +61,8 @@ export class SnowTrailSampler {
   }
 
   forget(id: string): void {
-    this.previous.delete(id + ':0')
-    this.previous.delete(id + ':1')
+    this.previous.delete(`${id}:0`)
+    this.previous.delete(`${id}:1`)
   }
 
   clear(): void { this.previous.clear() }

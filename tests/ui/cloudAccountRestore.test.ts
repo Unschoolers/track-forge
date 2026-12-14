@@ -71,7 +71,7 @@ function connectedPanel(lastError: string | null = null, enabled = true, overrid
   const root = createCloudProgressPanel(client, undefined, sync, undefined, () => info,
     listener => { refreshPanel = listener; return () => { refreshPanel = undefined } })
   document.body.append(root)
-  const control = (action: string) => root.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+  const control = (action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   return { root, control, sync, refresh: () => refreshPanel?.() }
 }
 
@@ -298,7 +298,7 @@ it('requires confirmation before requesting deletion, reports acceptance, and di
   const root = createCloudProgressPanel(client, undefined, undefined, disable, () => ({
     enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0,
   }))
-  const click = (id: string) => requireFixture(root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')).click()
+  const click = (id: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="${id}"]`)).click()
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
   try {
     click('cloud-account-menu')

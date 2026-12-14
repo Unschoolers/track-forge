@@ -23,11 +23,11 @@ function identity(name: string, id: string | undefined, progress: Progress) {
   }
   const info = element('div')
   info.append(element('p', 'admin-kicker', 'DRIVER PROFILE'), element('h2', '', name))
-  if (id) info.append(element('p', 'admin-muted', 'Account ID · ' + id))
+  if (id) info.append(element('p', 'admin-muted', `Account ID · ${id}`))
   const last = progress.lastConnectedAt
   const date = typeof last === 'number' && Number.isFinite(last) ? new Date(last) : undefined
-  const seen = date && Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }) + ' UTC' : 'Unavailable'
-  header.append(portrait, info, element('p', 'admin-muted', 'Last recorded connection · ' + seen))
+  const seen = date && Number.isFinite(date.getTime()) ? `${date.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' })} UTC` : 'Unavailable'
+  header.append(portrait, info, element('p', 'admin-muted', `Last recorded connection · ${seen}`))
   return header
 }
 
@@ -56,7 +56,7 @@ export function playerProfile(name: string, id: string | undefined, progress: Pr
   const nav = createUiSurface('nav', 'admin-profile-nav')
   nav.setAttribute('aria-label', 'Player details')
   const controls = ['Garage', 'Progress', 'History'].map((label, index) =>
-    button(label, 'admin-profile-' + label.toLowerCase(), () => show(index), 'tf-menu-action'))
+    button(label, `admin-profile-${label.toLowerCase()}`, () => show(index), 'tf-menu-action'))
   function show(index: number) {
     panes.forEach((pane, i) => { pane.hidden = i !== index })
     controls.forEach((control, i) => { control.setAttribute('aria-pressed', String(i === index)) })

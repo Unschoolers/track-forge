@@ -20,7 +20,7 @@ function activity(friend: Friend): string {
   if (friend.state === 'outgoing') return 'Request pending'
   if (friend.lastActiveDay === undefined) return 'Activity unavailable'
   const days = Math.max(0, Math.floor(Date.now() / 86_400_000) - friend.lastActiveDay)
-  return days === 0 ? 'Active today (UTC)' : days === 1 ? 'Active yesterday (UTC)' : 'Active ' + days + ' days ago'
+  return days === 0 ? 'Active today (UTC)' : days === 1 ? 'Active yesterday (UTC)' : `Active ${days} days ago`
 }
 
 function friendFailure(error: unknown, lookup: boolean): string {
@@ -30,9 +30,9 @@ function friendFailure(error: unknown, lookup: boolean): string {
   if (failure.category === 'network' || failure.category === 'timeout') return 'Could not reach Track Forge. Check your connection and retry.'
   if (failure.category === 'authentication') return 'Sign in again in Profile before using Friends.'
   if (failure.category === 'throttled') return 'Too many requests. Try again later.'
-  if (failure.category === 'server') return 'Friends service temporarily unavailable (HTTP ' + failure.status + '). Try again later.'
-  if (failure.category === 'conflict') return 'Friend request could not be completed (HTTP ' + failure.status + '). Check your registered name and refresh.'
-  return 'Friends request failed (HTTP ' + failure.status + '). Refresh and retry.'
+  if (failure.category === 'server') return `Friends service temporarily unavailable (HTTP ${failure.status}). Try again later.`
+  if (failure.category === 'conflict') return `Friend request could not be completed (HTTP ${failure.status}). Check your registered name and refresh.`
+  return `Friends request failed (HTTP ${failure.status}). Refresh and retry.`
 }
 
 export function createFriendsModal(access: FriendsAccess, close: () => void) {
@@ -93,7 +93,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       const result = await access.find(name, abort.signal)
       if (!alive()) return
       found = result
-      status.textContent = 'Found ' + result + '. Send a friend request?'
+      status.textContent = `Found ${result}. Send a friend request?`
     }, true)
   }
   async function send(): Promise<void> {
@@ -130,9 +130,9 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     main.append(renderIdentity(friend))
     const actions = element('div', 'inbox-actions friends-row-actions')
     const secondary = element('div', 'inbox-actions friends-secondary')
-    secondary.id = 'friend-actions-' + friend.id
+    secondary.id = `friend-actions-${friend.id}`
     secondary.hidden = expanded !== friend.id
-    const more = button('', 'friend-more-' + friend.id, () => {
+    const more = button('', `friend-more-${friend.id}`, () => {
       const open = secondary.hidden
       for (const panel of list.querySelectorAll<HTMLElement>('.friends-secondary')) panel.hidden = true
       for (const toggle of list.querySelectorAll<HTMLButtonElement>('.friends-more')) toggle.setAttribute('aria-expanded', 'false')
@@ -140,7 +140,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       secondary.hidden = !open
       more.setAttribute('aria-expanded', String(open))
     }, 'button friends-more')
-    more.setAttribute('aria-label', 'More actions for ' + friend.name)
+    more.setAttribute('aria-label', `More actions for ${friend.name}`)
     more.setAttribute('aria-controls', secondary.id)
     more.setAttribute('aria-expanded', String(!secondary.hidden))
     more.append(createSocialMoreIcon())
@@ -154,14 +154,14 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       more.focus()
     })
     if (friend.state === 'incoming') {
-      actions.append(button('Accept', 'friend-accept-' + friend.id, () => act(friend, 'accept'), 'button button-primary'),
-        button('Decline', 'friend-decline-' + friend.id, () => act(friend, 'decline')))
+      actions.append(button('Accept', `friend-accept-${friend.id}`, () => act(friend, 'accept'), 'button button-primary'),
+        button('Decline', `friend-decline-${friend.id}`, () => act(friend, 'decline')))
     } else {
       if (friend.state === 'accepted' && access.challenge)
-        actions.append(button('Challenge', 'friend-challenge-' + friend.id, () => { if (alive() && !busy) access.challenge?.(friend) }, 'button button-primary'))
-      secondary.append(button(friend.state === 'outgoing' ? 'Cancel request' : 'Remove friend', 'friend-remove-' + friend.id, () => act(friend, 'remove')))
+        actions.append(button('Challenge', `friend-challenge-${friend.id}`, () => { if (alive() && !busy) access.challenge?.(friend) }, 'button button-primary'))
+      secondary.append(button(friend.state === 'outgoing' ? 'Cancel request' : 'Remove friend', `friend-remove-${friend.id}`, () => act(friend, 'remove')))
     }
-    secondary.append(button('Block player', 'friend-block-' + friend.id, () => act(friend, 'block'), 'button button-danger'))
+    secondary.append(button('Block player', `friend-block-${friend.id}`, () => act(friend, 'block'), 'button button-danger'))
     actions.append(more)
     main.append(actions)
     row.append(main, secondary)
@@ -173,14 +173,14 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     list.replaceChildren()
     expanded = undefined
     const accepted = items.filter(friend => friend.state === 'accepted')
-    summary.textContent = 'My friends (' + accepted.length + ')'
+    summary.textContent = `My friends (${accepted.length})`
     if (accepted.length) list.append(...accepted.map(renderRow))
     else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer below.'))
     if (!access.challenge && accepted.length)
       list.append(element('p', 'modal-subtitle', 'Challenge requires a saved ghost. Choose a track with one to start a challenge.'))
     for (const [state, title] of [['incoming', 'Friend requests'], ['outgoing', 'Sent requests']] as const) {
       const group = items.filter(friend => friend.state === state)
-      if (group.length) list.append(element('h3', 'setup-label', title + ' (' + group.length + ')'), ...group.map(renderRow))
+      if (group.length) list.append(element('h3', 'setup-label', `${title} (${group.length})`), ...group.map(renderRow))
     }
     status.textContent = ''
   }

@@ -26,7 +26,7 @@ export async function tunePlayerPilots({ pool, baselines, trials }) {
     if (!calibration.length || !holdout.length || calibration.some(a => holdout.some(b =>
       a.task.scenarioId === b.task.scenarioId))) throw new Error('Pilot calibration and holdout must be nonempty and disjoint')
     async function measure(reference, candidate) {
-      const task = { ...reference.task, candidateId: reference.task.candidateId + '-pilot-' + candidate.id,
+      const task = { ...reference.task, candidateId: `${reference.task.candidateId}-pilot-${candidate.id}`,
         changes: candidate.changes }
       const result = await pool.submit(task)
       const record = { task, result }

@@ -21,10 +21,10 @@ const race = (seconds: number, sessionId = 'server-session-0001', userId = '111'
 
 function fixture() {
   const rows = new Map<string, StoredRecord>()
-  const tracks = new Map<string, TrackBackupRevision>([[track.trackId + ':' + track.revision, track]])
+  const tracks = new Map<string, TrackBackupRevision>([[`${track.trackId}:${track.revision}`, track]])
   const blobs = new Map<string, string>()
   let etag = 0
-  const key = (leaderboardId: string, id: string) => leaderboardId + ':' + id
+  const key = (leaderboardId: string, id: string) => `${leaderboardId}:${id}`
   const read = vi.fn(async (leaderboardId: string, id: string) => structuredClone(rows.get(key(leaderboardId, id)) ?? null))
   const create = vi.fn(async (record: RankedRecord) => {
     const id = key(record.leaderboardId, record.id)
@@ -46,7 +46,7 @@ function fixture() {
     blobs.set(id, content)
   })
   const service = new RankedRecords({
-    read: async (id, revision) => tracks.get(id + ':' + revision) ?? null,
+    read: async (id, revision) => tracks.get(`${id}:${revision}`) ?? null,
   }, { read, create, replace, top }, { read: readBlob, createOnly: createBlob })
   return { service, rows, blobs, read, create, replace, top, readBlob, createBlob }
 }
@@ -114,7 +114,7 @@ it('allows only server-authorized stock public runs and rechecks access before p
   if (!stored) throw new Error('Missing signed record.')
   const signedContent = describeVerifiedRace(publicRace, now).content
   expect(verifyGhostCertificate(stored, signedContent, signer.publicVerificationKey())).toBe(true)
-  expect(verifyGhostCertificate(stored, signedContent + ' ', signer.publicVerificationKey())).toBe(false)
+  expect(verifyGhostCertificate(stored, `${signedContent} `, signer.publicVerificationKey())).toBe(false)
   expect(verifyGhostCertificate({ ...stored, timeMicros: stored.timeMicros - 1 }, signedContent, signer.publicVerificationKey())).toBe(false)
   expect(authorize).toHaveBeenCalledTimes(2)
   await expect(service.commit(publicRace, now)).rejects.toMatchObject({ status: 404 })

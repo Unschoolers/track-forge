@@ -40,5 +40,5 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
 export async function canonicalInboxTrackId(source: Track): Promise<TrackId> {
   const course = await verifiedChallengeCourse(source)
   if (!course) throw new Error('Challenge course signature is invalid.')
-  return asTrackId('inbox-course-' + await signedCourseFingerprint(course))
+  return asTrackId(`inbox-course-${await signedCourseFingerprint(course)}`)
 }

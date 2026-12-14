@@ -31,7 +31,7 @@ describe('Android CI selection', () => {
       'scripts/android-ci-native-required.d.mts']
     for (const event of ['pull_request', 'push']) {
       for (const file of files) {
-        expect(buildPolicy(event, baseSha, () => file + '\0'), file)
+        expect(buildPolicy(event, baseSha, () => `${file}\0`), file)
           .toEqual({ native: false, android: false, windows: false, release: false })
       }
       expect(buildPolicy(event, baseSha, () => [...files, 'src-tauri/src/main.rs'].join('\0')))
@@ -77,7 +77,7 @@ describe('Independent native targets', () => {
     ['unknown/new-file', true, true],
   ] as const)('scopes %s to Android=%s and Windows=%s without publishing on PR or push', (path, android, windows) => {
     expect(nativeScope([path])).toEqual({ android, windows })
-    const diff = () => path + '\0'
+    const diff = () => `${path}\0`
     const expected = { native: android || windows, android, windows, release: false }
     expect(buildPolicy('pull_request', baseSha, diff)).toEqual(expected)
     expect(buildPolicy('push', baseSha, diff)).toEqual(expected)
@@ -95,7 +95,7 @@ describe('Independent native targets', () => {
 describe('Explicit release eligibility', () => {
   const testPaths = ['tests/ui/a.test.ts', 'qa/browser/a.spec.mjs', 'qa/production/a.spec.mjs',
     'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'scripts/android-ci-native-required.d.mts', 'README.md', 'playwright.mobile.config.mjs']
-  const diffOf = (paths: string[]) => () => paths.join('\0') + '\0'
+  const diffOf = (paths: string[]) => () => `${paths.join('\0')}\0`
 
   it('verifies test/docs-only and empty main pushes without releasing', () => {
     expect(buildPolicy('push', baseSha, diffOf(testPaths))).toEqual({ native: false, android: false, windows: false, release: false })
@@ -233,7 +233,7 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
   for (const step of ['Assemble separate unsigned cloud account preview APK', 'Verify unsigned preview APK metadata',
     'Upload unsigned preview for isolated signing', 'Compile portable Windows application with embedded game assets',
     'Validate and stage standalone Windows executable', 'Upload portable Windows executable']) {
-    expect(workflow).toContain('- name: ' + step + '\n        ' + releaseOnly)
+    expect(workflow).toContain(`- name: ${step}\n        ${releaseOnly}`)
   }
   expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --timings")
   expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge --locked --timings")
@@ -302,7 +302,7 @@ describe('Consolidated frontend QA selection', () => {
 describe('Standalone admin release isolation', () => {
   const paths = ['src/ui/admin/main.ts', 'src/ui/admin/admin.css', 'apps/admin/index.html',
     'apps/admin/vite.config.ts', '.github/workflows/admin-pages.yml', 'tests/ui/adminAnnouncementPanel.test.ts']
-  const diff = (...files: string[]) => () => files.join('\0') + '\0'
+  const diff = (...files: string[]) => () => `${files.join('\0')}\0`
   it('does not publish or compile native games for admin-only changes', () => {
     expect(requiresRelease(paths)).toBe(false)
     expect(requiresNative(paths)).toBe(false)
@@ -327,7 +327,7 @@ it('does not release the game when only admin authentication changes', () => {
   const paths = ['apps/api/src/adminSessions.ts', 'apps/api/src/adminSessionRoutes.ts', 'apps/api/src/adminIdentity.ts',
     'apps/api/src/index.ts', 'src/ui/admin/adminSessionClient.ts', 'src/ui/admin/adminDeviceStore.ts',
     'src/ui/admin/main.ts', 'tests/ui/adminSessionClient.test.ts', 'docs/admin-dashboard.md']
-  const diff = () => paths.join('\0') + '\0'
+  const diff = () => `${paths.join('\0')}\0`
   expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
   expect(qaScope('pull_request', baseSha, diff)).toEqual({ lanes: false, mobile: false, physics: false })
 })

@@ -13,7 +13,7 @@ vi.mock('./adminSessions.js', () => ({
 }))
 const context = { error: vi.fn() } as unknown as InvocationContext
 function request(origin = ADMIN_ORIGIN, token = 'google.jwt.token', method = 'POST') {
-  return { method, headers: new Headers({ origin, authorization: 'Bearer ' + token }), text: async () => '{}' } as HttpRequest
+  return { method, headers: new Headers({ origin, authorization: `Bearer ${token}` }), text: async () => '{}' } as HttpRequest
 }
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'admin-client')
@@ -32,7 +32,7 @@ it('only enrolls a Google-verified owner from the admin origin', async () => {
   expect(createAdminSession).toHaveBeenCalledWith(expect.anything(), { subject: '123', audience: 'admin-client' }, undefined)
 })
 it('passes only admin-session bearer tokens to the isolated store and checks owner configuration on every call', async () => {
-  const token = 'tfa1.admin-' + 'a'.repeat(32) + '.' + 'b'.repeat(43)
+  const token = `tfa1.admin-${'a'.repeat(32)}.${'b'.repeat(43)}`
   await authorizeModerator(request(ADMIN_ORIGIN, token))
   expect(authorizeAdminSession).toHaveBeenCalledWith(expect.anything(), { subject: '123', audience: 'admin-client' }, token)
   expect(verifyGoogleUser).not.toHaveBeenCalled()

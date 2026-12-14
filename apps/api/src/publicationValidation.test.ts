@@ -5,7 +5,7 @@ import { encodeContent } from './compressedContent.js'
 import { TrackMarketplace, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
 
 const compiled = new URL('../dist/apps/api/src/publicationValidation.js', import.meta.url).href
-const source = (name: string) => new URL('../../../tests/fixtures/' + name, import.meta.url)
+const source = (name: string) => new URL(`../../../tests/fixtures/${name}`, import.meta.url)
 it('loads the actual packaged validator and rejects malformed and incomplete tracks', async () => {
   const { validatePublication } = await import(compiled)
   expect(await validatePublication('{}')).toMatchObject({ valid: false, publishable: false })
