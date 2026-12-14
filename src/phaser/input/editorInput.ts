@@ -247,21 +247,7 @@ export class EditorInputController {
     if (!this.pointers.has(pointer.id)) return
     this.pointers.set(pointer.id, pointer)
     if (this.navigating) {
-      const next = this.pinchSample()
-      const previous = this.navAnchor
-      if (next && previous) {
-        const camera = this.dependencies.camera
-        const viewport = this.dependencies.viewport?.() ?? { width: 0, height: 0 }
-        const oldZoom = camera.zoom
-        const zoom = clamp(oldZoom * next.distance / previous.distance, minimumEditorZoomOut(oldZoom, viewport), EDITOR_ZOOM_LIMITS.maximum)
-        const worldX = camera.x + (previous.center.x - viewport.width / 2) / oldZoom
-        const worldY = camera.y + (previous.center.y - viewport.height / 2) / oldZoom
-        camera.zoom = zoom
-        camera.x = worldX - (next.center.x - viewport.width / 2) / zoom
-        camera.y = worldY - (next.center.y - viewport.height / 2) / zoom
-        this.dependencies.onCameraChanged?.()
-      }
-      this.navAnchor = next
+      this.updateNavigationCamera()
       return
     }
     if (pointer.id !== this.activePointer) return
@@ -287,6 +273,23 @@ export class EditorInputController {
       this.applyTool(pointer, 'move')
     }
     this.lastScreen = pointer
+  }
+
+  private updateNavigationCamera(): void {
+    const next = this.pinchSample()
+    const previous = this.navAnchor
+    this.navAnchor = next
+    if (!next || !previous) return
+    const camera = this.dependencies.camera
+    const viewport = this.dependencies.viewport?.() ?? { width: 0, height: 0 }
+    const oldZoom = camera.zoom
+    const zoom = clamp(oldZoom * next.distance / previous.distance, minimumEditorZoomOut(oldZoom, viewport), EDITOR_ZOOM_LIMITS.maximum)
+    const worldX = camera.x + (previous.center.x - viewport.width / 2) / oldZoom
+    const worldY = camera.y + (previous.center.y - viewport.height / 2) / oldZoom
+    camera.zoom = zoom
+    camera.x = worldX - (next.center.x - viewport.width / 2) / zoom
+    camera.y = worldY - (next.center.y - viewport.height / 2) / zoom
+    this.dependencies.onCameraChanged?.()
   }
 
   pointerUp(pointer: PointerSample): void {
@@ -497,8 +500,7 @@ export class EditorInputController {
   private commitSceneryGesture(gesture: SceneryGesture): void {
     this.sceneryGesture = undefined
     if (gesture.choice === 'erase-scenery') {
-      this.dependencies.onScenerySelected?.(null)
-      if (!gesture.dragging && gesture.type !== 'empty') this.dependencies.dispatch({ type: gesture.type === 'tree' ? 'erase-tree' : 'erase-scenery-prop', index: gesture.index })
+      this.commitSceneryErase(gesture)
       return
     }
     if (gesture.type !== 'empty' && !gesture.dragging) {
@@ -507,6 +509,16 @@ export class EditorInputController {
     }
     if (gesture.type === 'empty' && gesture.dragging) return
     if (gesture.type === 'empty') this.dependencies.onScenerySelected?.(null)
+    this.commitSceneryPlacement(gesture)
+  }
+
+  private commitSceneryErase(gesture: SceneryGesture): void {
+    this.dependencies.onScenerySelected?.(null)
+    if (gesture.dragging || gesture.type === 'empty') return
+    this.dependencies.dispatch({ type: gesture.type === 'tree' ? 'erase-tree' : 'erase-scenery-prop', index: gesture.index })
+  }
+
+  private commitSceneryPlacement(gesture: SceneryGesture): void {
     const rejection = treePlacementRejection(this.dependencies.editor().terrain, gesture.position)
     if (rejection || !isSceneryPosition(gesture.position)) {
       this.dependencies.onRejected?.(rejection ?? INVALID_SCENERY_POSITION_REJECTION)

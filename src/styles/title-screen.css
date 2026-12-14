@@ -70,8 +70,6 @@ html { background: #080b10; }
 .title-screen__forge-art { display: block; width: 100%; height: 100%; overflow: visible; }
 .title-screen__forge-guide { stroke: #7992a7; stroke-width: .65; stroke-dasharray: .018 .012; opacity: 0; }
 .title-screen__forge-built { stroke: var(--title-ink); stroke-width: 1.6; stroke-linejoin: round; }
-.title-screen[data-reveal='pending'] .title-screen__forge-guide { opacity: .55; }
-.title-screen[data-reveal='pending'] .title-screen__forge-built { opacity: .18; }
 .title-screen__forge-reveal { transform-origin: center bottom; transform-box: fill-box; }
 .title-screen__forge-scan {
   position: absolute;
@@ -85,6 +83,23 @@ html { background: #080b10; }
   opacity: 0;
   background: linear-gradient(90deg, transparent, rgb(255 120 70 / 22%) 15%, rgb(255 180 110 / 42%) 50%, rgb(80 178 255 / 24%) 85%, transparent);
 }
+.title-screen__atmosphere {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .65;
+  background: radial-gradient(ellipse at 10% 8%, rgb(48 116 172 / 14%), transparent 44%),
+    radial-gradient(ellipse at 92% 35%, rgb(255 118 65 / 10%), transparent 42%);
+}
+
+.title-screen--leaving .title-screen__forge-guide,
+.title-screen--leaving .title-screen__forge-reveal,
+.title-screen--leaving .title-screen__forge-built use,
+.title-screen--leaving .title-screen__forge-scan,
+.title-screen--leaving .title-screen__atmosphere { animation: none; }
+.title-screen[data-reveal='pending'] .title-screen__forge-guide { opacity: .55; }
+.title-screen[data-reveal='pending'] .title-screen__forge-built { opacity: .18; }
 .title-screen__forge-scan::before {
   content: '';
   position: absolute;
@@ -107,14 +122,14 @@ html { background: #080b10; }
 }
 .title-screen[data-reveal='playing'] .title-screen__forge-guide { animation: title-guide 1.65s ease-out both; }
 .title-screen[data-reveal='playing'] .title-screen__forge-reveal { animation: title-build 1.4s .12s linear both; }
+.title-screen__forge-built use:nth-child(2) { --trace-delay: .15s; }
+.title-screen__forge-built use:nth-child(5) { --trace-delay: .36s; }
+.title-screen__forge-built use:nth-child(3) { --trace-delay: .22s; }
+.title-screen__forge-built use:nth-child(4) { --trace-delay: .29s; }
 .title-screen[data-reveal='playing'] .title-screen__forge-built use {
   stroke-dasharray: 1;
   animation: title-trace 1.12s var(--trace-delay, .08s) cubic-bezier(.25, .1, .35, 1) both;
 }
-.title-screen__forge-built use:nth-child(2) { --trace-delay: .15s; }
-.title-screen__forge-built use:nth-child(3) { --trace-delay: .22s; }
-.title-screen__forge-built use:nth-child(4) { --trace-delay: .29s; }
-.title-screen__forge-built use:nth-child(5) { --trace-delay: .36s; }
 .title-screen[data-reveal='playing'] .title-screen__forge-scan { animation: title-scan 1.65s linear both; }
 .title-screen[data-reveal='playing'] .title-screen__forge-scan::after { animation: title-sparks .24s steps(3, end) 6; }
 @keyframes title-guide { 0% { opacity: .7; } 65% { opacity: .45; } 100% { opacity: 0; } }
@@ -135,15 +150,6 @@ html { background: #080b10; }
   0% { opacity: .2; transform: translateY(0); }
   50% { opacity: 1; }
   100% { opacity: 0; transform: translateY(-.08em); }
-}
-.title-screen__atmosphere {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: .65;
-  background: radial-gradient(ellipse at 10% 8%, rgb(48 116 172 / 14%), transparent 44%),
-    radial-gradient(ellipse at 92% 35%, rgb(255 118 65 / 10%), transparent 42%);
 }
 .title-screen[data-reveal='playing'] .title-screen__atmosphere { animation: title-atmosphere 1.65s ease-out both; }
 @keyframes title-atmosphere { from { opacity: .2; } 52% { opacity: 1; } to { opacity: .65; } }
@@ -311,12 +317,6 @@ html { background: #080b10; }
   .title-screen__brand { margin-bottom: 1rem; }
   .title-screen__action, .title-screen__start { min-height: 2.75rem; }
 }
-
-.title-screen--leaving .title-screen__forge-guide,
-.title-screen--leaving .title-screen__forge-reveal,
-.title-screen--leaving .title-screen__forge-built use,
-.title-screen--leaving .title-screen__forge-scan,
-.title-screen--leaving .title-screen__atmosphere { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .title-screen { transition: none; }

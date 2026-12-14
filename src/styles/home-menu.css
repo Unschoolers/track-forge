@@ -49,6 +49,7 @@
   border-radius: 50%;
   color: var(--tf-ink);
 }
+.paint-history-color img, .paint-history-color svg { width: 1.45rem; height: 1.45rem; object-fit: contain; }
 .home-header-actions .tf-menu-icon-action svg { width: 24px; height: 24px; }
 .home-cup-resume { display: grid; gap: .15rem; min-height: 48px; }
 .home-quest-badge, .home-sync-badge {
@@ -260,7 +261,9 @@
   background: linear-gradient(145deg, #152330a6, #0b141ebf);
   box-shadow: 0 1.5rem 5rem #0009, inset 0 1px #ffffff42;
 }
+.friends-modal .modal-header { padding-block: .85rem; }
 #app .quests-modal .modal-header { padding: .9rem 1rem .7rem; }
+.friends-modal .modal-body { display: grid; gap: .7rem; }
 #app .quests-modal .modal-body { display: grid; align-content: start; gap: .75rem; padding: .7rem 1rem 1rem; overscroll-behavior-y: contain; }
 #app .quests-modal .modal-footer:empty { display: none; }
 .quest-reset { margin: 0; color: var(--tf-muted); font-size: .78rem; line-height: 1.4; }
@@ -277,7 +280,15 @@
 /* A single period keeps the full quest set within reach on portrait phones. */
 .quest-period[hidden] { display: none; }
 .quest-view { display: grid; gap: .65rem; align-content: start; min-width: 0; }
-#app .quests-modal [hidden] { display: none !important; }
+.inbox-date, .inbox-status { font-size: .8rem; color: var(--tf-ink); opacity: .85; }
+.friends-modal .inbox-status { margin: 0; }
+.paint-collection > .modal-subtitle { margin: 0; }
+.inbox-modal .inbox-status { margin: 0 0 .5rem; }
+.friends-modal .modal-subtitle:empty,
+.friends-modal .inbox-status:empty,
+.friends-modal .friends-secondary[hidden],
+.friends-modal .friends-search [hidden] { display: none; }
+#app .quests-modal [hidden] { display: none; }
 .quest-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 #app .quests-modal .quest-collection-action { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; margin-right: auto; }
 .quest-ready-amount { color: #ffb18a; font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -308,7 +319,6 @@
 
 .paint-can-sprite { display: inline-block; flex: none; width: 32px; height: 32px; background-image: url('../assets/ui/spray-cans.webp'); background-repeat: no-repeat; background-size: 400% 400%; background-position: var(--can-x) var(--can-y); filter: drop-shadow(0 0 3px var(--can-color)); }
 .paint-collection { display: grid; gap: .8rem; min-width: 0; }
-.paint-collection > .modal-subtitle { margin: 0; }
 .paint-collection-heading { margin: 0; font-size: 1.05rem; }
 .paint-collection-car { display: grid; gap: .5rem; min-width: 0; padding: .55rem; }
 .paint-collection-car[data-paint-car='blue'] { --collection-car-accent: #69bfff; }
@@ -370,37 +380,28 @@
 .paint-history-debit { color: #ffab9d; font-variant-numeric: tabular-nums; }
 .paint-history-colors { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
 .paint-history-color { display: inline-flex; align-items: center; gap: .25rem; font-size: .8rem; }
-.paint-history-color img, .paint-history-color svg { width: 1.45rem; height: 1.45rem; object-fit: contain; }
 
 
 .home-quest-badge.inbox-badge { width: auto; min-width: 20px; padding: 0 3px; }
 .home-quest-badge.inbox-badge[hidden] { display: none; }
-#app .inbox-modal [hidden] { display: none !important; }
+#app .inbox-modal [hidden] { display: none; }
 .inbox-list { display: grid; gap: .65rem; }
 .inbox-filters { display: flex; gap: .35rem; margin-block-end: .5rem; }
 .inbox-filters .setup-choice { flex: 1 1 0; min-width: 0; }
-.inbox-modal .inbox-status { margin: 0 0 .5rem; }
 .inbox-modal .inbox-list { gap: .35rem; }
+.inbox-row { padding: .75rem 0; border-bottom: 1px solid #ffffff26; }
 .inbox-modal .inbox-row { padding-block: .5rem; }
+.inbox-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .inbox-modal .inbox-actions { align-items: center; }
 .inbox-modal .inbox-actions summary { min-height: 44px; padding-block: .65rem; cursor: pointer; }
 .inbox-modal .inbox-actions details:not([open]) summary { font-size: .8rem; }
-.inbox-row { padding: .75rem 0; border-bottom: 1px solid #ffffff26; }
 .inbox-row[data-unread="true"] { border-inline-start: 2px solid #ff925c; padding-inline-start: .65rem; }
-.inbox-date, .inbox-status { font-size: .8rem; color: var(--tf-ink); opacity: .85; }
 .inbox-title { font-size: 1rem; margin: .2rem 0; }
 .inbox-unread { color: #ffbc99; font-size: .72rem; margin-inline-start: .65rem; }
 .inbox-description { margin: .4rem 0 .65rem; overflow-wrap: anywhere; }
-.inbox-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 
 /* Friends use the shared modal and action material. Rows are dense list content,
    not nested optical cards. */
-.friends-modal .modal-subtitle:empty,
-.friends-modal .inbox-status:empty,
-.friends-modal .friends-secondary[hidden],
-.friends-modal .friends-search [hidden] { display: none; }
-.friends-modal .modal-header { padding-block: .85rem; }
-.friends-modal .modal-body { display: grid; gap: .7rem; }
 .friends-toolbar, .friends-row-main, .friends-identity {
   display: flex;
   align-items: center;
@@ -446,4 +447,3 @@
 .friends-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
 .friends-search-row .name-input { min-width: 0; width: 100%; }
 .friends-search-row .button { width: auto; padding-inline: .85rem; }
-.friends-modal .inbox-status { margin: 0; }

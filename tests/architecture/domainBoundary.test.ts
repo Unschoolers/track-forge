@@ -24,7 +24,7 @@ it.each(['domain', 'application'] as const)('keeps %s imports within their inten
     const content = readFileSync(file, 'utf8')
     // TypeScript 7 uses the native compiler and no longer exports the old JS AST API.
     // Scan static paths in import/export/from and literal dynamic imports.
-    const specifiers = [...content.matchAll(/\b(?:from\s*|import\s*(?:\(\s*)?)['\"]([^'\"]+)['\"]/g)]
+    const specifiers = [...content.matchAll(/\b(?:from\s*|import\s*(?:\(\s*)?)['"]([^'"]+)['"]/g)]
     for (const match of specifiers) {
       const spec = match[1]
       if (!spec) continue

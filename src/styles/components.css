@@ -7,16 +7,18 @@
 .title-button { min-block-size: 44px; overflow: hidden; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; }
 .home-actions { display: grid; gap: .7rem; }
 .button, .icon-button, .tool-button, .surface-button, .brake-button, .throttle-button, .track-mini-button, .car-choice, .setup-choice, .toggle-button, .modal-close { border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-panel-raised); cursor: pointer; font-weight: 850; transition: 120ms ease; }
-.button:hover, .icon-button:hover, .tool-button:hover { filter: brightness(1.16); translate: 0 -1px; }
-.button:disabled, .track-mini-button:disabled, .setup-choice:disabled { cursor: not-allowed; opacity: .45; translate: none; filter: grayscale(1); }
 .button { min-height: 3rem; padding: .6rem 1rem; }
+.icon-button, .tool-button { min-inline-size: 44px; min-block-size: 44px; width: 2.8rem; height: 2.8rem; font-size: 1.1rem; }
+.icon-button, .tool-button { display: grid; place-items: center; flex: none; padding: 0; line-height: 1; touch-action: manipulation; }
+.button:hover, .icon-button:hover, .tool-button:hover { filter: brightness(1.16); translate: 0 -1px; }
+.setup-choice { flex: 1; min-height: 44px; padding: .4rem; }
+.track-mini-button { min-height: 2.4rem; padding: .4rem .65rem; font-size: .7rem; }
+.button:disabled, .track-mini-button:disabled, .setup-choice:disabled { cursor: not-allowed; opacity: .45; translate: none; filter: grayscale(1); }
 .button-large { min-height: 3.8rem; }
 .button-primary, .accent { background: var(--color-accent); border-color: #ff8e66; color: white; }
 .button-danger { background: #38232b; color: #ff9aac; }
 .danger { color: var(--color-danger); }
 .primary, .active { border-color: var(--color-accent); }
-.icon-button, .tool-button { min-inline-size: 44px; min-block-size: 44px; width: 2.8rem; height: 2.8rem; font-size: 1.1rem; }
-.icon-button, .tool-button { display: grid; place-items: center; flex: none; padding: 0; line-height: 1; touch-action: manipulation; }
 .editor-icon { display: block; width: 1.45rem; height: 1.45rem; flex: none; pointer-events: none; }
 .editor-segmented-button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .2rem; }
 
@@ -158,13 +160,12 @@
 .track-card-select { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .track-card-select .track-card-copy { padding-right: 3.5rem; }
 .track-card-select:disabled { cursor: default; opacity: .65; }
+.track-share-button { display: grid; place-items: center; width: 44px; height: 44px; padding: .65rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-panel-raised); cursor: pointer; }
 .track-card-select:focus-visible, .track-share-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -3px; }
 .track-card-actions { display: flex; flex: 0 0 auto; align-items: start; gap: .4rem; padding: .6rem; }
 .track-card-select + .track-card-actions { position: absolute; top: 0; right: 0; pointer-events: none; }
 .track-card.edit .track-card-actions { justify-content: flex-end; padding-top: 0; }
-.track-share-button { display: grid; place-items: center; width: 44px; height: 44px; padding: .65rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-panel-raised); cursor: pointer; }
 .track-share-button svg { width: 100%; height: 100%; }
-.track-mini-button { min-height: 2.4rem; padding: .4rem .65rem; font-size: .7rem; }
 
 .cup-track-list { display: grid; gap: .5rem; margin: 0 0 .8rem; padding: 0; list-style: none; }
 .cup-track-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: .6rem; padding: .5rem .6rem; border: 1px solid var(--color-line); background: var(--color-panel-raised); }
@@ -216,7 +217,6 @@
 .race-flyover-toggle.speed-up::before { content: none; }
 .race-flyover-toggle.playing::before { width: 9px; height: 12px; margin-left: 0; border: solid currentColor; border-width: 0 3px; }
 .choice-row { display: flex; gap: .45rem; }
-.setup-choice { flex: 1; min-height: 44px; padding: .4rem; }
 .race-mode-row { flex-wrap: wrap; }
 .race-mode-row .setup-choice { min-width: 6.5rem; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid var(--color-line); }

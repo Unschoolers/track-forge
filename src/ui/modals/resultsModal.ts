@@ -34,6 +34,20 @@ interface ResultsActions {
   readonly garage?: (() => void) | undefined
 }
 
+function resultHeadline(result: RaceResult, timeTrial: boolean, boostPractice: boolean): string {
+  if (result.outcome === 'abandoned') return 'RACE ABANDONED'
+  if (result.outcome === 'water') return 'SUNK'
+  if (result.ghostTime !== undefined && result.playerTime !== null) {
+    const difference = Math.abs(result.playerTime - result.ghostTime)
+    if (difference < 0.0005) return 'GHOST TIED'
+    return result.playerTime < result.ghostTime ? 'GHOST BEATEN' : 'GHOST WINS'
+  }
+  if (boostPractice && result.outcome === 'finished') return 'BOOST PRACTICE COMPLETE'
+  if (!timeTrial && result.playerPlace === 1 && result.outcome === 'finished' && result.ghostTime === undefined) return 'VICTORY!'
+  if (result.newRecord) return 'NEW RECORD'
+  return timeTrial ? 'TIME TRIAL COMPLETE' : `FINISHED ${result.playerPlace}${ordinalSuffix(result.playerPlace)}`
+}
+
 export function createResultsModal(
   result: RaceResult,
   actions: ResultsActions,
@@ -43,22 +57,7 @@ export function createResultsModal(
 ): HTMLElement {
   const timeTrial = result.mode === 'time-trial'
   const boostPractice = result.mode === 'boost-practice'
-  function resultHeadline(): string {
-  if (result.outcome === 'abandoned') return 'RACE ABANDONED'
-  return result.outcome === 'water'
-    ? 'SUNK'
-      : result.ghostTime !== undefined && result.playerTime !== null
-        ? Math.abs(result.playerTime - result.ghostTime) < 0.0005 ? 'GHOST TIED'
-          : result.playerTime < result.ghostTime ? 'GHOST BEATEN' : 'GHOST WINS'
-      : boostPractice && result.outcome === 'finished'
-        ? 'BOOST PRACTICE COMPLETE'
-      : !timeTrial && result.playerPlace === 1 && result.outcome === 'finished' && result.ghostTime === undefined
-      ? 'VICTORY!'
-      : result.newRecord
-      ? 'NEW RECORD'
-      : timeTrial ? 'TIME TRIAL COMPLETE' : `FINISHED ${result.playerPlace}${ordinalSuffix(result.playerPlace)}`
-  }
-  const headline = resultHeadline()
+  const headline = resultHeadline(result, timeTrial, boostPractice)
   const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
   const frame = createModalFrame(result.featureLab ? 'FEATURE LAB · TEST COMPLETE' : headline, result.trackName, undefined, 'results-modal')
   if (result.outcome === 'abandoned') frame.body.append(element('p', 'modal-subtitle', 'Did not finish · No time, ghost or reward saved.'))

@@ -23,6 +23,39 @@ export interface TrafficState {
   readonly nearby: readonly TrafficObservation[]
 }
 
+function observeTraffic(
+  vehicle: RaceVehicle,
+  other: RaceVehicle,
+  path: RoadPath | number,
+  reversed: boolean,
+): TrafficObservation {
+  const distance = forwardDistance(vehicle, other, path, reversed)
+  const relativeSpeed = Math.max(0, vehicle.speed - other.speed)
+  const length = typeof path === 'number' ? path : path.totalLength
+  const closed = typeof path === 'number' || path.closed
+  const signedDistance = closed && distance > length / 2 ? distance - length : distance
+  return {
+    signedDistance,
+    vehicle: other,
+    distance,
+    laneGap: Math.abs(other.lane - vehicle.lane),
+    relativeSpeed,
+    timeToCollision: relativeSpeed > 0 ? distance / relativeSpeed : Number.POSITIVE_INFINITY,
+  }
+}
+
+function isRelevantTraffic(vehicle: RaceVehicle, other: RaceVehicle, path: RoadPath | number): boolean {
+  return other.id !== vehicle.id && other.finishedAt === null &&
+    (typeof path === 'number' || sharesRoad(vehicle, other, path))
+}
+
+function isAheadCandidate(observation: TrafficObservation, atOpenStart: boolean): boolean {
+  const { signedDistance, laneGap } = observation
+  // The point-to-point grid starts abreast, with adjacent lanes inside braking clearance.
+  const alongsideAtStart = atOpenStart && Math.abs(signedDistance) <= 1e-6 && laneGap > 0
+  return !alongsideAtStart && signedDistance >= 0 && laneGap <= TRAFFIC_CLEARANCE
+}
+
 function forwardDistance(
   vehicle: RaceVehicle,
   other: RaceVehicle,
@@ -124,30 +157,8 @@ export function getTrafficState(
   reversed = false,
 ): TrafficState {
   const observations = others
-    .filter(
-      (other) =>
-        other.id !== vehicle.id &&
-        other.finishedAt === null &&
-        (typeof path === 'number' || sharesRoad(vehicle, other, path)),
-    )
-    .map((other) => {
-      const distance = forwardDistance(vehicle, other, path, reversed)
-      const relativeSpeed = Math.max(0, vehicle.speed - other.speed)
-      const length = typeof path === 'number' ? path : path.totalLength
-      const closed = typeof path === 'number' || path.closed
-      const signedDistance = closed && distance > length / 2 ? distance - length : distance
-      return {
-        signedDistance,
-        vehicle: other,
-        distance,
-        laneGap: Math.abs(other.lane - vehicle.lane),
-        relativeSpeed,
-        timeToCollision:
-          relativeSpeed > 0
-            ? distance / relativeSpeed
-            : Number.POSITIVE_INFINITY,
-      }
-    })
+    .filter((other) => isRelevantTraffic(vehicle, other, path))
+    .map((other) => observeTraffic(vehicle, other, path, reversed))
     .filter(
       (observation) =>
         typeof path !== 'number' || observation.distance > 0,
@@ -158,11 +169,7 @@ export function getTrafficState(
     : observations
   const atOpenStart = typeof path !== 'number' && !path.closed && vehicle.pathIndex === 0
   return {
-    ahead: observations.find(({ signedDistance, laneGap }) => {
-      // The point-to-point grid starts abreast, with adjacent lanes inside braking clearance.
-      const alongsideAtStart = atOpenStart && Math.abs(signedDistance) <= 1e-6 && laneGap > 0
-      return !alongsideAtStart && signedDistance >= 0 && laneGap <= TRAFFIC_CLEARANCE
-    }) ?? null,
+    ahead: observations.find((observation) => isAheadCandidate(observation, atOpenStart)) ?? null,
     nearby,
   }
 }

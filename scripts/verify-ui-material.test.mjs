@@ -31,7 +31,7 @@ test('rejects custom optical effects but permits non-optical fallback and shared
 })
 test('does not grandfather newly added violations in a legacy file or reject deleted code', () => {
   const path = 'src/ui/modals/legacy.ts'
-  assert.equal(inspectUiDiff(`+++ b/${path}\n@@ -5 +5 @@\n-const panel = element(\'section\', \'old\')\n+const panel = createUiSurface(\'section\', \'old\')`,
+  assert.equal(inspectUiDiff(`+++ b/${path}\n@@ -5 +5 @@\n-const panel = element('section', 'old')\n+const panel = createUiSurface('section', 'old')`,
     () => `${'\n'.repeat(4)}const panel = createUiSurface('section', 'old')`).length, 0)
   assert.equal(inspectNew(path, ["const panel = element('section', 'another')"]).length, 1)
 })
@@ -43,7 +43,7 @@ test('detects a raw multiline call when only its tag argument changed', () => {
 })
 test('ignores comments, string literals and untouched legacy calls', () => {
   const path = 'src/ui/modals/legacy.ts'
-  const patch = `+++ b/${path}\n@@ -2,0 +2,3 @@\n+// element('button', 'example')\n+const example = \"element('section', 'example')\"\n+const label: string = 'Text'`
+  const patch = `+++ b/${path}\n@@ -2,0 +2,3 @@\n+// element('button', 'example')\n+const example = "element('section', 'example')"\n+const label: string = 'Text'`
   const source = "const legacy = element('button', 'legacy')\n// element('button', 'example')\nconst example = \"element('section', 'example')\"\nconst label: string = 'Text'"
   assert.deepEqual(inspectUiDiff(patch, () => source), [])
 })

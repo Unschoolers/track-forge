@@ -8,6 +8,9 @@
 		"rules": {
 			"preset": "recommended",
 			"complexity": {
+				"noImportantStyles": "error",
+				"noUselessEscapeInRegex": "error",
+				"noUselessLoneBlockStatements": "error",
 				"useOptionalChain": "error",
 				"useArrowFunction": "error",
 				"noAdjacentSpacesInRegex": "error"
@@ -16,24 +19,20 @@
 				"noUnusedImports": "error"
 			},
 			"style": {
+				"noDescendingSpecificity": "error",
 				"useImportType": "error",
 				"useConst": "error",
 				"noNonNullAssertion": "error",
 				"useTemplate": "error"
 			},
 			"suspicious": {
+				"noUselessEscapeInString": "error",
 				"noProto": "error",
 				"noConfusingVoidType": "error",
 				"noTemplateCurlyInString": "error"
 			}
 		}
 	},
-	"overrides": [
-		{
-			"includes": ["src/styles/career.css", "src/styles/cup-glass.css", "src/styles/editor-dialog-glass.css", "src/styles/race-setup.css", "src/styles/track-library.css"],
-			"linter": { "rules": { "style": { "noDescendingSpecificity": "error" } } }
-		}
-	],
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "single",
