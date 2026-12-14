@@ -69,6 +69,12 @@ export async function changeCupLifecycle(config: ApiConfig, week: number, change
   throw new HttpError(409, 'Cup lifecycle is busy. Refresh and retry.')
 }
 
+function successfulClosureBatch(statuses: readonly number[], expected: number): boolean {
+  if (statuses.length === expected && statuses.every(code => code >= 200 && code < 300)) return true
+  if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Cup closure transaction failed.')
+  return false
+}
+
 /** Commit the validated state only if no score/schedule writer has touched the
  * observed gate. A bundled manifest and the closure become visible together.
  * A single partition transaction has no intermediate exclusive lock to recover. */
@@ -82,9 +88,7 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
   const operations = legacy ? [operation, { operationType: 'Create' as const, resourceBody: legacy }] : [operation]
   try {
     const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.batch(operations, document.userId))
-    const statuses = result.result?.map(item => item.statusCode) ?? []
-    if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return
-    if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Cup closure transaction failed.')
+    if (successfulClosureBatch(result.result?.map(item => item.statusCode) ?? [], operations.length)) return
   } catch (error) {
     // A lost acknowledgement can leave a successful committed transaction.
     const saved = await readCupLifecycle(config, state.week)

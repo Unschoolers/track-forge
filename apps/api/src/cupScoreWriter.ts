@@ -38,10 +38,14 @@ export function withCupScoreWriter<T>(config: ApiConfig, week: number | undefine
   return week === undefined ? operation(write => write()) : withCupWriter(config, week, 'score', operation)
 }
 
+function combineCupWrites(outer: CupRecordWrite, inner: CupRecordWrite): CupRecordWrite {
+  return action => outer(() => inner(action))
+}
+
 export function withCupScheduleWriter<T>(config: ApiConfig, week: number,
   operation: (write: CupRecordWrite) => Promise<T>): Promise<T> {
   // The predecessor's CAS also fences changes to the successor before activation.
   if (!isWeeklyCupId(week - 7)) return withCupWriter(config, week, 'schedule', operation)
   return withCupWriter(config, week - 7, 'schedule', outer =>
-    withCupWriter(config, week, 'schedule', inner => operation(action => outer(() => inner(action)))), week)
+    withCupWriter(config, week, 'schedule', inner => operation(combineCupWrites(outer, inner))), week)
 }

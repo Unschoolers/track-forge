@@ -1,5 +1,6 @@
 import { decodeAdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { confirmCupRelease } from './cupPublicationPreview'
+import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
 import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { CAR_SPECS } from '@/domain/config'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
@@ -26,7 +27,8 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : 'neutral'))
   card.append(heading, element('h3', '', cup.title),
     element('p', 'admin-car', CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.length + ' rounds'),
-    element('p', 'admin-muted', 'Starts ' + date + ' · 00:00 UTC'),
+    element('p', 'admin-muted', 'Starts ' + new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'),
+    element('p', 'admin-muted', 'Ends ' + new Date(configuration.effectiveWindow?.endsAt ?? cup.endsAt).toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'),
     element('p', 'admin-muted', 'Racer cards · Top 3 Legendary' + (cup.extraReward ? ' · ' + VEHICLE_SKINS[cup.extraReward.skinId].label : '')))
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
@@ -46,7 +48,7 @@ function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPo
   }
 }
 
-export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void) {
+export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, advance?: CupAdvanceRequest) {
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
   const status = element('p', 'admin-muted', 'Loading calendar…')
   status.setAttribute('role', 'status')
@@ -68,6 +70,12 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         cancellationAction(slot, calendar.releasePolicy, cancel)))
       grid.replaceChildren(...cards)
       const upcoming = calendar.slots[1]
+      if (advance && upcoming?.admission === 'open') {
+        setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, async message => {
+          await refresh()
+          if (current()) status.textContent = message
+        }))
+      }
       if (upcoming?.admission === 'automatic' && calendar.releasePolicy && cancel) {
         const policy = calendar.releasePolicy
         const { snapshot, revision } = upcoming.configuration

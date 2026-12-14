@@ -52,7 +52,7 @@ function draftDetails(row: Summary) {
   detail.append(list, element('p', 'admin-muted', 'Revision ' + row.id.slice(0, 12)))
   return detail
 }
-export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>) {
+export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request) {
   const panel = element('div', 'admin-list admin-cup-studio')
   const form = createUiSurface('section', 'admin-case admin-cup-composer', 'dense')
   const title = element('input', 'admin-announcement-input')
@@ -130,7 +130,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     resetReview()
     date.focus()
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, applyPublication) : undefined
+  }, applyPublication, advanceRequest) : undefined
   if (calendar) panel.append(calendar.element)
   panel.append(draftArtwork(title, car), form, status, historySection)
   function setBusy(value: boolean) {
