@@ -96,14 +96,7 @@ export function attachAvatarPlacement(
   let saved = normalizeAvatarPlacement(value)
   let draft = saved
   let editing = false
-  const toolbar = element('div', 'avatar-placement-toolbar')
-  toolbar.hidden = true
-  toolbar.setAttribute('role', 'group')
-  toolbar.setAttribute('aria-label', 'Place racer')
-  const hint = element('p', 'avatar-placement-hint', 'Drag to move · Pinch or use + / − to resize')
-  const status = element('p', 'avatar-placement-hint')
-  status.setAttribute('role', 'status')
-  const controls = element('div', 'avatar-placement-actions')
+  const { toolbar, hint, status, controls } = createPlacementToolbar()
   const previousInert = new Map<HTMLElement, boolean>()
   const previousStageHidden = stage.getAttribute('aria-hidden')
 
@@ -143,11 +136,7 @@ export function attachAvatarPlacement(
     screen.classList.add('avatar-placement-active')
     stage.classList.add('avatar-placement-stage')
     stage.removeAttribute('aria-hidden')
-    for (const node of chrome) {
-      previousInert.set(node, node.inert)
-      node.inert = true
-      node.classList.add('avatar-placement-chrome')
-    }
+    disablePlacementChrome(chrome, previousInert)
     toolbar.hidden = false
     image.tabIndex = 0
     image.setAttribute('aria-label', 'Racer position. Arrow keys to move, plus or minus to resize.')
@@ -162,11 +151,7 @@ export function attachAvatarPlacement(
     screen.classList.remove('avatar-placement-active')
     stage.classList.remove('avatar-placement-stage')
     if (previousStageHidden !== null) stage.setAttribute('aria-hidden', previousStageHidden)
-    for (const [node, inert] of previousInert) {
-      node.inert = inert
-      node.classList.remove('avatar-placement-chrome')
-    }
-    previousInert.clear()
+    restorePlacementChrome(previousInert)
     toolbar.hidden = true
     image.removeAttribute('tabindex')
     image.removeAttribute('aria-label')
@@ -181,23 +166,62 @@ export function attachAvatarPlacement(
     saved = draft
     close()
   }
+  bindPlacementKeyboard(screen, image, { enabled: () => editing, close, read: () => draft, preview, resize })
+  return place
+}
+
+function createPlacementToolbar() {
+  const toolbar = element('div', 'avatar-placement-toolbar')
+  toolbar.hidden = true
+  toolbar.setAttribute('role', 'group')
+  toolbar.setAttribute('aria-label', 'Place racer')
+  const hint = element('p', 'avatar-placement-hint', 'Drag to move · Pinch or use + / − to resize')
+  const status = element('p', 'avatar-placement-hint')
+  status.setAttribute('role', 'status')
+  const controls = element('div', 'avatar-placement-actions')
+  return { toolbar, hint, status, controls }
+}
+
+function disablePlacementChrome(chrome: readonly HTMLElement[], previousInert: Map<HTMLElement, boolean>): void {
+  for (const node of chrome) {
+    previousInert.set(node, node.inert)
+    node.inert = true
+    node.classList.add('avatar-placement-chrome')
+  }
+}
+
+function restorePlacementChrome(previousInert: Map<HTMLElement, boolean>): void {
+  for (const [node, inert] of previousInert) {
+    node.inert = inert
+    node.classList.remove('avatar-placement-chrome')
+  }
+  previousInert.clear()
+}
+
+function bindPlacementKeyboard(screen: HTMLElement, image: HTMLImageElement, actions: {
+  enabled: () => boolean
+  close: () => void
+  read: () => AvatarPlacement
+  preview: (value: AvatarPlacement) => void
+  resize: (delta: number) => void
+}): void {
   screen.addEventListener('keydown', event => {
-    if (!editing) return
+    if (!actions.enabled()) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      close()
+      actions.close()
     } else if (event.target === image) {
       const moves: Record<string, readonly [number, number]> = {
         ArrowLeft: [-.025, 0], ArrowRight: [.025, 0], ArrowUp: [0, -.025], ArrowDown: [0, .025],
       }
       const move = moves[event.key]
-      if (move) preview({ ...draft, x: draft.x + move[0], y: draft.y + move[1] })
-      else if (event.key === '+' || event.key === '=') resize(.05)
-      else if (event.key === '-') resize(-.05)
+      const draft = actions.read()
+      if (move) actions.preview({ ...draft, x: draft.x + move[0], y: draft.y + move[1] })
+      else if (event.key === '+' || event.key === '=') actions.resize(.05)
+      else if (event.key === '-') actions.resize(-.05)
       else return
       event.preventDefault()
     }
   })
-  return place
 }
