@@ -26,20 +26,24 @@ export function isWeeklyCupId(value: unknown): value is number {
     value <= 2_000_000 && (value - WEEKLY_CUP_START) % 7 === 0
 }
 export function weeklyCupId(now: number): number { return periodIds(now).weekly }
-export function weeklyCup(week: number) {
+/** Resolve a week against an explicit calendar; the bundled catalog is the legacy default. */
+export function weeklyCup(week: number, calendar = weeklyCalendar) {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Weekly Cup week.')
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
-  const event = weeklyCalendar.eventAt(week)
+  const event = calendar.eventAt(week)
   const trackIds: string[] = event ? [...event.trackIds]
     : [...WEEKLY_TRACKS.slice(index), ...WEEKLY_TRACKS.slice(0, index)].slice(0, 3)
-  const car = weeklyCalendar.featuredCar(week)
+  const car = calendar.featuredCar(week)
   return { week, trackIds, car, special: event?.kind === 'special' ? event.id : null,
     title: event?.title ?? 'Weekly World Cup', extraReward: event?.extraReward,
     reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
-export function matchesWeeklyCup(week: number, ids: readonly string[]): boolean {
+export type WeeklyCupSnapshot = ReturnType<typeof weeklyCup>
+export type ResolveWeeklyCup = (week: number) => WeeklyCupSnapshot
+
+export function matchesWeeklyCup(week: number, ids: readonly string[], resolve: ResolveWeeklyCup = weeklyCup): boolean {
   if (!isWeeklyCupId(week)) return false
-  const lineup = weeklyCup(week).trackIds
+  const lineup = resolve(week).trackIds
   return ids.length === lineup.length && lineup.every((id, index) => ids[index] === id)
 }
 export const CUP_DIFFICULTIES = ['easy', 'normal', 'hard'] as const
@@ -111,14 +115,16 @@ function decodeCupRound(value: unknown, solo: boolean): CupRoundScore | undefine
   return { points: value.points, timeMs: value.timeMs }
 }
 
-export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
+export function decodeCupSubmission(value: unknown, resolve: ResolveWeeklyCup = weeklyCup): CupSubmission | undefined {
   if (!object(value) || !isCupBoard(value.board) || !isCupDifficulty(value.difficulty) || !isCarId(value.car) ||
     !Array.isArray(value.rounds)) return undefined
   const week = value.week
   if (isWeeklyCupBoard(value.board)) {
     if (value.board === SOLO_WEEKLY_BOARD && value.difficulty !== SOLO_CUP_DIFFICULTY) return undefined
-    if (!isWeeklyCupId(week) || value.rounds.length !== weeklyCup(week).trackIds.length) return undefined
-    if (value.board === SOLO_WEEKLY_BOARD && value.car !== weeklyCup(week).car) return undefined
+    if (!isWeeklyCupId(week)) return undefined
+    const event = resolve(week)
+    if (value.rounds.length !== event.trackIds.length) return undefined
+    if (value.board === SOLO_WEEKLY_BOARD && value.car !== event.car) return undefined
   } else if (week !== undefined || value.rounds.length !== CUP_BOARDS[value.board].length) return undefined
   const rounds: CupRoundScore[] = []
   for (const round of value.rounds as unknown[]) {
