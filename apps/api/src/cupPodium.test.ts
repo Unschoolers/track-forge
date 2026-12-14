@@ -21,6 +21,7 @@ const records = new Map<string, Row>()
 const players = new Map<string, Row>()
 const grants = new Set<string>()
 const awards = new Map<string, Parameters<typeof grantRacerCard>[1]>()
+const standingsQueries = vi.fn()
 const key = (partition: string, id: string) => partition + ':' + id
 function addResult(owner: string, timeMs: number, car = weeklyCup(week).car) {
   const id = digest(JSON.stringify(['casual-cup-best', board, owner]))
@@ -43,13 +44,17 @@ beforeEach(() => {
           if (rows.has(k)) throw { statusCode: 409 }
           rows.set(k, { ...row, _etag: 'created' })
         },
-        query: (spec: { parameters: { name: string; value: unknown }[] }, options: { partitionKey: string }) => ({
+        query: (spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { partitionKey: string }) => ({
           fetchAll: async () => {
             const candidates = [...rows.values()].filter(row => (row.leaderboardId ?? row.userId) === options.partitionKey)
-            return { resources: name === 'records'
-              ? [candidates.filter(row => ['casual-cup-best', WITHDRAWN_CUP_RANK].includes(row.kind) &&
-                row.car === spec.parameters.find(param => param.name === '@car')?.value &&
-                Number(row.timeMs) < Number(spec.parameters.find(param => param.name === '@time')?.value ?? Infinity)).length]
+            if (name === 'records' && spec.query.includes('SUM(IIF')) {
+              standingsQueries(spec)
+              const rankingRows = candidates.filter(row => ['casual-cup-best', WITHDRAWN_CUP_RANK].includes(row.kind) &&
+                row.car === spec.parameters.find(param => param.name === '@car')?.value)
+              const time = Number(spec.parameters.find(param => param.name === '@time')?.value)
+              return { resources: [{ entrants: rankingRows.length, faster: rankingRows.filter(row => Number(row.timeMs) < time).length }] }
+            }
+            return { resources: name === 'records' ? []
               : candidates.filter(row => row.kind === 'cup-podium-candidate' && row.status === 'pending' &&
                 Number(row.week) <= Number(spec.parameters.find(param => param.name === '@closed')?.value)).slice(0, 25) }
           },
@@ -75,6 +80,7 @@ it('settles all finishers with ties and retains ranks after closed withdrawal', 
   expect(grants.size).toBe(0)
   expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(reward)
   records.set(key(board, first), { id: first, leaderboardId: board, car: weeklyCup(week).car, timeMs: 100, kind: WITHDRAWN_CUP_RANK })
+  expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'third', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'tied', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'fourth', week, 'normal', close)).toBe(weeklyCup(week).car + ':s1-common')
@@ -83,6 +89,20 @@ it('settles all finishers with ties and retains ranks after closed withdrawal', 
   expect(await settlePodium(config, 'wrong-car', week, 'normal', close)).toBeNull()
   expect(await settlePodium(config, 'missing', week, 'normal', close)).toBeNull()
   expect([...grants]).toEqual(['first:' + reward, 'third:' + reward, 'tied:' + reward])
+  expect(standingsQueries).toHaveBeenCalledTimes(5)
+  expect(records.size).toBe(6)
+  const query = standingsQueries.mock.calls[0]?.[0].query
+  expect(query).toContain('COUNT(1)')
+  expect(query).toContain('SUM(IIF(c.timeMs < @time, 1, 0))')
+})
+
+it('reads entrant and strict-faster counts together for each eligible settlement', async () => {
+  addResult('first', 100)
+  addResult('second', 200)
+  expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(weeklyCup(week).podiumReward)
+  expect(await settlePodium(config, 'second', week, 'normal', close)).toBe(weeklyCup(week).podiumReward)
+  expect(awards.get('second')).toMatchObject({ rank: 2, entrants: 2 })
+  expect(standingsQueries).toHaveBeenCalledTimes(2)
 })
 
 it('reconciles a registered candidate once, and never grants for completion without a published time', async () => {
