@@ -134,17 +134,23 @@ export class CupPracticeFlow {
       return true
     }
     if (!snapshot.result || this.state.cupPractice?.status !== 'racing') return true
-    const { track, setup, result } = snapshot
     const cup = run.definition.configuration.snapshot
-    const replay = track && result.outcome === 'finished' && result.playerTime !== null ? this.dependencies.race.creatorGhostChallenge?.(track, setup, true) : null
-    const ghost = track && replay ? decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision, replay },
-      cup.week, run.index, result.playerTime === null ? undefined : Math.round(result.playerTime * 1000), () => cup) : undefined
-    const valid = ghost && matchesRemoteCupGhostRevisions([ghost])
-    if (valid && ghost) run.rounds = [...run.rounds.slice(0, run.index), ghost]
+    const ghost = this.completedRoundGhost(run, snapshot)
+    if (ghost) run.rounds = [...run.rounds.slice(0, run.index), ghost]
     this.update({ ...this.state, paused: true, overlay: { type: 'results' },
-      cupPractice: { title: cup.title, round: run.index + 1, status: valid ? 'ready' : 'retry' },
-      notice: valid ? null : 'Complete this round with a valid replay before continuing.' })
+      cupPractice: { title: cup.title, round: run.index + 1, status: ghost ? 'ready' : 'retry' },
+      notice: ghost ? null : 'Complete this round with a valid replay before continuing.' })
     return true
+  }
+  private completedRoundGhost(run: PracticeRun, snapshot: RaceSessionSnapshot): WeeklyRoundGhost | undefined {
+    const { track, setup, result } = snapshot
+    if (!track || !setup || result?.outcome !== 'finished' || result.playerTime === null) return undefined
+    const replay = this.dependencies.race.creatorGhostChallenge?.(track, setup, true)
+    if (!replay) return undefined
+    const cup = run.definition.configuration.snapshot
+    const ghost = decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision, replay },
+      cup.week, run.index, Math.round(result.playerTime * 1000), () => cup)
+    return ghost && matchesRemoteCupGhostRevisions([ghost]) ? ghost : undefined
   }
   private async advance(): Promise<void> {
     const run = this.run
