@@ -4,6 +4,7 @@ import './adminAnalyticsRoutes.js'
 import './adminMarketRoutes.js'
 import './driverRaceRoutes.js'
 import './clientVersionRoutes.js'
+import type { CarId } from '../../../src/domain/carId.js'
 import { resolveFeaturedPaintCar } from './featuredPaintResolution.js'
 import { claimDriverLevel } from './driverProgressRepository.js'
 import './accountDeletionRoutes.js'
@@ -51,7 +52,8 @@ type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' |
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history'>, request: HttpRequest,
-  config: ApiConfig, userId: string, now: number): Promise<ProgressResponse> {
+  config: ApiConfig, userId: string, context: { now: number; featured: CarId }): Promise<ProgressResponse> {
+  const { now, featured } = context
   if (action === 'inventory') return { progress: await ensurePaintLedger(config, userId, now) }
   const body = await readBody(request)
   switch (action) {
@@ -69,12 +71,11 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
       return { progress: (await changeProgressWithReceipt(config, userId, current => acknowledgeRacerCard(current, body), undefined, now)).progress }
     case 'claim': {
       const claim = decodeQuestClaim(body)
-      const featured = await resolveFeaturedPaintCar(config, now)
       return changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim, featured),
         { type: 'quest-reward', sourceId: `quest:${claim.period}:${claim.periodId}:${claim.reward}` }, now)
     }
     case 'driver-claim':
-      return claimDriverLevel(config, userId, body.level, now)
+      return claimDriverLevel(config, userId, body.level, now, featured)
     case 'paint-convert': {
       const command = decodePaintConversion(body)
       return changeProgressWithReceipt(config, userId, current => exchangePaint(current, command),
@@ -97,8 +98,8 @@ function paintHistoryCursor(request: HttpRequest): number | undefined {
   return before
 }
 
-function progressionResponse(userId: string, progress: Awaited<ReturnType<typeof resolveProgress>>['progress'], transaction: Awaited<ReturnType<typeof resolveProgress>>['transaction'], now: number) {
-  return { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
+function progressionResponse(userId: string, progress: Awaited<ReturnType<typeof resolveProgress>>['progress'], transaction: Awaited<ReturnType<typeof resolveProgress>>['transaction'], now: number, featured: CarId) {
+  return { userId, progress: progress ? publicProgress(refreshProgress(progress, now), featured) : null,
         ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
         ...(transaction ? { transaction } : {}),
         ...(progress?.communityPolicyAcceptance ? { acceptedCommunityPolicyVersion: progress.communityPolicyAcceptance.version } : {}),
@@ -124,8 +125,9 @@ export function handler(action: Action) {
       if (action === 'paint-history') {
         return response(200, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
-      const { progress, transaction } = await resolveProgress(action, request, config, userId, now)
-      return response(200, progressionResponse(userId, progress, transaction, now), origin)
+      const featured = await resolveFeaturedPaintCar(config, now)
+      const { progress, transaction } = await resolveProgress(action, request, config, userId, { now, featured })
+      return response(200, progressionResponse(userId, progress, transaction, now, featured), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
