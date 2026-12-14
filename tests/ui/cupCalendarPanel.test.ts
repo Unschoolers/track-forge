@@ -38,3 +38,24 @@ it('clears stale data and displays a failed refresh explicitly', async () => {
   expect(panel.element.querySelectorAll('.admin-calendar-slot')).toHaveLength(0)
   expect(panel.element.textContent).toContain('Calendar unavailable')
 })
+
+it('offers a replacement draft for an unlocked current manifest, never for a legacy current Cup', async () => {
+  const select = vi.fn()
+  const initial = calendar()
+  const request = vi.fn<() => Promise<AdminCupCalendar>>(async () => ({ ...initial, slots: initial.slots.map((slot, index) =>
+    index === 0 ? { ...slot, admission: 'open' as const } : slot) }))
+  const panel = createCupCalendarPanel(request, () => true, select)
+  await panel.refresh()
+  const current = panel.element.querySelector('.admin-calendar-slot')
+  expect(current?.textContent).toContain('Prepare replacement draft')
+  current?.querySelector('button')?.click()
+  expect(select).toHaveBeenCalledWith(new Date(week * 86400000).toISOString().slice(0, 10))
+  request.mockResolvedValueOnce({ ...initial, slots: initial.slots.map((slot, index) =>
+    index === 0 ? { ...slot, admission: 'legacy' as const } : slot) })
+  await panel.refresh()
+  const refreshed = panel.element.querySelectorAll('.admin-calendar-slot')
+  expect(refreshed).toHaveLength(8)
+  expect(refreshed[0]?.textContent).toContain('Active legacy event cannot be safely replaced yet.')
+  expect(refreshed[0]?.querySelector('button')).toBeNull()
+  expect(refreshed[1]?.querySelector('button')).not.toBeNull()
+})

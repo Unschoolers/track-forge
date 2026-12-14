@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { isCarId, type CarId } from '../../../src/domain/carId.js'
 import { WEEKLY_EVENTS, compileWeeklyEvents, validCupReward, type CupReward, type WeeklyEventDefinition } from '../../../src/domain/race/weeklyEvents.js'
 import type { ApiConfig } from './config.js'
@@ -60,7 +61,7 @@ export function cupDraftRevision(definition: WeeklyEventDefinition, tracks: read
   return hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
 }
 
-export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication): Promise<CupDraft> {
+export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication, activeReplacement = false): Promise<CupDraft> {
   const body = object(input)
   enforceDraftByteLimit(body, 'Cup draft exceeds the combined 1.5 MB upload limit.')
   const { title, date, car, eventId } = body
@@ -68,13 +69,15 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
       !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isCarId(car))
     throw new HttpError(400, 'Enter a title, unique event ID, Monday UTC date and featured car.')
   const startsAt = Date.parse(`${date}T00:00:00Z`)
-  if (!Number.isFinite(startsAt) || startsAt <= now || startsAt > now + 366 * DAY) throw new HttpError(400, 'Choose a future Monday within one year.')
+  const replacingCurrent = activeReplacement && startsAt === weeklyCupId(now) * DAY
+  if (!Number.isFinite(startsAt) || (!replacingCurrent && startsAt <= now) || startsAt > now + 366 * DAY)
+    throw new HttpError(400, 'Choose a future Monday within one year or an unlocked current Cup.')
   const extraReward = reward(body.extraReward, car)
   // Reject occupied dates and IDs before expensive track validation.
   const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
     trackIds: ['official-draft-one', 'official-draft-two', 'official-draft-three'] as const,
     ...(extraReward ? { extraReward } : {}) }
-  try { compileWeeklyEvents([...WEEKLY_EVENTS, candidate]) }
+  try { compileWeeklyEvents([...WEEKLY_EVENTS.filter(event => !replacingCurrent || event.date !== date), candidate]) }
   catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
   const tracks = await prepareTracks(body.tracks, validate)
   const trackIds = tracks.map(track => `official-event-${track.revision}`)
