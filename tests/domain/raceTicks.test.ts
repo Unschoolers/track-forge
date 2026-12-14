@@ -93,7 +93,12 @@ describe('fixed race ticks', () => {
 
     const snapshot = captureRaceSnapshot(first)
     expect(snapshot.phase).toBe('finished')
-    expect(snapshot.vehicles[0]).toMatchObject({ lap: 1, finishedAt: snapshot.elapsed })
+    const finishedAt = snapshot.vehicles[0]?.finishedAt
+    expect(snapshot.vehicles[0]?.lap).toBe(1)
+    expect(finishedAt).toBeGreaterThan(snapshot.elapsed - 1 / 60)
+    expect(finishedAt).toBeLessThanOrEqual(snapshot.elapsed)
+    expect(events.find(event => event.type === 'vehicle-finished' && event.vehicleId === playerId)).toMatchObject({ time: finishedAt })
+    expect(events.find(event => event.type === 'gate-crossed' && event.vehicleId === playerId && event.gate === 4)).toMatchObject({ time: finishedAt })
     expect(snapshot.vehicles[1]?.finishedAt).toBeNull()
     expect(events.flatMap((event) =>
       event.type === 'gate-crossed' && event.vehicleId === playerId ? [event.gate] : [],

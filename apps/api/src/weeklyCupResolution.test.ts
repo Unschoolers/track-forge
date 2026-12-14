@@ -1,0 +1,46 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
+import type { ApiConfig } from './config.js'
+import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManifest.js'
+import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
+import { admitConfiguredCupResult, cupConfigurationResolver, resolveCupConfiguration } from './weeklyCupResolution.js'
+
+vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(), lockCupForResult: vi.fn() }))
+const config = {} as ApiConfig
+const week = WEEKLY_CUP_START + 14
+const bundled = weeklyCup(week)
+const changed = { ...bundled, title: 'Alternate Cup' }
+const manifest = { ...historicalCupManifest(week), snapshot: changed, revision: cupSnapshotRevision(changed),
+  admission: 'open' as const, _etag: '1' }
+
+beforeEach(() => { vi.resetAllMocks() })
+
+it('uses the exact selected revision and refuses to resolve unrelated weeks', async () => {
+  vi.mocked(readCupManifest).mockResolvedValue(manifest)
+  const resolved = await resolveCupConfiguration(config, week)
+  expect(resolved).toMatchObject({ source: 'published', revision: manifest.revision, snapshot: changed })
+  expect(cupConfigurationResolver(resolved)(week)).toEqual(changed)
+  expect(() => cupConfigurationResolver(resolved)(week + 7)).toThrow('Unexpected Cup resolution week')
+})
+
+it('preserves existing bundled and migrated historical definitions', async () => {
+  const seeded = historicalCupManifest(week)
+  vi.mocked(readCupManifest).mockResolvedValueOnce(undefined).mockResolvedValueOnce({ ...seeded, _etag: '1' })
+  const legacy = await resolveCupConfiguration(config, week)
+  expect(legacy.source).toBe('bundled')
+  expect(await resolveCupConfiguration(config, week)).toEqual(legacy)
+  await admitConfiguredCupResult(config, legacy, undefined, bundled.startsAt)
+  expect(lockCupForResult).not.toHaveBeenCalled()
+  vi.mocked(readCupManifest).mockRejectedValueOnce(new Error('Storage unavailable'))
+  await expect(resolveCupConfiguration(config, week)).rejects.toThrow('Storage unavailable')
+})
+
+it('rejects stale and revisionless published results before touching the admission fence', async () => {
+  vi.mocked(readCupManifest).mockResolvedValue(manifest)
+  const resolved = await resolveCupConfiguration(config, week)
+  await expect(admitConfiguredCupResult(config, resolved, undefined, bundled.startsAt)).rejects.toMatchObject({ status: 426 })
+  await expect(admitConfiguredCupResult(config, resolved, 'a'.repeat(64), bundled.startsAt)).rejects.toMatchObject({ status: 409 })
+  expect(lockCupForResult).not.toHaveBeenCalled()
+  await admitConfiguredCupResult(config, resolved, manifest.revision, bundled.startsAt)
+  expect(lockCupForResult).toHaveBeenCalledWith(config, week, manifest.revision, bundled.startsAt)
+})

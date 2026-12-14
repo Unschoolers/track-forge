@@ -16,6 +16,8 @@ export interface CircuitCup {
   /** Frozen on starting a cup; legacy four-round cups omit this field. */
   readonly trackIds?: readonly string[]
   readonly weeklyId?: number
+  /** Exact configuration observed before starting an online solo Cup. */
+  readonly weeklyRevision?: string
   /** Frozen ruleset; absent on legacy AI weekly checkpoints. */
   readonly solo?: true
   readonly showBestGhost?: true // Legacy checkpoint only.
@@ -138,7 +140,7 @@ export function cupPublicationOwner(cup: CircuitCup): string | undefined {
 
 /** The server is idempotent per account/category. Identical submissions need only one pending entry. */
 export function cupPublicationKey(cup: CircuitCup): string {
-  return JSON.stringify([cupPublicationOwner(cup) ?? null, completedCupSubmission(cup)])
+  return JSON.stringify([cupPublicationOwner(cup) ?? null, completedCupSubmission(cup), ...(cup.weeklyRevision ? [cup.weeklyRevision] : [])])
 }
 
 export function pendingCupPublications(progress: CupProgress | undefined): readonly CircuitCup[] {

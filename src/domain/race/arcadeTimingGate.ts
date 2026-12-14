@@ -78,18 +78,34 @@ function confirmedGateBypass(race: RaceState, previous: RaceVehicle, vehicle: Ra
     (!race.path.closed && finish || clearlyBeyondGate(race.path, position, vehicle, race.reversed))
 }
 
+function clearGridApproachAfterStartCrossing(
+  race: RaceState,
+  previous: RaceVehicle,
+  vehicle: RaceVehicle,
+  onRoad: boolean,
+  wasOnRoad: () => boolean,
+): RaceVehicle {
+  if (!previous.gridApproach || !onRoad || !wasOnRoad()) return vehicle
+  const crossing = roadGateCrossingFraction(
+    race.path, previous, vehicle, race.startPathIndex,
+    { roadRadius: timingGateCrossingRadius(ROAD_GEOMETRY.onRoadRadius, true), reversed: race.reversed, roadEnvelopeRadius: ROAD_GEOMETRY.onRoadRadius },
+  )
+  return crossing === undefined ? vehicle : { ...vehicle, gridApproach: false }
+}
+
 export function advanceArcadeTimingGate(
   race: RaceState,
   previous: RaceVehicle,
   vehicle: RaceVehicle,
-  { elapsed, onRoad, wasOnRoad, onCrossing }: {
-    elapsed: number; onRoad: boolean; wasOnRoad: () => boolean; onCrossing?: ((fraction: number) => void) | undefined
+  { elapsed, tickSeconds = 0, onRoad, wasOnRoad, onCrossing }: {
+    elapsed: number; tickSeconds?: number | undefined; onRoad: boolean; wasOnRoad: () => boolean; onCrossing?: ((fraction: number) => void) | undefined
   },
 ): { vehicle: RaceVehicle; missedCheckpoint: RaceState['missedCheckpoint'] } {
   const { path, reversed } = race
   const missedCheckpoint = previous.player ? race.missedCheckpoint : previous.missedCheckpoint
   const count = path.points.length
   if (count < 2 || previous.finishedAt !== null) return { vehicle, missedCheckpoint }
+  vehicle = clearGridApproachAfterStartCrossing(race, previous, vehicle, onRoad, wasOnRoad)
   // Sweep the same physical motion through consecutive gates in chronological
   // order, including tightly spaced authored stripes in a single tick.
   let gate = previous.nextSector
@@ -107,7 +123,8 @@ export function advanceArcadeTimingGate(
     pending = undefined
     if (finish) {
       const lap = previous.lap + 1
-      return { vehicle: { ...vehicle, lap, nextSector: 1, finishedAt: lap >= race.totalLaps ? elapsed : null }, missedCheckpoint: undefined }
+      const crossingTime = elapsed - (1 - crossing) * tickSeconds
+      return { vehicle: { ...vehicle, lap, nextSector: 1, finishedAt: lap >= race.totalLaps ? crossingTime : null }, missedCheckpoint: undefined }
     }
     gate++
   }

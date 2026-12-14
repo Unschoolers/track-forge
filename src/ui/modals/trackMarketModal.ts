@@ -1,5 +1,5 @@
 import type { Friend } from '@/domain/progression/friends'
-import type { RankedPublication } from '@/application/race/rankedRaceFlow'
+import type { MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
 import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import { createCommunityConsent } from '@/ui/components/communityConsent'
 import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
@@ -43,7 +43,7 @@ function normalizeSearch(value: string): string {
 }
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
-  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication) => Promise<void>, challengeCreator?: (friend: Friend) => void): HTMLElement {
+  importCopy: (request: MarketplaceImportRequest) => Promise<void>, challengeCreator?: (friend: Friend) => void): HTMLElement {
   const frame = createModalFrame('Discover', 'Community circuits', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
@@ -487,13 +487,13 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           status.textContent = 'Circuit updated. Review the refreshed listing before trying again.'
           return
         }
+        const request = { content: downloaded.content, owner: accountId, epoch, isCurrent: current, shortCode: downloaded.shortCode }
         if (intent === 'race') {
-          if (marketClient.snapshot()?.rankedRacingAllowed) {
-            await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode, 'race',
-              { trackId: downloaded.trackId, revision: downloaded.revision })
-          } else await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode, 'race')
+          const publication = marketClient.snapshot()?.rankedRacingAllowed
+            ? { trackId: downloaded.trackId, revision: downloaded.revision } : undefined
+          await importCopy({ ...request, intent, ...(publication ? { publication } : {}) })
         } else {
-          await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode)
+          await importCopy(request)
           if (current()) status.textContent = 'Imported a read-only copy to your library.'
         }
       }, true)

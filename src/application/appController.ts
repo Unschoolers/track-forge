@@ -1,6 +1,5 @@
 import { MasteryRecommendations } from '@/application/progression/masteryRecommendations'
 import { DriverRaceFlow } from '@/application/progression/driverRaceFlow'
-import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
 import { GarageFlow } from '@/application/race/garageFlow'
 import { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
@@ -27,7 +26,7 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import { TrackLibraryService } from '@/application/library/trackLibraryService'
 import { TrackLibraryFlow } from '@/application/library/trackLibraryFlow'
-import { TrackLibraryTransactions } from '@/application/library/trackLibraryTransactions'
+import { TrackLibraryTransactions, type MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type TrackId } from '@/domain/model'
@@ -311,8 +310,8 @@ export class AppController {
     return this.transactions.importIncomingTrack(content)
   }
 
-  importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void> {
-    return this.transactions.importMarketplaceTrack(content, owner, epoch, isCurrent, shortCode, intent, publication)
+  importMarketplaceTrack(request: MarketplaceImportRequest): Promise<void> {
+    return this.transactions.importMarketplaceTrack(request)
   }
 
   importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, messageId: string): Promise<void> {

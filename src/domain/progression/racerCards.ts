@@ -22,6 +22,8 @@ export interface RacerCardAward {
   readonly rank: number
   readonly entrants: number
   readonly revealed: boolean
+  /** Server-issued revision for awards from a published configuration. */
+  readonly cupRevision?: string
 }
 
 export function racerCardRarity(rank: number, entrants: number): RacerCardRarity {
@@ -40,19 +42,24 @@ export function awardOutfit(award: RacerCardAward): string {
   return racerCardOutfit(award.car, racerCardRarity(award.rank, award.entrants))
 }
 
+function validAwardCup(week: number, car: CarId, revision: unknown): boolean {
+  return revision === undefined ? car === weeklyCup(week).car :
+    typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)
+}
+
 export function decodeRacerCardAwards(raw: unknown): RacerCardAward[] | undefined {
   if (!Array.isArray(raw) || raw.length > 4096) return undefined
   const result: RacerCardAward[] = []
   const weeks = new Set<number>()
   for (const item of raw) {
     if (!item || typeof item !== 'object') return undefined
-    const { week, car, rank, entrants, revealed } = item as Record<string, unknown>
+    const { week, car, rank, entrants, revealed, cupRevision } = item as Record<string, unknown>
     if (!isWeeklyCupId(week) || week < PODIUM_CUP_START || weeks.has(week) ||
-        !isCarId(car) || car !== weeklyCup(week).car ||
+        !isCarId(car) || !validAwardCup(week, car, cupRevision) ||
         typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank < 1 ||
         typeof entrants !== 'number' || !Number.isSafeInteger(entrants) || entrants < rank ||
         typeof revealed !== 'boolean') return undefined
-    result.push({ week, car, rank, entrants, revealed })
+    result.push({ week, car, rank, entrants, revealed, ...(typeof cupRevision === 'string' ? { cupRevision } : {}) })
     weeks.add(week)
   }
   return result

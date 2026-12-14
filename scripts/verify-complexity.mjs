@@ -23,11 +23,14 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/application/multiplayer/nearbyRace.ts',
   'src/application/race/raceFeedback.ts',
   'src/application/race/raceResultRecorder.ts',
   'src/application/race/rankedRaceFlow.ts',
   'src/application/progression/personalSyncReconciliation.ts',
   'src/infrastructure/feedback/webAudioAdapter.ts',
+  'src/application/library/trackLibraryTransactions.ts',
+  'src/ui/uiHost.ts',
 ]
 
 function sourceFiles(paths = []) {

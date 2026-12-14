@@ -464,6 +464,7 @@ describe('water race contact', () => {
       vehicleId: 'player',
       reason: 'water',
     }))
+    expect(result.events.some((event) => event.type === 'gate-crossed' && event.vehicleId === 'player')).toBe(false)
     expect(
       result.events.some(
         (event) =>
