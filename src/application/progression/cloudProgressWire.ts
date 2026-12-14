@@ -27,7 +27,7 @@ import type { DeviceSessionDiagnostics } from './deviceSession'
 import type { CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintTransaction, paintConversionSourceId, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
-import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
+import { canonicalOwnedOutfits, canonicalOutfit, defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
@@ -503,16 +503,16 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
   const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
   if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
-  const ownedOutfits: string[] = value.ownedOutfits
+  const ownedOutfits = canonicalOwnedOutfits(value.ownedOutfits)
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
-  const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, ownedOutfits)
+  const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, value.ownedOutfits)
   if (!avatarRewards) return undefined
   const career = decodeOptionalProgressMetadata(value)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
-    ...(avatarRewards.length ? { avatarRewards } : {}),
+    ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
     ...(isVintageSkinState(value.vintageSkin) ? { vintageSkin: value.vintageSkin } : {}),
     revision: value.revision, legacyImported: value.legacyImported }

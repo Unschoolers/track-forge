@@ -95,7 +95,7 @@ function cupPreview(feature: SeasonalFeature<'weekly-cup'>, reveal: Reveal): HTM
     const control = button('Simulate #' + rank, 'lab-cup-' + feature.id + '-' + rank, () => {
       const reward = weeklyPlacementReward(cup.week, rank, 100)
       const card = cardRewardReveal(reward.award, true)
-      result.textContent = card.rarity + ' card' + (reward.podiumOutfitId ? ' · Podium avatar' : '') + (reward.skinId ? ' · ' + reward.skinId : '')
+      result.textContent = card.rarity + ' card' + (reward.skinId ? ' · ' + reward.skinId : '')
       reveal(card, control)
     }, 'tf-menu-action')
     control.setAttribute('aria-label', 'Simulate place ' + rank + ' in ' + event.title)

@@ -4,14 +4,23 @@ import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 export type OutfitSelection = Readonly<Partial<Record<CarId, string>>>
 export const MAX_COLLECTIBLE_OUTFITS = 128
 
+export const LEGENDARY_RACER_SUFFIX = 's1-legendary'
 export function defaultOutfit(car: CarId): string { return car + ':default' }
+export function legendaryOutfit(car: CarId): string { return car + ':' + LEGENDARY_RACER_SUFFIX }
 export const PODIUM_AVATAR_FEATURE = {
   kind: 'podium-avatar', id: 'podium-racer',
   definition: { suffix: 'podium-racer', topRank: 3, rarity: 'Legendary' },
   preview: { description: 'Worldwide Weekly Cup podium reward; cosmetic avatar.' },
 } as const satisfies SeasonalFeature<'podium-avatar'>
 export function podiumOutfit(car: CarId): string { return car + ':' + PODIUM_AVATAR_FEATURE.definition.suffix }
-export function qualifiesForPodiumAvatar(rank: number): boolean { return rank <= PODIUM_AVATAR_FEATURE.definition.topRank }
+/** Keep the legacy podium ID for immutable Cup snapshots and old ownership records only. */
+export function canonicalOutfit(id: string): string {
+  const car = outfitCar(id)
+  return car && id === podiumOutfit(car) ? legendaryOutfit(car) : id
+}
+export function canonicalOwnedOutfits(owned: readonly string[]): string[] {
+  return [...new Set(owned.filter(id => !isRetiredParticipationOutfit(id)).map(canonicalOutfit))]
+}
 export function isRetiredParticipationOutfit(id: unknown): boolean {
   return typeof id === 'string' && /^(blue|red|green|yellow):world-cup-racer$/.test(id)
 }
@@ -28,14 +37,15 @@ export function isCollectibleOutfit(id: unknown): id is string {
 }
 
 export function canEquipOutfit(car: CarId, id: unknown, owned: readonly string[]): id is string {
-  return !isRetiredParticipationOutfit(id) && outfitCar(id) === car && (id === defaultOutfit(car) || (typeof id === 'string' && owned.includes(id)))
+  return typeof id === 'string' && !isRetiredParticipationOutfit(id) && outfitCar(id) === car &&
+    (id === defaultOutfit(car) || owned.some(value => canonicalOutfit(value) === canonicalOutfit(id)))
 }
 
 /** The account has one avatar. Canonical order resolves legacy multi-equipped saves only. */
 export function equippedAvatar(selection: OutfitSelection | undefined, owned: readonly string[]): { car: CarId; outfitId: string } | undefined {
   for (const car of CAR_IDS) {
     const outfitId = selection?.[car]
-    if (outfitId !== defaultOutfit(car) && canEquipOutfit(car, outfitId, owned)) return { car, outfitId }
+    if (outfitId !== defaultOutfit(car) && canEquipOutfit(car, outfitId, owned)) return { car, outfitId: canonicalOutfit(outfitId) }
   }
   return undefined
 }
@@ -46,7 +56,7 @@ export function equippedOutfit(selection: OutfitSelection | undefined, car: CarI
 }
 
 export function availableOutfits(car: CarId, owned: readonly string[]): string[] {
-  return [defaultOutfit(car), ...owned.filter(id => isCollectibleOutfit(id) && !isRetiredParticipationOutfit(id) && outfitCar(id) === car)]
+  return [defaultOutfit(car), ...canonicalOwnedOutfits(owned).filter(id => isCollectibleOutfit(id) && outfitCar(id) === car)]
 }
 
 export function defaultOutfitSelections(selection: OutfitSelection | undefined, owned: readonly string[]): Record<CarId, string> {

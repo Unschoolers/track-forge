@@ -7,7 +7,7 @@ import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { changeProgress } from './repository.js'
-import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin, type PlayerProgress } from './progress.js'
+import { grantRacerCard, grantVintageSkin, type PlayerProgress } from './progress.js'
 import type { VehicleSkinId } from '../../../src/domain/progression/vehicleSkins.js'
 import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
 
@@ -76,10 +76,9 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => {
     const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
     const next = grantRacerCard(current, award)
-    const podium = reward.podiumOutfitId ? grantCollectibleOutfit(next, reward.podiumOutfitId) : next
-    return reward.skinId ? skinGrants[reward.skinId](podium) : podium
+    return reward.skinId ? skinGrants[reward.skinId](next) : next
   })))
-  return reward.podiumOutfitId ?? reward.cardOutfitId
+  return reward.cardOutfitId
 }
 
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {

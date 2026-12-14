@@ -1,5 +1,5 @@
 import type { CarId } from '../../../src/domain/carId.js'
-import { equippedAvatar, podiumOutfit } from '../../../src/domain/progression/outfits.js'
+import { equippedAvatar, legendaryOutfit, podiumOutfit } from '../../../src/domain/progression/outfits.js'
 import { RACER_CARD_RARITIES, awardOutfit, racerCardOutfit } from '../../../src/domain/progression/racerCards.js'
 import type { CupRacerAvatar } from '../../../src/domain/race/cupLeaderboard.js'
 import { normalizeDisplayName } from '../../../src/domain/track/trackCreator.js'
@@ -24,7 +24,9 @@ export function selectCupAvatar(progress: PlayerProgress): CupRacerAvatar | unde
   const { car, outfitId } = selected
   const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
   if (rarity && progress.racerCards?.some(card => card.revealed && awardOutfit(card) === outfitId)) return { car, rarity }
-  if (outfitId === podiumOutfit(car)) return { car, rarity: 'Common' }
+  // Legacy podium ownership is an entitlement to the same Legendary artwork.
+  if (outfitId === legendaryOutfit(car) && (progress.ownedOutfits.includes(podiumOutfit(car)) ||
+      !progress.racerCards?.some(card => awardOutfit(card) === outfitId))) return { car, rarity: 'Legendary' }
   const reward = publicProgress(progress).avatarRewards?.find(item => item.outfitId === outfitId)
   return reward ? { car, rarity: reward.rarity } : undefined
 }

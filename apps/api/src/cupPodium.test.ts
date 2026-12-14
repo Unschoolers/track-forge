@@ -9,6 +9,7 @@ import { readCupLifecycle } from './cupLifecycleStore.js'
 import { newCupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManifest.js'
+import { awardOutfit } from '../../../src/domain/progression/racerCards.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
@@ -70,7 +71,7 @@ beforeEach(() => {
     } as unknown as ReturnType<typeof cosmosContainer>
   })
   vi.mocked(grantVintageSkin).mockImplementation(progress => { grants.add(progress.userId + ':vintage'); return progress })
-  vi.mocked(grantRacerCard).mockImplementation((progress, award) => { awards.set(progress.userId, award); return progress })
+  vi.mocked(grantRacerCard).mockImplementation((progress, award) => { awards.set(progress.userId, award); grants.add(progress.userId + ':' + awardOutfit(award)); return progress })
   vi.mocked(grantCollectibleOutfit).mockImplementation((progress, id) => { grants.add(progress.userId + ':' + id); return progress })
   vi.mocked(changeProgress).mockImplementation(async (_config, owner, fn) => fn({ userId: owner } as Parameters<typeof fn>[0]))
 })
@@ -82,7 +83,7 @@ it('settles all finishers with ties and retains ranks after closed withdrawal', 
   addResult('third', 300)
   addResult('tied', 300)
   addResult('fourth', 301)
-  const reward = weeklyCup(week).podiumReward
+  const reward = weeklyCup(week).car + ':s1-legendary'
   await expect(settlePodium(config, 'first', week, 'normal', close - 1)).rejects.toThrow('finalized')
   expect(grants.size).toBe(0)
   expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(reward)
@@ -95,7 +96,7 @@ it('settles all finishers with ties and retains ranks after closed withdrawal', 
   expect(awards.get('fourth')).toMatchObject({ rank: 5, entrants: 5 })
   expect(await settlePodium(config, 'wrong-car', week, 'normal', close)).toBeNull()
   expect(await settlePodium(config, 'missing', week, 'normal', close)).toBeNull()
-  expect([...grants]).toEqual(['first:' + reward, 'third:' + reward, 'tied:' + reward])
+  expect([...grants]).toEqual(['first:' + reward, 'third:' + reward, 'tied:' + reward, 'fourth:' + weeklyCup(week).car + ':s1-common'])
   expect(standingsQueries).toHaveBeenCalledTimes(5)
   expect(records.size).toBe(6)
   const query = standingsQueries.mock.calls[0]?.[0].query
@@ -106,8 +107,8 @@ it('settles all finishers with ties and retains ranks after closed withdrawal', 
 it('reads entrant and strict-faster counts together for each eligible settlement', async () => {
   addResult('first', 100)
   addResult('second', 200)
-  expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(weeklyCup(week).podiumReward)
-  expect(await settlePodium(config, 'second', week, 'normal', close)).toBe(weeklyCup(week).podiumReward)
+  expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(weeklyCup(week).car + ':s1-legendary')
+  expect(await settlePodium(config, 'second', week, 'normal', close)).toBe(weeklyCup(week).car + ':s1-legendary')
   expect(awards.get('second')).toMatchObject({ rank: 2, entrants: 2 })
   expect(standingsQueries).toHaveBeenCalledTimes(2)
 })
@@ -140,7 +141,7 @@ it('grants the skin only for the Vintage podium, not the regular Yellow Cup', as
       const id = digest(JSON.stringify(['casual-cup-best', partition, owner]))
       records.set(key(partition, id), { id, kind: 'casual-cup-best', leaderboardId: partition, timeMs: (i + 1) * 100, car: event.car })
     }
-    await expect(settlePodium(config, 'one', eventWeek, 'normal', event.endsAt + 300000)).resolves.toBe(event.podiumReward)
+    await expect(settlePodium(config, 'one', eventWeek, 'normal', event.endsAt + 300000)).resolves.toBe(event.car + ':s1-legendary')
     await settlePodium(config, 'four', eventWeek, 'normal', event.endsAt + 300000)
   }
   expect(grantVintageSkin).toHaveBeenCalledTimes(1)
@@ -160,7 +161,7 @@ it('settles the persisted featured car and records the published revision on the
   vi.mocked(readCupManifest).mockResolvedValue(manifest)
   addResult('remote-winner', 200, 'green')
   addResult('bundled-car', 100, 'blue')
-  expect(await settlePodium(config, 'remote-winner', week, 'normal', close)).toBe('green:podium-racer')
+  expect(await settlePodium(config, 'remote-winner', week, 'normal', close)).toBe('green:s1-legendary')
   expect(awards.get('remote-winner')).toMatchObject({ car: 'green', week, rank: 1, entrants: 1, cupRevision: manifest.revision })
   expect(await settlePodium(config, 'bundled-car', week, 'normal', close)).toBeNull()
 })
@@ -199,7 +200,7 @@ it('recovers a lost Vintage grant acknowledgement without duplicating the podium
     expect(await reconcilePodiumCandidates(config, owner, now)).toBe(0)
     const inventory = inventories.get(owner)
     expect(inventory?.racerCards).toEqual([{ week: event.week, car: 'yellow', rank: index + 1, entrants: 4, revealed: false }])
-    expect(inventory?.ownedOutfits).toEqual(index < 3 ? ['yellow:s1-legendary', 'yellow:podium-racer'] : ['yellow:s1-common'])
+    expect(inventory?.ownedOutfits).toEqual(index < 3 ? ['yellow:s1-legendary'] : ['yellow:s1-common'])
     expect(inventory?.vintageSkin).toBe(index < 3 ? 'owned' : undefined)
   }
 })
