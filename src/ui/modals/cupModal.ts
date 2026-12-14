@@ -88,14 +88,19 @@ function cupMenuView(state: AppSnapshot): CupMenuView | undefined {
   return state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined)
 }
 
+function activeMenu(candidate: AppSnapshot['weeklyCupMenu'], now: number, nominal: number) {
+  if (candidate?.status === 'ready') {
+    const window = candidate.configuration.effectiveWindow ?? candidate.configuration.snapshot
+    return now >= window.startsAt && now < window.endsAt ? candidate : undefined
+  }
+  return candidate?.week === nominal ? candidate : undefined
+}
+
 function cupMenuContent(state: AppSnapshot) {
   const view = cupMenuView(state)
   const now = Date.now()
   const nominal = weeklyCupId(now)
-  const candidate = state.weeklyCupMenu
-  const window = candidate?.status === 'ready' ? candidate.configuration.effectiveWindow ?? candidate.configuration.snapshot : undefined
-  const menu = window ? (now >= window.startsAt && now < window.endsAt ? candidate : undefined) :
-    candidate?.week === nominal ? candidate : undefined
+  const menu = activeMenu(state.weeklyCupMenu, now, nominal)
   const verified = menu?.status === 'ready' ? menu : undefined
   const weekId = verified?.week ?? nominal
   const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow } :
