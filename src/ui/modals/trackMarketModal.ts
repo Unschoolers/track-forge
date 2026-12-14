@@ -3,20 +3,20 @@ import type { MarketplaceImportRequest } from '@/application/library/trackLibrar
 import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import { createCommunityConsent } from '@/ui/components/communityConsent'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
-import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, PublicTrackListing, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { TrackValidationResult } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from './modalFrame'
 import { createMarketOperations, errorMessage } from './trackMarketOperations'
 import { MarketSafety } from './trackMarketSafety'
 import { createMarketCard } from './trackMarketCard'
-import { createMarketFilters, createMarketSearch } from './trackMarketFilters'
+import { MarketCatalog } from './trackMarketCatalog'
+import { createMarketToolbar } from './trackMarketToolbar'
 
 function accountMessage(client: CloudProgressPort | undefined): string {
   return client?.snapshot()?.userId ? 'Marketplace unavailable for this account. Check your connection and app version.'
@@ -44,119 +44,24 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const marketClient = client
   const listPublicTracks = client.listPublicTracks.bind(client)
   const downloadPublicTrack = client.downloadPublicTrack.bind(client)
-  const toolbar = createUiSurface('div', 'market-toolbar')
-  const tabs = element('div', 'market-sort')
-  tabs.setAttribute('role', 'group')
-  tabs.setAttribute('aria-label', 'Sort public tracks')
   const list = element('div', 'track-list market-list')
   list.setAttribute('aria-label', 'Public tracks')
-  let sort: PublicTrackSort = 'top'
-  let cursor: string | undefined
-  let searchQuery = ''
-  let filters: PublicTrackFilters = {}
-  let creator: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined
-  let pageIndex = 0
-  let pageStarts: (string | undefined)[] = [undefined]
-  const items: PublicTrackListing[] = []
   const epoch = client.accountEpoch?.()
   const current = () => frame.overlay.isConnected && client.snapshot()?.userId === accountId &&
     client.snapshot()?.trackBackupsAllowed === true && client.accountEpoch?.() === epoch
   const { run, isBusy } = createMarketOperations(frame.overlay, status, current, render)
-  const load = async (next?: string) => {
-    const page = await listPublicTracks(next, sort, searchQuery, { ...filters, ...(creator ? { creatorOf: creator.trackId } : {}) })
-    if (!current()) throw new Error('Account or screen changed.')
-    items.splice(0, items.length, ...page.items)
-    cursor = page.cursor
-    status.textContent = items.length ? '' : cursor ? 'No tracks on this page. Tap Next to continue.' : searchQuery ? 'No circuits or creators match your search.' : 'No public tracks yet.'
-  }
-  function resetCatalog(): void {
-    cursor = undefined
-    resetPagination()
-    items.length = 0
-  }
-  function resetPagination(): void {
-    pageIndex = 0
-    pageStarts = [undefined]
-  }
-  const changeCreator = (next: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined) => {
-    if (isBusy() || !current()) return
-    creator = next
-    resetCatalog()
-    frame.body.scrollTop = 0
-    run(() => load())
-  }
-  const clearCreator = createMenuAction('All creators', 'market-clear-creator', () => changeCreator(undefined))
-  const creatorLabel = element('strong', 'market-creator-label')
-  const creatorScope = element('div', 'market-creator-scope')
-  creatorScope.append(creatorLabel, clearCreator)
-  const changeSort = (next: PublicTrackSort) => {
-    if (isBusy() || sort === next) return
-    sort = next
-    resetCatalog()
-    run(() => load())
-  }
-  const top = button('Top', 'market-sort-top', () => changeSort('top'), 'setup-choice')
-  const latest = button('New', 'market-sort-new', () => changeSort('new'), 'setup-choice')
-  tabs.append(top, latest)
-  const refresh = iconAction('Refresh circuits', 'refresh', 'market-list', () => run(async () => {
-    await load()
-    resetPagination()
-  }), 'track-library-search-toggle')
-  const pageLabel = element('span', 'market-page-label')
-  const previous = createMenuAction('Previous', 'market-previous', () => run(async () => {
-    if (pageIndex === 0) return
-    await load(pageStarts[pageIndex - 1])
-    pageIndex--
-    frame.body.scrollTop = 0
-  }))
-  const more = createMenuAction('Next', 'market-more', () => run(async () => {
-    if (!cursor) return
-    const next = cursor
-    await load(next)
-    pageStarts = [...pageStarts.slice(0, pageIndex + 1), next]
-    pageIndex++
-    frame.body.scrollTop = 0
-  }))
-  const pagination = createUiSurface('nav', 'market-pagination')
-  pagination.setAttribute('aria-label', 'Marketplace pages')
-  pagination.append(previous, pageLabel, more)
-  const search = createMarketSearch(next => {
-    if (isBusy() || !current() || searchQuery === next) return
-    searchQuery = next
-    resetCatalog()
-    run(() => load())
-  }, () => isBusy())
-  const filterControls = createMarketFilters(next => {
-    if (isBusy() || !current() || JSON.stringify(filters) === JSON.stringify(next)) return
-    filters = next
-    resetCatalog()
-    run(() => load())
-  }, () => isBusy())
+  const catalog = new MarketCatalog(listPublicTracks, current, status)
+  const toolbar = createMarketToolbar({ frame, catalog, run, isBusy, current })
   const safety = new MarketSafety({
     client: marketClient, list, status, current, isBusy, run, render,
-    isCreatorScoped: () => Boolean(creator), changeCreator,
-    clearItems: () => { items.length = 0 }, resetPages: resetPagination, reload: () => load(), challengeCreator,
+    isCreatorScoped: () => Boolean(catalog.creator), changeCreator: toolbar.changeCreator,
+    clearItems: () => { catalog.items.length = 0 }, resetPages: () => catalog.resetPagination(), reload: () => catalog.load(), challengeCreator,
   })
-  toolbar.append(tabs, refresh, search.toggle, filterControls.toggle, search.row, filterControls.root)
-  frame.body.append(toolbar, creatorScope, status, list, pagination)
+  frame.body.append(toolbar.toolbar, toolbar.creatorScope, status, list, toolbar.pagination)
   safety.mount(frame.body)
   function render(): void {
-    creatorScope.hidden = !creator
-    creatorLabel.textContent = creator ? `Circuits by ${creator.author}` : ''
-    clearCreator.disabled = isBusy()
-    search.update(isBusy())
-    filterControls.update(isBusy(), Object.keys(filters).length > 0)
-    for (const [control, key] of [[top, 'top'], [latest, 'new']] as const) {
-      control.classList.toggle('active', sort === key)
-      control.setAttribute('aria-pressed', String(sort === key))
-      control.disabled = isBusy()
-    }
-    refresh.disabled = isBusy()
+    toolbar.update()
     safety.renderBlocked()
-    pagination.hidden = pageIndex === 0 && !cursor
-    previous.disabled = isBusy() || pageIndex === 0
-    more.disabled = isBusy() || !cursor
-    pageLabel.textContent = `Page ${pageIndex + 1}`
     renderCards()
   }
   function downloadItem(item: PublicTrackListing, intent: 'race' | 'save'): void {
@@ -165,8 +70,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         if (!current()) throw new Error('Download cancelled because the account or screen changed.')
         if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
         if (downloaded.revision !== item.revision) {
-          await load()
-          resetPagination()
+          await catalog.refresh()
           frame.body.scrollTop = 0
           refreshCatalog()
           status.textContent = 'Circuit updated. Review the refreshed listing before trying again.'
@@ -188,25 +92,19 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       if (!marketClient.votePublicTrack) throw new Error('Track voting unavailable.')
       const updated = await marketClient.votePublicTrack(item.trackId, item.revision, next)
       if (!current()) throw new Error('Account or screen changed.')
-      const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
-      if (index >= 0) items[index] = updated
-      // Top is server-ranked, not a client sort of a partially loaded page.
-      if (sort === 'top') {
-        await load()
-        resetPagination()
-      } else status.textContent = ''
+      await catalog.acceptVote(updated)
     })
   }
   function renderCards(): void {
-    list.replaceChildren(...items.map(item => createMarketCard(item, {
-      busy: isBusy(), changeCreator: creator ? undefined : changeCreator, download: downloadItem,
+    list.replaceChildren(...catalog.items.map(item => createMarketCard(item, {
+      busy: isBusy(), changeCreator: catalog.creator ? undefined : toolbar.changeCreator, download: downloadItem,
       vote: marketClient.votePublicTrack ? voteItem : undefined,
       safety: safety.available() ? item => safety.controls(item) : undefined,
       expanded: safety.expanded(item.trackId),
     })))
   }
   render()
-  queueMicrotask(() => run(() => load()))
+  queueMicrotask(() => run(() => catalog.load()))
   return frame.overlay
 }
 
