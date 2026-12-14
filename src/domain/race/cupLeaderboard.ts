@@ -27,7 +27,7 @@ export function isWeeklyCupId(value: unknown): value is number {
 }
 export function weeklyCupId(now: number): number { return periodIds(now).weekly }
 /** Resolve a week against an explicit calendar; the bundled catalog is the legacy default. */
-export function weeklyCup(week: number, calendar = weeklyCalendar) {
+export function resolveWeeklyCupFromCalendar(week: number, calendar: typeof weeklyCalendar) {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Weekly Cup week.')
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
   const event = calendar.eventAt(week)
@@ -38,6 +38,8 @@ export function weeklyCup(week: number, calendar = weeklyCalendar) {
     title: event?.title ?? 'Weekly World Cup', extraReward: event?.extraReward,
     reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
+export function weeklyCup(week: number) { return resolveWeeklyCupFromCalendar(week, weeklyCalendar) }
+
 export type WeeklyCupSnapshot = ReturnType<typeof weeklyCup>
 export type ResolveWeeklyCup = (week: number) => WeeklyCupSnapshot
 
