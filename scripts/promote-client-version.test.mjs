@@ -81,3 +81,26 @@ test('an incomplete higher published build still prevents downgrading the latest
   const incomplete = publishedRelease('android-build-3674-1', { assets: [] })
   assert.equal(canPromoteClientRelease([[current, incomplete]], current.tag_name), false)
 })
+
+test('first Play promotion accepts only the explicit unreleased state and verifies the published minimum', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'play-policy-'))
+  try {
+    writeFileSync(join(dir, 'az'), `#!/bin/bash\nif [[ "$*" == *"config appsettings list"* ]]; then if [[ -f "$PROMOTION_STATE" ]]; then echo 10050; fi; elif [[ "$*" == *"config appsettings set"* && "$*" == *"TRACKFORGE_MIN_PLAY_VERSION_CODE=10050"* ]]; then touch "$PROMOTION_STATE"; else exit 1; fi\n`, { mode: 0o755 })
+    writeFileSync(join(dir, 'curl'), `#!/bin/bash\nif [[ "$*" == *"OPTIONS"* ]]; then printf '%s\\r\\n' 'Access-Control-Allow-Headers: authorization,x-trackforge-client'; elif [[ "$*" == *"X-TrackForge-Client:"* ]]; then if [[ -f "$PROMOTION_STATE" ]]; then echo '{"required":false,"minimum":"10050"}'; else echo "$INITIAL_POLICY"; fi; else echo '{"required":true}'; fi\n`, { mode: 0o755 })
+    const state = join(dir, 'promoted')
+    const run = (channel, version, initial) => spawnSync('bash', ['scripts/promote-client-version.sh', channel, version], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, APP_NAME: 'trackforge-api-prod',
+        RESOURCE_GROUP: 'test', TRACKFORGE_API_URL: 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net',
+        PROMOTION_STATE: state, INITIAL_POLICY: JSON.stringify(initial) },
+    })
+    const outdated = run('play', '10050', { required: true, minimum: '10051' })
+    assert.notEqual(outdated.status, 0)
+    assert.match(outdated.stderr, /Published client is not accepted/)
+    const wrongChannel = run('github', '4040.1', { required: true, unreleased: true })
+    assert.notEqual(wrongChannel.status, 0)
+    assert.match(wrongChannel.stderr, /Published client is not accepted/)
+    const first = run('play', '10050', { required: true, unreleased: true })
+    assert.equal(first.status, 0, first.stderr)
+    assert.match(first.stdout, /Published play minimum: 10050/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

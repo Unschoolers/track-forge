@@ -182,6 +182,7 @@ export class PlayUpdateProvider implements UpdateProvider {
     if (!response.ok) throw new Error(`Update check failed (HTTP ${response.status}).`)
     const value: unknown = await response.json()
     if (!value || typeof value !== 'object' || !('required' in value) || typeof value.required !== 'boolean') throw new Error('Invalid update response.')
+    if ('unreleased' in value && value.unreleased === true) throw new Error('Google Play online services are not released yet.')
     if (!value.required) return null
     if (!('minimum' in value) || typeof value.minimum !== 'string' || !/^[1-9]\d{0,9}$/.test(value.minimum) ||
         Number(value.minimum) <= this.versionCode) throw new Error('Invalid Play minimum version.')

@@ -13,8 +13,8 @@ it.each(['github/3648.2', 'github/3648.10', 'github/3649.1', 'play/10050', 'play
   expect(clientVersion(header, minimums).required).toBe(false)
 })
 
-it('does not compare independent release channels or enforce an unpublished minimum', () => {
-  expect(clientVersion('play/1', { github: '3648.2' }).required).toBe(false)
+it('keeps release channels independent and identifies an unreleased Play channel', () => {
+  expect(clientVersion('play/1', { github: '3648.2' })).toEqual({ required: true, unreleased: true })
   expect(clientVersion('github/1.1', { play: '10050' }).required).toBe(false)
   expect(clientVersion(null, {}).required).toBe(false)
   expect(() => clientVersion('github/3648.2', { github: 'garbage' })).toThrow('Invalid release policy.')
@@ -24,4 +24,15 @@ it('returns HTTP 426 for an old client at the authenticated API boundary', () =>
   vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '3648.2')
   const request = new HttpRequest({ method: 'GET', url: 'https://example.test', headers: { 'x-trackforge-client': 'github/3648.1' } })
   expect(() => requireCurrentClient(request)).toThrow(expect.objectContaining({ status: 426 }))
+})
+
+it('blocks unreleased Play online access without affecting GitHub APK or EXE, then enforces the first real Play minimum', () => {
+  vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '4040.1')
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  const requestFor = (header: string) => new HttpRequest({ method: 'GET', url: 'https://example.test', headers: { 'x-trackforge-client': header } })
+  expect(() => requireCurrentClient(requestFor('github/4040.1'))).not.toThrow()
+  expect(() => requireCurrentClient(requestFor('play/10050'))).toThrow(expect.objectContaining({ status: 503 }))
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '10050')
+  expect(() => requireCurrentClient(requestFor('play/10049'))).toThrow(expect.objectContaining({ status: 426 }))
+  expect(() => requireCurrentClient(requestFor('play/10050'))).not.toThrow()
 })

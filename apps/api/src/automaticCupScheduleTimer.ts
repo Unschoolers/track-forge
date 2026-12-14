@@ -2,10 +2,13 @@ import { app, type InvocationContext, type Timer } from '@azure/functions'
 import { getConfig } from './config.js'
 import { cupPublicationReleasePolicy } from './cupPublicationRelease.js'
 import { maintainAutomaticCups } from './automaticCupSchedule.js'
+import { archiveLegacyCupClosure } from './legacyCupClosure.js'
 
 export async function automaticCupScheduleTimer(_timer: Timer, context: InvocationContext): Promise<void> {
   if (!cupPublicationReleasePolicy()) return
-  const ensured = await maintainAutomaticCups(getConfig())
+  const config = getConfig()
+  await archiveLegacyCupClosure(config, Date.now())
+  const ensured = await maintainAutomaticCups(config)
   if (ensured) context.log('Automatic Cup schedule checked', { futureWeeks: ensured })
 }
 
