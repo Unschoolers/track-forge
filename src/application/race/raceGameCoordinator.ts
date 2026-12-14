@@ -18,7 +18,7 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { courseIdentity, timeMedal, promotedTimeMedal } from './raceRecords'
-import { recordCupResult, retryCupRace, type CircuitCup } from './circuitCup'
+import { recordCupResult, retryCupRace, cupWeeklyResolver, type CircuitCup } from './circuitCup'
 import { raceSetupFromPreferences, withFreshStartGrid } from './raceSetup'
 
 interface RaceGameDependencies {
@@ -119,7 +119,7 @@ export class RaceGameCoordinator {
     const track = snapshot.track
     const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, snapshot.setup, true)
     const ghost = decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision ?? track.updatedAt, replay },
-      cup.weeklyId, cup.index, cup.rounds[cup.index]?.find(driver => driver.id === 'player')?.finishTimeMs)
+      cup.weeklyId, cup.index, cup.rounds[cup.index]?.find(driver => driver.id === 'player')?.finishTimeMs, cupWeeklyResolver(cup))
     const rounds = [...(cup.roundGhosts ?? Array.from({ length: cup.index }, () => null))].slice(0, cup.index)
     return { ...cup, roundGhosts: [...rounds, ghost ?? null] }
   }
