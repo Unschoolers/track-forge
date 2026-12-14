@@ -234,7 +234,9 @@ export interface CloudProgressPort {
   cupRank?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse>
   moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,
     action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void>
+
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[], cupRevision?: string): Promise<CupMutationResult>
+
   weeklyCupConfiguration?(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration>
   weeklyCupCourse?(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null>

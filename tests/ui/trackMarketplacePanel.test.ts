@@ -211,7 +211,7 @@ it('offers Race as the primary circuit action and keeps a separate save-only act
 
   expect(root.querySelector('[data-action="market-race-' + mine.trackId + '"]')).toBeNull()
   control(root, race).click()
-  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded', '123', undefined, expect.any(Function), 'A0Z19', 'race'))
+  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith({ content: 'downloaded', owner: '123', epoch: undefined, isCurrent: expect.any(Function), shortCode: 'A0Z19', intent: 'race' }))
   expect(cloud.downloadPublicTrack).toHaveBeenCalledOnce()
 })
 
@@ -232,7 +232,7 @@ it.each(['market-race-', 'market-download-'])('refreshes a changed publication b
   expect(control(root, action).hasAttribute('aria-disabled')).toBe(false)
   control(root, action).click()
   await vi.waitFor(() => expect(importCopy).toHaveBeenCalledOnce())
-  expect(importCopy.mock.calls[0]).toContain('updated content')
+  expect(importCopy).toHaveBeenCalledWith(expect.objectContaining({ content: 'updated content' }))
 })
 
 it('downloads through the existing import path and ignores a late response after close', async () => {
@@ -240,7 +240,7 @@ it('downloads through the existing import path and ignores a late response after
   const download = 'market-download-' + other.trackId
   await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
   control(root, download).click()
-  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded', '123', undefined, expect.any(Function), 'A0Z19'))
+  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith({ content: 'downloaded', owner: '123', epoch: undefined, isCurrent: expect.any(Function), shortCode: 'A0Z19' }))
   await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
   let finish!: (item: PublicTrackListing & { content: string }) => void
   cloud.downloadPublicTrack.mockImplementation(() => new Promise(resolve => { finish = resolve }))

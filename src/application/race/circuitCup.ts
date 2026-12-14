@@ -19,7 +19,9 @@ export interface CircuitCup {
   readonly weeklyId?: number
   /** Exact configuration observed before starting an online solo Cup. */
   readonly weeklyRevision?: string
+
   readonly weeklyConfiguration?: WeeklyCupConfiguration
+
   /** Frozen ruleset; absent on legacy AI weekly checkpoints. */
   readonly solo?: true
   readonly showBestGhost?: true // Legacy checkpoint only.

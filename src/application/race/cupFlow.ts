@@ -1,6 +1,8 @@
+
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+
 import { compatibleWeeklyCupRevision } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -409,9 +411,11 @@ case 'cup-discard-publication': {
     const controller = new AbortController()
     this.weeklyStart = controller
     this.update({ ...this.state, weeklyCupLoading: true, notice: null })
+
     try { await task(controller, overlay) }
     catch (error) {
       if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not load the Weekly Cup.' })
+
     } finally {
       if (this.weeklyStart === controller) {
         this.weeklyStart = undefined
@@ -419,6 +423,7 @@ case 'cup-discard-publication': {
       }
     }
   }
+
 
   private async fetchWeeklyConfiguration(cloud: CloudProgressPort, week: number, signal: AbortSignal): Promise<WeeklyCupConfiguration> {
     const configuration = await cloud.weeklyCupConfiguration?.(week, signal)
@@ -480,6 +485,7 @@ case 'cup-discard-publication': {
       this.resumeValidatedCheckpoint(cup)
     })
   }
+
 
   private assertWeeklyStartIdentity(week: number, owner: string, epoch: number | undefined, cloud: CloudProgressPort): void {
     if (this.weeklyOwner() !== owner || cloud.accountEpoch?.() !== epoch || week !== weeklyCupId(Date.now())) {

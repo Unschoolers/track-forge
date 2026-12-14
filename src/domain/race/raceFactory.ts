@@ -183,6 +183,7 @@ function createStartGrid(options: CreateRaceOptions, aiCars: readonly CarId[], o
               (['cautious', 'steady', 'opportunist'] as const)[index - 1]),
       aiPace: index === 0 ? 1 : raceRivalPace(index - 1),
       pathIndex: placement.pathIndex,
+      ...(!open ? { gridApproach: true } : {}),
       ...(index === 0 ? { lastRoadContactIndex: placement.pathIndex } : {}),
       pathDistance: options.path.points[placement.pathIndex]?.distance ?? 0,
       z: roadSurface.height,
