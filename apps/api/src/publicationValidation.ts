@@ -36,6 +36,7 @@ export interface PrivateTrackInspection {
 }
 
 interface ValidatorModule {
+  prepareCupCourse(content: string, id: string): Promise<{ valid: true; content: string } | { valid: false; reason: string }>
   extractRetiredReplay(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<RetiredReplayExtraction>
   verifyPrivateTrackRetirement(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<InboxRetirementProof | undefined>
   resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>): Record<string, InboxRetirementProof>
@@ -77,4 +78,8 @@ export async function resolvePrivateRetirements(entries: Readonly<Record<string,
 
 export async function extractRetiredReplay(source: string, target: string, owner: string, sourceKey: string, targetKey: string) {
   return (await validator()).extractRetiredReplay(source, target, owner, sourceKey, targetKey)
+}
+
+export async function prepareCupCourse(content: string, id: string) {
+  return (await validator()).prepareCupCourse(content, id)
 }

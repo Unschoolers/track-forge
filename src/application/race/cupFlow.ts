@@ -1,4 +1,5 @@
-import { decodeWeeklySubmissionGhosts } from '@/domain/race/weeklyCupGhost'
+import { compatibleWeeklyCupRevision } from '@/application/race/weeklyCupCompatibility'
+import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
@@ -363,15 +364,15 @@ case 'cup-discard-publication': {
     this.weeklyStart = controller
     this.update({ ...this.state, weeklyCupLoading: true, notice: null })
     try {
+      const configuration = await cloud.weeklyCupConfiguration?.(week, controller.signal)
+      if (!this.weeklyStartCurrent(controller, overlay)) return
+      const revision = configuration ? compatibleWeeklyCupRevision(week, configuration) : undefined
       const leader = await cloud.weeklyLeaderGhost(week, controller.signal)
       if (!this.weeklyStartCurrent(controller, overlay)) return
-      if (this.weeklyOwner() !== owner || cloud.accountEpoch?.() !== epoch || week !== weeklyCupId(Date.now())) throw new Error('Account or week changed. Retry the Weekly Cup.')
-      if (leader?.rounds.some(round => {
-        const track = this.cupTrack(round.trackId)
-        return !track || (track.raceRevision ?? track.updatedAt) !== round.revision
-      })) throw new Error('The leader uses a different track revision. Update the game.')
+      this.assertWeeklyStartIdentity(week, owner, epoch, cloud)
+      this.assertWeeklyLeaderTracks(leader)
       this.preCupTrack = this.state.currentTrack
-      this.launchCupRace({ ...createSoloWeeklyCup(week, owner), leaderGhost: leader })
+      this.launchCupRace({ ...createSoloWeeklyCup(week, owner), leaderGhost: leader, ...(revision ? { weeklyRevision: revision } : {}) })
     } catch (error) {
       if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not download the leader ghost.' })
     } finally {
@@ -380,6 +381,19 @@ case 'cup-discard-publication': {
         this.update({ ...this.state, weeklyCupLoading: false })
       }
     }
+  }
+
+  private assertWeeklyStartIdentity(week: number, owner: string, epoch: number | undefined, cloud: CloudProgressPort): void {
+    if (this.weeklyOwner() !== owner || cloud.accountEpoch?.() !== epoch || week !== weeklyCupId(Date.now())) {
+      throw new Error('Account or week changed. Retry the Weekly Cup.')
+    }
+  }
+
+  private assertWeeklyLeaderTracks(leader: WeeklyLeaderGhost | null): void {
+    if (leader?.rounds.some(round => {
+      const track = this.cupTrack(round.trackId)
+      return !track || (track.raceRevision ?? track.updatedAt) !== round.revision
+    })) throw new Error('The leader uses a different track revision. Update the game.')
   }
 
   /** Finish is the explicit publication intent. The result is durable before the request starts. */
