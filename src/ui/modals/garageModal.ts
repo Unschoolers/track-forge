@@ -5,9 +5,8 @@ import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCard
 import { createRacerReveal, createRewardReveal } from '@/ui/components/racerReveal'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import { playerPerformanceValues } from '@/domain/race/playerTuning'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
-  PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerAttribute, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
+  PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID } from '@/domain/progression/vehicleSkins'
 import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
@@ -22,10 +21,7 @@ import { element, button, createUiSurface } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { renderGarageRacerCollection } from './garageRacerCollection'
-
-const labels: Record<PlayerAttribute, string> = {
-  speed: 'Top speed', acceleration: 'Acceleration', handling: 'Handling', braking: 'Braking', offroad: 'Off-road',
-}
+import { createGarageTuningPanel } from './garageTuningPanel'
 
 type GarageTab = 'performance' | 'paint' | 'collection' | 'outfits' | 'history' | 'reactions'
 const refreshers = new WeakMap<HTMLElement, (snapshot: QuestSnapshot | undefined, notice: string | null) => void>()
@@ -96,48 +92,13 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const role = element('p', 'garage-car-role')
   const description = element('p', 'garage-car-description')
   hero.append(art, title, role, description)
-  const panel = createUiSurface('section', 'garage-stat-panel')
-  panel.setAttribute('aria-label', 'Player tuning points')
-  const heading = element('div', 'garage-budget')
-  const count = element('strong', 'garage-budget-count')
-  count.setAttribute('aria-live', 'polite')
-  const budgetDetails = element('div', 'garage-budget-details')
-  const tuneContext = element('span', 'garage-tune-context')
-  const budgetHelp = element('span', 'garage-budget-help')
-  budgetDetails.append(tuneContext, element('span', 'garage-budget-label', 'Points available'), budgetHelp)
-  heading.append(budgetDetails, count)
-  panel.append(heading, element('p', 'garage-budget-help', 'Physics parameters · u = simulation unit'))
-  const rows = PLAYER_ATTRIBUTES.map(attribute => {
-    const row = element('div', 'garage-stat-row')
-    const label = element('span', 'garage-stat-label', labels[attribute])
-    const value = element('strong', 'garage-stat-value')
-    const meter = element('span', 'garage-stat-meter')
-    meter.setAttribute('aria-hidden', 'true')
-    const segments = Array.from({ length: PLAYER_STAT_MAX }, () => element('span'))
-    meter.append(...segments)
-    const change = (delta: number) => {
-      const next = draft[selected][attribute] + delta
-      if (next < PLAYER_STAT_MIN || next > PLAYER_STAT_MAX || (delta > 0 && remaining(selected) === 0)) return
-      draft[selected] = { ...draft[selected], [attribute]: next }
-      update()
-    }
-    const minus = createMenuAction('−', 'garage-minus-' + attribute, () => change(-1))
-    const plus = createMenuAction('+', 'garage-plus-' + attribute, () => change(1))
-    minus.setAttribute('aria-label', 'Decrease ' + labels[attribute])
-    plus.setAttribute('aria-label', 'Increase ' + labels[attribute])
-    row.append(label, meter, minus, value, plus)
-    panel.append(row)
-    return { attribute, label, minus, plus, value, segments }
+  const tuning = createGarageTuningPanel((attribute, delta) => {
+    const next = draft[selected][attribute] + delta
+    if (next < PLAYER_STAT_MIN || next > PLAYER_STAT_MAX || (delta > 0 && remaining(selected) === 0)) return
+    draft[selected] = { ...draft[selected], [attribute]: next }
+    update()
   })
-  const tuningDetails = element('details', 'garage-tune-details')
-  tuningDetails.append(element('summary', undefined, 'Numeric details'))
-  const detailRows = new Map<PlayerAttribute, HTMLElement>()
-  for (const attribute of PLAYER_ATTRIBUTES) {
-    const detail = element('p', 'garage-tune-detail')
-    detailRows.set(attribute, detail)
-    tuningDetails.append(detail)
-  }
-  panel.append(tuningDetails, element('p', 'garage-meter-legend', 'Factory points · added points · removed factory points'))
+  const panel = tuning.element
   const modeTabs = element('nav', 'garage-mode-tabs')
   modeTabs.setAttribute('aria-label', 'Garage customization')
   const performanceTab = createMenuAction('Tune', 'garage-performance-tab', () => setTab('performance'))
@@ -386,10 +347,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       activeTab === 'reactions' ? '' : paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
   }
 
-  function update(): void {
-    paintTab.hidden = collectionTab.hidden = !paintSnapshot
-    if (!paintSnapshot && activeTab !== 'performance' && activeTab !== 'outfits' && activeTab !== 'reactions') { clearHistory(); activeTab = 'performance' }
-    function updateVehicleArtwork(): void {
+  function updateVehicleArtwork(): void {
     const spec = CAR_SPECS[selected]
     const equipped = getCarPaint(paintSnapshot?.ledger.paintGarage, selected).equipped
     const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
@@ -418,7 +376,6 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     title.textContent = vintage ? 'Vintage 1920' : spec.name
     role.textContent = spec.role
     description.textContent = spec.description
-    tuneContext.textContent = spec.name + ' · ' + spec.role
     for (const [car, choice] of choices) {
       choice.setAttribute('aria-pressed', String(car === selected))
       const free = remaining(car)
@@ -427,48 +384,13 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       choice.dataset.draftState = changed(car) ? 'edited' : 'ready'
       choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : changed(car) ? 'edited' : 'ready'}`)
     }
-    }
+  }
+
+  function update(): void {
+    paintTab.hidden = collectionTab.hidden = !paintSnapshot
+    if (!paintSnapshot && activeTab !== 'performance' && activeTab !== 'outfits' && activeTab !== 'reactions') { clearHistory(); activeTab = 'performance' }
     updateVehicleArtwork()
-    function updateStatRows(): void {
-    const available = remaining(selected)
-    count.textContent = String(available)
-    count.setAttribute('aria-label', `${available} of ${PLAYER_STAT_BUDGET} points available`)
-    budgetHelp.textContent = available > 0 ? 'Spend or keep your remaining points.' : 'Remove a point to redistribute it.'
-    count.dataset.available = String(available > 0)
-    const stats = playerPerformanceValues(selected, draft[selected])
-    const readouts = {
-      speed: `${Math.round(stats.speed)} u/s`,
-      acceleration: `${Math.round(stats.acceleration * 10) / 10} u/s²`,
-      handling: stats.handling.toFixed(2),
-      braking: stats.braking.toFixed(2),
-      offroad: `${Math.round(stats.offroad)} u/s`,
-    }
-    const factoryStats = playerPerformanceValues(selected, DEFAULT_PLAYER_BUILDS[selected])
-    const factoryReadouts = {
-      speed: `${Math.round(factoryStats.speed)} u/s`,
-      acceleration: `${Math.round(factoryStats.acceleration * 10) / 10} u/s²`,
-      handling: factoryStats.handling.toFixed(2),
-      braking: factoryStats.braking.toFixed(2),
-      offroad: `${Math.round(factoryStats.offroad)} u/s`,
-    }
-    for (const { attribute, label, minus, plus, value, segments } of rows) {
-      label.textContent = labels[attribute]
-      const detail = detailRows.get(attribute)
-      if (detail) detail.textContent = `${labels[attribute]} · Factory ${factoryReadouts[attribute]} · Current ${readouts[attribute]}`
-      const points = draft[selected][attribute]
-      const factory = DEFAULT_PLAYER_BUILDS[selected][attribute]
-      value.textContent = String(points)
-      value.setAttribute('aria-label', labels[attribute] + ': ' + points + ' of ' + PLAYER_STAT_MAX + ', factory ' + factory)
-      minus.disabled = points <= PLAYER_STAT_MIN
-      plus.disabled = points >= PLAYER_STAT_MAX || available <= 0
-      for (const [index, segment] of segments.entries()) {
-        segment.classList.toggle('filled', index < points && index < factory)
-        segment.classList.toggle('added', index >= factory && index < points)
-        segment.classList.toggle('removed', index >= points && index < factory)
-      }
-    }
-    }
-    updateStatRows()
+    tuning.update(selected, draft[selected], remaining(selected))
     const edits = CAR_IDS.filter(changed).length
     updateCollectionTabs()
     updateReactionPanel()
