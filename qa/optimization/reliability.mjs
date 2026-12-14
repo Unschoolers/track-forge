@@ -304,7 +304,6 @@ async function searchReliability({ current, crossCurrent, baseline, crossBaselin
     const result = metrics(current)
     if (!changed || (result.dnf === 0 && result.recoveries === 0 && result.errors === 0)) break
   }
-  return { current, crossCurrent }
 }
 
 async function runReliabilitySearch(baseline, baselineMetrics) {
@@ -334,7 +333,7 @@ async function runReliabilitySearch(baseline, baselineMetrics) {
       crossCurrent = seedCross
       console.log('RELIABILITY_RESUME ' + JSON.stringify({ profiles, metrics: metrics(current) }))
     }
-    ;({ current, crossCurrent } = await searchReliability({ current, crossCurrent, baseline, crossBaseline, profiles, history }))
+    await searchReliability({ current, crossCurrent, baseline, crossBaseline, profiles, history })
   }
   // Re-run the selected full roster together, including cases not changed in
   // the coordinate search, and evaluate every rival against the frozen start.
