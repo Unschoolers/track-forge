@@ -19,7 +19,7 @@ import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeLiveEventProgress, decodeProgress } from './cloudProgressWire'
+import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
@@ -314,23 +314,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const epoch = this.generation
     const result = await this.accountRequest(`events/${encodeURIComponent(eventId)}/claim`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    }, async response => {
-      const raw: unknown = await response.json()
-      if (!object(raw)) throw new Error('Invalid live event claim response.')
-      const event = decodeLiveEventProgress(raw.event)
-      const transaction = decodePaintTransaction(raw.transaction)
-      const progress = decodeProgress(raw.progress)
-      if (!transaction || transaction.type !== 'live-event-reward' || !progress ||
-          transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}`) {
-        throw new Error('Invalid live event claim receipt.')
-      }
-      // A retry can recover a durable transaction after the server prunes expired events.
-      if ('event' in raw && (!event || event.id !== eventId || !event.claimed || event.count !== event.challenge.target ||
-          transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount)) {
-        throw new Error('Invalid live event claim receipt.')
-      }
-      return { event: event ?? undefined, transaction, progress }
-    }, signal)
+    }, async response => decodeLiveEventClaim(await response.json(), eventId), signal)
     const account = this.account
     if (!account || account.userId !== owner || this.generation !== epoch) throw new Error('Account changed.')
     if (!account.progress || account.progress.revision <= result.progress.revision) this.account = { ...account, progress: result.progress }
