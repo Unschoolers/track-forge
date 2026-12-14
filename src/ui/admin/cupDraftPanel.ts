@@ -172,7 +172,9 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
           ((body.action === 'cancel-scheduled' || body.action === 'initialize-automatic') && result.week !== body.week) ||
           (body.action === 'initialize-automatic' && result.revision !== body.confirmed))
         throw new Error('Publication response could not be verified. Refresh the calendar.')
-      status.textContent = body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
+      if (body.action === 'rename-published' && (result.revision !== body.revision || result.week !== body.week || !('title' in result) || result.title !== body.title))
+        throw new Error('Title update could not be verified. Refresh the calendar.')
+      status.textContent = body.action === 'rename-published' ? 'Cup title updated.' : body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
         body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.'
       await Promise.all([load(), calendar?.refresh()])
     })

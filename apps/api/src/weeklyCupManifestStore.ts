@@ -1,5 +1,5 @@
 import { isWeeklyCupId, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
-import { decodeCupSnapshot, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeCupSnapshot, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
@@ -37,6 +37,7 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
       row.kind !== 'weekly-cup-manifest' || row.schemaVersion !== 1 || row.ttl !== -1 ||
       !['open', 'locked', 'closed'].includes(row.admission) || !row._etag || row.revision !== cupSnapshotRevision(snapshot))
     throw new Error('Invalid stored Cup manifest.')
+  if (row.displayTitle !== undefined && !validCupDisplayTitle(row.displayTitle)) throw new Error('Invalid stored Cup display title.')
   return { ...row, snapshot }
 }
 
@@ -132,4 +133,20 @@ export async function lockCupForResult(config: ApiConfig, week: number, revision
   if (row.admission !== 'open') throw new HttpError(409, 'This Cup is closed.')
   const { _etag: _, ...manifest } = row
   await compareAndSet(config, row, { ...manifest, admission: 'locked' })
+}
+
+/** A display-only correction is permitted even after results lock. CAS protects
+ * a concurrent replacement or score admission without rewriting the revision. */
+export async function renamePublishedCup(config: ApiConfig, body: Record<string, unknown>): Promise<CupManifest> {
+  const { week, revision, expectedTitle, title } = body
+  if (!isWeeklyCupId(week) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
+      typeof expectedTitle !== 'string' || !validCupDisplayTitle(title))
+    throw new HttpError(400, 'Confirm the existing title, exact Cup revision and new title (1–80 characters).')
+  const previous = await requireRevision(config, week, revision)
+  if (cupDisplayTitle(previous) !== expectedTitle) throw new HttpError(409, 'Cup title changed. Refresh the calendar.')
+  if (title === expectedTitle) return previous
+  const { _etag: _, ...manifest } = previous
+  const next = { ...manifest, displayTitle: title }
+  await compareAndSet(config, previous, next)
+  return next
 }

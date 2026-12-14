@@ -1,4 +1,5 @@
 import { decodeAdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
+import { cupDisplayTitle, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { confirmCupRelease } from './cupPublicationPreview'
 import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
 import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
@@ -25,7 +26,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const heading = element('div', 'admin-calendar-heading')
   heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : date + ' · UTC'),
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : 'neutral'))
-  card.append(heading, element('h3', '', cup.title),
+  card.append(heading, element('h3', '', cupDisplayTitle(configuration)),
     element('p', 'admin-car', CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.length + ' rounds'),
     element('p', 'admin-muted', 'Starts ' + new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'),
     element('p', 'admin-muted', 'Ends ' + new Date(configuration.effectiveWindow?.endsAt ?? cup.endsAt).toISOString().slice(0, 16).replace('T', ' · ') + ' UTC'),
@@ -37,12 +38,36 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   return card
 }
 
+function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, unknown>) => void) | undefined): HTMLElement | undefined {
+  if (!apply || slot.admission === 'legacy' || slot.admission === 'automatic') return
+  const configuration = slot.configuration
+  const expectedTitle = cupDisplayTitle(configuration)
+  const details = element('details')
+  const input = element('input', 'admin-announcement-input')
+  input.value = expectedTitle
+  input.maxLength = 80
+  const label = element('label', 'admin-announcement-field', 'Correct title')
+  label.append(input)
+  const save = button('Save title', 'admin-cup-rename', () => {
+    const title = input.value.trim()
+    if (!validCupDisplayTitle(title) || title === expectedTitle) return
+    if (window.confirm('Change Cup title to ' + title + '? Results and practice stay intact.'))
+      apply({ action: 'rename-published', week: configuration.snapshot.week, revision: configuration.revision, expectedTitle, title })
+  }, 'tf-menu-action')
+  save.disabled = true
+  input.addEventListener('input', () => {
+    save.disabled = !validCupDisplayTitle(input.value.trim()) || input.value.trim() === expectedTitle
+  })
+  details.append(element('summary', '', 'Edit title'), label, save)
+  return details
+}
+
 function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPolicy | null | undefined,
   cancel: ((body: Record<string, unknown>) => void) | undefined): (() => void) | undefined {
   if (!slot.cancelAvailable || !policy || !cancel) return undefined
   const { revision, snapshot } = slot.configuration
   return () => {
-    if (confirmCupRelease(policy, 'Cancel ' + snapshot.title + ' and restore the automatic rotation?'))
+    if (confirmCupRelease(policy, 'Cancel ' + cupDisplayTitle(slot.configuration) + ' and restore the automatic rotation?'))
       cancel({ action: 'cancel-scheduled', week: snapshot.week, revision, confirmed: revision,
         releasePolicy: policy, releaseVerified: true })
   }
@@ -65,9 +90,13 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       const calendar = decodeAdminCupCalendar(await request())
       if (!calendar) throw new Error('Invalid calendar response.')
       if (!current() || token !== generation) return
-      const cards = calendar.slots.map((slot, index) => slotCard(slot, index === 0,
-        calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car, selectDate,
-        cancellationAction(slot, calendar.releasePolicy, cancel)))
+      const cards = calendar.slots.map((slot, index) => {
+        const card = slotCard(slot, index === 0, calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car,
+          selectDate, cancellationAction(slot, calendar.releasePolicy, cancel))
+        const rename = renameEditor(slot, cancel)
+        if (rename) card.append(rename)
+        return card
+      })
       grid.replaceChildren(...cards)
       const upcoming = calendar.slots[1]
       if (advance && upcoming?.admission === 'open') {

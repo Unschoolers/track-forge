@@ -23,7 +23,7 @@ export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
   const previous = { snapshot, revision: current?.revision ?? cupSnapshotRevision(snapshot) }
   const plan = planEarlyCupAdvance(previous, next, now)
   if (!plan) throw new HttpError(409, 'The next Cup cannot be advanced at this time.')
-  return { plan, previousTitle: snapshot.title, nextTitle: next.snapshot.title,
+  return { plan, previousTitle: current?.displayTitle ?? snapshot.title, nextTitle: next.displayTitle ?? next.snapshot.title,
     previousCar: snapshot.car, nextCar: next.snapshot.car, rewards: 'normal-podium' as const,
     releasePolicy: cupAdvanceReleasePolicy(), ready: (!lifecycle || !reapUnstartedCupWriters(lifecycle.state, now).writers.length) && now < snapshot.endsAt - 300000 }
 }

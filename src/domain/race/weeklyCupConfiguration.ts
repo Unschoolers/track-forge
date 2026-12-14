@@ -15,10 +15,20 @@ export interface WeeklyCupConfiguration {
   readonly source: 'bundled' | 'published'
   readonly snapshot: CupSnapshot
   readonly effectiveWindow?: CupEffectiveWindow
+  /** Presentation only; the immutable snapshot and its revision are unchanged. */
+  readonly displayTitle?: string
 }
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function validCupDisplayTitle(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 80 &&
+    value === value.trim() && [...value].every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127)
+}
+export function cupDisplayTitle(configuration: Pick<WeeklyCupConfiguration, 'snapshot' | 'displayTitle'>): string {
+  return configuration.displayTitle ?? configuration.snapshot.title
 }
 
 function validTrackIds(value: unknown): value is string[] {
@@ -63,8 +73,10 @@ export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfigura
   if (!snapshot) return undefined
   const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot)
   if (value.effectiveWindow !== undefined && !effectiveWindow) return undefined
+  const displayTitle = value.displayTitle
+  if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
   return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: value.revision, source: value.source, snapshot,
-    ...(effectiveWindow ? { effectiveWindow } : {}) }
+    ...(effectiveWindow ? { effectiveWindow } : {}), ...(displayTitle === undefined ? {} : { displayTitle }) }
 }
 
 /** Canonical bytes used by the server to identify an exact ruleset.

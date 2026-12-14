@@ -1,3 +1,4 @@
+import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
@@ -103,7 +104,7 @@ function cupMenuContent(state: AppSnapshot) {
   const menu = activeMenu(state.weeklyCupMenu, now, nominal)
   const verified = menu?.status === 'ready' ? menu : undefined
   const weekId = verified?.week ?? nominal
-  const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow } :
+  const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow, title: cupDisplayTitle(verified.configuration) } :
     (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
   const extraReward = weekly?.extraReward
   const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
@@ -181,7 +182,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const count = cupRoundCount(checkpoint)
       const completed = checkpoint.rounds.length
       progress.append(element('span', 'cup-eyebrow', 'In progress'),
-        element('h3', 'cup-progress-title', checkpoint.weeklyConfiguration?.snapshot.title ?? cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
+        element('h3', 'cup-progress-title', checkpoint.weeklyConfiguration ? cupDisplayTitle(checkpoint.weeklyConfiguration) : cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
         element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
       const meter = element('div', 'cup-progress-meter')
       meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
