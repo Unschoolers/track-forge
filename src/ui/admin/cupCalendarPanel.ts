@@ -27,7 +27,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   card.append(heading, element('h3', '', cup.title),
     element('p', 'admin-car', CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.length + ' rounds'),
     element('p', 'admin-muted', 'Starts ' + date + ' · 00:00 UTC'),
-    element('p', 'admin-muted', 'Racer cards + podium' + (cup.extraReward ? ' · ' + VEHICLE_SKINS[cup.extraReward.skinId].label : '')))
+    element('p', 'admin-muted', 'Racer cards · Top 3 Legendary' + (cup.extraReward ? ' · ' + VEHICLE_SKINS[cup.extraReward.skinId].label : '')))
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
   if (admission === 'open' || (!active && admission === 'automatic')) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))

@@ -373,3 +373,11 @@ it('keeps the seasonal preview reward identity and podium tier after an early Cu
   panel.querySelector<HTMLButtonElement>('[data-action="lab-category-events"]')?.click()
   expect(panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')).not.toBeNull()
 })
+
+it('does not register a second podium avatar reward beside the Legendary card', () => {
+  const panel = createFeatureLabPanel([])
+  expect(panel.querySelector('[data-action^="lab-avatar-"]')).toBeNull()
+  expect(panel.querySelector('[data-action="lab-reveal-green:s1-legendary"]')).not.toBeNull()
+  expect(menuRacer({ ownedOutfits: ['green:podium-racer'], equippedOutfits: { green: 'green:podium-racer' } }))
+    .toEqual({ car: 'green', artwork: racerArtwork('green', 'Legendary') })
+})

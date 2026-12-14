@@ -3,7 +3,6 @@ import { CAR_IDS } from '../carId.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, racerCardOutfit } from './racerCards.js'
 import { VEHICLE_SKIN_FEATURES, type VehicleSkinId } from './vehicleSkins.js'
 import { WEEKLY_EVENT_FEATURES, WEEKLY_ROTATION_FEATURE } from '../race/weeklyEvents.js'
-import { PODIUM_AVATAR_FEATURE } from './outfits.js'
 import { RED_FURY_CHALLENGE, RED_FURY_CHALLENGE_ID } from './liveChallenge.js'
 import type { SeasonalFeature, SeasonalFeatureKind } from './seasonalFeature.js'
 
@@ -16,7 +15,6 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
   const sources = {
     'vehicle-skin': Object.values(VEHICLE_SKIN_FEATURES),
     'racer-card': RACER_CARD_RARITIES.map(rarity => RACER_CARD_FEATURES[rarity]),
-    'podium-avatar': [PODIUM_AVATAR_FEATURE],
     'weekly-cup': WEEKLY_EVENT_FEATURES,
     'weekly-rotation': [WEEKLY_ROTATION_FEATURE],
     'paint-boost': [WEEKLY_PAINT_BOOST_FEATURE],

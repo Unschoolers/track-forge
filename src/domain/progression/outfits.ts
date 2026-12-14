@@ -1,4 +1,3 @@
-import type { SeasonalFeature } from './seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
 export type OutfitSelection = Readonly<Partial<Record<CarId, string>>>
@@ -7,12 +6,7 @@ export const MAX_COLLECTIBLE_OUTFITS = 128
 export const LEGENDARY_RACER_SUFFIX = 's1-legendary'
 export function defaultOutfit(car: CarId): string { return car + ':default' }
 export function legendaryOutfit(car: CarId): string { return car + ':' + LEGENDARY_RACER_SUFFIX }
-export const PODIUM_AVATAR_FEATURE = {
-  kind: 'podium-avatar', id: 'podium-racer',
-  definition: { suffix: 'podium-racer', topRank: 3, rarity: 'Legendary' },
-  preview: { description: 'Worldwide Weekly Cup podium reward; cosmetic avatar.' },
-} as const satisfies SeasonalFeature<'podium-avatar'>
-export function podiumOutfit(car: CarId): string { return car + ':' + PODIUM_AVATAR_FEATURE.definition.suffix }
+export function podiumOutfit(car: CarId): string { return car + ':podium-racer' }
 /** Keep the legacy podium ID for immutable Cup snapshots and old ownership records only. */
 export function canonicalOutfit(id: string): string {
   const car = outfitCar(id)

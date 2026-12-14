@@ -1,6 +1,6 @@
 import { createGarageReactionPanel } from '@/ui/components/garageReactionPanel'
 import type { ReactionGarageActions } from '@/ui/components/reactionGarageActions'
-import { podiumAvatarReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
+import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { awardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
 import { createRacerReveal, createRewardReveal, racerCardWeek } from '@/ui/components/racerReveal'
 import { racerArtwork } from '@/presentation/racerArtwork'
@@ -14,7 +14,7 @@ import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presen
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
-import { availableOutfits, defaultOutfit, equippedAvatar, equippedOutfit, podiumOutfit } from '@/domain/progression/outfits'
+import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, equippedOutfit, legendaryOutfit } from '@/domain/progression/outfits'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { createPaintCollection } from '@/ui/components/paintCollection'
@@ -304,8 +304,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   }
 
   function avatarInspectAction(reward: Extract<RewardReveal, { kind: 'avatar' }>): string {
-    return reward.artwork === 'podium' ? 'garage-reveal-avatar-' + reward.car :
-      'garage-reveal-seasonal-' + reward.outfitId
+    return 'garage-reveal-seasonal-' + reward.outfitId
   }
 
   function openAvatarReward(reward: Extract<RewardReveal, { kind: 'avatar' }>, triggerAction: string): void {
@@ -489,35 +488,30 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
       }
 
-      const owned = paintSnapshot?.ownedOutfits ?? []
-      const podium = podiumOutfit(selected)
+      const owned = canonicalOwnedOutfits(paintSnapshot?.ownedOutfits ?? [])
+      const legendary = legendaryOutfit(selected)
       const current = equippedOutfit(paintSnapshot?.equippedOutfits, selected, owned)
       const activeAvatar = equippedAvatar(paintSnapshot?.equippedOutfits, owned)
-      function createPodiumCard(): HTMLElement {
-        const unlocked = owned.includes(podium)
+      function createLegendaryPreview(): HTMLElement {
+        const unlocked = owned.includes(legendary)
         const card = createUiSurface('section', 'garage-racer-card', 'artwork')
         card.dataset.car = selected
         card.dataset.locked = String(!unlocked)
-        card.dataset.equipped = String(current === podium)
+        card.dataset.equipped = String(current === legendary)
         card.dataset.compact = String(groups.size > 0)
         const portrait = element('img', 'garage-racer-art racer-preview')
-        portrait.src = racerArtwork(selected)
-        portrait.alt = spec.name + (unlocked ? ' podium racer' : ' locked podium racer preview')
+        portrait.src = racerArtwork(selected, 'Legendary')
+        portrait.alt = spec.name + (unlocked ? ' Legendary racer' : ' locked Legendary racer preview')
         portrait.draggable = false
         const details = element('div', 'garage-racer-details')
-        details.append(element('span', 'garage-racer-rarity', 'Legendary · Podium exclusive'),
-          element('h3', '', spec.name + ' podium avatar'),
-          element('p', 'garage-racer-status', current === podium ? '✓ Equipped' : unlocked ? 'Owned' : 'Worldwide Weekly Cup top 3'))
-        if (current === podium) details.append(element('span', 'garage-equipped-badge', 'Equipped'))
-        const equip = createMenuAction(current === podium ? 'Equipped' : unlocked ? 'Equip racer' : 'Locked', 'garage-outfit-' + podium, () => actions.outfit?.(selected, podium))
-        equip.disabled = !unlocked || current === podium || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
-        equip.setAttribute('aria-pressed', String(current === podium))
-        if (current !== podium) details.append(equip)
-        const inspectAvatar = createMenuAction('View avatar', 'garage-reveal-avatar-' + selected, () => {
-          const reward = podiumAvatarReveal(selected, true)
-          if (reward.kind === 'avatar') openAvatarReward(reward, 'garage-reveal-avatar-' + selected)
-        })
-        if (unlocked) details.append(inspectAvatar)
+        details.append(element('span', 'garage-racer-rarity', 'Legendary · Top 3'),
+          element('h3', '', spec.name + ' Legendary racer'),
+          element('p', 'garage-racer-status', current === legendary ? '✓ Equipped' : unlocked ? 'Owned' : 'Worldwide Weekly Cup top 3'))
+        if (current === legendary) details.append(element('span', 'garage-equipped-badge', 'Equipped'))
+        const equip = createMenuAction(current === legendary ? 'Equipped' : unlocked ? 'Equip racer' : 'Locked', 'garage-outfit-' + legendary, () => actions.outfit?.(selected, legendary))
+        equip.disabled = !unlocked || current === legendary || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
+        equip.setAttribute('aria-pressed', String(current === legendary))
+        if (current !== legendary) details.append(equip)
         card.append(portrait, details)
         return card
       }
@@ -526,12 +520,12 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         const collectionHeader = element('header', 'garage-racer-heading')
         const activeAward = awards.find(award => awardOutfit(award) === activeAvatar?.outfitId)
         const activeSeasonal = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === activeAvatar?.outfitId)
-        const activeLabel = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) + ' card' : activeSeasonal?.label ?? 'avatar'
+        const activeLabel = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) + ' card' : activeSeasonal?.label ?? (activeAvatar?.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary racer' : 'avatar')
         accountAvatar = createUiSurface('section', 'garage-equipped-avatar', 'dense')
         accountAvatar.setAttribute('aria-label', 'Account avatar')
         if (activeAvatar) {
           const portrait = element('img', 'garage-equipped-avatar-art')
-          portrait.src = racerArtwork(activeAvatar.car, activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : undefined)
+          portrait.src = racerArtwork(activeAvatar.car, activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary' : activeSeasonal?.rarity)
           portrait.alt = ''
           portrait.draggable = false
           const clearAvatar = createMenuAction('Clear avatar', 'garage-clear-avatar', () => actions.outfit?.(activeAvatar.car, defaultOutfit(activeAvatar.car)))
@@ -589,9 +583,10 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       outfitPanel.append(collection)
       }
       appendCardCollection()
-      outfitPanel.append(element('h3', 'garage-racer-section-title', 'Podium avatar'), createPodiumCard())
+      // A historical entitlement may not have a dated card receipt. Never fabricate one.
+      if (!groups.has(legendary)) outfitPanel.append(createLegendaryPreview())
       function appendOtherOutfits(): void {
-      for (const outfitId of availableOutfits(selected, owned).filter(id => id !== podium && id !== defaultOutfit(selected) && !groups.has(id))) {
+      for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !groups.has(id))) {
         const equipped = current === outfitId
         const avatar = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === outfitId)
         const label = avatar?.label ?? outfitId.split(':')[1]
@@ -627,14 +622,11 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     if (activeTab === 'paint') updatePaintPanel()
   }
   refreshers.set(frame.overlay, (snapshot, nextNotice) => {
-    const podium = podiumOutfit(selected)
     const newlyOwned = (id: string) => paintSnapshot !== undefined &&
       !paintSnapshot.ownedOutfits?.includes(id) && Boolean(snapshot?.ownedOutfits?.includes(id))
     const newAvatar = activeTab === 'outfits' && snapshot?.avatarRewards?.find(reward =>
       reward.outfitId.startsWith(selected + ':') && newlyOwned(reward.outfitId))
-    const newPodium = activeTab === 'outfits' && newlyOwned(podium)
-    const reward = newPodium ? podiumAvatarReveal(selected, false) :
-      newAvatar ? seasonalAvatarReveal(newAvatar, false) : undefined
+    const reward = newAvatar ? seasonalAvatarReveal(newAvatar, false) : undefined
     paintSnapshot = snapshot
     error.textContent = nextNotice ?? ''
     error.hidden = !nextNotice || nextNotice === 'Garage builds saved.'

@@ -214,11 +214,11 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const copy = element('div', 'cup-reward-copy')
     const deadline = element('span', 'cup-event-date', 'Closes ' + closes)
     const portrait = element('img', 'cup-racer-preview racer-preview')
-    portrait.src = racerArtwork(weekly.car)
+    portrait.src = racerArtwork(weekly.car, 'Legendary')
     portrait.alt = capitalize(weekly.car) + ' racer card'
     copy.append(element('span', 'cup-eyebrow', 'Season 1 cards'),
       element('h3', 'cup-reward-title', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' : 'Publish a finish to earn a card. Eligible finishes receive a tier by rank.'))
+      element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' : 'Publish a finish to earn a card. Top 3 unlock the alternate-pose Legendary racer, also equippable as your avatar.'))
     if (weekly.week >= PODIUM_CUP_START) {
       const tiers = element('ul', 'cup-reward-tiers')
       for (const [placement, rarity] of [['Top 3', 'Legendary'], ['Top 5%', 'Super Rare'], ['Top 25%', 'Rare'], ['All other finishers', 'Common']]) {

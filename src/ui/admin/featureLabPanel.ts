@@ -3,7 +3,7 @@ import { CAR_PALETTE, PAINT_COLORS, PAINT_RARITIES, paintDropRate } from '@/doma
 import { seasonalFeatureRegistry, isFeatureLabSkin } from '@/domain/progression/featureLab'
 import { visitSeasonalFeature, type SeasonalFeature, type SeasonalFeatureAdapters } from '@/domain/progression/seasonalFeature'
 import { advanceSeasonalQuestCount, seasonalAvatarReward } from '@/domain/progression/seasonalQuest'
-import { cardRewardReveal, podiumAvatarReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
+import { cardRewardReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { racerCardOutfit } from '@/domain/progression/racerCards'
 import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementReward'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
@@ -27,11 +27,11 @@ function rewardTile(reward: RewardReveal, id: string, reveal: Reveal): HTMLEleme
   const tile = createUiSurface('article', 'racer-collection-card', 'artwork')
   tile.dataset.rarity = reward.rarity
   const art = element('img', 'racer-collection-art')
-  art.src = racerArtwork(reward.car, reward.kind === 'avatar' && reward.artwork === 'podium' ? undefined : reward.rarity)
+  art.src = racerArtwork(reward.car, reward.rarity)
   art.alt = CAR_SPECS[reward.car].name + ' ' + reward.rarity
   art.loading = 'lazy'
   const inspect = button('Reveal ' + CAR_SPECS[reward.car].name + ' · ' + reward.rarity, id, () => reveal(reward, inspect), 'tf-menu-action')
-  const portrait = createRacerPortrait(CAR_SPECS[reward.car].name, { car: reward.car, rarity: reward.kind === 'avatar' && reward.artwork === 'podium' ? 'Common' : reward.rarity })
+  const portrait = createRacerPortrait(CAR_SPECS[reward.car].name, { car: reward.car, rarity: reward.rarity })
   portrait.setAttribute('title', 'Leaderboard portrait')
   tile.append(art, portrait, inspect)
   return tile
@@ -214,14 +214,7 @@ function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
       section.append(grid)
       return section
     },
-    'podium-avatar': feature => {
-      const section = createUiSurface('section', 'admin-case admin-lab-group', 'dense')
-      section.append(element('h3', '', 'Podium avatars'), element('p', '', feature.preview.description))
-      const grid = element('div', 'admin-lab-grid')
-      for (const car of CAR_IDS) grid.append(rewardTile(podiumAvatarReveal(car, false, true), 'lab-avatar-' + car, reveal))
-      section.append(grid)
-      return section
-    },
+
     'weekly-cup': feature => cupPreview(feature, reveal),
     'live-challenge': liveChallengePreview,
     'weekly-rotation': rotationPreview,
@@ -232,7 +225,7 @@ function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
 
 type LabCategory = 'Cosmetics' | 'Events' | 'Economy'
 const labCategories: Record<SeasonalFeature['kind'], LabCategory> = {
-  'vehicle-skin': 'Cosmetics', 'racer-card': 'Cosmetics', 'podium-avatar': 'Cosmetics',
+  'vehicle-skin': 'Cosmetics', 'racer-card': 'Cosmetics',
   'weekly-cup': 'Events', 'weekly-rotation': 'Events', 'seasonal-quest': 'Events', 'live-challenge': 'Events', 'paint-boost': 'Economy',
 }
 

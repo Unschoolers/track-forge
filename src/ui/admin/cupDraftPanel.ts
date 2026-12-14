@@ -1,9 +1,9 @@
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupCalendarPanel } from './cupCalendarPanel'
 import { draftArtwork } from './cupArtwork'
-import { CAR_IDS } from '@/domain/carId'
+import { CAR_IDS, isCarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
-import { PODIUM_AVATAR_FEATURE } from '@/domain/progression/outfits'
+import { racerArtwork } from '@/presentation/racerArtwork'
 import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -42,7 +42,7 @@ function draftDetails(row: Summary) {
     element('p', 'admin-cup-private-badge', 'PRIVATE DRAFT'),
     element('p', 'admin-muted', row.definition.car + ' · ' + row.definition.date + ' · 00:00 UTC'),
     element('p', '', 'Local start: ' + date.toLocaleString()),
-    element('p', '', 'Standard ranked card and podium rewards' + (row.definition.extraReward ? ' · Top ' + row.definition.extraReward.topRank + ': ' + row.definition.extraReward.skinId : '')))
+    element('p', '', 'Standard ranked racer cards · Top 3 Legendary' + (row.definition.extraReward ? ' · Top ' + row.definition.extraReward.topRank + ': ' + row.definition.extraReward.skinId : '')))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
     const item = element('li')
@@ -85,6 +85,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     save.hidden = true
   }
   const includedRewards = element('p', 'admin-muted')
+  const legendaryPreview = element('img', 'admin-cup-legendary-preview')
+  legendaryPreview.loading = 'lazy'
   const extraRewardHelp = element('p', 'admin-muted')
   function updateSkins() {
     const available = Object.entries(VEHICLE_SKINS).filter(([, definition]) => definition.car === car.value)
@@ -93,7 +95,11 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     rank.disabled = !skin.value
     const name = car.options[car.selectedIndex]?.textContent ?? car.value
     includedRewards.textContent = 'Included: ' + name + ' racer cards · Top ' + RACER_CARD_FEATURES.Legendary.definition.maxRank +
-      ' Legendary cards · Top ' + PODIUM_AVATAR_FEATURE.definition.topRank + ' podium avatars.'
+      ' Legendary cards · equip the same alternate-pose racer as your avatar.'
+    if (isCarId(car.value)) {
+      legendaryPreview.src = racerArtwork(car.value, 'Legendary')
+      legendaryPreview.alt = name + ' Legendary racer reward'
+    }
     extraRewardHelp.textContent = available.length ? 'Optional body skin from the registered vehicle catalog.' :
       'No additional vehicle-body skins registered for this car. Legendary racer rewards are already included.'
   }
@@ -114,7 +120,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
     element('h3', 'admin-cup-step', '2 · Set the schedule and featured car'),
     field('Start date (Monday UTC)', date), field('Featured vehicle', car),
-    rounds, element('h3', 'admin-cup-step', '4 · Cup rewards'), includedRewards, extraRewardHelp,
+    rounds, element('h3', 'admin-cup-step', '4 · Cup rewards'), includedRewards, legendaryPreview, extraRewardHelp,
     field('Optional extra vehicle skin', skin), field('Extra skin placement', rank), preview, review, save)
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)

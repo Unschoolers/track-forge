@@ -276,7 +276,7 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
   expect(outfit).toHaveBeenCalledWith('blue', 'blue:night')
 })
 
-it('previews the four podium racers and never equips a locked or retired avatar', () => {
+it('previews the four Legendary racers and preserves legacy podium entitlement without a duplicate', () => {
   const outfit = vi.fn()
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, null,
     { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] })
@@ -285,43 +285,32 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   expect(modal.querySelector('.racer-collection')?.textContent).toContain('Cards earned in Weekly Cup events appear here.')
   expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
   expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).toContain('locked')
-  expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
-  expect(control('garage-outfit-blue:podium-racer').textContent).toContain('Locked')
+  expect(control('garage-outfit-blue:s1-legendary').disabled).toBe(true)
+  expect(control('garage-outfit-blue:s1-legendary').textContent).toContain('Locked')
   expect(modal.querySelector('[data-reward-kind="avatar"]')).toBeNull()
   expect(modal.querySelector('[data-action="garage-outfit-blue:world-cup-racer"]')).toBeNull()
   control('garage-car-red').click()
   expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview')).not.toBeNull()
   expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).not.toContain('locked')
-  control('garage-outfit-red:podium-racer').click()
-  expect(outfit).toHaveBeenCalledWith('red', 'red:podium-racer')
+  control('garage-outfit-red:s1-legendary').click()
+  expect(outfit).toHaveBeenCalledWith('red', 'red:s1-legendary')
   for (const car of ['green', 'yellow']) {
     control('garage-car-' + car).click()
     expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
-    expect(control('garage-outfit-' + car + ':podium-racer').disabled).toBe(true)
+    expect(control('garage-outfit-' + car + ':s1-legendary').disabled).toBe(true)
   }
 })
 
-it('uses the shared rarity reveal once when a visible locked avatar becomes owned', () => {
-  const ledger = newQuestLedger(0)
-  const snapshot = { ledger, error: null, ownedOutfits: [] as string[] }
+it('refreshes a legacy podium entitlement as one owned Legendary racer without an invented card reveal', () => {
+  const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [] as string[] }
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null, snapshot)
   modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-tab"]')?.click()
-  expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
-  const owned = { ...snapshot, ownedOutfits: ['blue:podium-racer'] }
-  refreshGarageModal(modal, owned, null)
-  const card = modal.querySelector('.racer-reveal-card')
-  expect(card?.getAttribute('data-rarity')).toBe('Legendary')
-  expect(card?.getAttribute('data-revealed')).toBe('false')
-  refreshGarageModal(modal, owned, null)
-  expect(modal.querySelector('.racer-reveal-card')).toBe(card)
-  const flip = modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')
-  flip?.click()
-  expect(card?.getAttribute('data-revealed')).toBe('true')
-  flip?.click()
-  expect(modal.querySelector('.racer-reveal-card')).toBeNull()
-  expect(modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-blue:podium-racer"]')?.disabled).toBe(false)
+  const owned = { ...snapshot, ownedOutfits: ['blue:podium-racer', 'blue:s1-legendary'] }
   refreshGarageModal(modal, owned, null)
   expect(modal.querySelector('.racer-reveal-card')).toBeNull()
+  expect(modal.querySelectorAll('.garage-racer-card')).toHaveLength(1)
+  expect(modal.querySelector('.racer-preview')?.getAttribute('src')).toContain('legendary.webp')
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-blue:s1-legendary"]')?.disabled).toBe(false)
 })
 
 it('reveals an earned Legendary card and keeps the best rank with repeat Cup history', () => {
@@ -368,7 +357,7 @@ it('prioritizes the equipped collectible and shows the account avatar across sel
   expect(outfit).toHaveBeenCalledWith(car, car + ':default')
   expect(collection?.firstElementChild?.textContent).toContain('racer collection')
   expect(collection?.querySelector('.racer-collection-card[data-equipped="true"]')?.textContent).toContain('Equipped')
-  expect(collection?.querySelector('.garage-racer-card[data-compact="true"][data-equipped="false"]')).not.toBeNull()
+  expect(collection?.querySelector('.garage-racer-card')).toBeNull()
   expect(action('garage-reveal-racer')).toBeNull()
   action('garage-car-yellow')?.click()
   expect(collection?.firstElementChild?.textContent).toContain('Yellow racer collection')
@@ -389,9 +378,8 @@ it('inspects existing racer cards without starting a new reward reveal', () => {
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   expect(action('racer-reveal-equip')?.hidden).toBe(true)
   action('racer-reveal-flip')?.click()
-  action('garage-reveal-avatar-' + car)?.click()
-  expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
-  action('racer-reveal-flip')?.click()
+  expect(action('garage-reveal-avatar-' + car)).toBeNull()
+  expect(modal.querySelector('.garage-racer-card')).toBeNull()
 })
 
 it('automatically flips an earned card after mounting, without acknowledging it before Continue', () => {
