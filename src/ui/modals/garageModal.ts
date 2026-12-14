@@ -1,9 +1,8 @@
 import { createGarageReactionPanel } from '@/ui/components/garageReactionPanel'
 import type { ReactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
-import { awardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
-import { createRacerReveal, createRewardReveal, racerCardWeek } from '@/ui/components/racerReveal'
-import { racerArtwork } from '@/presentation/racerArtwork'
+import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
+import { createRacerReveal, createRewardReveal } from '@/ui/components/racerReveal'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { playerPerformanceValues } from '@/domain/race/playerTuning'
@@ -14,7 +13,7 @@ import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presen
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
-import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, equippedOutfit, legendaryOutfit } from '@/domain/progression/outfits'
+import { equippedAvatar, equippedOutfit } from '@/domain/progression/outfits'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { createPaintCollection } from '@/ui/components/paintCollection'
@@ -22,6 +21,7 @@ import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
 import { element, button, createUiSurface } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+import { renderGarageRacerCollection } from './garageRacerCollection'
 
 const labels: Record<PlayerAttribute, string> = {
   speed: 'Top speed', acceleration: 'Acceleration', handling: 'Handling', braking: 'Braking', offroad: 'Off-road',
@@ -321,6 +321,23 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
   }
 
+  function openCard(award: RacerCardAward, trigger: HTMLButtonElement): void {
+    const id = awardOutfit(award)
+    const finish = () => {
+      update()
+      outfitPanel.querySelector<HTMLButtonElement>('[data-action="' + trigger.dataset.action + '"]')?.focus()
+      if (!award.revealed) actions.revealCard?.(award.week)
+    }
+    const canEquip = actions.outfit && !paintSnapshot?.readOnly && !paintSnapshot?.unavailable &&
+      equippedOutfit(paintSnapshot?.equippedOutfits, award.car, paintSnapshot?.ownedOutfits ?? []) !== id
+    const reveal = createRacerReveal(award.car, finish, award, canEquip ? () => {
+      if (!paintSnapshot?.readOnly && !paintSnapshot?.unavailable) actions.outfit?.(award.car, id, award.revealed ? undefined : award.week)
+      update()
+    } : undefined)
+    outfitPanel.replaceChildren(reveal)
+    reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
+  }
+
   function isPaintSubpage(): boolean { return activeTab === 'collection' || activeTab === 'history' }
 
   function updateCollectionTabs(): void {
@@ -458,157 +475,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     outfitTab.hidden = false
     outfitTab.setAttribute('aria-pressed', String(activeTab === 'outfits'))
     outfitPanel.hidden = activeTab !== 'outfits'
-    function updateOutfitCollection(): void {
-      const spec = CAR_SPECS[selected]
-    if (activeTab === 'outfits') {
-      const awards = paintSnapshot?.racerCards ?? []
-      const selectedAwards = awards.filter(award => award.car === selected)
-      const unopened = selectedAwards.filter(award => !award.revealed).sort((a, b) => a.week - b.week)
-      const groups = new Map<string, RacerCardAward[]>()
-      for (const award of selectedAwards) {
-        const id = awardOutfit(award)
-        const history = groups.get(id) ?? []
-        history.push(award)
-        groups.set(id, history)
-      }
-      function openCard(award: RacerCardAward, trigger: HTMLButtonElement): void {
-        const id = awardOutfit(award)
-        const finish = () => {
-          update()
-          outfitPanel.querySelector<HTMLButtonElement>('[data-action="' + trigger.dataset.action + '"]')?.focus()
-          if (!award.revealed) actions.revealCard?.(award.week)
-        }
-        const canEquip = actions.outfit && !paintSnapshot?.readOnly && !paintSnapshot?.unavailable &&
-          equippedOutfit(paintSnapshot?.equippedOutfits, award.car, paintSnapshot?.ownedOutfits ?? []) !== id
-        const reveal = createRacerReveal(award.car, finish, award, canEquip ? () => {
-          if (!paintSnapshot?.readOnly && !paintSnapshot?.unavailable) actions.outfit?.(award.car, id, award.revealed ? undefined : award.week)
-          update()
-        } : undefined)
-        outfitPanel.replaceChildren(reveal)
-        reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
-      }
-
-      const owned = canonicalOwnedOutfits(paintSnapshot?.ownedOutfits ?? [])
-      const legendary = legendaryOutfit(selected)
-      const current = equippedOutfit(paintSnapshot?.equippedOutfits, selected, owned)
-      const activeAvatar = equippedAvatar(paintSnapshot?.equippedOutfits, owned)
-      function createLegendaryPreview(): HTMLElement {
-        const unlocked = owned.includes(legendary)
-        const card = createUiSurface('section', 'garage-racer-card', 'artwork')
-        card.dataset.car = selected
-        card.dataset.locked = String(!unlocked)
-        card.dataset.equipped = String(current === legendary)
-        card.dataset.compact = String(groups.size > 0)
-        const portrait = element('img', 'garage-racer-art racer-preview')
-        portrait.src = racerArtwork(selected, 'Legendary')
-        portrait.alt = spec.name + (unlocked ? ' Legendary racer' : ' locked Legendary racer preview')
-        portrait.draggable = false
-        const details = element('div', 'garage-racer-details')
-        details.append(element('span', 'garage-racer-rarity', 'Legendary · Top 3'),
-          element('h3', '', spec.name + ' Legendary racer'),
-          element('p', 'garage-racer-status', current === legendary ? '✓ Equipped' : unlocked ? 'Owned' : 'Worldwide Weekly Cup top 3'))
-        if (current === legendary) details.append(element('span', 'garage-equipped-badge', 'Equipped'))
-        const equip = createMenuAction(current === legendary ? 'Equipped' : unlocked ? 'Equip racer' : 'Locked', 'garage-outfit-' + legendary, () => actions.outfit?.(selected, legendary))
-        equip.disabled = !unlocked || current === legendary || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
-        equip.setAttribute('aria-pressed', String(current === legendary))
-        if (current !== legendary) details.append(equip)
-        card.append(portrait, details)
-        return card
-      }
-      let accountAvatar: HTMLElement | undefined
-      function renderCollectionHeader(): void {
-        const collectionHeader = element('header', 'garage-racer-heading')
-        const activeAward = awards.find(award => awardOutfit(award) === activeAvatar?.outfitId)
-        const activeSeasonal = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === activeAvatar?.outfitId)
-        const activeLabel = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) + ' card' : activeSeasonal?.label ?? (activeAvatar && activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary racer' : 'avatar')
-        accountAvatar = createUiSurface('section', 'garage-equipped-avatar', 'dense')
-        accountAvatar.setAttribute('aria-label', 'Account avatar')
-        if (activeAvatar) {
-          const portrait = element('img', 'garage-equipped-avatar-art')
-          portrait.src = racerArtwork(activeAvatar.car, activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary' : activeSeasonal?.rarity)
-          portrait.alt = ''
-          portrait.draggable = false
-          const clearAvatar = createMenuAction('Clear avatar', 'garage-clear-avatar', () => actions.outfit?.(activeAvatar.car, defaultOutfit(activeAvatar.car)))
-          clearAvatar.disabled = !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
-          clearAvatar.classList.add('garage-avatar-clear')
-          accountAvatar.append(element('h4', 'garage-equipped-avatar-title', 'Account avatar'), portrait,
-            element('p', 'garage-racer-status', `Equipped account avatar · ${CAR_SPECS[activeAvatar.car].name} ${activeLabel}`),
-            clearAvatar)
-        } else accountAvatar.append(element('h4', 'garage-equipped-avatar-title', 'Account avatar'),
-          element('p', 'garage-racer-status', 'No avatar equipped'))
-        collectionHeader.append(element('h3', '', spec.name + ' racer collection'))
-        outfitPanel.replaceChildren(collectionHeader)
-      }
-      renderCollectionHeader()
-      if (unopened[0]) {
-        const next = unopened[0]
-        const reveal = createMenuAction('Reveal new card · ' + unopened.length, 'garage-reveal-racer', () => openCard(next, reveal), 'primary')
-        outfitPanel.append(reveal)
-      }
-      function appendCardCollection(): void {
-        const collection = createUiSurface('section', 'racer-collection', 'artwork')
-        collection.append(element('h3', 'garage-racer-section-title', 'Season 1 · World Cup cards'))
-      if (groups.size) {
-        for (const [id, history] of groups) {
-          history.sort((a, b) => a.rank - b.rank || b.week - a.week)
-          const best = history[0]
-          if (!best) continue
-          const rarity = racerCardRarity(best.rank, best.entrants)
-          const inspect = createMenuAction(best.revealed ? 'View card' : 'Reveal card', 'garage-inspect-' + id, () => openCard(best, inspect))
-          inspect.setAttribute('aria-label', (best.revealed ? 'View ' : 'Reveal ') + rarity + ' card, World #' + best.rank)
-          const tile = createUiSurface('article', 'racer-collection-card', 'artwork')
-          const mini = element('img', 'racer-collection-art')
-          mini.alt = ''
-          mini.loading = 'lazy'
-          mini.src = racerArtwork(best.car, rarity)
-          tile.dataset.rarity = rarity
-          tile.dataset.equipped = String(current === id)
-          const metadata = element('div', 'racer-collection-metadata')
-          if (current === id) metadata.append(element('span', 'garage-equipped-badge', 'Equipped'))
-          metadata.append(element('span', 'racer-collection-rarity', rarity),
-            element('strong', 'racer-collection-rank', 'World #' + best.rank),
-            element('span', 'garage-racer-status', 'Collected'))
-          tile.append(mini, metadata, inspect)
-          const log = element('details')
-          log.append(element('summary', undefined, 'Cup history · ' + history.length))
-          const list = element('ul')
-          for (const award of history) list.append(element('li', undefined, 'World #' + award.rank + ' · ' + racerCardWeek(award.week)))
-          log.append(list)
-          tile.append(log)
-          collection.append(tile)
-        }
-      } else {
-        collection.append(element('p', 'garage-racer-status', 'Cards earned in Weekly Cup events appear here.'))
-      }
-      outfitPanel.append(collection)
-      }
-      appendCardCollection()
-      // A historical entitlement may not have a dated card receipt. Never fabricate one.
-      if (!groups.has(legendary)) outfitPanel.append(createLegendaryPreview())
-      function appendOtherOutfits(): void {
-      for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !groups.has(id))) {
-        const equipped = current === outfitId
-        const avatar = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === outfitId)
-        const label = avatar?.label ?? outfitId.split(':')[1]
-        if (label === undefined) throw new Error(`Invalid outfit ID: ${outfitId}`)
-        const action = createMenuAction(label + (equipped ? ' · Equipped' : ' · Equip'), 'garage-outfit-' + outfitId, () => actions.outfit?.(selected, outfitId))
-        action.disabled = equipped || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
-        action.setAttribute('aria-pressed', String(equipped))
-        outfitPanel.append(action)
-        if (avatar) {
-          const inspect = createMenuAction('View ' + avatar.label + ' · ' + avatar.rarity, 'garage-reveal-seasonal-' + outfitId, () => {
-            const reward = seasonalAvatarReveal(avatar, true)
-            if (reward.kind === 'avatar') openAvatarReward(reward, 'garage-reveal-seasonal-' + outfitId)
-          })
-          outfitPanel.append(inspect)
-        }
-      }
-      }
-      appendOtherOutfits()
-      if (accountAvatar) outfitPanel.append(accountAvatar)
-    }
-    }
-    updateOutfitCollection()
+    if (activeTab === 'outfits') renderGarageRacerCollection(outfitPanel, selected, paintSnapshot, {
+      equip: actions.outfit, inspectCard: openCard, inspectAvatar: openAvatarReward,
+    })
     hero.hidden = activeTab !== 'paint'
     frame.overlay.dataset.garageView = activeTab
     layout.classList.toggle('garage-layout--racers', activeTab === 'outfits')
