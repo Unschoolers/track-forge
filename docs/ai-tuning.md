@@ -8,8 +8,13 @@ All courses use the same dynamic racing-line planner with per-car driving profil
 Trailing-rival catch-up is disabled when the estimated progress gap is one
 second or less, including tied and leading rivals. From one to five seconds,
 the engine speed target and acceleration parameters increase linearly from
-1× to 2× (25 percentage points per additional second), capped at 2× across
-all difficulties. Actual speed remains subject to the physics safety limit.
+1× to 1.5× (12.5 percentage points per additional second), capped at 1.5× across
+all difficulties. The same curve decreases as the gap closes, with no retained
+bonus. Recalculate every physics tick; a rival ahead by validated lap or gate
+progress is never eligible. On flat road, enforce the current permitted AI
+longitudinal speed, including after assistance expires; gravity and airborne
+motion retain their existing safety limits. Never infer a lap-sized gap from
+an ambiguous same-sector circuit wrap.
 Difficulty changes the driving policy rather than engine power. Garage
 builds belong only to the player; same-color AI
 rivals remain stock. Validate straight-line parity and the upgraded Green
