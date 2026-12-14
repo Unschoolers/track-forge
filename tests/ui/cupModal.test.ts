@@ -252,7 +252,7 @@ it('advertises the Vintage skin only during the special event', () => {
     expect(special.textContent).toContain('Vintage Cup')
     expect([...special.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual(['Desert sand', 'Rally', 'Ghostly'])
     expect(special.querySelector('img[alt="Vintage 1920 vehicle skin"]')).not.toBeNull()
-    expect(hub.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Vintage 1920 event car')
+    expect(hub.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Vintage 1920 vehicle skin')
     expect(special.textContent).toContain('Top 3 final standings')
     vi.setSystemTime(Date.UTC(2026, 11, 14))
     const standard = createCupModal(initial, actions())
