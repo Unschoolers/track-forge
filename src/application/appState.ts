@@ -12,6 +12,7 @@ import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import { sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 import type { SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TimeMedal } from '@/application/race/raceRecords'
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { CircuitCup, CupProgress, CupMenuView } from '@/application/race/circuitCup'
 import type { Preferences } from '@/application/ports/storage'
 import type { ScoreEntry } from '@/application/ports/storage'
@@ -64,7 +65,7 @@ export type OptionsOverlay = {
 }
 
 export type AppOverlay =
-  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string } }
+  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }

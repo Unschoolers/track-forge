@@ -1,3 +1,4 @@
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, isWeeklyCupId, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
@@ -18,6 +19,9 @@ export interface CircuitCup {
   readonly weeklyId?: number
   /** Exact configuration observed before starting an online solo Cup. */
   readonly weeklyRevision?: string
+
+  readonly weeklyConfiguration?: WeeklyCupConfiguration
+
   /** Frozen ruleset; absent on legacy AI weekly checkpoints. */
   readonly solo?: true
   readonly showBestGhost?: true // Legacy checkpoint only.
@@ -70,6 +74,13 @@ export function moveCupTrack(lineup: readonly string[], index: number, direction
 export function cupTrackIds(cup: CircuitCup): readonly string[] {
   return cup.trackIds ?? DEFAULT_CUP_TRACK_IDS
 }
+export function cupWeeklyResolver(cup: CircuitCup): typeof weeklyCup {
+  return week => {
+    if (!cup.weeklyConfiguration) return weeklyCup(week)
+    if (cup.weeklyConfiguration.snapshot.week !== week) throw new Error('Cup checkpoint week changed.')
+    return cup.weeklyConfiguration.snapshot
+  }
+}
 export function cupRoundCount(cup: CircuitCup): number { return cupTrackIds(cup).length }
 
 export function cupDisplayName(ids: readonly string[], week?: number): string {
@@ -83,7 +94,7 @@ export function unfinishedCup(cup: CircuitCup | null | undefined): CircuitCup | 
   if (!cup || cup.rounds.length >= cupRoundCount(cup)) return undefined
   if (cup.weeklyId !== undefined && cup.weeklyId !== weeklyCupId(Date.now())) return undefined
   if (cup.solo && (cup.weeklyId === undefined || !isWeeklyCupId(cup.weeklyId) ||
-      cup.car !== weeklyCup(cup.weeklyId).car || cup.leaderGhost === undefined)) return undefined
+      cup.car !== cupWeeklyResolver(cup)(cup.weeklyId).car || cup.leaderGhost === undefined)) return undefined
   return cup
 }
 export interface CupProgress {
@@ -107,6 +118,12 @@ export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: numb
 export function createSoloWeeklyCup(week: number, owner?: string, showBestGhost = false): CircuitCup {
   return { ...createWeeklyCup(weeklyCup(week).car, SOLO_CUP_DIFFICULTY, week, owner), solo: true, ...(showBestGhost ? { showBestGhost: true } : {}) }
 }
+export function createConfiguredSoloCup(configuration: WeeklyCupConfiguration, owner: string): CircuitCup {
+  const { snapshot, revision } = configuration
+  return { ...createCup(snapshot.car, SOLO_CUP_DIFFICULTY, snapshot.trackIds), weeklyId: snapshot.week,
+    solo: true, rewardOwner: owner, weeklyRevision: revision, weeklyConfiguration: configuration }
+}
+
 export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[], completedAt?: number): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
   const player = standings.find(driver => driver.player)
@@ -121,7 +138,7 @@ export function recordCupResult(cup: CircuitCup, standings: readonly RaceStandin
 /** Legacy checkpoints without measured round times and custom lineups stay local. */
 export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefined {
   const board = cup.weeklyId === undefined ? cupBoardFor(cupTrackIds(cup)) :
-    matchesWeeklyCup(cup.weeklyId, cupTrackIds(cup)) ? (cup.solo ? SOLO_WEEKLY_BOARD : 'weekly-v1') : undefined
+    matchesWeeklyCup(cup.weeklyId, cupTrackIds(cup), cupWeeklyResolver(cup)) ? (cup.solo ? SOLO_WEEKLY_BOARD : 'weekly-v1') : undefined
   if (cup.solo && (cup.weeklyId === undefined || cup.difficulty !== SOLO_CUP_DIFFICULTY || cup.rounds.some(round => round.length !== 1 || round[0]?.id !== 'player'))) return undefined
   if (!board || cup.index !== cupRoundCount(cup) - 1 || cup.rounds.length !== cupRoundCount(cup)) return undefined
   return decodeCupSubmission({ board, car: cup.car, difficulty: cup.difficulty,
@@ -130,7 +147,7 @@ export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefin
       const player = round.find(driver => driver.id === 'player')
       return { points: player?.points, timeMs: player?.finishTimeMs }
     }),
-  })
+  }, cupWeeklyResolver(cup))
 }
 export const MAX_PENDING_CUP_PUBLICATIONS = 64
 
