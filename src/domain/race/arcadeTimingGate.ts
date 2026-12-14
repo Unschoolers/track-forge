@@ -82,8 +82,8 @@ export function advanceArcadeTimingGate(
   race: RaceState,
   previous: RaceVehicle,
   vehicle: RaceVehicle,
-  { elapsed, onRoad, wasOnRoad, onCrossing }: {
-    elapsed: number; onRoad: boolean; wasOnRoad: () => boolean; onCrossing?: ((fraction: number) => void) | undefined
+  { elapsed, tickSeconds = 0, onRoad, wasOnRoad, onCrossing }: {
+    elapsed: number; tickSeconds?: number | undefined; onRoad: boolean; wasOnRoad: () => boolean; onCrossing?: ((fraction: number) => void) | undefined
   },
 ): { vehicle: RaceVehicle; missedCheckpoint: RaceState['missedCheckpoint'] } {
   const { path, reversed } = race
@@ -107,7 +107,8 @@ export function advanceArcadeTimingGate(
     pending = undefined
     if (finish) {
       const lap = previous.lap + 1
-      return { vehicle: { ...vehicle, lap, nextSector: 1, finishedAt: lap >= race.totalLaps ? elapsed : null }, missedCheckpoint: undefined }
+      const crossingTime = elapsed - (1 - crossing) * tickSeconds
+      return { vehicle: { ...vehicle, lap, nextSector: 1, finishedAt: lap >= race.totalLaps ? crossingTime : null }, missedCheckpoint: undefined }
     }
     gate++
   }
