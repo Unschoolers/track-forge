@@ -63,3 +63,7 @@ can still commit before any operator repair. An automated per-operation
 reconciliation protocol for those cases is not included here. Production
 activation remains blocked until that recovery path and the live consistency
 contract have been verified.
+
+## Follow-up: flexible end dates and featured cars
+
+The owner requested that Green Monster end on December 21, not December 28, after advancing it. Future slots move with the new boundary; their immutable nominal week, revision, course bytes and reward identities do not change. The first successor uses the chosen UTC end date; every later slot retains its seven-day duration. Repeated shifts derive the next plan from effective (not nominal) windows. Date-only changes must not invalidate practice. Car changes change the ruleset and require a replacement draft and exact new practice receipt; the draft composer can reuse the stored frozen exports with no downloads or uploads. A mismatched extra vehicle skin is not carried across a car change. Existing published configuration remains active until replacement publication succeeds. This follow-up starts with pure calendar arithmetic and the draft reuse workflow. Before exposing date changes, wire an authoritative durable calendar anchor to the atomic closure transaction, adjust every server consumer and client decoder, verify settlement/account deletion, and promote the new client release contract. The previous advance endpoint stays unchanged until these gates are complete.
