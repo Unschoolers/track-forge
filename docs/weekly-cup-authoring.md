@@ -134,3 +134,5 @@ The existing current/next manifest chain is the proof of initialization; there i
 
 ### Draft practice controls
 Copy the private draft ID into Championship → Admin · Cup practice. The game downloads the three exact frozen courses and saves a receipt after all rounds. Individual track exports remain available under optional exports, but do not record practice; no multi-download practice-set button is needed. Checking publication readiness also updates the draft's practice status.
+
+The Legendary card is the sole alternate-pose Weekly Cup racer reward and unlocks the matching account avatar. Top three finishers receive it automatically; legacy podium-racer ownership and equipment resolve to the Legendary entitlement. Historical manifest reward IDs remain unchanged for revision compatibility. The optional vehicle-body skin remains independent.

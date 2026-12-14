@@ -4,7 +4,7 @@ import { awardOutfit, type RacerCardAward } from '../../../src/domain/progressio
 import { randomInt } from "node:crypto";
 import { CAR_IDS, isCarId, type CarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
-import { canonicalOwnedOutfits, canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
+import { canonicalOwnedOutfits, canonicalOutfit, canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
@@ -179,7 +179,7 @@ export function acceptCommunityPolicy(current: PlayerProgress, version: unknown,
 }
 
 export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId) {
-  const avatarRewards = earnedSeasonalAvatars(current).filter(reward => canonicalOwnedOutfits([reward.outfitId])[0] === reward.outfitId);
+  const avatarRewards = earnedSeasonalAvatars(current).filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId && !isRetiredParticipationOutfit(reward.outfitId));
   return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),

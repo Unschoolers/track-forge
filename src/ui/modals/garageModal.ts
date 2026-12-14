@@ -520,7 +520,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         const collectionHeader = element('header', 'garage-racer-heading')
         const activeAward = awards.find(award => awardOutfit(award) === activeAvatar?.outfitId)
         const activeSeasonal = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === activeAvatar?.outfitId)
-        const activeLabel = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) + ' card' : activeSeasonal?.label ?? (activeAvatar?.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary racer' : 'avatar')
+        const activeLabel = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) + ' card' : activeSeasonal?.label ?? (activeAvatar && activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary racer' : 'avatar')
         accountAvatar = createUiSurface('section', 'garage-equipped-avatar', 'dense')
         accountAvatar.setAttribute('aria-label', 'Account avatar')
         if (activeAvatar) {
