@@ -2,18 +2,20 @@ import { decodeCareerRaceId, decodeCareerReceipt, type CareerRaceStart, type Car
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import { CloudMarketplaceClient } from './cloudMarketplaceClient'
 import { CloudRankedClient } from './cloudRankedClient'
-import { sendCommunityAction, type CloudAccountAccess } from './cloudAccountAccess'
+import { CloudCupClient } from './cloudCupClient'
+import { CloudStorageClient } from './cloudStorageClient'
+import type { CloudAccountAccess } from './cloudAccountAccess'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
 import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
-import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
-import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import type { RemoteCupCourse } from '@/domain/race/remoteCupCourse'
+import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
-import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import type { CupBoard, CupEntryModeration, CupRankResponse, CupSubmission } from '@/domain/race/cupLeaderboard'
 import { credentialExpiry, abortableCredential } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
@@ -23,8 +25,8 @@ import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
+import { buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, isDigest, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
@@ -59,6 +61,9 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   private readonly marketplace = new CloudMarketplaceClient(this.accountAccess)
   private readonly ranked = new CloudRankedClient(this.accountAccess)
+  private readonly cup = new CloudCupClient(this.accountAccess.request)
+  private readonly storageClient = new CloudStorageClient(this.accountAccess.request,
+    () => this.account?.trackBackupsAllowed === true, () => this.account?.personalRecordsAllowed === true)
   constructor(baseUrl: string, private readonly identity: GoogleIdentityPort,
     fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false,
     private readonly remembered?: RememberedCloudAccount, httpOptions?: CloudHttpOptions) {
@@ -341,60 +346,14 @@ export class CloudProgressClient implements CloudProgressPort {
   async equipOutfit(car: CarId, outfitId: string, revealWeek?: number) {
     return this.request('outfit', { car, outfitId, expectedRevision: this.revision(), ...(revealWeek === undefined ? {} : { revealWeek }) })
   }
-  async backupTrack(content: string): Promise<CloudTrackRevision> {
-    if (content.length > 2_000_000) throw new Error('Track backup is too large.')
-    return this.trackRequest('backup', { method: 'POST', body: content,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
-      async (response, userId) => decodeTrackRevision(await response.json(), userId))
+  backupTrack(content: string): Promise<CloudTrackRevision> { return this.storageClient.backupTrack(content) }
+  listTrackBackups(cursor?: string): Promise<CloudTrackPage> { return this.storageClient.listTrackBackups(cursor) }
+  restoreTrackBackup(trackId: string, revision: string): Promise<string> { return this.storageClient.restoreTrackBackup(trackId, revision) }
+  listPersonal(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage> {
+    return this.storageClient.listPersonal(kind, cursor, signal)
   }
-
-  async listTrackBackups(cursor?: string): Promise<CloudTrackPage> {
-    if (cursor && cursor.length > 8192) throw new Error('Invalid track backup cursor.')
-    return this.trackRequest(`library${cursor ? `?${new URLSearchParams({ cursor })}` : ''}`, { method: 'GET' },
-      async (response, userId) => {
-        const value: unknown = await response.json()
-        if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 ||
-            (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) {
-          throw new Error('Invalid cloud track library.')
-        }
-        return { items: value.items.map(item => decodeTrackRevision(item, userId)),
-          ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
-      })
-  }
-
-  async restoreTrackBackup(trackId: string, revision: string): Promise<string> {
-    if (!isDigest(trackId) || !isDigest(revision)) throw new Error('Invalid cloud track revision.')
-    return this.trackRequest(`backup?${new URLSearchParams({ trackId, revision })}`, { method: 'GET' },
-      async response => {
-        const content = await response.text()
-        if (content.length > 2_000_000) throw new Error('Track backup is too large.')
-        const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
-        const actual = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
-        if (actual !== revision) throw new Error('Cloud track checksum does not match.')
-        return content
-      })
-  }
-
-  async listPersonal(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage> {
-    return this.personalRequest(kind, { pageSize: '100', ...(cursor ? { cursor } : {}) }, { method: 'GET' }, async (response, owner) => {
-      const value: unknown = await response.json()
-      if (!object(value) || !Array.isArray(value.items) || value.items.length > 100 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
-      const retirements = value.retirements
-      if (retirements !== undefined && (kind !== 'track' || !Array.isArray(retirements) || retirements.length + value.items.length > 100)) throw new Error('Invalid sync retirements.')
-      return { items: value.items.map(decodePersonalItem), ...(Array.isArray(retirements) ? { retirements: retirements.map(row => decodePersonalRetirement(row, owner)) } : {}),
-        ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
-    }, signal)
-  }
-
-  async downloadReceivedReplay(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string> {
-    return this.personalRequest('track', { action: 'received-challenge', key: reference.messageId }, { method: 'GET' }, async response => {
-      const value: unknown = await response.json()
-      if (!object(value) || value.messageId !== reference.messageId || value.hash !== reference.hash ||
-          typeof value.content !== 'string' || value.content.length > 6_000_000 || await personalHash(value.content) !== reference.hash) {
-        throw new Error('Corrupted received challenge replay.')
-      }
-      return value.content
-    }, signal)
+  downloadReceivedReplay(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string> {
+    return this.storageClient.downloadReceivedReplay(reference, signal)
   }
 
   findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> { return this.marketplace.findPublicTrack(localTrackId) }
@@ -430,20 +389,11 @@ export class CloudProgressClient implements CloudProgressPort {
   listBlockedCreators(): Promise<readonly BlockedCreator[]> { return this.marketplace.listBlockedCreators() }
   downloadPublicTrack(trackId: string): Promise<DownloadedPublicTrack> { return this.marketplace.downloadPublicTrack(trackId) }
 
-  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
-    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content, ...(baseHash === undefined ? {} : { baseHash }) }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
+  uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
+    return this.storageClient.uploadPersonal(kind, key, content, signal, baseHash)
   }
-  async downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }> {
-    return this.personalRequest(kind, { id, ...(key === undefined ? {} : { key }) }, { method: 'GET' }, async response => {
-      const value: unknown = await response.json()
-      const item = decodePersonalItem(value)
-      if (!object(value) || typeof value.content !== 'string' || value.content.length > 6_000_000 || item.id !== id || (key !== undefined && item.key !== key) || await personalHash(value.content) !== item.hash) throw new Error('Corrupted personal sync content.')
-      return { ...item, content: value.content }
-    }, signal)
-  }
-  private personalRequest<T>(kind: PersonalSyncKind, query: Record<string, string>, init: RequestInit, decode: (response: Response, userId: string) => Promise<T>, signal?: AbortSignal) {
-    if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
-    return this.trackRequest(`personal-sync?${new URLSearchParams({ kind, ...query })}`, init, decode, true, signal)
+  downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }> {
+    return this.storageClient.downloadPersonal(kind, id, signal, key)
   }
   async inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> {
     if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
@@ -582,12 +532,6 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
-  private async trackRequest<T>(path: string, init: RequestInit,
-    decode: (response: Response, userId: string) => Promise<T>, personal = false, signal?: AbortSignal): Promise<T> {
-    if (!this.account?.trackBackupsAllowed) throw new Error('Cloud track backup is unavailable. Refresh your account.')
-    return this.accountRequest((personal ? '' : 'tracks/') + path, init, decode, signal)
-  }
-
   async requestAccountDeletion(): Promise<void> {
     await this.accountRequest('account-deletion', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ confirm: true }) }, async response => {
@@ -631,111 +575,29 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
-  cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {
-    return this.cupBoardRequest(board, difficulty, { method: 'GET' }, signal, week)
-  }
-
-  cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> {
-    const query = new URLSearchParams({ board, difficulty, ...(week === undefined ? {} : { week: String(week) }), response: 'rank' })
-    return this.accountRequest(`cup-leaderboard?${query}`, { method: 'GET' }, async response => {
-      const body: unknown = await response.json()
-      const rank = decodeCupRankResponse(body)
-      if (rank) return rank
-      // Pre-rank-only APIs ignore the response selector and return the full board.
-      const legacy = decodeCupLeaderboard(body)
-      if (!legacy || legacy.ranking !== CUP_RANKING) throw new Error('Invalid Cup rank response.')
-      if (legacy.personalBest === null) return { ranking: CUP_RANKING, rank: null }
-      if (legacy.personalRank !== undefined && legacy.personalRank !== null) return { ranking: CUP_RANKING, rank: legacy.personalRank }
-      const mine = legacy.entries.find(entry => entry.mine)
-      if (!mine) throw new Error('Cup rank is unavailable from this API version.')
-      return { ranking: CUP_RANKING, rank: legacy.entries.filter(entry => entry.timeMs < mine.timeMs).length + 1 }
-    }, signal)
-  }
-
-  cupPractice(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    return this.accountRequest('weekly-cup/practice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body) }, response => response.json(), signal)
-  }
-  weeklyCupConfiguration(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
-    return this.loadWeeklyCupConfiguration(week, signal)
-  }
-
-  currentWeeklyCupConfiguration(signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
-    return this.loadWeeklyCupConfiguration(undefined, signal)
-  }
-
-  private loadWeeklyCupConfiguration(week: number | undefined, signal?: AbortSignal): Promise<WeeklyCupConfiguration> {
-    return this.accountRequest(week === undefined ? 'weekly-cup' : `weekly-cup?week=${week}`, { method: 'GET' }, async response => {
-      const config = decodeWeeklyCupConfiguration(await response.json())
-      if (!config || (week !== undefined && config.snapshot.week !== week)) throw new Error('Invalid Weekly Cup configuration.')
-      return config
-    }, signal)
-  }
-
-
+  cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) { return this.cup.cupLeaderboard(board, difficulty, signal, week) }
+  cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> { return this.cup.cupRank(board, difficulty, signal, week) }
+  cupPractice(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> { return this.cup.cupPractice(body, signal) }
+  weeklyCupConfiguration(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration> { return this.cup.weeklyCupConfiguration(week, signal) }
+  currentWeeklyCupConfiguration(signal?: AbortSignal): Promise<WeeklyCupConfiguration> { return this.cup.currentWeeklyCupConfiguration(signal) }
   weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
-
-    const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'leader-ghost' })
-    return this.accountRequest(`cup-leaderboard?${query}`, { method: 'GET' }, async response => {
-      const body: unknown = await response.json()
-      if (!object(body) || !('leader' in body)) throw new Error('Weekly ghost response is invalid. Update the API.')
-      if (body.leader === null) return null
-      const leader = decodeWeeklyLeaderGhost(body.leader, week, configuration ? () => configuration.snapshot : undefined)
-      if (!leader) throw new Error('The leaderboard ghost is invalid.')
-      return leader
-    }, signal)
+    return this.cup.weeklyLeaderGhost(week, signal, configuration)
   }
-
   weeklyCupCourse(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse> {
-    const query = new URLSearchParams({ week: String(week), revision, trackId })
-    return this.accountRequest(`weekly-cup/course?${query}`, { method: 'GET' }, async response => {
-      const course = decodeRemoteCupCourse(await response.json())
-      if (!course || course.trackId !== trackId) throw new Error('Invalid remote Cup course.')
-      return course
-    }, signal)
+    return this.cup.weeklyCupCourse(week, revision, trackId, signal)
   }
-
-  async moderateCupEntry(board: CupBoardContext, target: CupEntryModeration,
+  moderateCupEntry(board: CupBoardContext, target: CupEntryModeration,
     action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void> {
-    if (!isDigest(target.entryId) || !isDigest(target.revision)) throw new Error('Invalid Cup entry.')
-    const query = new URLSearchParams({ board: board.board, difficulty: board.difficulty, ...(board.week === undefined ? {} : { week: String(board.week) }) })
-    await sendCommunityAction(this.accountAccess.request, `cup-leaderboard?${query}`, 'POST', { ...target, action: action.type,
-      ...(action.type === 'report' ? { kind: action.kind, reason: action.reason } : {}) })
+    return this.cup.moderateCupEntry(board, target, action)
   }
-
   publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[], cupRevision?: string) {
-    return this.cupBoardRequest(run.board, run.difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, run, name, ...(ghosts ? { ghosts } : {}), ...(cupRevision ? { cupRevision } : {}) }) }, signal, run.week, 'publish')
+    return this.cup.publishCupResult(run, name, signal, ghosts, cupRevision)
   }
-
   withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {
-    return this.cupBoardRequest(board, difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'withdraw' }) }, signal, week, 'withdraw')
+    return this.cup.withdrawCupResult(board, difficulty, signal, week)
   }
-
-  claimWeeklyCupReward(week: number, _difficulty: DifficultyId, signal?: AbortSignal) {
-    return this.cupBoardRequest('weekly-v2', 'normal', { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'claim-reward' }) }, signal, week, 'claim-reward')
-  }
-
-  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
-  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal: AbortSignal | undefined, week: number | undefined,
-    mutationAction: CupMutationAction): Promise<CupMutationResult>
-  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal?: AbortSignal, week?: number,
-    mutationAction?: CupMutationAction): Promise<CupMutationResult> {
-    const query = new URLSearchParams({ board, difficulty, ...(week === undefined ? {} : { week: String(week) }),
-      ...(mutationAction ? { response: 'ack' } : {}) })
-    return this.accountRequest(`cup-leaderboard?${query}`, init, async response => {
-      const body: unknown = await response.json()
-      const acknowledgement = mutationAction ? decodeCupMutationAcknowledgement(body, mutationAction) : undefined
-      if (acknowledgement) return acknowledgement
-      if (object(body) && 'accepted' in body) {
-        throw new Error(mutationAction ? 'Invalid Cup mutation acknowledgement.' : 'Invalid Cup leaderboard.')
-      }
-      const result = decodeCupLeaderboard(body)
-      if (!result) throw new Error('Invalid Cup leaderboard.')
-      return result
-    }, signal)
+  claimWeeklyCupReward(week: number, difficulty: DifficultyId, signal?: AbortSignal) {
+    return this.cup.claimWeeklyCupReward(week, difficulty, signal)
   }
 
   private async accountRequest<T>(path: string, init: RequestInit,

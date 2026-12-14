@@ -1,67 +1,31 @@
 import { MasteryRecommendations } from '@/application/progression/masteryRecommendations'
 import { DriverRaceFlow } from '@/application/progression/driverRaceFlow'
 import { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
-import { GarageFlow } from '@/application/race/garageFlow'
-import { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
-import type { PersonalSync } from '@/application/progression/personalSync'
-import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
-import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
-import { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
-import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
-import { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoordinator'
-import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
-import { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
-import { CupFlow } from '@/application/race/cupFlow'
-import { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
-import { AppNavigation } from '@/application/appNavigation'
-import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
-import { DEFAULT_CUP_TRACK_IDS } from '@/application/race/circuitCup'
-import type {
-  CupStore,
-  LastRaceStore,
-  PreferencesStore,
-  ScoreStore,
-  TrackStore,
-} from '@/application/ports/storage'
-import { createEditorState } from '@/domain/editor/editorState'
-import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
-import { TrackLibraryService } from '@/application/library/trackLibraryService'
-import { TrackLibraryFlow } from '@/application/library/trackLibraryFlow'
-import { TrackLibraryTransactions, type MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
-import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
+import type { GarageFlow } from '@/application/race/garageFlow'
+import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
+import type { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
+import type { CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
+import type { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoordinator'
+import type { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
+import type { CupFlow } from '@/application/race/cupFlow'
+import type { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
+import type { AppNavigation } from '@/application/appNavigation'
+import type { TrackLibraryFlow } from '@/application/library/trackLibraryFlow'
+import type { TrackLibraryTransactions, MarketplaceImportRequest } from '@/application/library/trackLibraryTransactions'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
-import { asTrackId, type TrackId } from '@/domain/model'
+import type { TrackId } from '@/domain/model'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type {
   AppCommand,
   AppEvent,
   AppSnapshot,
 } from '@/application/appState'
-import type { RaceSessionPort } from '@/application/race/raceSession'
-import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { EditorGameCoordinator } from '@/application/editor/editorGameCoordinator'
+import type { EditorGameCoordinator } from '@/application/editor/editorGameCoordinator'
 import { normalizeEditorPresentation } from '@/application/editor/editorCommandProjection'
 
-export interface AppControllerDependencies {
-  readonly nearby?: NearbyRace | undefined
-  readonly lastRaceStore?: LastRaceStore
-  readonly cupStore?: CupStore
-  readonly cloudProgress?: CloudProgressPort
-  readonly cloudActivityQueue?: CloudActivityQueue
-  readonly cloudRewardQueue?: CloudRewardQueue
-  readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'> & Partial<Pick<PersonalSync, 'needsSync'>>
-  readonly receivedGhosts?: ReceivedChallengeGhostStore
-  readonly localSigner?: () => Promise<string>
-  readonly trackStore: TrackStore
-  readonly scoreStore: ScoreStore
-  readonly preferencesStore: PreferencesStore
-  readonly raceSession: RaceSessionPort
-  readonly geometry: TrackGeometryService
-  readonly isOnline?: () => boolean
-  readonly now?: () => number
-  readonly createTrackId?: () => TrackId
-  readonly createCreatorId?: () => string
-}
+import type { AppControllerDependencies } from './appControllerDependencies'
+import { createLibraryCoordinators, createPlayerCoordinators, createInitialAppState, createSessionCoordinators, type ControllerWiring } from './appControllerComposition'
+export type { AppControllerDependencies } from './appControllerDependencies'
 
 export class AppController {
   private readonly events = new EventBus<AppEvent>()
@@ -97,203 +61,34 @@ export class AppController {
       ...stateAccess,
       isDestroyed: () => this.destroyed,
     })
-    const library = new TrackLibraryService({
-      trackStore: dependencies.trackStore,
-      scoreStore: dependencies.scoreStore,
-      createId:
-        dependencies.createTrackId ??
-        (() =>
-          asTrackId(
-            `track-${now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-          )),
-      now,
-    })
-    this.transactions = new TrackLibraryTransactions({
-      library,
-      ...(dependencies.receivedGhosts ? { receivedGhosts: dependencies.receivedGhosts } : {}),
-      ...(dependencies.localSigner ? { localSigner: dependencies.localSigner } : {}),
-      trackStore: dependencies.trackStore,
-      preferencesStore: dependencies.preferencesStore,
-      geometry: dependencies.geometry,
-      cloudProgress: dependencies.cloudProgress,
-      ...stateAccess,
+    const wiring: ControllerWiring = {
+      now, stateAccess,
+      isDestroyed: () => this.destroyed,
       subscribe: listener => this.subscribe(listener),
-      isDestroyed: () => this.destroyed,
-      librarySnapshot: () => this.trackFlow.librarySnapshot(),
-      setRankedCandidate: candidate => this.ranked.setCandidate(candidate),
-      selectTrackForRace: id => this.trackFlow.selectTrackForRace(id),
-      selectSoloRaceTrack: (track, preferences) => this.trackFlow.selectSoloRaceTrack(track, preferences),
-      applyTrackMutation: result => this.trackFlow.applyTrackMutation(result, true),
-    })
-    this.cloud = new CloudGameCoordinator({
-      cloudProgress: dependencies.cloudProgress,
-      cloudActivityQueue: dependencies.cloudActivityQueue,
-      cloudRewardQueue: dependencies.cloudRewardQueue,
-      personalSync: dependencies.personalSync,
-      isOnline: dependencies.isOnline,
-      now,
-      ...stateAccess,
-      isDestroyed: () => this.destroyed,
-      librarySnapshot: () => this.trackFlow.librarySnapshot(),
-    })
-    this.editor = new EditorGameCoordinator({
-      trackStore: dependencies.trackStore,
-      geometry: dependencies.geometry,
-      library,
-      hasCloud: Boolean(dependencies.cloudProgress),
-      now,
-      ...stateAccess,
+      dispatch: command => this.dispatch(command),
+      creator: () => this.creator(),
       publishPreview: state => {
         this.state = state
         this.events.publish({ type: 'state-changed', snapshot: state })
       },
-      dispatch: command => this.dispatch(command),
-      librarySnapshot: () => this.trackFlow.librarySnapshot(),
-      creator: () => this.creator(),
-      applyTrackMutation: result => this.trackFlow.applyTrackMutation(result, true),
-      persist: (result, complete) => this.transactions.completePersistence(result, complete),
-      recordQuestActivity: event => this.cloud.recordQuestActivity(event),
-    })
-    this.trackFlow = new TrackLibraryFlow({
-      library,
-      transactions: this.transactions,
-      editor: this.editor,
       cupFlow: () => this.cupFlow,
       nearbyFlow: () => this.nearbyFlow,
-      nearby: dependencies.nearby,
-      preferencesStore: dependencies.preferencesStore,
-      trackStore: dependencies.trackStore,
-      scoreStore: dependencies.scoreStore,
-      geometry: dependencies.geometry,
-      ...stateAccess,
-      now,
-      creator: () => this.creator(),
-    })
-    this.identity = new PlayerIdentityCoordinator({
-      cloudProgress: dependencies.cloudProgress,
-      preferencesStore: dependencies.preferencesStore,
-      nearby: dependencies.nearby,
-      library,
-      createCreatorId: dependencies.createCreatorId,
-      isOnline: dependencies.isOnline,
-      ...stateAccess,
-      isDestroyed: () => this.destroyed,
-      cloudBusy: () => this.cloud.busy,
-      persistencePending: () => this.transactions.pending,
-      canRegister: () => this.cloud.canRunAutomaticSync(),
-      cloudOwner: () => this.cloud.cloudOwner(),
-      isEditorDirty: () => this.editor.isDirty(),
-      persist: (result, complete) => this.transactions.completePersistence(result, complete),
-    })
-    this.race = new RaceGameCoordinator({
-      raceSession: dependencies.raceSession,
-      challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
-      challengeEpoch: () => dependencies.cloudProgress?.accountEpoch?.(),
-      ...(dependencies.receivedGhosts ? { receivedGhosts: dependencies.receivedGhosts } : {}),
-      ...(dependencies.localSigner ? { localSigner: dependencies.localSigner } : {}),
-      isDestroyed: () => this.destroyed,
-      lastRaceStore: dependencies.lastRaceStore,
-      trackStore: dependencies.trackStore,
-      geometry: dependencies.geometry,
-      ranked: this.ranked,
-      cloud: this.cloud,
-      cupFlow: () => this.cupFlow,
-      nearbyActive: () => this.nearbyFlow.activeRace,
-      recordNearbyQuestWin: () => this.nearbyFlow.recordNearbyQuestWin(),
-      ...stateAccess,
-      now,
-      scoresForTracks: tracks => this.trackFlow.scoresForTracks(tracks),
-      librarySnapshot: () => this.trackFlow.librarySnapshot(),
-    })
-    this.garage = new GarageFlow({
-      raceSession: dependencies.raceSession,
-      preferencesStore: dependencies.preferencesStore,
-      cloud: this.cloud,
-      nearbyActive: () => this.nearbyFlow.activeRace,
-      rememberRace: () => this.race.rememberRace(),
-      ...stateAccess,
-    })
-    const tracks = library.list()
-    // New installations can race a built-in without persisting a legacy starter.
-    const currentTrack = tracks[0] ?? OFFICIAL_COURSES[0]?.track ?? null
-    this.state = {
-      mode: 'home',
-      quests: this.cloud.gameplayQuests(),
-      featureLab: this.cloud.hasFeatureLab(),
-      raceAgainTrackName: this.race.resolveLastRace()?.track.name,
-      cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
-      paused: false,
-      overlay: { type: 'none' },
-      tracks,
-      currentTrack,
-      editor: createEditorState(
-        currentTrack?.points ?? [],
-        currentTrack?.trees ?? [],
-        currentTrack?.start,
-        currentTrack?.terrain,
-        currentTrack ?? {},
-      ),
-      editorUi: {
-        tool: 'draw',
-        surface: 'street',
-        structure: 'overpass',
-        terrainBrush: {
-          mode: 'raise',
-          radius: DEFAULT_TERRAIN_BRUSH_RADIUS,
-        },
-        grid: false,
-        cameraRequest: null,
-        selectedCrossing: null,
-        selectedPoint: null,
-      },
-      preferences: dependencies.preferencesStore.load(),
-      scoresByTrack: this.trackFlow.scoresForTracks(tracks),
-      notice: null,
     }
-    this.cupFlow = new CupFlow({
-      ...stateAccess,
-      tracks: () => library.list(),
-      librarySnapshot: () => this.trackFlow.librarySnapshot(),
-      goHome: () => this.dispatch({ type: 'go-home' }),
-      rewardOwner: () => this.cloud.cloudOwner(),
-      queueWeeklyReward: cup => this.cloud.queueWeeklyReward(cup),
-      cupStore: dependencies.cupStore,
-      cloud: dependencies.cloudProgress,
-      isOnline: () => dependencies.isOnline?.() ?? true,
-      nearby: dependencies.nearby,
-      raceSession: dependencies.raceSession,
-      geometry: dependencies.geometry,
-    })
-    this.cupPractice = new CupPracticeFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
-    this.nearbyFlow = new NearbyGameCoordinator({
-      nearby: dependencies.nearby,
-      raceSession: dependencies.raceSession,
-      library,
-      trackStore: dependencies.trackStore,
-      hasCloud: Boolean(dependencies.cloudProgress),
-      ...stateAccess,
-      dispatch: command => this.dispatch(command),
-      librarySnapshot: () => this.trackFlow.librarySnapshot(),
-      persist: (result, complete) => this.transactions.completePersistence(result, complete),
-      discardPendingEditorSave: () => this.editor.discardPendingSave(),
-      economyAvailable: () => this.cloud.economyAvailable(),
-      recordQuestActivity: event => this.cloud.recordQuestActivity(event),
-    })
-    this.navigation = new AppNavigation({
-      preferencesStore: dependencies.preferencesStore,
-      nearby: dependencies.nearby,
-      library,
-      trackFlow: this.trackFlow,
-      editor: this.editor,
-      nearbyFlow: this.nearbyFlow,
-      race: this.race,
-      cupFlow: this.cupFlow,
-      identity: this.identity,
-      cloud: this.cloud,
-      hasPersonalSync: Boolean(dependencies.personalSync),
-      ...stateAccess,
-      dispatch: command => this.dispatch(command),
-    })
+    const library = createLibraryCoordinators(dependencies, wiring, this.ranked)
+    this.transactions = library.transactions
+    this.cloud = library.cloud
+    this.editor = library.editor
+    this.trackFlow = library.trackFlow
+    const player = createPlayerCoordinators(dependencies, wiring, library, this.ranked)
+    this.identity = player.identity
+    this.race = player.race
+    this.garage = player.garage
+    this.state = createInitialAppState(dependencies, library, player)
+    const session = createSessionCoordinators(dependencies, wiring, library, player)
+    this.cupFlow = session.cupFlow
+    this.cupPractice = session.cupPractice
+    this.nearbyFlow = session.nearbyFlow
+    this.navigation = session.navigation
     this.nearbyFlow.connect()
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
       this.driver.observe(snapshot)
