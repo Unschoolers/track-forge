@@ -23,6 +23,9 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/application/progression/personalSyncManifest.ts',
+  'src/application/progression/personalSyncRun.ts',
+  'src/application/progression/personalSyncTrackMerge.ts',
   'src/ui/screens/raceHud.ts',
   'src/ui/screens/raceHudControls.ts',
   'src/ui/screens/raceHudCues.ts',
