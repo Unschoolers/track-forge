@@ -1,3 +1,6 @@
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { element } from '@/ui/dom'
+
 export type MarketOperationRunner = (operation: (refreshCatalog: () => void) => Promise<void>, retainCatalog?: boolean) => void
 
 export function createMarketOperations(overlay: HTMLElement, status: HTMLElement, current: () => boolean, render: () => void) {
@@ -25,4 +28,22 @@ export function createMarketOperations(overlay: HTMLElement, status: HTMLElement
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Track marketplace is unavailable.'
+}
+
+export function accountMessage(client: CloudProgressPort | undefined): string {
+  return client?.snapshot()?.userId ? 'Marketplace unavailable for this account. Check your connection and app version.'
+    : 'Sign in under Options → Profile to access the marketplace.'
+}
+
+export function statusLine(): HTMLParagraphElement {
+  const status = element('p', 'market-status modal-subtitle')
+  status.setAttribute('role', 'status')
+  return status
+}
+
+export function marketAccountScope(overlay: HTMLElement, client: CloudProgressPort, owner: string) {
+  const epoch = client.accountEpoch?.()
+  const current = () => overlay.isConnected && client.snapshot()?.userId === owner &&
+    client.snapshot()?.trackBackupsAllowed === true && client.accountEpoch?.() === epoch
+  return { epoch, current }
 }
