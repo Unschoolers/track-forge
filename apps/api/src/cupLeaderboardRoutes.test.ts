@@ -17,6 +17,7 @@ import { createProgress, grantRacerCard } from './progress.js'
 import { awardOutfit } from '../../../src/domain/progression/racerCards.js'
 import { CUP_RANKING, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./publicContentSafety.js', { spy: true })
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
