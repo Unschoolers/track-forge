@@ -42,12 +42,14 @@ export async function hasHistoricalCup(config: ApiConfig, expected: HistoricalCu
   let row: HistoricalCupManifest | undefined
   try {
     const item = cosmosContainer(config, 'inbox').item(expected.id, expected.userId)
-    row = (await withCosmosRetry(() => item.read<HistoricalCupManifest>())).resource
+    const response = await withCosmosRetry(() => item.read<HistoricalCupManifest>())
+    if (response.statusCode === 404 && response.resource === undefined) return false
+    row = response.resource
   } catch (error) {
     if (!isNotFoundError(error)) throw error
     return false
   }
-  if (!row) return false
+  if (!row) throw new Error('Missing historical Cup manifest resource.')
   if (!matches(row, expected)) throw new Error('Historical Cup manifest conflicts with the bundled definition.')
   return true
 }
