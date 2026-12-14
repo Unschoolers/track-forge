@@ -53,65 +53,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
   if (state.mode === 'home') {
     return createHostHomeScreen(state, context, openLibrary)
   } else if (state.mode === 'editor') {
-    const geometry = context.runtime.geometry.get({
-      routeKind: state.editor.routeKind,
-      points: state.editor.points,
-      terrain: state.editor.terrain,
-      ...(state.editor.start ? { start: state.editor.start } : {}),
-    })
-    return createEditorChrome(state, {
-            home,
-            race: () => openLibrary('race'),
-            menu: () =>
-              context.controller.dispatch({ type: 'open-editor-menu' }),
-            save: () =>
-              context.controller.dispatch({
-                type: 'save-current-track',
-              }),
-            load: () => openLibrary('edit'),
-            tool: (tool) =>
-              context.controller.dispatch({
-                type: 'set-editor-tool',
-                tool,
-              }),
-            surface: (surface) =>
-              context.controller.dispatch({
-                type: 'set-editor-surface',
-                surface,
-              }),
-            structure: (structure) =>
-              context.controller.dispatch({
-                type: 'set-editor-structure',
-                structure,
-              }),
-            terrainMode: (mode) =>
-              context.controller.dispatch({
-                type: 'set-editor-terrain-mode',
-                mode,
-              }),
-            terrainRadius: (radius) =>
-              context.controller.dispatch({
-                type: 'set-editor-terrain-radius',
-                radius,
-              }),
-            scenery: (choice) =>
-              context.controller.dispatch({ type: 'set-editor-scenery', choice }),
-            camera: (action) =>
-              context.controller.dispatch({
-                type: 'request-editor-camera',
-                action,
-              }),
-            toggleGrid: () =>
-              context.controller.dispatch({
-                type: 'toggle-editor-grid',
-              }),
-            dismissScenery: () =>
-              context.controller.dispatch({ type: 'select-editor-scenery', target: null }),
-            previewSceneryRotation: (target, rotation) =>
-              context.controller.dispatch({ type: 'preview-scenery-rotation', target, rotation }),
-            edit: (command) =>
-              context.controller.dispatch({ type: 'editor', command }),
-          }, geometry, context.editorDiagnosticsMemo)
+    return createHostEditorScreen(state, context, home, openLibrary)
   } else {
     const raceHud = createRaceHud(
       state,
@@ -169,4 +111,66 @@ function createHostHomeScreen(
       })
   bindHomeSyncStatus(screen, context)
   return screen
+}
+
+function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home: () => void, openLibrary: (purpose: 'edit' | 'race') => void): HTMLElement {
+  const geometry = context.runtime.geometry.get({
+    routeKind: state.editor.routeKind,
+    points: state.editor.points,
+    terrain: state.editor.terrain,
+    ...(state.editor.start ? { start: state.editor.start } : {}),
+  })
+  return createEditorChrome(state, {
+          home,
+          race: () => openLibrary('race'),
+          menu: () =>
+            context.controller.dispatch({ type: 'open-editor-menu' }),
+          save: () =>
+            context.controller.dispatch({
+              type: 'save-current-track',
+            }),
+          load: () => openLibrary('edit'),
+          tool: (tool) =>
+            context.controller.dispatch({
+              type: 'set-editor-tool',
+              tool,
+            }),
+          surface: (surface) =>
+            context.controller.dispatch({
+              type: 'set-editor-surface',
+              surface,
+            }),
+          structure: (structure) =>
+            context.controller.dispatch({
+              type: 'set-editor-structure',
+              structure,
+            }),
+          terrainMode: (mode) =>
+            context.controller.dispatch({
+              type: 'set-editor-terrain-mode',
+              mode,
+            }),
+          terrainRadius: (radius) =>
+            context.controller.dispatch({
+              type: 'set-editor-terrain-radius',
+              radius,
+            }),
+          scenery: (choice) =>
+            context.controller.dispatch({ type: 'set-editor-scenery', choice }),
+          camera: (action) =>
+            context.controller.dispatch({
+              type: 'request-editor-camera',
+              action,
+            }),
+          toggleGrid: () =>
+            context.controller.dispatch({
+              type: 'toggle-editor-grid',
+            }),
+          dismissScenery: () =>
+            context.controller.dispatch({ type: 'select-editor-scenery', target: null }),
+          previewSceneryRotation: (target, rotation) =>
+            context.controller.dispatch({ type: 'preview-scenery-rotation', target, rotation }),
+          edit: (command) =>
+            context.controller.dispatch({ type: 'editor', command }),
+        }, geometry, context.editorDiagnosticsMemo)
 }
