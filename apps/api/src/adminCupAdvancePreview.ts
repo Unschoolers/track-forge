@@ -1,4 +1,5 @@
 import { weeklyCup, weeklyCupId, isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { reapUnstartedCupWriters } from '../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import type { ApiConfig } from './config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
@@ -24,5 +25,5 @@ export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
   if (!plan) throw new HttpError(409, 'The next Cup cannot be advanced at this time.')
   return { plan, previousTitle: snapshot.title, nextTitle: next.snapshot.title,
     previousCar: snapshot.car, nextCar: next.snapshot.car, rewards: 'normal-podium' as const,
-    releasePolicy: cupAdvanceReleasePolicy(), ready: !lifecycle?.state.writers.length && now < snapshot.endsAt - 300000 }
+    releasePolicy: cupAdvanceReleasePolicy(), ready: (!lifecycle || !reapUnstartedCupWriters(lifecycle.state, now).writers.length) && now < snapshot.endsAt - 300000 }
 }
