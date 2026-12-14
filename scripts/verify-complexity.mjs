@@ -4,6 +4,7 @@ import { relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import parser from '@babel/eslint-parser'
 import { ESLint } from 'eslint'
+import { styleQualityConfig, verifyStyleQuality } from './quality-style-rules.mjs'
 
 const limit = 20
 // Keep the pre-existing ceiling for unmodified upstream Liquid Glass sources.
@@ -139,6 +140,7 @@ const checker = new ESLint({
       files: ['**/*.d.{ts,mts,cts}'],
       languageOptions: { parserOptions: parserOptions([['typescript', { dts: true }]]) },
     },
+    ...styleQualityConfig,
   ],
 })
 
@@ -181,6 +183,8 @@ for (const path of strictQualityPaths) {
     throw new Error(`Strict quality scope self-check failed: ${filePath}`)
   }
 }
+
+await verifyStyleQuality(checker)
 
 const results = await checker.lintFiles(files)
 if (results.length !== files.length) throw new Error('Quality scan is incomplete.')
