@@ -59,3 +59,24 @@ it('offers a replacement draft for an unlocked current manifest, never for a leg
   expect(refreshed[0]?.querySelector('button')).toBeNull()
   expect(refreshed[1]?.querySelector('button')).not.toBeNull()
 })
+
+it('allows cancellation of a future override only with a confirmed release policy', async () => {
+  const initial = calendar()
+  const releasePolicy = { github: '4031.1', play: '1250600' }
+  const request = vi.fn(async () => ({ ...initial, releasePolicy, slots: initial.slots.map((slot, index) =>
+    index === 1 ? { ...slot, admission: 'open' as const, cancelAvailable: true } : slot) }))
+  const cancel = vi.fn()
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  try {
+    const panel = createCupCalendarPanel(request, () => true, vi.fn(), cancel)
+    await panel.refresh()
+    expect(panel.element.querySelectorAll('[data-action="admin-cup-cancel"]')).toHaveLength(1)
+    const action = panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-cancel"]')
+    action?.click()
+    expect(cancel).not.toHaveBeenCalled()
+    action?.click()
+    const revision = initial.slots[1]?.configuration.revision
+    expect(cancel).toHaveBeenCalledWith({ action: 'cancel-scheduled', week: week + 7, revision,
+      confirmed: revision, releasePolicy, releaseVerified: true })
+  } finally { confirmation.mockRestore() }
+})

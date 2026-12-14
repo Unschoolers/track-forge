@@ -114,7 +114,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     resetReview()
     date.focus()
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }) : undefined
+  }, applyPublication) : undefined
   if (calendar) panel.append(calendar.element)
   panel.append(draftArtwork(title, car), form, status, historySection)
   function setBusy(value: boolean) {
@@ -130,6 +130,20 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     try { await work() }
     catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Draft operation failed.' }
     finally { setBusy(false) }
+  }
+  function applyPublication(body: Record<string, unknown>) {
+    void run(async () => {
+      const result = await request(body)
+      if (!current()) return
+      if (!result || typeof result !== 'object' || !('revision' in result) ||
+          typeof result.revision !== 'string' || !/^[a-f0-9]{64}$/.test(result.revision) ||
+          !('week' in result) || typeof result.week !== 'number' ||
+          (body.action === 'publish' && result.revision !== body.revision) ||
+          (body.action === 'cancel-scheduled' && result.week !== body.week))
+        throw new Error('Publication response could not be verified. Refresh the calendar.')
+      status.textContent = body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.'
+      await Promise.all([load(), calendar?.refresh()])
+    })
   }
   async function validateDraft() {
     resetReview()
@@ -212,7 +226,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     actions.append(button('Check publication readiness', 'admin-cup-preflight', () => { void run(async () => {
       preflight.replaceChildren()
       const value = await request({ action: 'publication-preview', id: row.id })
-      if (current()) preflight.replaceChildren(publicationPreview(value, row.id))
+      if (current()) preflight.replaceChildren(publicationPreview(value, row.id, applyPublication))
     }) }, 'tf-menu-action'))
     actions.append(button('Check practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
       const value = await request({ action: 'practice-receipt', id: row.id })

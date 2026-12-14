@@ -1,3 +1,4 @@
+import { decodeCupPublicationPolicy, type CupPublicationPolicy } from './cupPublicationPolicy.js'
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from './weeklyCupConfiguration.js'
 
 export const ADMIN_CUP_CALENDAR_WEEKS = 8
@@ -5,10 +6,12 @@ export type AdminCupAdmission = 'legacy' | 'automatic' | 'open' | 'locked' | 'cl
 export interface AdminCupCalendarSlot {
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
+  readonly cancelAvailable?: boolean
 }
 export interface AdminCupCalendar {
   readonly currentWeek: number
   readonly slots: readonly AdminCupCalendarSlot[]
+  readonly releasePolicy?: CupPublicationPolicy | null
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -20,7 +23,8 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   const admission = value.admission
   if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'open' &&
       admission !== 'locked' && admission !== 'closed')) return undefined
-  return { configuration, admission }
+  if (value.cancelAvailable !== undefined && typeof value.cancelAvailable !== 'boolean') return undefined
+  return { configuration, admission, ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}) }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||
@@ -32,5 +36,7 @@ export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undef
     if (!slot || slot.configuration.snapshot.week !== currentWeek + index * 7) return undefined
     slots.push(slot)
   }
-  return { currentWeek, slots }
+  const releasePolicy = value.releasePolicy == null ? null : decodeCupPublicationPolicy(value.releasePolicy)
+  if (releasePolicy === undefined) return undefined
+  return { currentWeek, slots, ...(value.releasePolicy === undefined ? {} : { releasePolicy }) }
 }
