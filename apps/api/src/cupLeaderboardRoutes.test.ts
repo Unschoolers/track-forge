@@ -11,6 +11,8 @@ import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicCo
 import { creatorSafetyKey, cosmosPublicContentSafety } from './publicContentSafety.js'
 import { cupRevision, hideCupContent, legacyCupCreator } from './cupContentSafety.js'
 import { digest } from './trackBackup.js'
+import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
+import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManifest.js'
 import { readProgress } from './repository.js'
 import { resolveChallengeRecipient } from './playerNames.js'
 import { createProgress, grantRacerCard } from './progress.js'
@@ -426,4 +428,38 @@ it('reads equipped revealed avatars live, verifies old owners, and masks blocked
   expect(hidden.jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer' }, { name: 'Second' }] })
   expect(hidden.jsonBody).not.toMatchObject({ entries: [{ avatar: expect.anything() }, {}] })
   expect(vi.mocked(readProgress).mock.calls.some(([, owner]) => owner === '111')).toBe(false)
+})
+
+it('enforces the selected remote Cup car and revision before admitting leaderboard results', async () => {
+  const now = Date.UTC(2026, 11, 14) + 1000
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
+  const f = setup()
+  const week = weeklyCupId(now)
+  const snapshot = { ...weeklyCup(week), title: 'Green Cup', car: 'green' as const,
+    reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer' }
+  const manifest = { ...historicalCupManifest(week), snapshot, admission: 'open' as const,
+    revision: cupSnapshotRevision(snapshot), _etag: '1' }
+  vi.mocked(readCupManifest).mockResolvedValue(manifest)
+  const run = { board: SOLO_WEEKLY_BOARD, week, difficulty: 'normal', car: snapshot.car,
+    rounds: snapshot.trackIds.map(() => ({ points: 10, timeMs: 20000 })) }
+  const ghosts = snapshot.trackIds.map(trackId => ({ trackId, revision: 0,
+    replay: { car: snapshot.car, laps: 1, time: 20, frames: [
+      { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+      { t: 20, x: 1, y: 1, angle: 0, z: 0, structureRunId: null }] } }))
+  const publish = (patch: Record<string, unknown> = {}) => cupLeaderboardHandler({
+    method: 'POST', headers: new Headers(), query: new URLSearchParams({
+      board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
+    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION,
+      name: 'Weekly Racer', run, ghosts, cupRevision: manifest.revision, ...patch }),
+  } as unknown as HttpRequest, context)
+  expect((await publish({ run: { ...run, car: 'yellow' } })).status).toBe(400)
+  expect((await publish({ cupRevision: undefined })).status).toBe(426)
+  expect((await publish({ cupRevision: 'a'.repeat(64) })).status).toBe(409)
+  expect((await publish({ ghosts: undefined })).status).toBe(400)
+  expect(f.rows.size).toBe(0)
+  expect(lockCupForResult).not.toHaveBeenCalled()
+  expect((await publish()).status).toBe(200)
+  expect(lockCupForResult).toHaveBeenCalledWith(expect.anything(), week, manifest.revision, now)
+  expect([...f.rows.values()][0]?.car).toBe('green')
 })
