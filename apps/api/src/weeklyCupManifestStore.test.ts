@@ -4,6 +4,9 @@ import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { historicalCupManifest } from './historicalCupManifest.js'
+import { changeCupLifecycle } from './cupLifecycleStore.js'
+import { reserveCupAdvance, commitCupAdvance } from '../../../src/domain/race/cupLifecycle.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, replaceOpenCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -144,4 +147,15 @@ it('preserves a concurrent winner during closed legacy archival and propagates s
   await expect(archiveClosedLegacyCup(config, week - 7, active)).resolves.toMatchObject(history)
   read.mockRejectedValueOnce({ code: 403 })
   await expect(archiveClosedLegacyCup(config, week - 14, active)).rejects.toEqual({ code: 403 })
+})
+
+it('blocks replacement of an advanced successor even before its first result', async () => {
+  const selected = await createFutureCupManifest(config, cup, before)
+  const previous = historicalCupManifest(week - 7)
+  const plan = planEarlyCupAdvance(previous, selected, before)!
+  const token = 'a'.repeat(32)
+  await changeCupLifecycle(config, week - 7, state => reserveCupAdvance(state, token))
+  await changeCupLifecycle(config, week - 7, state => commitCupAdvance(state, token, plan))
+  await expect(replaceOpenCupManifest(config, selected.revision, changed, before)).rejects.toMatchObject({ status: 409 })
+  expect(await readCupManifest(config, week)).toMatchObject(selected)
 })

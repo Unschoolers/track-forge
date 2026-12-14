@@ -4,6 +4,7 @@ import type { ApiConfig } from './config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { HttpError } from './http.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
 
 /** Read-only planning against the authoritative selected manifests.
  * Never creates a Cup or settles any rewards. A later commit must re-read and
@@ -11,6 +12,8 @@ import { readCupManifest } from './weeklyCupManifestStore.js'
 export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
   const week = weeklyCupId(now)
   if (!isWeeklyCupId(week)) throw new HttpError(409, 'No active Weekly Cup.')
+  const lifecycle = await readCupLifecycle(config, week)
+  if (lifecycle?.state.committed || lifecycle?.state.advanceToken) throw new HttpError(409, 'This Cup has already advanced or an advance is in progress.')
   const [current, next] = await Promise.all([readCupManifest(config, week), readCupManifest(config, week + 7)])
   if (current?.admission === 'closed') throw new HttpError(409, 'The current Cup is already closed.')
   if (next?.admission !== 'open') throw new HttpError(409, 'Publish the next Cup before advancing.')

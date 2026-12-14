@@ -5,7 +5,8 @@ import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest, type HistoricalCupManifest } from './historicalCupManifest.js'
 import { HttpError } from './http.js'
-import { activeCupWeek } from './cupEffectiveSchedule.js'
+import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
+import { withCupScheduleWriter } from './cupScoreWriter.js'
 
 type Admission = 'open' | 'locked' | 'closed'
 export type CupManifest = Omit<HistoricalCupManifest, 'admission'> & { readonly admission: Admission }
@@ -107,10 +108,15 @@ export async function replaceOpenCupManifest(config: ApiConfig, revision: string
   const previous = await requireRevision(config, next.snapshot.week, revision)
   if (previous.admission !== 'open' || previous.snapshot.endsAt <= now)
     throw new HttpError(409, 'This Cup is locked or completed.')
-  await preserveRevision(config, previous)
-  await preserveRevision(config, next)
-  await compareAndSet(config, previous, next)
-  return next
+  return withCupScheduleWriter(config, next.snapshot.week, async write => {
+    if (await isAdvancedSelection(config, next.snapshot.week)) throw new HttpError(409, 'An advanced Cup cannot be changed.')
+    const selected = await requireRevision(config, next.snapshot.week, revision)
+    if (selected.admission !== 'open') throw new HttpError(409, 'This Cup is locked or completed.')
+    await preserveRevision(config, selected)
+    await preserveRevision(config, next)
+    await write(() => compareAndSet(config, selected, next))
+    return next
+  })
 }
 
 /** Call before accepting a result, after validating the exact event revision.

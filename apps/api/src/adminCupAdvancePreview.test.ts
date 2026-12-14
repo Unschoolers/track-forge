@@ -5,6 +5,7 @@ import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManif
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import type { ApiConfig } from './config.js'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
 const config = {} as ApiConfig
 const week = WEEKLY_CUP_START + 14
