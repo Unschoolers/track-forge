@@ -1,6 +1,7 @@
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../src/domain/race/weeklyCupGhost.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
+import { admitConfiguredCupResult, cupConfigurationResolver, resolveCupConfiguration } from './weeklyCupResolution.js'
 import { getConfig } from './config.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -11,7 +12,7 @@ import { cupIdentityHidden, cupRevision, legacyCupCreator, readCupContent, type 
 import { digest, isDigest } from './trackBackup.js'
 import { cupPlayerName } from './playerNames.js'
 import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
-import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
 
@@ -35,7 +36,7 @@ function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEnt
     ...(!hidden && avatar ? { avatar } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
-function readCupCategory(query: HttpRequest['query'], now: number) {
+async function readCupCategory(config: ReturnType<typeof getConfig>, query: HttpRequest['query'], now: number) {
   const board = query.get('board')
   const difficulty = query.get('difficulty')
   if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
@@ -45,12 +46,13 @@ function readCupCategory(query: HttpRequest['query'], now: number) {
   const week = rawWeek === null ? undefined : Number(rawWeek)
   if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
     throw new HttpError(400, 'Invalid Cup week.')
-  const requiredCar = board === SOLO_WEEKLY_BOARD && week !== undefined ? weeklyCup(week).car : undefined
-  return { board, difficulty, currentWeek, week, requiredCar }
+  const configuration = week === undefined ? undefined : await resolveCupConfiguration(config, week)
+  const requiredCar = board === SOLO_WEEKLY_BOARD ? configuration?.snapshot.car : undefined
+  return { board, difficulty, currentWeek, week, requiredCar, configuration }
 }
 
-function createCupStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: ReturnType<typeof readCupCategory>) {
-  const { board, difficulty, currentWeek, week, requiredCar } = category
+function createCupStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: Awaited<ReturnType<typeof readCupCategory>>) {
+  const { board, difficulty, currentWeek, week, requiredCar, configuration } = category
   const eligible = <T extends { car: CupSubmission['car'] }>(row: T | null): row is T => row !== null && (requiredCar === undefined || row.car === requiredCar)
   const eligibilityClause = requiredCar === undefined ? '' : ' AND c.car = @car'
   const eligibilityParameters = requiredCar === undefined ? [] : [{ name: '@car', value: requiredCar }]
@@ -96,7 +98,7 @@ function createCupStore(config: ReturnType<typeof getConfig>, userId: string, no
     if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
     return total
   }
-  return { config, userId, now, board, difficulty, currentWeek, week, eligible, eligibilityClause, eligibilityParameters, leaderboardId, id, container, item, safety, hiddenForViewer, read, readRankRecord, count }
+  return { config, userId, now, board, difficulty, currentWeek, week, configuration, eligible, eligibilityClause, eligibilityParameters, leaderboardId, id, container, item, safety, hiddenForViewer, read, readRankRecord, count }
 }
 type CupStore = ReturnType<typeof createCupStore>
 
@@ -108,7 +110,7 @@ async function readRank(store: CupStore, origin: string | undefined) {
 }
 
 async function readLeaderGhost(store: CupStore, origin: string | undefined) {
-  const { board, week, currentWeek, container, eligibilityClause, eligibilityParameters, leaderboardId, hiddenForViewer } = store
+  const { board, week, currentWeek, container, eligibilityClause, eligibilityParameters, leaderboardId, hiddenForViewer, configuration } = store
   if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(400, 'Current Weekly Cup required.')
   const top = await withCosmosRetry(() => container.items.query<CupRecord>({
     query: `SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
@@ -116,7 +118,7 @@ async function readLeaderGhost(store: CupStore, origin: string | undefined) {
   }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
   const row = top.resources[0]
   if (row?.ghosts && (await hiddenForViewer([row]))(row)) return response(200, { leader: null }, origin)
-  const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week) : null
+  const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week, cupConfigurationResolver(configuration)) : null
   if (row?.ghosts && !leader) throw new Error('Invalid stored leader replay.')
   return response(200, { leader }, origin)
 }
@@ -195,8 +197,10 @@ async function saveCupCandidate(store: CupStore, candidate: CupRecord) {
 }
 
 async function publishCup(store: CupStore, body: Record<string, unknown>) {
-  const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId } = store
-  const run = decodeCupSubmission(body.run)
+  const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, configuration } = store
+  if (!body.run || typeof body.run !== 'object' || !('board' in body.run) || body.run.board !== board ||
+      ('week' in body.run ? body.run.week : undefined) !== week) throw new HttpError(400, 'Invalid Cup result.')
+  const run = decodeCupSubmission(body.run, cupConfigurationResolver(configuration))
   const name = body.name
   if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
   if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge before publishing.')
@@ -204,8 +208,11 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   if (await safety.suspended(creatorKey)) throw new HttpError(403, 'Public publishing is suspended.')
   if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
   if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
-  const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run)
+  const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run, cupConfigurationResolver(configuration))
   if (body.ghosts !== undefined && !ghosts) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
+  if (configuration?.source === 'published' && (board !== SOLO_WEEKLY_BOARD || !ghosts))
+    throw new HttpError(400, 'Published Cups require complete solo ghost recordings.')
+  if (configuration) await admitConfiguredCupResult(config, configuration, body.cupRevision, now)
   // Register discovery before publishing so a successful result cannot lose its settlement path.
   if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
   const registeredName = await cupPlayerName(config, userId, name)
@@ -295,7 +302,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const now = Date.now()
-    const store = createCupStore(config, userId, now, readCupCategory(request.query, now))
+    const store = createCupStore(config, userId, now, await readCupCategory(config, request.query, now))
     return await serveCupRequest(store, request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
