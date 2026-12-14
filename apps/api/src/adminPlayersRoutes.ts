@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type InvocationContext } from '@azure/functions'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from './config.js'
@@ -56,26 +57,26 @@ export const adminPlayersHandler = createAdminRouteHandler({
   methods: ['POST'],
   errorMessage: 'Player lookup unavailable.',
   handle: async (request, context, origin) => {
-    if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(503, 'Cloud service temporarily unavailable.')
+    if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
     const body = await readBody(request, 1024)
     if (Object.keys(body).length !== 2 || (body.mode !== 'name' && body.mode !== 'id') || typeof body.value !== 'string')
-      throw new HttpError(400, 'Enter a player ID or exact display name.')
+      throw new HttpError(HTTP_STATUS.badRequest, 'Enter a player ID or exact display name.')
     const config = getConfig()
     let id: string
     if (body.mode === 'name') {
       const name = normalizeDisplayName(body.value)
-      if (!name || name.toLowerCase() === 'track forge') throw new HttpError(400, 'Enter a valid display name.')
+      if (!name || name.toLowerCase() === 'track forge') throw new HttpError(HTTP_STATUS.badRequest, 'Enter a valid display name.')
       const resolved = await resolveChallengeRecipient(config, body.value)
-      if (!resolved) return response(404, { error: 'Player not found.' }, origin)
+      if (!resolved) return response(HTTP_STATUS.notFound, { error: 'Player not found.' }, origin)
       id = resolved
     } else {
-      if (!/^[0-9]{1,128}$/.test(body.value)) throw new HttpError(400, 'Enter a valid numeric player ID.')
+      if (!/^[0-9]{1,128}$/.test(body.value)) throw new HttpError(HTTP_STATUS.badRequest, 'Enter a valid numeric player ID.')
       id = body.value
     }
     const stored = await readProgress(config, id)
-    if (!stored) return response(404, { error: 'Player not found.' }, origin)
+    if (!stored) return response(HTTP_STATUS.notFound, { error: 'Player not found.' }, origin)
     const { displayName, progress } = await playerDetails(config, id, stored, context)
-    return response(200, { ...(body.mode === 'id' ? { id } : {}), displayName, progress }, origin)
+    return response(HTTP_STATUS.ok, { ...(body.mode === 'id' ? { id } : {}), displayName, progress }, origin)
   },
 })
 

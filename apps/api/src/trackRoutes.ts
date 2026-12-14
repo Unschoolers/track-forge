@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, response } from './http.js'
 import { gameUser } from './auth.js'
@@ -11,8 +12,8 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const metadata = cosmosTrackMetadata(config)
@@ -21,29 +22,29 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
     }
     const store = new TrackBackups(metadata)
     if (action === 'backup' && request.method === 'POST') {
-      if (Number(request.headers.get('content-length')) > MAX_TRACK_BYTES) throw new HttpError(413, 'Track backup is too large.')
+      if (Number(request.headers.get('content-length')) > MAX_TRACK_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track backup is too large.')
       const content = await request.text()
-      return response(200, await store.save(userId, content, Date.now()), origin)
+      return response(HTTP_STATUS.ok, await store.save(userId, content, Date.now()), origin)
     }
-    if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+    if (request.method !== 'GET') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const content = await store.restore(userId, request.query.get('trackId') ?? '', request.query.get('revision') ?? '')
-    return action === 'validate' ? response(200, await validatePublication(content), origin)
-      : { ...response(200, undefined, origin), body: content }
+    return action === 'validate' ? response(HTTP_STATUS.ok, await validatePublication(content), origin)
+      : { ...response(HTTP_STATUS.ok, undefined, origin), body: content }
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track backup failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Track backup unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Track backup unavailable.' }, origin)
   }
   }
 }
 
 async function listPrivateTracks(request: HttpRequest, metadata: ReturnType<typeof cosmosTrackMetadata>, userId: string, origin: string | undefined) {
-  if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+  if (request.method !== 'GET') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
   const cursor = request.query.get('cursor') ?? undefined
-  if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid library cursor.')
+  if (cursor && cursor.length > 8192) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid library cursor.')
   const page = await metadata.list(userId, cursor)
   if (page.items.some(item => item.userId !== userId || item.kind !== 'private-track-revision')) throw new Error('Invalid library partition result.')
-  return response(200, { items: page.items, ...(page.cursor ? { cursor: page.cursor } : {}) }, origin)
+  return response(HTTP_STATUS.ok, { items: page.items, ...(page.cursor ? { cursor: page.cursor } : {}) }, origin)
 }
 
 export const trackBackupHandler = trackHandler('backup')

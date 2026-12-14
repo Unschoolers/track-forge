@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { decodeCupSnapshot, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -17,7 +18,7 @@ type RevisionRecord = Omit<CupManifest, 'id' | 'kind' | 'admission'> & {
 }
 
 function manifestItem(config: ApiConfig, week: number) {
-  if (!isWeeklyCupId(week)) throw new HttpError(400, 'Invalid Cup week.')
+  if (!isWeeklyCupId(week)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup week.')
   return cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week))
 }
 
@@ -43,7 +44,7 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
 
 function openManifest(value: CupSnapshot): CupManifest {
   const snapshot = decodeCupSnapshot(value)
-  if (!snapshot) throw new HttpError(400, 'Invalid Cup configuration.')
+  if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup configuration.')
   return { id: 'manifest', userId: cupWeekPartition(snapshot.week), kind: 'weekly-cup-manifest',
     schemaVersion: 1, revision: cupSnapshotRevision(snapshot), snapshot, admission: 'open', ttl: -1 }
 }
@@ -67,20 +68,20 @@ async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promi
  * scores. The coordinated migration must establish that admission boundary. */
 export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
   const manifest = openManifest(snapshot)
-  if (manifest.snapshot.startsAt <= now) throw new HttpError(409, 'Only future Cups can be initialized.')
+  if (manifest.snapshot.startsAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Only future Cups can be initialized.')
   return withCupScheduleWriter(config, manifest.snapshot.week, async write => {
     if (await isAdvancedSelection(config, manifest.snapshot.week))
-      throw new HttpError(409, 'Cup is no longer eligible for scheduling.')
+      throw new HttpError(HTTP_STATUS.conflict, 'Cup is no longer eligible for scheduling.')
     await preserveRevision(config, manifest)
     try { await write(() => withCosmosRetry(() => cosmosContainer(config, 'inbox').items.create(manifest))) }
-    catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(409, 'Cup already exists. Refresh its revision.') }
+    catch (error) { if (!isConflictError(error)) throw error; throw new HttpError(HTTP_STATUS.conflict, 'Cup already exists. Refresh its revision.') }
     return manifest
   })
 }
 
 /** Archive a completed bundled week without opening admission or modifying existing history. */
 export async function archiveClosedLegacyCup(config: ApiConfig, week: number, now: number): Promise<CupManifest> {
-  if (!isWeeklyCupId(week) || week >= weeklyCupId(now)) throw new HttpError(409, 'Only closed legacy Cups can be archived.')
+  if (!isWeeklyCupId(week) || week >= weeklyCupId(now)) throw new HttpError(HTTP_STATUS.conflict, 'Only closed legacy Cups can be archived.')
   const existing = await readCupManifest(config, week)
   if (existing) return existing
   const manifest = historicalCupManifest(week)
@@ -93,7 +94,7 @@ export async function archiveClosedLegacyCup(config: ApiConfig, week: number, no
 
 async function requireRevision(config: ApiConfig, week: number, revision: string): Promise<StoredManifest> {
   const row = await readCupManifest(config, week)
-  if (!row || row.revision !== revision) throw new HttpError(409, 'Cup revision changed. Refresh the Cup.')
+  if (!row || row.revision !== revision) throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
   return row
 }
 
@@ -102,7 +103,7 @@ async function compareAndSet(config: ApiConfig, previous: StoredManifest, next: 
   try { await withCosmosRetry(() => item.replace(next, { accessCondition: { type: 'IfMatch', condition: previous._etag } })) }
   catch (error) {
     if (!isPreconditionFailedError(error)) throw error
-    throw new HttpError(409, 'Cup changed concurrently. Refresh and retry.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup changed concurrently. Refresh and retry.')
   }
 }
 
@@ -112,11 +113,11 @@ export async function replaceOpenCupManifest(config: ApiConfig, revision: string
   const next = openManifest(snapshot)
   const previous = await requireRevision(config, next.snapshot.week, revision)
   if (previous.admission !== 'open' || previous.snapshot.endsAt <= now)
-    throw new HttpError(409, 'This Cup is locked or completed.')
+    throw new HttpError(HTTP_STATUS.conflict, 'This Cup is locked or completed.')
   return withCupScheduleWriter(config, next.snapshot.week, async write => {
-    if (await isAdvancedSelection(config, next.snapshot.week)) throw new HttpError(409, 'An advanced Cup cannot be changed.')
+    if (await isAdvancedSelection(config, next.snapshot.week)) throw new HttpError(HTTP_STATUS.conflict, 'An advanced Cup cannot be changed.')
     const selected = await requireRevision(config, next.snapshot.week, revision)
-    if (selected.admission !== 'open') throw new HttpError(409, 'This Cup is locked or completed.')
+    if (selected.admission !== 'open') throw new HttpError(HTTP_STATUS.conflict, 'This Cup is locked or completed.')
     await preserveRevision(config, selected)
     await preserveRevision(config, next)
     await write(() => compareAndSet(config, selected, next))
@@ -127,10 +128,10 @@ export async function replaceOpenCupManifest(config: ApiConfig, revision: string
 /** Call before accepting a result, after validating the exact event revision.
  * A failed downstream score write may conservatively leave the Cup locked. */
 export async function lockCupForResult(config: ApiConfig, week: number, revision: string, now: number): Promise<void> {
-  if (week !== await activeCupWeek(config, now)) throw new HttpError(409, 'This Cup is not active.')
+  if (week !== await activeCupWeek(config, now)) throw new HttpError(HTTP_STATUS.conflict, 'This Cup is not active.')
   const row = await requireRevision(config, week, revision)
   if (row.admission === 'locked') return
-  if (row.admission !== 'open') throw new HttpError(409, 'This Cup is closed.')
+  if (row.admission !== 'open') throw new HttpError(HTTP_STATUS.conflict, 'This Cup is closed.')
   const { _etag: _, ...manifest } = row
   await compareAndSet(config, row, { ...manifest, admission: 'locked' })
 }
@@ -141,9 +142,9 @@ export async function renamePublishedCup(config: ApiConfig, body: Record<string,
   const { week, revision, expectedTitle, title } = body
   if (!isWeeklyCupId(week) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
       typeof expectedTitle !== 'string' || !validCupDisplayTitle(title))
-    throw new HttpError(400, 'Confirm the existing title, exact Cup revision and new title (1–80 characters).')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the existing title, exact Cup revision and new title (1–80 characters).')
   const previous = await requireRevision(config, week, revision)
-  if (cupDisplayTitle(previous) !== expectedTitle) throw new HttpError(409, 'Cup title changed. Refresh the calendar.')
+  if (cupDisplayTitle(previous) !== expectedTitle) throw new HttpError(HTTP_STATUS.conflict, 'Cup title changed. Refresh the calendar.')
   if (title === expectedTitle) return previous
   const { _etag: _, ...manifest } = previous
   const next = { ...manifest, displayTitle: title }

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { randomUUID } from 'node:crypto'
 import type { Container } from '@azure/cosmos'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -122,27 +123,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 function exportedTrackId(content: string): string {
   let root: unknown
-  try { root = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track export.') }
-  if (!isRecord(root)) throw new HttpError(400, 'Invalid track export.')
+  try { root = JSON.parse(content) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track export.') }
+  if (!isRecord(root)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track export.')
   let envelope = root
   if (envelope.format === 'trackforge-track-reply') {
-    if (typeof envelope.original !== 'string') throw new HttpError(400, 'Invalid signed track reply.')
-    try { root = JSON.parse(envelope.original) } catch { throw new HttpError(400, 'Invalid signed track reply.') }
-    if (!isRecord(root)) throw new HttpError(400, 'Invalid signed track reply.')
+    if (typeof envelope.original !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid signed track reply.')
+    try { root = JSON.parse(envelope.original) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid signed track reply.') }
+    if (!isRecord(root)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid signed track reply.')
     envelope = root
   }
-  if (!isRecord(envelope.track)) throw new HttpError(400, 'Invalid track export.')
+  if (!isRecord(envelope.track)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track export.')
   const id = envelope.track.id
-  if (typeof id !== 'string' || !id.trim() || id.length > 256) throw new HttpError(400, 'Invalid track metadata.')
+  if (typeof id !== 'string' || !id.trim() || id.length > 256) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track metadata.')
   return id
 }
 type ReadyPublication = Extract<Awaited<ReturnType<typeof validatePublication>>, { valid: true }>
 async function preparePublication(validate: typeof validatePublication, content: string, localTrackId: string,
   accountName?: string | null): Promise<{ readonly author: string; readonly authorVerified: boolean; readonly validation: ReadyPublication; readonly discovery: Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags'> }> {
   const validation = await validate(content)
-  if (!validation.valid) throw new HttpError(400, 'Track is not valid for public publishing.')
-  if (!validation.signatureVerified || !validation.creatorGhostVerified) throw new HttpError(400, 'A valid signed creator ghost is required to publish this track.')
-  if (exportedTrackId(content) !== localTrackId) throw new HttpError(400, 'Track ID does not match the exported track.')
+  if (!validation.valid) throw new HttpError(HTTP_STATUS.badRequest, 'Track is not valid for public publishing.')
+  if (!validation.signatureVerified || !validation.creatorGhostVerified) throw new HttpError(HTTP_STATUS.badRequest, 'A valid signed creator ghost is required to publish this track.')
+  if (exportedTrackId(content) !== localTrackId) throw new HttpError(HTTP_STATUS.badRequest, 'Track ID does not match the exported track.')
   const trusted = accountName ? normalizeDisplayName(accountName) : undefined
   const creatorName = normalizeDisplayName(validation.track.creator?.name.normalize('NFKC'))
   return { validation, author: creatorName ?? trusted ?? 'Unknown creator', authorVerified: Boolean(creatorName && trusted && creatorName === trusted),
@@ -169,21 +170,21 @@ export class TrackMarketplace {
     return !await pending
   }
   async report(viewer: string, trackId: string, input: ReportInput, now: number) {
-    if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
+    if (!isDigest(trackId)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
     const row = await this.store.read(trackId)
-    if (!row || row.moderated || row.userId === viewer) throw new HttpError(404, 'Reportable track not found.')
-    if (row.revision !== input.revision) throw new HttpError(409, 'This track was updated. Refresh the marketplace.')
+    if (!row || row.moderated || row.userId === viewer) throw new HttpError(HTTP_STATUS.notFound, 'Reportable track not found.')
+    if (row.revision !== input.revision) throw new HttpError(HTTP_STATUS.conflict, 'This track was updated. Refresh the marketplace.')
     await this.safety?.report(viewer, trackId, creatorSafetyKey(row.userId), input, now)
   }
   async blockCreator(viewer: string, trackId: string): Promise<void> {
-    if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
+    if (!isDigest(trackId)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
     const row = await this.store.read(trackId)
-    if (!row || row.moderated || row.userId === viewer) throw new HttpError(404, 'Creator not found.')
+    if (!row || row.moderated || row.userId === viewer) throw new HttpError(HTTP_STATUS.notFound, 'Creator not found.')
     const creator: BlockedCreator = { key: creatorSafetyKey(row.userId), name: row.author }
     await this.safety?.setBlock(viewer, creator)
   }
   async publish(userId: string, localTrackId: string, content: string, now: number, accountName?: string | null): Promise<PublicTrackListing> {
-    if (await this.safety?.suspended(creatorSafetyKey(userId))) throw new HttpError(403, 'Your access to public publishing is suspended.')
+    if (await this.safety?.suspended(creatorSafetyKey(userId))) throw new HttpError(HTTP_STATUS.forbidden, 'Your access to public publishing is suspended.')
     const prepared = await preparePublication(this.validate, content, localTrackId, accountName)
     const row = await this.store.publish(userId, localTrackId, content, {
       author: prepared.author, authorVerified: prepared.authorVerified, now,
@@ -193,22 +194,22 @@ export class TrackMarketplace {
     return listing(row, userId)
   }
   async findOwned(userId: string, localTrackId: string): Promise<PublicTrackPage> {
-    if (!localTrackId.trim() || localTrackId.length > 128) throw new HttpError(400, 'Invalid local track ID.')
+    if (!localTrackId.trim() || localTrackId.length > 128) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid local track ID.')
     const row = await this.store.read(publicTrackId(userId, localTrackId))
     if (!row || row.moderated) return { items: [] }
     if (row.userId !== userId || row.localTrackId !== localTrackId) throw new Error('Invalid public track owner.')
     return { items: [listing(row, userId)] }
   }
   async unpublish(userId: string, trackId: string): Promise<void> {
-    if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
+    if (!isDigest(trackId)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
     await this.store.unpublish(userId, trackId)
   }
   /** Internal identity resolution; never expose the publisher account ID to the client. */
   async resolveCreator(userId: string, anchor: string): Promise<string> {
-    if (!isDigest(anchor)) throw new HttpError(404, 'Creator not found.')
+    if (!isDigest(anchor)) throw new HttpError(HTTP_STATUS.notFound, 'Creator not found.')
     const row = await (this.store.readMetadata ? this.store.readMetadata(anchor) : this.store.read(anchor))
     if (row?.kind !== 'public-track' || row.id !== 'published' || row.trackId !== anchor ||
-        !await this.visible(userId, row)) throw new HttpError(404, 'Creator not found.')
+        !await this.visible(userId, row)) throw new HttpError(HTTP_STATUS.notFound, 'Creator not found.')
     return row.userId
   }
   async listByCreator(userId: string, anchor: string, { cursor, sort = 'new', search = '', filters = {} }: CreatorCatalogOptions = {}): Promise<PublicTrackPage> {
@@ -217,10 +218,10 @@ export class TrackMarketplace {
     return { ...page, creatorOf: anchor }
   }
   async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
-    if (search.length > 128) throw new HttpError(400, 'Search is too long.')
-    if (filters.duration !== undefined && !['short', 'medium', 'long'].includes(filters.duration)) throw new HttpError(400, 'Invalid ghost duration filter.')
-    if (filters.tags !== undefined && (!filters.tags.length || filters.tags.length > 3 || !normalizeTrackTags(filters.tags))) throw new HttpError(400, 'Invalid track tag filter.')
-    if (filters.environment !== undefined && !/^[a-z0-9-]{1,32}$/.test(filters.environment)) throw new HttpError(400, 'Invalid environment filter.')
+    if (search.length > 128) throw new HttpError(HTTP_STATUS.badRequest, 'Search is too long.')
+    if (filters.duration !== undefined && !['short', 'medium', 'long'].includes(filters.duration)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ghost duration filter.')
+    if (filters.tags !== undefined && (!filters.tags.length || filters.tags.length > 3 || !normalizeTrackTags(filters.tags))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track tag filter.')
+    if (filters.environment !== undefined && !/^[a-z0-9-]{1,32}$/.test(filters.environment)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid environment filter.')
     const page = await this.store.list(cursor, sort, search.trim(), filters)
     if (filters.creatorOwner && page.rows.some(row => row.userId !== filters.creatorOwner)) throw new Error('Creator catalog scope mismatch.')
     const blocked = new Set((await this.safety?.blocked(userId) ?? []).map(entry => entry.key))
@@ -231,11 +232,11 @@ export class TrackMarketplace {
   }
   async vote(userId: string, trackId: string, revision: unknown, value: unknown): Promise<PublicTrackListing> {
     if (!isDigest(trackId) || !isDigest(revision) || (value !== -1 && value !== 0 && value !== 1)) {
-      throw new HttpError(400, 'Invalid track vote.')
+      throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track vote.')
     }
     if (this.safety) {
       const current = await this.store.read(trackId)
-      if (!current || !await this.visible(userId, current)) throw new HttpError(404, 'Public track not found.')
+      if (!current || !await this.visible(userId, current)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
     }
     const row = await this.store.vote(userId, trackId, revision, value)
     return listing(row, userId, value)
@@ -244,24 +245,24 @@ export class TrackMarketplace {
    * client copy or the author's display name, is the authority. */
   async rankedRevision(userId: string, trackId: string, revision: string) {
     if (!this.safety) throw new Error('Ranked publication safety is not configured.')
-    if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Public race not found.')
+    if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(HTTP_STATUS.notFound, 'Public race not found.')
     const row = await this.store.read(trackId)
     if (row?.kind !== 'public-track' || row.id !== 'published' ||
         row.trackId !== trackId || row.trackId !== publicTrackId(row.userId, row.localTrackId) ||
         row.revision !== revision || !await this.visible(userId, row)) {
-      throw new HttpError(404, 'Public race revision not found.')
+      throw new HttpError(HTTP_STATUS.notFound, 'Public race revision not found.')
     }
-    if (await this.safety.suspended(creatorSafetyKey(userId))) throw new HttpError(403, 'Access to public competition is suspended.')
+    if (await this.safety.suspended(creatorSafetyKey(userId))) throw new HttpError(HTTP_STATUS.forbidden, 'Access to public competition is suspended.')
     const content = decodeContent(row.payload, MAX_TRACK_BYTES)
     if (digest(content) !== revision) throw new Error('Published race content is corrupted.')
     return { trackId, revision, publisher: row.userId, content }
   }
 
   async download(userId: string, trackId: string) {
-    if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
+    if (!isDigest(trackId)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
     const row = await this.store.read(trackId)
-    if (row?.kind !== 'public-track' || row.trackId !== trackId || !await this.visible(userId, row)) throw new HttpError(404, 'Public track not found.')
-    if (row.userId === userId) throw new HttpError(403, 'You cannot download your own publication. Open it in your track library.')
+    if (row?.kind !== 'public-track' || row.trackId !== trackId || !await this.visible(userId, row)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
+    if (row.userId === userId) throw new HttpError(HTTP_STATUS.forbidden, 'You cannot download your own publication. Open it in your track library.')
     const content = decodeContent(row.payload, MAX_TRACK_BYTES)
     if (digest(content) !== row.revision) throw new Error('Published track content is corrupted.')
     return { ...listing(row, userId), content }
@@ -269,9 +270,9 @@ export class TrackMarketplace {
 }
 
 function verifiedPublicationRetry(committed: PublicTrackRow | null, userId: string, revision: string): PublicTrackRow {
-  if (!committed || committed.userId !== userId) throw new HttpError(409, 'Public track changed. Retry publishing.')
-  if (committed.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
-  if (committed.revision !== revision) throw new HttpError(409, 'Public track changed. Retry publishing.')
+  if (!committed || committed.userId !== userId) throw new HttpError(HTTP_STATUS.conflict, 'Public track changed. Retry publishing.')
+  if (committed.moderated) throw new HttpError(HTTP_STATUS.forbidden, 'This publication was removed by moderation.')
+  if (committed.revision !== revision) throw new HttpError(HTTP_STATUS.conflict, 'Public track changed. Retry publishing.')
   return committed
 }
 
@@ -296,7 +297,7 @@ function publicTrackPublisher(container: Container, read: TrackMarketplaceStore[
     const trackId = publicTrackId(userId, localTrackId)
     const revision = digest(content)
     const existing = await read(trackId)
-    if (existing?.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
+    if (existing?.moderated) throw new HttpError(HTTP_STATUS.forbidden, 'This publication was removed by moderation.')
     const shortCode = await reservePublicTrackCode(container, trackId, userId, existing?.shortCode)
     const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision,
       shortCode, ...publicationDiscovery(discovery, existing, preview), author, authorVerified, publishedAt: now,
@@ -343,24 +344,24 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     },
     async hide(trackId, revision) {
       const row = await read(trackId)
-      if (!row) throw new HttpError(409, 'Track was already unpublished. Dismiss the report or take action on the creator.')
+      if (!row) throw new HttpError(HTTP_STATUS.conflict, 'Track was already unpublished. Dismiss the report or take action on the creator.')
       const etag = row._etag
-      if (row.revision !== revision || !etag) throw new HttpError(409, 'Publication changed. Review the current version first.')
+      if (row.revision !== revision || !etag) throw new HttpError(HTTP_STATUS.conflict, 'Publication changed. Review the current version first.')
       if (row.moderated) return
       try {
         await withCosmosRetry(() => container.item('published', trackId).replace({ ...row, moderated: true }, {
           accessCondition: { type: 'IfMatch', condition: etag },
         }))
-      } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Publication changed. Review the current version first.'); throw error }
+      } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(HTTP_STATUS.conflict, 'Publication changed. Review the current version first.'); throw error }
     },
     async unpublish(userId, trackId) {
       const row = await read(trackId)
-      if (row?.kind !== 'public-track' || row.userId !== userId || row.trackId !== trackId) throw new HttpError(404, 'Public track not found.')
+      if (row?.kind !== 'public-track' || row.userId !== userId || row.trackId !== trackId) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
       if (row.moderated) return
       const etag = row._etag
       if (!etag) throw new Error('Public track has no concurrency token.')
       try { await withCosmosRetry(() => container.item('published', trackId).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
-      catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Public track changed. Retry unpublishing.'); if (!isNotFoundError(error)) throw error }
+      catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(HTTP_STATUS.conflict, 'Public track changed. Retry unpublishing.'); if (!isNotFoundError(error)) throw error }
     },
     async list(cursor, sort = 'new', search = '', filters = {}) {
       return listPublicTrackRows(container, cursor, sort, search, filters)
@@ -373,7 +374,7 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     },
     async vote(userId, trackId, revision, value) {
       const row = await changePublicTrackVote(container, userId, trackId, value, revision)
-      if (!row) throw new HttpError(404, 'Public track not found.')
+      if (!row) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
       return row
     },
   }
@@ -462,7 +463,7 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
     }
     if (publishedCode) throw new Error('Stored public track code is owned by another track.')
   }
-  throw new HttpError(503, 'Could not reserve a public track code. Retry publishing.')
+  throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Could not reserve a public track code. Retry publishing.')
 }
 
 async function readOrCreatePublicCodeIndex(container: Container, code: string, trackId: string, userId: string): Promise<PublicCodeIndex | null> {
@@ -603,7 +604,7 @@ async function changePublicTrackVote(container: Container, userId: string, track
     const outcome = await commitTrackVote(container, userId, trackId, { vote, value, epoch, row, next })
     if (outcome !== undefined) return outcome
   }
-  throw new HttpError(409, 'Track votes changed. Please retry.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Track votes changed. Please retry.')
 }
 
 async function readPublishedTrack(container: Container, trackId: string): Promise<PublicTrackRow | undefined> {
@@ -613,9 +614,9 @@ async function readPublishedTrack(container: Container, trackId: string): Promis
 
 function validateVoteTarget(row: PublicTrackRow | undefined, userId: string, revision?: string): void {
   if (revision === undefined) return
-  if (!row || row.moderated) throw new HttpError(404, 'Public track not found.')
-  if (row.userId === userId) throw new HttpError(403, 'You cannot vote for your own track.')
-  if (row.revision !== revision) throw new HttpError(409, 'Track was updated. Refresh the market.')
+  if (!row || row.moderated) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
+  if (row.userId === userId) throw new HttpError(HTTP_STATUS.forbidden, 'You cannot vote for your own track.')
+  if (row.revision !== revision) throw new HttpError(HTTP_STATUS.conflict, 'Track was updated. Refresh the market.')
 }
 
 interface VoteCommit {
@@ -724,12 +725,12 @@ function parseCatalogCursor(cursor: string | undefined, sort: PublicTrackSort, s
   try { value = JSON.parse(cursor) } catch { value = {} }
   if (value.version === 1) {
     if (value.scope !== filterScope(sort, search, filters) || !validCursorPosition(value, sort === 'top' ? topPhases.length : 1))
-      throw new HttpError(400, 'Marketplace filters changed. Start a new page sequence.')
+      throw new HttpError(HTTP_STATUS.badRequest, 'Marketplace filters changed. Start a new page sequence.')
     return cursorPosition(value)
   }
-  if (filters.creatorOwner) throw new HttpError(400, 'Invalid creator catalog cursor.')
+  if (filters.creatorOwner) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid creator catalog cursor.')
   if (sort === 'top' && validCursorPosition(value, topPhases.length)) return cursorPosition(value)
-  if (search || filters.environment || filters.duration || filters.tags?.length) throw new HttpError(400, 'Invalid marketplace cursor.')
+  if (search || filters.environment || filters.duration || filters.tags?.length) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid marketplace cursor.')
   return { phase: 0, token: cursor }
 }
 

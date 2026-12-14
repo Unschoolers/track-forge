@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createHash } from 'node:crypto'
 import { weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { isCarId, type CarId } from '../../../src/domain/carId.js'
@@ -27,30 +28,30 @@ export interface CupDraft {
 }
 type Validator = typeof validatePublication
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Invalid Cup draft.')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup draft.')
   return value as Record<string, unknown>
 }
 function reward(value: unknown, car: CarId): CupReward | undefined {
   if (value === undefined) return undefined
   const row = object(value)
   if (!validCupReward(row, car))
-    throw new HttpError(400, 'Select a registered skin for the featured car and a podium rank from 1 to 3.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Select a registered skin for the featured car and a podium rank from 1 to 3.')
   return { skinId: row.skinId, topRank: row.topRank }
 }
 async function prepareTracks(value: unknown, validate: Validator): Promise<DraftTrack[]> {
   if (!Array.isArray(value) || value.length !== 3 || value.some(item => typeof item !== 'string' || !item.length))
-    throw new HttpError(400, 'Upload exactly three Track Forge exports.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Upload exactly three Track Forge exports.')
   const tracks: DraftTrack[] = []
   for (const content of value as string[]) {
     const result = await validate(content)
-    if (!result.valid) throw new HttpError(400, `Round ${tracks.length + 1}: ${result.reason}`)
+    if (!result.valid) throw new HttpError(HTTP_STATUS.badRequest, `Round ${tracks.length + 1}: ${result.reason}`)
     tracks.push({ content, revision: hash(content), name: result.name })
   }
-  if (new Set(tracks.map(track => track.revision)).size !== 3) throw new HttpError(400, 'Choose three distinct track snapshots.')
+  if (new Set(tracks.map(track => track.revision)).size !== 3) throw new HttpError(HTTP_STATUS.badRequest, 'Choose three distinct track snapshots.')
   return tracks
 }
 function enforceDraftByteLimit(value: unknown, message: string): void {
-  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(413, message)
+  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, message)
 }
 
 function validTitle(value: unknown): value is string {
@@ -67,18 +68,18 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   const { title, date, car, eventId } = body
   if (!validTitle(title) || typeof eventId !== 'string' ||
       !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isCarId(car))
-    throw new HttpError(400, 'Enter a title, unique event ID, Monday UTC date and featured car.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Enter a title, unique event ID, Monday UTC date and featured car.')
   const startsAt = Date.parse(`${date}T00:00:00Z`)
   const replacingCurrent = activeReplacement && startsAt === weeklyCupId(now) * DAY
   if (!Number.isFinite(startsAt) || (!replacingCurrent && startsAt <= now) || startsAt > now + 366 * DAY)
-    throw new HttpError(400, 'Choose a future Monday within one year or an unlocked current Cup.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Choose a future Monday within one year or an unlocked current Cup.')
   const extraReward = reward(body.extraReward, car)
   // Reject occupied dates and IDs before expensive track validation.
   const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
     trackIds: ['official-draft-one', 'official-draft-two', 'official-draft-three'] as const,
     ...(extraReward ? { extraReward } : {}) }
   try { compileWeeklyEvents([...WEEKLY_EVENTS.filter(event => !replacingCurrent || event.date !== date), candidate]) }
-  catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
+  catch (error) { throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
   const tracks = await prepareTracks(body.tracks, validate)
   const trackIds = tracks.map(track => `official-event-${track.revision}`)
   const [first, second, third] = trackIds
@@ -101,17 +102,17 @@ export async function listCupDrafts(config: ApiConfig) {
   return resources
 }
 export async function readCupDraft(config: ApiConfig, id: unknown): Promise<CupDraft> {
-  if (!validRevision(id)) throw new HttpError(400, 'Invalid draft revision.')
+  if (!validRevision(id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid draft revision.')
   try {
     const { resource } = await withCosmosRetry(() => container(config).item(id, partition).read<CupDraft>())
     if (resource && resource.id === id && resource.userId === partition && resource.kind === 'admin-cup-draft' && resource.state === 'draft') return resource
     if (resource) throw new Error('Invalid stored Cup draft.')
   } catch (error) { if (!isNotFoundError(error)) throw error }
-  throw new HttpError(404, 'Cup draft not found.')
+  throw new HttpError(HTTP_STATUS.notFound, 'Cup draft not found.')
 }
 /** Confirmation binds the exact server-validated definition and ordered track bytes. */
 export async function saveCupDraft(config: ApiConfig, draft: CupDraft, confirmed: unknown) {
-  if (confirmed !== draft.id) throw new HttpError(409, 'Draft changed. Review and confirm the new preview.')
+  if (confirmed !== draft.id) throw new HttpError(HTTP_STATUS.conflict, 'Draft changed. Review and confirm the new preview.')
   try { await withCosmosRetry(() => container(config).items.create(draft)) }
   catch (error) {
     if (!isConflictError(error)) throw error
@@ -121,7 +122,7 @@ export async function saveCupDraft(config: ApiConfig, draft: CupDraft, confirmed
   return draftSummary(draft)
 }
 export async function deleteCupDraft(config: ApiConfig, id: unknown, confirmed: unknown) {
-  if (!validRevision(id) || confirmed !== id) throw new HttpError(409, 'Confirm the exact draft revision before deletion.')
+  if (!validRevision(id) || confirmed !== id) throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact draft revision before deletion.')
   await readCupDraft(config, id)
   try { await container(config).item(id, partition).delete() }
   catch (error) { if (!isNotFoundError(error)) throw error }

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import './adminPlayersRoutes.js'
 import './adminHealthRoutes.js'
 import './adminAnalyticsRoutes.js'
@@ -61,11 +62,11 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
   switch (action) {
     case 'initialize':
       // Existing cloud balances survive; unsigned device wallets cannot enter the new economy.
-      if (body.legacy !== undefined && !await readProgress(config, userId)) throw new HttpError(400, 'Offline inventory imports are closed.')
+      if (body.legacy !== undefined && !await readProgress(config, userId)) throw new HttpError(HTTP_STATUS.badRequest, 'Offline inventory imports are closed.')
       await initializeProgress(config, userId, now)
       return { progress: await ensurePaintLedger(config, userId, now) }
     case 'activity':
-      if (body.economyProtocol !== 1) throw new HttpError(426, 'Update Track Forge to earn online missions.')
+      if (body.economyProtocol !== 1) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge to earn online missions.')
       return { progress: await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true) }
     case 'accept-community-policy':
       return { progress: (await changeProgressWithReceipt(config, userId, current => acceptCommunityPolicy(current, body.policyVersion, now), undefined, now)).progress }
@@ -96,7 +97,7 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
 function paintHistoryCursor(request: HttpRequest): number | undefined {
   const raw = request.query.get('before')
   const before = raw === null ? undefined : Number(raw)
-  if (raw !== null && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(before) || (before ?? 0) < 2)) throw new HttpError(400, 'Invalid paint history cursor.')
+  if (raw !== null && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(before) || (before ?? 0) < 2)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid paint history cursor.')
   return before
 }
 
@@ -113,27 +114,27 @@ export function handler(action: Action) {
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
-      if (request.method === 'OPTIONS') return response(204, undefined, origin)
-      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+      if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
       const config = getConfig()
       const userId = await gameUser(request, config.googleClientId)
       const now = Date.now()
       if (action === 'events') {
         const progress = await readProgress(config, userId)
         const liveEvents = await eligibleChallengeAnnouncements(config, userId, now)
-        return response(200, { events: seasonalStatus(progress, readSeasonalCatalog(), now),
+        return response(HTTP_STATUS.ok, { events: seasonalStatus(progress, readSeasonalCatalog(), now),
           liveEvents: liveEventStatus(progress, liveEvents) }, origin)
       }
       if (action === 'paint-history') {
-        return response(200, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
+        return response(HTTP_STATUS.ok, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
       const featured = await resolveFeaturedPaintCar(config, now)
       const { progress, transaction } = await resolveProgress(action, request, config, userId, { now, featured })
-      return response(200, progressionResponse(userId, progress, transaction, now, featured), origin)
+      return response(HTTP_STATUS.ok, progressionResponse(userId, progress, transaction, now, featured), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
-      return response(500, { error: 'Track Forge progression unavailable.' }, origin)
+      return response(HTTP_STATUS.internalServerError, { error: 'Track Forge progression unavailable.' }, origin)
     }
   }
 }
@@ -150,16 +151,16 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
-    return response(200, { userId, progress: null, authOnly: true,
+    return response(HTTP_STATUS.ok, { userId, progress: null, authOnly: true,
       inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track Forge authentication failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(500, { error: 'Track Forge authentication unavailable.' }, origin)
+    return response(HTTP_STATUS.internalServerError, { error: 'Track Forge authentication unavailable.' }, origin)
   }
 }
 app.http('trackForgeSession', {
@@ -170,11 +171,11 @@ app.http('trackForgeSession', {
 export async function connectivityHandler(_request: HttpRequest, context: InvocationContext) {
   try {
     await checkPlayersConnectivity(getConfig())
-    return response(200, { cosmos: 'ok' })
+    return response(HTTP_STATUS.ok, { cosmos: 'ok' })
   } catch (error) {
     context.error('Track Forge Cosmos metadata probe failed', error instanceof Error ? error.name : 'Unknown error',
       typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '')
-    return response(503, { cosmos: 'unavailable' })
+    return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable' })
   }
 }
 app.http('trackForgeConnectivity', {
@@ -184,13 +185,13 @@ app.http('trackForgeConnectivity', {
 /** Operator-only synthetic item test. Azure enforces the function key. No
  * request body/subject is consumed, and no real player records are accessed. */
 export async function itemConnectivityHandler(request: HttpRequest, context: InvocationContext) {
-  if (request.method !== 'POST') return response(405, { error: 'Method not allowed.' })
+  if (request.method !== 'POST') return response(HTTP_STATUS.methodNotAllowed, { error: 'Method not allowed.' })
   try {
     await checkItemConnectivity(getConfig())
-    return response(200, { cosmos: 'ok', itemLifecycle: 'ok', containers: itemConnectivityContainers() })
+    return response(HTTP_STATUS.ok, { cosmos: 'ok', itemLifecycle: 'ok', containers: itemConnectivityContainers() })
   } catch (error) {
     context.error('Track Forge synthetic item probe failed', error instanceof Error ? error.message : 'Unknown error')
-    return response(503, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
+    return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
   }
 }
 app.http('trackForgeItemConnectivity', {

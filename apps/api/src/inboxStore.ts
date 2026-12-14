@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createHash, randomInt } from 'node:crypto'
 import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../src/domain/progression/inbox.js'
 import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
@@ -128,7 +129,7 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
     try { await withCosmosRetry(() => inbox.items.create(state)); return }
     catch (error) { if (!isConflictError(error)) throw error }
   }
-  throw new HttpError(409, 'Inbox changed. Refresh and retry.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Inbox changed. Refresh and retry.')
 }
 
 /** The receipt and wallet projection commit in the same player partition.
@@ -136,7 +137,7 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
 export async function claimInboxGift(config: ApiConfig, userId: string, id: string, now: number): Promise<PaintTransaction> {
   // Resolve eligibility from the server-owned snapshot, never from client-submitted content.
   const row = (await projectMessages(config, userId, now, { announcements: true })).find(candidate => candidate.id === id)
-  if (row?.event?.kind !== 'admin-announcement') throw new HttpError(404, 'Gift unavailable.')
+  if (row?.event?.kind !== 'admin-announcement') throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
   const sourceId = `inbox:${row.event.announcementId}`
   const receipt = await readPaintTransaction(config, userId, `paint:${sourceId}`)
   if (receipt) {
@@ -144,10 +145,10 @@ export async function claimInboxGift(config: ApiConfig, userId: string, id: stri
     return receipt
   }
   const announcement = await liveAnnouncement(config, row.event.announcementId, now)
-  if (!announcement || !Number.isInteger(announcement.sprayCans) || announcement.sprayCans < 1 || announcement.sprayCans > 100) throw new HttpError(409, 'Gift no longer available.')
+  if (!announcement || !Number.isInteger(announcement.sprayCans) || announcement.sprayCans < 1 || announcement.sprayCans > 100) throw new HttpError(HTTP_STATUS.conflict, 'Gift no longer available.')
   const count = announcement.sprayCans
   const result = await changeProgressWithReceipt(config, userId, current => {
-    if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Inventory limit reached.')
+    if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(HTTP_STATUS.conflict, 'Inventory limit reached.')
     const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32, featuredPaintCar(periodIds(now).weekly))
     return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
   }, { type: 'inbox-gift', sourceId }, now)

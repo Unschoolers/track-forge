@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { adjustedCupWeekAt, adjustedCupWindow } from '../../../src/domain/race/cupCalendarAdjustment.js'
 import { isWeeklyCupId, weeklyCupId, WEEKLY_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
 import type { CupEffectiveWindow, WeeklyCupConfiguration } from '../../../src/domain/race/weeklyCupConfiguration.js'
@@ -32,7 +33,7 @@ export async function requireCupSettlementReady(config: ApiConfig, selection: We
   const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)
   if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
       now < (closed?.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
-    throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Weekly standings are being finalized. Try again shortly.')
   return state?.committed?.frozenTimes
 }
 

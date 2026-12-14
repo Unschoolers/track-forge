@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isCareerReaction, ownsReaction } from '../../../src/domain/progression/reactionLoadout.js'
 import { readProgress } from './repository.js'
 import type { ItemDefinition } from '@azure/cosmos'
@@ -65,14 +66,14 @@ async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, 
     const quota = await read<Quota>(config, document.userId, quotaId)
     if (quota) validateQuota(quota, document.userId, day)
     const count = quota?.day === day ? quota.count : 0
-    if (count >= DAILY_TRACK_CHALLENGE_LIMIT) throw new HttpError(429, direction === 'send'
+    if (count >= DAILY_TRACK_CHALLENGE_LIMIT) throw new HttpError(HTTP_STATUS.tooManyRequests, direction === 'send'
       ? CHALLENGE_SEND_LIMIT_MESSAGE : CHALLENGE_RECEIVE_LIMIT_MESSAGE)
     const next: Quota = { id: quotaId, userId: document.userId, kind: 'track-challenge-quota', day, count: count + 1, ttl: QUOTA_TTL }
     const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody: next }
       : { operationType: 'Create' as const, resourceBody: next }
     if (await commitChallengeBatch(container, document, update)) return document
   }
-  throw new HttpError(409, 'Challenge changed. Retry.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Challenge changed. Retry.')
 }
 
 type ChallengeQuotaWrite =
@@ -100,7 +101,7 @@ async function checkDelivery(config: ApiConfig, sender: string, recipient: strin
   ])
   if (suspended || senderBlocks.some(entry => entry.key === creatorSafetyKey(recipient)) ||
       recipientBlocks.some(entry => entry.key === senderKey))
-    throw new HttpError(404, 'Player unavailable for challenges.')
+    throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable for challenges.')
 }
 
 export async function sendTrackChallenge(config: ApiConfig, sender: string, recipientName: unknown, content: string, now: number): Promise<void> {
@@ -112,7 +113,7 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
   const { id, content, reaction } = reply
   if (reaction && isCareerReaction(reaction)) {
     const progress = await readProgress(config, sender)
-    if (!ownsReaction(reaction, progress?.driverProgress)) throw new HttpError(403, 'Reaction is locked in Career.')
+    if (!ownsReaction(reaction, progress?.driverProgress)) throw new HttpError(HTTP_STATUS.forbidden, 'Reaction is locked in Career.')
   }
   const original = await ownedChallenge(config, sender, id, now)
   await checkDelivery(config, sender, original.owner)
@@ -126,8 +127,8 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
 async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengePayload, now: number): Promise<void> {
   const { content, reaction } = payload
   const senderName = await registeredPlayerName(config, sender)
-  if (!senderName) throw new HttpError(409, 'Choose your registered player name first.')
-  if (!recipient || recipient === sender) throw new HttpError(404, 'Player unavailable for challenges.')
+  if (!senderName) throw new HttpError(HTTP_STATUS.conflict, 'Choose your registered player name first.')
+  if (!recipient || recipient === sender) throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable for challenges.')
   await checkDelivery(config, sender, recipient)
   const prepared = await prepareTrackChallenge(sender, senderName, content)
   const sourceId = digest(JSON.stringify([sender, recipient, prepared.event.revision, Math.floor(now / DAY)]))
@@ -171,10 +172,10 @@ export async function listTrackChallengeEvents(config: ApiConfig, recipient: str
 }
 
 async function ownedChallenge(config: ApiConfig, recipient: string, id: string, now: number): Promise<Challenge> {
-  if (!inboxId(id)) throw new HttpError(400, 'Invalid challenge.')
+  if (!inboxId(id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid challenge.')
   const row = await read<Challenge>(config, recipient, storageId(id))
   if (row?.kind !== 'track-challenge' || row.userId !== recipient || row.expiresAt <= now)
-    throw new HttpError(404, 'Challenge unavailable.')
+    throw new HttpError(HTTP_STATUS.notFound, 'Challenge unavailable.')
   const event = validatedProjection(row)
   if (event.senderKey !== creatorSafetyKey(row.owner)) throw new Error('Invalid challenge sender.')
   return row

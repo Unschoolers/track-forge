@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '../../../src/domain/race/cupPublicationPolicy.js'
 import { clientVersion } from './clientVersion.js'
 import { HttpError } from './http.js'
@@ -25,10 +26,10 @@ export function cupPublicationReleasePolicy(): CupPublicationPolicy | null {
  * Play/GitHub distribution or physical-device attestation. */
 export function requireCupPublicationRelease(body: Record<string, unknown>): void {
   const current = cupPublicationReleasePolicy()
-  if (!current) throw new HttpError(409, 'Compatible minimum versions must be enforced for released clients before publishing.')
+  if (!current) throw new HttpError(HTTP_STATUS.conflict, 'Compatible minimum versions must be enforced for released clients before publishing.')
   const confirmed = decodeCupPublicationPolicy(body.releasePolicy)
   if (confirmed?.github !== current.github || confirmed.play !== current.play || body.releaseVerified !== true)
-    throw new HttpError(409, 'Confirm the current release policy and completed rollout checks.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Confirm the current release policy and completed rollout checks.')
 }
 
 /** Publication compatibility is not enough for midweek activation. The protected
@@ -40,7 +41,7 @@ export function cupAdvanceReleasePolicy(): CupPublicationPolicy | null {
   return policy
 }
 export function requireCupAdvanceRelease(body: Record<string, unknown>): void {
-  if (!cupAdvanceReleasePolicy()) throw new HttpError(409, 'Release a compatible APK and EXE (and Play build if released) before advancing.')
+  if (!cupAdvanceReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release a compatible APK and EXE (and Play build if released) before advancing.')
   requireCupPublicationRelease(body)
 }
 
@@ -52,6 +53,6 @@ export function cupCalendarReleasePolicy(): CupPublicationPolicy | null {
 }
 
 export function requireCupCalendarRelease(body: Record<string, unknown>): void {
-  if (!cupCalendarReleasePolicy()) throw new HttpError(409, 'Release and enforce the calendar-compatible APK and EXE before editing the end date.')
+  if (!cupCalendarReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release and enforce the calendar-compatible APK and EXE before editing the end date.')
   requireCupPublicationRelease(body)
 }

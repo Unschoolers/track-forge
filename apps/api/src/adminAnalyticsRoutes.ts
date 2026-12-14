@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app } from '@azure/functions'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from './config.js'
@@ -17,7 +18,7 @@ export const adminAnalyticsHandler = createAdminRouteHandler({
   methods: ['GET'],
   errorMessage: 'Admin analytics unavailable.',
   handle: async (_request, _context, origin) => {
-    return response(200, await adminActivity(getConfig(), Date.now()), origin)
+    return response(HTTP_STATUS.ok, await adminActivity(getConfig(), Date.now()), origin)
   },
 })
 

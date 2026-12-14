@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { Container, ItemDefinition } from '@azure/cosmos'
 import { COMMUNITY_REPORT_REASONS, type BlockedCreator } from '../../../src/domain/community/publicContentPolicy.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -23,7 +24,7 @@ export function reportSubmission(body: Record<string, unknown>, surface: 'track'
   const { kind, reason, revision } = body
   const validReason = COMMUNITY_REPORT_REASONS.find(([code]) => code === reason)?.[0]
   if (Object.keys(body).length !== 3 || (kind !== surface && kind !== 'creator') || !validReason || !isDigest(revision)) {
-    throw new HttpError(400, 'Invalid community report.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid community report.')
   }
   return { kind: kind === 'creator' ? 'creator' : surface, reason: validReason, revision }
 }
@@ -41,7 +42,7 @@ async function read<T extends ItemDefinition>(container: Container, id: string, 
 function nextBlockedCreators(current: readonly BlockedCreator[], key: string, creator: BlockedCreator | string): BlockedCreator[] {
   const next = current.filter(entry => entry.key !== key)
   if (typeof creator !== 'string') next.push(creator)
-  if (next.length > maxBlocks) throw new HttpError(409, 'You have reached the blocked creator limit.')
+  if (next.length > maxBlocks) throw new HttpError(HTTP_STATUS.conflict, 'You have reached the blocked creator limit.')
   return next
 }
 
@@ -64,7 +65,7 @@ function creatorSafetyControls(players: Container) {
     },
     async setBlock(userId: string, creator: BlockedCreator | string): Promise<void> {
       const key = typeof creator === 'string' ? creator : creator.key
-      if (!isDigest(key)) throw new HttpError(400, 'Invalid creator.')
+      if (!isDigest(key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid creator.')
       for (let attempt = 0; attempt < 4; attempt++) {
         const current = await readBlocks(userId)
         const next = nextBlockedCreators(current?.creators ?? [], key, creator)
@@ -77,7 +78,7 @@ function creatorSafetyControls(players: Container) {
           return
         } catch (error) { if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error }
       }
-      throw new HttpError(409, 'Blocked creators changed. Retry.')
+      throw new HttpError(HTTP_STATUS.conflict, 'Blocked creators changed. Retry.')
     },
     async suspend(creatorKey: string): Promise<void> {
       try {
@@ -107,7 +108,7 @@ function reportSubmissionControls(players: Container) {
         if (await read<Report>(players, id, userId)) return
         const quota = await read<Quota>(players, quotaId, userId)
         const count = quota?.day === day ? quota.count : 0
-        if (count >= maxReportsPerDay) throw new HttpError(429, 'Daily reporting limit reached. Try again tomorrow.')
+        if (count >= maxReportsPerDay) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Daily reporting limit reached. Try again tomorrow.')
         const resourceBody: Quota = { id: quotaId, userId, day, count: count + 1 }
         const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody }
           : { operationType: 'Create' as const, resourceBody }
@@ -117,7 +118,7 @@ function reportSubmissionControls(players: Container) {
           if (reportBatchCommitted(statuses)) return
         } catch (error) { if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error }
       }
-      throw new HttpError(409, 'Reports changed. Retry.')
+      throw new HttpError(HTTP_STATUS.conflict, 'Reports changed. Retry.')
     },
   }
 }
@@ -180,7 +181,7 @@ function reportSafetyControls(players: Container) {
         await withCosmosRetry(() => players.item(report.id, report.userId).replace({ ...base, ...patch }, {
           accessCondition: { type: 'IfMatch', condition: etag },
         }))
-      } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Report changed. Refresh the queue.'); throw error }
+      } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(HTTP_STATUS.conflict, 'Report changed. Refresh the queue.'); throw error }
     },
   }
 }

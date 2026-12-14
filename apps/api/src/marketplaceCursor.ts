@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { HttpError } from './http.js'
 
 /** Cursor contract shared by player and owner catalog routes. JSON escaping may expand a
@@ -8,7 +9,7 @@ export const MAX_MARKETPLACE_CURSOR_JSON_LENGTH = MAX_MARKETPLACE_CURSOR_LENGTH 
 export function readMarketplaceCursor(value: unknown): string | undefined {
   if (value === undefined || value === null || value === '') return undefined
   if (typeof value !== 'string' || value.length > MAX_MARKETPLACE_CURSOR_LENGTH) {
-    throw new HttpError(400, 'Invalid marketplace cursor.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid marketplace cursor.')
   }
   return value
 }

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createHash } from 'node:crypto'
 import type { QuestEvent } from '../../../src/domain/progression/quests.js'
 import type { SeasonalQuestDefinition } from '../../../src/domain/progression/seasonalFeature.js'
@@ -44,7 +45,7 @@ export function advanceSeasonal(current: PlayerProgress, catalog: readonly Seaso
     const definition = fingerprint(event)
     if (previous && previous.fingerprint !== definition) throw new Error('Seasonal event definition changed; use a new ID.')
     if (previous?.completed) continue
-    if (!previous && history.length >= MAX_EVENT_HISTORY) throw new HttpError(409, 'Seasonal history limit reached.')
+    if (!previous && history.length >= MAX_EVENT_HISTORY) throw new HttpError(HTTP_STATUS.conflict, 'Seasonal history limit reached.')
     const count = advanceSeasonalQuestCount(event, previous?.count ?? 0, occurredAt, activity)
     const completed = count >= event.target
     const progress: SeasonalProgress = { id: event.id, fingerprint: definition, count, completed, ...(completed ? { rewardOutfitId: event.outfitId, avatarReward: seasonalAvatarReward(event) } : {}) }

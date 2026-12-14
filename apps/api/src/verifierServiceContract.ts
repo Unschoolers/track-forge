@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { HttpError } from './http.js'
 import { MAX_REPLAY_BYTES, validSetup, type ReplaySetup } from './replayContract.js'
@@ -16,10 +17,10 @@ function object(value: unknown): value is Record<string, unknown> {
 function decodeSetup(value: unknown): ReplaySetup {
   if (!object(value) || Object.keys(value).length !== 3 || !isCarId(value.car) ||
       typeof value.laps !== 'number' || typeof value.seed !== 'number') {
-    throw new HttpError(400, 'Invalid verifier setup.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier setup.')
   }
   const setup = { car: value.car, laps: value.laps, seed: value.seed }
-  if (!validSetup(setup)) throw new HttpError(400, 'Invalid verifier setup.')
+  if (!validSetup(setup)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier setup.')
   return setup
 }
 
@@ -30,7 +31,7 @@ function decodeSession(value: unknown): RaceProofSession {
       !isDigest(value.trackId) || !isDigest(value.revision) || !isDigest(value.physicsVersion) ||
       typeof value.issuedAt !== 'number' || !Number.isSafeInteger(value.issuedAt) || value.issuedAt < 0 ||
       typeof value.expiresAt !== 'number' || !Number.isSafeInteger(value.expiresAt) ||
-      value.expiresAt !== value.issuedAt + 900_000) throw new HttpError(400, 'Invalid verifier session.')
+      value.expiresAt !== value.issuedAt + 900_000) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier session.')
   return { sessionId: value.sessionId, userId: value.userId, trackId: value.trackId,
     revision: value.revision, physicsVersion: value.physicsVersion, issuedAt: value.issuedAt,
     expiresAt: value.expiresAt, setup: decodeSetup(value.setup) }
@@ -40,15 +41,15 @@ function decodeSession(value: unknown): RaceProofSession {
  * contract is not a public player proof envelope or authorization mechanism. */
 export function decodeVerifierRequest(raw: string): ReplayWorkerRequest {
   let value: unknown
-  try { value = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid verifier JSON.') }
+  try { value = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier JSON.') }
   if (!object(value) || Object.keys(value).length !== 5 ||
       typeof value.userId !== 'string' || typeof value.content !== 'string' ||
       typeof value.raw !== 'string' || typeof value.receivedAt !== 'number' ||
-      !Number.isSafeInteger(value.receivedAt)) throw new HttpError(400, 'Invalid verifier request.')
+      !Number.isSafeInteger(value.receivedAt)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier request.')
   if (value.content.length > MAX_TRACK_CHARS || Buffer.byteLength(value.content, 'utf8') > MAX_TRACK_BYTES ||
-      Buffer.byteLength(value.raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(413, 'Verifier input exceeds size limit.')
+      Buffer.byteLength(value.raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Verifier input exceeds size limit.')
   const session = decodeSession(value.session)
   if (session.userId !== value.userId || value.receivedAt < session.issuedAt ||
-      value.receivedAt >= session.expiresAt) throw new HttpError(400, 'Invalid verifier session binding.')
+      value.receivedAt >= session.expiresAt) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier session binding.')
   return { session, userId: value.userId, content: value.content, raw: value.raw, receivedAt: value.receivedAt }
 }

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { CUP_SNAPSHOT_VERSION, decodeCupSnapshot, type CupSnapshot } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import { podiumOutfit } from '../../../src/domain/progression/outfits.js'
@@ -15,15 +16,15 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
       !Array.isArray(definition.trackIds) || definition.trackIds.length !== 3 ||
       tracks.some((track, index) => !track || typeof track.content !== 'string' ||
         track.revision !== digest(track.content) || definition.trackIds[index] !== `official-event-${track.revision}`) ||
-      cupDraftRevision(definition, tracks) !== draft.id) throw new HttpError(409, 'Frozen draft content changed.')
+      cupDraftRevision(definition, tracks) !== draft.id) throw new HttpError(HTTP_STATUS.conflict, 'Frozen draft content changed.')
   const startsAt = Date.parse(`${definition.date}T00:00:00Z`)
   const week = startsAt / 86400000
   if (!isWeeklyCupId(week) || new Date(startsAt).toISOString().slice(0, 10) !== definition.date ||
-      definition.kind !== 'special') throw new HttpError(400, 'Invalid draft schedule.')
+      definition.kind !== 'special') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid draft schedule.')
   const snapshot = decodeCupSnapshot({ week, startsAt, endsAt: startsAt + 7 * 86400000,
     car: definition.car, special: definition.id, title: definition.title, trackIds: definition.trackIds,
     extraReward: definition.extraReward, reward: `${definition.car}:world-cup-racer`, podiumReward: podiumOutfit(definition.car) })
-  if (!snapshot) throw new HttpError(400, 'Invalid frozen Cup definition.')
+  if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid frozen Cup definition.')
   return snapshot
 }
 
@@ -49,9 +50,9 @@ export async function previewCupPublication(config: ApiConfig, draft: CupDraft, 
 /** Authorized practice download only; no public manifest or reward mutation. */
 export async function privatePracticeCourse(draft: CupDraft, revision: unknown, index: unknown) {
   const snapshot = snapshotFromDraft(draft)
-  if (revision !== cupSnapshotRevision(snapshot)) throw new HttpError(409, 'Cup practice revision changed.')
+  if (revision !== cupSnapshotRevision(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Cup practice revision changed.')
   if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 2)
-    throw new HttpError(400, 'Invalid Cup round.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup round.')
   const course = (await prepareDraftCupCourses(draft))[index]
   if (!course) throw new Error('Missing private Cup course.')
   return course

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { randomBytes } from 'node:crypto'
 import { isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { beginCupWriter, reapUnstartedCupWriters, releaseCupWriter, reserveCupWriter, type CupWritePurpose } from '../../../src/domain/race/cupLifecycle.js'
@@ -33,7 +34,7 @@ async function withCupWriter<T>(config: ApiConfig, week: number, purpose: CupWri
     }
   }
   try {
-    if (purpose === 'score' && await activeCupWeek(config, Date.now()) !== week) throw new HttpError(409, 'This weekly Cup has ended.')
+    if (purpose === 'score' && await activeCupWeek(config, Date.now()) !== week) throw new HttpError(HTTP_STATUS.conflict, 'This weekly Cup has ended.')
     return await operation(write)
   } finally {
     if (!unresolved) await changeCupLifecycle(config, week, state => releaseCupWriter(state, token))

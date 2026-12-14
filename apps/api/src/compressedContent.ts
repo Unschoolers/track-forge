@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { HttpError } from './http.js'
 
@@ -11,13 +12,13 @@ export interface CompressedContent {
 
 export function encodeContent(content: string, maximumBytes: number): CompressedContent {
   const raw = Buffer.from(content, 'utf8')
-  if (raw.length > maximumBytes) throw new HttpError(413, 'Content is too large.')
+  if (raw.length > maximumBytes) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Content is too large.')
   return { encoding: 'gzip-base64-v1', data: gzipSync(raw).toString('base64'), bytes: raw.length }
 }
 
 export function ensureDocumentFits(document: unknown): void {
   if (Buffer.byteLength(JSON.stringify(document), 'utf8') > MAX_COSMOS_DOCUMENT_BYTES) {
-    throw new HttpError(413, 'Compressed content exceeds the cloud document size limit.')
+    throw new HttpError(HTTP_STATUS.contentTooLarge, 'Compressed content exceeds the cloud document size limit.')
   }
 }
 

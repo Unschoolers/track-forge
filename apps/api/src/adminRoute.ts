@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { HttpError, response } from './http.js'
@@ -13,16 +14,16 @@ export function createAdminRouteHandler(options: AdminRouteOptions) {
   return async (request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> => {
     let origin: string | undefined
     try {
-      if (request.headers.get('origin') !== ADMIN_ORIGIN) throw new HttpError(403, 'Origin not allowed.')
+      if (request.headers.get('origin') !== ADMIN_ORIGIN) throw new HttpError(HTTP_STATUS.forbidden, 'Origin not allowed.')
       origin = ADMIN_ORIGIN
-      if (request.method === 'OPTIONS') return response(204, undefined, origin)
+      if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
       await authorizeModerator(request)
-      if (!options.methods.includes(request.method)) throw new HttpError(405, 'Method not allowed.')
+      if (!options.methods.includes(request.method)) throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
       return await options.handle(request, context, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error(options.errorMessage, error instanceof Error ? error.name : 'Unknown error')
-      return response(503, { error: options.errorMessage }, origin)
+      return response(HTTP_STATUS.serviceUnavailable, { error: options.errorMessage }, origin)
     }
   }
 }

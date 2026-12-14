@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { matchesRemoteCupGhostRevisions } from '../../../src/domain/race/cupPractice.js'
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../src/domain/race/weeklyCupGhost.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
@@ -42,13 +43,13 @@ function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEnt
 async function readCupCategory(config: ReturnType<typeof getConfig>, query: HttpRequest['query'], now: number) {
   const board = query.get('board')
   const difficulty = query.get('difficulty')
-  if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
-  if (board === SOLO_WEEKLY_BOARD && difficulty !== SOLO_CUP_DIFFICULTY) throw new HttpError(400, 'Weekly World Cup has no difficulty categories.')
+  if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup category.')
+  if (board === SOLO_WEEKLY_BOARD && difficulty !== SOLO_CUP_DIFFICULTY) throw new HttpError(HTTP_STATUS.badRequest, 'Weekly World Cup has no difficulty categories.')
   const currentWeek = isWeeklyCupBoard(board) ? await activeCupWeek(config, now) : weeklyCupId(now)
   const rawWeek = query.get('week')
   const week = rawWeek === null ? undefined : Number(rawWeek)
   if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
-    throw new HttpError(400, 'Invalid Cup week.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup week.')
   const configuration = week === undefined ? undefined : await resolveCupConfiguration(config, week)
   const requiredCar = board === SOLO_WEEKLY_BOARD ? configuration?.snapshot.car : undefined
   return { board, difficulty, currentWeek, week, requiredCar, configuration }
@@ -109,36 +110,36 @@ async function readRank(store: CupStore, origin: string | undefined) {
   const { eligible, readRankRecord, count } = store
   const mine = await readRankRecord()
   const rank = eligible(mine) ? (await count(mine.timeMs)) + 1 : null
-  return response(200, { ranking: CUP_RANKING, rank }, origin)
+  return response(HTTP_STATUS.ok, { ranking: CUP_RANKING, rank }, origin)
 }
 
 async function readLeaderGhost(store: CupStore, origin: string | undefined) {
   const { board, week, currentWeek, container, eligibilityClause, eligibilityParameters, leaderboardId, hiddenForViewer, configuration } = store
-  if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(400, 'Current Weekly Cup required.')
+  if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(HTTP_STATUS.badRequest, 'Current Weekly Cup required.')
   const top = await withCosmosRetry(() => container.items.query<CupRecord>({
     query: `SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
   }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
   const row = top.resources[0]
-  if (row?.ghosts && (await hiddenForViewer([row]))(row)) return response(200, { leader: null }, origin)
+  if (row?.ghosts && (await hiddenForViewer([row]))(row)) return response(HTTP_STATUS.ok, { leader: null }, origin)
   const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week, cupConfigurationResolver(configuration)) : null
   if (row?.ghosts && (!leader || !matchesRemoteCupGhostRevisions(leader.rounds))) throw new Error('Invalid stored leader replay.')
-  return response(200, { leader }, origin)
+  return response(HTTP_STATUS.ok, { leader }, origin)
 }
 
 async function reportOrBlock(store: CupStore, body: Record<string, unknown>, origin: string | undefined) {
   const { id, container, leaderboardId, safety, userId, now } = store
   if (body.action !== 'report' && body.action !== 'block') return undefined
-  if (!isDigest(body.entryId) || body.entryId === id || !isDigest(body.revision)) throw new HttpError(400, 'Invalid Cup entry.')
+  if (!isDigest(body.entryId) || body.entryId === id || !isDigest(body.revision)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup entry.')
   const target = await readCupContent(container, leaderboardId, body.entryId)
-  if (!target || target.moderated || cupRevision(target) !== body.revision) throw new HttpError(409, 'This Cup entry changed. Refresh the leaderboard.')
+  if (!target || target.moderated || cupRevision(target) !== body.revision) throw new HttpError(HTTP_STATUS.conflict, 'This Cup entry changed. Refresh the leaderboard.')
   const creatorKey = target.creatorKey ?? legacyCupCreator(target)
   if (body.action === 'block') await safety.setBlock(userId, { key: creatorKey, name: target.name })
   else await safety.report(userId, target.id, creatorKey, {
     ...reportSubmission({ kind: body.kind, reason: body.reason, revision: body.revision }, 'cup-entry'),
     cupBoardId: leaderboardId, ...(target.creatorKey ? {} : { cupLegacy: true }),
   }, now)
-  return response(204, undefined, origin)
+  return response(HTTP_STATUS.noContent, undefined, origin)
 }
 
 async function withdrawCup(store: CupStore) {
@@ -162,11 +163,11 @@ async function withdrawCup(store: CupStore) {
 
 async function claimCupReward(store: CupStore) {
   const { week, currentWeek, board, config, userId, difficulty, now } = store
-  if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
-  if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
-  if (board !== SOLO_WEEKLY_BOARD || week < PODIUM_CUP_START) throw new HttpError(409, 'Participation and legacy AI rewards have been retired.')
+  if (week === undefined) throw new HttpError(HTTP_STATUS.conflict, 'Weekly Cup required.')
+  if (week === currentWeek) throw new HttpError(HTTP_STATUS.conflict, 'Weekly Cup reward unlocks after the season ends.')
+  if (board !== SOLO_WEEKLY_BOARD || week < PODIUM_CUP_START) throw new HttpError(HTTP_STATUS.conflict, 'Participation and legacy AI rewards have been retired.')
   const weeklyReward = (await settlePodium(config, userId, week, difficulty, now)) ?? undefined
-  if (!weeklyReward) throw new HttpError(409, 'Publish a valid Weekly Cup finish to earn a racer card.')
+  if (!weeklyReward) throw new HttpError(HTTP_STATUS.conflict, 'Publish a valid Weekly Cup finish to earn a racer card.')
   return weeklyReward
 }
 
@@ -185,7 +186,7 @@ async function saveCupCandidate(store: CupStore, candidate: CupRecord, write: Cu
   let saved = false
   for (let attempt = 0; attempt < 4; attempt++) {
     const previous = await read()
-    if (isWeeklyCupBoard(board) && week !== await activeCupWeek(config, Date.now())) throw new HttpError(409, 'This weekly Cup has ended.')
+    if (isWeeklyCupBoard(board) && week !== await activeCupWeek(config, Date.now())) throw new HttpError(HTTP_STATUS.conflict, 'This weekly Cup has ended.')
     if (eligible(previous) && (previous.timeMs < candidate.timeMs || (previous.timeMs === candidate.timeMs && (previous.ghosts || !candidate.ghosts)))) {
       saved = true
       break
@@ -198,17 +199,17 @@ async function saveCupCandidate(store: CupStore, candidate: CupRecord, write: Cu
       if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
     }
   }
-  if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
+  if (!saved) throw new HttpError(HTTP_STATUS.conflict, 'Cup result changed. Retry publication.')
 }
 
 function readPublicationRun(store: CupStore, body: Record<string, unknown>) {
   const { board, difficulty, week, configuration } = store
   if (!body.run || typeof body.run !== 'object' || !('board' in body.run) || body.run.board !== board ||
-      ('week' in body.run ? body.run.week : undefined) !== week) throw new HttpError(400, 'Invalid Cup result.')
+      ('week' in body.run ? body.run.week : undefined) !== week) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup result.')
   const run = decodeCupSubmission(body.run, cupConfigurationResolver(configuration))
   const name = body.name
-  if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
-  if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge before publishing.')
+  if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup result.')
+  if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest Track Forge before publishing.')
   return { run, name }
 }
 
@@ -216,13 +217,13 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, now, configuration } = store
   const { run, name } = readPublicationRun(store, body)
   const creatorKey = creatorSafetyKey(userId)
-  if (await safety.suspended(creatorKey)) throw new HttpError(403, 'Public publishing is suspended.')
-  if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
-  if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
+  if (await safety.suspended(creatorKey)) throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
+  if (run.week !== week) throw new HttpError(HTTP_STATUS.badRequest, 'Cup week does not match.')
+  if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(HTTP_STATUS.conflict, 'This weekly Cup has ended.')
   const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run, cupConfigurationResolver(configuration))
-  if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
+  if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Weekly Cup ghost recordings.')
   if (configuration?.source === 'published' && (board !== SOLO_WEEKLY_BOARD || !ghosts))
-    throw new HttpError(400, 'Published Cups require complete solo ghost recordings.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Published Cups require complete solo ghost recordings.')
   const registeredName = await cupPlayerName(config, userId, name)
   const candidate: CupRecord = { id, leaderboardId, userId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
   await withCupScoreWriter(config, week, async write => {
@@ -266,7 +267,7 @@ async function listLeaderboard(store: CupStore, origin: string | undefined, week
     if (!rank) throw new Error('Missing leaderboard rank.')
     return { ...publicEntry(row), rank: (await rank) + 1 }
   }))
-  return response(200, { ranking: CUP_RANKING, entries: top.resources.map(publicEntry), personalBest: mine ? publicEntry(mine) : null,
+  return response(HTTP_STATUS.ok, { ranking: CUP_RANKING, entries: top.resources.map(publicEntry), personalBest: mine ? publicEntry(mine) : null,
     personalRank, totalPlayers, neighbors, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
 }
 
@@ -300,7 +301,7 @@ async function serveCupRequest(store: CupStore, request: HttpRequest, origin: st
   const weeklyReward = 'weeklyReward' in mutation ? mutation.weeklyReward : undefined
   // New clients can acknowledge a durable mutation independently of leaderboard preview queries.
   if (request.query.get('response') === 'ack') {
-    return response(200, { accepted: true, action: mutation.action, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
+    return response(HTTP_STATUS.ok, { accepted: true, action: mutation.action, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
   }
   return listLeaderboard(store, origin, weeklyReward)
 }
@@ -309,9 +310,9 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
-    if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
+    if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const now = Date.now()
@@ -320,7 +321,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Cup leaderboard unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup leaderboard unavailable.' }, origin)
   }
 }
 app.http('trackForgeCupLeaderboard', {

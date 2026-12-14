@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createSyncStore, currentSyncDocument, projection, metadata, kinds, type Kind, type SyncStore, type SyncRow, type SyncDocument } from './personalSyncStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
@@ -12,23 +13,23 @@ import { withCosmosRetry } from './cosmosErrors.js'
 
 async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ key: string; content: string; baseHash?: string | null }> {
   const raw = await request.text()
-  if (Buffer.byteLength(raw) > maximum * 6 + 4096) throw new HttpError(413, 'Sync request too large.')
+  if (Buffer.byteLength(raw) > maximum * 6 + 4096) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Sync request too large.')
   let body: { key?: unknown; content?: unknown; baseHash?: unknown }
-  try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid sync JSON.') }
+  try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync JSON.') }
   if (!body || typeof body.key !== 'string' || !body.key || body.key.length > 512 ||
       typeof body.content !== 'string' || !body.content ||
-      (body.baseHash !== undefined && body.baseHash !== null && !isDigest(body.baseHash))) throw new HttpError(400, 'Invalid sync item.')
-  if (Buffer.byteLength(body.content) > maximum) throw new HttpError(413, 'Sync item too large.')
-  try { JSON.parse(body.content) } catch { throw new HttpError(400, 'Invalid sync content.') }
+      (body.baseHash !== undefined && body.baseHash !== null && !isDigest(body.baseHash))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync item.')
+  if (Buffer.byteLength(body.content) > maximum) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Sync item too large.')
+  try { JSON.parse(body.content) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync content.') }
   return { key: body.key, content: body.content, ...(body.baseHash === undefined ? {} : { baseHash: body.baseHash as string | null }) }
 }
 
 async function findVersion(store: SyncStore, id: string, key: string | null) {
   const { read, readCurrent, latestLegacy, container, scope, filter, partition, userId, kind } = store
-  if (!isDigest(id)) throw new HttpError(400, 'Invalid sync ID.')
+  if (!isDigest(id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync ID.')
   // New clients already know the logical key from the metadata listing.
   if (key !== null) {
-    if (!key || key.length > 512) throw new HttpError(400, 'Invalid sync key.')
+    if (!key || key.length > 512) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync key.')
     const current = await readCurrent(key)
     if (current) return current // The caller still verifies the exact requested version.
   }
@@ -37,7 +38,7 @@ async function findVersion(store: SyncStore, id: string, key: string | null) {
   if (row) {
     const info = metadata(row, userId, kind)
     const latest = await readCurrent(row.key) ?? await latestLegacy(row.key)
-    if (!latest || metadata(latest, userId, kind).id !== info.id || info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
+    if (!latest || metadata(latest, userId, kind).id !== info.id || info.id !== id) throw new HttpError(HTTP_STATUS.notFound, 'Sync version changed; retry synchronization.')
   } else {
     const result = await container.items.query<{ id: string }>({
       query: `SELECT TOP 1 c.id${filter} AND c.schemaVersion = 2 AND c.versionId = @id`,
@@ -52,12 +53,12 @@ async function findVersion(store: SyncStore, id: string, key: string | null) {
 async function getItem(store: SyncStore, id: string, key: string | null, origin: string | undefined) {
   const { userId, kind, maximum } = store
   const row = await findVersion(store, id, key)
-  if (!row || row.retirement) throw new HttpError(404, 'Sync item not found.')
+  if (!row || row.retirement) throw new HttpError(HTTP_STATUS.notFound, 'Sync item not found.')
   const info = metadata(row, userId, kind)
-  if (info.id !== id || (key !== null && info.key !== key)) throw new HttpError(404, 'Sync version changed; retry synchronization.')
+  if (info.id !== id || (key !== null && info.key !== key)) throw new HttpError(HTTP_STATUS.notFound, 'Sync version changed; retry synchronization.')
   const content = decodeContent(row.payload, maximum)
   if (digest(content) !== info.hash) throw new Error('Corrupted sync item.')
-  return response(200, { ...info, content }, origin)
+  return response(HTTP_STATUS.ok, { ...info, content }, origin)
 }
 
 const encodeListingCursor = (key: string) => `latest:${key}`
@@ -65,7 +66,7 @@ const encodeListingCursor = (key: string) => `latest:${key}`
 function decodeListingCursor(value: string | null): string | null {
   if (!value) return null
   const key = value.startsWith('latest:') ? value.slice(7) : ''
-  if (!key || key.length > 512) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
+  if (!key || key.length > 512) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync cursor; restart synchronization.')
   return key
 }
 
@@ -179,7 +180,7 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   context.log?.('Personal sync listing metrics', { kind, pageSize, currentCandidates: current.rows.length, legacyKeys: legacy.rows.length,
     legacyLookups: merged.legacyLookups, retrievedRows: metrics.retrievedRows, returnedKeys: merged.rows.length,
     queryCount: metrics.queryCount, requestCharge: metrics.requestCharge, durationMs: Math.round(performance.now() - started) })
-  return response(200, { items, ...(retirements.length ? { retirements } : {}),
+  return response(HTTP_STATUS.ok, { items, ...(retirements.length ? { retirements } : {}),
     ...(merged.more && merged.after ? { cursor: encodeListingCursor(merged.after) } : {}) }, origin)
 }
 
@@ -188,7 +189,7 @@ function validateSyncWrite(current: SyncDocument | null, previous: SyncRow | und
   // A current row may have appeared between the point read and legacy query.
   const changed = baseHash !== undefined && baseHash !== (previous?.hash ?? null) && previous?.hash !== hash
   if (changed || (!current && previous?.schemaVersion === 2)) {
-    throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Cloud snapshot changed; synchronize before saving.')
   }
 }
 
@@ -198,14 +199,14 @@ function protectLegacyChallenge(current: SyncDocument | null, maximum: number): 
   if (!current) return
   const content: unknown = JSON.parse(decodeContent(current.payload, maximum))
   if (content && typeof content === 'object' && Object.hasOwn(content, 'inboxChallengeOrigin')) {
-    throw new HttpError(409, 'Legacy challenge is preserved until database migration.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Legacy challenge is preserved until database migration.')
   }
 }
 
 async function protectPreviousTrack(store: SyncStore, current: SyncDocument | null, previous: SyncRow | undefined, hash: string): Promise<void> {
   if (store.kind !== 'track' || !previous || previous.hash === hash) return
   const source = current ?? await store.read(previous.id)
-  if (!source) throw new HttpError(409, 'Previous cloud track changed; synchronize again.')
+  if (!source) throw new HttpError(HTTP_STATUS.conflict, 'Previous cloud track changed; synchronize again.')
   protectLegacyChallenge(source, store.maximum)
 }
 
@@ -215,8 +216,8 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   const key = body.key
   const hash = digest(body.content)
   const current = await readCurrent(key)
-  if (current?.retirement) throw new HttpError(409, 'Track ID retired; synchronize using an updated game.')
-  if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
+  if (current?.retirement) throw new HttpError(HTTP_STATUS.conflict, 'Track ID retired; synchronize using an updated game.')
+  if (current?.hash === hash) return response(HTTP_STATUS.ok, metadata(current, userId, kind), origin)
   const previous = current ?? await latestLegacy(key)
   validateSyncWrite(current, previous, body.baseHash, hash)
   await protectPreviousTrack(store, current, previous, hash)
@@ -231,10 +232,10 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   } catch (error) {
     if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
     const committed = await readCurrent(key)
-    if (committed?.hash === hash) return response(200, metadata(committed, userId, kind), origin)
-    throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
+    if (committed?.hash === hash) return response(HTTP_STATUS.ok, metadata(committed, userId, kind), origin)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cloud snapshot changed; synchronize before saving.')
   }
-  return response(200, metadata(document, userId, kind), origin)
+  return response(HTTP_STATUS.ok, metadata(document, userId, kind), origin)
 }
 
 
@@ -242,32 +243,32 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const rawKind = request.query.get('kind')
-    if (!rawKind || !Object.hasOwn(kinds, rawKind)) throw new HttpError(400, 'Invalid sync kind.')
+    if (!rawKind || !Object.hasOwn(kinds, rawKind)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync kind.')
     const kind = rawKind as Kind
     const store = createSyncStore(cosmosContainer(config, kinds[kind][0]), userId, kind)
     if (request.method === 'GET') {
       if (kind === 'track' && request.query.get('action') === 'received-challenge') {
         const replay = await readReceivedReplay(store, request.query.get('key') ?? '')
-        return response(200, replay, origin)
+        return response(HTTP_STATUS.ok, replay, origin)
       }
-      if (request.query.has('action')) throw new HttpError(400, 'Unknown private sync action.')
+      if (request.query.has('action')) throw new HttpError(HTTP_STATUS.badRequest, 'Unknown private sync action.')
       const id = request.query.get('id')
       return await (id ? getItem(store, id, request.query.get('key'), origin)
         : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25, context))
     }
-    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const action = request.query.get('action')
-    if (action !== null) throw new HttpError(400, 'Unknown private sync action.')
+    if (action !== null) throw new HttpError(HTTP_STATUS.badRequest, 'Unknown private sync action.')
     return await saveItem(store, request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Private synchronization failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Private synchronization unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Private synchronization unavailable.' }, origin)
   }
 }
 app.http('trackForgePersonalSync', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { HttpRequest } from '@azure/functions'
 import { OAuth2Client } from 'google-auth-library'
 import { HttpError } from './http.js'
@@ -13,7 +14,7 @@ const issuers = ['accounts.google.com', 'https://accounts.google.com']
 export async function gameUser(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<string> {
   const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
   if (token?.startsWith('tf1a.')) {
-    if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(503, 'Device sessions temporarily unavailable.')
+    if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Device sessions temporarily unavailable.')
     const config = getConfig()
     const userId = await sessionUser(sessionStore(config), token)
     if (!options?.allowDeletionPending) {
@@ -33,13 +34,13 @@ export async function gameUser(request: HttpRequest, clientId: string, options?:
 export async function verifyGoogleUser(request: HttpRequest, clientId: string | string[]): Promise<string> {
   const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
   if (!token || token.startsWith('tf1a.') || token.startsWith('tf1r.') || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
-    throw new HttpError(401, 'Google sign-in required.')
+    throw new HttpError(HTTP_STATUS.unauthorized, 'Google sign-in required.')
   }
   let certificates: Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>
   try {
     certificates = await google.getFederatedSignonCertsAsync()
   } catch {
-    throw new HttpError(503, 'Google identity verification unavailable.')
+    throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Google identity verification unavailable.')
   }
   try {
     const ticket = await google.verifySignedJwtWithCertsAsync(token, certificates.certs, clientId, issuers)
@@ -52,6 +53,6 @@ export async function verifyGoogleUser(request: HttpRequest, clientId: string | 
     }
     return claims.sub
   } catch {
-    throw new HttpError(401, 'Invalid Google credential.')
+    throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid Google credential.')
   }
 }

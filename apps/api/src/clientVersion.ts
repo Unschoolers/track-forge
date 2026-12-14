@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { HttpRequest } from '@azure/functions'
 import { HttpError } from './httpError.js'
 
@@ -28,7 +29,7 @@ function playClientVersion(value: string, minimum: number | undefined) {
 
 export function clientVersion(header: string | null, minimums: VersionMinimums) {
   const github = githubBuild(minimums.github), play = playBuild(minimums.play)
-  if ((minimums.github && !github) || (minimums.play && !play)) throw new HttpError(503, 'Invalid release policy.')
+  if ((minimums.github && !github) || (minimums.play && !play)) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Invalid release policy.')
   if (!github && !play) return { required: false }
   if (header?.startsWith('play/')) return playClientVersion(header.slice(5), play)
   const installed = header?.startsWith('github/') ? githubBuild(header.slice(7)) : undefined
@@ -47,6 +48,6 @@ export function currentClientVersion(request: HttpRequest) {
  * and authorization still apply, and deletion/logout remain available. */
 export function requireCurrentClient(request: HttpRequest): void {
   const policy = currentClientVersion(request)
-  if ('unreleased' in policy && policy.unreleased) throw new HttpError(503, 'Google Play online services are not released yet.')
-  if (policy.required) throw new HttpError(426, 'Update Track Forge to the latest version.')
+  if ('unreleased' in policy && policy.unreleased) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Google Play online services are not released yet.')
+  if (policy.required) throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update Track Forge to the latest version.')
 }

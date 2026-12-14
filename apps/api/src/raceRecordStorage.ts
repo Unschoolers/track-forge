@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
@@ -54,7 +55,7 @@ export function rankedRecords(config: ApiConfig): RankedRecords {
 
 /** Internal verifier integration only. No route invokes this function yet. */
 export async function commitVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace, now: number) {
-  if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
+  if (!recordsEnabled()) throw new HttpError(HTTP_STATUS.notFound, 'Not found.')
   await requireAccountNotDeleting(config, race.userId)
   return rankedRecords(config).commit(race, now)
 }
@@ -70,7 +71,7 @@ export async function requirePublicRaceRevision(config: ApiConfig, userId: strin
 }
 
 export async function commitPublicVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace & { readonly proofHash: string }, now: number) {
-  if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
+  if (!recordsEnabled()) throw new HttpError(HTTP_STATUS.notFound, 'Not found.')
   return rankedRecords(config).commitPublic(race, now, async () => {
     await requirePublicRaceRevision(config, race.userId, race.category.trackId, race.category.revision)
   }, configuredGhostSigner())
@@ -84,6 +85,6 @@ export async function requireOwnedRaceRevision(config: ApiConfig, userId: string
   return { content }
 }
 export async function commitOwnedVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace & { readonly proofHash: string }, now: number) {
-  if (!recordsEnabled()) throw new HttpError(503, 'Cloud service temporarily unavailable.')
+  if (!recordsEnabled()) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
   return rankedRecords(config).commitOwnedVerified(race, now, () => requireAccountNotDeleting(config, race.userId), configuredGhostSigner())
 }

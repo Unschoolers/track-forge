@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../src/domain/race/adminCupCalendar.js'
 import { isWeeklyCupId, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
@@ -26,7 +27,7 @@ async function calendarSlot(config: ApiConfig, week: number, current: number): P
 
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
   const currentWeek = await activeCupWeek(config, now)
-  if (!isWeeklyCupId(currentWeek)) throw new HttpError(404, 'Weekly Cup calendar unavailable.')
+  if (!isWeeklyCupId(currentWeek)) throw new HttpError(HTTP_STATUS.notFound, 'Weekly Cup calendar unavailable.')
   const slots = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek)))
   const active = slots[0]
@@ -39,16 +40,16 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
 export async function adminCupCalendarHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
-    if (request.headers.get('origin') !== ADMIN_ORIGIN) throw new HttpError(403, 'Origin not allowed.')
+    if (request.headers.get('origin') !== ADMIN_ORIGIN) throw new HttpError(HTTP_STATUS.forbidden, 'Origin not allowed.')
     origin = ADMIN_ORIGIN
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     await authorizeModerator(request)
-    if (request.method !== 'GET') throw new HttpError(405, 'Calendar is read-only.')
-    return response(200, await readAdminCupCalendar(getConfig(), Date.now()), origin)
+    if (request.method !== 'GET') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Calendar is read-only.')
+    return response(HTTP_STATUS.ok, await readAdminCupCalendar(getConfig(), Date.now()), origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Cup calendar unavailable', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Cup calendar unavailable. Retry.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup calendar unavailable. Retry.' }, origin)
   }
 }
 app.http('trackForgeAdminCupCalendar', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',

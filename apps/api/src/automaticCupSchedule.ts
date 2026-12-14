@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isWeeklyCupId, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 import type { ApiConfig } from './config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
@@ -14,7 +15,7 @@ async function ensureFutureCup(config: ApiConfig, week: number, now: number): Pr
   const existing = await readCupManifest(config, week)
   if (existing) return existing
   const snapshot = weeklyCup(week)
-  if (snapshot.startsAt <= now + ROLLOVER_BUFFER_MS) throw new HttpError(409, 'Too close to Cup rollover.')
+  if (snapshot.startsAt <= now + ROLLOVER_BUFFER_MS) throw new HttpError(HTTP_STATUS.conflict, 'Too close to Cup rollover.')
   try { return await createFutureCupManifest(config, snapshot, now) }
   catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error
@@ -31,9 +32,9 @@ export async function initializeAutomaticCup(config: ApiConfig, body: Record<str
   requireCupPublicationRelease(body)
   const week = await activeCupWeek(config, now) + 7
   if (!isWeeklyCupId(week) || body.week !== week || body.confirmed !== cupSnapshotRevision(weeklyCup(week)))
-    throw new HttpError(409, 'Confirm the exact next automatic Cup forecast.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact next automatic Cup forecast.')
   const manifest = await ensureFutureCup(config, week, now)
-  if (manifest.revision !== body.confirmed) throw new HttpError(409, 'The next Cup has already been scheduled. Refresh the calendar.')
+  if (manifest.revision !== body.confirmed) throw new HttpError(HTTP_STATUS.conflict, 'The next Cup has already been scheduled. Refresh the calendar.')
   return manifest
 }
 

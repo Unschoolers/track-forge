@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { Worker } from 'node:worker_threads'
 import { HttpError } from './http.js'
 import { ReplayProofRejected } from './replayErrors.js'
@@ -28,8 +29,8 @@ export class ReplayWorkerPool {
   constructor(private readonly run?: (request: ReplayWorkerRequest) => Promise<VerifiedProof>) {}
   async verify(request: ReplayWorkerRequest): Promise<VerifiedProof> {
     if (request.content.length > MAX_TRACK_CHARS || Buffer.byteLength(request.content, 'utf8') > MAX_TRACK_BYTES ||
-        Buffer.byteLength(request.raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(413, 'Race verification input exceeds its limit.')
-    if (this.active >= MAX_WORKERS) throw new HttpError(429, 'Race verification is busy. Retry later.')
+        Buffer.byteLength(request.raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Race verification input exceeds its limit.')
+    if (this.active >= MAX_WORKERS) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Race verification is busy. Retry later.')
     this.active++
     try { return await (this.run ? this.run(request) : this.runIsolated(request)) }
     finally { this.active-- }
@@ -110,7 +111,7 @@ async function exchange(worker: Worker, job: ReplayWorkerJob): Promise<VerifiedP
       }
       const onError = (error: Error) => { reject(error) }
       const onExit = () => { reject(new Error('Race verifier exited before returning a result.')) }
-      const timer = setTimeout(() => reject(new HttpError(503, 'Race verification timed out.')), REPLAY_WORKER_TIMEOUT_MS)
+      const timer = setTimeout(() => reject(new HttpError(HTTP_STATUS.serviceUnavailable, 'Race verification timed out.')), REPLAY_WORKER_TIMEOUT_MS)
       cleanup = () => {
         clearTimeout(timer)
         worker.off('message', onMessage)

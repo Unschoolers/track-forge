@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { RankedRecord, VerifiedGhostCertificate } from './rankedRecordTypes.js'
 import { HttpError } from './http.js'
 import { digest, isDigest, type GhostContentStore, type TrackRevisionReader } from './trackBackup.js'
@@ -81,10 +82,10 @@ export function describeVerifiedRace(race: VerifiedRace, now: number): { record:
 }
 
 export async function requireOwnedRevision(tracks: TrackRevisionReader, userId: string, trackId: string, revision: string) {
-  if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Track revision not found.')
+  if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(HTTP_STATUS.notFound, 'Track revision not found.')
   const row = await tracks.read(trackId, revision)
   if (row?.kind !== 'private-track-revision' || row.userId !== userId ||
-      row.trackId !== trackId || row.id !== revision || row.revision !== revision) throw new HttpError(404, 'Track revision not found.')
+      row.trackId !== trackId || row.id !== revision || row.revision !== revision) throw new HttpError(HTTP_STATUS.notFound, 'Track revision not found.')
 }
 
 function requireRecord(record: RankedRecord, leaderboardId: string, trackId: string, revision: string): void {
@@ -126,7 +127,7 @@ export class RankedRecords {
   async commitPublic(race: VerifiedRace & { readonly proofHash: string }, now: number,
     authorize: () => Promise<void>, signer: VerifiedGhostSigner) {
     if (race.category.mode !== 'time-trial' || race.category.difficulty !== 'normal' ||
-        race.category.build !== 'stock' || race.category.laps > 5) throw new HttpError(400, 'Unsupported public ranked category.')
+        race.category.build !== 'stock' || race.category.laps > 5) throw new HttpError(HTTP_STATUS.badRequest, 'Unsupported public ranked category.')
     return this.commitAuthorized(race, now, authorize, record => signer.certify(record, race.proofHash))
   }
 
@@ -152,7 +153,7 @@ export class RankedRecords {
       const won = previous ? await this.records.replace(record, previous._etag) : await this.records.create(record)
       if (won) return { improved: true, best: publicRecord(record, race.userId) }
     }
-    throw new HttpError(409, 'Ranked record changed; retry the same verified race.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Ranked record changed; retry the same verified race.')
   }
 
   private requirePreviousRecord(previous: StoredRecord, record: RankedRecord, userId: string): void {
@@ -167,7 +168,7 @@ export class RankedRecords {
     if (previous.timeMicros !== record.timeMicros || previous.ghostDigest !== record.ghostDigest ||
         previous.finishedAt !== record.finishedAt ||
         (previous.certificate && record.certificate && previous.certificate.proofHash !== record.certificate.proofHash)) {
-      throw new HttpError(409, 'Verified race session reused with different facts.')
+      throw new HttpError(HTTP_STATUS.conflict, 'Verified race session reused with different facts.')
     }
     if (record.certificate && !previous.certificate) {
       await this.ghosts.createOnly(ghostKey(record), content)
@@ -181,7 +182,7 @@ export class RankedRecords {
   }
 
   async leaderboard(userId: string, trackId: string, revision: string, leaderboardId: string) {
-    if (!isDigest(leaderboardId)) throw new HttpError(404, 'Leaderboard not found.')
+    if (!isDigest(leaderboardId)) throw new HttpError(HTTP_STATUS.notFound, 'Leaderboard not found.')
     await requireOwnedRevision(this.tracks, userId, trackId, revision)
     const rows = await this.records.top(leaderboardId, userId, trackId, revision)
     // Private track ownership is not public sharing permission.
@@ -197,7 +198,7 @@ export class RankedRecords {
    * (publication, challenge or other authorization) at the point of use. */
   async certifiedGhost(userId: string, trackId: string, revision: string, leaderboardId: string, trustedKey: KeyObject) {
     const { record, content } = await this.ownedGhost(userId, trackId, revision, leaderboardId)
-    if (!verifyGhostCertificate(record, content, trustedKey)) throw new HttpError(409, 'A server-verified ghost is required.')
+    if (!verifyGhostCertificate(record, content, trustedKey)) throw new HttpError(HTTP_STATUS.conflict, 'A server-verified ghost is required.')
     return { record, content }
   }
 
@@ -206,10 +207,10 @@ export class RankedRecords {
   }
 
   private async ownedGhost(userId: string, trackId: string, revision: string, leaderboardId: string) {
-    if (!isDigest(leaderboardId)) throw new HttpError(404, 'Ghost not found.')
+    if (!isDigest(leaderboardId)) throw new HttpError(HTTP_STATUS.notFound, 'Ghost not found.')
     await requireOwnedRevision(this.tracks, userId, trackId, revision)
     const row = await this.records.read(leaderboardId, recordId(userId))
-    if (!row || row.userId !== userId) throw new HttpError(404, 'Ghost not found.')
+    if (!row || row.userId !== userId) throw new HttpError(HTTP_STATUS.notFound, 'Ghost not found.')
     requireRecord(row, leaderboardId, trackId, revision)
     const content = await this.ghosts.read(ghostKey(row))
     if (content === null || digest(content) !== row.ghostDigest || Buffer.byteLength(content, 'utf8') !== row.ghostBytes) {

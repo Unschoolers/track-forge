@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js';
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID, type VintageSkinState } from '../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
@@ -42,10 +43,10 @@ export function object(value: unknown): value is Record<string, unknown> {
 export function createProgress(userId: string, now: number, legacy?: unknown): PlayerProgress {
   let ledger = newQuestLedger(now);
   if (legacy !== undefined) {
-    if (!object(legacy) || legacy.version !== 3) throw new HttpError(400, "Expected a version 3 legacy ledger.");
+    if (!object(legacy) || legacy.version !== 3) throw new HttpError(HTTP_STATUS.badRequest, "Expected a version 3 legacy ledger.");
     const inventory = decodePaintInventory(legacy.inventory);
     const garage = legacy.paintGarage === undefined ? {} : decodePaintGarage(legacy.paintGarage);
-    if (!inventory || !garage || legacy.balance !== paintTotal(inventory)) throw new HttpError(400, "Invalid legacy inventory.");
+    if (!inventory || !garage || legacy.balance !== paintTotal(inventory)) throw new HttpError(HTTP_STATUS.badRequest, "Invalid legacy inventory.");
     // Legacy balances and acquired paints are preserved, but claims/progress are not
     // accepted as evidence of verified activity. Imported data is not proof of play.
     ledger = { ...ledger, inventory, balance: paintTotal(inventory), paintGarage: garage };
@@ -63,14 +64,14 @@ export function refreshProgress(current: PlayerProgress, now: number): PlayerPro
 export function decodeQuestClaim(body: unknown): QuestClaim {
   if (!object(body) || (body.period !== "daily" && body.period !== "weekly") ||
     typeof body.periodId !== "number" || !Number.isSafeInteger(body.periodId) ||
-    !QUEST_REWARDS.some(reward => reward === body.reward)) throw new HttpError(400, "Invalid quest claim.");
+    !QUEST_REWARDS.some(reward => reward === body.reward)) throw new HttpError(HTTP_STATUS.badRequest, "Invalid quest claim.");
   return body as unknown as QuestClaim;
 }
 
 export function claimReward(current: PlayerProgress, now: number, body: unknown, featured?: CarId): PlayerProgress {
   const claim = decodeQuestClaim(body);
   const refreshed = refreshProgress(current, now);
-  if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCans(claim.period, claim.reward)) throw new HttpError(409, "Inventory limit reached.");
+  if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCans(claim.period, claim.reward)) throw new HttpError(HTTP_STATUS.conflict, "Inventory limit reached.");
   const ledger = claimQuestReward(refreshed.ledger, now, claim,
     () => randomInt(2 ** 32) / 2 ** 32, featured);
   return ledger === refreshed.ledger ? refreshed : { ...refreshed, ledger };
@@ -78,37 +79,37 @@ export function claimReward(current: PlayerProgress, now: number, body: unknown,
 
 export function equipPaint(current: PlayerProgress, body: unknown): PlayerProgress {
   if (!object(body) || !isCarId(body.car) || (body.choice !== "factory" && !isPaintColor(body.choice))) {
-    throw new HttpError(400, "Invalid car or paint.");
+    throw new HttpError(HTTP_STATUS.badRequest, "Invalid car or paint.");
   }
   const selected = selectCarPaint(current.ledger.paintGarage, current.ledger.inventory, body.car, body.choice);
-  if (!selected) throw new HttpError(409, "Not enough matching cans or paint unavailable.");
+  if (!selected) throw new HttpError(HTTP_STATUS.conflict, "Not enough matching cans or paint unavailable.");
   if (selected.inventory === current.ledger.inventory && selected.garage === current.ledger.paintGarage) return current;
   return { ...current, ledger: { ...current.ledger, inventory: selected.inventory,
     balance: paintTotal(selected.inventory), paintGarage: selected.garage } };
 }
 
 export function decodePaintConversion(body: Record<string, unknown>) {
-  if (body.expectedCost !== PAINT_CONVERSION_COST) throw new HttpError(409, 'Paint conversion price changed. Update your game and retry.');
+  if (body.expectedCost !== PAINT_CONVERSION_COST) throw new HttpError(HTTP_STATUS.conflict, 'Paint conversion price changed. Update your game and retry.');
   if (Object.keys(body).length !== 4 || !isCarId(body.car) || !isPaintColor(body.color) ||
       !nextPaintRarity(body.car, body.color) || typeof body.expectedRevision !== 'number' ||
       !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1)
-    throw new HttpError(400, 'Invalid paint conversion.');
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid paint conversion.');
   return { car: body.car, color: body.color, expectedRevision: body.expectedRevision };
 }
 
 export function exchangePaint(current: PlayerProgress, command: ReturnType<typeof decodePaintConversion>): PlayerProgress {
   requireRevision(current, command);
   const inventory = convertPaintCans(current.ledger.inventory, command.car, command.color, current.ledger.paintGarage);
-  if (!inventory) throw new HttpError(409, `Unlock the source paint and collect ${PAINT_CONVERSION_COST} matching cans to convert.`);
+  if (!inventory) throw new HttpError(HTTP_STATUS.conflict, `Unlock the source paint and collect ${PAINT_CONVERSION_COST} matching cans to convert.`);
   return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } };
 }
 
 /** A stale cosmetic selection must not overwrite another device's newer choice. */
 export function requireRevision(current: PlayerProgress, body: unknown): void {
   if (!object(body) || typeof body.expectedRevision !== "number" || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1) {
-    throw new HttpError(400, "Expected inventory revision.");
+    throw new HttpError(HTTP_STATUS.badRequest, "Expected inventory revision.");
   }
-  if (current.revision !== body.expectedRevision) throw new HttpError(409, "Inventory changed; refresh before retrying.");
+  if (current.revision !== body.expectedRevision) throw new HttpError(HTTP_STATUS.conflict, "Inventory changed; refresh before retrying.");
 }
 
 export function grantVintageSkin(current: PlayerProgress): PlayerProgress {
@@ -118,12 +119,12 @@ export function grantVintageSkin(current: PlayerProgress): PlayerProgress {
 export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgress {
   // Reuse the revision-checked cosmetic endpoint, but keep vehicle and racer selections independent.
   if (object(body) && (body.outfitId === VINTAGE_SKIN_ID || body.outfitId === STOCK_VEHICLE_ID)) {
-    if (body.car !== 'yellow' || body.revealWeek !== undefined || !current.vintageSkin) throw new HttpError(400, 'Vehicle skin is not owned for this car.');
+    if (body.car !== 'yellow' || body.revealWeek !== undefined || !current.vintageSkin) throw new HttpError(HTTP_STATUS.badRequest, 'Vehicle skin is not owned for this car.');
     const vintageSkin = body.outfitId === VINTAGE_SKIN_ID ? 'equipped' : 'owned';
     return current.vintageSkin === vintageSkin ? current : { ...current, vintageSkin };
   }
   if (!object(body) || !isCarId(body.car) || !canEquipOutfit(body.car, body.outfitId, current.ownedOutfits)) {
-    throw new HttpError(400, "Outfit is not owned for this car.");
+    throw new HttpError(HTTP_STATUS.badRequest, "Outfit is not owned for this car.");
   }
   // A new avatar replaces the account's entire previous avatar selection atomically.
   const equippedOutfits = defaultOutfitSelections({ [body.car]: body.outfitId }, current.ownedOutfits);
@@ -131,7 +132,7 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
     ? current : { ...current, equippedOutfits };
   if (body.revealWeek === undefined) return selected;
   const card = current.racerCards?.find(award => award.week === body.revealWeek);
-  if (!card || awardOutfit(card) !== body.outfitId) throw new HttpError(404, "Racer card unavailable.");
+  if (!card || awardOutfit(card) !== body.outfitId) throw new HttpError(HTTP_STATUS.notFound, "Racer card unavailable.");
   return acknowledgeRacerCard(selected, { week: card.week });
 }
 
@@ -140,19 +141,19 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
 export function grantCollectibleOutfit(current: PlayerProgress, id: string): PlayerProgress {
   if (!isCollectibleOutfit(id)) throw new Error("Invalid collectible outfit ID.");
   if (current.ownedOutfits.includes(id)) return current;
-  if (current.ownedOutfits.length >= MAX_COLLECTIBLE_OUTFITS) throw new HttpError(409, "Outfit storage limit reached.");
+  if (current.ownedOutfits.length >= MAX_COLLECTIBLE_OUTFITS) throw new HttpError(HTTP_STATUS.conflict, "Outfit storage limit reached.");
   return { ...current, ownedOutfits: [...current.ownedOutfits, id] };
 }
 
 export function grantRacerCard(current: PlayerProgress, award: RacerCardAward): PlayerProgress {
   if (current.racerCards?.some(card => card.week === award.week)) return current;
-  if ((current.racerCards?.length ?? 0) >= 4096) throw new HttpError(409, "Card history limit reached.");
+  if ((current.racerCards?.length ?? 0) >= 4096) throw new HttpError(HTTP_STATUS.conflict, "Card history limit reached.");
   return { ...grantCollectibleOutfit(current, awardOutfit(award)), racerCards: [...(current.racerCards ?? []), award] };
 }
 
 export function acknowledgeRacerCard(current: PlayerProgress, body: unknown): PlayerProgress {
   if (!object(body) || !current.racerCards?.some(card => card.week === body.week)) {
-    throw new HttpError(404, "Racer card unavailable.");
+    throw new HttpError(HTTP_STATUS.notFound, "Racer card unavailable.");
   }
   if (current.racerCards.some(card => card.week === body.week && card.revealed)) return current;
   return { ...current, racerCards: current.racerCards.map(card => card.week === body.week ? { ...card, revealed: true } : card) };
@@ -173,7 +174,7 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 }
 
 export function acceptCommunityPolicy(current: PlayerProgress, version: unknown, now: number): PlayerProgress {
-  if (version !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge.');
+  if (version !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest Track Forge.');
   if (current.communityPolicyAcceptance?.version === version) return current;
   return { ...current, communityPolicyAcceptance: { version, acceptedAt: now } };
 }

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { HttpError } from './http.js'
 import { ReplayProofRejected } from './replayErrors.js'
 
@@ -11,7 +12,7 @@ export class VerifierCircuit {
 
   async run<T>(operation: () => Promise<T>): Promise<T> {
     if (this.retryAt !== undefined) {
-      if (this.now() < this.retryAt || this.probing) throw new HttpError(503, 'Race verification temporarily unavailable.')
+      if (this.now() < this.retryAt || this.probing) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Race verification temporarily unavailable.')
       this.probing = true
     }
     const generation = this.generation

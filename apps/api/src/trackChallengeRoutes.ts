@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS } from '../../../src/domain/community/publicContentPolicy.js'
 import { isRaceReaction } from '../../../src/domain/progression/trackChallenge.js'
@@ -12,7 +13,7 @@ function decodeReply(body: Awaited<ReturnType<typeof readBody>>, id: string) {
   if ((keys !== 3 && keys !== 4) || typeof body.content !== 'string' || !body.content ||
       body.policyVersion !== COMMUNITY_POLICY_VERSION ||
       (keys === 4 && !isRaceReaction(body.reaction)))
-    throw new HttpError(400, 'Invalid challenge reply.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid challenge reply.')
   return { type: 'reply' as const, id, content: body.content, reaction: isRaceReaction(body.reaction) ? body.reaction : undefined }
 }
 
@@ -22,33 +23,33 @@ function decodeChallengeCommand(body: Awaited<ReturnType<typeof readBody>>, id: 
   if (!id) {
     if (keys !== 3 || typeof body.recipient !== 'string' || body.recipient.length > 100 ||
         typeof body.content !== 'string' || !body.content || body.policyVersion !== COMMUNITY_POLICY_VERSION)
-      throw new HttpError(400, 'Invalid track challenge or community policy.')
+      throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track challenge or community policy.')
     return { type: 'send' as const, recipient: body.recipient, content: body.content }
   }
   if (body.action === 'reply') return decodeReply(body, id)
   if (body.action === 'block' && keys === 1) return { type: 'block' as const, id }
   if (body.action === 'report' && keys === 2) {
     const reason = COMMUNITY_REPORT_REASONS.find(([code]) => code === body.reason)?.[0]
-    if (!reason) throw new HttpError(400, 'Invalid report reason.')
+    if (!reason) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid report reason.')
     return { type: 'report' as const, id, reason }
   }
-  throw new HttpError(400, 'Invalid challenge action.')
+  throw new HttpError(HTTP_STATUS.badRequest, 'Invalid challenge action.')
 }
 
 export async function trackChallengeHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     if (process.env.TRACKFORGE_ENABLED !== 'true')
-      return response(503, { error: 'Track challenges unavailable.' }, origin)
+      return response(HTTP_STATUS.serviceUnavailable, { error: 'Track challenges unavailable.' }, origin)
     const config = getConfig()
     const owner = await gameUser(request, config.googleClientId)
     const now = Date.now()
     const id = request.params.messageId
     if (request.method === 'GET' && id)
-      return response(200, { content: await downloadTrackChallenge(config, owner, id, now) }, origin)
-    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+      return response(HTTP_STATUS.ok, { content: await downloadTrackChallenge(config, owner, id, now) }, origin)
+    if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const body = await readBody(request, MAX_TRACK_BYTES + 4096)
     const command = decodeChallengeCommand(body, id)
     switch (command.type) {
@@ -65,11 +66,11 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
         await reportChallengeSender(config, owner, command.id, command.reason, now)
         break
     }
-    return response(200, { accepted: true }, origin)
+    return response(HTTP_STATUS.ok, { accepted: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track challenge failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Track challenge unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Track challenge unavailable.' }, origin)
   }
 }
 

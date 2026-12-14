@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { SyncStore } from './personalSyncStore.js'
 import { digest } from './trackBackup.js'
 import { encodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
@@ -27,7 +28,7 @@ export function receivedReplayDocument(store: SyncStore, messageId: string, cont
 }
 
 export async function findReceivedReplay(store: SyncStore, messageId: string): Promise<{ messageId: string; hash: string; content: string } | undefined> {
-  if (!inboxId(messageId)) throw new HttpError(400, 'Invalid received replay key.')
+  if (!inboxId(messageId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid received replay key.')
   const id = receivedReplayId(messageId)
   let row: ReplayDocument | undefined
   try { row = (await withCosmosRetry(() => store.container.item(id, store.partition).read<ReplayDocument>())).resource }
@@ -40,6 +41,6 @@ export async function findReceivedReplay(store: SyncStore, messageId: string): P
 
 export async function readReceivedReplay(store: SyncStore, messageId: string) {
   const row = await findReceivedReplay(store, messageId)
-  if (!row) throw new HttpError(404, 'Received replay not found.')
+  if (!row) throw new HttpError(HTTP_STATUS.notFound, 'Received replay not found.')
   return row
 }
