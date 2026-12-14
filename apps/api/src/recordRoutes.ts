@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import './publicRankedRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
@@ -10,9 +11,9 @@ export function recordHandler(action: 'leaderboard' | 'ghost') {
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
-      if (request.method === 'OPTIONS') return response(204, undefined, origin)
-      if (!recordsEnabled()) return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
-      if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+      if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+      if (!recordsEnabled()) return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
+      if (request.method !== 'GET') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
       const config = getConfig()
       const userId = await gameUser(request, config.googleClientId)
       const trackId = request.query.get('trackId') ?? ''
@@ -20,13 +21,13 @@ export function recordHandler(action: 'leaderboard' | 'ghost') {
       const leaderboardId = request.query.get('leaderboardId') ?? ''
       const records = rankedRecords(config)
       if (action === 'leaderboard') {
-        return response(200, { records: await records.leaderboard(userId, trackId, revision, leaderboardId) }, origin)
+        return response(HTTP_STATUS.ok, { records: await records.leaderboard(userId, trackId, revision, leaderboardId) }, origin)
       }
-      return { ...response(200, undefined, origin), body: await records.ghost(userId, trackId, revision, leaderboardId) }
+      return { ...response(HTTP_STATUS.ok, undefined, origin), body: await records.ghost(userId, trackId, revision, leaderboardId) }
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Ranked record preview failed', error instanceof Error ? error.name : 'Unknown error')
-      return response(503, { error: 'Ranked record preview unavailable.' }, origin)
+      return response(HTTP_STATUS.serviceUnavailable, { error: 'Ranked record preview unavailable.' }, origin)
     }
   }
 }

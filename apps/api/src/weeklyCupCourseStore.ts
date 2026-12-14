@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { MAX_CUP_COURSE_BYTES, decodeRemoteCupCourse, isRemoteCupCourseId, type RemoteCupCourse } from '../../../src/domain/race/remoteCupCourse.js'
 import type { CupDraft } from './adminCupDrafts.js'
 import type { ApiConfig } from './config.js'
@@ -13,7 +14,7 @@ type CourseRow = RemoteCupCourse & {
 }
 
 export async function readRemoteCupCourse(config: ApiConfig, trackId: string): Promise<RemoteCupCourse | undefined> {
-  if (!isRemoteCupCourseId(trackId)) throw new HttpError(400, 'Invalid Cup course ID.')
+  if (!isRemoteCupCourseId(trackId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup course ID.')
   let row: CourseRow | undefined
   try {
     const response = await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(trackId, partition).read<CourseRow>())
@@ -33,11 +34,11 @@ async function prepareDraftCourse(draft: CupDraft, index: number, validate: type
   if (!track || !isRemoteCupCourseId(id) || id !== `official-event-${digest(track.content)}` ||
       id !== `official-event-${track.revision}`) throw new Error('Invalid frozen draft course.')
   const result = await validate(track.content, id)
-  if (!result.valid) throw new HttpError(400, `Cup course is no longer race-ready: ${result.reason}`)
+  if (!result.valid) throw new HttpError(HTTP_STATUS.badRequest, `Cup course is no longer race-ready: ${result.reason}`)
   const row: CourseRow = { id, trackId: id, userId: partition, kind: 'weekly-cup-course', ttl: -1,
     content: result.content, contentDigest: digest(result.content) }
   if (Buffer.byteLength(JSON.stringify(row), 'utf8') > MAX_CUP_COURSE_BYTES)
-    throw new HttpError(413, 'Cup course exceeds storage limit.')
+    throw new HttpError(HTTP_STATUS.contentTooLarge, 'Cup course exceeds storage limit.')
   return row
 }
 

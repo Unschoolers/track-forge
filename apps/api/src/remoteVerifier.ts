@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { HttpError } from './http.js'
 import { describeVerifiedRace, MAX_GHOST_BYTES } from './raceRecords.js'
 import { RankedAdmission } from './rankedAdmission.js'
@@ -11,7 +12,7 @@ const MAX_RESPONSE_BYTES = MAX_GHOST_BYTES + 8192
 const DEADLINE_MS = 12_000
 interface RemoteConfig { readonly url: string; readonly key: string }
 
-function unavailable(): HttpError { return new HttpError(503, 'Race verification temporarily unavailable.') }
+function unavailable(): HttpError { return new HttpError(HTTP_STATUS.serviceUnavailable, 'Race verification temporarily unavailable.') }
 
 function readConfig(): RemoteConfig {
   const raw = process.env.TRACKFORGE_VERIFIER_URL
@@ -82,7 +83,7 @@ async function exchange(input: ReplayWorkerRequest, config: RemoteConfig, send: 
     body, signal: AbortSignal.timeout(DEADLINE_MS) })
   if (reply.status !== 200 && reply.status !== 422) {
     await reply.body?.cancel()
-    if (reply.status === 429) throw new HttpError(429, 'Race verification is busy. Retry later.')
+    if (reply.status === 429) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Race verification is busy. Retry later.')
     throw unavailable()
   }
   const value = await readReply(reply)

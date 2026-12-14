@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { Container } from '@azure/cosmos'
 import { randomUUID } from 'node:crypto'
 import { FRIEND_REQUEST_MS, MAX_FRIENDS, relationshipId, type FriendState } from '../../../src/domain/progression/friends.js'
@@ -64,13 +65,13 @@ function transition(a: State, b: State, action: Mutation, expected: string | und
     return requestTransition(a, b, left, now)
   }
   if (!left || !right) return false
-  if (left.id !== expected) throw new HttpError(409, 'Friendship changed. Refresh.')
+  if (left.id !== expected) throw new HttpError(HTTP_STATUS.conflict, 'Friendship changed. Refresh.')
   if (action === 'accept') {
     if (left.state === 'accepted') return false
-    if (left.state !== 'incoming') throw new HttpError(403, 'Only the recipient can accept.')
+    if (left.state !== 'incoming') throw new HttpError(HTTP_STATUS.forbidden, 'Only the recipient can accept.')
     left.state = right.state = 'accepted'
   } else {
-    if (action === 'decline' && left.state !== 'incoming') throw new HttpError(403, 'Only the recipient can decline.')
+    if (action === 'decline' && left.state !== 'incoming') throw new HttpError(HTTP_STATUS.forbidden, 'Only the recipient can decline.')
     a.edges = a.edges.filter(edge => edge.id !== expected)
     b.edges = b.edges.filter(edge => edge.id !== expected)
   }
@@ -79,7 +80,7 @@ function transition(a: State, b: State, action: Mutation, expected: string | und
 function requestTransition(a: State, b: State, left: Edge | undefined, now: number): boolean {
   if (left) return false
   if (a.sent >= DAILY_LIMIT || a.edges.length >= MAX_FRIENDS || b.edges.length >= MAX_FRIENDS)
-    throw new HttpError(429, 'Friend request limit reached.')
+    throw new HttpError(HTTP_STATUS.tooManyRequests, 'Friend request limit reached.')
   const id = randomUUID()
   a.sent++
   a.edges.push({ id, peer: b.owner, state: 'outgoing', createdAt: now })
@@ -90,7 +91,7 @@ type FriendshipCommand = { action: Mutation; expected?: string; authorize?: (() 
 
 export async function mutateFriendship(container: Container, owner: string, peer: string, now: number,
   { action, expected, authorize }: FriendshipCommand): Promise<void> {
-  if (!validOwner(owner) || !validOwner(peer) || owner === peer) throw new HttpError(400, 'Invalid friend.')
+  if (!validOwner(owner) || !validOwner(peer) || owner === peer) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid friend.')
   for (let attempt = 0; attempt < 5; attempt++) {
     await authorize?.()
     const [a, b] = await Promise.all([read(container, owner), read(container, peer)])
@@ -104,7 +105,7 @@ export async function mutateFriendship(container: Container, owner: string, peer
       if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Friendship transaction failed.')
     } catch (error) { if (!conflict(error)) throw error }
   }
-  throw new HttpError(409, 'Friendship changed. Retry.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Friendship changed. Retry.')
 }
 
 function withoutPeer(row: State, peer: string): State {

@@ -1,15 +1,20 @@
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { isTrackTag } from '@/domain/track/trackDiscovery'
-import { object, personalHash, validatePublicTrackContent, decodePublicTrack, isDigest } from './cloudProgressWire'
+import { isTrackTag, MAX_TRACK_TAGS, MAX_MARKETPLACE_CURSOR_LENGTH, MAX_MARKETPLACE_SEARCH_CHARS } from '@/domain/track/trackDiscovery'
+import { object, personalHash, validatePublicTrackContent, decodePublicTrack, isDigest, MAX_PUBLIC_TRACK_CONTENT_CHARS } from './cloudProgressWire'
 import type { PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack } from './cloudProgressWire'
-import { sendCommunityAction, type CloudAccountAccess } from './cloudAccountAccess'
+import { sendCommunityAction, HTTP_OK, HTTP_NO_CONTENT, type CloudAccountAccess } from './cloudAccountAccess'
+
+const MAX_LOCAL_TRACK_ID_CHARS = 128
+const MAX_PUBLIC_TRACK_PAGE_SIZE = 50
+const MAX_BLOCKED_CREATORS = 200
+const MAX_CREATOR_NAME_CHARS = 128
 
 /** Public publication, discovery, votes and creator moderation. Authentication remains with the account owner. */
 export class CloudMarketplaceClient {
   constructor(private readonly access: CloudAccountAccess) {}
 
   async findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> {
-    if (!localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
+    if (!localTrackId.trim() || localTrackId.length > MAX_LOCAL_TRACK_ID_CHARS) throw new Error('Invalid local track ID.')
     return this.access.request(`tracks/public?${new URLSearchParams({ localTrackId })}`, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 1) throw new Error('Invalid publication status.')
@@ -21,7 +26,7 @@ export class CloudMarketplaceClient {
   }
 
   async publishPublicTrack(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing> {
-    if (typeof localTrackId !== 'string' || !localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
+    if (typeof localTrackId !== 'string' || !localTrackId.trim() || localTrackId.length > MAX_LOCAL_TRACK_ID_CHARS) throw new Error('Invalid local track ID.')
     if (policyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Accept the current community rules before publishing.')
     validatePublicTrackContent(content)
     const generation = this.access.epoch()
@@ -39,8 +44,8 @@ export class CloudMarketplaceClient {
   async unpublishPublicTrack(trackId: string): Promise<void> {
     if (!isDigest(trackId)) throw new Error('Invalid public track ID.')
     await this.access.request(`tracks/public/${encodeURIComponent(trackId)}`, { method: 'DELETE' }, async response => {
-      if (response.status !== 204 && response.status !== 200) throw new Error('Invalid unpublish acknowledgement.')
-      if (response.status === 200) {
+      if (response.status !== HTTP_NO_CONTENT && response.status !== HTTP_OK) throw new Error('Invalid unpublish acknowledgement.')
+      if (response.status === HTTP_OK) {
         const body: unknown = await response.json()
         if (!object(body) || body.accepted !== true) throw new Error('Invalid unpublish acknowledgement.')
       }
@@ -48,8 +53,8 @@ export class CloudMarketplaceClient {
   }
 
   async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
-    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
-    if (search.length > 128) throw new Error('Search is too long.')
+    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > MAX_MARKETPLACE_CURSOR_LENGTH)) throw new Error('Invalid public track cursor.')
+    if (search.length > MAX_MARKETPLACE_SEARCH_CHARS) throw new Error('Search is too long.')
     const params = publicTrackSearchParams(cursor, sort, search, filters)
     if (filters.creatorOf !== undefined) {
       if (!isDigest(filters.creatorOf)) throw new Error('Invalid creator circuit.')
@@ -59,12 +64,12 @@ export class CloudMarketplaceClient {
       if (!isTrackTag(tag)) throw new Error('Invalid public track tag filter.')
       params.append('tag', tag)
     }
-    if ((filters.tag?.length ?? 0) > 3) throw new Error('Too many public track tag filters.')
+    if ((filters.tag?.length ?? 0) > MAX_TRACK_TAGS) throw new Error('Too many public track tag filters.')
     const query = params.size ? `?${params}` : ''
     return this.access.request(`tracks/public${query}`, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
-      if (!object(value) || !Array.isArray(value.items) || value.items.length > 50 ||
-          (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) throw new Error('Invalid public track page.')
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > MAX_PUBLIC_TRACK_PAGE_SIZE ||
+          (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > MAX_MARKETPLACE_CURSOR_LENGTH))) throw new Error('Invalid public track page.')
       if (filters.creatorOf !== undefined && value.creatorOf !== filters.creatorOf) throw new Error('Creator browsing requires an updated community service.')
       return { items: value.items.map(decodePublicTrack), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     })
@@ -95,9 +100,9 @@ export class CloudMarketplaceClient {
   async listBlockedCreators(): Promise<readonly BlockedCreator[]> {
     return this.access.request('community/blocked', { method: 'GET' }, async response => {
       const value: unknown = await response.json()
-      if (!object(value) || !Array.isArray(value.items) || value.items.length > 200) throw new Error('Invalid blocked creators list.')
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > MAX_BLOCKED_CREATORS) throw new Error('Invalid blocked creators list.')
       return value.items.map((item: unknown) => {
-        if (!object(item) || !isDigest(item.key) || typeof item.name !== 'string' || !item.name || item.name.length > 128) throw new Error('Invalid blocked creator.')
+        if (!object(item) || !isDigest(item.key) || typeof item.name !== 'string' || !item.name || item.name.length > MAX_CREATOR_NAME_CHARS) throw new Error('Invalid blocked creator.')
         return { key: item.key, name: item.name }
       })
     })
@@ -110,7 +115,7 @@ export class CloudMarketplaceClient {
       const listing = decodePublicTrack(value)
       if (listing.isOwner) throw new Error('You cannot download your own publication.')
       if (!object(value) || listing.trackId !== trackId || typeof value.content !== 'string' ||
-          value.content.length > 2_000_000 || await personalHash(value.content) !== listing.revision) {
+          value.content.length > MAX_PUBLIC_TRACK_CONTENT_CHARS || await personalHash(value.content) !== listing.revision) {
         throw new Error('Public track checksum does not match.')
       }
       return { ...listing, content: value.content }

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { paintTotal } from '../../../src/domain/progression/carPaint.js'
 import { CLAIM_GRACE_MS, eventEndsAt, type LiveEvent, type LiveEventProgress } from '../../../src/domain/progression/liveChallenge.js'
 import type { VerifiedActivity } from './verifiedActivity.js'
@@ -43,7 +44,7 @@ export function advanceLiveEventProgress(current: PlayerProgress, events: readon
         activity.occurredAt >= endsAt || !objectiveMet(event, activity)) continue
     const previous = stored({ ...current, liveEventProgress: progress }, event)
     if (previous?.claimed || (previous?.count ?? 0) >= event.challenge.target) continue
-    if (!previous && progress.length >= 128) throw new HttpError(409, 'Live event history limit reached.')
+    if (!previous && progress.length >= 128) throw new HttpError(HTTP_STATUS.conflict, 'Live event history limit reached.')
     const next: LiveEventProgress = { ...event, count: Math.min(event.challenge.target, (previous?.count ?? 0) + 1), claimed: false }
     progress = [...progress.filter(item => item.id !== event.id), next]
     changed = true
@@ -53,12 +54,12 @@ export function advanceLiveEventProgress(current: PlayerProgress, events: readon
 
 export function claimLiveEvent(current: PlayerProgress, event: LiveEvent): PlayerProgress {
   const previous = stored(current, event)
-  if (!previous || previous.count < event.challenge.target) throw new HttpError(409, 'Live event challenge is not complete.')
+  if (!previous || previous.count < event.challenge.target) throw new HttpError(HTTP_STATUS.conflict, 'Live event challenge is not complete.')
   if (previous.claimed) return current
   const { rewardColor, rewardCount } = event.challenge
-  if (current.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCount) throw new HttpError(409, 'Paint inventory limit reached.')
+  if (current.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCount) throw new HttpError(HTTP_STATUS.conflict, 'Paint inventory limit reached.')
   const inventory = { ...current.ledger.inventory, [rewardColor]: current.ledger.inventory[rewardColor] + rewardCount }
-  if (!Number.isSafeInteger(inventory[rewardColor])) throw new HttpError(409, 'Paint inventory limit reached.')
+  if (!Number.isSafeInteger(inventory[rewardColor])) throw new HttpError(HTTP_STATUS.conflict, 'Paint inventory limit reached.')
   const liveEventProgress = (current.liveEventProgress ?? []).map(progress =>
     progress.id === event.id ? { ...progress, claimed: true } : progress)
   return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) }, liveEventProgress }

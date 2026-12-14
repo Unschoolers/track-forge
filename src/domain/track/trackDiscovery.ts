@@ -12,6 +12,11 @@ export const TRACK_TAGS = [
 export type TrackTagId = (typeof TRACK_TAGS)[number]['id']
 export type TrackTag = (typeof TRACK_TAGS)[number]
 export const MAX_TRACK_TAGS = 3
+export const TRACK_SHORT_CODE_LENGTH = 5
+export const SHORT_GHOST_DURATION_SECONDS = 60
+export const MEDIUM_GHOST_DURATION_SECONDS = 180
+export const MAX_MARKETPLACE_SEARCH_CHARS = 128
+export const MAX_MARKETPLACE_CURSOR_LENGTH = 8192
 
 const TRACK_TAG_IDS: ReadonlySet<string> = new Set(TRACK_TAGS.map(({ id }) => id))
 
@@ -39,7 +44,7 @@ export type GhostDurationClass = 'short' | 'medium' | 'long' | 'unknown'
 /** Classifies a creator ghost's duration in seconds. */
 export function classifyGhostDuration(seconds: unknown): GhostDurationClass {
   if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return 'unknown'
-  if (seconds < 60) return 'short'
-  if (seconds <= 180) return 'medium'
+  if (seconds < SHORT_GHOST_DURATION_SECONDS) return 'short'
+  if (seconds <= MEDIUM_GHOST_DURATION_SECONDS) return 'medium'
   return 'long'
 }

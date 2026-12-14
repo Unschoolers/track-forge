@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { ItemDefinition } from '@azure/cosmos'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
@@ -16,7 +17,7 @@ type Owner = { id: string; userId: string; kind: 'player-name-owner'; owner: str
 type Reservation = { id: string; userId: string; kind: 'player-name-reservation'; owner: string }
 function validName(raw: unknown): string {
   const name = typeof raw === 'string' ? normalizeDisplayName(raw.normalize('NFKC')) : undefined
-  if (!name || name.toLowerCase() === 'track forge') throw new HttpError(400, 'Choose a valid, non-reserved player name.')
+  if (!name || name.toLowerCase() === 'track forge') throw new HttpError(HTTP_STATUS.badRequest, 'Choose a valid, non-reserved player name.')
   return name
 }
 async function read<T extends ItemDefinition>(config: ApiConfig, id: string): Promise<T | null> {
@@ -55,7 +56,7 @@ async function reserveAttempt(config: ApiConfig, owner: string, name: string, ke
   const sameKey = current !== null && nameId(current.name) === key
   const existing = await read<Reservation>(config, key)
   validateReservation(existing, key)
-  if (existing && existing.owner !== owner) throw new HttpError(409, 'This player name is already taken.')
+  if (existing && existing.owner !== owner) throw new HttpError(HTTP_STATUS.conflict, 'This player name is already taken.')
   if ((sameKey && !existing) || (!sameKey && existing)) return false
   return commitReservation(config, owner, { name, key }, current, sameKey)
 }
@@ -113,7 +114,7 @@ export async function reservePlayerName(config: ApiConfig, owner: string, raw: u
     // A same-account rename may have committed between the two point reads.
     if (await reserveAttempt(config, owner, name, key, current)) return name
   }
-  throw new HttpError(409, 'Player name changed. Retry with your chosen name.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Player name changed. Retry with your chosen name.')
 }
 
 /** Automatic registration claims once and never renames an existing account. */

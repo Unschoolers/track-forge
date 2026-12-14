@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -55,7 +56,7 @@ export function sessionStore(config: ApiConfig): SessionStore {
     },
   }
 }
-function unauthorized(): never { throw new HttpError(401, 'Device session expired or revoked.') }
+function unauthorized(): never { throw new HttpError(HTTP_STATUS.unauthorized, 'Device session expired or revoked.') }
 function parse(token: unknown, type: 'a' | 'r'): { id: string; secret: string } {
   if (typeof token !== 'string' || token.length !== 81) return unauthorized()
   const [prefix, id, value] = token.split('.')
@@ -95,7 +96,7 @@ export async function rotateSession(store: SessionStore, body: Record<string, un
   const next = parse(body.nextRefreshToken, 'r')
   const access = parse(body.nextAccessToken, 'a')
   if (old.id !== next.id || old.id !== access.id || old.secret === next.secret || old.secret === access.secret ||
-      next.secret === access.secret) throw new HttpError(400, 'Invalid session rotation.')
+      next.secret === access.secret) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid session rotation.')
   const oldHash = hash(old.secret), nextHash = hash(next.secret), accessHash = hash(access.secret)
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = valid(await store.read(old.id), old.id, now)
@@ -111,7 +112,7 @@ export async function rotateSession(store: SessionStore, body: Record<string, un
     try { await store.replace(updated, row._etag); return reply(updated) }
     catch (error) { if (!isPreconditionFailedError(error)) throw error }
   }
-  throw new HttpError(503, 'Session renewal temporarily unavailable.')
+  throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Session renewal temporarily unavailable.')
 }
 export async function revokeSession(store: SessionStore, token: unknown, now = Date.now()) {
   const credential = parse(token, 'r')
@@ -123,5 +124,5 @@ export async function revokeSession(store: SessionStore, token: unknown, now = D
     try { await store.remove(row.id, row._etag); return }
     catch (error) { if (isNotFoundError(error)) return; if (!isPreconditionFailedError(error)) throw error }
   }
-  throw new HttpError(503, 'Session revocation temporarily unavailable.')
+  throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Session revocation temporarily unavailable.')
 }

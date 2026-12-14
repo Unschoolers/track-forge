@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { createHash } from 'node:crypto'
 import { QUEST_KINDS, periodIds, type QuestEvent } from '../../../src/domain/progression/quests.js'
@@ -40,7 +41,7 @@ export function activityReceipt(userId: string, activity: VerifiedActivity, now:
 
 export function requireCurrentActivity(activity: VerifiedActivity, now: number): void {
   if (periodIds(activity.occurredAt).daily !== periodIds(now).daily) {
-    throw new HttpError(409, 'Verified activity is outside the current UTC day.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Verified activity is outside the current UTC day.')
   }
 }
 
@@ -48,7 +49,7 @@ export function requireCurrentActivity(activity: VerifiedActivity, now: number):
 export function decodeCasualActivity(value: Record<string, unknown>, now: number): VerifiedActivity {
   if (typeof value.id !== 'string' || typeof value.occurredAt !== 'number' ||
       !value.event || typeof value.event !== 'object' || Array.isArray(value.event)) {
-    throw new HttpError(400, 'Invalid casual activity.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid casual activity.')
   }
   const event = value.event as Record<string, unknown>
   let activity: VerifiedActivity
@@ -57,8 +58,8 @@ export function decodeCasualActivity(value: Record<string, unknown>, now: number
   } else if (event.kind === 'race' && (event.car === undefined || isCarId(event.car)) && Array.isArray(event.activities) && event.activities.length <= 4 &&
       event.activities.every(kind => QUEST_KINDS.some(candidate => candidate === kind && candidate !== 'build'))) {
     activity = { id: value.id, occurredAt: value.occurredAt, event: { kind: 'race', activities: event.activities, ...(event.car ? { car: event.car } : {}) } }
-  } else throw new HttpError(400, 'Invalid casual activity.')
+  } else throw new HttpError(HTTP_STATUS.badRequest, 'Invalid casual activity.')
   try { activityReceipt('validation', activity, now, true) }
-  catch { throw new HttpError(400, 'Invalid casual activity.') }
+  catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid casual activity.') }
   return activity
 }

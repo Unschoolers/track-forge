@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { INBOX_RETENTION_MS, announcementId, type InboxEvent } from '../../../src/domain/progression/inbox.js'
 import { CLAIM_GRACE_MS, decodeLiveChallenge, eventEndsAt, type LiveChallenge, type LiveEvent } from '../../../src/domain/progression/liveChallenge.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -15,11 +16,11 @@ export type Announcement = {
 }
 export { announcementId }
 export function announcementCopy(title: unknown, body: unknown, sprayCans: unknown, rawChallenge?: unknown) {
-  if (typeof title !== 'string' || typeof body !== 'string' || !title.trim() || !body.trim() || title.trim().length > 100 || body.trim().length > 1000) throw new HttpError(400, 'Enter a title (100 characters) and message (1000 characters).')
-  if (typeof sprayCans !== 'number' || !Number.isInteger(sprayCans) || sprayCans < 0 || sprayCans > 100) throw new HttpError(400, 'Attach between 0 and 100 spray cans.')
+  if (typeof title !== 'string' || typeof body !== 'string' || !title.trim() || !body.trim() || title.trim().length > 100 || body.trim().length > 1000) throw new HttpError(HTTP_STATUS.badRequest, 'Enter a title (100 characters) and message (1000 characters).')
+  if (typeof sprayCans !== 'number' || !Number.isInteger(sprayCans) || sprayCans < 0 || sprayCans > 100) throw new HttpError(HTTP_STATUS.badRequest, 'Attach between 0 and 100 spray cans.')
   const challenge = rawChallenge === undefined ? undefined : decodeLiveChallenge(rawChallenge)
-  if (rawChallenge !== undefined && !challenge) throw new HttpError(400, 'Enter a valid live challenge.')
-  if (challenge && sprayCans !== 0) throw new HttpError(400, 'Live challenges cannot include spray cans.')
+  if (rawChallenge !== undefined && !challenge) throw new HttpError(HTTP_STATUS.badRequest, 'Enter a valid live challenge.')
+  if (challenge && sprayCans !== 0) throw new HttpError(HTTP_STATUS.badRequest, 'Live challenges cannot include spray cans.')
   return { title: title.trim(), body: body.trim(), sprayCans, ...(challenge ? { challenge } : {}) }
 }
 const ttl = (expiresAt: number, now: number) => Math.max(1, Math.ceil((expiresAt - now) / 1000))
@@ -90,8 +91,8 @@ export async function sendAnnouncement(config: ApiConfig, id: string, copy: Anno
     row = await get(config, id)
     if (!row) throw new Error('Published announcement unavailable.')
   }
-  if (row.state !== 'sent' || row.expiresAt <= now) throw new HttpError(409, 'Announcement unavailable.')
-  if (row.title !== title || row.body !== body || row.sprayCans !== sprayCans || JSON.stringify(row.challenge) !== JSON.stringify(copy.challenge)) throw new HttpError(409, 'Announcement ID already belongs to different content.')
+  if (row.state !== 'sent' || row.expiresAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Announcement unavailable.')
+  if (row.title !== title || row.body !== body || row.sprayCans !== sprayCans || JSON.stringify(row.challenge) !== JSON.stringify(copy.challenge)) throw new HttpError(HTTP_STATUS.conflict, 'Announcement ID already belongs to different content.')
   return publicAnnouncement(row)
 }
 export async function retractAnnouncement(config: ApiConfig, id: string, now: number): Promise<void> {
@@ -105,7 +106,7 @@ export async function retractAnnouncement(config: ApiConfig, id: string, now: nu
       return
     } catch (error) { if (!isPreconditionFailedError(error)) throw error }
   }
-  throw new HttpError(409, 'Announcement changed. Refresh and retry.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Announcement changed. Refresh and retry.')
 }
 
 /** Edit content only. The original audience, attachment, expiry and recipient IDs are immutable. */
@@ -113,15 +114,15 @@ export async function editAnnouncement(config: ApiConfig, id: string, copy: Anno
   const { title, body } = copy
   const { title: previousTitle, body: previousBody } = previous
   const row = await liveAnnouncement(config, id, now)
-  if (!row) throw new HttpError(409, 'Only active, sent announcements can be edited.')
+  if (!row) throw new HttpError(HTTP_STATUS.conflict, 'Only active, sent announcements can be edited.')
   if (row.title === title && row.body === body) return publicAnnouncement(row)
-  if (row.title !== previousTitle || row.body !== previousBody) throw new HttpError(409, 'Announcement text changed. Refresh before editing.')
+  if (row.title !== previousTitle || row.body !== previousBody) throw new HttpError(HTTP_STATUS.conflict, 'Announcement text changed. Refresh before editing.')
   const { _etag, ...old } = row
   const next: Announcement = { ...old, title, body, ttl: ttl(row.expiresAt, now) }
   try { await withCosmosRetry(() => address(config, id).replace(next, { accessCondition: { type: 'IfMatch', condition: _etag ?? '' } })) }
   catch (error) {
     if (!isPreconditionFailedError(error)) throw error
-    throw new HttpError(409, 'Announcement changed. Refresh before editing.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Announcement changed. Refresh before editing.')
   }
   return publicAnnouncement(next)
 }

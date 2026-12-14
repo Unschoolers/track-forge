@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { HttpError } from './http.js'
 
 export interface ApiConfig {
@@ -15,7 +16,7 @@ export function getConfig(): ApiConfig {
   if (endpoint?.protocol !== 'https:' || endpoint.username || endpoint.password ||
       endpoint.pathname !== '/' || endpoint.search || endpoint.hash ||
       databaseId !== 'trackforge-prod' || !googleClientId) {
-    throw new HttpError(503, 'Track Forge cloud storage is not configured.')
+    throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Track Forge cloud storage is not configured.')
   }
   return { cosmosEndpoint: endpoint.href, databaseId, googleClientId }
 }

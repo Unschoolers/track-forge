@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -10,7 +11,7 @@ const CLOCK_SKEW_MS = 2 * 60_000
 const ID = /^admin-[a-f0-9]{32}$/
 const SECRET = /^[A-Za-z0-9_-]{43}$/
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
-const unauthorized = () => new HttpError(401, 'Admin session expired or revoked.')
+const unauthorized = () => new HttpError(HTTP_STATUS.unauthorized, 'Admin session expired or revoked.')
 
 export interface AdminOwner { subject: string; audience: string }
 type PublicKey = { kty: 'EC'; crv: 'P-256'; x: string; y: string }
@@ -56,13 +57,13 @@ export function adminSessionStore(config: ApiConfig): AdminSessionStore {
 }
 
 function publicKey(value: unknown): PublicKey {
-  if (!value || typeof value !== 'object') throw new HttpError(400, 'Invalid device key.')
+  if (!value || typeof value !== 'object') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid device key.')
   const key = value as Record<string, unknown>
   if (key.kty !== 'EC' || key.crv !== 'P-256' || typeof key.x !== 'string' || typeof key.y !== 'string' ||
-      !SECRET.test(key.x) || !SECRET.test(key.y)) throw new HttpError(400, 'Invalid device key.')
+      !SECRET.test(key.x) || !SECRET.test(key.y)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid device key.')
   const normalized = { kty: 'EC', crv: 'P-256', x: key.x, y: key.y } as const
   try { createPublicKey({ key: normalized, format: 'jwk' }) }
-  catch { throw new HttpError(400, 'Invalid device key.') }
+  catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid device key.') }
   return normalized
 }
 function valid(row: (AdminSession & { _etag: string }) | null, id: string, owner: AdminOwner, now: number) {
@@ -102,7 +103,7 @@ function readProof(body: Record<string, unknown>, now: number) {
   if (typeof id !== 'string' || !ID.test(id) || typeof at !== 'number' || !Number.isSafeInteger(at) ||
       typeof nonce !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(nonce) ||
       typeof signature !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(signature)) throw unauthorized()
-  if (Math.abs(now - at) > CLOCK_SKEW_MS) throw new HttpError(400, 'Check the date and time on your device, then retry.')
+  if (Math.abs(now - at) > CLOCK_SKEW_MS) throw new HttpError(HTTP_STATUS.badRequest, 'Check the date and time on your device, then retry.')
   return { id, at, nonce, signature }
 }
 function verifyProof(row: AdminSession, action: ProofAction, proof: ReturnType<typeof readProof>) {
@@ -126,7 +127,7 @@ export async function useAdminProof(store: AdminSessionStore, owner: AdminOwner,
         return undefined
       }
       const proofs = row.proofs.filter(item => item.at >= now - CLOCK_SKEW_MS)
-      if (proofs.length >= 64) throw new HttpError(429, 'Too many admin session renewals. Retry shortly.')
+      if (proofs.length >= 64) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Too many admin session renewals. Retry shortly.')
       const document: AdminSession = {
         id: row.id, kind: row.kind, adminSubject: row.adminSubject, audience: row.audience,
         publicKey: row.publicKey, expiresAt: row.expiresAt, access: row.access,
@@ -140,5 +141,5 @@ export async function useAdminProof(store: AdminSessionStore, owner: AdminOwner,
       if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
     }
   }
-  throw new HttpError(503, 'Admin session temporarily unavailable.')
+  throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Admin session temporarily unavailable.')
 }

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { randomUUID } from 'node:crypto'
 import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../src/domain/progression/driverXp.js'
 import type { CarId } from '../../../src/domain/carId.js'
@@ -67,8 +68,8 @@ export function publicDriverProgress(progress: DriverProgress): DriverProgressSn
 }
 
 export function issueDriverRace(progress: DriverProgress, setup: DriverRaceSetup, now: number): DriverProgress {
-  if (!setup.masteryEligible) throw new HttpError(400, 'Course is not eligible for Career XP.')
-  if (!validDriverCourse(setup.course)) throw new HttpError(400, 'Invalid course identity.')
+  if (!setup.masteryEligible) throw new HttpError(HTTP_STATUS.badRequest, 'Course is not eligible for Career XP.')
+  if (!validDriverCourse(setup.course)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid course identity.')
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid race authorization time.')
   return { ...preserveLegacyReactions(progress), active: { ...setup, id: randomUUID(), issuedAt: now, expiresAt: now + DRIVER_SESSION_MS } }
 }
@@ -79,14 +80,14 @@ export function driverReceipt(progress: DriverProgress, raceId: string): DriverR
 }
 
 function validateFinish(ticket: DriverRaceTicket, finish: DriverFinish, now: number): void {
-  if (now < ticket.issuedAt || now >= ticket.expiresAt) throw new HttpError(409, 'XP race authorization expired.')
+  if (now < ticket.issuedAt || now >= ticket.expiresAt) throw new HttpError(HTTP_STATUS.conflict, 'XP race authorization expired.')
   // The server clock bounds the claimed simulation time. This is a sanity
   // check, not a replay verification or proof of continuous connectivity.
   if (!Number.isSafeInteger(finish.elapsedMs) || finish.elapsedMs < (ticket.minimumElapsedMs ?? 10_000) || finish.elapsedMs > now - ticket.issuedAt)
-    throw new HttpError(400, 'Invalid race duration.')
-  if (finish.competitiveWin && ticket.mode !== 'normal') throw new HttpError(400, 'Invalid competitive win.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race duration.')
+  if (finish.competitiveWin && ticket.mode !== 'normal') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid competitive win.')
   if (finish.ghostBeaten && (ticket.mode !== 'ghost' || !ticket.personalGhost))
-    throw new HttpError(400, 'Invalid personal ghost result.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid personal ghost result.')
 }
 
 /** Commit the returned state with an ETag. The active ticket is consumed in the
@@ -94,7 +95,7 @@ function validateFinish(ticket: DriverRaceTicket, finish: DriverFinish, now: num
  * increase XP twice. Retry reconciliation must use driverReceipt instead. */
 export function finishDriverRace(progress: DriverProgress, raceId: string, finish: DriverFinish, now: number): DriverProgress {
   const ticket = progress.active
-  if (!ticket || ticket.id !== raceId) throw new HttpError(409, 'No active XP race authorization.')
+  if (!ticket || ticket.id !== raceId) throw new HttpError(HTTP_STATUS.conflict, 'No active XP race authorization.')
   validateFinish(ticket, finish, now)
   const previous = progress.mastery[ticket.course]
   const eligible = ticket.masteryEligible && (previous !== undefined || Object.keys(progress.mastery).length < MAX_DRIVER_MASTERY_COURSES)
@@ -110,7 +111,7 @@ export function finishDriverRace(progress: DriverProgress, raceId: string, finis
   if (repeatableXp) rateEntries.push({ at: now, xp: repeatableXp })
   const xp = masteryXp + repeatableXp
   const totalXp = progress.totalXp + xp
-  if (!Number.isSafeInteger(totalXp)) throw new HttpError(409, 'Lifetime XP limit reached.')
+  if (!Number.isSafeInteger(totalXp)) throw new HttpError(HTTP_STATUS.conflict, 'Lifetime XP limit reached.')
   const receipt = { raceId, xp, newStars, totalXp }
   return { ...publicDriverProgress(progress), rateEntries, totalXp, mastery: eligible ? { ...progress.mastery, [ticket.course]: award.mastery } : progress.mastery,
     receipts: [...progress.receipts, receipt].slice(-MAX_RECENT_RECEIPTS) }

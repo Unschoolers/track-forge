@@ -72,9 +72,11 @@ jobs:
             BASE_SHA=HEAD
           fi
           npm run verify:ui -- "$BASE_SHA"
-          npm run verify:feature-lab -- "$BASE_SHA"
-          node --test scripts/verify-feature-lab.test.mjs
           node --test scripts/verify-ui-material.test.mjs
+      - name: Enforce seasonal reward and reveal boundaries
+        run: |
+          npm run verify:feature-lab
+          node --test scripts/verify-feature-lab.test.mjs
       - run: npm run qa:race:test
       - run: npm run qa:optimize:test
       - run: npm run test:fast -- --maxWorkers=4

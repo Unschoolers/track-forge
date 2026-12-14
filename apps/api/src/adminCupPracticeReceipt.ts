@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { decodeCupPracticeRounds } from '../../../src/domain/race/cupPractice.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { snapshotFromDraft } from './adminCupPublicationPreview.js'
@@ -69,9 +70,9 @@ export async function readCupPracticeReceipt(config: ApiConfig, draft: CupDraft)
 export async function recordCupPracticeReceipt(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, now: number) {
   const identity = await practiceIdentity(draft)
   if (body.revision !== identity.revision || !sameDigests(body.courseDigests, identity.courseDigests))
-    throw new HttpError(409, 'Cup practice configuration changed.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup practice configuration changed.')
   const rounds = decodeCupPracticeRounds(body.rounds, snapshotFromDraft(draft))
-  if (!rounds) throw new HttpError(400, 'Complete all three exact Cup rounds before recording practice.')
+  if (!rounds) throw new HttpError(HTTP_STATUS.badRequest, 'Complete all three exact Cup rounds before recording practice.')
   const row: PracticeReceipt = { ...identity, id: receiptId(identity), userId: partition,
     kind: 'admin-cup-practice-receipt', schemaVersion: 1, ttl: -1, recordedAt: now,
     roundTimesMs: rounds.map(round => Math.round(round.replay.time * 1000)), replayDigest: digest(JSON.stringify(rounds)) }

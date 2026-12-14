@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { randomUUID } from 'node:crypto'
 import { HttpError } from './http.js'
 import { digest, isDigest } from './trackBackup.js'
@@ -48,7 +49,7 @@ function validSession(session: RaceProofSession, userId: string): boolean {
     session.issuedAt >= 0 && session.expiresAt === session.issuedAt + SESSION_MS && validSetup(session.setup)
 }
 function fingerprint(sessionId: string, raw: string): string {
-  if (!sessionIdPattern.test(sessionId) || Buffer.byteLength(raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(400, 'Invalid race proof.')
+  if (!sessionIdPattern.test(sessionId) || Buffer.byteLength(raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race proof.')
   try {
     const value: unknown = JSON.parse(raw)
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid proof.')
@@ -56,7 +57,7 @@ function fingerprint(sessionId: string, raw: string): string {
     if (Object.keys(proof).length !== 3 || proof.version !== REPLAY_VERSION || proof.sessionId !== sessionId) throw new Error('Invalid proof.')
     return digest(JSON.stringify([REPLAY_VERSION, sessionId, decodeControls(proof.controls).controls]))
   } catch {
-    throw new HttpError(400, 'Invalid race proof.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race proof.')
   }
 }
 function day(time: number): number { return Math.floor(time / DAY_MS) }
@@ -107,7 +108,7 @@ export class RaceProofSessions {
       const { next, result } = mutate(retained)
       if (!next || await this.store.write(next, current?.etag)) return result
     }
-    throw new HttpError(409, 'Race session changed; retry.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Race session changed; retry.')
   }
 
   async issue(session: RaceProofSession, now: number): Promise<void> {
@@ -115,11 +116,11 @@ export class RaceProofSessions {
     await this.change(session.userId, now, ledger => {
       const existing = ledger.entries.find(entry => entry.session.sessionId === session.sessionId)
       if (existing) {
-        if (JSON.stringify(existing.session) !== JSON.stringify(session)) throw new HttpError(409, 'Race session identity changed.')
+        if (JSON.stringify(existing.session) !== JSON.stringify(session)) throw new HttpError(HTTP_STATUS.conflict, 'Race session identity changed.')
         return { result: undefined }
       }
       if (ledger.entries.filter(entry => day(entry.session.issuedAt) === day(now)).length >= MAX_RANKED_SESSIONS_PER_DAY) {
-        throw new HttpError(429, 'Daily ranked race limit reached.')
+        throw new HttpError(HTTP_STATUS.tooManyRequests, 'Daily ranked race limit reached.')
       }
       return { next: { ...ledger, entries: [...ledger.entries, { session }] }, result: undefined }
     })
@@ -130,13 +131,13 @@ export class RaceProofSessions {
     const leaseId = randomUUID()
     return this.change<Claim>(userId, now, ledger => {
       const entry = ledger.entries.find(item => item.session.sessionId === sessionId)
-      if (!entry || now < entry.session.issuedAt) throw new HttpError(404, 'Race session not found.')
+      if (!entry || now < entry.session.issuedAt) throw new HttpError(HTTP_STATUS.notFound, 'Race session not found.')
       const previous = entry.submission
-      if (previous && previous.fingerprint !== hash) throw new HttpError(409, 'Race session is bound to a different proof.')
+      if (previous && previous.fingerprint !== hash) throw new HttpError(HTTP_STATUS.conflict, 'Race session is bound to a different proof.')
       if (previous?.receipt) return { result: { status: 'complete', receipt: previous.receipt } }
-      if (previous?.rejected || now >= entry.session.expiresAt) throw new HttpError(409, 'Race session closed or expired.')
-      if (previous && now < previous.leaseUntil) throw new HttpError(409, 'Race verification is already in progress.')
-      if (previous && previous.attempts >= MAX_RANKED_ATTEMPTS) throw new HttpError(429, 'Race verification retry limit reached.')
+      if (previous?.rejected || now >= entry.session.expiresAt) throw new HttpError(HTTP_STATUS.conflict, 'Race session closed or expired.')
+      if (previous && now < previous.leaseUntil) throw new HttpError(HTTP_STATUS.conflict, 'Race verification is already in progress.')
+      if (previous && previous.attempts >= MAX_RANKED_ATTEMPTS) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Race verification retry limit reached.')
       const submission: Submission = { fingerprint: hash, receivedAt: previous?.receivedAt ?? now,
         leaseId, leaseUntil: now + LEASE_MS, attempts: (previous?.attempts ?? 0) + 1 }
       return { next: updateEntry(ledger, { ...entry, submission }),
@@ -148,7 +149,7 @@ export class RaceProofSessions {
     await this.change(userId, now, ledger => {
       const submission = ledger.entries.find(entry => entry.session.sessionId === sessionId)?.submission
       if (!submission || submission.leaseId !== leaseId || submission.receipt || submission.rejected ||
-          now < submission.receivedAt || now >= submission.leaseUntil) throw new HttpError(409, 'Race verification claim is no longer active.')
+          now < submission.receivedAt || now >= submission.leaseUntil) throw new HttpError(HTTP_STATUS.conflict, 'Race verification claim is no longer active.')
       return { result: undefined }
     })
   }
@@ -161,12 +162,12 @@ export class RaceProofSessions {
     await this.change(userId, now, ledger => {
       const entry = ledger.entries.find(item => item.session.sessionId === sessionId)
       const submission = entry?.submission
-      if (!entry || !submission || submission.leaseId !== leaseId) throw new HttpError(409, 'Race verification claim changed.')
+      if (!entry || !submission || submission.leaseId !== leaseId) throw new HttpError(HTTP_STATUS.conflict, 'Race verification claim changed.')
       if (submission.receipt || submission.rejected) {
         if (submission.rejected ? outcome === 'rejected' : JSON.stringify(submission.receipt) === JSON.stringify(outcome)) return { result: undefined }
-        throw new HttpError(409, 'Race receipt changed.')
+        throw new HttpError(HTTP_STATUS.conflict, 'Race receipt changed.')
       }
-      if (now >= submission.leaseUntil) throw new HttpError(409, 'Race verification claim expired.')
+      if (now >= submission.leaseUntil) throw new HttpError(HTTP_STATUS.conflict, 'Race verification claim expired.')
       const next = { ...submission, ...(outcome === 'rejected' ? { rejected: true as const } : { receipt: outcome }) }
       return { next: updateEntry(ledger, { ...entry, submission: next }), result: undefined }
     })

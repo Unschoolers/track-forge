@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { MAX_WEEKLY_GHOST_JSON } from '../../../src/domain/race/weeklyCupGhost.js'
 import { gameUser } from './auth.js'
@@ -15,7 +16,7 @@ async function practiceAction(config: ApiConfig, body: Record<string, unknown>, 
     case 'course': return privatePracticeCourse(draft, body.revision, body.round)
     case 'complete': return recordCupPracticeReceipt(config, draft, body, now)
     case 'receipt': return readCupPracticeReceipt(config, draft)
-    default: throw new HttpError(400, 'Invalid Cup practice action.')
+    default: throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup practice action.')
   }
 }
 
@@ -25,18 +26,18 @@ export async function cupPracticeHandler(request: HttpRequest, context: Invocati
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-    if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(503, 'Cloud service temporarily unavailable.')
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+    if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
+    if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
     const config = getConfig()
     const user = await gameUser(request, config.googleClientId)
-    if (!isFeatureLabOwner(user)) throw new HttpError(403, 'Administrator access required.')
+    if (!isFeatureLabOwner(user)) throw new HttpError(HTTP_STATUS.forbidden, 'Administrator access required.')
     const body = await readBody(request, MAX_WEEKLY_GHOST_JSON + 16384)
-    return response(200, await practiceAction(config, body, Date.now()), origin)
+    return response(HTTP_STATUS.ok, await practiceAction(config, body, Date.now()), origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Private Cup practice unavailable', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Private Cup practice unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Private Cup practice unavailable.' }, origin)
   }
 }
 app.http('trackForgeCupPractice', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',

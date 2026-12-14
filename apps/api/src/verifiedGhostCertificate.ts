@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from 'node:crypto'
 import { HttpError } from './http.js'
 import { digest, isDigest } from './trackBackup.js'
@@ -58,6 +59,6 @@ export function configuredGhostSigner(): VerifiedGhostSigner {
     if (!encoded || encoded.length > 4096) throw new Error('Missing signing key.')
     return new VerifiedGhostSigner(createPrivateKey({ key: Buffer.from(encoded, 'base64'), type: 'pkcs8', format: 'der' }))
   } catch {
-    throw new HttpError(503, 'Verified ghost signing is unavailable.')
+    throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Verified ghost signing is unavailable.')
   }
 }

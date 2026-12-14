@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { randomBytes } from 'node:crypto'
 import { app, type HttpRequest, type InvocationContext, type Timer } from '@azure/functions'
 import { gameUser, verifyGoogleUser } from './auth.js'
@@ -18,14 +19,14 @@ function websiteOrigin(): string | undefined {
 export async function accountDeletionHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
-    if (!accountDeletionEnabled()) return response(503, { error: 'Account deletion temporarily unavailable.' })
+    if (!accountDeletionEnabled()) return response(HTTP_STATUS.serviceUnavailable, { error: 'Account deletion temporarily unavailable.' })
     const web = websiteOrigin()
     const isWeb = Boolean(web && request.headers.get('origin') === web)
     origin = isWeb ? web : allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     const config = getConfig()
     if (request.method === 'GET') {
-      if (!web) return response(503, { error: 'The public account deletion page is not configured.' })
+      if (!web) return response(HTTP_STATUS.serviceUnavailable, { error: 'The public account deletion page is not configured.' })
       const nonce = randomBytes(18).toString('base64url')
       const body = deletionPage(config.googleClientId, nonce)
       return { status: 200, body, headers: {
@@ -38,17 +39,17 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
           "frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/;",
       } }
     }
-    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const userId = isWeb
       ? await verifyGoogleUser(request, config.googleClientId)
       : await gameUser(request, config.googleClientId, { allowDeletionPending: true })
-    if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(400, 'Explicit account deletion confirmation required.')
+    if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
     await requestAccountDeletion(config, userId)
-    return response(202, { accepted: true }, origin)
+    return response(HTTP_STATUS.accepted, { accepted: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track Forge account deletion request failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Account deletion temporarily unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Account deletion temporarily unavailable.' }, origin)
   }
 }
 

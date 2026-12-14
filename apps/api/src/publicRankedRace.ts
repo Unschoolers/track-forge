@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isCarId, type CarId } from '../../../src/domain/carId.js'
 import { HttpError } from './http.js'
 import { isDigest } from './trackBackup.js'
@@ -22,7 +23,7 @@ export class PublicRankedRace {
   constructor(private readonly dependencies: PublicRankedDependencies) {}
 
   async issue(userId: string, trackId: string, revision: string, car: CarId) {
-    if (!isDigest(trackId) || !isDigest(revision) || !isCarId(car)) throw new HttpError(400, 'Invalid ranked race setup.')
+    if (!isDigest(trackId) || !isDigest(revision) || !isCarId(car)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ranked race setup.')
     await this.dependencies.authorize(userId, trackId, revision)
     const now = this.dependencies.now()
     const session = await (this.dependencies.createSession ?? createRaceProofSession)(userId, trackId, revision, { car, laps: 1 }, now)
@@ -43,7 +44,7 @@ export class PublicRankedRace {
     } catch (error) {
       if (!(error instanceof ReplayProofRejected)) throw error
       await sessions.finish(userId, sessionId, claim.leaseId, now(), 'rejected')
-      throw new HttpError(400, `Race proof rejected: ${error.message}`)
+      throw new HttpError(HTTP_STATUS.badRequest, `Race proof rejected: ${error.message}`)
     }
     const expectedProofHash = raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls)
     requireMatchingProof(result, session, claim.receivedAt, expectedProofHash)

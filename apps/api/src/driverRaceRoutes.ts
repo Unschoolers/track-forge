@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isCarId } from '../../../src/domain/carId.js'
 import { isDifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
@@ -18,11 +19,11 @@ async function start(config: ApiConfig, owner: string, body: Record<string, unkn
       (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') ||
       typeof personalGhost !== 'boolean' || (personalGhost && mode !== 'ghost') ||
       typeof laps !== 'number' || !Number.isInteger(laps) || laps < 1 || laps > 20)
-    throw new HttpError(400, 'Invalid Career race setup.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career race setup.')
   const validated = await validateCareerTrack(content)
-  if (!validated.valid) throw new HttpError(400, validated.reason)
-  if (!isDriverXpCourseLengthEligible(validated.length)) throw new HttpError(400, 'Career requires a course at least 3,000 units long.')
-  if (validated.routeKind === 'point-to-point' && laps !== 1) throw new HttpError(400, 'Stage requires one run.')
+  if (!validated.valid) throw new HttpError(HTTP_STATUS.badRequest, validated.reason)
+  if (!isDriverXpCourseLengthEligible(validated.length)) throw new HttpError(HTTP_STATUS.badRequest, 'Career requires a course at least 3,000 units long.')
+  if (validated.routeKind === 'point-to-point' && laps !== 1) throw new HttpError(HTTP_STATUS.badRequest, 'Stage requires one run.')
   // Deliberately generous maximum average speed accommodates tuned cars and descents.
   const minimumElapsedMs = Math.max(10_000, Math.floor(validated.length * laps / 500 * 1000))
   const ticket = await authorizeDriverRace(config, owner, { course: validated.course, masteryEligible: true,
@@ -32,14 +33,14 @@ async function start(config: ApiConfig, owner: string, body: Record<string, unkn
 
 function raceId(value: unknown): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value))
-    throw new HttpError(400, 'Invalid Career race identifier.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career race identifier.')
   return value
 }
 
 function finish(config: ApiConfig, owner: string, body: Record<string, unknown>, now: number) {
   const { elapsedMs, competitiveWin, recoveryFree, ghostBeaten } = body
   if (typeof elapsedMs !== 'number' || !Number.isSafeInteger(elapsedMs) || typeof competitiveWin !== 'boolean' ||
-      typeof recoveryFree !== 'boolean' || typeof ghostBeaten !== 'boolean') throw new HttpError(400, 'Invalid Career race result.')
+      typeof recoveryFree !== 'boolean' || typeof ghostBeaten !== 'boolean') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career race result.')
   return recordDriverFinish(config, owner, raceId(body.raceId), { elapsedMs, competitiveWin, recoveryFree, ghostBeaten }, now)
 }
 
@@ -48,19 +49,19 @@ export function driverRaceHandler(action: Action) {
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
-      if (request.method === 'OPTIONS') return response(204, undefined, origin)
-      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+      if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
       const config = getConfig()
       const owner = await gameUser(request, config.googleClientId)
       const now = Date.now()
-      if (action === 'receipt') return response(200, await readDriverReceipt(config, owner, raceId(request.query.get('raceId'))), origin)
+      if (action === 'receipt') return response(HTTP_STATUS.ok, await readDriverReceipt(config, owner, raceId(request.query.get('raceId'))), origin)
       const body = await readBody(request, action === 'start' ? MAX_TRACK_CHARS * 2 + 1024 : 16384)
       const result = action === 'start' ? await start(config, owner, body, now) : await finish(config, owner, body, now)
-      return response(200, result, origin)
+      return response(HTTP_STATUS.ok, result, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Career race request failed', error instanceof Error ? error.name : 'Unknown error')
-      return response(500, { error: 'Career race unavailable.' }, origin)
+      return response(HTTP_STATUS.internalServerError, { error: 'Career race unavailable.' }, origin)
     }
   }
 }

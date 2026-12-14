@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { adjustedCupWeekAt, adjustedCupWindow, shortenCupWindow, CUP_END_EDIT_BUFFER_MS, type CupCalendarAdjustment } from '../../../src/domain/race/cupCalendarAdjustment.js'
 import { isWeeklyCupId, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import type { ApiConfig } from './config.js'
@@ -12,11 +13,11 @@ function decodeCommand(body: Record<string, unknown>) {
   if (body.action !== 'edit-end-date' || body.confirmed !== true || !isWeeklyCupId(week) ||
       typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
       typeof expectedEnd !== 'number' || !Number.isSafeInteger(expectedEnd) ||
-      typeof endsAt !== 'number' || !Number.isSafeInteger(endsAt)) throw new HttpError(400, 'Confirm the selected active Cup and both end dates.')
+      typeof endsAt !== 'number' || !Number.isSafeInteger(endsAt)) throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the selected active Cup and both end dates.')
   return { week, revision, expectedEnd, endsAt }
 }
 function conflict(): never {
-  throw new HttpError(409, 'The Cup or calendar changed, or the new end is invalid. Refresh the calendar.')
+  throw new HttpError(HTTP_STATUS.conflict, 'The Cup or calendar changed, or the new end is invalid. Refresh the calendar.')
 }
 
 async function activeSelection(config: ApiConfig, command: ReturnType<typeof decodeCommand>, now: number) {
@@ -44,7 +45,7 @@ export async function editActiveCupEnd(config: ApiConfig, body: Record<string, u
   const history = await readCalendarAdjustments(config)
   if (!shortenCupWindow(history, current, command.endsAt, now)) conflict()
   const next = await readCupManifest(config, current.week + 7, 'Strong')
-  if (next?.admission !== 'open') throw new HttpError(409, 'Initialize or publish the next Cup before shortening this Cup.')
+  if (next?.admission !== 'open') throw new HttpError(HTTP_STATUS.conflict, 'Initialize or publish the next Cup before shortening this Cup.')
   // Freeze the active ruleset, even if no score has been published yet.
   await lockCupForResult(config, current.week, current.revision, clock())
   await changeCupLifecycle(config, WEEKLY_CUP_START, state => {

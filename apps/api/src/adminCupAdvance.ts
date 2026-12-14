@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { isWeeklyCupId, weeklyCup, weeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../src/domain/race/cupLeaderboard.js'
 import { planEarlyCupAdvance, type EarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { commitCupAdvance, newCupLifecycle, reapUnstartedCupWriters, reserveCupAdvance, validFrozenCupTimes, MAX_FROZEN_CUP_TIMES } from '../../../src/domain/race/cupLifecycle.js'
@@ -15,7 +16,7 @@ import { HttpError } from './http.js'
 
 function confirmation(body: Record<string, unknown>) {
   if (body.action !== 'advance' || body.confirmed !== true || !isWeeklyCupId(body.week) ||
-      !isDigest(body.previousRevision) || !isDigest(body.nextRevision)) throw new HttpError(400, 'Confirm both exact Cup revisions.')
+      !isDigest(body.previousRevision) || !isDigest(body.nextRevision)) throw new HttpError(HTTP_STATUS.badRequest, 'Confirm both exact Cup revisions.')
   const { week, previousRevision, nextRevision } = body
   return { week, previousRevision, nextRevision, token: digest(JSON.stringify([week, previousRevision, nextRevision])).slice(0, 32) }
 }
@@ -26,7 +27,7 @@ async function confirmedSelections(config: ApiConfig, expected: ReturnType<typeo
   const previous = current ?? legacy
   if (!previous || current?.admission === 'closed' || next?.admission !== 'open' ||
       previous.revision !== expected.previousRevision || next.revision !== expected.nextRevision)
-    throw new HttpError(409, 'Cup selection changed. Review the current and next Cup again.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup selection changed. Review the current and next Cup again.')
   return { previous, next, legacy }
 }
 async function freezeStandings(config: ApiConfig, week: number, car: string): Promise<readonly number[]> {
@@ -34,12 +35,12 @@ async function freezeStandings(config: ApiConfig, week: number, car: string): Pr
     query: `SELECT TOP ${MAX_FROZEN_CUP_TIMES + 1} VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK }, { name: '@car', value: car }],
   }, { partitionKey: weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY), consistencyLevel: 'Strong' }).fetchAll())
-  if (!validFrozenCupTimes(result.resources)) throw new HttpError(409, 'Standings exceed the supported closure limit or contain invalid times.')
+  if (!validFrozenCupTimes(result.resources)) throw new HttpError(HTTP_STATUS.conflict, 'Standings exceed the supported closure limit or contain invalid times.')
   return result.resources
 }
 function ensureEarlyWindow(week: number, now: number): void {
   if (week !== weeklyCupId(now) || now >= weeklyCup(week).endsAt - 300000)
-    throw new HttpError(409, 'Too close to the scheduled rollover, or the Cup has changed.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Too close to the scheduled rollover, or the Cup has changed.')
 }
 
 /** Single atomic commit, no lock held by the advance itself. Every active score,
@@ -51,17 +52,17 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
   const observed = await readCupLifecycle(config, week, 'Strong')
   if (observed?.state.committed?.token === token) return observed.state.committed.plan
   requireCupAdvanceRelease(body)
-  if ((await readCalendarAdjustments(config)).length) throw new HttpError(409, 'Use Edit end date on the adjusted calendar.')
+  if ((await readCalendarAdjustments(config)).length) throw new HttpError(HTTP_STATUS.conflict, 'Use Edit end date on the adjusted calendar.')
   ensureEarlyWindow(week, clock())
   const initial = observed?.state ?? newCupLifecycle(week)
   const reserved = reserveCupAdvance(reapUnstartedCupWriters(initial, clock()), token)
-  if (!reserved) throw new HttpError(409, 'Cup writes are in progress or the Cup already advanced.')
+  if (!reserved) throw new HttpError(HTTP_STATUS.conflict, 'Cup writes are in progress or the Cup already advanced.')
   const { previous, next, legacy } = await confirmedSelections(config, expected)
   const times = await freezeStandings(config, week, previous.snapshot.car)
   const cutoff = clock()
   ensureEarlyWindow(week, cutoff)
   const plan = planEarlyCupAdvance(previous, next, cutoff)
-  if (!plan) throw new HttpError(409, 'Cup schedule cannot be advanced.')
+  if (!plan) throw new HttpError(HTTP_STATUS.conflict, 'Cup schedule cannot be advanced.')
   const committed = commitCupAdvance(reserved, token, plan, times)
   if (!committed) throw new Error('Invalid Cup advance plan.')
   await commitCupLifecycleSnapshot(config, observed, committed, legacy)

@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
@@ -27,7 +28,7 @@ export async function requireAccountNotDeleting(config: ApiConfig, userId: strin
     const row = (await withCosmosRetry(() => jobItem(config, userId).read<Job>())).resource
     if (row) {
       if (!valid(row, userId)) throw new Error('Invalid account deletion job.')
-      throw new HttpError(410, 'This Track Forge account is being deleted. Sign out on this device.')
+      throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted. Sign out on this device.')
     }
   } catch (error) {
     if (!isNotFoundError(error)) throw error

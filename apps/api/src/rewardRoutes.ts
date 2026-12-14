@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { RewardFailure, rewardStep, rewardFailureDetails } from './rewardFailure.js'
 import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../src/domain/progression/rewardFailure.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
@@ -45,9 +46,9 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
-      if (request.method === 'OPTIONS') return response(204, undefined, origin)
-      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
-      if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+      if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
+      if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
       const config = getConfig()
       const started = performance.now()
       const userId = await gameUser(request, config.googleClientId)
@@ -56,7 +57,7 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
         const authenticated = performance.now()
         const reconciliation = await reconcileUserRewards(config, userId, now, context)
         const finished = performance.now()
-        const reply = response(200, { ...reconciliation.integrity,
+        const reply = response(HTTP_STATUS.ok, { ...reconciliation.integrity,
           recovered: reconciliation.integrity.recovered + reconciliation.recovered }, origin)
         const timing = [
           ['reward-auth', authenticated - started],
@@ -70,13 +71,13 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
         } }
       }
       const submission = decodeWeeklyRewardSubmission(await readBody(request))
-      if (!submission || submission.run.week === undefined || submission.completedAt > now) throw new HttpError(400, 'Invalid weekly reward completion.')
+      if (!submission || submission.run.week === undefined || submission.completedAt > now) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid weekly reward completion.')
       // Compatibility acknowledgement drains retired participation outboxes on older APKs.
       // No reward entitlement is created.
-      return response(200, { accepted: true, retired: true }, origin)
+      return response(HTTP_STATUS.ok, { accepted: true, retired: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      const reply = response(503, { error: 'Reward synchronization unavailable.' }, origin)
+      const reply = response(HTTP_STATUS.serviceUnavailable, { error: 'Reward synchronization unavailable.' }, origin)
       context.error('Reward synchronization failed', rewardFailureDetails(error))
       if (error instanceof RewardFailure) {
         return { ...reply, headers: { ...reply.headers, [REWARD_FAILURE_HEADER]: error.stage,
@@ -87,15 +88,15 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
   }
 }
 export async function rewardAuditHandler(request: HttpRequest, context: InvocationContext) {
-  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
+  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.notFound, { error: 'Not found.' })
   try {
     const userId = request.query.get('userId')
-    if (!userId || !/^[A-Za-z0-9_-]{1,128}$/.test(userId)) throw new HttpError(400, 'Invalid player subject.')
-    return response(200, await inspectRewardIntegrity(getConfig(), userId))
+    if (!userId || !/^[A-Za-z0-9_-]{1,128}$/.test(userId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid player subject.')
+    return response(HTTP_STATUS.ok, await inspectRewardIntegrity(getConfig(), userId))
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message })
     context.error('Reward integrity audit failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Reward audit unavailable.' })
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Reward audit unavailable.' })
   }
 }
 app.http('trackForgeRewardAccept', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/rewards', handler: rewardHandler('accept') })

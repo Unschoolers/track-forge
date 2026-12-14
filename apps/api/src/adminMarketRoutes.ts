@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app } from '@azure/functions'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
@@ -15,18 +16,18 @@ export const adminMarketHandler = createAdminRouteHandler({
     const market = cosmosTrackMarketplace(getConfig())
     const body = request.method === 'POST' ? await readBody(request, MAX_MARKETPLACE_CURSOR_JSON_LENGTH) : {}
     if (request.method === 'POST' && body.action === 'inspect') {
-      if (typeof body.trackId !== 'string' || typeof body.revision !== 'string') throw new HttpError(400, 'Invalid inspection request.')
+      if (typeof body.trackId !== 'string' || typeof body.revision !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid inspection request.')
       const row = await market.read(body.trackId)
-      if (!row || row.revision !== body.revision) throw new HttpError(409, 'Publication changed. Refresh the catalog.')
-      return response(200, { trackId: row.trackId, revision: row.revision, name: row.name, author: row.author,
+      if (!row || row.revision !== body.revision) throw new HttpError(HTTP_STATUS.conflict, 'Publication changed. Refresh the catalog.')
+      return response(HTTP_STATUS.ok, { trackId: row.trackId, revision: row.revision, name: row.name, author: row.author,
         content: decodeContent(row.payload, MAX_TRACK_BYTES) }, origin)
     }
-    if (body.action !== undefined && body.action !== 'list') throw new HttpError(400, 'Invalid marketplace action.')
+    if (body.action !== undefined && body.action !== 'list') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid marketplace action.')
     const url = new URL(request.url)
     const cursor = readMarketplaceCursor(body.cursor ?? url.searchParams.get('cursor') ?? undefined)
     const q = (typeof body.q === 'string' ? body.q : url.searchParams.get('q') ?? '').trim().slice(0, 128)
     const page = await market.list(cursor, 'new', q)
-    return response(200, { items: page.rows.map(row => ({ trackId: row.trackId, revision: row.revision,
+    return response(HTTP_STATUS.ok, { items: page.rows.map(row => ({ trackId: row.trackId, revision: row.revision,
       name: row.name, author: row.author, publishedAt: row.publishedAt, shortCode: row.shortCode,
       score: row.score ?? 0, hidden: row.moderated === true })), cursor: page.cursor }, origin)
   },

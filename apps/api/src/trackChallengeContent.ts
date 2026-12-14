@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { beatsGhost, decodeCreatorGhostChallenge, matchesChallengeSettings } from '../../../src/domain/track/creatorGhostChallenge.js'
 import { decodeTrackChallengeEvent, type TrackChallengeEvent } from '../../../src/domain/progression/trackChallenge.js'
 import { encodeContent, ensureDocumentFits } from './compressedContent.js'
@@ -11,16 +12,16 @@ import { MAX_TRACK_BYTES, MAX_TRACK_CHARS } from './trackBackup.js'
 export async function prepareTrackChallenge(senderId: string, senderName: string, content: string,
   validate: typeof validatePublication = validatePublication) {
   if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES)
-    throw new HttpError(413, 'Track challenge is too large.')
+    throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track challenge is too large.')
   const validation = await validate(content)
   if (!validation.valid || !validation.signatureVerified || !validation.creatorGhostVerified)
-    throw new HttpError(400, 'A race-ready signed track with a saved ghost is required.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'A race-ready signed track with a saved ghost is required.')
   const event: TrackChallengeEvent | null = decodeTrackChallengeEvent({
     kind: 'track-challenge', sender: senderName, senderKey: creatorSafetyKey(senderId),
     trackName: validation.track.name.trim().slice(0, 128), revision: validation.revision,
     targetTime: validation.track.creatorChallenge?.time,
   })
-  if (!event) throw new HttpError(400, 'Invalid track challenge metadata.')
+  if (!event) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track challenge metadata.')
   const prepared = { event, payload: encodeContent(content, MAX_TRACK_BYTES) }
   ensureDocumentFits(prepared)
   return prepared
@@ -34,7 +35,7 @@ export function assertWinningChallengeReply(source: string, content: string, tar
       const value: unknown = JSON.parse(raw)
       if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
     } catch { /* Invalid external JSON is rejected below. */ }
-    throw new HttpError(400, 'Invalid challenge reply.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid challenge reply.')
   }
   const original = envelope(source)
   const reply = envelope(content)
@@ -45,5 +46,5 @@ export function assertWinningChallengeReply(source: string, content: string, tar
   const ghost = decodeCreatorGhostChallenge(reply.creatorChallenge)
   if (reply.format !== 'trackforge-track-reply' || reply.original !== root || !target || !ghost ||
       !matchesChallengeSettings(target, ghost) || !beatsGhost(ghost.time, targetTime))
-    throw new HttpError(400, 'Beat the original ghost on the same track, car, laps and race conditions before replying.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Beat the original ghost on the same track, car, laps and race conditions before replying.')
 }

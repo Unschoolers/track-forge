@@ -155,8 +155,10 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(verifyJob).toContain('npm run test:ai:matrix')
   expect(workflow).not.toContain('\n  verify:\n')
   expect(workflow).not.toContain('\n  ai-matrix:\n')
-  expect(verifyJob).toContain('npm run verify:feature-lab -- "$BASE_SHA"')
-  expect(verifyJob).toContain('node --test scripts/verify-feature-lab.test.mjs')
+  const seasonalGate = verifyJob.split(/\n {6}- /).find(step => /^[ \t]+npm run verify:feature-lab[ \t]*$/m.test(step)) ?? ''
+  expect(seasonalGate).not.toBe('')
+  expect(seasonalGate).not.toMatch(/^ {8}if:/m)
+  expect(seasonalGate).toContain('node --test scripts/verify-feature-lab.test.mjs')
   // The complete fast suite already includes every Feature Lab component test.
   expect(verifyJob).not.toContain('run: npm run test:feature-lab')
   expect(verifyJob).toContain('run: npm run build:admin')

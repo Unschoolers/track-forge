@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
@@ -45,13 +46,13 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
   let origin: string | undefined
   try {
     const supplied = request.headers.get('origin')
-    if (supplied !== ADMIN_ORIGIN) throw new HttpError(403, 'Origin not allowed.')
+    if (supplied !== ADMIN_ORIGIN) throw new HttpError(HTTP_STATUS.forbidden, 'Origin not allowed.')
     origin = supplied
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     await authorizeModerator(request)
     const config = getConfig()
     const safety = cosmosPublicContentSafety(config)
-    if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const body = request.method === 'POST' ? await readBody(request, 512) : undefined
     if (body?.action === 'unsuspend-creator') {
       const result = await reviewCommunityReport(config, body)
@@ -61,7 +62,7 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Admin moderation operation failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Moderation unavailable. Refresh before retrying.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Moderation unavailable. Refresh before retrying.' }, origin)
   }
 }
 
@@ -74,7 +75,7 @@ async function listModerationCases(config: ReturnType<typeof getConfig>, safety:
   const market = cosmosTrackMarketplace(config)
   const titleCache = new Map<string, Promise<{ revision: string; title: string; author?: string } | undefined>>()
   const items = await limitedMap(cases.slice(0, 50), 5, item => presentModerationCase(config, market, titleCache, item))
-  return response(200, { items, total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length }, origin)
+  return response(HTTP_STATUS.ok, { items, total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length }, origin)
 }
 
 async function presentModerationCase(config: ReturnType<typeof getConfig>,
@@ -106,12 +107,12 @@ async function readTrackReviewTitle(market: ReturnType<typeof cosmosTrackMarketp
 
 async function reviewModerationCase(config: ReturnType<typeof getConfig>, safety: ReviewSafety,
   body: Record<string, unknown>, origin: string | undefined) {
-  if (!isDigest(body.caseId)) throw new HttpError(400, 'Invalid case.')
+  if (!isDigest(body.caseId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid case.')
   const lookup = readLookup(body.lookup)
-  if (body.lookup !== undefined && !lookup) throw new HttpError(400, 'Invalid case lookup.')
+  if (body.lookup !== undefined && !lookup) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid case lookup.')
   const cases = moderationCases(lookup ? await safety.pendingForCase(lookup) : await safety.pendingAll(), Date.now())
   const item = cases.find(row => row.id === body.caseId)
-  if (!item) throw new HttpError(409, 'Case is already resolved. Refresh.')
+  if (!item) throw new HttpError(HTTP_STATUS.conflict, 'Case is already resolved. Refresh.')
   if (body.action === 'inspect') return inspectModerationEvidence(config, item, body.evidenceIndex, origin)
   return applyModerationDecision(config, item, body.action, origin)
 }
@@ -119,9 +120,9 @@ async function reviewModerationCase(config: ReturnType<typeof getConfig>, safety
 async function inspectModerationEvidence(config: ReturnType<typeof getConfig>, item: ModerationCase,
   rawIndex: unknown, origin: string | undefined) {
   const index = rawIndex ?? 0
-  if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) throw new HttpError(400, 'Invalid evidence index.')
+  if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid evidence index.')
   const evidence = distinctEvidence(item.members)[index]
-  if (!evidence) throw new HttpError(404, 'Evidence no longer available.')
+  if (!evidence) throw new HttpError(HTTP_STATUS.notFound, 'Evidence no longer available.')
   const result = await reviewCommunityReport(config, { action: 'inspect', reporter: evidence.userId, reportId: evidence.id })
   return response(result.status ?? 200, result.jsonBody, origin)
 }
@@ -129,14 +130,14 @@ async function inspectModerationEvidence(config: ReturnType<typeof getConfig>, i
 async function applyModerationDecision(config: ReturnType<typeof getConfig>, item: ModerationCase,
   action: unknown, origin: string | undefined) {
   if (action !== 'dismissed' && action !== 'creator-suspended' && action !== 'track-hidden' && action !== 'cup-entry-hidden')
-    throw new HttpError(400, 'Invalid review action.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid review action.')
   if ((action === 'track-hidden' && item.scope !== 'track') || (action === 'cup-entry-hidden' && item.scope !== 'cup-entry') ||
       (action === 'creator-suspended' && item.members.some(row => row.cupLegacy)))
-    throw new HttpError(400, 'Decision does not match this case.')
-  if (item.requested.some(previous => previous !== action)) throw new HttpError(409, 'Retry the existing decision first.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Decision does not match this case.')
+  if (item.requested.some(previous => previous !== action)) throw new HttpError(HTTP_STATUS.conflict, 'Retry the existing decision first.')
   // Reuse the existing concurrency-checked, retryable decision for each member.
   // Partial progress is safe: the next refresh shows the remaining pending reports.
   for (const report of item.members) await reviewCommunityReport(config, { action, reporter: report.userId, reportId: report.id })
-  return response(204, undefined, origin)
+  return response(HTTP_STATUS.noContent, undefined, origin)
 }
 app.http('trackForgeAdminReview', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/review', handler: adminReviewHandler })

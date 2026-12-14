@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
 import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../src/domain/progression/driverXp.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
@@ -201,7 +202,7 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
       return stored;
     }
   }
-  throw new HttpError(409, 'Ledger initialization changed; retry.');
+  throw new HttpError(HTTP_STATUS.conflict, 'Ledger initialization changed; retry.');
 }
 
 export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<PlayerProgress> {
@@ -239,7 +240,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
   for (let attempt = 0; attempt < 5; attempt++) {
     const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, `paint:${economy.sourceId}`) : null;
     const current = await ensurePaintLedger(config, userId, now);
-    if (!current) throw new HttpError(409, "Initialize your inventory first.");
+    if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
     if (duplicate) return { progress: current, transaction: duplicate };
     await preserveExpiredQuestRewards(config, current, now);
     let next: PlayerProgress;
@@ -263,7 +264,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
       if (!isPreconditionFailedError(error)) throw error;
     }
   }
-  throw new HttpError(409, "Inventory changed; retry.");
+  throw new HttpError(HTTP_STATUS.conflict, "Inventory changed; retry.");
 }
 
 async function commitInventoryChange(config: ApiConfig, current: StoredProgress, document: PlayerProgress, delta: PaintTransaction['delta'],
@@ -297,7 +298,7 @@ async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise
     const { resource } = await container(config).item(receipt.id, receipt.userId).read<ActivityReceipt>();
     if (!resource) return null;
     if (resource.kind !== receipt.kind || resource.id !== receipt.id || resource.userId !== receipt.userId ||
-        resource.fingerprint !== receipt.fingerprint) throw new HttpError(409, "Verified activity ID was reused with different facts.");
+        resource.fingerprint !== receipt.fingerprint) throw new HttpError(HTTP_STATUS.conflict, "Verified activity ID was reused with different facts.");
     return resource;
   } catch (error) {
     if (isNotFoundError(error)) return null;
@@ -308,7 +309,7 @@ async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise
 /** Internal only. Receipt creation and conditional progress replacement commit
  * in one logical-partition transaction. A retry after an ambiguous commit is safe. */
 export async function commitVerifiedActivity(config: ApiConfig, userId: string, now: number, activity: VerifiedActivity, casual = false): Promise<PlayerProgress> {
-  if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(404, 'Not found.');
+  if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.notFound, 'Not found.');
   const receipt = activityReceipt(userId, activity, now, casual);
   const catalog = readSeasonalCatalog();
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -316,7 +317,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     // from before its transaction on the same session.
     const duplicate = await readReceipt(config, receipt);
     const current = await readProgress(config, userId);
-    if (!current) throw new HttpError(409, "Initialize your inventory first.");
+    if (!current) throw new HttpError(HTTP_STATUS.conflict, "Initialize your inventory first.");
     if (duplicate) return current;
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
@@ -327,7 +328,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     const document = nextDocument(current, next);
     if (await commitReceipt(config, current, receipt, document)) return document;
   }
-  throw new HttpError(409, "Activity transaction changed; retry the same activity ID.");
+  throw new HttpError(HTTP_STATUS.conflict, "Activity transaction changed; retry the same activity ID.");
 }
 
 /** Atomic exact paint claim. The account activity receipt and event progress share its partition. */
@@ -453,18 +454,18 @@ async function deliverOutfit(config: ApiConfig, row: RewardEntitlement, now: num
     const duplicate = await readOutfitReceipt(config, row);
     if (duplicate) return duplicate.grantedAt;
     const current = await readProgress(config, row.userId);
-    if (!current) throw new HttpError(409, 'Initialize your inventory first.');
+    if (!current) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.');
     const next = grantVerifiedOutfit(current, outfitId);
     const document = nextDocument(current, next);
     const receipt: OutfitReceipt = { id: `grant:${row.id}`, userId: row.userId, kind: 'reward-grant',
       entitlementId: row.id, outfitId, grantedAt: now, ttl: -1 };
     if (await commitReceipt(config, current, receipt, document)) return now;
   }
-  throw new HttpError(409, 'Reward inventory changed; retry.');
+  throw new HttpError(HTTP_STATUS.conflict, 'Reward inventory changed; retry.');
 }
 async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: number): Promise<void> {
   if (row.status === 'granted') return;
-  if (row.spec.source === 'weekly-cup' && now < weeklyCup(row.spec.week).endsAt) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.');
+  if (row.spec.source === 'weekly-cup' && now < weeklyCup(row.spec.week).endsAt) throw new HttpError(HTTP_STATUS.conflict, 'Weekly Cup reward unlocks after the season ends.');
   let grantedAt: number;
   if (row.spec.source === 'weekly-cup') grantedAt = await deliverOutfit(config, row, now);
   else {
@@ -473,7 +474,7 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
     const featured = await resolveFeaturedPaintCar(config, spec.earnedAt);
     const result = await changeProgressWithReceipt(config, row.userId, current => {
       const count = rewardCans(spec.period, spec.reward);
-      if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Inventory limit reached.');
+      if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(HTTP_STATUS.conflict, 'Inventory limit reached.');
       const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
         featured, spec.period === 'weekly');
       // Mark the old period claimed if it has not yet been rolled over.
@@ -502,7 +503,7 @@ async function settleRewardProjection(config: ApiConfig, row: RewardEntitlement,
       return;
     } catch (error) { if (!isPreconditionFailedError(error)) throw error; }
   }
-  throw new HttpError(409, 'Reward status changed; retry.');
+  throw new HttpError(HTTP_STATUS.conflict, 'Reward status changed; retry.');
 }
 async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, now: number, error: unknown): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -517,7 +518,7 @@ async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, no
       return;
     } catch (cause) { if (!isPreconditionFailedError(cause)) throw cause; }
   }
-  throw new HttpError(409, 'Reward failure status changed; retry.');
+  throw new HttpError(HTTP_STATUS.conflict, 'Reward failure status changed; retry.');
 }
 export async function deliverWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, _now: number): Promise<string | null> {
   const row = await readReward(config, userId, `reward:cup:${week}`);
@@ -570,7 +571,7 @@ async function auditRewardReceipts(config: ApiConfig, userId: string, current: A
 }
 export async function reconcileRewardEntitlements(config: ApiConfig, userId: string, now: number) {
   const current = await readProgress(config, userId);
-  if (!current) throw new HttpError(409, 'Initialize your inventory first.');
+  if (!current) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.');
   await preserveExpiredQuestRewards(config, current, now);
   const pending = await rewardRows(config, userId, true, now);
   let recovered = 0, failed = 0;

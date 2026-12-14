@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { HttpError, response } from './http.js'
 import { RankedAdmission } from './rankedAdmission.js'
@@ -10,10 +11,10 @@ const admission = new RankedAdmission(2)
 async function readRequest(request: HttpRequest): Promise<string> {
   const declared = request.headers.get('content-length')
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_VERIFIER_REQUEST_BYTES)) {
-    throw new HttpError(413, 'Verifier request exceeds size limit.')
+    throw new HttpError(HTTP_STATUS.contentTooLarge, 'Verifier request exceeds size limit.')
   }
   const reader = request.body?.getReader()
-  if (!reader) throw new HttpError(400, 'Verifier body required.')
+  if (!reader) throw new HttpError(HTTP_STATUS.badRequest, 'Verifier body required.')
   const chunks: string[] = []
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let bytes = 0
@@ -22,12 +23,12 @@ async function readRequest(request: HttpRequest): Promise<string> {
       const next = await reader.read()
       if (next.done) break
       bytes += next.value.byteLength
-      if (bytes > MAX_VERIFIER_REQUEST_BYTES) throw new HttpError(413, 'Verifier request exceeds size limit.')
+      if (bytes > MAX_VERIFIER_REQUEST_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Verifier request exceeds size limit.')
       try { chunks.push(decoder.decode(next.value, { stream: true })) }
-      catch { throw new HttpError(400, 'Invalid verifier UTF-8.') }
+      catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier UTF-8.') }
     }
     try { chunks.push(decoder.decode()) }
-    catch { throw new HttpError(400, 'Invalid verifier UTF-8.') }
+    catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier UTF-8.') }
     return chunks.join('')
   } finally {
     await reader.cancel()
@@ -40,23 +41,23 @@ async function readRequest(request: HttpRequest): Promise<string> {
 export function verifierServiceHandler(workers: Pick<ReplayWorkerPool, 'verify'> = replayWorkers) {
   return async (request: HttpRequest, context: InvocationContext) => {
     try {
-      if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+      if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
       return await admission.run(async () => {
         const input = decodeVerifierRequest(await readRequest(request))
         try {
           const result = await workers.verify(input)
-          return response(200, { kind: 'verified', result })
+          return response(HTTP_STATUS.ok, { kind: 'verified', result })
         } catch (error) {
           // Only an actual proof rejection is definitive. Host failures, invalid
           // internal descriptors and version mismatch must remain retryable.
-          if (error instanceof ReplayProofRejected) return response(422, { kind: 'rejected', reason: error.message })
+          if (error instanceof ReplayProofRejected) return response(HTTP_STATUS.unprocessableContent, { kind: 'rejected', reason: error.message })
           throw error
         }
       })
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message })
       context.error('Isolated replay verification failed', error instanceof Error ? error.name : 'Unknown error')
-      return response(503, { error: 'Race verification temporarily unavailable.' })
+      return response(HTTP_STATUS.serviceUnavailable, { error: 'Race verification temporarily unavailable.' })
     }
   }
 }

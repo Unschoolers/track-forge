@@ -1,8 +1,15 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { createHash } from 'node:crypto'
 import { HttpError } from './http.js'
 
 export const MAX_TRACK_CHARS = 2_000_000
-export const MAX_TRACK_BYTES = MAX_TRACK_CHARS * 3
+const MAX_UTF8_BYTES_PER_UTF16_UNIT = 3
+export const MAX_TRACK_BYTES = MAX_TRACK_CHARS * MAX_UTF8_BYTES_PER_UTF16_UNIT
+export const MAX_EXPORTED_TRACK_ID_CHARS = 256
+export const MAX_EXPORTED_TRACK_NAME_CHARS = 128
+const MAX_BACKUP_POINTS = 2000
+const MAX_BACKUP_TREES = 5000
+const MAX_SUPPORTED_BACKUP_FORMAT_VERSION = 6
 export const digest = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 export const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
@@ -43,7 +50,7 @@ export interface GhostContentStore {
 }
 
 function supportedBackupVersion(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 6
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= MAX_SUPPORTED_BACKUP_FORMAT_VERSION
 }
 
 function boundedNonBlankText(value: unknown, maximum: number): value is string {
@@ -57,24 +64,24 @@ function boundedArray(value: unknown, maximum: number): boolean {
 /** Preserve the exact exported file. Envelope validation is NOT geometry
  * validation or authorship proof. Never publish or rank from this input. */
 export function describeBackup(userId: string, content: string, now: number): TrackBackupRevision {
-  if (content.length > MAX_TRACK_CHARS) throw new HttpError(413, 'Track backup is too large.')
+  if (content.length > MAX_TRACK_CHARS) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track backup is too large.')
   const bytes = Buffer.byteLength(content, 'utf8')
-  if (bytes > MAX_TRACK_BYTES) throw new HttpError(413, 'Track backup is too large.')
+  if (bytes > MAX_TRACK_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track backup is too large.')
   let envelope: unknown
-  try { envelope = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track JSON.') }
+  try { envelope = JSON.parse(content) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track JSON.') }
   if (!object(envelope) || !['trackforge-track', 'trackforge-track-reply'].includes(String(envelope.format)) ||
-      !supportedBackupVersion(envelope.formatVersion)) throw new HttpError(400, 'Unsupported track export envelope.')
+      !supportedBackupVersion(envelope.formatVersion)) throw new HttpError(HTTP_STATUS.badRequest, 'Unsupported track export envelope.')
   // Replies preserve the signed original verbatim; use its track metadata for grouping.
   let source: unknown = envelope
   if (envelope.format === 'trackforge-track-reply') {
-    if (envelope.formatVersion !== 1 || typeof envelope.original !== 'string') throw new HttpError(400, 'Missing original track.')
-    try { source = JSON.parse(envelope.original) } catch { throw new HttpError(400, 'Invalid original track.') }
+    if (envelope.formatVersion !== 1 || typeof envelope.original !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Missing original track.')
+    try { source = JSON.parse(envelope.original) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid original track.') }
   }
-  if (!object(source) || source.format !== 'trackforge-track' || !supportedBackupVersion(source.formatVersion) || !object(source.track)) throw new HttpError(400, 'Missing track.')
+  if (!object(source) || source.format !== 'trackforge-track' || !supportedBackupVersion(source.formatVersion) || !object(source.track)) throw new HttpError(HTTP_STATUS.badRequest, 'Missing track.')
   const track = source.track
-  if (!boundedNonBlankText(track.id, 256) || !boundedNonBlankText(track.name, 128) ||
-      !boundedArray(track.points, 2000) ||
-      (track.trees !== undefined && !boundedArray(track.trees, 5000))) throw new HttpError(400, 'Invalid track backup metadata.')
+  if (!boundedNonBlankText(track.id, MAX_EXPORTED_TRACK_ID_CHARS) || !boundedNonBlankText(track.name, MAX_EXPORTED_TRACK_NAME_CHARS) ||
+      !boundedArray(track.points, MAX_BACKUP_POINTS) ||
+      (track.trees !== undefined && !boundedArray(track.trees, MAX_BACKUP_TREES))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track backup metadata.')
   const revision = digest(content)
   const trackId = digest(JSON.stringify([userId, track.id]))
   return { id: revision, trackId, userId, localTrackId: track.id, kind: 'private-track-revision',
@@ -82,7 +89,7 @@ export function describeBackup(userId: string, content: string, now: number): Tr
 }
 function owned(metadata: TrackBackupRevision | null, userId: string, trackId: string, revision: string): TrackBackupRevision {
   if (!metadata || metadata.userId !== userId || metadata.kind !== 'private-track-revision' ||
-      metadata.trackId !== trackId || metadata.id !== revision || metadata.revision !== revision) throw new HttpError(404, 'Track revision not found.')
+      metadata.trackId !== trackId || metadata.id !== revision || metadata.revision !== revision) throw new HttpError(HTTP_STATUS.notFound, 'Track revision not found.')
   return metadata
 }
 export class TrackBackups {
@@ -106,7 +113,7 @@ export class TrackBackups {
     return page
   }
   async restore(userId: string, trackId: string, revision: string): Promise<string> {
-    if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Track revision not found.')
+    if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(HTTP_STATUS.notFound, 'Track revision not found.')
     const stored = await this.metadata.readRevision(trackId, revision)
     const metadata = owned(stored?.metadata ?? null, userId, trackId, revision)
     const content = stored?.readContent() ?? null

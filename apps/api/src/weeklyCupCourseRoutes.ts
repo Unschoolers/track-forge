@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 import { isRemoteCupCourseId } from '../../../src/domain/race/remoteCupCourse.js'
@@ -15,7 +16,7 @@ function courseRequest(request: HttpRequest, current: number) {
   const revision = request.query.get('revision')
   const trackId = request.query.get('trackId')
   if (!isWeeklyCupId(week) || rawWeek !== String(week) || week > current ||
-      !isDigest(revision) || !isRemoteCupCourseId(trackId)) throw new HttpError(400, 'Invalid Cup course request.')
+      !isDigest(revision) || !isRemoteCupCourseId(trackId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup course request.')
   return { week, revision, trackId }
 }
 
@@ -24,23 +25,23 @@ export async function weeklyCupCourseHandler(request: HttpRequest, context: Invo
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
-    if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(503, 'Cloud service temporarily unavailable.')
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
+    if (request.method !== 'GET') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
+    if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
     const config = getConfig()
     await gameUser(request, config.googleClientId)
     const { week, revision, trackId } = courseRequest(request, await activeCupWeek(config, Date.now()))
     const manifest = await readCupManifest(config, week)
     if (!manifest || manifest.revision !== revision || !manifest.snapshot.trackIds.includes(trackId))
-      throw new HttpError(404, 'Cup course unavailable.')
+      throw new HttpError(HTTP_STATUS.notFound, 'Cup course unavailable.')
     await effectiveCupWindow(config, { schemaVersion: 1, source: 'published', revision, snapshot: manifest.snapshot })
     const course = await readRemoteCupCourse(config, trackId)
     if (!course) throw new Error('Published Cup course is missing.')
-    return response(200, course, origin)
+    return response(HTTP_STATUS.ok, course, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Weekly Cup course unavailable', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Weekly Cup course unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Weekly Cup course unavailable.' }, origin)
   }
 }
 app.http('trackForgeWeeklyCupCourse', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',

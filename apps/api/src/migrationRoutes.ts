@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
 import { HttpError, readBody, response } from './http.js'
 import { migrationFailure } from './migrations/migrationDiagnostics.js'
@@ -20,7 +21,7 @@ function parseMigrationInput(body: Record<string, unknown>) {
       (after !== undefined && (typeof after !== 'string' || !after || after.length > 512)) ||
       (mode === 'apply' ? !isDigest(digest) : digest !== undefined) ||
       Object.keys(body).some(key => !['mode', 'after', 'digest'].includes(key))) {
-    throw new HttpError(400, 'Invalid migration request.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid migration request.')
   }
   return { mode, after: typeof after === 'string' ? after : undefined, digest: typeof digest === 'string' ? digest : undefined }
 }
@@ -29,7 +30,7 @@ function parseMigrationInput(body: Record<string, unknown>) {
  * the static server-side registry, never code or queries supplied by callers. */
 export async function databaseMigrationHandler(request: HttpRequest, context: InvocationContext,
   registry = migrations) {
-  if (request.headers.get('origin')) return response(403, { error: 'Browser invocation is not allowed.' })
+  if (request.headers.get('origin')) return response(HTTP_STATUS.forbidden, { error: 'Browser invocation is not allowed.' })
   return executeMigration(request, context, registry)
 }
 
@@ -39,27 +40,27 @@ async function executeMigration(request: HttpRequest, context: InvocationContext
   let phase = 'validate-request'
   const advance = (name: string) => { phase = name }
   try {
-    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const input = parseMigrationInput(await readBody(request, 1024))
     const id = request.params.migrationId
-    if (!id || !/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw new HttpError(400, 'Invalid migration ID.')
-    if (completed.has(id)) throw new HttpError(410, 'Migration completed and retired.')
+    if (!id || !/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid migration ID.')
+    if (completed.has(id)) throw new HttpError(HTTP_STATUS.gone, 'Migration completed and retired.')
     const migration = registry.get(id)
-    if (!migration) throw new HttpError(404, 'Unknown database migration.')
+    if (!migration) throw new HttpError(HTTP_STATUS.notFound, 'Unknown database migration.')
     advance('plan-batch')
     const plan = await migration.plan(input.after, advance)
     if (!plan) {
-      if (input.mode === 'apply') throw new HttpError(409, 'Migration scope changed; rerun the dry run.')
-      return response(200, { done: true }, origin)
+      if (input.mode === 'apply') throw new HttpError(HTTP_STATUS.conflict, 'Migration scope changed; rerun the dry run.')
+      return response(HTTP_STATUS.ok, { done: true }, origin)
     }
     advance('validate-plan')
     const approved = digest(JSON.stringify([id, input.after ?? null, plan]))
-    if (input.mode === 'dry-run') return response(200, { done: false, next: plan.next, digest: approved,
+    if (input.mode === 'dry-run') return response(HTTP_STATUS.ok, { done: false, next: plan.next, digest: approved,
       operations: plan.operations, counts: plan.counts }, origin)
-    if (approved !== input.digest || plan.operations === 0) throw new HttpError(409, 'Migration plan changed; rerun the dry run.')
+    if (approved !== input.digest || plan.operations === 0) throw new HttpError(HTTP_STATUS.conflict, 'Migration plan changed; rerun the dry run.')
     advance('apply-batch')
     const applied = await migration.apply(plan, advance)
-    return response(200, { done: false, next: plan.next, ...applied }, origin)
+    return response(HTTP_STATUS.ok, { done: false, next: plan.next, ...applied }, origin)
   } catch (error) {
     const diagnostic = migrationFailure(error, phase, context.invocationId, Date.now() - started)
     context.error('Database migration stopped', diagnostic)
@@ -79,18 +80,18 @@ export async function adminMigrationHandler(request: HttpRequest, context: Invoc
   registry = migrations, authorize = authorizeModerator) {
   let origin: string | undefined
   try {
-    if (request.headers.get('origin') !== ADMIN_ORIGIN) throw new HttpError(403, 'Origin not allowed.')
+    if (request.headers.get('origin') !== ADMIN_ORIGIN) throw new HttpError(HTTP_STATUS.forbidden, 'Origin not allowed.')
     origin = ADMIN_ORIGIN
-    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     await authorize(request)
     if (request.method === 'GET' && !request.params.migrationId) {
-      return response(200, { available: [...registry.keys()], completed: [...completed] }, origin)
+      return response(HTTP_STATUS.ok, { available: [...registry.keys()], completed: [...completed] }, origin)
     }
     return await executeMigration(request, context, registry, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Admin migration authorization failed', error instanceof Error ? error.name : 'Unknown error')
-    return response(503, { error: 'Migration console unavailable.' }, origin)
+    return response(HTTP_STATUS.serviceUnavailable, { error: 'Migration console unavailable.' }, origin)
   }
 }
 app.http('trackForgeAdminMigrationCatalog', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',

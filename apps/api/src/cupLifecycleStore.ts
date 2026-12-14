@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from './httpStatus.js'
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -53,7 +54,7 @@ export async function changeCupLifecycle(config: ApiConfig, week: number, change
     const previous = await readCupLifecycle(config, week)
     const current = previous?.state ?? newCupLifecycle(week)
     const next = change(current)
-    if (!next) throw new HttpError(409, 'Cup lifecycle changed or a write is in progress. Refresh and retry.')
+    if (!next) throw new HttpError(HTTP_STATUS.conflict, 'Cup lifecycle changed or a write is in progress. Refresh and retry.')
     if (next.week !== week || !decodeCupLifecycle(next)) throw new Error('Invalid Cup lifecycle change.')
     if (next === current) return current
     try {
@@ -67,7 +68,7 @@ export async function changeCupLifecycle(config: ApiConfig, week: number, change
       if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
     }
   }
-  throw new HttpError(409, 'Cup lifecycle is busy. Refresh and retry.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Cup lifecycle is busy. Refresh and retry.')
 }
 
 // Cosmos's transaction input expects recursive JSON rather than domain interfaces.
@@ -104,5 +105,5 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
   }
   const saved = await readCupLifecycle(config, state.week, 'Strong')
   if (saved?.state.committed?.token === state.committed.token) return
-  throw new HttpError(409, 'Cup changed while closing. Refresh and confirm again.')
+  throw new HttpError(HTTP_STATUS.conflict, 'Cup changed while closing. Refresh and confirm again.')
 }
