@@ -96,6 +96,10 @@ The game-facing `POST /trackforge/weekly-cup/practice` requires an authenticated
 
 These receipts record structurally validated, owner-reported practice evidence, not independently simulated race results. No Cup admission lock, leaderboard, player wallet, score, reward or entitlement is written by the practice route. The game runner, dashboard receipt presentation, release verification and live publishing remain separate work. A receipt alone does not authorize publication.
 
+## Authoritative Cup menu
+
+When an authenticated compatible player opens Championship or navigates to Weekly, the menu fetches the current server definition. The Weekly view loads course previews via the immutable course cache. A failed lookup is presented as unavailable rather than as a bundled event; obsolete async responses cannot replace a newer view. Existing unauthenticated and legacy adapters retain their bundled preview, which is not permission to start a remote competition. Remote start still revalidates the exact configuration separately.
+
 ## Owner in-game practice runner
 
 In Cup Studio, copy the full private draft ID. Sign in to the game with the same administrator account, open Championship, and paste it into Admin · Cup practice. The runner checks the draft configuration and every frozen course digest before starting the first round. It uses the same one-lap solo setup and selected car as the published Cup, with the player's existing tuning. The three-round test lives only in memory: leaving restores the previous track and does not modify Cup checkpoints, personal scores, saved ghosts, career XP, quest activity or rewards. Replays are captured for the receipt only. Finish all three rounds and select Save practice receipt; Cup Studio's Check practice receipt action reads the evidence for the current exact draft and course projection. A failed receipt request can be retried from the final round. This is private client-reported evidence, not deterministic proof of completion. Actual deployed-device practice and rollout verification are still required before publishing.

@@ -2,7 +2,7 @@ import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicCo
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID, type VintageSkinState } from '../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
 import { randomInt } from "node:crypto";
-import { CAR_IDS, isCarId } from "../../../src/domain/carId.js";
+import { CAR_IDS, isCarId, type CarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
 import { canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../src/domain/progression/carPaint.js";
@@ -67,12 +67,12 @@ export function decodeQuestClaim(body: unknown): QuestClaim {
   return body as unknown as QuestClaim;
 }
 
-export function claimReward(current: PlayerProgress, now: number, body: unknown): PlayerProgress {
+export function claimReward(current: PlayerProgress, now: number, body: unknown, featured?: CarId): PlayerProgress {
   const claim = decodeQuestClaim(body);
   const refreshed = refreshProgress(current, now);
   if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCans(claim.period, claim.reward)) throw new HttpError(409, "Inventory limit reached.");
   const ledger = claimQuestReward(refreshed.ledger, now, claim,
-    () => randomInt(2 ** 32) / 2 ** 32);
+    () => randomInt(2 ** 32) / 2 ** 32, featured);
   return ledger === refreshed.ledger ? refreshed : { ...refreshed, ledger };
 }
 

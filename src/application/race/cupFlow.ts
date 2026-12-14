@@ -55,6 +55,7 @@ export class CupFlow {
   private preCupTrack: Track | null = null
   private publication: AbortController | undefined
   private weeklyStart: AbortController | undefined
+  private menuRequest: AbortController | undefined
   private remoteCourseCache: RemoteCupCourseCache | undefined
   private weeklyCourses = new Map<string, Track>()
 
@@ -62,7 +63,7 @@ export class CupFlow {
 
   get previousTrack(): Track | null { return this.preCupTrack }
 
-  destroy(): void { this.publication?.abort(); this.publication = undefined; this.weeklyStart?.abort(); this.weeklyStart = undefined }
+  destroy(): void { this.publication?.abort(); this.publication = undefined; this.weeklyStart?.abort(); this.weeklyStart = undefined; this.menuRequest?.abort(); this.menuRequest = undefined }
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
@@ -81,18 +82,46 @@ if (this.state.mode === 'home' &&
 (this.state.overlay.type === 'none' ||
   (this.state.overlay.type === 'nearby' && this.dependencies.nearby?.snapshot().phase === 'idle'))) {
 this.update({ ...this.state, overlay: { type: 'cup',
-...(this.state.overlay.type === 'nearby' ? { returnTo: 'nearby' as const } : {}) }, notice: null })
+...(this.state.overlay.type === 'nearby' ? { returnTo: 'nearby' as const } : {}) }, notice: null, weeklyCupMenu: undefined })
+void this.refreshWeeklyMenu()
 }
 break
 case 'cup-navigate':
 if (this.state.overlay.type === 'cup' && !this.state.overlay.returnTo) {
 this.update({ ...this.state, overlay: { ...this.state.overlay, view: command.view }, notice: null })
+void this.refreshWeeklyMenu()
 }
 break
       default:
         return false
     }
     return true
+  }
+
+  private async refreshWeeklyMenu(): Promise<void> {
+    this.menuRequest?.abort()
+    const overlay = this.state.overlay
+    if (overlay.type !== 'cup' || overlay.returnTo || (overlay.view && overlay.view !== 'weekly')) return
+    const owner = this.weeklyOwner()
+    const cloud = this.dependencies.cloud
+    const week = weeklyCupId(Date.now())
+    if (!owner || !cloud?.weeklyCupConfiguration || !isWeeklyCupId(week)) return
+    const controller = new AbortController()
+    this.menuRequest = controller
+    const epoch = cloud.accountEpoch?.()
+    this.update({ ...this.state, weeklyCupMenu: { week, status: 'loading' } })
+    try {
+      const configuration = await this.fetchWeeklyConfiguration(cloud, week, controller.signal)
+      const courses = overlay.view === 'weekly' ? [...(await this.loadWeeklyCourses(configuration, controller.signal)).values()] : []
+      if (!this.weeklyStartCurrent(controller, overlay)) return
+      this.assertWeeklyStartIdentity(week, owner, epoch, cloud)
+      this.update({ ...this.state, weeklyCupMenu: { week, status: 'ready', configuration, courses } })
+    } catch (error) {
+      if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state,
+        weeklyCupMenu: { week, status: 'unavailable' }, notice: error instanceof Error ? error.message : 'Could not load the Weekly Cup.' })
+    } finally {
+      if (this.menuRequest === controller) this.menuRequest = undefined
+    }
   }
 
   private dispatchCupLineup(command: CupCommand): boolean {

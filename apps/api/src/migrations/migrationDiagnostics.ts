@@ -1,3 +1,4 @@
+import { serviceErrorDetails } from '../serviceErrorDetails.js'
 // Diagnostics are returned to the authenticated operator and may appear in
 // public CI logs. Never serialize an exception, request, cursor or document.
 const safeReasons = new Set([
@@ -22,11 +23,6 @@ const safeReasons = new Set([
   'Invalid historical duplicate.', 'Archived history changed; source retained.',
   'Historical snapshot changed; source retained.', 'Historical duplicate still exists after deletion.',
 ])
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-function numeric(value: unknown): number | undefined {
-  const n = typeof value === 'string' && /^\d{1,5}$/.test(value) ? Number(value) : value
-  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 99999 ? n : undefined
-}
 function reasonFor(message: string): string {
   if (safeReasons.has(message)) return message
   if (/resources is not iterable|undefined is not iterable|cannot read properties of undefined \(reading 'length'\)/i.test(message)) return 'Unexpected empty or non-iterable SDK result.'
@@ -39,12 +35,5 @@ function reasonFor(message: string): string {
 export function migrationFailure(error: unknown, phase: string, invocationId: string, elapsedMs: number) {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {}
   const message = typeof value.message === 'string' ? value.message : ''
-  const activityId = typeof value.activityId === 'string' && uuid.test(value.activityId) ? value.activityId : undefined
-  const errorType = ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'ErrorResponse', 'RestError', 'TimeoutError', 'AbortError'].find(name => name === value.name) ?? 'UnknownError'
-  return {
-    phase, invocationId, elapsedMs, errorType, reason: reasonFor(message),
-    status: numeric(value.statusCode ?? value.code ?? value.status),
-    substatus: numeric(value.substatus ?? value.subStatusCode ?? value.subStatus),
-    ...(activityId ? { activityId } : {}),
-  }
+  return { phase, invocationId, elapsedMs, ...serviceErrorDetails(error), reason: reasonFor(message) }
 }

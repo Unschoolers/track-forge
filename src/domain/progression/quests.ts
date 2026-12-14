@@ -87,7 +87,7 @@ export function rewardCans(period: QuestPeriod, reward: QuestReward): number {
 }
 
 /** Reject stale controls from an earlier period and duplicate claims. */
-export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestClaim, random: () => number = Math.random): QuestLedger {
+export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestClaim, random: () => number = Math.random, featured = featuredPaintCar(periodIds(now).weekly)): QuestLedger {
   const ids = periodIds(now)
   if (ids.daily < ledger.daily.id || ids.weekly < ledger.weekly.id) return ledger
   const current = refreshQuestLedger(ledger, now)
@@ -96,7 +96,7 @@ export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestC
   if (claim.periodId !== progress.id || !claimableRewards(progress, claim.period).includes(claim.reward)) return current
   const count = rewardCans(claim.period, claim.reward)
   if (current.balance > Number.MAX_SAFE_INTEGER - count) throw new Error('Inventory limit reached')
-  const inventory = addRandomCans(current.inventory, count, random, featuredPaintCar(ids.weekly), claim.period === 'weekly')
+  const inventory = addRandomCans(current.inventory, count, random, featured, claim.period === 'weekly')
   return { ...current, inventory, balance: paintTotal(inventory),
     [claim.period]: { ...progress, claimed: [...progress.claimed, claim.reward] } }
 }

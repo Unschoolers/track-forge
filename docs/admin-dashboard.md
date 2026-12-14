@@ -56,3 +56,7 @@ Overview opens with moderation counts, report queue request time, current and up
 - Cup Studio sorts private drafts by UTC date and offers the three frozen practice exports in order. Browsers can restrict multiple downloads. Individual round downloads remain available. Practice does not produce completion receipts or publish events.
 
 No data migration is needed. Revert the Pages bundle first if rolling back. Verify owner sign-in, non-owner denial, narrow-screen navigation and a real signed publication on the deployed site.
+
+### Server-backed Cup calendar
+
+Cup Studio reads the current week and seven upcoming weeks from the owner-only `GET /trackforge/admin/cup-calendar` endpoint. Each entry distinguishes the active legacy schedule, automatic forecasts, stored editable manifests, locked admissions and closed events. Consecutive weeks with the same featured car are highlighted. Select an upcoming slot to populate the existing private draft date. Drafts remain private, and the calendar does not allow live changes. Do not enable publication until exact-revision practice receipts, client compatibility, economy integration and cutover verification are complete. Storage failures clear stale calendar data and display an explicit error. No new Cosmos container or feature flag.

@@ -157,3 +157,40 @@ it('settles the persisted featured car and records the published revision on the
   expect(awards.get('remote-winner')).toMatchObject({ car: 'green', week, rank: 1, entrants: 1, cupRevision: manifest.revision })
   expect(await settlePodium(config, 'bundled-car', week, 'normal', close)).toBeNull()
 })
+
+it('recovers a lost Vintage grant acknowledgement without duplicating the podium rewards', async () => {
+  const real = await vi.importActual<typeof import('./progress.js')>('./progress.js')
+  vi.mocked(grantVintageSkin).mockImplementation(real.grantVintageSkin)
+  vi.mocked(grantRacerCard).mockImplementation(real.grantRacerCard)
+  vi.mocked(grantCollectibleOutfit).mockImplementation(real.grantCollectibleOutfit)
+  const event = weeklyCup(week + 7)
+  const now = event.endsAt + 300000
+  const partition = weeklyBoardPartition(event.week, 'normal')
+  const owners = ['first', 'second', 'third', 'fourth']
+  const inventories = new Map(owners.map(owner => [owner, real.createProgress(owner, now)]))
+  let lost = true
+  vi.mocked(changeProgress).mockImplementation(async (_config, owner, change) => {
+    const current = inventories.get(owner)
+    if (!current) throw new Error('Missing inventory')
+    const next = change(current)
+    inventories.set(owner, next)
+    if (lost) {
+      lost = false
+      throw Object.assign(new Error('Write acknowledged too late'), { statusCode: 503, retryAfterInMs: 0 })
+    }
+    return next
+  })
+  for (const [index, owner] of owners.entries()) {
+    const id = digest(JSON.stringify(['casual-cup-best', partition, owner]))
+    records.set(key(partition, id), { id, kind: 'casual-cup-best', leaderboardId: partition, timeMs: 100 + index, car: 'yellow' })
+    await registerPodiumCandidate(config, owner, event.week, 'normal')
+  }
+  for (const [index, owner] of owners.entries()) {
+    expect(await reconcilePodiumCandidates(config, owner, now)).toBe(1)
+    expect(await reconcilePodiumCandidates(config, owner, now)).toBe(0)
+    const inventory = inventories.get(owner)
+    expect(inventory?.racerCards).toEqual([{ week: event.week, car: 'yellow', rank: index + 1, entrants: 4, revealed: false }])
+    expect(inventory?.ownedOutfits).toEqual(index < 3 ? ['yellow:s1-legendary', 'yellow:podium-racer'] : ['yellow:s1-common'])
+    expect(inventory?.vintageSkin).toBe(index < 3 ? 'owned' : undefined)
+  }
+})

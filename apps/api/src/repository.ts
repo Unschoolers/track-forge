@@ -6,7 +6,8 @@ import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHi
 import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
 import { randomInt } from 'node:crypto';
 import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../src/domain/progression/quests.js';
-import { addRandomCans, featuredPaintCar } from '../../../src/domain/progression/carPaint.js';
+import { resolveFeaturedPaintCar } from './featuredPaintResolution.js';
+import { addRandomCans } from '../../../src/domain/progression/carPaint.js';
 import { weeklyCup, isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js';
 import { isCollectibleOutfit } from '../../../src/domain/progression/outfits.js';
 import { CAR_IDS } from '../../../src/domain/carId.js';
@@ -469,11 +470,12 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
   else {
     const spec = row.spec;
     const sourceId = `quest:${spec.period}:${spec.periodId}:${spec.reward}`;
+    const featured = await resolveFeaturedPaintCar(config, spec.earnedAt);
     const result = await changeProgressWithReceipt(config, row.userId, current => {
       const count = rewardCans(spec.period, spec.reward);
       if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Inventory limit reached.');
       const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
-        featuredPaintCar(periodIds(spec.earnedAt).weekly), spec.period === 'weekly');
+        featured, spec.period === 'weekly');
       // Mark the old period claimed if it has not yet been rolled over.
       const old = current.ledger[spec.period];
       const ledger = { ...current.ledger, inventory, balance: paintTotal(inventory),

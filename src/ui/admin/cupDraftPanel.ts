@@ -1,4 +1,5 @@
 import { publicationPreview } from './cupPublicationPreview'
+import { createCupCalendarPanel } from './cupCalendarPanel'
 import { draftArtwork } from './cupArtwork'
 import { CAR_IDS } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
@@ -49,7 +50,7 @@ function draftDetails(row: Summary) {
   detail.append(list, element('p', 'admin-muted', 'Revision ' + row.id.slice(0, 12)))
   return detail
 }
-export function createCupDraftPanel(request: Request, current: () => boolean) {
+export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>) {
   const panel = element('div', 'admin-list admin-cup-studio')
   const form = createUiSurface('section', 'admin-case admin-cup-composer', 'dense')
   const title = element('input', 'admin-announcement-input')
@@ -107,6 +108,14 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
     field('Extra podium skin', skin), field('Podium placement', rank), preview, review, save)
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
+  const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
+    if (busy || !current()) return
+    date.value = value
+    resetReview()
+    date.focus()
+    form.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }) : undefined
+  if (calendar) panel.append(calendar.element)
   panel.append(draftArtwork(title, car), form, status, historySection)
   function setBusy(value: boolean) {
     busy = value
@@ -227,5 +236,5 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
     history.replaceChildren(...items.map(showDraft))
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
-  return { element: panel, refresh: () => run(load) }
+  return { element: panel, refresh: async () => { await Promise.all([run(load), calendar?.refresh()]) } }
 }
