@@ -1,9 +1,9 @@
 export { CAR_IDS, isCarId, type CarId } from './carId.js'
-import type { TreeSeason } from '@/domain/track/treeSeason'
-import type { SceneryTransform } from '@/domain/track/sceneryTransform'
-import type { SceneryProp, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { TrackCreator } from '@/domain/track/trackCreator'
-import type { TrackTagId } from '@/domain/track/trackDiscovery'
+import type { TreeSeason } from './track/treeSeason.js'
+import type { SceneryTransform } from './track/sceneryTransform.js'
+import type { SceneryProp, TrackEnvironmentId } from './track/trackEnvironment.js'
+import type { TrackCreator } from './track/trackCreator.js'
+import type { TrackTagId } from './track/trackDiscovery.js'
 
 export const SURFACE_IDS = ['street', 'dirt', 'ice'] as const
 export { DIFFICULTY_IDS, LIGHTING_MODES, isDifficultyId, isLightingMode, type DifficultyId, type LightingMode } from './race/ghostRaceConditions.js'

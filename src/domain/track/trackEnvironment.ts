@@ -1,4 +1,4 @@
-import { normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
+import { normalizeSceneryTransform, type SceneryTransform } from './sceneryTransform.js'
 import type { Vector2 } from '../geometry/vector2.js'
 
 import type { TrackEnvironmentId } from './trackEnvironmentId.js'
