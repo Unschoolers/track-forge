@@ -320,12 +320,16 @@ export class CloudProgressClient implements CloudProgressPort {
       const event = decodeLiveEventProgress(raw.event)
       const transaction = decodePaintTransaction(raw.transaction)
       const progress = decodeProgress(raw.progress)
-      if (!event || event.id !== eventId || !event.claimed || event.count !== event.challenge.target || !transaction || transaction.type !== 'live-event-reward' ||
-          transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}` ||
-          transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount || !progress) {
+      if (!transaction || transaction.type !== 'live-event-reward' || !progress ||
+          transaction.sourceId !== `event:${eventId}` || transaction.id !== `paint:event:${eventId}`) {
         throw new Error('Invalid live event claim receipt.')
       }
-      return { event, transaction, progress }
+      // A retry can recover a durable transaction after the server prunes expired events.
+      if ('event' in raw && (!event || event.id !== eventId || !event.claimed || event.count !== event.challenge.target ||
+          transaction.delta[event.challenge.rewardColor] !== event.challenge.rewardCount)) {
+        throw new Error('Invalid live event claim receipt.')
+      }
+      return { event: event ?? undefined, transaction, progress }
     }, signal)
     const account = this.account
     if (!account || account.userId !== owner || this.generation !== epoch) throw new Error('Account changed.')
