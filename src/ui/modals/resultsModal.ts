@@ -444,66 +444,17 @@ function addSplitsDetails(frame: ModalFrame, result: RaceResult, container: HTML
   }))
   details.body.append(hint, header, list)
 
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let paused = false
-  let overflowing = false
-  const stop = (): void => { clearTimeout(timer); timer = undefined }
-  const updateHint = (): void => {
-    hint.textContent = !overflowing ? `${splits.length} splits recorded`
-      : paused ? 'PAUSED · TAP TO RESUME' : 'AUTO-SCROLL · TAP TO PAUSE'
-    if (overflowing) {
-      list.setAttribute('role', 'button')
-      list.setAttribute('tabindex', '0')
-      list.setAttribute('aria-pressed', String(paused))
-      list.setAttribute('aria-label', paused ? 'Splits paused. Tap to resume.' : 'Splits auto-scrolling. Tap to pause.')
-    } else {
-      list.removeAttribute('role')
-      list.removeAttribute('tabindex')
-      list.removeAttribute('aria-pressed')
-      list.removeAttribute('aria-label')
-    }
-  }
-  const schedule = (): void => {
-    if (paused || !overflowing) return
-    timer = setTimeout(() => {
-      timer = undefined
-      if (!frame.overlay.isConnected || frame.overlay.firstElementChild !== detailsCard || paused) return
-      const bottom = list.scrollHeight - list.clientHeight
-      const step = list.firstElementChild?.getBoundingClientRect().height || 42
-      list.style.scrollBehavior = list.scrollTop >= bottom - 1 ? 'auto' : 'smooth'
-      list.scrollTop = list.scrollTop >= bottom - 1 ? 0 : Math.min(bottom, list.scrollTop + step)
-      schedule()
-    }, 2700)
-  }
-  const toggle = (): void => {
-    if (!overflowing) return
-    paused = !paused
-    stop()
-    updateHint()
-    schedule()
-  }
-  list.addEventListener('click', toggle)
-  list.addEventListener('keydown', event => {
-    if ((event.key === 'Enter' || event.key === ' ') && overflowing) {
-      event.preventDefault()
-      toggle()
-    }
-  })
+  const scroller = createSplitsScroller(list, hint, frame.overlay, detailsCard, splits.length)
 
   const openButton = button(`VIEW SPLITS · ${splits.length}`, 'open-race-splits', () => {
     frame.overlay.replaceChildren(detailsCard)
     frame.overlay.classList.add('results-splits-open')
     frame.overlay.dataset.modal = 'race-splits'
-    list.scrollTop = 0
-    overflowing = list.scrollHeight > list.clientHeight + 1
-    paused = typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    updateHint()
-    schedule()
+    scroller.start()
     closeButton.focus()
   }, 'button results-splits-action')
   const close = (): void => {
-    stop()
+    scroller.stop()
     frame.overlay.replaceChildren(summaryCard)
     frame.overlay.classList.remove('results-splits-open')
     frame.overlay.dataset.modal = 'results'
@@ -643,4 +594,62 @@ export function createCupFinalModal(cup: CircuitCup, finish: () => void, playerN
   appendChampionshipSummary(frame, cup, playerName)
   if (!archive || archive.retryable) frame.footer.append(button(archive ? 'Retry publication' : 'Finish Cup', 'next-cup-race', finish, 'button button-primary'))
   return frame.overlay
+}
+
+function createSplitsScroller(list: HTMLElement, hint: HTMLElement, overlay: HTMLElement, detailsCard: HTMLElement, count: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let paused = false
+  let overflowing = false
+  const stop = (): void => { clearTimeout(timer); timer = undefined }
+  const updateHint = (): void => {
+    hint.textContent = !overflowing ? `${count} splits recorded`
+      : paused ? 'PAUSED · TAP TO RESUME' : 'AUTO-SCROLL · TAP TO PAUSE'
+    if (overflowing) {
+      list.setAttribute('role', 'button')
+      list.setAttribute('tabindex', '0')
+      list.setAttribute('aria-pressed', String(paused))
+      list.setAttribute('aria-label', paused ? 'Splits paused. Tap to resume.' : 'Splits auto-scrolling. Tap to pause.')
+    } else {
+      list.removeAttribute('role')
+      list.removeAttribute('tabindex')
+      list.removeAttribute('aria-pressed')
+      list.removeAttribute('aria-label')
+    }
+  }
+  const schedule = (): void => {
+    if (paused || !overflowing) return
+    timer = setTimeout(() => {
+      timer = undefined
+      if (!overlay.isConnected || overlay.firstElementChild !== detailsCard || paused) return
+      const bottom = list.scrollHeight - list.clientHeight
+      const step = list.firstElementChild?.getBoundingClientRect().height || 42
+      list.style.scrollBehavior = list.scrollTop >= bottom - 1 ? 'auto' : 'smooth'
+      list.scrollTop = list.scrollTop >= bottom - 1 ? 0 : Math.min(bottom, list.scrollTop + step)
+      schedule()
+    }, 2700)
+  }
+  const toggle = (): void => {
+    if (!overflowing) return
+    paused = !paused
+    stop()
+    updateHint()
+    schedule()
+  }
+  list.addEventListener('click', toggle)
+  list.addEventListener('keydown', event => {
+    if ((event.key === 'Enter' || event.key === ' ') && overflowing) {
+      event.preventDefault()
+      toggle()
+    }
+  })
+
+  function start(): void {
+    list.scrollTop = 0
+    overflowing = list.scrollHeight > list.clientHeight + 1
+    paused = typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    updateHint()
+    schedule()
+  }
+  return { start, stop }
 }
