@@ -747,9 +747,9 @@ it('recovers a durable live reward after cleanup and rejects a malformed event o
   const respond = (extra: Record<string, unknown>) =>
     transport.mockResolvedValueOnce(new Response(JSON.stringify({ transaction, progress, ...extra })))
   respond({ event: null })
-  await expect(client.claimLiveEvent(id)).rejects.toThrow('Invalid live event claim receipt')
+  await expect(client.claimLiveEvent(id)).rejects.toThrow('Invalid cloud response.')
   respond({ transaction: { ...transaction, sourceId: 'event:other', id: 'paint:event:other' } })
-  await expect(client.claimLiveEvent(id)).rejects.toThrow('Invalid live event claim receipt')
+  await expect(client.claimLiveEvent(id)).rejects.toThrow('Invalid cloud response.')
   expect(client.snapshot()?.progress?.revision).toBe(1)
   for (let retry = 0; retry < 2; retry++) {
     respond({})
