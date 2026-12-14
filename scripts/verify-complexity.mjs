@@ -23,6 +23,9 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
+  'src/application/appController.ts',
+  'src/application/appControllerComposition.ts',
+  'src/application/appControllerDependencies.ts',
   'src/application/progression/cloudHttp.ts',
   'src/ui/screens/raceHud.ts',
   'src/ui/screens/raceHudControls.ts',
@@ -65,11 +68,11 @@ const strictQualityPaths = [
   'src/application/progression/cloudMarketplaceClient.ts',
   'src/application/progression/cloudRankedClient.ts',
   'src/application/progression/cloudCupClient.ts',
-  'src/application/progression/cloudSocialClient.ts',
   'src/application/progression/cloudStorageClient.ts',
   'src/application/progression/personalSyncManifest.ts',
   'src/application/progression/personalSyncRun.ts',
   'src/application/progression/personalSyncTrackMerge.ts',
+  'src/application/progression/cloudSocialClient.ts',
 ]
 
 function sourceFiles(paths = []) {
