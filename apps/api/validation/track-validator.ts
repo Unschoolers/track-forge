@@ -1,3 +1,4 @@
+import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
@@ -78,4 +79,10 @@ export async function extractRetiredReplay(source: string, target: string, owner
   const content = from.signedChallengeSource ?? from.signedSource
   if (!content || origin.owner !== owner) return { valid: false as const }
   return { valid: true as const, proof, replay: { messageId: origin.id, content } }
+}
+
+/** Reuse the same race-ready import validation; emit only public frozen course data. */
+export async function prepareCupCourse(content: string, id: string) {
+  const result = await validateTrack(content)
+  return result.valid ? { valid: true as const, content: JSON.stringify(freezeCupCourse(result.track, id)) } : result
 }
