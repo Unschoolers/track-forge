@@ -40,7 +40,9 @@ async function readReceipt(config: ApiConfig, identity: PracticeIdentity): Promi
   const id = receiptId(identity)
   let row: PracticeReceipt | undefined
   try {
-    row = (await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, partition).read<PracticeReceipt>())).resource
+    const response = await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, partition).read<PracticeReceipt>())
+    if (response.statusCode === 404 && response.resource === undefined) return undefined
+    row = response.resource
   } catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
   if (!row || row.id !== id || row.userId !== partition || row.kind !== 'admin-cup-practice-receipt' ||
       row.schemaVersion !== 1 || row.ttl !== -1 || row.draftId !== identity.draftId || row.revision !== identity.revision ||
