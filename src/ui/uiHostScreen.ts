@@ -51,41 +51,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
   const home = () => context.controller.dispatch({ type: 'go-home' })
   const openLibrary = (purpose: 'edit' | 'race') => context.controller.dispatch({ type: 'open-track-library', purpose })
   if (state.mode === 'home') {
-    const screen = createHomeScreen(state, {
-          edit: () => openLibrary('edit'),
-          race: () => openLibrary('race'),
-          discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
-          nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
-          raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
-          cup: () => context.controller.dispatch({ type: 'open-cup' }),
-          resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
-          quests: () => context.controller.dispatch({ type: 'open-quests' }),
-          career: () => context.controller.dispatch({ type: 'open-career' }),
-          inbox: context.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
-          friends: context.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
-          unreadInbox: context.unreadInbox,
-          garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
-          placeRacer: placement => {
-            const preferences = context.controller.snapshot().preferences
-            const avatarPlacements = normalizeAvatarPlacements({ home: placement })
-            context.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
-            return context.controller.snapshot().preferences.avatarPlacements === avatarPlacements
-          },
-          options: () =>
-            context.controller.dispatch({
-              type: 'open-options',
-              returnTo: 'home',
-              ...(homeSyncStatus(context.runtime) === 'error' ? { tab: 'profile' as const } : {}),
-            }),
-          updates: context.availableUpdate ? () =>
-            context.controller.dispatch({
-              type: 'open-options',
-              returnTo: 'home',
-              tab: 'updates',
-            }) : undefined,
-        })
-    bindHomeSyncStatus(screen, context)
-    return screen
+    return createHostHomeScreen(state, context, openLibrary)
   } else if (state.mode === 'editor') {
     const geometry = context.runtime.geometry.get({
       routeKind: state.editor.routeKind,
@@ -161,4 +127,46 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
     context.setCleanup(() => raceHud.destroy())
     return raceHud.element
   }
+}
+
+function createHostHomeScreen(
+  state: AppSnapshot,
+  context: ScreenContext,
+  openLibrary: (purpose: 'edit' | 'race') => void,
+): HTMLElement {
+  const screen = createHomeScreen(state, {
+        edit: () => openLibrary('edit'),
+        race: () => openLibrary('race'),
+        discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
+        nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
+        raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
+        cup: () => context.controller.dispatch({ type: 'open-cup' }),
+        resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
+        quests: () => context.controller.dispatch({ type: 'open-quests' }),
+        career: () => context.controller.dispatch({ type: 'open-career' }),
+        inbox: context.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
+        friends: context.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
+        unreadInbox: context.unreadInbox,
+        garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
+        placeRacer: placement => {
+          const preferences = context.controller.snapshot().preferences
+          const avatarPlacements = normalizeAvatarPlacements({ home: placement })
+          context.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
+          return context.controller.snapshot().preferences.avatarPlacements === avatarPlacements
+        },
+        options: () =>
+          context.controller.dispatch({
+            type: 'open-options',
+            returnTo: 'home',
+            ...(homeSyncStatus(context.runtime) === 'error' ? { tab: 'profile' as const } : {}),
+          }),
+        updates: context.availableUpdate ? () =>
+          context.controller.dispatch({
+            type: 'open-options',
+            returnTo: 'home',
+            tab: 'updates',
+          }) : undefined,
+      })
+  bindHomeSyncStatus(screen, context)
+  return screen
 }
