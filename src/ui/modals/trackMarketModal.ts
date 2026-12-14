@@ -8,7 +8,7 @@ import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { TrackValidationResult } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { classifyGhostDuration, isTrackTag, TRACK_TAGS } from '@/domain/track/trackDiscovery'
+import { classifyGhostDuration, TRACK_TAGS } from '@/domain/track/trackDiscovery'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
@@ -16,6 +16,7 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import { formatRaceTime } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
 import { createTrackSummary } from '@/ui/components/trackSummary'
+import { createMarketFilters, createMarketSearch } from './trackMarketFilters'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Track marketplace is unavailable.'
@@ -35,11 +36,6 @@ function statusLine(): HTMLParagraphElement {
 function formatGhostTime(seconds: number): string {
   const durationClass = classifyGhostDuration(seconds)
   return durationClass === 'unknown' ? 'Time unavailable' : formatRaceTime(seconds) + ' · ' + durationClass
-}
-
-function normalizeSearch(value: string): string {
-  const trimmed = value.trim()
-  return /^[#]?[0-9a-z]{5}$/i.test(trimmed) ? trimmed.replace(/^#/, '').toUpperCase() : trimmed
 }
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
@@ -108,13 +104,19 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     cursor = page.cursor
     status.textContent = items.length ? '' : cursor ? 'No tracks on this page. Tap Next to continue.' : searchQuery ? 'No circuits or creators match your search.' : 'No public tracks yet.'
   }
+  function resetCatalog(): void {
+    cursor = undefined
+    resetPagination()
+    items.length = 0
+  }
+  function resetPagination(): void {
+    pageIndex = 0
+    pageStarts = [undefined]
+  }
   const changeCreator = (next: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined) => {
     if (busy || !current()) return
     creator = next
-    cursor = undefined
-    pageIndex = 0
-    pageStarts = [undefined]
-    items.length = 0
+    resetCatalog()
     frame.body.scrollTop = 0
     run(() => load())
   }
@@ -125,10 +127,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const changeSort = (next: PublicTrackSort) => {
     if (busy || sort === next) return
     sort = next
-    cursor = undefined
-    pageIndex = 0
-    pageStarts = [undefined]
-    items.length = 0
+    resetCatalog()
     run(() => load())
   }
   const top = button('Top', 'market-sort-top', () => changeSort('top'), 'setup-choice')
@@ -136,8 +135,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   tabs.append(top, latest)
   const refresh = iconAction('Refresh circuits', 'refresh', 'market-list', () => run(async () => {
     await load()
-    pageIndex = 0
-    pageStarts = [undefined]
+    resetPagination()
   }), 'track-library-search-toggle')
   const pageLabel = element('span', 'market-page-label')
   const previous = createMenuAction('Previous', 'market-previous', () => run(async () => {
@@ -157,141 +155,18 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const pagination = createUiSurface('nav', 'market-pagination')
   pagination.setAttribute('aria-label', 'Marketplace pages')
   pagination.append(previous, pageLabel, more)
-  const search = element('input', 'track-library-search')
-  search.type = 'search'
-  search.id = 'market-search'
-  search.dataset.action = 'market-search-input'
-  search.placeholder = 'Search name, creator, or code'
-  search.setAttribute('aria-label', 'Search public tracks')
-  search.maxLength = 128
-  search.hidden = true
-  const applySearch = () => {
-    if (busy || !current()) return
-    const next = normalizeSearch(search.value)
-    if (searchQuery === next) return
+  const search = createMarketSearch(next => {
+    if (busy || !current() || searchQuery === next) return
     searchQuery = next
-    cursor = undefined
-    pageIndex = 0
-    pageStarts = [undefined]
-    items.length = 0
+    resetCatalog()
     run(() => load())
-  }
-  const searchToggle = iconAction('Search circuits', 'search', 'market-search-toggle', () => {
-    if (busy) return
-    search.hidden = !search.hidden
-    updateSearchToggle()
-    if (!search.hidden) search.focus()
-    else {
-      search.value = ''
-      applySearch()
-      searchToggle.focus()
-    }
-  }, 'track-library-search-toggle')
-  const updateSearchToggle = () => {
-    const label = search.hidden ? 'Search circuits' : 'Close search'
-    searchToggle.setAttribute('aria-expanded', String(!search.hidden))
-    searchRow.hidden = search.hidden
-    searchToggle.setAttribute('aria-label', label)
-    searchToggle.title = label
-  }
-  searchToggle.setAttribute('aria-controls', search.id)
-  search.addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      applySearch()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      searchToggle.click()
-    }
-  })
-  search.addEventListener('search', applySearch)
-  search.addEventListener('change', applySearch)
-  const searchSubmit = createMenuAction('Search', 'market-search-submit', applySearch)
-  searchSubmit.classList.add('market-search-submit')
-  const searchRow = element('div', 'market-search-row')
-  searchRow.append(search, searchSubmit)
-  updateSearchToggle()
-  const filterControls = element('div', 'market-filters')
-  filterControls.id = 'market-filters'
-  filterControls.hidden = true
-  const filterToggle = iconAction('Filters', 'filter', 'market-filter-toggle', () => {
-    if (busy) return
-    filterControls.hidden = !filterControls.hidden
-    filterToggle.setAttribute('aria-expanded', String(!filterControls.hidden))
-  }, 'track-library-search-toggle market-filter-toggle')
-  filterToggle.setAttribute('aria-controls', filterControls.id)
-  filterToggle.setAttribute('aria-expanded', 'false')
-  const environmentFilter = element('select', 'market-filter')
-  environmentFilter.dataset.action = 'market-filter-environment'
-  environmentFilter.setAttribute('aria-label', 'Filter by environment')
-  for (const [value, label] of [['', 'All environments'], ['grass', 'Grass'], ['cityscape', 'Cityscape'], ['desert', 'Desert'], ['kids-room', 'Kids’ Room']] as const) {
-    const option = element('option', '', label)
-    option.value = value
-    environmentFilter.append(option)
-  }
-  const durationFilter = element('select', 'market-filter')
-  durationFilter.dataset.action = 'market-filter-duration'
-  durationFilter.setAttribute('aria-label', 'Filter by creator ghost time')
-  for (const [value, label] of [['', 'Any ghost time'], ['short', 'Short · under 60 sec'], ['medium', 'Medium · 60–180 sec'], ['long', 'Long · over 180 sec']] as const) {
-    const option = element('option', '', label)
-    option.value = value
-    durationFilter.append(option)
-  }
-  const tagFilter = element('details', 'market-tag-filter')
-  const tagSummary = element('summary', '', 'Any tag')
-  tagFilter.append(tagSummary)
-  const tagOptions = element('div', 'market-tag-options')
-  const selectedTags = new Set<string>()
-  for (const tag of TRACK_TAGS) {
-    const label = element('label', 'market-tag-option')
-    const checkbox = element('input')
-    checkbox.type = 'checkbox'
-    checkbox.value = tag.id
-    checkbox.dataset.action = 'market-filter-tag-' + tag.id
-    label.append(checkbox, element('span', '', tag.label))
-    tagOptions.append(label)
-  }
-  tagFilter.append(tagOptions)
-  const syncTagControls = () => {
-    tagSummary.textContent = selectedTags.size ? 'Tags · ' + selectedTags.size : 'Any tag'
-    tagOptions.querySelectorAll<HTMLInputElement>('input').forEach(input => {
-      input.disabled = busy || (!input.checked && selectedTags.size >= 3)
-    })
-  }
-  const applyFilters = () => {
-    if (busy || !current()) return
-    const duration = durationFilter.value
-    const tags = [...selectedTags].filter(isTrackTag)
-    const next: PublicTrackFilters = {
-      ...(environmentFilter.value ? { environment: environmentFilter.value } : {}),
-      ...(duration === 'short' || duration === 'medium' || duration === 'long' ? { duration } : {}),
-      ...(tags.length ? { tag: tags } : {}),
-    }
-    if (JSON.stringify(filters) === JSON.stringify(next)) return
+  }, () => busy)
+  const filterControls = createMarketFilters(next => {
+    if (busy || !current() || JSON.stringify(filters) === JSON.stringify(next)) return
     filters = next
-    const active = Object.keys(filters).length > 0
-    filterToggle.classList.toggle('active', active)
-    filterToggle.setAttribute('aria-label', active ? 'Filters active' : 'Filters')
-    cursor = undefined
-    pageIndex = 0
-    pageStarts = [undefined]
-    items.length = 0
+    resetCatalog()
     run(() => load())
-  }
-  environmentFilter.addEventListener('change', applyFilters)
-  durationFilter.addEventListener('change', applyFilters)
-  tagOptions.addEventListener('change', event => {
-    const checkbox = event.target
-    if (!(checkbox instanceof HTMLInputElement)) return
-    if (checkbox.checked && selectedTags.size >= 3) { checkbox.checked = false; return }
-    if (isTrackTag(checkbox.value)) {
-      checkbox.checked ? selectedTags.add(checkbox.value) : selectedTags.delete(checkbox.value)
-      syncTagControls()
-      applyFilters()
-    }
-  })
-  filterControls.append(environmentFilter, durationFilter, tagFilter)
+  }, () => busy)
   const manageBlocked = createMenuAction('Blocked creators', 'market-blocked-creators', () => {
     if (busy) return
     if (blockedCreators) { blockedCreators = undefined; render(); return }
@@ -301,7 +176,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       status.textContent = ''
     })
   })
-  toolbar.append(tabs, refresh, searchToggle, filterToggle, searchRow, filterControls)
+  toolbar.append(tabs, refresh, search.toggle, filterControls.toggle, search.row, filterControls.root)
   frame.body.append(toolbar, creatorScope, status, list, pagination)
   // Block management is secondary to browsing, but remains available even on an empty catalog.
   if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) {
@@ -418,8 +293,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         items.length = 0
         safetyItem = undefined
         reportKind = undefined
-        pageIndex = 0
-        pageStarts = [undefined]
+        resetPagination()
         await load()
         if (blockedCreators && marketClient.listBlockedCreators) blockedCreators = await marketClient.listBlockedCreators()
         status.textContent = 'Creator blocked. Open Community safety below the tracks to unblock.'
@@ -433,19 +307,14 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     creatorScope.hidden = !creator
     creatorLabel.textContent = creator ? 'Circuits by ' + creator.author : ''
     clearCreator.disabled = busy
-    search.disabled = busy
-    searchToggle.disabled = busy
-    searchSubmit.disabled = busy
-    environmentFilter.disabled = busy
-    durationFilter.disabled = busy
-    tagFilter.querySelectorAll<HTMLInputElement>('input').forEach(input => { input.disabled = busy || (!input.checked && selectedTags.size >= 3) })
-    searchRow.hidden = search.hidden
+    search.update(busy)
+    filterControls.update(busy, Object.keys(filters).length > 0)
     for (const [control, key] of [[top, 'top'], [latest, 'new']] as const) {
       control.classList.toggle('active', sort === key)
       control.setAttribute('aria-pressed', String(sort === key))
       control.disabled = busy
     }
-    refresh.disabled = filterToggle.disabled = busy
+    refresh.disabled = busy
     manageBlocked.disabled = busy
     manageBlocked.setAttribute('aria-expanded', String(Boolean(blockedCreators)))
     blockedPanel.hidden = !blockedCreators
@@ -458,8 +327,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           if (!marketClient.unblockPublicCreator || !marketClient.listBlockedCreators) throw new Error('Blocked creators unavailable.')
           await marketClient.unblockPublicCreator(creator.key)
           blockedCreators = await marketClient.listBlockedCreators()
-          pageIndex = 0
-          pageStarts = [undefined]
+          resetPagination()
           await load()
           status.textContent = 'Creator unblocked.'
         }))
@@ -480,8 +348,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
         if (downloaded.revision !== item.revision) {
           await load()
-          pageIndex = 0
-          pageStarts = [undefined]
+          resetPagination()
           frame.body.scrollTop = 0
           refreshCatalog()
           status.textContent = 'Circuit updated. Review the refreshed listing before trying again.'
@@ -550,8 +417,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         // Top is server-ranked, not a client sort of a partially loaded page.
         if (sort === 'top') {
           await load()
-          pageIndex = 0
-          pageStarts = [undefined]
+          resetPagination()
         } else status.textContent = ''
       }), 'setup-choice market-vote')
       control.setAttribute('aria-label', (value === 1 ? 'Upvote ' : 'Downvote ') + item.name)
