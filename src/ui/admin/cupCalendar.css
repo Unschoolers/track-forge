@@ -1,0 +1,15 @@
+.admin-calendar-grid {
+  display: grid;
+  gap: .65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+.admin-calendar-slot {
+  display: grid;
+  min-width: 0;
+  gap: .35rem;
+  padding: .85rem;
+}
+.admin-calendar-slot h3, .admin-calendar-slot p { margin: 0; overflow-wrap: anywhere; }
+.admin-calendar-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.admin-calendar-warning { color: var(--color-text); border-inline-start: 2px solid var(--tf-accent); padding-inline-start: .5rem; }
+.admin-calendar-slot .tf-menu-action { margin-block-start: .4rem; }

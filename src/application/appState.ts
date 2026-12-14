@@ -113,6 +113,8 @@ export interface AppSnapshot {
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
   readonly weeklyCupLoading?: boolean
+  readonly weeklyCupMenu?: { readonly week: number; readonly status: 'loading' | 'unavailable' } |
+    { readonly week: number; readonly status: 'ready'; readonly configuration: WeeklyCupConfiguration; readonly courses: readonly Track[] } | undefined
   readonly newTimeMedal?: TimeMedal | null
   readonly mode: AppMode
   readonly paused: boolean

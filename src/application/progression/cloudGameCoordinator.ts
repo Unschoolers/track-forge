@@ -221,7 +221,10 @@ export class CloudGameCoordinator {
       if (this.dependencies.isDestroyed() || cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
       const cached = this.liveEvents
       if (cached?.owner === owner && cached.epoch === epoch) {
-        this.liveEvents = { ...cached, events: cached.events.map(item => item.id === event.id ? event : item) }
+        const events = event
+          ? cached.events.map(item => item.id === eventId ? event : item)
+          : cached.events.filter(item => item.id !== eventId)
+        this.liveEvents = { ...cached, events }
       }
       if (this.state.overlay.type === 'quests') {
         const receipt = PAINT_IDS.flatMap(color => {
