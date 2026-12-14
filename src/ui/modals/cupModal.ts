@@ -165,7 +165,7 @@ type CupModalContext = ReturnType<typeof cupMenuContent> & {
   actions: CupMenuActions
   rewardContext: CupRewardContext | undefined
   customLineup: readonly string[]
-  checkpoint: CircuitCup | undefined
+  checkpoint: CircuitCup | null | undefined
   findTrack: (id: string) => Track | undefined
   preview: (id: string | undefined) => SVGSVGElement | undefined
   destination: (target: CupMenuView, description: string, ids?: readonly string[]) => HTMLButtonElement
