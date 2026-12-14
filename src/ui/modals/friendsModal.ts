@@ -39,32 +39,16 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
   const frame = createModalFrame('Friends', '', close, 'inbox-modal friends-modal')
   const abort = new AbortController()
   const alive = () => !abort.signal.aborted && access.current()
-  const form = element('form', 'name-form friends-search')
-  const label = element('label', 'name-label', 'Add a friend')
-  const input = element('input', 'name-input')
-  input.id = 'friend-search-name'
-  input.maxLength = 24
-  input.autocomplete = 'off'
-  input.placeholder = 'Exact player name'
-  label.htmlFor = input.id
-  const status = element('p', 'inbox-status', 'Loading friends…')
-  status.setAttribute('role', 'status')
-  const list = createUiSurface('section', 'inbox-list', 'dense')
-  list.setAttribute('aria-label', 'Friends and requests')
+  const { form, input, status, list, search, request, refresh, summary } = createFriendsControls(frame, {
+    find: () => { void find() }, send: () => { void send() }, refresh: () => { void run(load) },
+  })
   let busy = false
   let found: string | undefined
-  const search = button('Find', 'friends-find', () => { void find() })
-  const request = button('Send friend request', 'friends-request', () => { void send() }, 'button button-primary')
-  const refresh = button('Refresh', 'friends-refresh', () => { void run(load) })
-  const searchRow = element('div', 'friends-search-row')
-  searchRow.append(input, search)
-  form.append(label, searchRow, request)
-  const toolbar = element('div', 'friends-toolbar')
-  const summary = element('h3', 'setup-label', 'My friends')
-  toolbar.append(summary, refresh)
-  frame.body.append(toolbar, list, status)
-  frame.footer.append(form)
-  let expanded: string | undefined
+  const friendRows = createFriendsListRenderer(list, summary, {
+    act,
+    canChallenge: () => Boolean(access.challenge),
+    challenge: friend => { if (alive() && !busy) access.challenge?.(friend) },
+  })
   function controls(): void {
     input.disabled = busy
     search.disabled = busy || !normalizeDisplayName(input.value)
@@ -114,16 +98,67 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       if (alive()) await load()
     })
   }
-  function renderIdentity(friend: Friend): HTMLElement {
-    const identity = element('div', 'friends-identity')
-    const avatar = createRacerPortrait(friend.name, friend.avatar)
-    avatar.classList.add('friends-avatar')
-    const details = element('div', 'friends-details')
-    details.append(element('h3', 'inbox-title', friend.name), element('p', 'inbox-description', activity(friend)))
-    identity.append(avatar, details)
-    return identity
+  async function load(): Promise<void> {
+    const items = await access.list(abort.signal)
+    if (!alive()) return
+    friendRows.render(items)
+    status.textContent = ''
   }
+  input.addEventListener('input', () => { found = undefined; controls() })
+  form.addEventListener('submit', event => { event.preventDefault(); void find() })
+  controls()
+  const refreshOnForeground = () => {
+    if (document.visibilityState === 'visible' && !found) void run(load)
+  }
+  document.addEventListener('visibilitychange', refreshOnForeground, { signal: abort.signal })
+  void run(load)
+  return { element: frame.overlay, dispose: () => abort.abort() }
+}
 
+function createFriendsControls(frame: ReturnType<typeof createModalFrame>, actions: { find: () => void; send: () => void; refresh: () => void }) {
+  const form = element('form', 'name-form friends-search')
+  const label = element('label', 'name-label', 'Add a friend')
+  const input = element('input', 'name-input')
+  input.id = 'friend-search-name'
+  input.maxLength = 24
+  input.autocomplete = 'off'
+  input.placeholder = 'Exact player name'
+  label.htmlFor = input.id
+  const status = element('p', 'inbox-status', 'Loading friends…')
+  status.setAttribute('role', 'status')
+  const list = createUiSurface('section', 'inbox-list', 'dense')
+  list.setAttribute('aria-label', 'Friends and requests')
+  const search = button('Find', 'friends-find', actions.find)
+  const request = button('Send friend request', 'friends-request', actions.send, 'button button-primary')
+  const refresh = button('Refresh', 'friends-refresh', actions.refresh)
+  const searchRow = element('div', 'friends-search-row')
+  searchRow.append(input, search)
+  form.append(label, searchRow, request)
+  const toolbar = element('div', 'friends-toolbar')
+  const summary = element('h3', 'setup-label', 'My friends')
+  toolbar.append(summary, refresh)
+  frame.body.append(toolbar, list, status)
+  frame.footer.append(form)
+  return { form, input, status, list, search, request, refresh, summary }
+}
+
+function renderIdentity(friend: Friend): HTMLElement {
+  const identity = element('div', 'friends-identity')
+  const avatar = createRacerPortrait(friend.name, friend.avatar)
+  avatar.classList.add('friends-avatar')
+  const details = element('div', 'friends-details')
+  details.append(element('h3', 'inbox-title', friend.name), element('p', 'inbox-description', activity(friend)))
+  identity.append(avatar, details)
+  return identity
+}
+
+
+function createFriendsListRenderer(list: HTMLElement, summary: HTMLElement, callbacks: {
+  act: (friend: Friend, action: FriendAction) => void
+  canChallenge: () => boolean
+  challenge: (friend: Friend) => void
+}) {
+  let expanded: string | undefined
   function renderRow(friend: Friend): HTMLElement {
     const row = createUiSurface('article', 'inbox-row friends-row', 'dense')
     const main = element('div', 'friends-row-main')
@@ -154,43 +189,32 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       more.focus()
     })
     if (friend.state === 'incoming') {
-      actions.append(button('Accept', `friend-accept-${friend.id}`, () => act(friend, 'accept'), 'button button-primary'),
-        button('Decline', `friend-decline-${friend.id}`, () => act(friend, 'decline')))
+      actions.append(button('Accept', `friend-accept-${friend.id}`, () => callbacks.act(friend, 'accept'), 'button button-primary'),
+        button('Decline', `friend-decline-${friend.id}`, () => callbacks.act(friend, 'decline')))
     } else {
-      if (friend.state === 'accepted' && access.challenge)
-        actions.append(button('Challenge', `friend-challenge-${friend.id}`, () => { if (alive() && !busy) access.challenge?.(friend) }, 'button button-primary'))
-      secondary.append(button(friend.state === 'outgoing' ? 'Cancel request' : 'Remove friend', `friend-remove-${friend.id}`, () => act(friend, 'remove')))
+      if (friend.state === 'accepted' && callbacks.canChallenge())
+        actions.append(button('Challenge', `friend-challenge-${friend.id}`, () => callbacks.challenge(friend), 'button button-primary'))
+      secondary.append(button(friend.state === 'outgoing' ? 'Cancel request' : 'Remove friend', `friend-remove-${friend.id}`, () => callbacks.act(friend, 'remove')))
     }
-    secondary.append(button('Block player', `friend-block-${friend.id}`, () => act(friend, 'block'), 'button button-danger'))
+    secondary.append(button('Block player', `friend-block-${friend.id}`, () => callbacks.act(friend, 'block'), 'button button-danger'))
     actions.append(more)
     main.append(actions)
     row.append(main, secondary)
     return row
   }
-  async function load(): Promise<void> {
-    const items = await access.list(abort.signal)
-    if (!alive()) return
+  function render(items: readonly Friend[]): void {
     list.replaceChildren()
     expanded = undefined
     const accepted = items.filter(friend => friend.state === 'accepted')
     summary.textContent = `My friends (${accepted.length})`
     if (accepted.length) list.append(...accepted.map(renderRow))
     else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer below.'))
-    if (!access.challenge && accepted.length)
+    if (!callbacks.canChallenge() && accepted.length)
       list.append(element('p', 'modal-subtitle', 'Challenge requires a saved ghost. Choose a track with one to start a challenge.'))
     for (const [state, title] of [['incoming', 'Friend requests'], ['outgoing', 'Sent requests']] as const) {
       const group = items.filter(friend => friend.state === state)
       if (group.length) list.append(element('h3', 'setup-label', `${title} (${group.length})`), ...group.map(renderRow))
     }
-    status.textContent = ''
   }
-  input.addEventListener('input', () => { found = undefined; controls() })
-  form.addEventListener('submit', event => { event.preventDefault(); void find() })
-  controls()
-  const refreshOnForeground = () => {
-    if (document.visibilityState === 'visible' && !found) void run(load)
-  }
-  document.addEventListener('visibilitychange', refreshOnForeground, { signal: abort.signal })
-  void run(load)
-  return { element: frame.overlay, dispose: () => abort.abort() }
+  return { render }
 }
