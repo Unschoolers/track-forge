@@ -1,7 +1,7 @@
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { setHiddenIfChanged, setTextIfChanged } from './raceHudDom'
 
-export function createRaceHudFps(fps: HTMLElement, showFps: boolean) {
+export function createRaceHudFps(fps: HTMLElement, showFps: () => boolean) {
   let fpsAnimationFrame: number | undefined
   let fpsWindowStartedAt: number | undefined
   let fpsFrames = 0
@@ -28,7 +28,7 @@ export function createRaceHudFps(fps: HTMLElement, showFps: boolean) {
     fpsAnimationFrame = window.requestAnimationFrame(sampleFps)
   }
   const updateFpsSampling = (phase: RaceSessionSnapshot['telemetry']['phase'], paused: boolean): void => {
-    const shouldSampleFps = showFps && phase === 'running' && !paused && !document.hidden
+    const shouldSampleFps = showFps() && phase === 'running' && !paused && !document.hidden
     setHiddenIfChanged(fps, !shouldSampleFps)
     if (shouldSampleFps !== fpsActive) {
       fpsActive = shouldSampleFps
