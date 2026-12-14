@@ -17,7 +17,7 @@ type RewardServerTiming = Partial<Record<typeof rewardTimingMetrics[number], num
 export function readServerTiming<T extends string>(header: string | null, metrics: readonly T[]): Partial<Record<T, number>> {
   const result: Partial<Record<T, number>> = {}
   for (const metric of metrics) {
-    const value = header?.split(',').find(part => part.trim().startsWith(metric + ';dur='))?.trim().slice(metric.length + 5)
+    const value = header?.split(',').find(part => part.trim().startsWith(`${metric};dur=`))?.trim().slice(metric.length + 5)
     if (value === undefined || !/^\d{1,7}$/.test(value)) continue
     result[metric] = Number(value)
   }
@@ -133,6 +133,42 @@ function personalSyncDiagnostic(path: string, route: string, method: string): Pi
     : query.has('id') ? 'download' : 'list'
   return { ...(syncKind ? { syncKind } : {}), syncOperation }
 }
+interface CloudAttemptMetadata {
+  status: number | null
+  serverMs?: RewardServerTiming
+  rewardFailureStage?: RewardFailureStage
+}
+
+type ResponseDecoder<T> = (response: Response) => Promise<T>
+type ErrorReader = (response: Response) => Promise<Error | undefined>
+type AttemptRecorder = (attempt: number, status: number | null, category: CloudHttpDiagnostic['category'],
+  nextRetryAt: number | null, metadata: CloudAttemptMetadata) => void
+
+interface CloudRequest<T> {
+  readonly path: string
+  readonly init: RequestInit
+  readonly decode: ResponseDecoder<T>
+  readonly readError: ErrorReader | undefined
+}
+
+interface RetryContext {
+  readonly parents: readonly (AbortSignal | undefined)[]
+  readonly maxAttempts: number
+  readonly record: AttemptRecorder
+}
+
+function readAttemptMetadata(response: Response, route: string, metadata: CloudAttemptMetadata): void {
+  metadata.status = response.status
+  if (route !== 'rewards/reconcile') return
+  if (!response.ok) {
+    const stage = response.headers.get(REWARD_FAILURE_HEADER)
+    const failureStage = REWARD_FAILURE_STAGES.find(value => value === stage)
+    if (failureStage !== undefined) metadata.rewardFailureStage = failureStage
+  }
+  const timing = readServerTiming(response.headers.get('Server-Timing'), rewardTimingMetrics)
+  if (Object.keys(timing).length) metadata.serverMs = timing
+}
+
 export class CloudHttpTransport {
   private recent: CloudHttpDiagnostic[] = []
   private lastSuccessAt: number | null = null
@@ -153,71 +189,87 @@ export class CloudHttpTransport {
   reset() { ++this.epoch; this.recent = []; this.lastSuccessAt = null }
   diagnostics(): CloudHttpDiagnostics { return { recent: [...this.recent], lastSuccessAt: this.lastSuccessAt } }
 
-  async send<T>(path: string, init: RequestInit, decode: (response: Response) => Promise<T>,
-    signals: readonly (AbortSignal | undefined)[] = [], readError?: (response: Response) => Promise<Error | undefined>): Promise<T> {
+  async send<T>(path: string, init: RequestInit, decode: ResponseDecoder<T>,
+    signals: readonly (AbortSignal | undefined)[] = [], readError?: ErrorReader): Promise<T> {
     const method = (init.method ?? 'GET').toUpperCase()
-    const maxAttempts = ['GET', 'HEAD'].includes(method) ? this.maxAttempts : 1
     const route = safeRoute(path)
+    const context: RetryContext = {
+      parents: [...signals, init.signal ?? undefined],
+      maxAttempts: ['GET', 'HEAD'].includes(method) ? this.maxAttempts : 1,
+      record: this.createRecorder(path, route, method),
+    }
+    const request: CloudRequest<T> = { path, init, decode, readError }
+    for (let attempt = 1; ; attempt++) {
+      const metadata: CloudAttemptMetadata = { status: null }
+      try {
+        const result = await this.performAttempt(request, context.parents, route, metadata)
+        for (const signal of context.parents) signal?.throwIfAborted()
+        context.record(attempt, metadata.status, 'success', null, metadata)
+        return result
+      } catch (error) {
+        await this.retryFailure(context, attempt, metadata, error)
+      }
+    }
+  }
+
+  private createRecorder(path: string, route: string, method: string): AttemptRecorder {
     const syncDiagnostic = personalSyncDiagnostic(path, route, method)
     const started = this.now()
     const epoch = this.epoch
-    let serverMs: RewardServerTiming | undefined
-    let rewardFailureStage: RewardFailureStage | undefined
-    const record = (attempts: number, status: number | null, category: CloudHttpDiagnostic['category'], nextRetryAt: number | null) => {
+    return (attempts, status, category, nextRetryAt, metadata) => {
       if (epoch !== this.epoch) return
       const at = this.now()
+      const { serverMs, rewardFailureStage } = metadata
       this.recent = [...this.recent.slice(-15), { route, ...syncDiagnostic, method, attempts, status, category,
         durationMs: Math.max(0, at - started), ...(serverMs ? { serverMs } : {}), ...(rewardFailureStage ? { rewardFailureStage } : {}), nextRetryAt, at }]
       if (category === 'success') this.lastSuccessAt = at
     }
-    const parents = [...signals, init.signal ?? undefined]
-    for (let attempt = 1; ; attempt++) {
-      let status: number | null = null
-      serverMs = undefined
-      rewardFailureStage = undefined
-      try {
-        const result = await withCloudDeadline(parents, this.timeoutMs, async signal => {
-          let response: Response
-          try {
-            response = await this.fetcher.call(globalThis, `${this.baseUrl.replace(/\/$/, '')}/trackforge/${path}`, {
-              ...init, signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
-            })
-          } catch (error) {
-            signal.throwIfAborted()
-            if (error instanceof CloudHttpError) throw error
-            throw new CloudHttpError('network', null, null, { cause: error })
-          }
-          signal.throwIfAborted()
-          status = response.status
-          if (route === 'rewards/reconcile') {
-            if (!response.ok) {
-              const stage = response.headers.get(REWARD_FAILURE_HEADER)
-              rewardFailureStage = REWARD_FAILURE_STAGES.find(value => value === stage)
-            }
-            const timing = readServerTiming(response.headers.get('Server-Timing'), rewardTimingMetrics)
-            if (Object.keys(timing).length) serverMs = timing
-          }
-          return this.decodeResponse(response, signal, decode, readError)
-        })
-        for (const signal of parents) signal?.throwIfAborted()
-        record(attempt, status, 'success', null)
-        return result
-      } catch (error) {
-        const aborted = parents.find(signal => signal?.aborted)
-        if (aborted) { record(attempt, status, 'cancelled', null); throw abortReason(aborted) }
-        if (!(error instanceof CloudHttpError)) { record(attempt, status, 'invalid-payload', null); throw error }
-        const backoff = Math.round(250 * 2 ** (attempt - 1) * (0.75 + this.random() * 0.5))
-        const wait = Math.max(backoff, (error.retryAt ?? 0) - this.now())
-        const retry = transient(error) && attempt < maxAttempts && wait <= 3_000
-        record(attempt, error.status ?? status, error.category, retry ? this.now() + wait : error.retryAt)
-        if (!retry) throw error
-        try {
-          await withCloudDeadline(parents, wait + 1_000, signal => this.sleep(wait, signal))
-        } catch (sleepError) {
-          record(attempt, error.status ?? status, parents.some(signal => signal?.aborted) ? 'cancelled' : 'timeout', null)
-          throw sleepError
-        }
-      }
+  }
+
+  private async fetchResponse(path: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+    try {
+      return await this.fetcher.call(globalThis, `${this.baseUrl.replace(/\/$/, '')}/trackforge/${path}`, {
+        ...init, signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
+      })
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof CloudHttpError) throw error
+      throw new CloudHttpError('network', null, null, { cause: error })
+    }
+  }
+
+  private performAttempt<T>(request: CloudRequest<T>, parents: RetryContext['parents'],
+    route: string, metadata: CloudAttemptMetadata): Promise<T> {
+    return withCloudDeadline(parents, this.timeoutMs, async signal => {
+      const response = await this.fetchResponse(request.path, request.init, signal)
+      signal.throwIfAborted()
+      readAttemptMetadata(response, route, metadata)
+      return this.decodeResponse(response, signal, request.decode, request.readError)
+    })
+  }
+
+  private async retryFailure(context: RetryContext, attempt: number, metadata: CloudAttemptMetadata, error: unknown): Promise<void> {
+    const { parents, maxAttempts, record } = context
+    const aborted = parents.find(signal => signal?.aborted)
+    if (aborted) {
+      record(attempt, metadata.status, 'cancelled', null, metadata)
+      throw abortReason(aborted)
+    }
+    if (!(error instanceof CloudHttpError)) {
+      record(attempt, metadata.status, 'invalid-payload', null, metadata)
+      throw error
+    }
+    const backoff = Math.round(250 * 2 ** (attempt - 1) * (0.75 + this.random() * 0.5))
+    const wait = Math.max(backoff, (error.retryAt ?? 0) - this.now())
+    const retry = transient(error) && attempt < maxAttempts && wait <= 3_000
+    const status = error.status ?? metadata.status
+    record(attempt, status, error.category, retry ? this.now() + wait : error.retryAt, metadata)
+    if (!retry) throw error
+    try {
+      await withCloudDeadline(parents, wait + 1_000, signal => this.sleep(wait, signal))
+    } catch (sleepError) {
+      record(attempt, status, parents.some(signal => signal?.aborted) ? 'cancelled' : 'timeout', null, metadata)
+      throw sleepError
     }
   }
 

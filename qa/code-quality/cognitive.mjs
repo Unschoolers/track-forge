@@ -16,6 +16,7 @@ if (!files.length) throw new Error('No production sources selected for cognitive
 
 const strictCognitivePaths = [
   'src/application/multiplayer/nearbyRace.ts',
+  'src/application/progression/cloudHttp.ts',
   'src/application/progression/cloudAccountAccess.ts',
   'src/application/progression/cloudMarketplaceClient.ts',
   'src/application/progression/cloudRankedClient.ts',

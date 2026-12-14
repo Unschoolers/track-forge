@@ -23,9 +23,7 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
-  'src/application/progression/cloudAccountAccess.ts',
-  'src/application/progression/cloudMarketplaceClient.ts',
-  'src/application/progression/cloudRankedClient.ts',
+  'src/application/progression/cloudHttp.ts',
   'src/ui/screens/raceHud.ts',
   'src/ui/screens/raceHudControls.ts',
   'src/ui/screens/raceHudCues.ts',
@@ -63,6 +61,9 @@ const strictQualityPaths = [
   'qa/optimization/reliability.mjs',
   'qa/optimization/balance/runner.mjs',
   'qa/lanes/aiFourCarHardImprovements.benchmark.ts',
+  'src/application/progression/cloudAccountAccess.ts',
+  'src/application/progression/cloudMarketplaceClient.ts',
+  'src/application/progression/cloudRankedClient.ts',
 ]
 
 function sourceFiles(paths = []) {

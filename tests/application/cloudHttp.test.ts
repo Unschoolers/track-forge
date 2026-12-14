@@ -158,3 +158,30 @@ it('retains only recognized reward failure stages on failed reconciliation', asy
   expect(events[1]?.rewardFailureStage).toBeUndefined()
   expect(JSON.stringify(events)).not.toContain('private-data')
 })
+
+it('does not carry reward metadata from a failed attempt into the next response', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 503, headers: {
+      'X-TrackForge-Reward-Stage': 'inventory', 'Server-Timing': 'reward-total;dur=42',
+    } }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+  const transport = new CloudHttpTransport(base, fetcher, { sleep: immediate })
+  await expect(transport.send('rewards/reconcile', {}, json)).resolves.toEqual({ ok: true })
+  const [failed, succeeded] = transport.diagnostics().recent
+  expect(failed).toMatchObject({ status: 503, attempts: 1, rewardFailureStage: 'inventory', serverMs: { 'reward-total': 42 } })
+  expect(succeeded).toMatchObject({ status: 200, attempts: 2, category: 'success' })
+  expect(succeeded?.serverMs).toBeUndefined()
+  expect(succeeded?.rewardFailureStage).toBeUndefined()
+})
+
+it('does not repopulate diagnostics after an account epoch reset', async () => {
+  let complete: (response: Response) => void = () => { throw new Error('Fetch did not start') }
+  const fetcher = vi.fn<typeof fetch>(() => new Promise<Response>(resolve => { complete = resolve }))
+  const transport = new CloudHttpTransport(base, fetcher)
+  const pending = transport.send('inventory', {}, json)
+  expect(fetcher).toHaveBeenCalledOnce()
+  transport.reset()
+  complete(Response.json({ ok: true }))
+  await expect(pending).resolves.toEqual({ ok: true })
+  expect(transport.diagnostics()).toEqual({ recent: [], lastSuccessAt: null })
+})
