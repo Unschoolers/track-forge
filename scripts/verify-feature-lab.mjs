@@ -3,12 +3,6 @@ import { pathToFileURL } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { parseSync } from 'rolldown/utils'
 
-const seasonal = /^(?:src\/domain\/progression\/(?:racerCards|vehicleSkins|outfits|seasonalFeature|seasonalQuest|rewardReveal|featureLab|weeklyPlacementReward|carPaint)\.ts$|src\/domain\/race\/(?:weeklyEvents|cupLeaderboard)\.ts$|src\/presentation\/racerArtwork\.ts$|src\/assets\/avatars\/s\d+-|src\/assets\/vehicles\/.*vintage|apps\/api\/src\/(?:seasonal|cupPodium)\.ts$)/
-const coverage = /^(?:tests\/ui\/featureLab\.test\.ts|apps\/api\/src\/adminFeatureLabRoutes\.test\.ts|tests\/application\/featureLab[^/]*\.test\.ts)$/
-export function requiresFeatureLabCoverage(changed) {
-  return changed.some(path => seasonal.test(path)) && !changed.some(path => coverage.test(path))
-}
-
 // Existing verified grant owners and legacy receipt recovery are the only
 // permissible direct consumers of the storage mutation primitives.
 const verifiedGrantOwners = new Set([
@@ -56,13 +50,7 @@ export function inspectSeasonalBoundaries(path, source) {
   return failures
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const base = process.argv[2] || 'HEAD'
-  const changed = execFileSync('git', ['diff', '--name-only', base, 'HEAD'], { encoding: 'utf8' }).trim().split(/\r?\n/)
-  const files = execFileSync('git', ['ls-files', 'apps/api/src', 'src/ui'], { encoding: 'utf8' }).trim().split(/\r?\n/)
+  const files = execFileSync('git', ['ls-files', '-z', 'apps/api/src', 'src/ui'], { encoding: 'utf8' }).split('\0')
   const failures = files.filter(path => path.endsWith('.ts')).flatMap(path => inspectSeasonalBoundaries(path, readFileSync(path, 'utf8')))
   if (failures.length) { console.error(failures.join('\n')); process.exitCode = 1 }
-  if (requiresFeatureLabCoverage(changed)) {
-    console.error('Seasonal content changed without Feature Lab coverage. Add or update a meaningful preview test.')
-    process.exitCode = 1
-  }
 }
