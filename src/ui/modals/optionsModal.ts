@@ -21,7 +21,7 @@ export function createOptionsModal(
     'options-modal',
   )
   const tabSections = new Map<OptionsTab, HTMLElement>()
-  const capture = (tab: OptionsTab, render: () => boolean | void) => captureOptionsTab(frame, tabSections, tab, render)
+  const capture = (tab: OptionsTab, render: () => boolean | undefined) => captureOptionsTab(frame, tabSections, tab, render)
   if (navigation.requiredUpdate && navigation.availableUpdate) {
     frame.overlay.dataset.requiredUpdate = navigation.availableUpdate.version
     capture('updates', () => appendUpdateOptions(frame, navigation))
@@ -30,11 +30,11 @@ export function createOptionsModal(
     else frame.body.append(element('p', 'modal-subtitle', 'Install the latest official Track Forge release.'))
     return frame.overlay
   }
-  capture('profile', () => appendProfileOptions(frame, state, actions))
-  if (!inRace) capture('race', () => appendRaceOptions(frame, state, actions))
-  capture('audio', () => appendAudioOptions(frame, state, actions))
-  capture('display', () => appendDisplayOptions(frame, state, actions))
-  capture('controls', () => appendControlOptions(frame, state, actions))
+  capture('profile', () => { appendProfileOptions(frame, state, actions); return undefined })
+  if (!inRace) capture('race', () => { appendRaceOptions(frame, state, actions); return undefined })
+  capture('audio', () => { appendAudioOptions(frame, state, actions); return undefined })
+  capture('display', () => { appendDisplayOptions(frame, state, actions); return undefined })
+  capture('controls', () => { appendControlOptions(frame, state, actions); return undefined })
   capture('updates', () => appendUpdateOptions(frame, navigation))
   let cloudPanelMounted = false
   mountOptionsTabs(frame, tabSections, navigation.initialTab, (tab) => {
