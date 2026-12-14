@@ -39,7 +39,12 @@ it('does not accept a grass bypass or emit timing, then accepts a crossing after
   const recovered = resetVehicleToTrack(requireFixture(rejoin.state.vehicles[0]), path, { pathIndex: Math.floor(gateIndex) - 1, maxPathIndex: Math.ceil(gateIndex) - 1 })
   movement.x = gateX + 1
   const crossing = stepRace({ ...rejoin.state, vehicles: [recovered] }, input, 0.01, { next: () => 0.5 })
-  expect(crossing.events).toContainEqual({ type: 'gate-crossed', vehicleId: 'player', gate: 1, lap: 0, time: crossing.state.elapsed })
+  const crossingFraction = crossing.playerGateFractions?.[0]
+  if (crossingFraction === undefined) throw new Error('Missing swept gate fraction')
+  expect(crossing.events).toContainEqual({
+    type: 'gate-crossed', vehicleId: 'player', gate: 1, lap: 0,
+    time: crossing.state.elapsed - (1 - crossingFraction) * 0.01,
+  })
   expect(crossing.playerGateFractions?.[0]).toBeGreaterThan(0)
   expect(crossing.playerGateFractions?.[0]).toBeLessThan(1)
 })
