@@ -139,9 +139,11 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
           typeof result.revision !== 'string' || !/^[a-f0-9]{64}$/.test(result.revision) ||
           !('week' in result) || typeof result.week !== 'number' ||
           (body.action === 'publish' && result.revision !== body.revision) ||
-          (body.action === 'cancel-scheduled' && result.week !== body.week))
+          ((body.action === 'cancel-scheduled' || body.action === 'initialize-automatic') && result.week !== body.week) ||
+          (body.action === 'initialize-automatic' && result.revision !== body.confirmed))
         throw new Error('Publication response could not be verified. Refresh the calendar.')
-      status.textContent = body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.'
+      status.textContent = body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
+        body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.'
       await Promise.all([load(), calendar?.refresh()])
     })
   }
