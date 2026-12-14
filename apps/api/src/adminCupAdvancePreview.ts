@@ -1,0 +1,23 @@
+import { weeklyCup, weeklyCupId, isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
+import type { ApiConfig } from './config.js'
+import { cupSnapshotRevision } from './historicalCupManifest.js'
+import { HttpError } from './http.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+
+/** Read-only planning against the authoritative selected manifests.
+ * Never creates a Cup or settles any rewards. A later commit must re-read and
+ * fence both selections; this preview is not permission to change the schedule. */
+export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
+  const week = weeklyCupId(now)
+  if (!isWeeklyCupId(week)) throw new HttpError(409, 'No active Weekly Cup.')
+  const [current, next] = await Promise.all([readCupManifest(config, week), readCupManifest(config, week + 7)])
+  if (current?.admission === 'closed') throw new HttpError(409, 'The current Cup is already closed.')
+  if (next?.admission !== 'open') throw new HttpError(409, 'Publish the next Cup before advancing.')
+  const snapshot = current?.snapshot ?? weeklyCup(week)
+  const previous = { snapshot, revision: current?.revision ?? cupSnapshotRevision(snapshot) }
+  const plan = planEarlyCupAdvance(previous, next, now)
+  if (!plan) throw new HttpError(409, 'The next Cup cannot be advanced at this time.')
+  return { plan, previousTitle: snapshot.title, nextTitle: next.snapshot.title,
+    previousCar: snapshot.car, nextCar: next.snapshot.car, rewards: 'normal-podium' as const }
+}
