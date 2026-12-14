@@ -494,8 +494,8 @@ it('rejects late legacy publication and withdraws early-closed scores through no
   } as unknown as HttpRequest, context)
   expect((await send('publish')).status).toBe(200)
   expect(f.lifecycle.get(week)?.writers).toEqual([])
-  const plan = planEarlyCupAdvance({ snapshot: current, revision: cupSnapshotRevision(current) },
-    { snapshot: next, revision: cupSnapshotRevision(next) }, current.startsAt + 1)!
+  const plan = requireFixture(planEarlyCupAdvance({ snapshot: current, revision: cupSnapshotRevision(current) },
+    { snapshot: next, revision: cupSnapshotRevision(next) }, current.startsAt + 1))
   f.lifecycle.set(week, { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } })
   expect((await send('publish')).status).toBe(409)
   expect((await send('withdraw')).status).toBe(200)

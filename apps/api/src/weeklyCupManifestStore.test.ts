@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -154,7 +155,7 @@ it('preserves a concurrent winner during closed legacy archival and propagates s
 it('blocks replacement of an advanced successor even before its first result', async () => {
   const selected = await createFutureCupManifest(config, cup, before)
   const previous = historicalCupManifest(week - 7)
-  const plan = planEarlyCupAdvance(previous, selected, before)!
+  const plan = requireFixture(planEarlyCupAdvance(previous, selected, before))
   const token = 'a'.repeat(32)
   await changeCupLifecycle(config, week - 7, state => reserveCupAdvance(state, token))
   await changeCupLifecycle(config, week - 7, state => commitCupAdvance(state, token, plan))

@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
@@ -64,7 +65,7 @@ it('returns the advanced Cup on the current route without changing either origin
   const week = WEEKLY_CUP_START + 14
   const current = historicalCupManifest(week), next = historicalCupManifest(week + 7)
   const cutoff = current.snapshot.startsAt + 1000
-  const plan = planEarlyCupAdvance(current, next, cutoff)!
+  const plan = requireFixture(planEarlyCupAdvance(current, next, cutoff))
   vi.setSystemTime(cutoff)
   vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
     { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)

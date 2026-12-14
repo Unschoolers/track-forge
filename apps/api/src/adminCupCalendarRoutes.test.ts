@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
@@ -57,7 +58,7 @@ it('shows the advanced Cup as current and prevents cancellation or replacement',
   const previous = historicalCupManifest(week)
   const next = historicalCupManifest(week + 7)
   const cutoff = previous.snapshot.startsAt + 1000
-  const plan = planEarlyCupAdvance(previous, next, cutoff)!
+  const plan = requireFixture(planEarlyCupAdvance(previous, next, cutoff))
   vi.setSystemTime(cutoff)
   vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
     { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)

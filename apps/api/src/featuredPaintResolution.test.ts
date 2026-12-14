@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { featuredPaintCar, CAR_PALETTE, paintTotal } from '../../../src/domain/progression/carPaint.js'
 import { claimQuestReward, newQuestLedger, QUEST_RULES, periodIds, rewardCans } from '../../../src/domain/progression/quests.js'
@@ -43,7 +44,7 @@ it('changes featured paint at the exact cutoff without changing quest period ide
   const previous = { schemaVersion: 1 as const, source: 'bundled' as const, revision: 'a'.repeat(64), snapshot: weeklyCup(week) }
   const next = { schemaVersion: 1 as const, source: 'published' as const, revision: 'b'.repeat(64),
     snapshot: { ...weeklyCup(week + 7), car: 'green' as const } }
-  const plan = planEarlyCupAdvance(previous, next, now)!
+  const plan = requireFixture(planEarlyCupAdvance(previous, next, now))
   vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
     { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)
   vi.mocked(resolveCupConfiguration).mockImplementation(async (_config, id) => id === week ? previous : next)

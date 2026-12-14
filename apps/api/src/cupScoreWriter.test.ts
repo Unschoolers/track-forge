@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import { CUP_PREWRITE_TIMEOUT_MS, newCupLifecycle, reapUnstartedCupWriters, reserveCupAdvance, type CupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
@@ -46,7 +47,7 @@ it('keeps an ambiguous mutation reserved but releases definite conflicts and val
 })
 
 it('does not run a writer once the closure reservation has won', async () => {
-  state = reserveCupAdvance(state, 'a'.repeat(32))!
+  state = requireFixture(reserveCupAdvance(state, 'a'.repeat(32)))
   const operation = vi.fn()
   await expect(withCupScoreWriter(config, week, operation)).rejects.toThrow('Lifecycle busy')
   expect(operation).not.toHaveBeenCalled()

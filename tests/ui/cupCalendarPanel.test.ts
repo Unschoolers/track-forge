@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
@@ -115,8 +116,8 @@ it('offers automatic initialization with an unreleased Play channel', async () =
 
 it('reviews the actual next Cup and confirms exactly its revisions before advancing', async () => {
   const initial = calendar(), releasePolicy = { github: '4050.1', play: null }
-  const previous = initial.slots[0]!.configuration, next = initial.slots[1]!.configuration
-  const plan = planEarlyCupAdvance(previous, next, previous.snapshot.startsAt + 86400000)!
+  const previous = requireFixture(initial.slots[0]).configuration, next = requireFixture(initial.slots[1]).configuration
+  const plan = requireFixture(planEarlyCupAdvance(previous, next, previous.snapshot.startsAt + 86400000))
   const preview = { plan, previousTitle: previous.snapshot.title, nextTitle: next.snapshot.title,
     rewards: 'normal-podium', ready: true, releasePolicy }
   const advance = vi.fn(async (body?: Record<string, unknown>) => body ? plan : preview)

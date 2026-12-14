@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
 import { newCupLifecycle, reserveCupWriter } from '../../../src/domain/race/cupLifecycle.js'
@@ -49,7 +50,7 @@ it('archives a legacy selection, preserves its exact revision and advances once 
 
 it('refuses stale selection, outstanding score mutation and incompatible releases without committing', async () => {
   await expect(executeEarlyCupAdvance(config, { ...body, nextRevision: 'a'.repeat(64) }, () => cutoff)).rejects.toMatchObject({ status: 409 })
-  state = reserveCupWriter(state, { token: 'b'.repeat(32), week, purpose: 'score' })!
+  state = requireFixture(reserveCupWriter(state, { token: 'b'.repeat(32), week, purpose: 'score' }))
   await expect(executeEarlyCupAdvance(config, body, () => cutoff)).rejects.toMatchObject({ status: 409 })
   vi.mocked(requireCupAdvanceRelease).mockImplementation(() => { throw new Error('Incompatible release') })
   await expect(executeEarlyCupAdvance(config, body, () => cutoff)).rejects.toThrow('Incompatible release')

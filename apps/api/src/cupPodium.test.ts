@@ -1,3 +1,4 @@
+import { requireFixture } from '../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from './cloudCosmos.js'
 import { changeProgress } from './repository.js'
@@ -208,8 +209,8 @@ it('recovers a lost Vintage grant acknowledgement without duplicating the podium
 it('discovers and settles early-closed candidates before Monday after the existing grace period', async () => {
   const cup = weeklyCup(week), next = weeklyCup(week + 7)
   const cutoff = cup.startsAt + 86400000
-  const plan = planEarlyCupAdvance({ snapshot: cup, revision: cupSnapshotRevision(cup) },
-    { snapshot: next, revision: cupSnapshotRevision(next) }, cutoff)!
+  const plan = requireFixture(planEarlyCupAdvance({ snapshot: cup, revision: cupSnapshotRevision(cup) },
+    { snapshot: next, revision: cupSnapshotRevision(next) }, cutoff))
   vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
     { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)
   addResult('first', 100)
