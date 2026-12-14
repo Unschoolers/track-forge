@@ -6,6 +6,13 @@ import { reconcileRewardEntitlements, inspectRewardIntegrity } from './repositor
 import { reconcilePodiumCandidates } from './cupPodium.js'
 import { decodeWeeklyRewardSubmission } from '../../../src/domain/progression/rewards.js'
 
+type ReconciliationAttempt<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }
+
+async function captureReconciliation<T>(operation: () => Promise<T>): Promise<ReconciliationAttempt<T>> {
+  try { return { ok: true, value: await operation() } }
+  catch (error) { return { ok: false, error } }
+}
+
 export function rewardHandler(action: 'accept' | 'reconcile') {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -20,11 +27,16 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
       const now = Date.now()
       if (action === 'reconcile') {
         const authenticated = performance.now()
-        const recovered = await reconcilePodiumCandidates(config, userId, now)
+        const podium = await captureReconciliation(() => reconcilePodiumCandidates(config, userId, now))
         const podiumDone = performance.now()
-        const integrity = await reconcileRewardEntitlements(config, userId, now)
+        const entitlements = await captureReconciliation(() => reconcileRewardEntitlements(config, userId, now))
         const finished = performance.now()
-        const reply = response(200, { ...integrity, recovered: integrity.recovered + recovered }, origin)
+        if (!podium.ok && podium.error instanceof HttpError) throw podium.error
+        if (!entitlements.ok && entitlements.error instanceof HttpError) throw entitlements.error
+        if (!podium.ok) throw podium.error
+        if (!entitlements.ok) throw entitlements.error
+        const integrity = entitlements.value
+        const reply = response(200, { ...integrity, recovered: integrity.recovered + podium.value }, origin)
         const timing = [
           ['reward-auth', authenticated - started],
           ['reward-podium', podiumDone - authenticated],
