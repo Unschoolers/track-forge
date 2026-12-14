@@ -105,3 +105,29 @@ it('keeps a retryable entitlement error observable after attempting podium recon
   expect(result.status).toBe(409)
   expect(result.jsonBody).toEqual({ error: 'Initialize your inventory first.' })
 })
+
+it('identifies an exhausted inventory write without disclosing database details', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const origin = 'https://game.example'
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
+  vi.mocked(gameUser).mockResolvedValue('111')
+  const { RewardFailure } = await import('./rewardFailure.js')
+  vi.mocked(reconcilePodiumCandidates).mockRejectedValue(new RewardFailure('inventory', new Error('private account info')))
+  const result = await rewardHandler('reconcile')({ method: 'POST', headers: new Headers({ origin }) } as HttpRequest, context)
+  expect(result.status).toBe(503)
+  const headers = new Headers(result.headers)
+  expect(headers.get('X-TrackForge-Reward-Stage')).toBe('inventory')
+  expect(headers.get('Access-Control-Expose-Headers')).toBe('X-TrackForge-Reward-Stage')
+  expect(JSON.stringify(result)).not.toContain('private account info')
+})
+
+it('logs the failing application frame and database codes without raw exceptions or player data', async () => {
+  const { rewardFailureDetails, RewardFailure } = await import('./rewardFailure.js')
+  const cause = Object.assign(new Error('private account info'), { code: 400, substatus: 1004 })
+  cause.stack = 'Error: private account info\n    at query (/private/node_modules/cosmos/index.js:1:2)\n    at readPodiumCounts (/private/dist/apps/api/src/cupPodium.js:44:7)'
+  const details = rewardFailureDetails(new RewardFailure('standings', cause))
+  expect(details).toMatchObject({ stage: 'standings', status: 400, substatus: 1004, source: 'apps/api/src/cupPodium.js:44:7' })
+  expect(JSON.stringify(details)).not.toContain('private')
+  expect(rewardFailureDetails(new Error('Invalid Cup result.')).reason).toBe('Invalid Cup result.')
+})

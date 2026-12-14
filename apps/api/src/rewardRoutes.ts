@@ -1,3 +1,5 @@
+import { RewardFailure, rewardStep, rewardFailureDetails } from './rewardFailure.js'
+import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../src/domain/progression/rewardFailure.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
@@ -8,22 +10,22 @@ import { decodeWeeklyRewardSubmission } from '../../../src/domain/progression/re
 
 type ReconciliationAttempt<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }
 
-async function captureReconciliation<T>(operation: () => Promise<T>): Promise<ReconciliationAttempt<T>> {
-  try { return { ok: true, value: await operation() } }
+async function captureReconciliation<T>(stage: RewardFailureStage, operation: () => Promise<T>): Promise<ReconciliationAttempt<T>> {
+  try { return { ok: true, value: await rewardStep(stage, operation) } }
   catch (error) { return { ok: false, error } }
 }
 
 async function reconcileUserRewards(config: ReturnType<typeof getConfig>, userId: string, now: number, context: InvocationContext) {
   const podiumStarted = performance.now()
-  const podium = await captureReconciliation(() => reconcilePodiumCandidates(config, userId, now))
+  const podium = await captureReconciliation('podium', () => reconcilePodiumCandidates(config, userId, now))
   const podiumDone = performance.now()
-  const entitlements = await captureReconciliation(() => reconcileRewardEntitlements(config, userId, now))
+  const entitlements = await captureReconciliation('entitlements', () => reconcileRewardEntitlements(config, userId, now))
   const finished = performance.now()
   if (!podium.ok && !entitlements.ok) {
     const preservePodium = podium.error instanceof HttpError || !(entitlements.error instanceof HttpError)
     const secondary = preservePodium ? entitlements : podium
     if (!secondary.ok && !(secondary.error instanceof HttpError)) {
-      context.error('Secondary reward reconciliation failed', secondary.error instanceof Error ? secondary.error.name : 'Unknown error')
+      context.error('Secondary reward reconciliation failed', rewardFailureDetails(secondary.error))
     }
   }
   if (!podium.ok && podium.error instanceof HttpError) throw podium.error
@@ -74,8 +76,13 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
       return response(200, { accepted: true, retired: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Reward synchronization failed', error instanceof Error ? error.name : 'Unknown error')
-      return response(503, { error: 'Reward synchronization unavailable.' }, origin)
+      const reply = response(503, { error: 'Reward synchronization unavailable.' }, origin)
+      context.error('Reward synchronization failed', rewardFailureDetails(error))
+      if (error instanceof RewardFailure) {
+        return { ...reply, headers: { ...reply.headers, [REWARD_FAILURE_HEADER]: error.stage,
+          ...(origin ? { 'Access-Control-Expose-Headers': REWARD_FAILURE_HEADER } : {}) } }
+      }
+      return reply
     }
   }
 }
