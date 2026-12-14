@@ -9,5 +9,5 @@ export async function automaticCupScheduleTimer(_timer: Timer, context: Invocati
   if (ensured) context.log('Automatic Cup schedule checked', { futureWeeks: ensured })
 }
 
-// Retry every six hours; two future weeks are materialized in advance.
-app.timer('trackForgeAutomaticCupSchedule', { schedule: '0 0 */6 * * *', handler: automaticCupScheduleTimer })
+// Check daily at midnight UTC; two future weeks are materialized in advance.
+app.timer('trackForgeAutomaticCupSchedule', { schedule: '0 0 0 * * *', handler: automaticCupScheduleTimer })
