@@ -20,12 +20,21 @@ export function rivalCatchUp(race: RaceState, rival: RaceVehicle): SpeedAssist |
     player.finishedAt !== null || rival.finishedAt !== null ||
     !player.grounded || player.currentSurface === 'grass') return undefined
 
+  // Validated lap and gate progress outrank nearest-road projection. Never
+  // reward a rival that is already ahead by accepted timing gates.
+  if (rival.lap > player.lap ||
+    (rival.lap === player.lap && rival.nextSector > player.nextSector)) return undefined
+
   const pointCount = race.path.points.length
   if (pointCount < 2) return undefined
 
   const playerProgress = raceProgress(player, pointCount, race.startPathIndex, race.reversed, race.routeKind)
   const rivalProgress = raceProgress(rival, pointCount, race.startPathIndex, race.reversed, race.routeKind)
   const sampleSpacing = race.path.totalLength / (race.path.closed ? pointCount : pointCount - 1)
+  // A projected sample can wrap at the finish before its physical gate is
+  // accepted. Do not treat that discontinuity as a lap-sized deficit.
+  if (race.path.closed && rival.lap === player.lap && rival.nextSector === player.nextSector &&
+    Math.abs(playerProgress - rivalProgress) > pointCount / 2) return undefined
   const distanceBehind = (playerProgress - rivalProgress) * sampleSpacing
 
   // Convert progress into time gap using road speed. A speed floor avoids
