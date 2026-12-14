@@ -113,48 +113,7 @@ export function createEditorContextDock(
   }
 
   if (state.editorUi.tool === 'terrain') {
-    dock.append(
-      createContextRow(
-        createSegmentedButtons('Terrain brush', [
-          terrainBrushChoice(
-            'level-1',
-            'LEVEL 1',
-            state.editorUi.terrainBrush.mode === 'level-1' || state.editorUi.terrainBrush.mode === 'raise',
-            actions.terrainMode,
-          ),
-          terrainBrushChoice(
-            'level-2',
-            'LEVEL 2',
-            state.editorUi.terrainBrush.mode === 'level-2',
-            actions.terrainMode,
-          ),
-          terrainBrushChoice(
-            'water',
-            state.editor.environmentId === 'kids-room' ? 'JUICE' : 'WATER',
-            state.editorUi.terrainBrush.mode === 'water',
-            actions.terrainMode,
-          ),
-          terrainBrushChoice(
-            'ground',
-            'GROUND',
-            state.editorUi.terrainBrush.mode === 'ground' || state.editorUi.terrainBrush.mode === 'lower',
-            actions.terrainMode,
-          ),
-        ]),
-      ),
-      createContextRow(
-        createSegmentedButtons(
-          'Brush radius',
-          TERRAIN_LIMITS.brushRadii.map((radius) =>
-            terrainRadiusChoice(
-              radius,
-              state.editorUi.terrainBrush.radius,
-              actions.terrainRadius,
-            ),
-          ),
-        ),
-      ),
-    )
+    appendTerrainControls(dock, state, actions)
     return dock
   }
 
@@ -259,4 +218,53 @@ function terrainRadiusChoice(
     data: { terrainRadius: radius },
     select: () => select(radius),
   }
+}
+
+function appendTerrainControls(
+  dock: HTMLElement,
+  state: Pick<AppSnapshot, 'editorUi' | 'editor'>,
+  actions: Parameters<typeof createEditorContextDock>[1],
+): void {
+  dock.append(
+    createContextRow(
+      createSegmentedButtons('Terrain brush', [
+        terrainBrushChoice(
+          'level-1',
+          'LEVEL 1',
+          state.editorUi.terrainBrush.mode === 'level-1' || state.editorUi.terrainBrush.mode === 'raise',
+          actions.terrainMode,
+        ),
+        terrainBrushChoice(
+          'level-2',
+          'LEVEL 2',
+          state.editorUi.terrainBrush.mode === 'level-2',
+          actions.terrainMode,
+        ),
+        terrainBrushChoice(
+          'water',
+          state.editor.environmentId === 'kids-room' ? 'JUICE' : 'WATER',
+          state.editorUi.terrainBrush.mode === 'water',
+          actions.terrainMode,
+        ),
+        terrainBrushChoice(
+          'ground',
+          'GROUND',
+          state.editorUi.terrainBrush.mode === 'ground' || state.editorUi.terrainBrush.mode === 'lower',
+          actions.terrainMode,
+        ),
+      ]),
+    ),
+    createContextRow(
+      createSegmentedButtons(
+        'Brush radius',
+        TERRAIN_LIMITS.brushRadii.map((radius) =>
+          terrainRadiusChoice(
+            radius,
+            state.editorUi.terrainBrush.radius,
+            actions.terrainRadius,
+          ),
+        ),
+      ),
+    ),
+  )
 }
