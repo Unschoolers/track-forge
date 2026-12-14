@@ -69,7 +69,7 @@ function isNewRecord(time: number | null, previous: number | undefined): boolean
 /** Record a completed race once, preserving category matching and write failures. */
 export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
     if (!track || !setup) return null
-    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track.routeKind))
+    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track.routeKind), state.timingGates)
     const player = ranked.find((vehicle) => vehicle.player)
     if (!player) return null
     const outcome = terminalReason ?? (player.finishedAt !== null ? 'finished' : null)

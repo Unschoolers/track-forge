@@ -2,6 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { advanceArcadeTimingGate } from '@/domain/race/arcadeTimingGate'
+import { raceProgress } from '@/domain/race/ranking'
 import { createRace } from '@/domain/race/raceFactory'
 import { stepRace } from '@/domain/race/raceEngine'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -33,6 +34,18 @@ describe('shared checkpoint authority', () => {
     const result = advanceArcadeTimingGate(race, before, after, { elapsed: 15.516666666667017, onRoad: true, wasOnRoad: () => true })
     expect(result.vehicle.finishedAt).toBeNull()
     expect(result.missedCheckpoint).toBeUndefined()
+  })
+
+  it('clears grid approach at the physical start line before a late first checkpoint', () => {
+    const race = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 2, recoveryCheckpoints: [0.9, 0.95] })
+    const staged = race.vehicles[0]!
+    const { center, tangent } = roadGateGeometry(path, race.startPathIndex)!
+    const before = { ...staged, pathIndex: path.points.length - 1, x: center.x - tangent.x * 2, y: center.y - tangent.y * 2 }
+    const atStart = { ...before, pathIndex: 1, x: center.x + tangent.x * 2, y: center.y + tangent.y * 2 }
+    const crossed = advanceArcadeTimingGate(race, before, atStart, { elapsed: 1, onRoad: true, wasOnRoad: () => true })
+    expect(crossed.vehicle).toMatchObject({ gridApproach: false, nextSector: 1, lap: 0 })
+    expect(raceProgress(before, path.points.length, race.startPathIndex, race.reversed)).toBe(-1)
+    expect(raceProgress(crossed.vehicle, path.points.length, race.startPathIndex, race.reversed)).toBe(1)
   })
 
   it.each([false, true])('accepts the contiguous inner verge at the curved finish (reversed=%s)', reversed => {

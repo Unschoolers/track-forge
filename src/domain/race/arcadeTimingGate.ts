@@ -90,6 +90,12 @@ export function advanceArcadeTimingGate(
   const missedCheckpoint = previous.player ? race.missedCheckpoint : previous.missedCheckpoint
   const count = path.points.length
   if (count < 2 || previous.finishedAt !== null) return { vehicle, missedCheckpoint }
+  if (previous.gridApproach && onRoad && wasOnRoad() && roadGateCrossingFraction(
+    path, previous, vehicle, race.startPathIndex,
+    { roadRadius: timingGateCrossingRadius(ROAD_GEOMETRY.onRoadRadius, true), reversed, roadEnvelopeRadius: ROAD_GEOMETRY.onRoadRadius },
+  ) !== undefined) {
+    vehicle = { ...vehicle, gridApproach: false }
+  }
   // Sweep the same physical motion through consecutive gates in chronological
   // order, including tightly spaced authored stripes in a single tick.
   let gate = previous.nextSector
