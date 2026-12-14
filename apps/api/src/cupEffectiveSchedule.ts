@@ -50,7 +50,7 @@ export async function closedCupCandidateWeek(config: ApiConfig, now: number): Pr
 }
 
 /** The nominal snapshot remains the revision payload; lifecycle only changes its time window. */
-export async function effectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<CupEffectiveWindow | undefined> {
+async function resolveEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
   const { week, startsAt, endsAt } = selection.snapshot
   const [own, preceding] = await Promise.all([readCupLifecycle(config, week),
     isWeeklyCupId(week - 7) ? readCupLifecycle(config, week - 7) : undefined])
@@ -64,15 +64,17 @@ export async function effectiveCupWindow(config: ApiConfig, selection: WeeklyCup
       throw new Error('Cup lifecycle revision differs from selected manifest.')
   }
   const shifted = adjustedCupWindow(adjustments, week)
-  if (shifted) return shifted
+  if (shifted) return { window: shifted, adjusted: true }
   if (!closed && !advanced) return undefined
-  return { startsAt: advanced?.startsAt ?? startsAt, endsAt: closed?.endsAt ?? endsAt }
+  return { window: { startsAt: advanced?.startsAt ?? startsAt, endsAt: closed?.endsAt ?? endsAt }, adjusted: false }
+}
+export async function effectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<CupEffectiveWindow | undefined> {
+  return (await resolveEffectiveCupWindow(config, selection))?.window
 }
 export async function withEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration): Promise<WeeklyCupConfiguration> {
-  const effectiveWindow = await effectiveCupWindow(config, selection)
-  if (!effectiveWindow) return selection
-  const adjusted = adjustedCupWindow(await readCalendarAdjustments(config), selection.snapshot.week)
-  return { ...selection, effectiveWindow, ...(adjusted ? { calendarAdjusted: true as const } : {}) }
+  const effective = await resolveEffectiveCupWindow(config, selection)
+  if (!effective) return selection
+  return { ...selection, effectiveWindow: effective.window, ...(effective.adjusted ? { calendarAdjusted: true as const } : {}) }
 }
 
 export async function isAdvancedSelection(config: ApiConfig, week: number): Promise<boolean> {

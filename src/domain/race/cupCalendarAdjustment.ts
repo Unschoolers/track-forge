@@ -10,12 +10,15 @@ export interface CupCalendarAdjustment extends CupEffectiveWindow {
   readonly revision: string
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 function adjustment(value: unknown): CupCalendarAdjustment | undefined {
-  if (!value || typeof value !== 'object' || !('week' in value) || !isWeeklyCupId(value.week) ||
-      !('revision' in value) || typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
-      !('startsAt' in value) || typeof value.startsAt !== 'number' || !Number.isSafeInteger(value.startsAt) ||
-      !('endsAt' in value) || typeof value.endsAt !== 'number' || !Number.isSafeInteger(value.endsAt)) return
+  if (!record(value)) return
   const { week, revision, startsAt, endsAt } = value
+  if (!isWeeklyCupId(week) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
+      typeof startsAt !== 'number' || !Number.isSafeInteger(startsAt) ||
+      typeof endsAt !== 'number' || !Number.isSafeInteger(endsAt)) return
   if (startsAt <= 0 || startsAt >= endsAt || endsAt % DAY !== 0 || endsAt - startsAt > 14 * DAY ||
       startsAt > week * DAY || endsAt > (week + 7) * DAY) return
   return { week, revision, startsAt, endsAt }

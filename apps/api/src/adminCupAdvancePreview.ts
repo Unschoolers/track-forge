@@ -9,13 +9,18 @@ import { cupAdvanceReleasePolicy } from './cupPublicationRelease.js'
 import { readCalendarAdjustments } from './cupEffectiveSchedule.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 
+async function unadjustedAdvanceWeek(config: ApiConfig, now: number): Promise<number> {
+  if ((await readCalendarAdjustments(config)).length) throw new HttpError(409, 'Use Edit end date on the adjusted calendar.')
+  const week = weeklyCupId(now)
+  if (!isWeeklyCupId(week)) throw new HttpError(409, 'No active Weekly Cup.')
+  return week
+}
+
 /** Read-only planning against the authoritative selected manifests.
  * Never creates a Cup or settles any rewards. A later commit must re-read and
  * fence both selections; this preview is not permission to change the schedule. */
 export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
-  if ((await readCalendarAdjustments(config)).length) throw new HttpError(409, 'Use Edit end date on the adjusted calendar.')
-  const week = weeklyCupId(now)
-  if (!isWeeklyCupId(week)) throw new HttpError(409, 'No active Weekly Cup.')
+  const week = await unadjustedAdvanceWeek(config, now)
   const lifecycle = await readCupLifecycle(config, week)
   if (lifecycle?.state.committed || lifecycle?.state.advanceToken) throw new HttpError(409, 'This Cup has already advanced or an advance is in progress.')
   const [current, next] = await Promise.all([readCupManifest(config, week), readCupManifest(config, week + 7)])

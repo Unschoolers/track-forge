@@ -1,5 +1,6 @@
 import { decodeAdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { createCupEndEditor } from './cupEndEditor'
 import { confirmCupRelease } from './cupPublicationPreview'
 import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
 import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
@@ -24,7 +25,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const card = createUiSurface('article', 'admin-calendar-slot', 'dense')
   card.dataset.featuredCar = cup.car
   const heading = element('div', 'admin-calendar-heading')
-  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : date + ' · UTC'),
+  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 10) + ' · UTC'),
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : 'neutral'))
   card.append(heading, element('h3', '', cupDisplayTitle(configuration)),
     element('p', 'admin-car', CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.length + ' rounds'),
@@ -99,7 +100,14 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       })
       grid.replaceChildren(...cards)
       const upcoming = calendar.slots[1]
-      if (advance && upcoming?.admission === 'open') {
+      const active = calendar.slots[0]
+      if (advance && active && calendar.endEditAvailable) {
+        setup.append(createCupEndEditor(active.configuration, upcoming?.configuration, calendar.endEditPolicy, advance, current, async message => {
+          await refresh()
+          if (current()) status.textContent = message
+        }))
+      }
+      if (advance && !active?.configuration.calendarAdjusted && upcoming?.admission === 'open' && !calendar.endEditAvailable) {
         setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, async message => {
           await refresh()
           if (current()) status.textContent = message

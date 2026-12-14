@@ -157,3 +157,27 @@ it('allows a title correction even when published results are locked', async () 
       expectedTitle: slot.configuration.snapshot.title, title: 'Corrected Cup' })
   } finally { confirmation.mockRestore() }
 })
+
+it('offers the already advanced active Cup a new end date without another cancellation', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const initial = calendar()
+  const active = requireFixture(initial.slots[0]).configuration
+  const start = active.snapshot.startsAt - 3 * 86400000
+  vi.setSystemTime(start + 1000)
+  const releasePolicy = { github: '4060.1', play: null }
+  const next = requireFixture(initial.slots[1])
+  const request = vi.fn(async () => ({ week, revision: active.revision, endsAt: active.snapshot.startsAt }))
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = createCupCalendarPanel(async () => ({ ...initial, endEditAvailable: true, endEditPolicy: releasePolicy,
+      slots: [{ admission: 'locked', configuration: { ...active, effectiveWindow: { startsAt: start, endsAt: active.snapshot.endsAt } } },
+        { ...next, admission: 'open', configuration: { ...next.configuration, source: 'published' } }, ...initial.slots.slice(2)] }), () => true, vi.fn(), vi.fn(), request)
+    await panel.refresh()
+    const save = requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-end"]'))
+    expect(save.disabled).toBe(false)
+    save.click()
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'edit-end-date', confirmed: true, week, revision: active.revision,
+      expectedEnd: active.snapshot.endsAt, endsAt: active.snapshot.startsAt, releasePolicy, releaseVerified: true }))
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Future calendar shifted.'))
+  } finally { confirm.mockRestore(); vi.useRealTimers() }
+})

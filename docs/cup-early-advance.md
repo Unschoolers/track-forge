@@ -70,3 +70,6 @@ The owner requested that Green Monster end on December 21, not December 28, afte
 
 ### Published title corrections
 A typo fix is presentation metadata (`displayTitle`) on the selected manifest, never a mutation of the hashed snapshot. The existing authorized admin route accepts the selected revision and expected title, validates the replacement, and CAS-updates the manifest. Locked admission is not a blocker for this presentation-only action. Championship and the Admin Center show the corrected title; older clients ignore the optional field until updated. Historical revision and practice records are unchanged.
+
+### Active end-date correction
+After an ordinary early advance, the active published successor may be shortened before its nominal start (or later shortened again on an already adjusted calendar). The owner confirms the expected current end, exact revision and new future UTC midnight. The calendar uses a bounded, CAS-protected adjustment history on the inaugural lifecycle row; it projects seven-day future windows without touching revision IDs or track bytes. The next Cup must already be published. The v2 native release floor must be promoted first. Legacy early advance is blocked once the calendar is shifted until it too supports shifted identities; use end-date editing instead. No production data is modified by this PR.
