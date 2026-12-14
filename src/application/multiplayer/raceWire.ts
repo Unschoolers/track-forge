@@ -331,17 +331,17 @@ export class RemoteGhost {
   }
 
   private recordPrediction(last: GhostPose, target: number, dt: number): void {
-  if (target > last.t) {
-    this.metrics.predictionMs += dt
-    const previous = this.frames.at(-2)
-    const gap = previous ? last.t - previous.t : 0
-    const distance = previous ? Math.hypot(last.x - previous.x, last.y - previous.y) : 0
-    if (!previous || last.cut || previous.structureRunId !== last.structureRunId || gap < 12 ||
-        target - last.t >= REMOTE_PREDICTION_MS ||
-        distance * (target - last.t) / gap >= REMOTE_PREDICTION_DISTANCE) {
-      this.metrics.predictionHeldMs += dt
+    if (target > last.t) {
+      this.metrics.predictionMs += dt
+      const previous = this.frames.at(-2)
+      const gap = previous ? last.t - previous.t : 0
+      const distance = previous ? Math.hypot(last.x - previous.x, last.y - previous.y) : 0
+      if (!previous || last.cut || previous.structureRunId !== last.structureRunId || gap < 12 ||
+          target - last.t >= REMOTE_PREDICTION_MS ||
+          distance * (target - last.t) / gap >= REMOTE_PREDICTION_DISTANCE) {
+        this.metrics.predictionHeldMs += dt
+      }
     }
-  }
   }
 
   presentationDiagnostics() {
