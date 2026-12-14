@@ -783,13 +783,15 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
-  weeklyLeaderGhost(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null> {
+
+  weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
+
     const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'leader-ghost' })
     return this.accountRequest(`cup-leaderboard?${query}`, { method: 'GET' }, async response => {
       const body: unknown = await response.json()
       if (!object(body) || !('leader' in body)) throw new Error('Weekly ghost response is invalid. Update the API.')
       if (body.leader === null) return null
-      const leader = decodeWeeklyLeaderGhost(body.leader, week)
+      const leader = decodeWeeklyLeaderGhost(body.leader, week, configuration ? () => configuration.snapshot : undefined)
       if (!leader) throw new Error('The leaderboard ghost is invalid.')
       return leader
     }, signal)
@@ -812,9 +814,9 @@ export class CloudProgressClient implements CloudProgressPort {
       ...(action.type === 'report' ? { kind: action.kind, reason: action.reason } : {}) })
   }
 
-  publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]) {
+  publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[], cupRevision?: string) {
     return this.cupBoardRequest(run.board, run.difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, run, name, ...(ghosts ? { ghosts } : {}) }) }, signal, run.week, 'publish')
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, run, name, ...(ghosts ? { ghosts } : {}), ...(cupRevision ? { cupRevision } : {}) }) }, signal, run.week, 'publish')
   }
 
   withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {

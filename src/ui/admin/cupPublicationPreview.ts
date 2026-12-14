@@ -16,7 +16,7 @@ export function publicationPreview(value: unknown, draftId: string): HTMLElement
       !('practiceRequired' in value) || value.practiceRequired !== true ||
       !('publicationAvailable' in value) || value.publicationAvailable !== false) throw new Error('Invalid publication preview.')
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
-  if (!configuration || configuration.source !== 'published') throw new Error('Invalid Cup configuration.')
+  if (configuration?.source !== 'published') throw new Error('Invalid Cup configuration.')
   const status = value.target.status as keyof typeof targetLabels
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   panel.append(element('h3', '', 'Publication preflight'),

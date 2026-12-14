@@ -746,3 +746,18 @@ it('fetches the requested Cup revision using the authenticated transport and rej
   transport.mockResolvedValueOnce(new Response('', { status: 404 }))
   await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('404')
 })
+
+
+it('sends the exact frozen Cup revision with publication without changing legacy requests', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const week = WEEKLY_CUP_START + 14
+  const run = { board: 'weekly-v2' as const, week, car: weeklyCup(week).car, difficulty: 'normal' as const,
+    rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) }
+  const revision = 'a'.repeat(64)
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ accepted: true, action: 'publish' })))
+  await client.publishCupResult(run, 'Player', undefined, undefined, revision)
+  expect(transport).toHaveBeenLastCalledWith(expect.stringContaining('cup-leaderboard?'),
+    expect.objectContaining({ body: expect.stringContaining('"cupRevision":"' + revision + '"') }))
+})

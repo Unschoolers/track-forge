@@ -6,6 +6,8 @@ import type { PersonalSync } from '@/application/progression/personalSync'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { CloudProgressClient, personalHash, type CloudProgressPort, type CupMutationResult } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
+import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { weeklyCup } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
@@ -2936,4 +2938,54 @@ it('does not apply a previous account name after an account switch', async () =>
     expect(controller.snapshot().preferences.displayName).toBe('Fwenk')
     expect(preferencesStore.save).not.toHaveBeenCalled()
   } finally { controller.destroy() }
+})
+
+it('prepares the published car and starts a downloaded Cup course without importing it into the player library', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.UTC(2026, 11, 14))
+  const week = Date.now() / 86400000
+  const id = 'official-event-' + 'a'.repeat(64)
+  const first = requireFixture(CUP_CIRCUITS[0]).track
+  const frozen = freezeCupCourse(first, id)
+  const content = JSON.stringify(frozen)
+  const configuration: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'b'.repeat(64), source: 'published',
+    snapshot: { ...weeklyCup(week), car: 'green', title: 'Remote Cup', reward: 'green:world-cup-racer',
+      podiumReward: 'green:podium-racer', trackIds: [id, ...DEFAULT_CUP_TRACK_IDS.slice(1, 3)] } }
+  const download = vi.fn(async () => ({ trackId: id, content, contentDigest: await personalHash(content) }))
+  const cloud = { snapshot: () => ({ userId: '123', progress: null }),
+    weeklyCupConfiguration: async () => configuration, weeklyCupCourse: download, weeklyLeaderGhost: async () => null } as unknown as CloudProgressPort
+  const { controller, raceSession, trackStore } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
+  try {
+    controller.dispatch({ type: 'open-cup' })
+    controller.dispatch({ type: 'prepare-weekly-cup', week })
+    await vi.waitFor(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', car: 'green' }))
+    controller.dispatch({ type: 'start-weekly-cup', week })
+    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
+    expect(controller.snapshot().cup).toMatchObject({ weeklyConfiguration: configuration, weeklyRevision: configuration.revision })
+    expect(raceSession.snapshot().track?.id).toBe(id)
+    expect(raceSession.snapshot().setup?.car).toBe('green')
+    expect(trackStore.find(asTrackId(id))).toBeUndefined()
+    expect(download).toHaveBeenCalledOnce()
+  } finally { controller.destroy(); vi.useRealTimers() }
+})
+
+it('requires the player to prepare again if the Cup changes while the garage is open', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.UTC(2026, 11, 14))
+  const week = Date.now() / 86400000
+  const configuration: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'bundled', snapshot: weeklyCup(week) }
+  const resolve = vi.fn(async () => configuration)
+  const leader = vi.fn(async () => null)
+  const cloud = { snapshot: () => ({ userId: '123', progress: null }), weeklyCupConfiguration: resolve, weeklyLeaderGhost: leader } as unknown as CloudProgressPort
+  const { controller, raceSession } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+  try {
+    controller.dispatch({ type: 'open-cup' })
+    controller.dispatch({ type: 'prepare-weekly-cup', week })
+    await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('garage'))
+    resolve.mockResolvedValue({ ...configuration, revision: 'b'.repeat(64) })
+    controller.dispatch({ type: 'start-weekly-cup', week })
+    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('Weekly Cup changed'))
+    expect(raceSession.start).not.toHaveBeenCalled()
+    expect(leader).not.toHaveBeenCalled()
+  } finally { controller.destroy(); vi.useRealTimers() }
 })
