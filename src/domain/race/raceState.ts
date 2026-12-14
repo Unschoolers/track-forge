@@ -48,6 +48,8 @@ export interface RaceVehicle {
   readonly ai: AiDriverState | null
   readonly aiPace: number
   readonly pathIndex: number
+  /** True until a staged circuit car physically crosses its start/finish line. */
+  readonly gridApproach?: boolean
   readonly pathDistance: number
   /** Previous followed road while a displaced car reacquires another arm. */
   readonly recoveryAnchorIndex?: number | undefined

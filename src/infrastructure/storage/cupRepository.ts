@@ -51,13 +51,19 @@ function validStoredRound(round: CircuitCup['rounds'][number]): boolean {
     round.some(driver => driver.id === 'player')
 }
 
+function validWeeklyConfiguration(cup: CircuitCup): boolean {
+  if (cup.weeklyConfiguration === undefined) return true
+  const config = decodeWeeklyCupConfiguration(cup.weeklyConfiguration)
+  return Boolean(config && cup.solo === true && config.snapshot.week === cup.weeklyId && config.revision === cup.weeklyRevision)
+}
+
+function validWeeklyRevision(cup: CircuitCup): boolean {
+  return cup.weeklyRevision === undefined || (cup.solo === true && cup.weeklyId !== undefined &&
+    typeof cup.weeklyRevision === 'string' && /^[a-f0-9]{64}$/.test(cup.weeklyRevision))
+}
+
 function validCupSchedule(cup: CircuitCup): boolean {
-  if (cup.weeklyConfiguration !== undefined) {
-    const config = decodeWeeklyCupConfiguration(cup.weeklyConfiguration)
-    if (!config || cup.solo !== true || config.snapshot.week !== cup.weeklyId || config.revision !== cup.weeklyRevision) return false
-  }
-  if (cup.weeklyRevision !== undefined && (cup.solo !== true || cup.weeklyId === undefined ||
-      typeof cup.weeklyRevision !== 'string' || !/^[a-f0-9]{64}$/.test(cup.weeklyRevision))) return false
+  if (!validWeeklyConfiguration(cup) || !validWeeklyRevision(cup)) return false
   if (cup.trackIds !== undefined && (!validCupLineup(cup.trackIds) || cup.trackIds.length === 0)) return false
   if (cup.weeklyId !== undefined && (!cup.trackIds || !matchesWeeklyCup(cup.weeklyId, cup.trackIds, cupWeeklyResolver(cup)))) return false
   if (cup.rewardOwner !== undefined && (cup.weeklyId === undefined || !validOwner(cup.rewardOwner))) return false

@@ -15,7 +15,7 @@ export function raceProgress(
     : vehicle.pathIndex - startPathIndex
   let progress = ((offset % length) + length) % length
   // A car on its grid approach is behind the line, not almost one lap ahead.
-  if (vehicle.nextSector === 1 && progress >= length * 0.75) progress -= length
+  if (vehicle.gridApproach && progress >= length * 0.75) progress -= length
   return vehicle.lap * length + progress
 }
 
@@ -39,6 +39,8 @@ export function rankVehicles(
       }
       const lapDifference = right.vehicle.lap - left.vehicle.lap
       if (lapDifference !== 0) return lapDifference
+      const sectorDifference = right.vehicle.nextSector - left.vehicle.nextSector
+      if (sectorDifference !== 0) return sectorDifference
       const progressDifference =
         raceProgress(right.vehicle, pathLength, startPathIndex, reversed, routeKind) -
         raceProgress(left.vehicle, pathLength, startPathIndex, reversed, routeKind)

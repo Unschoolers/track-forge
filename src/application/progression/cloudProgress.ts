@@ -783,7 +783,9 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
+
   weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
+
     const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'leader-ghost' })
     return this.accountRequest(`cup-leaderboard?${query}`, { method: 'GET' }, async response => {
       const body: unknown = await response.json()

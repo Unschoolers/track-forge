@@ -192,14 +192,14 @@ function advanceTickCheckpointProgressAndRoadRecovery(
   state: RaceState,
   moved: readonly RaceVehicle[],
   tick: TickProgressContext,
-  onPlayerGateCrossing: (fraction: number) => void,
+  onGateCrossing: (vehicleId: string, fraction: number) => void,
 ): { vehicles: RaceVehicle[]; missedCheckpoint: RaceState['missedCheckpoint'] } {
   const { held, events } = tick
   let missedCheckpoint = state.missedCheckpoint
   const progressed = moved.map((vehicle, index) => {
     if (held.has(vehicle.id) || vehicle.finishedAt !== null) return state.vehicles[index] ?? vehicle
     const frame = prepareRoadProgressFrame(state, vehicle, tick)
-    const progressedVehicle = advanceRoadProgress(state, vehicle, frame, tick, onPlayerGateCrossing)
+    const progressedVehicle = advanceRoadProgress(state, vehicle, frame, tick, onGateCrossing)
     if (vehicle.player) missedCheckpoint = progressedVehicle.missedCheckpoint
     const updated = recoverRoadVehicle(state, progressedVehicle.vehicle, frame, missedCheckpoint, tick)
     const previous = frame.previous
@@ -269,7 +269,7 @@ function prepareRoadProgressFrame(
 
 function advanceRoadProgress(
   state: RaceState, vehicle: RaceVehicle, frame: RoadProgressFrame,
-  { elapsed, dt }: TickClock, onPlayerGateCrossing: (fraction: number) => void,
+  { elapsed, dt }: TickClock, onGateCrossing: (vehicleId: string, fraction: number) => void,
 ): { vehicle: RaceVehicle; missedCheckpoint: RaceState['missedCheckpoint'] } {
   const { context, previous } = frame
   const pathDistance = state.path.points[frame.progressIndex]?.distance ?? frame.prepared.pathDistance
@@ -284,7 +284,8 @@ function advanceRoadProgress(
       state,
       previous,
       updated,
-      { elapsed, onRoad: context.onRoad, wasOnRoad: frame.wasOnRoad, onCrossing: vehicle.player ? onPlayerGateCrossing : undefined },
+      { elapsed, tickSeconds: dt, onRoad: context.onRoad, wasOnRoad: frame.wasOnRoad,
+        onCrossing: fraction => onGateCrossing(vehicle.id, fraction) },
     )
     updated = progress.vehicle
     if (vehicle.player) missedCheckpoint = progress.missedCheckpoint
@@ -449,10 +450,10 @@ function advanceRaceTickProgressAndRecovery(
   state: RaceState,
   moved: readonly RaceVehicle[],
   tick: TickProgressContext,
-  onPlayerGateCrossing: (fraction: number) => void,
+  onGateCrossing: (vehicleId: string, fraction: number) => void,
 ): { vehicles: RaceVehicle[]; missedCheckpoint: RaceState['missedCheckpoint'] } {
   const { held, dt, events } = tick
-  const progress = advanceTickCheckpointProgressAndRoadRecovery(state, moved, tick, onPlayerGateCrossing)
+  const progress = advanceTickCheckpointProgressAndRoadRecovery(state, moved, tick, onGateCrossing)
   let missedCheckpoint = progress.missedCheckpoint
   let vehicles = reconcileTickSupportAndRecoverFromWater(
     state, progress.vehicles, held, missedCheckpoint, events,
@@ -502,7 +503,7 @@ function advanceRace(
   const moved = moveRaceVehicles(state, tick, random, observeAiDecision)
   const progress = advanceRaceProgress(state, moved, tick)
   const water = reconcilePlayerWater(state, progress.vehicles)
-  const vehicles = recordTickVehicleEvents(state, water.vehicles, events, elapsed)
+  const vehicles = recordTickVehicleEvents(state, water.vehicles, events, { elapsed, dt, gateFractions: progress.gateFractions })
   return buildRaceStepResult(state, vehicles, { ...progress, waterContact: water.contact }, { events, elapsed, dt, random, presentation })
 }
 
@@ -520,13 +521,19 @@ function moveRaceVehicles(
 
 function advanceRaceProgress(
   state: RaceState, moved: readonly RaceVehicle[], tick: TickProgressContext,
-): { vehicles: RaceVehicle[]; missedCheckpoint: RaceState['missedCheckpoint']; playerGateFractions: number[] | undefined } {
+): { vehicles: RaceVehicle[]; missedCheckpoint: RaceState['missedCheckpoint']; playerGateFractions: number[] | undefined; gateFractions: ReadonlyMap<string, readonly number[]> } {
   let playerGateFractions: number[] | undefined
-  const progress = advanceRaceTickProgressAndRecovery(state, moved, tick, fraction => {
-    playerGateFractions ??= []
-    playerGateFractions.push(fraction)
+  const gateFractions = new Map<string, number[]>()
+  const progress = advanceRaceTickProgressAndRecovery(state, moved, tick, (vehicleId, fraction) => {
+    const fractions = gateFractions.get(vehicleId) ?? []
+    fractions.push(fraction)
+    gateFractions.set(vehicleId, fractions)
+    if (state.vehicles.find(vehicle => vehicle.id === vehicleId)?.player) {
+      playerGateFractions ??= []
+      playerGateFractions.push(fraction)
+    }
   })
-  return { ...progress, playerGateFractions }
+  return { ...progress, playerGateFractions, gateFractions }
 }
 
 function reconcilePlayerWater(state: RaceState, vehicles: RaceVehicle[]): { vehicles: RaceVehicle[]; contact: boolean } {
@@ -542,14 +549,18 @@ function reconcilePlayerWater(state: RaceState, vehicles: RaceVehicle[]): { vehi
   }
 }
 
-function recordTickVehicleEvents(state: RaceState, inputVehicles: RaceVehicle[], events: RaceEvent[], elapsed: number): RaceVehicle[] {
+function recordTickVehicleEvents(
+  state: RaceState, inputVehicles: RaceVehicle[], events: RaceEvent[],
+  { elapsed, dt, gateFractions }: { elapsed: number; dt: number; gateFractions: ReadonlyMap<string, readonly number[]> },
+): RaceVehicle[] {
   const vehicles = [...inputVehicles]
   for (const [index, vehicle] of vehicles.entries()) {
     const previous = state.vehicles[index]
     if (!previous) continue
     const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
     if (restoreVehicleProgressAfterRecovery(vehicles, index, vehicle, previous, recovered)) continue
-    if (!recovered) recordJumpAndGateEvents(state, previous, vehicle, events, elapsed)
+    if (!recovered) recordJumpAndGateEvents(state, previous, vehicle, events,
+      { elapsed, dt, gateFractions: gateFractions.get(vehicle.id) ?? [] })
     if (previous.finishedAt === null && vehicle.finishedAt !== null) {
       events.push({ type: 'vehicle-finished', vehicleId: vehicle.id, time: vehicle.finishedAt })
     }
@@ -568,7 +579,10 @@ function restoreVehicleProgressAfterRecovery(
   return false
 }
 
-function recordJumpAndGateEvents(state: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, events: RaceEvent[], elapsed: number): void {
+function recordJumpAndGateEvents(
+  state: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, events: RaceEvent[],
+  { elapsed, dt, gateFractions }: { elapsed: number; dt: number; gateFractions: readonly number[] },
+): void {
   if (previous.finishedAt === null && previous.grounded && vehicle.jumpLaunched && !vehicle.grounded) {
     events.push({ type: 'vehicle-jumped', vehicleId: vehicle.id, speed: vehicle.speed, x: previous.x, y: previous.y })
   }
@@ -578,7 +592,8 @@ function recordJumpAndGateEvents(state: RaceState, previous: RaceVehicle, vehicl
   }
   const endGate = vehicle.lap > previous.lap ? finishGateNumber(state) : vehicle.nextSector - 1
   for (let gate = previous.nextSector; gate <= endGate; gate++) {
-    events.push({ type: 'gate-crossed', vehicleId: vehicle.id, gate, lap: previous.lap, time: elapsed })
+    const fraction = gateFractions[gate - previous.nextSector] ?? 1
+    events.push({ type: 'gate-crossed', vehicleId: vehicle.id, gate, lap: previous.lap, time: elapsed - (1 - fraction) * dt })
   }
 }
 

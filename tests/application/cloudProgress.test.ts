@@ -747,6 +747,7 @@ it('fetches the requested Cup revision using the authenticated transport and rej
   await expect(client.weeklyCupConfiguration(week)).rejects.toThrow('404')
 })
 
+
 it('sends the exact frozen Cup revision with publication without changing legacy requests', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)

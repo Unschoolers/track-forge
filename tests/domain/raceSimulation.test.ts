@@ -9,7 +9,7 @@ import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { stepPlayer } from '@/domain/race/vehiclePhysics'
 import { stepRace, stepRaceTick, stepSoloReplayTick } from '@/domain/race/raceEngine'
 import { replayRandom } from '@/domain/race/replayContract'
-import { rankVehicles } from '@/domain/race/ranking'
+import { raceProgress, rankVehicles } from '@/domain/race/ranking'
 import type { RaceState } from '@/domain/race/raceState'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
@@ -354,6 +354,27 @@ describe('race simulation', () => {
       const later = { ...second, pathIndex: indexAt(4) }
       expect(rankVehicles([earlier, later], length, start, reversed).map(({ id }) => id)).toEqual([second.id, first.id])
     }
+  })
+
+  it('keeps first-lap progress continuous after the start line before a late first checkpoint', () => {
+    const race = createRace({ recoveryCheckpoints: [0.9, 0.95], path, playerCar: 'blue', difficulty: 'normal', laps: 2 })
+    const staged = requireFixture(race.vehicles[0])
+    const length = path.points.length
+    const before = { ...staged, pathIndex: length - 2, gridApproach: true }
+    const after = { ...before, pathIndex: 1, gridApproach: false, nextSector: 1 }
+    expect(race.timingGates?.[0]).toBeGreaterThan(length * 0.75)
+    expect(raceProgress(before, length)).toBe(-2)
+    expect(raceProgress(after, length)).toBe(1)
+  })
+
+  it('uses validated checkpoint progress before raw path position in standings', () => {
+    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, playerCar: 'blue', difficulty: 'normal', laps: 2 })
+    const behind = requireFixture(race.vehicles[0])
+    const ahead = requireFixture(race.vehicles[1])
+    const atLaterCheckpoint = { ...behind, id: 'later-checkpoint', pathIndex: 10, nextSector: 3 }
+    const physicallyFarther = { ...ahead, id: 'farther-index', pathIndex: path.points.length - 3, nextSector: 2 }
+    expect(rankVehicles([physicallyFarther, atLaterCheckpoint], path.points.length, race.startPathIndex, race.reversed, 'circuit').map(({ id }) => id))
+      .toEqual(['later-checkpoint', 'farther-index'])
   })
 
   it('orders finish times before progress and resolves equal finishes by grid order', () => {
