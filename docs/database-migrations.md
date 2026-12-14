@@ -29,3 +29,9 @@ The read-only diagnostic `track-library-audit-v1` is currently registered. Run i
 The repair and archive conversion implementations have been retired after their verified production runs. Retired-ID fences, alias remapping and signed replay synchronization remain active.
 
 The Admin console uses the existing owner session, exact Admin origin check and the same plan/digest executor as the function-key workflow. Each apply is independently authorized; no client-side bypass, arbitrary migration ID execution, automatic writes or persistent browser run history. The API registry must still be updated by a reviewed deployment. Career's 50-level progression change needs no migration registration because levels are derived from unchanged lifetime XP.
+
+## Weekly Cup history migration
+
+The owner-approved `weekly-cup-history-v1` migration freezes closed bundled Cup weeks only. Each batch reads one week by point ID and plans a create-only, SHA-256-revisioned manifest in the existing inbox container. It uses a reserved non-account partition `weekly-cup:<week>`, ID `manifest`, and permanent TTL; no player documents, ranks or rewards are changed. A matching existing manifest is a no-op; any differing definition or storage error stops the migration.
+
+After deploying the reviewed API, dry-run from the beginning, approve missing manifests one batch at a time, then repeat the complete dry run. The active week is excluded. Repeat immediately before cutover to capture newly closed bundled weeks, and retire this legacy seeder before enabling remote Cup scheduling. The persisted snapshot contains the existing calendar's resolved car, course IDs, UTC boundaries and reward references; remote course bytes, configurable rules, active admission and public event reads are separate release gates. Do not enable publishing from this migration.
