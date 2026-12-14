@@ -98,3 +98,16 @@ it('initializes the exact next automatic forecast only after explicit release co
       confirmed: initial.slots[1]?.configuration.revision, releasePolicy, releaseVerified: true })
   } finally { confirmation.mockRestore() }
 })
+
+it('offers automatic initialization with an unreleased Play channel', async () => {
+  const initial = calendar()
+  const releasePolicy = { github: '4040.1', play: null }
+  const mutate = vi.fn()
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy }), () => true, vi.fn(), mutate)
+    await panel.refresh()
+    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize"]')?.click()
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ action: 'initialize-automatic', releasePolicy, releaseVerified: true }))
+  } finally { confirmation.mockRestore() }
+})

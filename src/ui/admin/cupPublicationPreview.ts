@@ -12,9 +12,13 @@ const targetLabels = {
 
 type Publish = (body: Record<string, unknown>) => void
 
+function releasePolicyLabel(policy: CupPublicationPolicy): string {
+  return 'GitHub APK / EXE ' + policy.github + (policy.play === null ? ' · Google Play not released' : ' · Google Play ' + policy.play)
+}
+
 export function confirmCupRelease(policy: CupPublicationPolicy, operation: string): boolean {
-  return window.confirm(operation + '\n\nConfirm both enforced minimum versions contain server-driven Cups: GitHub ' +
-    policy.github + ', Play ' + policy.play + '.\nConfirm historical migration verification and compatible-device testing are complete.\nThis changes the live schedule.')
+  return window.confirm(operation + '\n\nConfirm all released clients support server-driven Cups: ' + releasePolicyLabel(policy) +
+    '.\nConfirm historical migration verification and compatible-device testing are complete.\nThis changes the live schedule.')
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -51,8 +55,8 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
     element('p', '', targetLabels[status]),
     element('p', 'admin-muted', 'Validated configuration revision: ' + configuration.revision.slice(0, 12)),
     element('p', 'admin-muted', practice ? 'Exact-revision practice recorded.' : 'Exact-revision practice completion required.'))
-  panel.append(element('p', 'admin-muted', policy ? 'Enforced minimum versions: GitHub ' + policy.github + ' · Play ' + policy.play :
-    'Publishing is not available until both compatible client minimum versions are enforced.'))
+  panel.append(element('p', 'admin-muted', policy ? 'Enforced release policy: ' + releasePolicyLabel(policy) :
+    'Publishing is not available until compatible minimum versions are enforced for released clients.'))
   if (available && policy && publish) {
     const label = status === 'replaceable' ? 'Replace Cup' : 'Publish scheduled Cup'
     panel.append(button(label, 'admin-cup-publish', () => {

@@ -78,7 +78,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         }, 'tf-menu-action tf-menu-action--primary'))
       }
       status.textContent = calendar.releasePolicy ? 'Publishing requires verified practice and release confirmation.' :
-        'Publication unavailable until both compatible client minimum versions are enforced.'
+        'Publication unavailable until compatible minimum versions are enforced for released clients.'
     } catch (error) {
       if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
     }
