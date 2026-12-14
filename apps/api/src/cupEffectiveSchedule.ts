@@ -1,7 +1,8 @@
 import { isWeeklyCupId, weeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
 import type { CupEffectiveWindow, WeeklyCupConfiguration } from '../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from './config.js'
-import { readCupLifecycle } from './cupLifecycleStore.js'
+import { reapUnstartedCupWriters } from '../../../src/domain/race/cupLifecycle.js'
+import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
 import { HttpError } from './httpError.js'
 
 /** Competition identity is distinct from the nominal UTC week. */
@@ -15,7 +16,10 @@ export async function activeCupWeek(config: ApiConfig, now: number): Promise<num
 /** Settlement never uses a changed ruleset or an unresolved result mutation. */
 export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<readonly number[] | undefined> {
   const { week, endsAt } = selection.snapshot
-  const state = (await readCupLifecycle(config, week))?.state
+  const observed = (await readCupLifecycle(config, week))?.state
+  const state = observed && reapUnstartedCupWriters(observed, now) !== observed
+    ? await changeCupLifecycle(config, week, current => reapUnstartedCupWriters(current, now))
+    : observed
   const closed = state?.committed?.plan.previous
   if (closed && closed.revision !== selection.revision) throw new Error('Closed Cup revision differs from selected manifest.')
   if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
