@@ -16,6 +16,8 @@ import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cup
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
+import { activeCupWeek } from './cupEffectiveSchedule.js'
+import { withCupScoreWriter, type CupRecordWrite } from './cupScoreWriter.js'
 
 interface CupRecord extends CupContent {
   leaderboardId: string
@@ -42,7 +44,7 @@ async function readCupCategory(config: ReturnType<typeof getConfig>, query: Http
   const difficulty = query.get('difficulty')
   if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
   if (board === SOLO_WEEKLY_BOARD && difficulty !== SOLO_CUP_DIFFICULTY) throw new HttpError(400, 'Weekly World Cup has no difficulty categories.')
-  const currentWeek = weeklyCupId(now)
+  const currentWeek = isWeeklyCupBoard(board) ? await activeCupWeek(config, now) : weeklyCupId(now)
   const rawWeek = query.get('week')
   const week = rawWeek === null ? undefined : Number(rawWeek)
   if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
@@ -150,10 +152,12 @@ async function withdrawCup(store: CupStore) {
     }
     return
   }
-  try {
-    const previous = await read()
-    if (previous) await item.delete({ accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } })
-  } catch (error) { if (!isNotFoundError(error)) throw error }
+  await withCupScoreWriter(config, week === currentWeek ? week : undefined, async write => {
+    try {
+      const previous = await read()
+      if (previous) await write(() => item.delete({ accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } }))
+    } catch (error) { if (!isNotFoundError(error)) throw error }
+  })
 }
 
 async function claimCupReward(store: CupStore) {
@@ -176,18 +180,18 @@ async function commitCupCandidate({ item, container }: CupStore, previous: CupRe
   await item.replace(updated, { accessCondition: { type: 'IfMatch', condition: previous._etag } })
 }
 
-async function saveCupCandidate(store: CupStore, candidate: CupRecord) {
-  const { read, board, week, eligible } = store
+async function saveCupCandidate(store: CupStore, candidate: CupRecord, write: CupRecordWrite) {
+  const { read, board, week, eligible, config } = store
   let saved = false
   for (let attempt = 0; attempt < 4; attempt++) {
     const previous = await read()
-    if (isWeeklyCupBoard(board) && week !== weeklyCupId(Date.now())) throw new HttpError(409, 'This weekly Cup has ended.')
+    if (isWeeklyCupBoard(board) && week !== await activeCupWeek(config, Date.now())) throw new HttpError(409, 'This weekly Cup has ended.')
     if (eligible(previous) && (previous.timeMs < candidate.timeMs || (previous.timeMs === candidate.timeMs && (previous.ghosts || !candidate.ghosts)))) {
       saved = true
       break
     }
     try {
-      await commitCupCandidate(store, previous, candidate)
+      await write(() => commitCupCandidate(store, previous, candidate))
       saved = true
       break
     } catch (error) {
@@ -219,12 +223,14 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
   if (configuration?.source === 'published' && (board !== SOLO_WEEKLY_BOARD || !ghosts))
     throw new HttpError(400, 'Published Cups require complete solo ghost recordings.')
-  if (configuration) await admitConfiguredCupResult(config, configuration, body.cupRevision, now)
-  // Register discovery before publishing so a successful result cannot lose its settlement path.
-  if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
   const registeredName = await cupPlayerName(config, userId, name)
   const candidate: CupRecord = { id, leaderboardId, userId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
-  await saveCupCandidate(store, candidate)
+  await withCupScoreWriter(config, week, async write => {
+    if (configuration) await admitConfiguredCupResult(config, configuration, body.cupRevision, now)
+    // Register discovery before publishing so a successful result cannot lose its settlement path.
+    if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
+    await saveCupCandidate(store, candidate, write)
+  })
   // Eligibility is durable; cosmetics unlock after rollover through reward reconciliation.
 }
 

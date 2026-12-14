@@ -1,15 +1,15 @@
 import { rewardStep } from './rewardFailure.js'
 import { placementRewardForCup } from '../../../src/domain/progression/weeklyPlacementReward.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
+import { closedCupCandidateWeek, requireCupSettlementReady } from './cupEffectiveSchedule.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
-import { HttpError } from './http.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { changeProgress } from './repository.js'
 import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin, type PlayerProgress } from './progress.js'
 import type { VehicleSkinId } from '../../../src/domain/progression/vehicleSkins.js'
-import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
+import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
 
 const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProgress> = {
   'yellow:vintage': grantVintageSkin,
@@ -61,7 +61,7 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
   const configuration = await resolveCupConfiguration(config, week)
   const cup = configuration.snapshot
-  if (now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
+  await requireCupSettlementReady(config, configuration, now)
   const board = weeklyBoardPartition(week, difficulty)
   const id = playerRecord(board, userId)
   const records = cosmosContainer(config, 'records')
@@ -84,7 +84,7 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
 
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {
   const players = cosmosContainer(config, 'players')
-  const closedBefore = Math.floor((now - PODIUM_SETTLEMENT_GRACE_MS) / 86_400_000) - 7
+  const closedBefore = await closedCupCandidateWeek(config, now)
   await discoverFirstPodiumCandidate(config, userId, closedBefore, players)
   const pending = await withCosmosRetry(() => players.items.query<Candidate>({
     query: 'SELECT TOP 25 * FROM c WHERE c.kind = @kind AND c.status = @status AND c.week <= @closed ORDER BY c.week ASC',

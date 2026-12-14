@@ -5,6 +5,7 @@ import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest, type HistoricalCupManifest } from './historicalCupManifest.js'
 import { HttpError } from './http.js'
+import { activeCupWeek } from './cupEffectiveSchedule.js'
 
 type Admission = 'open' | 'locked' | 'closed'
 export type CupManifest = Omit<HistoricalCupManifest, 'admission'> & { readonly admission: Admission }
@@ -115,7 +116,7 @@ export async function replaceOpenCupManifest(config: ApiConfig, revision: string
 /** Call before accepting a result, after validating the exact event revision.
  * A failed downstream score write may conservatively leave the Cup locked. */
 export async function lockCupForResult(config: ApiConfig, week: number, revision: string, now: number): Promise<void> {
-  if (week !== weeklyCupId(now)) throw new HttpError(409, 'This Cup is not active.')
+  if (week !== await activeCupWeek(config, now)) throw new HttpError(409, 'This Cup is not active.')
   const row = await requireRevision(config, week, revision)
   if (row.admission === 'locked') return
   if (row.admission !== 'open') throw new HttpError(409, 'This Cup is closed.')

@@ -13,6 +13,9 @@ import { creatorSafetyKey, cosmosPublicContentSafety } from './publicContentSafe
 import { cupRevision, hideCupContent, legacyCupCreator } from './cupContentSafety.js'
 import { digest } from './trackBackup.js'
 import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
+import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
+import { newCupLifecycle, type CupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManifest.js'
 import { readProgress } from './repository.js'
 import { resolveChallengeRecipient } from './playerNames.js'
@@ -20,6 +23,7 @@ import { createProgress, grantRacerCard } from './progress.js'
 import { awardOutfit } from '../../../src/domain/progression/racerCards.js'
 import { CUP_RANKING, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn(), changeCupLifecycle: vi.fn() }))
 vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./publicContentSafety.js', { spy: true })
@@ -42,6 +46,17 @@ const rankRequest = (board = 'curated-v1', difficulty = 'hard', week?: number) =
 }) as unknown as HttpRequest
 type Row = { id: string; leaderboardId: string; kind: string; name: string; car: string; points: number; timeMs: number; rankKey: number; _etag?: string; creatorKey?: string; moderated?: boolean }
 function setup() {
+  const lifecycle = new Map<number, CupLifecycle>()
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, week) => {
+    const state = lifecycle.get(week)
+    return state ? { state, etag: '1' } : undefined
+  })
+  vi.mocked(changeCupLifecycle).mockImplementation(async (_config, week, change) => {
+    const next = change(lifecycle.get(week) ?? newCupLifecycle(week))
+    if (!next) throw new HttpError(409, 'Cup lifecycle changed.')
+    lifecycle.set(week, next)
+    return next
+  })
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
   vi.mocked(gameUser).mockResolvedValue('111')
@@ -91,7 +106,7 @@ function setup() {
   const publish = (name: string, points: number, timeMs: number, difficulty = 'hard') => cupLeaderboardHandler(request('POST', {
     action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name, userId: '999', run: { board: 'curated-v1', difficulty, car: 'red', rounds: Array.from({ length: 3 }, () => ({ points, timeMs })) },
   }, difficulty), context)
-  return { rows, query, pointRead, publish, blocks, suspended, report, read: (difficulty = 'hard') => cupLeaderboardHandler(request('GET', undefined, difficulty), context) }
+  return { rows, lifecycle, query, pointRead, publish, blocks, suspended, report, read: (difficulty = 'hard') => cupLeaderboardHandler(request('GET', undefined, difficulty), context) }
 }
 it('requires authentication before reading or writing Cup records', async () => {
   const f = setup()
@@ -464,4 +479,26 @@ it('enforces the selected remote Cup car and revision before admitting leaderboa
   expect((await publish()).status).toBe(200)
   expect(lockCupForResult).toHaveBeenCalledWith(expect.anything(), week, manifest.revision, now)
   expect([...f.rows.values()][0]?.car).toBe('green')
+})
+
+it('rejects late legacy publication and withdraws early-closed scores through normal settlement', async () => {
+  const f = setup()
+  const week = weeklyCupId(Date.now())
+  const current = weeklyCup(week), next = weeklyCup(week + 7)
+  const send = (action: string) => cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
+    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
+    text: async () => JSON.stringify({ action, policyVersion: COMMUNITY_POLICY_VERSION, name: 'Me', run: {
+      board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week, car: current.car,
+      rounds: current.trackIds.map(() => ({ points: 10, timeMs: 20000 })),
+    } }),
+  } as unknown as HttpRequest, context)
+  expect((await send('publish')).status).toBe(200)
+  expect(f.lifecycle.get(week)?.writers).toEqual([])
+  const plan = planEarlyCupAdvance({ snapshot: current, revision: cupSnapshotRevision(current) },
+    { snapshot: next, revision: cupSnapshotRevision(next) }, current.startsAt + 1)!
+  f.lifecycle.set(week, { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } })
+  expect((await send('publish')).status).toBe(409)
+  expect((await send('withdraw')).status).toBe(200)
+  expect(settlePodium).toHaveBeenCalledWith(expect.anything(), '111', week, 'normal', expect.any(Number))
+  expect([...f.rows.values()][0]?.kind).toBe(WITHDRAWN_CUP_RANK)
 })

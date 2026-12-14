@@ -1,0 +1,35 @@
+import { isWeeklyCupId, weeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
+import type { WeeklyCupConfiguration } from '../../../src/domain/race/weeklyCupConfiguration.js'
+import type { ApiConfig } from './config.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
+import { HttpError } from './httpError.js'
+
+/** Competition identity is distinct from the nominal UTC week. */
+export async function activeCupWeek(config: ApiConfig, now: number): Promise<number> {
+  const nominal = weeklyCupId(now)
+  if (!isWeeklyCupId(nominal)) return nominal
+  const plan = (await readCupLifecycle(config, nominal))?.state.committed?.plan
+  return plan && now >= plan.next.startsAt ? plan.next.week : nominal
+}
+
+/** Settlement never uses a changed ruleset or an unresolved result mutation. */
+export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<void> {
+  const { week, endsAt } = selection.snapshot
+  const state = (await readCupLifecycle(config, week))?.state
+  const closed = state?.committed?.plan.previous
+  if (closed && closed.revision !== selection.revision) throw new Error('Closed Cup revision differs from selected manifest.')
+  if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
+      now < (closed?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
+    throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
+}
+
+export async function closedCupCandidateWeek(config: ApiConfig, now: number): Promise<number> {
+  const normal = Math.floor((now - PODIUM_SETTLEMENT_GRACE_MS) / 86400000) - 7
+  const nominal = weeklyCupId(now)
+  for (const week of [nominal, nominal - 7]) {
+    if (week <= normal || !isWeeklyCupId(week)) continue
+    const closed = (await readCupLifecycle(config, week))?.state.committed?.plan.previous
+    if (closed && now >= closed.endsAt + PODIUM_SETTLEMENT_GRACE_MS) return week
+  }
+  return normal
+}

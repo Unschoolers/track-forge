@@ -5,9 +5,13 @@ import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin } from './prog
 import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { digest } from './trackBackup.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
+import { newCupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
+import { planEarlyCupAdvance } from '../../../src/domain/race/cupEarlyAdvance.js'
 import { historicalCupManifest, cupSnapshotRevision } from './historicalCupManifest.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('./cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('./weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./repository.js', () => ({ changeProgress: vi.fn() }))
@@ -198,4 +202,27 @@ it('recovers a lost Vintage grant acknowledgement without duplicating the podium
     expect(inventory?.ownedOutfits).toEqual(index < 3 ? ['yellow:s1-legendary', 'yellow:podium-racer'] : ['yellow:s1-common'])
     expect(inventory?.vintageSkin).toBe(index < 3 ? 'owned' : undefined)
   }
+})
+
+it('discovers and settles early-closed candidates before Monday after the existing grace period', async () => {
+  const cup = weeklyCup(week), next = weeklyCup(week + 7)
+  const cutoff = cup.startsAt + 86400000
+  const plan = planEarlyCupAdvance({ snapshot: cup, revision: cupSnapshotRevision(cup) },
+    { snapshot: next, revision: cupSnapshotRevision(next) }, cutoff)!
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ?
+    { state: { ...newCupLifecycle(week), committed: { token: 'a'.repeat(32), plan } }, etag: '1' } : undefined)
+  addResult('first', 100)
+  await registerPodiumCandidate(config, 'first', week, 'normal')
+  await expect(settlePodium(config, 'first', week, 'normal', cutoff + 299999)).rejects.toThrow('finalized')
+  expect(await reconcilePodiumCandidates(config, 'first', cutoff + 300000)).toBe(1)
+  expect(awards.get('first')).toMatchObject({ rank: 1, entrants: 1 })
+  expect(await reconcilePodiumCandidates(config, 'first', cutoff + 300000)).toBe(0)
+})
+
+it('does not grant podium rewards while a durable score reservation is unresolved', async () => {
+  vi.mocked(readCupLifecycle).mockResolvedValue({ state: { ...newCupLifecycle(week),
+    writers: [{ token: 'a'.repeat(32), week, purpose: 'score' }] }, etag: '1' })
+  addResult('first', 100)
+  await expect(settlePodium(config, 'first', week, 'normal', close)).rejects.toThrow('finalized')
+  expect(awards.size).toBe(0)
 })
