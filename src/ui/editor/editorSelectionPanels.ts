@@ -67,33 +67,7 @@ function createSceneryControl(
     editorIconButton('close', 'close-scenery-control', 'Close scenery transformation', dismiss, 'icon-button scenery-control-close'),
   )
   panel.append(header)
-  if (target.type === 'tree') {
-    const seasonLabel = element('label', 'point-tension-label scenery-season-label')
-    const seasonText = element('span', '')
-    const season = document.createElement('input')
-    season.type = 'range'
-    season.min = '0'
-    season.max = String(TREE_SEASONS.length - 1)
-    season.step = '1'
-    season.value = String(TREE_SEASONS.indexOf(item.season ?? 'summer'))
-    season.dataset.action = 'tree-season'
-    season.setAttribute('aria-label', 'Tree season')
-    const showSeason = () => {
-      const value = TREE_SEASONS[Number(season.value)]
-      if (!value) return
-      const name = value.charAt(0).toUpperCase() + value.slice(1)
-      seasonText.textContent = `Season: ${name}`
-      season.setAttribute('aria-valuetext', name)
-    }
-    showSeason()
-    season.addEventListener('input', showSeason)
-    season.addEventListener('change', () => {
-      const value = TREE_SEASONS[Number(season.value)]
-      if (value) edit({ type: 'set-tree-season', index: target.index, season: value })
-    })
-    seasonLabel.append(seasonText, season)
-    panel.append(seasonLabel)
-  }
+  if (target.type === 'tree') panel.append(createTreeSeasonControl(target.index, item.season, edit))
   const update = (rotation: number, scale: number) => edit({
     type: 'transform-scenery', target, transform: { rotation, scale },
   })
@@ -280,4 +254,32 @@ function createCrossingControl(
   )
   panel.append(choices)
   return panel
+}
+
+function createTreeSeasonControl(index: number, currentSeason: TreeSeason | undefined, edit: (command: EditorCommand) => void): HTMLElement {
+  const seasonLabel = element('label', 'point-tension-label scenery-season-label')
+  const seasonText = element('span', '')
+  const season = document.createElement('input')
+  season.type = 'range'
+  season.min = '0'
+  season.max = String(TREE_SEASONS.length - 1)
+  season.step = '1'
+  season.value = String(TREE_SEASONS.indexOf(currentSeason ?? 'summer'))
+  season.dataset.action = 'tree-season'
+  season.setAttribute('aria-label', 'Tree season')
+  const showSeason = () => {
+    const value = TREE_SEASONS[Number(season.value)]
+    if (!value) return
+    const name = value.charAt(0).toUpperCase() + value.slice(1)
+    seasonText.textContent = `Season: ${name}`
+    season.setAttribute('aria-valuetext', name)
+  }
+  showSeason()
+  season.addEventListener('input', showSeason)
+  season.addEventListener('change', () => {
+    const value = TREE_SEASONS[Number(season.value)]
+    if (value) edit({ type: 'set-tree-season', index, season: value })
+  })
+  seasonLabel.append(seasonText, season)
+  return seasonLabel
 }
