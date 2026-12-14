@@ -22,13 +22,13 @@ function row(week: number, state: CupLifecycle): LifecycleRow {
   return { id: ID, userId: cupWeekPartition(week), kind: KIND, schemaVersion: 1, ttl: -1, state }
 }
 
-export async function readCupLifecycle(config: ApiConfig, week: number): Promise<StoredCupLifecycle | undefined> {
+export async function readCupLifecycle(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredCupLifecycle | undefined> {
   newCupLifecycle(week) // Validate the partition before reading.
   const partition = cupWeekPartition(week)
   const item = cosmosContainer(config, 'inbox').item(ID, partition)
   let raw: (LifecycleRow & { _etag?: string }) | undefined
   try {
-    const result = await withCosmosRetry(() => item.read<LifecycleRow & { _etag?: string }>())
+    const result = await withCosmosRetry(() => item.read<LifecycleRow & { _etag?: string }>(consistencyLevel ? { consistencyLevel } : undefined))
     if (result.statusCode === 404 && result.resource === undefined) return
     raw = result.resource
   } catch (error) {
@@ -98,11 +98,11 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
     if (successfulClosureBatch(result.result?.map(item => item.statusCode) ?? [], operations.length)) return
   } catch (error) {
     // A lost acknowledgement can leave a successful committed transaction.
-    const saved = await readCupLifecycle(config, state.week)
+    const saved = await readCupLifecycle(config, state.week, 'Strong')
     if (saved?.state.committed?.token === state.committed.token) return
     if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
   }
-  const saved = await readCupLifecycle(config, state.week)
+  const saved = await readCupLifecycle(config, state.week, 'Strong')
   if (saved?.state.committed?.token === state.committed.token) return
   throw new HttpError(409, 'Cup changed while closing. Refresh and confirm again.')
 }

@@ -21,11 +21,11 @@ function manifestItem(config: ApiConfig, week: number) {
   return cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week))
 }
 
-export async function readCupManifest(config: ApiConfig, week: number): Promise<StoredManifest | undefined> {
+export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
   const item = manifestItem(config, week)
   let row: StoredManifest | undefined
   try {
-    const response = await withCosmosRetry(() => item.read<StoredManifest>())
+    const response = await withCosmosRetry(() => item.read<StoredManifest>(consistencyLevel ? { consistencyLevel } : undefined))
     // The Cosmos SDK returns an empty ItemResponse for a point-read 404.
     if (response.statusCode === 404 && response.resource === undefined) return undefined
     row = response.resource

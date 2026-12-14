@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../src/domain/race/cupLeaderboard.js'
-import { newCupLifecycle, reserveCupAdvance, type CupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
+import { CUP_PREWRITE_TIMEOUT_MS, newCupLifecycle, reapUnstartedCupWriters, reserveCupAdvance, type CupLifecycle } from '../../../src/domain/race/cupLifecycle.js'
 import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
 import { withCupScoreWriter } from './cupScoreWriter.js'
 import type { ApiConfig } from './config.js'
@@ -28,7 +28,7 @@ it('holds a result reservation until the acknowledged record write has completed
   await withCupScoreWriter(config, week, async write => {
     expect(state.writers).toHaveLength(1)
     expect(reserveCupAdvance(state, 'a'.repeat(32))).toBeUndefined()
-    await write(async () => { expect(state.writers).toHaveLength(1) })
+    await write(async () => { expect(state.writers[0]?.writing).toBe(true) })
   })
   expect(state.writers).toEqual([])
   expect(reserveCupAdvance(state, 'a'.repeat(32))).toBeDefined()
@@ -50,4 +50,22 @@ it('does not run a writer once the closure reservation has won', async () => {
   const operation = vi.fn()
   await expect(withCupScoreWriter(config, week, operation)).rejects.toThrow('Lifecycle busy')
   expect(operation).not.toHaveBeenCalled()
+})
+
+it('never executes a delayed mutation after its unstarted reservation was reclaimed', async () => {
+  const mutate = vi.fn()
+  await expect(withCupScoreWriter(config, week, async write => {
+    vi.setSystemTime(Date.now() + CUP_PREWRITE_TIMEOUT_MS)
+    state = reapUnstartedCupWriters(state, Date.now())
+    await write(mutate)
+  })).rejects.toThrow('Lifecycle busy')
+  expect(mutate).not.toHaveBeenCalled()
+  expect(state.writers).toEqual([])
+})
+
+it('keeps an uncertain started reservation even after the pre-write timeout', async () => {
+  await expect(withCupScoreWriter(config, week, write => write(async () => { throw { code: 503 } }))).rejects.toEqual({ code: 503 })
+  vi.setSystemTime(Date.now() + CUP_PREWRITE_TIMEOUT_MS)
+  expect(reapUnstartedCupWriters(state, Date.now()).writers).toEqual(state.writers)
+  expect(state.writers[0]?.writing).toBe(true)
 })

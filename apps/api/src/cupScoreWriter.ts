@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
-import { releaseCupWriter, reserveCupWriter, type CupWritePurpose } from '../../../src/domain/race/cupLifecycle.js'
+import { beginCupWriter, reapUnstartedCupWriters, releaseCupWriter, reserveCupWriter, type CupWritePurpose } from '../../../src/domain/race/cupLifecycle.js'
 import type { ApiConfig } from './config.js'
 import { changeCupLifecycle } from './cupLifecycleStore.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
@@ -15,9 +15,16 @@ export type CupRecordWrite = <T>(operation: () => Promise<T>) => Promise<T>
 async function withCupWriter<T>(config: ApiConfig, week: number, purpose: CupWritePurpose,
   operation: (write: CupRecordWrite) => Promise<T>, targetWeek = week): Promise<T> {
   const token = randomBytes(16).toString('hex')
-  await changeCupLifecycle(config, week, state => reserveCupWriter(state, { token, week: targetWeek, purpose }))
+  const reservedAt = Date.now()
+  await changeCupLifecycle(config, week, state => reserveCupWriter(reapUnstartedCupWriters(state, reservedAt),
+    { token, week: targetWeek, purpose, reservedAt }))
   let unresolved = false
+  let started = false
   const write: CupRecordWrite = async action => {
+    if (!started) {
+      await changeCupLifecycle(config, week, state => beginCupWriter(state, token))
+      started = true
+    }
     try { return await action() }
     catch (error) {
       if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error) &&

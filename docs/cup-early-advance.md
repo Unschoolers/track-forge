@@ -34,3 +34,32 @@ Legendary racer consolidation: the alternate-pose card is the sole Legendary Wee
 Activation: the owner-only POST /trackforge/admin/cup-advance accepts exact previous and next revisions plus a confirmed enforced release policy. It reads the lifecycle ETag before selecting manifests and freezing sorted anonymous elapsed times (max 50,000 finishers); a Cosmos same-partition conditional batch commits the cutover and any missing legacy archive together. A changed gate rejects the operation. Retry of the same selection returns its committed plan. Schedule writers reserve the predecessor and own gate, active solo account erasure participates in the score fence, and early reward counts use the frozen anonymous distribution. A release promotion records the exact verified APK/EXE floor (and Play floor if released); no advance is allowed on the previous publication-only minimum. The Admin Center review displays both titles and original next end date and requires explicit confirmation. Ambiguous advance responses refresh the calendar. Outstanding durable result/schedule writer reservations still require reconciliation; do not clear them merely because a timer expired. Live-device verification and full CI remain mandatory.
 
 The open Championship checks the authoritative current selection every 60 seconds only while mounted and signed in; unchanged selections do not trigger a rerender. The previous-Cup notice uses the effective early cutoff rather than the nominal Monday boundary.
+
+## Critical closure safeguards
+
+The irreversible POST requires strongly consistent reads of the lifecycle gate,
+both selected manifests, and the records partition used to freeze rank times.
+Session consistency alone is not a cross-worker visibility guarantee. The
+conditional batch still rejects any intervening reservation. Do not fall back
+to a weaker read if Cosmos rejects Strong: closure must fail without changing
+the schedule. Verify the production account supports Strong before activating
+this operation; the PR does not change account-level consistency, RU settings,
+or the release floor. Existing gameplay reads retain their previous consistency.
+
+Writer reservations now persist their creation time and a durable writing
+phase. Only a reservation that has not entered writing may be reclaimed after
+two minutes, using the same lifecycle CAS. An interrupted caller cannot start
+a remote mutation after its reservation is removed: the transition to writing
+must succeed first. Reclaim happens during new admission, optimistic closure,
+or settlement. Legacy reservations without metadata and started mutations are
+never expired automatically.
+
+**Remaining recovery boundary:** a started operation whose acknowledgement or
+release was lost still requires reconciliation; elapsed time does not establish
+that its remote request is finished. Do not delete the lifecycle record or
+manually release a writing token on age alone. Record the affected gate and
+operation token, preserve diagnostics, and establish that no original request
+can still commit before any operator repair. An automated per-operation
+reconciliation protocol for those cases is not included here. Production
+activation remains blocked until that recovery path and the live consistency
+contract have been verified.

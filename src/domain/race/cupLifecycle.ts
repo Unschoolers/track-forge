@@ -10,6 +10,9 @@ export interface CupWriter {
   readonly token: string
   readonly week: number
   readonly purpose: CupWritePurpose
+  /** Missing metadata identifies a legacy, unreclaimable reservation. */
+  readonly reservedAt?: number
+  readonly writing?: true
 }
 export interface CupLifecycle {
   readonly week: number
@@ -41,7 +44,12 @@ export function decodeEarlyAdvance(value: unknown, week: number): EarlyCupAdvanc
 function decodeWriter(value: unknown, week: number): CupWriter | undefined {
   if (!object(value) || !validToken(value.token) || (value.week !== week && value.week !== week + 7) ||
       (value.purpose !== 'score' && value.purpose !== 'schedule')) return
-  return { token: value.token, week: value.week, purpose: value.purpose }
+  if (value.reservedAt !== undefined && (typeof value.reservedAt !== 'number' ||
+      !Number.isSafeInteger(value.reservedAt) || value.reservedAt <= 0)) return
+  if (value.writing !== undefined && (value.writing !== true || value.reservedAt === undefined)) return
+  return { token: value.token, week: value.week, purpose: value.purpose,
+    ...(value.reservedAt === undefined ? {} : { reservedAt: value.reservedAt }),
+    ...(value.writing === true ? { writing: true } : {}) }
 }
 export const MAX_FROZEN_CUP_TIMES = 50_000
 
@@ -76,8 +84,24 @@ export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
   if (committed && writers.some(writer => writer.week !== committed.plan.next.week || writer.purpose !== 'score' || writer.token === committed.token)) return
   return { week, writers, advanceToken: value.advanceToken, committed }
 }
-/** The caller must hold a reservation across the entire external write, including retries.
- * No elapsed-time expiry: a timed-out remote write can still commit. */
+/** Only reservations that have never crossed the durable mutation boundary can
+ * be reclaimed. A paused caller must CAS its token into writing before I/O. */
+export const CUP_PREWRITE_TIMEOUT_MS = 120_000
+
+export function reapUnstartedCupWriters(state: CupLifecycle, now: number): CupLifecycle {
+  const writers = state.writers.filter(writer => writer.reservedAt === undefined || writer.writing ||
+    now - writer.reservedAt < CUP_PREWRITE_TIMEOUT_MS)
+  return writers.length === state.writers.length ? state : { ...state, writers }
+}
+
+export function beginCupWriter(state: CupLifecycle, token: string): CupLifecycle | undefined {
+  const writer = state.writers.find(item => item.token === token)
+  if (!writer) return
+  if (writer.writing || writer.reservedAt === undefined) return state
+  return { ...state, writers: state.writers.map(item => item.token === token ? { ...item, writing: true } : item) }
+}
+
+/** A started remote mutation cannot expire, including across retries. */
 export function reserveCupWriter(state: CupLifecycle, writer: CupWriter): CupLifecycle | undefined {
   if (!decodeWriter(writer, state.week) || state.advanceToken !== null) return
   const existing = state.writers.find(value => value.token === writer.token)
