@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
-import { abortCupAdvance, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
+import { abortCupAdvance, beginCupWriter, CUP_PREWRITE_TIMEOUT_MS, reapUnstartedCupWriters, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
 
 const week = WEEKLY_CUP_START + 14
 const previous = { revision: 'a'.repeat(64), snapshot: weeklyCup(week) }
@@ -44,4 +44,18 @@ it('rejects corrupted persisted state and mismatched intervals', () => {
   expect(decodeCupLifecycle({ ...reserved, writers: [writer] })).toBeUndefined()
   expect(decodeCupLifecycle({ ...initial, writers: [writer, writer] })).toBeUndefined()
   expect(decodeCupLifecycle({ ...initial, committed: { token, plan: { ...plan, previous: { ...plan.previous, endsAt: plan.previous.endsAt + 1 } } } })).toBeUndefined()
+})
+
+it('only reclaims abandoned reservations which never began remote mutation', () => {
+  const now = previous.snapshot.startsAt + 1000
+  const pending = reserveCupWriter(newCupLifecycle(week), { ...writer, reservedAt: now })!
+  const started = beginCupWriter(pending, writer.token)!
+  expect(decodeCupLifecycle(JSON.parse(JSON.stringify(started)))).toEqual(started)
+  expect(reapUnstartedCupWriters(pending, now + CUP_PREWRITE_TIMEOUT_MS - 1)).toBe(pending)
+  const reclaimed = reapUnstartedCupWriters(pending, now + CUP_PREWRITE_TIMEOUT_MS)
+  expect(reclaimed.writers).toEqual([])
+  expect(beginCupWriter(reclaimed, writer.token)).toBeUndefined()
+  expect(reapUnstartedCupWriters(started, now + CUP_PREWRITE_TIMEOUT_MS)).toBe(started)
+  const legacy = reserveCupWriter(newCupLifecycle(week), writer)!
+  expect(reapUnstartedCupWriters(legacy, now + CUP_PREWRITE_TIMEOUT_MS)).toBe(legacy)
 })
