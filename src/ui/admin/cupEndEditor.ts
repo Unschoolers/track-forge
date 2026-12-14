@@ -20,6 +20,7 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
     panel.append(element('p', 'admin-muted', !policy ? 'Publish the calendar-compatible APK and EXE first.' : 'Initialize or publish the next Cup first.'))
     return panel
   }
+  const nextTitle = cupDisplayTitle(next)
   const input = element('input', 'admin-announcement-input')
   input.type = 'date'
   input.min = date(Math.ceil((Date.now() + CUP_END_EDIT_BUFFER_MS) / DAY) * DAY)
@@ -39,7 +40,7 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
     const end = selectedEnd()
     save.disabled = busy || end === undefined
     preview.textContent = end === undefined ? 'Choose a future date before the current end.' :
-      cupDisplayTitle(next) + ' starts ' + date(end) + ' at 00:00 UTC. Subsequent Cups keep seven-day durations.'
+      nextTitle + ' starts ' + date(end) + ' at 00:00 UTC. Subsequent Cups keep seven-day durations.'
   }
   async function apply() {
     const end = selectedEnd()
