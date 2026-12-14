@@ -5,9 +5,13 @@ function status(error: unknown): unknown {
   const value = error as { code?: unknown; statusCode?: unknown }
   return value.statusCode ?? value.code
 }
-export function isNotFoundError(error: unknown): boolean { return [HTTP_STATUS.notFound, '404', 'NotFound'].includes(status(error) as string | number) }
-export function isConflictError(error: unknown): boolean { return [HTTP_STATUS.conflict, '409', 'Conflict'].includes(status(error) as string | number) }
-export function isPreconditionFailedError(error: unknown): boolean { return [HTTP_STATUS.preconditionFailed, '412', 'PreconditionFailed'].includes(status(error) as string | number) }
+function hasStatus(error: unknown, code: number, label: string): boolean {
+  const value = status(error)
+  return value === code || value === String(code) || value === label
+}
+export function isNotFoundError(error: unknown): boolean { return hasStatus(error, HTTP_STATUS.notFound, 'NotFound') }
+export function isConflictError(error: unknown): boolean { return hasStatus(error, HTTP_STATUS.conflict, 'Conflict') }
+export function isPreconditionFailedError(error: unknown): boolean { return hasStatus(error, HTTP_STATUS.preconditionFailed, 'PreconditionFailed') }
 const COSMOS_RETRY_ATTEMPTS = 3
 const COSMOS_RETRY_BUDGET_MS = 5_000
 const COSMOS_RETRY_WITH = 449
