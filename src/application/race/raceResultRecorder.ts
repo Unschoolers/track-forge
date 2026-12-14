@@ -78,7 +78,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
     const identity = { outcome, trackId: track.id, trackName: track.name, playerTime }
     const timing = { routeKind: normalizeRouteKind(track.routeKind), splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1 }
     const unrecorded = { ...identity, newRecord: false, highScores: [] }
-    if (setup.previewSkin) {
+    if (setup.previewSkin || setup.cupPractice) {
       return {
         ...unrecorded, ...timing, featureLab: true, mode: setup.mode ?? 'normal',
         playerPlace: ranked.indexOf(player) + 1, standings: ranked.map(toRaceStanding),
