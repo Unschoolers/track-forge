@@ -30,7 +30,7 @@ export class RemoteCupCourseCache {
   }
 }
 
-async function validatedCourse(course: RemoteCupCourse, id: string): Promise<Track> {
+export async function validatedCourse(course: RemoteCupCourse, id: string): Promise<Track> {
   if (course.trackId !== id || new TextEncoder().encode(course.content).byteLength > MAX_CUP_COURSE_BYTES ||
       await personalHash(course.content) !== course.contentDigest) throw new Error('Cup course integrity check failed.')
   const track = decodeTrack(JSON.parse(course.content) as unknown, 0)
