@@ -336,6 +336,28 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   onChange: () => void): TrackLibraryControls {
   const toolbar = element('div', 'track-library-toolbar')
   const view = initialLibraryView(state, initial)
+  const { search, searchToggle } = createLibrarySearch(view, initial, onChange)
+  const count = element('p', 'track-library-count')
+  const { discovery, discoveryToggle, updateDiscoveryToggle, changeDiscovery } = createLibraryDiscovery(view, initial, onChange)
+  const { scopeControls, addScopeButton, updateScopeButtons } = createLibraryScope(view, onChange, updateDiscoveryToggle)
+  if (state.overlay.type === 'track-library' && state.overlay.purpose === 'race') {
+    addScopeButton('Official circuits', 'official', discovery)
+    updateScopeButtons()
+    updateDiscoveryToggle()
+  }
+  toolbar.append(scopeControls, count, discoveryToggle, searchToggle, search, discovery)
+  appendLibraryDiscoveryFilters(state, view, discovery, changeDiscovery)
+  updateDiscoveryToggle()
+  const pager = element('nav', 'track-library-pager')
+  pager.setAttribute('aria-label', 'Track pages')
+  const previousPage = button('Previous', 'library-page-previous', () => { view.page = Math.max(0, view.page - 1); onChange() })
+  const pageLabel = element('span', 'track-library-page-label')
+  const nextPage = button('Next', 'library-page-next', () => { view.page += 1; onChange() })
+  pager.append(previousPage, pageLabel, nextPage)
+  return { toolbar, search, count, pager, previousPage, nextPage, pageLabel, view }
+}
+
+function createLibrarySearch(view: MutableLibraryView, initial: TrackLibraryViewState | undefined, onChange: () => void) {
   const search = document.createElement('input')
   search.type = 'search'
   search.className = 'track-library-search'
@@ -365,6 +387,17 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
     }
   }
   updateSearchToggle()
+  search.addEventListener('input', () => { view.page = 0; onChange() })
+  search.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    setSearchOpen(false)
+  })
+  return { search, searchToggle }
+}
+
+function createLibraryScope(view: MutableLibraryView, onChange: () => void, updateDiscoveryToggle: () => void) {
   const scopeControls = element('div', 'track-library-filter')
   scopeControls.setAttribute('role', 'group')
   scopeControls.setAttribute('aria-label', 'Filter circuits')
@@ -406,7 +439,10 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   scopeControls.append(favorites)
   updateScopeButtons()
   updateFavoriteButton()
-  const count = element('p', 'track-library-count')
+  return { scopeControls, addScopeButton, updateScopeButtons }
+}
+
+function createLibraryDiscovery(view: MutableLibraryView, initial: TrackLibraryViewState | undefined, onChange: () => void) {
   const discovery = element('div', 'track-library-discovery')
   discovery.id = 'track-library-discovery'
   discovery.hidden = !initial?.filtersOpen
@@ -427,13 +463,10 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
     updateDiscoveryToggle()
     onChange()
   }
-  if (state.overlay.type === 'track-library' && state.overlay.purpose === 'race') {
-    addScopeButton('Official circuits', 'official', discovery)
-    updateScopeButtons()
-    updateDiscoveryToggle()
-  }
-  toolbar.append(scopeControls, count, discoveryToggle, searchToggle, search, discovery)
+  return { discovery, discoveryToggle, updateDiscoveryToggle, changeDiscovery }
+}
 
+function appendLibraryDiscoveryFilters(state: AppSnapshot, view: MutableLibraryView, discovery: HTMLElement, changeDiscovery: () => void): void {
   const environments = [...new Set([...state.tracks, ...OFFICIAL_TRACKS].map(track => normalizeTrackEnvironmentId(track.environmentId)))]
   const environment = document.createElement('select')
   environment.className = 'track-library-environment'
@@ -471,21 +504,6 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   }
   updateTags()
   discovery.append(environment, duration, tagControls)
-  updateDiscoveryToggle()
-  const pager = element('nav', 'track-library-pager')
-  pager.setAttribute('aria-label', 'Track pages')
-  const previousPage = button('Previous', 'library-page-previous', () => { view.page = Math.max(0, view.page - 1); onChange() })
-  const pageLabel = element('span', 'track-library-page-label')
-  const nextPage = button('Next', 'library-page-next', () => { view.page += 1; onChange() })
-  pager.append(previousPage, pageLabel, nextPage)
-  search.addEventListener('input', () => { view.page = 0; onChange() })
-  search.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    setSearchOpen(false)
-  })
-  return { toolbar, search, count, pager, previousPage, nextPage, pageLabel, view }
 }
 
 export function createTrackLibraryModal(
@@ -532,7 +550,7 @@ export function createTrackLibraryModal(
     // previous scroll offset before comparing populated and empty layouts.
     frame.body.scrollTop = 0
   })
-  const { toolbar, search, count, pager, previousPage, nextPage, pageLabel, view } = controls
+  const { toolbar, pager } = controls
   libraryContent.append(toolbar, list)
 
   // A favorite official circuit ranks above non-favorite saved tracks as well.
@@ -545,52 +563,10 @@ export function createTrackLibraryModal(
   const cardContext: TrackCardContext = {
     state, actions, geometry, race, racePicker, choosingNearby, cupSelection, nearbyHosting, favorites, list, ghostTime: ghostTimeFor,
   }
-  const renderTracks = () => {
-    const query = search.value.trim().toLocaleLowerCase()
-    const filters: LibraryTrackFilters = {
-      query,
-      scope: view.scope,
-      favoriteOnly: view.filter === 'favorites',
-      favorites,
-      environment: view.environment,
-      tags: view.tags,
-      duration: view.ghostDuration,
-      ghostTime: ghostTimeFor,
-    }
-    const filteredTracks = orderLibraryTracks(libraryTracks, state.preferences.favoriteTrackIds)
-      .filter(track => matchesTrackLibraryFilters(track, filters))
-    const pageSize = 32
-    const pageCount = Math.max(1, Math.ceil(filteredTracks.length / pageSize))
-    view.page = Math.min(view.page, pageCount - 1)
-    const tracks = filteredTracks.slice(view.page * pageSize, (view.page + 1) * pageSize)
-    list.replaceChildren()
-    count.textContent = filteredTracks.length
-      ? `${view.page * pageSize + 1}–${view.page * pageSize + tracks.length} of ${filteredTracks.length}`
-      : `0 circuits`
-    list.dataset.page = String(view.page)
-    previousPage.disabled = view.page === 0
-    nextPage.disabled = view.page >= pageCount - 1
-    pageLabel.textContent = `${view.page + 1} / ${pageCount}`
-    pager.hidden = filteredTracks.length <= pageSize
-    if (tracks.length === 0) {
-      list.append(element('p', 'empty-state', libraryTracks.length === 0 ? 'No tracks saved yet.' : 'No circuits match this view.'))
-      return
-    }
-    for (const track of tracks) list.append(createTrackCard(track, OFFICIAL_TRACK_IDS.has(track.id), cardContext))
-  }
+  const renderTracks = () => renderLibraryTracks(cardContext, controls, libraryTracks)
   renderTracks()
 
-  const fileInput = document.createElement('input')
-  fileInput.type = 'file'
-  fileInput.accept = '.trackforge,.trackforge.json,.json,application/json,application/vnd.trackforge.track+json'
-  fileInput.hidden = true
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files?.item(0)
-    if (!file) return
-    if (file.size > 2_000_000) { actions.importFile(''); return }
-    void file.text().then(actions.importFile).catch(() => actions.importFile(''))
-    fileInput.value = ''
-  })
+  const fileInput = createLibraryFileInput(actions)
   frame.body.append(libraryContent, pager, fileInput)
   if (!race) {
     frame.footer.append(
@@ -607,4 +583,55 @@ export function createTrackLibraryModal(
     )
   }
   return frame.overlay
+}
+
+function renderLibraryTracks(cardContext: TrackCardContext, controls: TrackLibraryControls, libraryTracks: readonly Track[]): void {
+  const { state, favorites, list, ghostTime: ghostTimeFor } = cardContext
+  const { search, count, pager, previousPage, nextPage, pageLabel, view } = controls
+  const query = search.value.trim().toLocaleLowerCase()
+  const filters: LibraryTrackFilters = {
+    query,
+    scope: view.scope,
+    favoriteOnly: view.filter === 'favorites',
+    favorites,
+    environment: view.environment,
+    tags: view.tags,
+    duration: view.ghostDuration,
+    ghostTime: ghostTimeFor,
+  }
+  const filteredTracks = orderLibraryTracks(libraryTracks, state.preferences.favoriteTrackIds)
+    .filter(track => matchesTrackLibraryFilters(track, filters))
+  const pageSize = 32
+  const pageCount = Math.max(1, Math.ceil(filteredTracks.length / pageSize))
+  view.page = Math.min(view.page, pageCount - 1)
+  const tracks = filteredTracks.slice(view.page * pageSize, (view.page + 1) * pageSize)
+  list.replaceChildren()
+  count.textContent = filteredTracks.length
+    ? `${view.page * pageSize + 1}–${view.page * pageSize + tracks.length} of ${filteredTracks.length}`
+    : `0 circuits`
+  list.dataset.page = String(view.page)
+  previousPage.disabled = view.page === 0
+  nextPage.disabled = view.page >= pageCount - 1
+  pageLabel.textContent = `${view.page + 1} / ${pageCount}`
+  pager.hidden = filteredTracks.length <= pageSize
+  if (tracks.length === 0) {
+    list.append(element('p', 'empty-state', libraryTracks.length === 0 ? 'No tracks saved yet.' : 'No circuits match this view.'))
+    return
+  }
+  for (const track of tracks) list.append(createTrackCard(track, OFFICIAL_TRACK_IDS.has(track.id), cardContext))
+}
+
+function createLibraryFileInput(actions: TrackLibraryActions): HTMLInputElement {
+  const fileInput = document.createElement('input')
+  fileInput.type = 'file'
+  fileInput.accept = '.trackforge,.trackforge.json,.json,application/json,application/vnd.trackforge.track+json'
+  fileInput.hidden = true
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.item(0)
+    if (!file) return
+    if (file.size > 2_000_000) { actions.importFile(''); return }
+    void file.text().then(actions.importFile).catch(() => actions.importFile(''))
+    fileInput.value = ''
+  })
+  return fileInput
 }
