@@ -1,3 +1,4 @@
+import { compatibleWeeklyCupRevision } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
@@ -363,6 +364,9 @@ case 'cup-discard-publication': {
     this.weeklyStart = controller
     this.update({ ...this.state, weeklyCupLoading: true, notice: null })
     try {
+      const configuration = await cloud.weeklyCupConfiguration?.(week, controller.signal)
+      if (!this.weeklyStartCurrent(controller, overlay)) return
+      const revision = configuration ? compatibleWeeklyCupRevision(week, configuration) : undefined
       const leader = await cloud.weeklyLeaderGhost(week, controller.signal)
       if (!this.weeklyStartCurrent(controller, overlay)) return
       if (this.weeklyOwner() !== owner || cloud.accountEpoch?.() !== epoch || week !== weeklyCupId(Date.now())) throw new Error('Account or week changed. Retry the Weekly Cup.')
@@ -371,7 +375,7 @@ case 'cup-discard-publication': {
         return !track || (track.raceRevision ?? track.updatedAt) !== round.revision
       })) throw new Error('The leader uses a different track revision. Update the game.')
       this.preCupTrack = this.state.currentTrack
-      this.launchCupRace({ ...createSoloWeeklyCup(week, owner), leaderGhost: leader })
+      this.launchCupRace({ ...createSoloWeeklyCup(week, owner), leaderGhost: leader, ...(revision ? { weeklyRevision: revision } : {}) })
     } catch (error) {
       if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not download the leader ghost.' })
     } finally {
