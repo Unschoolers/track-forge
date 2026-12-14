@@ -1,6 +1,6 @@
 import { isCarId } from '../carId.js'
 import { podiumOutfit } from '../progression/outfits.js'
-import { isWeeklyCupId, weeklyCup } from './cupLeaderboard.js'
+import { isWeeklyCupId, type weeklyCup } from './cupLeaderboard.js'
 import { validCupReward } from './weeklyEvents.js'
 
 export type CupSnapshot = ReturnType<typeof weeklyCup>
