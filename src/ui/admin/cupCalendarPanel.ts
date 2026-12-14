@@ -1,0 +1,59 @@
+import { decodeAdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
+import { CAR_SPECS } from '@/domain/config'
+import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { button, createUiSurface, element } from '@/ui/dom'
+import { adminStatus } from './adminComponents'
+import './cupCalendar.css'
+
+const labels = {
+  legacy: 'Active · bundled',
+  automatic: 'Automatic rotation',
+  open: 'Scheduled · editable',
+  locked: 'Results locked',
+  closed: 'Closed',
+} as const
+
+function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, selectDate: (date: string) => void): HTMLElement {
+  const { configuration, admission } = slot
+  const cup = configuration.snapshot
+  const date = new Date(cup.startsAt).toISOString().slice(0, 10)
+  const card = createUiSurface('article', 'admin-calendar-slot', 'dense')
+  card.dataset.featuredCar = cup.car
+  const heading = element('div', 'admin-calendar-heading')
+  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : date + ' · UTC'),
+    adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : 'neutral'))
+  card.append(heading, element('h3', '', cup.title),
+    element('p', 'admin-car', CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.length + ' rounds'),
+    element('p', 'admin-muted', 'Starts ' + date + ' · 00:00 UTC'),
+    element('p', 'admin-muted', 'Racer cards + podium' + (cup.extraReward ? ' · ' + VEHICLE_SKINS[cup.extraReward.skinId].label : '')))
+  if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
+  if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
+  if (!active && (admission === 'automatic' || admission === 'open')) card.append(button('Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
+  return card
+}
+
+export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void) {
+  const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
+  const status = element('p', 'admin-muted', 'Loading calendar…')
+  status.setAttribute('role', 'status')
+  const grid = element('div', 'admin-calendar-grid')
+  panel.append(element('h2', '', 'Cup calendar'), element('p', 'admin-muted', 'Current week + seven upcoming weeks. Private drafts do not change the live calendar.'), status, grid)
+  let generation = 0
+  async function refresh() {
+    const token = ++generation
+    grid.replaceChildren()
+    status.textContent = 'Loading calendar…'
+    try {
+      const calendar = decodeAdminCupCalendar(await request())
+      if (!calendar) throw new Error('Invalid calendar response.')
+      if (!current() || token !== generation) return
+      const cards = calendar.slots.map((slot, index) => slotCard(slot, index === 0,
+        calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car, selectDate))
+      grid.replaceChildren(...cards)
+      status.textContent = 'Publication not available until the compatible-client rollout is verified.'
+    } catch (error) {
+      if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
+    }
+  }
+  return { element: panel, refresh }
+}
