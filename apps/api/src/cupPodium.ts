@@ -40,7 +40,8 @@ export const WITHDRAWN_CUP_RANK = 'casual-cup-withdrawn-rank'
 export async function settlePodium(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, now: number): Promise<string | null> {
   if (week < PODIUM_CUP_START) return null
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
-  const { snapshot: cup } = await resolveCupConfiguration(config, week)
+  const configuration = await resolveCupConfiguration(config, week)
+  const cup = configuration.snapshot
   if (now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
   const board = weeklyBoardPartition(week, difficulty)
   const id = playerRecord(board, userId)
@@ -65,7 +66,8 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   const rank = faster + 1
   const reward = placementRewardForCup(cup, rank, entrants)
   await changeProgress(config, userId, current => {
-    const next = grantRacerCard(current, reward.award)
+    const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
+    const next = grantRacerCard(current, award)
     const podium = reward.podiumOutfitId ? grantCollectibleOutfit(next, reward.podiumOutfitId) : next
     return reward.skinId ? skinGrants[reward.skinId](podium) : podium
   })
