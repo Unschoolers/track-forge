@@ -23,9 +23,7 @@ const apiPaths = [
 
 const strictQualityPaths = [
   ...apiPaths,
-  'src/application/progression/personalSyncManifest.ts',
-  'src/application/progression/personalSyncRun.ts',
-  'src/application/progression/personalSyncTrackMerge.ts',
+  'src/application/progression/cloudHttp.ts',
   'src/ui/screens/raceHud.ts',
   'src/ui/screens/raceHudControls.ts',
   'src/ui/screens/raceHudCues.ts',
@@ -63,6 +61,9 @@ const strictQualityPaths = [
   'qa/optimization/reliability.mjs',
   'qa/optimization/balance/runner.mjs',
   'qa/lanes/aiFourCarHardImprovements.benchmark.ts',
+  'src/application/progression/personalSyncManifest.ts',
+  'src/application/progression/personalSyncRun.ts',
+  'src/application/progression/personalSyncTrackMerge.ts',
 ]
 
 function sourceFiles(paths = []) {
