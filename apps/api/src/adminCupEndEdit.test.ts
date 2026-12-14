@@ -77,3 +77,10 @@ it('rejects stale revisions, expired dates and missing successors before changin
   expect(changeCupLifecycle).not.toHaveBeenCalled()
   expect(authority.calendarAdjustments).toBeUndefined()
 })
+
+it('rejects an incompatible release before locking the active Cup or writing calendar metadata', async () => {
+  vi.mocked(requireCupCalendarRelease).mockImplementationOnce(() => { throw new HttpError(409, 'Incompatible release') })
+  await expect(editActiveCupEnd(config, command, () => cutoff + 1000)).rejects.toMatchObject({ status: 409 })
+  expect(lockCupForResult).not.toHaveBeenCalled()
+  expect(changeCupLifecycle).not.toHaveBeenCalled()
+})

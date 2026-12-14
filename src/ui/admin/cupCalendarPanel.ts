@@ -1,4 +1,4 @@
-import { decodeAdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
+import { decodeAdminCupCalendar, type AdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { createCupEndEditor } from './cupEndEditor'
 import { confirmCupRelease } from './cupPublicationPreview'
@@ -82,6 +82,29 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   const setup = element('div', 'admin-actions')
   panel.append(element('h2', '', 'Cup calendar'), element('p', 'admin-muted', 'Current week + seven upcoming weeks. Private drafts do not change the live calendar.'), status, setup, grid)
   let generation = 0
+  async function completed(message: string) {
+    await refresh()
+    if (current()) status.textContent = message
+  }
+  function renderScheduleActions(calendar: AdminCupCalendar) {
+    const upcoming = calendar.slots[1]
+    const active = calendar.slots[0]
+    if (advance && active && calendar.endEditAvailable) {
+      setup.append(createCupEndEditor(active.configuration, upcoming?.configuration, calendar.endEditPolicy, advance, current, completed))
+    }
+    if (advance && !active?.configuration.calendarAdjusted && upcoming?.admission === 'open' && !calendar.endEditAvailable) {
+      setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, completed))
+    }
+    if (upcoming?.admission === 'automatic' && calendar.releasePolicy && cancel) {
+      const policy = calendar.releasePolicy
+      const { snapshot, revision } = upcoming.configuration
+      setup.append(button('Initialize automatic next Cup', 'admin-cup-initialize', () => {
+        if (confirmCupRelease(policy, 'Initialize the next automatic Cup and continue server-managed weekly scheduling?'))
+          cancel({ action: 'initialize-automatic', week: snapshot.week, confirmed: revision,
+            releasePolicy: policy, releaseVerified: true })
+      }, 'tf-menu-action tf-menu-action--primary'))
+    }
+  }
   async function refresh() {
     const token = ++generation
     grid.replaceChildren()
@@ -99,29 +122,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         return card
       })
       grid.replaceChildren(...cards)
-      const upcoming = calendar.slots[1]
-      const active = calendar.slots[0]
-      if (advance && active && calendar.endEditAvailable) {
-        setup.append(createCupEndEditor(active.configuration, upcoming?.configuration, calendar.endEditPolicy, advance, current, async message => {
-          await refresh()
-          if (current()) status.textContent = message
-        }))
-      }
-      if (advance && !active?.configuration.calendarAdjusted && upcoming?.admission === 'open' && !calendar.endEditAvailable) {
-        setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, async message => {
-          await refresh()
-          if (current()) status.textContent = message
-        }))
-      }
-      if (upcoming?.admission === 'automatic' && calendar.releasePolicy && cancel) {
-        const policy = calendar.releasePolicy
-        const { snapshot, revision } = upcoming.configuration
-        setup.append(button('Initialize automatic next Cup', 'admin-cup-initialize', () => {
-          if (confirmCupRelease(policy, 'Initialize the next automatic Cup and continue server-managed weekly scheduling?'))
-            cancel({ action: 'initialize-automatic', week: snapshot.week, confirmed: revision,
-              releasePolicy: policy, releaseVerified: true })
-        }, 'tf-menu-action tf-menu-action--primary'))
-      }
+      renderScheduleActions(calendar)
       status.textContent = calendar.releasePolicy ? 'Publishing requires verified practice and release confirmation.' :
         'Publication unavailable until compatible minimum versions are enforced for released clients.'
     } catch (error) {

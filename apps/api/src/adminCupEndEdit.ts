@@ -44,7 +44,7 @@ export async function editActiveCupEnd(config: ApiConfig, body: Record<string, u
   const history = await readCalendarAdjustments(config)
   if (!shortenCupWindow(history, current, command.endsAt, now)) conflict()
   const next = await readCupManifest(config, current.week + 7, 'Strong')
-  if (!next || next.admission !== 'open') throw new HttpError(409, 'Initialize or publish the next Cup before shortening this Cup.')
+  if (next?.admission !== 'open') throw new HttpError(409, 'Initialize or publish the next Cup before shortening this Cup.')
   // Freeze the active ruleset, even if no score has been published yet.
   await lockCupForResult(config, current.week, current.revision, clock())
   await changeCupLifecycle(config, WEEKLY_CUP_START, state => {
