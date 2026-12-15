@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomUUID } from 'node:crypto'
-import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, masteryObjectiveStates, validDriverCourse, type DriverProgressSnapshot, type DriverXpBreakdown, type TrackMastery } from '../../../../src/domain/progression/driverXp.js'
+import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, masteryObjectiveStates, validDriverCourse, type DriverProgressSnapshot, type DriverXpBreakdown, type GhostMasteryReason, type TrackMastery } from '../../../../src/domain/progression/driverXp.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import type { DifficultyId, GhostOrigin } from '../../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from '../http/httpError.js'
@@ -39,8 +39,6 @@ export interface DriverFinish {
   readonly recoveryFree: boolean
   readonly ghostBeaten: boolean
 }
-
-type GhostMasteryReason = 'not-ghost-race' | 'non-personal-or-unknown-origin' | 'not-beaten' | 'already-mastered' | 'mastery-limit' | 'awarded'
 
 interface DriverReceiptDetails {
   readonly at: number

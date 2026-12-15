@@ -169,6 +169,13 @@ export interface DriverRaceFacts {
   readonly beatPersonalGhost: boolean
 }
 
+export const GHOST_MASTERY_REASONS = ['not-ghost-race', 'non-personal-or-unknown-origin',
+  'not-beaten', 'already-mastered', 'mastery-limit', 'awarded'] as const
+export type GhostMasteryReason = (typeof GHOST_MASTERY_REASONS)[number]
+export function isGhostMasteryReason(value: unknown): value is GhostMasteryReason {
+  return GHOST_MASTERY_REASONS.some(reason => reason === value)
+}
+
 export interface DriverXpBreakdown {
   readonly finish: number
   readonly win: number

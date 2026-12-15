@@ -1,3 +1,4 @@
+import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
@@ -56,7 +57,7 @@ function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmissi
 /** Only the frozen personal-ghost race can motivate the personal mastery objective. */
 function personalGhostGap({ ghostOrigin, setup, result }: ReturnType<UiRuntime['raceSession']['snapshot']>): number | undefined {
   if (ghostOrigin !== 'personal' || setup?.mode !== 'ghost' ||
-      result?.outcome !== 'finished' || result.ghostTime === undefined ||
+      !result || ghostRaceOutcome(result) !== 'lost' || result.ghostTime === undefined ||
       result.playerTime === null || !Number.isFinite(result.ghostTime) || !Number.isFinite(result.playerTime)) return undefined
   const gap = result.playerTime - result.ghostTime
   return gap > 0 ? gap : undefined

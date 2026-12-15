@@ -1,5 +1,5 @@
 import type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
-import type { DriverXpBreakdown } from '@/domain/progression/driverXp'
+import { isGhostMasteryReason, validDriverCourse, type DriverXpBreakdown, type GhostMasteryReason } from '@/domain/progression/driverXp'
 import type { CarId, DifficultyId } from '@/domain/model'
 
 export interface CareerRaceStart {
@@ -26,6 +26,7 @@ export type CareerXpBreakdown = DriverXpBreakdown & { readonly hourlyWithheld: n
 
 export interface CareerRaceReceipt {
   readonly breakdown?: CareerXpBreakdown
+  readonly details?: { readonly course: string; readonly ghostMastery: GhostMasteryReason }
   readonly raceId: string
   readonly xp: number
   readonly newStars: number
@@ -60,11 +61,19 @@ export function decodeCareerXpBreakdown(value: unknown): CareerXpBreakdown | und
   return { finish, win, hardWin, cleanFinish, beatPersonalGhost, masteryStars, fullMastery, hourlyWithheld }
 }
 
+function decodeCareerReceiptDetails(value: unknown): CareerRaceReceipt['details'] {
+  if (!object(value) || !validDriverCourse(value.course) || !isGhostMasteryReason(value.ghostMastery)) return undefined
+  return { course: value.course, ghostMastery: value.ghostMastery }
+}
+
 export function decodeCareerReceipt(value: unknown, expectedId: string): CareerRaceReceipt {
   if (!object(value) || decodeCareerRaceId(value) !== expectedId || !integer(value.xp, 1900) ||
       !integer(value.newStars, 5) || !integer(value.totalXp) || value.totalXp < value.xp)
     throw new Error('Invalid Career race receipt.')
   const breakdown = decodeCareerXpBreakdown(value.breakdown)
+  const details = decodeCareerReceiptDetails(value.details)
+  if (value.breakdown !== undefined && !breakdown) console.warn('Invalid Career XP diagnostic breakdown.')
+  if (value.details !== undefined && !details) console.warn('Invalid Career receipt diagnostic details.')
   return { raceId: expectedId, xp: value.xp, newStars: value.newStars, totalXp: value.totalXp,
-    ...(breakdown ? { breakdown } : {}) }
+    ...(breakdown ? { breakdown } : {}), ...(details ? { details } : {}) }
 }

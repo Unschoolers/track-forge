@@ -39,5 +39,9 @@ describe('driver race facts', () => {
       result: { ...base.result, mode: 'ghost', ghostTime: 21 } }
     expect(driverRaceFacts(ghost)).toMatchObject({ competitiveWin: false, beatPersonalGhost: true })
     expect(driverRaceFacts({ ...ghost, ghostOrigin: 'weekly', setup: { ...base.setup, mode: 'ghost', weeklyGhost: null } })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, ghostOrigin: 'creator' })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, ghostOrigin: 'friend' })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, result: { ...base.result, mode: 'ghost', ghostTime: 20.0001 } })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, result: { ...base.result, mode: 'ghost', ghostTime: 19 } })?.beatPersonalGhost).toBe(false)
   })
 })
