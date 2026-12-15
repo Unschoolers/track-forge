@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from './httpStatus.js'
 import type { Friend, FriendAction, FriendAvatar, FriendRequestEvent } from '../../../src/domain/progression/friends.js'
-import { requireAccountNotDeleting } from './accountDeletionStore.js'
+import { requireAccountNotDeleting } from './account/accountDeletionStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isNotFoundError, withCosmosRetry } from './cosmosErrors.js'

@@ -5,7 +5,7 @@ import { HttpError } from './http.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from './config.js'
 import { sessionStore, sessionUser } from './deviceSessions.js'
-import { accountDeletionEnabled, requireAccountNotDeleting } from './accountDeletionStore.js'
+import { accountDeletionEnabled, requireAccountNotDeleting } from './account/accountDeletionStore.js'
 
 const google = new OAuth2Client()
 const issuers = ['accounts.google.com', 'https://accounts.google.com']

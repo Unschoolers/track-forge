@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from './httpStatus.js'
-import { requireAccountNotDeleting } from './accountDeletionStore.js'
+import { requireAccountNotDeleting } from './account/accountDeletionStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import type { ApiConfig } from './config.js'

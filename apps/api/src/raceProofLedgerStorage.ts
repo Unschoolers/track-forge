@@ -1,7 +1,7 @@
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
-import { requireAccountNotDeleting } from './accountDeletionStore.js'
+import { requireAccountNotDeleting } from './account/accountDeletionStore.js'
 import { RACE_LEDGER_ID, RaceProofSessions, type RaceProofLedger, type RaceProofLedgerStore } from './raceProofLedger.js'
 
 /** Existing players partition (/userId); one bounded document, no new container.

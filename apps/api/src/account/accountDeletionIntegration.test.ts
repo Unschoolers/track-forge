@@ -5,16 +5,16 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { accountDeletionHandler, processAccountDeletions } from './accountDeletionRoutes.js'
 import { accountDeletionEnabled } from './accountDeletionStore.js'
 import { DELETION_FENCE_MS, DELETION_GRACE_MS, deletionJobId } from './accountDeletionContract.js'
-import { cosmosContainer } from './cloudCosmos.js'
-import { getConfig } from './config.js'
-import { issueSession, sessionStore } from './deviceSessions.js'
-import { deviceSessionHandler } from './deviceSessionRoutes.js'
-import { personalSyncHandler } from './personalSync.js'
-import { digest } from './trackBackup.js'
-import { publicTrackVoteId } from './trackMarketplace.js'
+import { cosmosContainer } from '../cloudCosmos.js'
+import { getConfig } from '../config.js'
+import { issueSession, sessionStore } from '../deviceSessions.js'
+import { deviceSessionHandler } from '../deviceSessionRoutes.js'
+import { personalSyncHandler } from '../personalSync.js'
+import { digest } from '../trackBackup.js'
+import { publicTrackVoteId } from '../trackMarketplace.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
-vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
 const clientId = '123-example.apps.googleusercontent.com'
 const origin = 'https://game.example'

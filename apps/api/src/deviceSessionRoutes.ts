@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from './httpStatus.js'
-import { requireAccountNotDeleting } from './accountDeletionStore.js'
+import { requireAccountNotDeleting } from './account/accountDeletionStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
 import { requireCurrentClient } from './clientVersion.js'
