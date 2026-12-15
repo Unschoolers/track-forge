@@ -367,3 +367,21 @@ it('uses the effective early cutoff for the previous Cup settlement notice', () 
   expect(nextCupPresentationBoundary(cutoff, selection)).toBe(cutoff + 300000)
   expect(nextCupPresentationBoundary(cutoff + 300000, selection)).toBe(cutoff + 86400000)
 })
+
+it('shows XP totals with the collectible portraits only for eligible weekly Cups', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 7))
+    const initial: AppSnapshot = { ...state([]), overlay: { type: 'cup', view: 'weekly' } }
+    const earlier = createCupModal(initial, actions())
+    expect(earlier.querySelector('.cup-reward-tiers')?.textContent).not.toContain('XP')
+    vi.setSystemTime(Date.UTC(2026, 11, 14))
+    const current = createCupModal(initial, actions())
+    const tiers = current.querySelector('.cup-reward-tiers')
+    expect(tiers?.querySelectorAll('.cup-tier-portrait')).toHaveLength(4)
+    expect([...tiers?.querySelectorAll('strong') ?? []].map(tier => tier.textContent)).toEqual([
+      'Legendary · 1,000 XP', 'Super Rare · 750 XP', 'Rare · 500 XP', 'Common · 250 XP',
+    ])
+    expect(current.querySelector('.cup-settlement-rules')?.textContent).toContain('remaining bonus arrives after settlement')
+  } finally { vi.useRealTimers() }
+})

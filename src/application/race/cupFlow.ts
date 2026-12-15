@@ -617,7 +617,7 @@ case 'cup-discard-publication': {
     return key
   }
 
-  private savePublicationReceipt(request: CupPublicationRequest): string | undefined {
+  private savePublicationReceipt(request: CupPublicationRequest, cupXp?: number): string | undefined {
     const progress = this.state.cupProgress
     if (!progress) throw new Error('Local Cup progress is unavailable.')
     const latest = progress.lastCompleted
@@ -628,7 +628,7 @@ case 'cup-discard-publication': {
     }
     const error = this.saveCupProgress(saved)
     if (!error) this.update({ ...this.state, cupProgress: saved })
-    return this.publicationSuccessNotice(request.run, error)
+    return this.publicationSuccessNotice(request.run, error, cupXp)
   }
 
   private async submitPublication(cup: CircuitCup, request: CupPublicationRequest): Promise<string | undefined> {
@@ -637,10 +637,7 @@ case 'cup-discard-publication': {
     const name = validCupName(request.name) ? request.name : 'Player'
     const publish = request.cloud.publishCupResult
     if (!publish) throw new Error('Cup publication is unavailable.')
-    if (cup.weeklyId !== undefined && request.cloud.currentWeeklyCupConfiguration) {
-      const current = await this.fetchWeeklyConfiguration(request.cloud, cup.weeklyId, request.controller.signal)
-      if (cup.weeklyRevision && current.revision !== cup.weeklyRevision) throw new Error('Weekly Cup revision changed.')
-    }
+    await this.verifyPublicationRevision(cup, request)
     await rememberCommunityPolicy(request.cloud)
     request.controller.signal.throwIfAborted()
     this.requirePublicationOwner(request)
@@ -651,8 +648,15 @@ case 'cup-discard-publication': {
       : await publish.call(request.cloud, request.run, name, request.controller.signal)
     if (request.controller.signal.aborted) return undefined
     this.requirePublicationOwner(request)
-    if (!isCupMutationAcknowledgement(result, 'publish') && !result.personalBest) throw new Error('The server did not confirm your result.')
-    return this.savePublicationReceipt(request)
+    const acknowledged = isCupMutationAcknowledgement(result, 'publish')
+    if (!acknowledged && !result.personalBest) throw new Error('The server did not confirm your result.')
+    return this.savePublicationReceipt(request, acknowledged ? result.cupXp : undefined)
+  }
+
+  private async verifyPublicationRevision(cup: CircuitCup, request: CupPublicationRequest): Promise<void> {
+    if (cup.weeklyId === undefined || !request.cloud.currentWeeklyCupConfiguration) return
+    const current = await this.fetchWeeklyConfiguration(request.cloud, cup.weeklyId, request.controller.signal)
+    if (cup.weeklyRevision && current.revision !== cup.weeklyRevision) throw new Error('Weekly Cup revision changed.')
   }
 
   private requirePublicationOwner(request: CupPublicationRequest): void {
@@ -661,8 +665,9 @@ case 'cup-discard-publication': {
     }
   }
 
-  private publicationSuccessNotice(run: CupSubmissionRun, error: string | null): string {
+  private publicationSuccessNotice(run: CupSubmissionRun, error: string | null, cupXp?: number): string {
     if (error) return 'Result accepted online, but local confirmation could not be saved. Retry from Completed Cups.'
+    if (cupXp !== undefined) return `Cup published · ${cupXp} XP earned this Cup. Final placement bonus after close.`
     if (run.board === SOLO_WEEKLY_BOARD && run.week !== undefined && run.week >= PODIUM_CUP_START) {
       return 'Cup published · Podium rewards are based on final weekly standings.'
     }

@@ -14,20 +14,25 @@ export function racerCardWeek(week: number): string {
 }
 
 export function createRacerReveal(car: CarId, close: () => void, award: RacerCardAward,
-  { equip, autoReveal = false, preview = false }: {
+  { equip, autoReveal = false, preview = false, fullscreen = false }: {
     equip?: (() => void) | undefined
     autoReveal?: boolean | undefined
     preview?: boolean | undefined
+    fullscreen?: boolean | undefined
   } = {}): HTMLElement {
   if (car !== award.car) throw new Error('Reward reveal car does not match award')
-  return createRewardReveal(cardRewardReveal(award, preview), close, equip, autoReveal)
+  return createRewardReveal(cardRewardReveal(award, preview), close, equip, autoReveal, fullscreen)
 }
 
 /** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
-export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false): HTMLElement {
+export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, fullscreen = false): HTMLElement {
   const root = createUiSurface('section', 'racer-reveal', 'artwork')
   const { car, rarity, preview } = reward
   root.dataset.rewardKind = reward.kind
+  if (fullscreen) {
+    root.dataset.fullscreen = 'true'
+    root.dataset.rarity = rarity
+  }
   root.setAttribute('aria-label', reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward')
   const stage = element('div', 'racer-reveal-stage')
   const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
@@ -61,8 +66,11 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     back.setAttribute('aria-hidden', 'true')
     const label = reward.kind === 'card' ? 'Racer' : reward.label
     const detail = reward.kind === 'card' ? ` · World #${reward.award.rank} · ${racerCardWeek(reward.award.week)}` : ' · Cosmetic only'
-    status.textContent = `${CAR_SPECS[car].name} ${label} · ${rarity}${preview ? ' · Preview only' : detail}`
-    flip.textContent = 'Continue'
+    if (fullscreen && reward.kind === 'card') {
+      status.replaceChildren(element('strong', 'racer-reveal-title', `${CAR_SPECS[car].name} ${label}`),
+        element('span', 'racer-reveal-detail', `World #${reward.award.rank} · ${racerCardWeek(reward.award.week)}`))
+    } else status.textContent = `${CAR_SPECS[car].name} ${label} · ${rarity}${preview ? ' · Preview only' : detail}`
+    flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip
     if (skip) flip.focus()

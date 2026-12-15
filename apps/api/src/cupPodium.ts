@@ -1,4 +1,6 @@
 import { rewardStep } from './rewardFailure.js'
+import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '../../../src/domain/progression/weeklyCupXp.js'
+import { grantWeeklyCupXp } from './weeklyCupXp.js'
 import { placementRewardForCup } from '../../../src/domain/progression/weeklyPlacementReward.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { closedCupCandidateWeek, requireCupSettlementReady } from './cupEffectiveSchedule.js'
@@ -28,6 +30,13 @@ export async function registerPodiumCandidate(config: ApiConfig, userId: string,
   const row: Candidate = { id: candidateId(week, difficulty), userId, kind: 'cup-podium-candidate', week, difficulty, status: 'pending' }
   try { await withCosmosRetry(() => cosmosContainer(config, 'players').items.create(row)) }
   catch (error) { if (!isConflictError(error)) throw error }
+}
+
+/** The leaderboard publication must already be durable before this is called. */
+export async function awardWeeklyCupCompletion(config: ApiConfig, userId: string, week: number): Promise<number | undefined> {
+  if (!weeklyCupXpEligible(week)) return undefined
+  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => grantWeeklyCupXp(current, week))))
+  return WEEKLY_CUP_XP.Common
 }
 
 async function readOptional<T>(read: () => Promise<{ resource?: T }>): Promise<T | undefined> {
@@ -80,11 +89,13 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
     await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
   // Re-read progress after an ambiguous write. The week and permanent ownership keys make replay idempotent.
-  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => {
-    const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
-    const next = grantRacerCard(current, award)
+  const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
+  const updateProgress = (current: PlayerProgress): PlayerProgress => {
+    const placement = current.racerCards?.find(card => card.week === week) ?? award
+    const next = grantRacerCard(grantWeeklyCupXp(current, week, placement), award)
     return reward.skinId ? skinGrants[reward.skinId](next) : next
-  })))
+  }
+  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, updateProgress)))
   return reward.cardOutfitId
 }
 

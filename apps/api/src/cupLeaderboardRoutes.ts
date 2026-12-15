@@ -13,7 +13,7 @@ import { cosmosPublicContentSafety, creatorSafetyKey, reportSubmission } from '.
 import { cupIdentityHidden, cupRevision, legacyCupCreator, readCupContent, type CupContent } from './cupContentSafety.js'
 import { digest, isDigest } from './trackBackup.js'
 import { cupPlayerName } from './playerNames.js'
-import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
+import { awardWeeklyCupCompletion, registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
@@ -232,7 +232,8 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
     if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
     await saveCupCandidate(store, candidate, write)
   })
-  // Eligibility is durable; cosmetics unlock after rollover through reward reconciliation.
+  // Grant only after durable publication; settlement recovers a missing completion receipt.
+  return board === SOLO_WEEKLY_BOARD && week !== undefined ? awardWeeklyCupCompletion(config, userId, week) : undefined
 }
 
 async function listLeaderboard(store: CupStore, origin: string | undefined, weeklyReward?: string) {
@@ -273,7 +274,8 @@ async function listLeaderboard(store: CupStore, origin: string | undefined, week
 
 type CupMutation =
   | { response: ReturnType<typeof response> }
-  | { action: 'withdraw' | 'publish' }
+  | { action: 'withdraw' }
+  | { action: 'publish'; cupXp?: number }
   | { action: 'claim-reward'; weeklyReward: string }
 
 async function processCupPost(store: CupStore, request: HttpRequest, origin: string | undefined): Promise<CupMutation> {
@@ -285,8 +287,8 @@ async function processCupPost(store: CupStore, request: HttpRequest, origin: str
     return { action: 'withdraw' }
   }
   if (body.action === 'claim-reward') return { action: 'claim-reward', weeklyReward: await claimCupReward(store) }
-  await publishCup(store, body)
-  return { action: 'publish' }
+  const cupXp = await publishCup(store, body)
+  return { action: 'publish', ...(cupXp === undefined ? {} : { cupXp }) }
 }
 
 async function serveCupRequest(store: CupStore, request: HttpRequest, origin: string | undefined) {
@@ -299,9 +301,10 @@ async function serveCupRequest(store: CupStore, request: HttpRequest, origin: st
   const mutation = await processCupPost(store, request, origin)
   if ('response' in mutation) return mutation.response
   const weeklyReward = 'weeklyReward' in mutation ? mutation.weeklyReward : undefined
+  const cupXp = 'cupXp' in mutation ? mutation.cupXp : undefined
   // New clients can acknowledge a durable mutation independently of leaderboard preview queries.
   if (request.query.get('response') === 'ack') {
-    return response(HTTP_STATUS.ok, { accepted: true, action: mutation.action, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
+    return response(HTTP_STATUS.ok, { accepted: true, action: mutation.action, ...(weeklyReward ? { weeklyReward } : {}), ...(cupXp === undefined ? {} : { cupXp }) }, origin)
   }
   return listLeaderboard(store, origin, weeklyReward)
 }

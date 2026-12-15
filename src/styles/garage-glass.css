@@ -312,3 +312,23 @@
   #app .garage-reactions-panel .race-reaction.garage-reaction-preview[data-reaction-grid='3'] { animation: helmet-grid-3 900ms steps(1, end) 1; }
   #app .garage-reactions-panel .race-reaction.garage-reaction-preview[data-reaction-grid='4'] { animation: helmet-grid-4 1600ms steps(1, end) 1; }
 }
+
+
+/* The card viewer replaces the Garage workspace, not a nested dialog. Keep the
+   existing screen Back action for Android and keyboard navigation. */
+#app .garage-modal[data-card-viewer] .modal-card {
+  grid-template-rows: auto minmax(0, 1fr);
+  background: #0a1019;
+}
+#app .garage-modal[data-card-viewer] .modal-header {
+  padding-block: max(.45rem, env(safe-area-inset-top)) .35rem;
+  border-bottom: 0;
+}
+#app .garage-modal[data-card-viewer] .modal-header .modal-title { font-size: clamp(1rem, 3.5vw, 1.45rem); }
+#app .garage-modal[data-card-viewer] .modal-body {
+  align-content: stretch;
+  grid-template-rows: minmax(0, 1fr);
+  padding: .25rem max(.65rem, env(safe-area-inset-right)) max(.65rem, env(safe-area-inset-bottom)) max(.65rem, env(safe-area-inset-left));
+}
+#app .garage-modal[data-card-viewer] :is(.garage-mode-tabs, .garage-workspace, .modal-footer, .garage-error) { display: none; }
+.garage-card-viewer { display: grid; min-width: 0; min-height: 0; }

@@ -377,7 +377,13 @@ it('inspects existing racer cards without starting a new reward reveal', () => {
   action(`garage-inspect-${id}`)?.click()
   expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('true')
   expect(action('racer-reveal-equip')?.hidden).toBe(true)
+  expect(modal.hasAttribute('data-card-viewer')).toBe(true)
+  expect(modal.querySelector<HTMLElement>('.garage-mode-tabs')?.hidden).toBe(true)
+  expect(modal.querySelector<HTMLElement>('.garage-workspace')?.hidden).toBe(true)
+  expect(action('racer-reveal-flip')?.textContent).toBe('Back to collection')
   action('racer-reveal-flip')?.click()
+  expect(modal.hasAttribute('data-card-viewer')).toBe(false)
+  expect(modal.querySelector<HTMLElement>('.garage-workspace')?.hidden).toBe(false)
   expect(action(`garage-reveal-avatar-${car}`)).toBeNull()
   expect(modal.querySelector('.garage-racer-card')).toBeNull()
 })
@@ -535,4 +541,48 @@ it('uses a screen Back button and protects dirty tuning drafts from accidental n
   expect(screen.querySelector('.garage-save-status')?.textContent).toBe('All changes saved')
   control('close-dialog').click()
   expect(close).toHaveBeenCalledOnce()
+})
+
+
+it('keeps fullscreen inspection open through inventory refresh and uses the screen Back action to return', () => {
+  const week = PODIUM_CUP_START
+  const car = weeklyCup(week).car
+  const award = { week, car, rank: 1, entrants: 100, revealed: true }
+  const id = awardOutfit(award)
+  const close = vi.fn()
+  const acknowledge = vi.fn()
+  const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [id], racerCards: [award] }
+  const modal = createGarageModal(undefined, car, { close, save: vi.fn(), revealCard: acknowledge }, { initialPaint: snapshot, showCards: true })
+  const action = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+  action(`garage-inspect-${id}`).click()
+  const viewer = modal.querySelector('.garage-card-viewer')
+  refreshGarageModal(modal, { ...snapshot }, null)
+  expect(modal.querySelector('.garage-card-viewer')).toBe(viewer)
+  action('close-dialog').click()
+  expect(modal.querySelector('.garage-card-viewer')).toBeNull()
+  expect(action(`garage-inspect-${id}`)).toBeDefined()
+  expect(close).not.toHaveBeenCalled()
+  expect(acknowledge).not.toHaveBeenCalled()
+})
+
+it('browses only revealed owned cards and does not grant an avatar when swiping or moving between cards', () => {
+  const week = PODIUM_CUP_START
+  const car = weeklyCup(week).car
+  const first = { week, car, rank: 1, entrants: 100, revealed: true }
+  const second = { week: week + 28, car, rank: 10, entrants: 100, revealed: true }
+  const locked = { week: week + 56, car, rank: 30, entrants: 100, revealed: false }
+  const outfit = vi.fn()
+  const acknowledge = vi.fn()
+  const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [awardOutfit(first), awardOutfit(second), awardOutfit(locked)], racerCards: [first, second, locked] }
+  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit, revealCard: acknowledge }, { initialPaint: snapshot, showCards: true })
+  const action = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+  action(`garage-inspect-${awardOutfit(first)}`).click()
+  expect(action('racer-card-next').disabled).toBe(true)
+  action('racer-card-previous').click()
+  expect(modal.querySelector('.racer-card-rank')?.textContent).toBe('World #10')
+  expect(action('racer-card-previous').disabled).toBe(true)
+  action('racer-card-next').click()
+  expect(modal.querySelector('.racer-card-rank')?.textContent).toBe('World #1')
+  expect(outfit).not.toHaveBeenCalled()
+  expect(acknowledge).not.toHaveBeenCalled()
 })

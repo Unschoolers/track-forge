@@ -1,3 +1,4 @@
+import { WEEKLY_CUP_XP } from '@/domain/progression/weeklyCupXp'
 import { inboxId } from '@/domain/progression/inboxChallengeOrigin'
 import type { CareerRaceStart, CareerRaceFinish, CareerRaceReceipt } from './driverRaceTransport'
 import { decodeDriverProgress, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
@@ -69,16 +70,20 @@ export interface CupMutationAcknowledgement {
   readonly accepted: true
   readonly action: CupMutationAction
   readonly weeklyReward?: string
+  /** Confirmed total completion XP for this Cup, not a new delta on every retry. */
+  readonly cupXp?: number
 }
 export type CupMutationResult = CupLeaderboard | CupMutationAcknowledgement
 
 export function decodeCupMutationAcknowledgement(value: unknown, action: CupMutationAction): CupMutationAcknowledgement | undefined {
   if (!object(value) || value.accepted !== true || value.action !== action) return undefined
+  if (value.cupXp !== undefined && (action !== 'publish' || value.cupXp !== WEEKLY_CUP_XP.Common)) return undefined
   if (action === 'claim-reward') {
     if (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer|s1-(common|rare|super-rare|legendary))$/.test(value.weeklyReward)) return undefined
     return { accepted: true, action, weeklyReward: value.weeklyReward }
   }
-  return value.weeklyReward === undefined ? { accepted: true, action } : undefined
+  return value.weeklyReward === undefined ? { accepted: true, action,
+    ...(value.cupXp === WEEKLY_CUP_XP.Common ? { cupXp: value.cupXp } : {}) } : undefined
 }
 export function isCupMutationAcknowledgement(value: unknown, action: CupMutationAction): value is CupMutationAcknowledgement {
   return decodeCupMutationAcknowledgement(value, action) !== undefined
