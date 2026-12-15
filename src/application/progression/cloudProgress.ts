@@ -117,7 +117,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async reconnect(): Promise<CloudAccount> {
     const expected = this.remembered?.read()
     if (!expected) return this.signIn()
-    if (this.credentialRequest || this.restoring) throw new Error('A Google credential request is already in progress.')
+    if (this.credentialRequest || this.restoring !== undefined) throw new Error('A Google credential request is already in progress.')
     this.automaticRestoreBlocked = undefined
     const retry = this.retryCredential(expected)
     return this.connect(async () => {
@@ -177,7 +177,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   restore(signal?: AbortSignal): Promise<CloudAccount | undefined> {
     if (signal?.aborted) return Promise.reject(signal.reason)
-    if (this.restoring) return this.restoring
+    if (this.restoring !== undefined) return this.restoring
     if (this.account && this.token) return Promise.resolve(this.account)
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
@@ -275,15 +275,15 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async refresh(signal?: AbortSignal, allowCredentialRequest = true): Promise<CloudAccount> {
     signal?.throwIfAborted()
-    if (!allowCredentialRequest && (!this.token || this.needsCredentialRenewal() || this.restoring)) {
+    if (!allowCredentialRequest && (!this.token || this.needsCredentialRenewal() || this.restoring !== undefined)) {
       throw new Error('Google account needs reconnection. Open Profile to reconnect.')
     }
-    if (this.needsCredentialRenewal() && !this.restoring) {
+    if (this.needsCredentialRenewal() && this.restoring === undefined) {
       this.token = undefined
       this.account = undefined
       this.lastInventoryReadAt = null
     }
-    if (this.restoring || !this.token) {
+    if (this.restoring !== undefined || !this.token) {
       const restored = await this.restore(signal)
       if (restored) return restored
       throw new Error('Sign in to access cloud progression.')
@@ -516,7 +516,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const account = this.account
     const token = this.token
     const generation = this.generation
-    if (!account || !token || this.restoring || this.needsCredentialRenewal()) throw new Error('Cloud account unavailable. Reconnect in Profile.')
+    if (!account || !token || this.restoring !== undefined || this.needsCredentialRenewal()) throw new Error('Cloud account unavailable. Reconnect in Profile.')
     const result = await this.authenticatedRequest(path, init, token, { generation, decode: response => decode(response, account.userId), signal })
     signal?.throwIfAborted()
     if (generation !== this.generation || this.account?.userId !== account.userId) throw new Error('Account changed.')

@@ -61,7 +61,8 @@ export class TrackLibraryMutations {
         }
         break
       case 'import-track':
-        this.dependencies.transactions.importTrack(command.content, command.preserveUi)
+        // The transaction owns rejection logging, persistence cleanup and the failure notice.
+        void this.dependencies.transactions.importTrack(command.content, command.preserveUi)
         break
       default:
         return false
