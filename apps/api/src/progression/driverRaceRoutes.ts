@@ -1,7 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isCarId } from '../../../../src/domain/carId.js'
-import { isDifficultyId } from '../../../../src/domain/race/ghostRaceConditions.js'
+import { isDifficultyId, isGhostOrigin } from '../../../../src/domain/race/ghostRaceConditions.js'
 import { isDriverXpCourseLengthEligible } from '../../../../src/domain/progression/driverXp.js'
 import { MAX_TRACK_CHARS } from '../tracks/trackBackup.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
@@ -12,6 +12,10 @@ import { authorizeDriverRace, recordDriverFinish, readDriverReceipt } from './dr
 
 type Action = 'start' | 'finish' | 'receipt'
 
+function positiveTime(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
 async function start(config: ApiConfig, owner: string, body: Record<string, unknown>, now: number) {
   const { content, car, difficulty, mode, personalGhost, laps } = body
   if (typeof content !== 'string' || content.length > MAX_TRACK_CHARS ||
@@ -20,6 +24,11 @@ async function start(config: ApiConfig, owner: string, body: Record<string, unkn
       typeof personalGhost !== 'boolean' || (personalGhost && mode !== 'ghost') ||
       typeof laps !== 'number' || !Number.isInteger(laps) || laps < 1 || laps > 20)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career race setup.')
+  const { ghostOrigin, ghostTime } = body
+  if (ghostOrigin !== undefined && (!isGhostOrigin(ghostOrigin) || mode !== 'ghost' || (ghostOrigin === 'personal') !== personalGhost))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career ghost origin.')
+  if (ghostTime !== undefined && (mode !== 'ghost' || !positiveTime(ghostTime)))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career ghost time.')
   const validated = await validateCareerTrack(content)
   if (!validated.valid) throw new HttpError(HTTP_STATUS.badRequest, validated.reason)
   if (!isDriverXpCourseLengthEligible(validated.length)) throw new HttpError(HTTP_STATUS.badRequest, 'Career requires a course at least 3,000 units long.')
@@ -27,7 +36,8 @@ async function start(config: ApiConfig, owner: string, body: Record<string, unkn
   // Deliberately generous maximum average speed accommodates tuned cars and descents.
   const minimumElapsedMs = Math.max(10_000, Math.floor(validated.length * laps / 500 * 1000))
   const ticket = await authorizeDriverRace(config, owner, { course: validated.course, masteryEligible: true,
-    car, difficulty, mode, personalGhost, minimumElapsedMs }, now)
+    car, difficulty, mode, personalGhost, minimumElapsedMs,
+    ...(ghostOrigin !== undefined ? { ghostOrigin } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}) }, now)
   return { raceId: ticket.id }
 }
 
@@ -41,7 +51,11 @@ function finish(config: ApiConfig, owner: string, body: Record<string, unknown>,
   const { elapsedMs, competitiveWin, recoveryFree, ghostBeaten } = body
   if (typeof elapsedMs !== 'number' || !Number.isSafeInteger(elapsedMs) || typeof competitiveWin !== 'boolean' ||
       typeof recoveryFree !== 'boolean' || typeof ghostBeaten !== 'boolean') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career race result.')
-  return recordDriverFinish(config, owner, raceId(body.raceId), { elapsedMs, competitiveWin, recoveryFree, ghostBeaten }, now)
+  const { playerTime } = body
+  if (playerTime !== undefined && (!positiveTime(playerTime) || Math.ceil(playerTime * 1000) !== elapsedMs))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career player time.')
+  return recordDriverFinish(config, owner, raceId(body.raceId), { elapsedMs, competitiveWin, recoveryFree, ghostBeaten,
+    ...(playerTime !== undefined ? { playerTime } : {}) }, now)
 }
 
 export function driverRaceHandler(action: Action) {

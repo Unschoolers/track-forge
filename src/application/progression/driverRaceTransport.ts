@@ -1,3 +1,5 @@
+import type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
+import type { DriverXpBreakdown } from '@/domain/progression/driverXp'
 import type { CarId, DifficultyId } from '@/domain/model'
 
 export interface CareerRaceStart {
@@ -7,17 +9,23 @@ export interface CareerRaceStart {
   readonly mode: 'normal' | 'ghost' | 'time-trial'
   readonly laps: number
   readonly personalGhost: boolean
+  readonly ghostOrigin?: GhostOrigin
+  readonly ghostTime?: number
 }
 
 export interface CareerRaceFinish {
   readonly raceId: string
   readonly elapsedMs: number
+  readonly playerTime?: number
   readonly competitiveWin: boolean
   readonly recoveryFree: boolean
   readonly ghostBeaten: boolean
 }
 
+export type CareerXpBreakdown = DriverXpBreakdown & { readonly hourlyWithheld: number }
+
 export interface CareerRaceReceipt {
+  readonly breakdown?: CareerXpBreakdown
   readonly raceId: string
   readonly xp: number
   readonly newStars: number
@@ -44,9 +52,19 @@ export function decodeCareerRaceId(value: unknown): string {
   return value.raceId
 }
 
+export function decodeCareerXpBreakdown(value: unknown): CareerXpBreakdown | undefined {
+  if (!object(value)) return undefined
+  const { finish, win, hardWin, cleanFinish, beatPersonalGhost, masteryStars, fullMastery, hourlyWithheld } = value
+  if (!integer(finish) || !integer(win) || !integer(hardWin) || !integer(cleanFinish) ||
+      !integer(beatPersonalGhost) || !integer(masteryStars) || !integer(fullMastery) || !integer(hourlyWithheld)) return undefined
+  return { finish, win, hardWin, cleanFinish, beatPersonalGhost, masteryStars, fullMastery, hourlyWithheld }
+}
+
 export function decodeCareerReceipt(value: unknown, expectedId: string): CareerRaceReceipt {
   if (!object(value) || decodeCareerRaceId(value) !== expectedId || !integer(value.xp, 1900) ||
       !integer(value.newStars, 5) || !integer(value.totalXp) || value.totalXp < value.xp)
     throw new Error('Invalid Career race receipt.')
-  return { raceId: expectedId, xp: value.xp, newStars: value.newStars, totalXp: value.totalXp }
+  const breakdown = decodeCareerXpBreakdown(value.breakdown)
+  return { raceId: expectedId, xp: value.xp, newStars: value.newStars, totalXp: value.totalXp,
+    ...(breakdown ? { breakdown } : {}) }
 }

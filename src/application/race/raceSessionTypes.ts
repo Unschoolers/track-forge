@@ -8,7 +8,8 @@ import type { ScoreEntry } from '@/application/ports/scoreStorage'
 
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
 
-export type GhostOrigin = 'personal' | 'creator' | 'friend' | 'weekly'
+import type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
+export type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
 
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */

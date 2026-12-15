@@ -26,7 +26,9 @@ function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined
     inboxChallengeOrigin: _inboxChallengeOrigin, creatorChallenge: _creatorChallenge, ...exported } = track
   return { content: JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(exported), track: exported }),
     car: setup.car, difficulty: setup.difficulty, mode, laps: setup.laps,
-    personalGhost: mode === 'ghost' && snapshot.ghostOrigin === 'personal' }
+    personalGhost: mode === 'ghost' && snapshot.ghostOrigin === 'personal',
+    ...(mode === 'ghost' && snapshot.ghostOrigin ? { ghostOrigin: snapshot.ghostOrigin } : {}),
+    ...(mode === 'ghost' && snapshot.ghostTime !== undefined ? { ghostTime: snapshot.ghostTime } : {}) }
 }
 
 /** No offline queue or repeated finish mutation. Ambiguous submissions are read-only reconciled. */
@@ -115,7 +117,8 @@ export class DriverRaceFlow {
       return
     }
     const request = { raceId: run.raceId, elapsedMs: facts.elapsedMs, competitiveWin: facts.competitiveWin,
-      recoveryFree: facts.recoveryFree, ghostBeaten: facts.beatPersonalGhost }
+      recoveryFree: facts.recoveryFree, ghostBeaten: facts.beatPersonalGhost,
+      ...(snapshot.result?.playerTime != null ? { playerTime: snapshot.result.playerTime } : {}) }
     void this.submit(run, request)
   }
 

@@ -5,6 +5,12 @@ export const LIGHTING_MODES = ['day', 'night'] as const
 export type DifficultyId = (typeof DIFFICULTY_IDS)[number]
 export type LightingMode = (typeof LIGHTING_MODES)[number]
 
+export const GHOST_ORIGINS = ['personal', 'creator', 'friend', 'weekly'] as const
+export type GhostOrigin = (typeof GHOST_ORIGINS)[number]
+export function isGhostOrigin(value: unknown): value is GhostOrigin {
+  return GHOST_ORIGINS.some(origin => origin === value)
+}
+
 export function isDifficultyId(value: unknown): value is DifficultyId {
   return DIFFICULTY_IDS.some(id => id === value)
 }

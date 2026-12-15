@@ -1,8 +1,8 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomUUID } from 'node:crypto'
-import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../../src/domain/progression/driverXp.js'
+import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, masteryObjectiveStates, validDriverCourse, type DriverProgressSnapshot, type DriverXpBreakdown, type TrackMastery } from '../../../../src/domain/progression/driverXp.js'
 import type { CarId } from '../../../../src/domain/carId.js'
-import type { DifficultyId } from '../../../../src/domain/race/ghostRaceConditions.js'
+import type { DifficultyId, GhostOrigin } from '../../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from '../http/httpError.js'
 
 export const DRIVER_SESSION_MS = 30 * 60_000
@@ -21,6 +21,8 @@ export interface DriverRaceSetup {
   readonly difficulty: DifficultyId
   readonly mode: 'normal' | 'ghost' | 'time-trial'
   readonly personalGhost: boolean
+  readonly ghostOrigin?: GhostOrigin
+  readonly ghostTime?: number
   readonly minimumElapsedMs?: number
 }
 
@@ -32,12 +34,36 @@ export interface DriverRaceTicket extends DriverRaceSetup {
 
 export interface DriverFinish {
   readonly elapsedMs: number
+  readonly playerTime?: number
   readonly competitiveWin: boolean
   readonly recoveryFree: boolean
   readonly ghostBeaten: boolean
 }
 
+type GhostMasteryReason = 'not-ghost-race' | 'non-personal-or-unknown-origin' | 'not-beaten' | 'already-mastered' | 'mastery-limit' | 'awarded'
+
+interface DriverReceiptDetails {
+  readonly at: number
+  readonly course: string
+  readonly car: CarId
+  readonly difficulty: DifficultyId
+  readonly mode: DriverRaceSetup['mode']
+  readonly personalGhost: boolean
+  readonly ghostOrigin?: GhostOrigin
+  readonly ghostTime?: number
+  readonly playerTime: number
+  readonly elapsedMs: number
+  readonly competitiveWin: boolean
+  readonly recoveryFree: boolean
+  readonly ghostBeaten: boolean
+  readonly ghostMastery: GhostMasteryReason
+  readonly masteryBefore: ReturnType<typeof masteryObjectiveStates>
+  readonly masteryAfter: ReturnType<typeof masteryObjectiveStates>
+}
+
 export interface DriverReceipt {
+  readonly details?: DriverReceiptDetails
+  readonly breakdown?: DriverXpBreakdown & { readonly hourlyWithheld: number }
   readonly raceId: string
   readonly xp: number
   readonly newStars: number
@@ -90,6 +116,25 @@ function validateFinish(ticket: DriverRaceTicket, finish: DriverFinish, now: num
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid personal ghost result.')
 }
 
+function ghostMasteryReason(ticket: DriverRaceTicket, finish: DriverFinish, previous: TrackMastery, eligible: boolean): GhostMasteryReason {
+  if (ticket.mode !== 'ghost') return 'not-ghost-race'
+  if (!ticket.personalGhost) return 'non-personal-or-unknown-origin'
+  if (!finish.ghostBeaten) return 'not-beaten'
+  if (previous.beatPersonalGhost) return 'already-mastered'
+  return eligible ? 'awarded' : 'mastery-limit'
+}
+
+function receiptDetails(ticket: DriverRaceTicket, finish: DriverFinish, now: number,
+  mastery: { before: TrackMastery; after: TrackMastery; eligible: boolean }): DriverReceiptDetails {
+  const { course, car, difficulty, mode, personalGhost, ghostOrigin, ghostTime } = ticket
+  return { at: now, course, car, difficulty, mode, personalGhost,
+    ...(ghostOrigin ? { ghostOrigin } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}),
+    playerTime: finish.playerTime ?? finish.elapsedMs / 1000, elapsedMs: finish.elapsedMs,
+    competitiveWin: finish.competitiveWin, recoveryFree: finish.recoveryFree, ghostBeaten: finish.ghostBeaten,
+    ghostMastery: ghostMasteryReason(ticket, finish, mastery.before, mastery.eligible),
+    masteryBefore: masteryObjectiveStates(mastery.before), masteryAfter: masteryObjectiveStates(mastery.after) }
+}
+
 /** Commit the returned state with an ETag. The active ticket is consumed in the
  * same replacement as its receipt and award, so concurrent finishes cannot
  * increase XP twice. Retry reconciliation must use driverReceipt instead. */
@@ -99,7 +144,8 @@ export function finishDriverRace(progress: DriverProgress, raceId: string, finis
   validateFinish(ticket, finish, now)
   const previous = progress.mastery[ticket.course]
   const eligible = ticket.masteryEligible && (previous !== undefined || Object.keys(progress.mastery).length < MAX_DRIVER_MASTERY_COURSES)
-  const award = driverRaceAward(previous ?? emptyTrackMastery(), {
+  const before = previous ?? emptyTrackMastery()
+  const award = driverRaceAward(before, {
     car: ticket.car, competitiveWin: finish.competitiveWin, hardDifficulty: ticket.difficulty === 'hard',
     recoveryFree: finish.recoveryFree, beatPersonalGhost: finish.ghostBeaten,
   })
@@ -112,7 +158,10 @@ export function finishDriverRace(progress: DriverProgress, raceId: string, finis
   const xp = masteryXp + repeatableXp
   const totalXp = progress.totalXp + xp
   if (!Number.isSafeInteger(totalXp)) throw new HttpError(HTTP_STATUS.conflict, 'Lifetime XP limit reached.')
-  const receipt = { raceId, xp, newStars, totalXp }
+  const breakdown = { ...award.breakdown, masteryStars: eligible ? award.breakdown.masteryStars : 0,
+    fullMastery: eligible ? award.breakdown.fullMastery : 0, hourlyWithheld: award.xp - award.masteryBonus - repeatableXp }
+  const receipt: DriverReceipt = { raceId, xp, newStars, totalXp, breakdown,
+    details: receiptDetails(ticket, finish, now, { before, after: eligible ? award.mastery : before, eligible }) }
   return { ...publicDriverProgress(progress), rateEntries, totalXp, mastery: eligible ? { ...progress.mastery, [ticket.course]: award.mastery } : progress.mastery,
     receipts: [...progress.receipts, receipt].slice(-MAX_RECENT_RECEIPTS) }
 }
