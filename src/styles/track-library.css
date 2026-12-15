@@ -87,7 +87,7 @@
   display: flex;
   min-width: 0;
   min-height: 8.75rem;
-  background: linear-gradient(145deg, #d4ebff12, transparent 42%, #080d1424), rgb(15 28 41 / 30%);
+  background: linear-gradient(145deg, #d4ebff12, transparent 42%, #080d1424), rgb(15 28 41 / 15%);
   border: 1px solid #a2bed15c;
   box-shadow: inset 0 1px 1px #d5ebff30;
   border-radius: 1.15rem;
@@ -315,7 +315,7 @@
 #app .track-library-modal[data-menu-material='static'] .track-card[data-liquid-glass][data-liquid-glass] {
   border-radius: 1.15rem;
   border-color: #a2bed15c;
-  --lg-tint: rgb(15 28 41 / 42%);
+  --lg-tint: rgb(15 28 41 / 21%);
   text-shadow: none;
 }
 #app .track-library-modal[data-menu-material='static'] .track-card[data-liquid-glass][data-liquid-glass]:is(:hover, :focus-within) {
