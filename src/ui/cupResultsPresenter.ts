@@ -196,7 +196,7 @@ export class CupResultsPresenter {
       modal.querySelector('.modal-body')?.append(createCupPracticeEntry(state, draftId => this.controller.dispatch({ type: 'start-cup-practice', draftId })))
   }
   private attachCupClock(modal: HTMLElement): () => void {
-    const rankCleanup = modal.dataset.cupView === 'hub' ? attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress) : undefined
+    const rankCleanup = attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress)
     const now = Date.now()
     const menu = this.controller.snapshot().weeklyCupMenu
     const configuration = menu?.status === 'ready' ? menu.configuration : undefined
