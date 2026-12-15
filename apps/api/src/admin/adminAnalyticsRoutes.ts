@@ -1,9 +1,9 @@
-import { HTTP_STATUS } from './httpStatus.js'
+import { HTTP_STATUS } from '../httpStatus.js'
 import { app } from '@azure/functions'
-import { createAdminRouteHandler } from './adminRoute.js'
-import { getConfig } from './config.js'
-import { response } from './http.js'
-import { activePlayerActivity } from './playerPresence.js'
+import { createAdminRouteHandler } from '../adminRoute.js'
+import { getConfig } from '../config.js'
+import { response } from '../http.js'
+import { activePlayerActivity } from '../playerPresence.js'
 
 const DAY = 86_400_000
 

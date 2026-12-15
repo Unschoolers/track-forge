@@ -1,13 +1,13 @@
-import { HTTP_STATUS } from './httpStatus.js'
+import { HTTP_STATUS } from '../httpStatus.js'
 import { app } from '@azure/functions'
-import { getConfig } from './config.js'
-import { HttpError, readBody, response } from './http.js'
-import { createAdminRouteHandler } from './adminRoute.js'
-import { cosmosTrackMarketplace } from './trackMarketplace.js'
-import { decodeContent } from './compressedContent.js'
-import { MAX_TRACK_BYTES } from './trackBackup.js'
-import { MAX_MARKETPLACE_CURSOR_JSON_LENGTH, readMarketplaceCursor } from './marketplaceCursor.js'
-export { ADMIN_ORIGIN } from './adminIdentity.js'
+import { getConfig } from '../config.js'
+import { HttpError, readBody, response } from '../http.js'
+import { createAdminRouteHandler } from '../adminRoute.js'
+import { cosmosTrackMarketplace } from '../trackMarketplace.js'
+import { decodeContent } from '../compressedContent.js'
+import { MAX_TRACK_BYTES } from '../trackBackup.js'
+import { MAX_MARKETPLACE_CURSOR_JSON_LENGTH, readMarketplaceCursor } from '../marketplaceCursor.js'
+export { ADMIN_ORIGIN } from '../adminIdentity.js'
 
 export const adminMarketHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'],

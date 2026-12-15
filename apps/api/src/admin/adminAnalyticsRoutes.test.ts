@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminActivity, adminAnalyticsHandler } from './adminAnalyticsRoutes.js'
-import { ADMIN_ORIGIN } from './adminIdentity.js'
-import { authorizeModerator } from './adminIdentity.js'
-import { activePlayerActivity } from './playerPresence.js'
+import { ADMIN_ORIGIN } from '../adminIdentity.js'
+import { authorizeModerator } from '../adminIdentity.js'
+import { activePlayerActivity } from '../playerPresence.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
-vi.mock('./adminIdentity.js', async importOriginal => ({ ...(await importOriginal<typeof import('./adminIdentity.js')>()), authorizeModerator: vi.fn() }))
-vi.mock('./playerPresence.js', () => ({ activePlayerActivity: vi.fn() }))
-vi.mock('./config.js', () => ({ getConfig: () => ({}) }))
+vi.mock('../adminIdentity.js', async importOriginal => ({ ...(await importOriginal<typeof import('../adminIdentity.js')>()), authorizeModerator: vi.fn() }))
+vi.mock('../playerPresence.js', () => ({ activePlayerActivity: vi.fn() }))
+vi.mock('../config.js', () => ({ getConfig: () => ({}) }))
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 const context = { error: vi.fn() } as unknown as InvocationContext
 const request = (method = 'GET', origin = ADMIN_ORIGIN) => ({ method, headers: new Headers({ origin }) }) as HttpRequest

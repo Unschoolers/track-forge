@@ -2,8 +2,8 @@ const sourceFiles = ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}']
 const testFiles = ['**/{test,tests,__tests__,__fixtures__}/**', '**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}']
 const vendorFiles = ['src/vendor/**']
 const strictMagicNumberPaths = [
-  'apps/api/src/adminFeatureLabRoutes.ts',
-  'apps/api/src/adminHealthRoutes.ts',
+  'apps/api/src/admin/adminFeatureLabRoutes.ts',
+  'apps/api/src/admin/adminHealthRoutes.ts',
   'apps/api/src/adminIdentity.ts',
   'apps/api/src/adminRoute.ts',
   'apps/api/src/clientVersionRoutes.ts',

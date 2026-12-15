@@ -1,7 +1,7 @@
-import { HTTP_STATUS } from './httpStatus.js'
+import { HTTP_STATUS } from '../httpStatus.js'
 import { app } from '@azure/functions'
-import { createAdminRouteHandler } from './adminRoute.js'
-import { response } from './http.js'
+import { createAdminRouteHandler } from '../adminRoute.js'
+import { response } from '../http.js'
 
 export const adminHealthHandler = createAdminRouteHandler({ methods: ['GET'], errorMessage: 'Health check unavailable.', handle: (_request, _context, origin) => response(HTTP_STATUS.ok, { status: 'ok', checkedAt: Date.now() }, origin) })
 
