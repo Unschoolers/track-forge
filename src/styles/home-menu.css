@@ -244,6 +244,7 @@
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .home-hero-cup { --menu-static-action-fill: var(--home-cup-dark); }
+  .home-hero-race::after { background: none; }
 }
 .home-play { display: grid; gap: .4rem; min-width: 0; }
 .home-play-modes,
