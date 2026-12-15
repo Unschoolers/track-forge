@@ -136,6 +136,9 @@ export function bindRaceHudControls(view: ControlView, controls: RaceControlsPor
   const { left, right, steering, indicator, brake, throttle, boost } = view
   const updateControls = (): void => {
     const input = controls.snapshot()
+    if (Math.abs(input.steering) > .1 && !view.element.hasAttribute('data-steering-learned')) {
+      view.element.setAttribute('data-steering-learned', '')
+    }
     setAttributeIfChanged(steering, 'aria-valuenow', input.steering.toFixed(2))
     const indicatorTransform = `rotate(${Math.round(input.steering * 10000) / 100}deg)`
     if (indicator.style.transform !== indicatorTransform) indicator.style.transform = indicatorTransform

@@ -739,6 +739,7 @@ describe('race UI flow', () => {
     pad.dispatchEvent(pointer('pointermove', 1, 198))
     expect(controls.snapshot().steering).toBeGreaterThan(0.25)
     expect(controls.snapshot().steering).toBeLessThan(0.4)
+    expect(root.querySelector('.race-controls')?.hasAttribute('data-steering-learned')).toBe(true)
     pad.dispatchEvent(pointer('pointermove', 1, 246))
     expect(controls.snapshot().steering).toBe(1)
     expect(indicator.style.transform).toBe('rotate(100deg)')
@@ -756,6 +757,7 @@ describe('race UI flow', () => {
     updateRace(raceSnapshot())
     expect(controls.snapshot().steering).toBe(0)
     expect(indicator.style.transform).toBe('rotate(0deg)')
+    expect(root.querySelector('.race-controls')?.hasAttribute('data-steering-learned')).toBe(true)
   })
 
   it('hands off overlapping steering touches and brakes only on the brake button', () => {
