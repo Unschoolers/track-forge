@@ -116,10 +116,11 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       await menu.locator('[data-action="menu-share"]').click()
       const share = page.locator('.track-share-modal')
       await expect(share).toBeVisible()
-      for (const action of ['share-nearby', 'share-export', 'share-cancel', 'close-dialog']) {
+      for (const action of ['share-nearby', 'share-export', 'close-dialog']) {
         await expect(share.locator(`[data-action="${action}"] > lg-panel .lg-surface__glass`)).toHaveCSS('filter', /url\(/)
       }
-      await share.locator('[data-action="share-cancel"]').click()
+      await share.getByRole('button', { name: 'Back', exact: true }).click()
+      await expect(share).toHaveCount(0)
       await expect(menu).toBeVisible()
     }
     await page.getByRole('combobox', { name: 'Environment' }).selectOption('cityscape')
