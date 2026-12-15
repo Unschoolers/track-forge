@@ -22,6 +22,27 @@ test('home optics and Options layout remain accessible', async ({ page }, testIn
     await expect(page.locator('.home-screen button.tf-menu-action > lg-panel')).toHaveCount(await actions.count())
     await expect(race.locator('lg-panel')).toHaveAttribute('aria-hidden', 'true')
     await expect(race.locator('lg-panel')).toHaveCSS('pointer-events', 'none')
+    // The upstream tint and shadow must share one moving rim while the native
+    // button keeps its hit area. A synthetic touch is cancelled without navigation.
+    const nativeBounds = await race.boundingBox()
+    if (!nativeBounds) throw new Error('Missing race action bounds')
+    const tint = race.locator('lg-panel .lg-surface__tint')
+    const shadow = race.locator('lg-panel .lg-surface__shadow')
+    const initialTint = await tint.boundingBox()
+    if (!initialTint) throw new Error('Missing optical tint bounds')
+    const contact = { pointerId: 23, pointerType: 'touch', button: 0,
+      clientX: nativeBounds.x + nativeBounds.width / 2, clientY: nativeBounds.y + nativeBounds.height / 2 }
+    await race.dispatchEvent('pointerdown', contact)
+    await expect(race).toHaveAttribute('data-glass-pressed', '')
+    await expect(race).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
+    await expect(race.locator('.tf-glass-touch')).toHaveCSS('display', 'none')
+    await expect.poll(async () => (await tint.boundingBox())?.width ?? 0).toBeGreaterThan(initialTint.width + 5)
+    expect(await shadow.boundingBox()).toEqual(await tint.boundingBox())
+    expect(await race.boundingBox()).toEqual(nativeBounds)
+    await testInfo.attach('liquidglass-home-pressed', { body: await page.screenshot(), contentType: 'image/png' })
+    await race.dispatchEvent('pointercancel', contact)
+    await expect(race).not.toHaveAttribute('data-glass-pressed', '')
+    await expect.poll(async () => Math.abs(((await tint.boundingBox())?.width ?? 0) - initialTint.width)).toBeLessThan(0.5)
     await testInfo.attach('liquidglass-home-portrait', { body: await page.screenshot(), contentType: 'image/png' })
     // The shared token policy must remain opaque and readable when optics are disabled.
     await page.emulateMedia({ contrast: 'more' })

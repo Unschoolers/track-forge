@@ -18,7 +18,10 @@ export function attachOpticalButtonPress(button: HTMLElement, panel: HTMLElement
       h: pressGeometry.h * progress,
     })
   }, pressSpringOptions)
-  const sync = () => spring.set(button.hasAttribute('data-glass-pressed') ? 1 : 0)
+  const sync = () => {
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    spring.set(button.hasAttribute('data-glass-pressed') && !reducedMotion ? 1 : 0)
+  }
   button.addEventListener(glassPressChange, sync)
   if (button.hasAttribute('data-glass-pressed')) sync()
   return () => {

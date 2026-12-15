@@ -8,6 +8,7 @@ afterEach(() => {
   cleanup?.()
   cleanup = undefined
   document.body.replaceChildren()
+  vi.unstubAllGlobals()
 })
 
 function pointer(target: EventTarget, type: string, id: number, x = 25, y = 10) {
@@ -71,6 +72,19 @@ describe('shared glass touch', () => {
     setDelta.mockClear()
     pointer(action, 'pointerdown', 2)
     expect(setDelta).not.toHaveBeenCalled()
+  })
+
+  it('keeps optical geometry at rest for reduced motion', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const { buttons } = setup()
+    const [action] = buttons
+    if (!action) throw new Error('Missing action')
+    const set = vi.fn()
+    const dispose = attachOpticalButtonPress(action, document.createElement('lg-panel'), () => ({ set, stop: vi.fn() }))
+    pointer(action, 'pointerdown', 1)
+    expect(action.dataset.glassPressed).toBe('')
+    expect(set).toHaveBeenLastCalledWith(0)
+    dispose()
   })
 
   it('ignores disabled buttons and cleans up on cancellation, blur and teardown', () => {
