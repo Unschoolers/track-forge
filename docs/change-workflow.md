@@ -7,6 +7,17 @@ Use small, complete vertical slices. Parallel work is welcome when ownership is 
 - Confirm the player/developer problem and reproduce it with a saved track, platform, settings and expected/actual behavior.
 - Read [architecture](architecture.md), [engineering guidelines](engineering-guidelines.md) and the relevant specialized doc.
 - Find the authoritative owner and existing tests before designing a replacement.
+
+### Mandatory dependency-impact review
+
+Before editing an existing file or introducing a replacement, inspect its dependency and contract surface. Keep the review proportional to the change; do not turn a small fix into a repository-wide audit.
+
+1. Identify the owning module, affected exports, commands, configuration keys, selectors or persisted/wire formats. Search both filenames and identifiers for direct consumers, re-exports, registration points and relevant transitive consumers.
+2. Search for existing unit, component, integration and configuration contract tests, including tests that read source files, workflows or configuration as text. Read the relevant assertions and determine which invariants must survive the change.
+3. For CI/build/package-script changes, inspect the workflow, its scripts and their callers, and the associated configuration/contract tests before modifying the workflow. For `.github/workflows/build.yml`, explicitly inspect `tests/config/androidWorkflow.test.ts`; also search for the affected job, step, command and workflow filename in other tests. For API, persistence and UI changes, trace the corresponding wire/storage readers, migrations, shared components and stable action selectors as applicable.
+4. Record the affected consumers/contracts, existing test paths and exact focused verification commands in the PR. If no relevant consumer or test is found, record the search performed and any coverage gap. Run the affected tests before requesting readiness; when an executable checkout is unavailable, explicitly report what was not run and use the remote CI results. Do not treat search or code review as executed tests.
+
+The review is repeated for newly discovered dependencies during implementation and at integration when parallel changes overlap. An intentional contract change must update the corresponding test to preserve the intended invariant, not remove an assertion just to make CI pass.
 - For a cross-cutting change, write a brief plan with contract, invariants, alternatives, migration/rollback and verification cases. Avoid speculative redesign.
 
 ## Phase 2 — Implement
@@ -37,7 +48,7 @@ Use the exact fetched PR base commit instead of `origin/main` when appropriate. 
 | Cognitive complexity above 15 | `npm run verify:cognitive` (blocking in existing strict scopes; remaining findings advisory) |
 | Unapproved custom optics or duplicate seasonal reveal implementations | Existing UI material and Feature Lab verifiers |
 
-Magic-number severity remains unchanged. These checks use the existing rule configurations, not a second copy of the thresholds. A clean static report does not establish functional correctness. Run the affected unit/component tests first, then the full verification and scoped device/browser tests. For mobile changes verify actual viewport, scroll, Back, focus and touch behavior in portrait and landscape; do not weaken a test solely because a redesign fails it. For test timeouts, distinguish a reproducible regression from runner contention; do not globally inflate timeouts.
+Magic-number severity remains unchanged. These checks use the existing rule configurations, not a second copy of the thresholds. A clean static report does not establish functional correctness. Run the affected unit/component and configuration contract tests identified by the dependency-impact review first, then the full verification and scoped device/browser tests. For mobile changes verify actual viewport, scroll, Back, focus and touch behavior in portrait and landscape; do not weaken a test solely because a redesign fails it. For test timeouts, distinguish a reproducible regression from runner contention; do not globally inflate timeouts.
 
 Remote-only authors without an executable checkout must explicitly record missing verification and inspect the resulting CI failures before requesting merge. A pushed commit is not evidence that checks passed.
 
@@ -67,6 +78,7 @@ PR description:
 ### User-visible change and reproduction
 ### Root cause and approach
 ### Invariants/compatibility protected
+### Dependency-impact review (consumers, contracts, existing test paths)
 ### Tests run (commands + outcomes)
 ### Performance evidence (if relevant)
 ### Risk, rollback and follow-up
