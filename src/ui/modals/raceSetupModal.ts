@@ -1,3 +1,4 @@
+import { ghostOpponentPicker } from './ghostOpponentPicker'
 import { createMapMastery, trackMastery } from '@/ui/components/masteryStars'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { createFriendChallengeModal } from './friendChallengeModal'
@@ -25,7 +26,7 @@ type Actions = {
   readonly preferences: (preferences: AppSnapshot['preferences']) => void
   readonly lighting: (lighting: LightingMode) => void
   readonly weather?: (weather: WeatherId) => void
-  readonly start: () => void
+  readonly start: (opponent?: 'personal' | 'creator') => void
   readonly startRanked?: (() => void) | undefined
   readonly options: () => void
   readonly garage?: () => void
@@ -52,11 +53,10 @@ function describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, g
   openRoute: boolean
 }): string {
   if (raceMode === 'boost-practice') return 'Solo, unranked Arcade run. Tap and release BRAKE while turning at speed to drift and charge boost.'
-  if (creatorChallenge && ghost.kind === 'exact') return `Creator challenge: ${formatRaceTime(creatorChallenge.time)} · ${CAR_SPECS[creatorChallenge.car].name} · ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}. Ghost Race is solo against this replay; your selected car can differ.`
-  if (creatorChallenge && ghost.kind === 'different-setup') return `Creator target: ${formatRaceTime(creatorChallenge.time)} · ${CAR_SPECS[creatorChallenge.car].name} · ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}. Choose Ghost Race to apply the target laps and race this replay.`
+  if (creatorChallenge) return ghostAvailable ? 'Beat both times for personal ghost credit.' : 'Creator race · Set your first time.'
   if (ghostAvailable) return `Best ghost: ${formatRaceTime(ghostTime ?? 0)}. Ghost Race is you against your replay; ${openRoute ? 'Race AI' : 'Normal Race'} has AI opponents.`
   if (ghost.kind === 'different-setup') return `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
-  return 'Finish a race on this layout to save a ghost.'
+  return 'Set personal best · Finish a race on this layout to save a ghost.'
 }
 
 function syncCarIndicators(choice: HTMLButtonElement, next: HTMLButtonElement): void {
@@ -147,7 +147,8 @@ function createSoloRaceSetupModal(
   const lapControls = createSetupLaps(actions, read)
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
-  const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
+  modeControls.mode.after(modeControls.opponents.group)
+  const start = button('Start Race', 'setup-start', () => modeControls.opponents.creatorSelected() ? actions.start('creator') : actions.start(), 'button button-primary')
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
   const syncFeatureLab = createSetupFeatureLab(frame, actions, read)
@@ -162,7 +163,7 @@ function createSoloRaceSetupModal(
     updateSetupPreview(frame, state, lightingControls, modeState.openRoute, preview)
     updateMastery(state, modeState.raceMode, preview)
     updateCarPicker(state, savedSetups)
-    updateSetupStartLabel(start, modeState.raceMode)
+    updateSetupStartLabel(start, modeState)
   }
   updates.set(frame.overlay, update)
   update(initial, availability, flyover, availableSetups)
@@ -191,6 +192,7 @@ function createSetupLighting(state: AppSnapshot, actions: Actions) {
 
 function createSetupMode(actions: Actions, read: () => AppSnapshot) {
   let nextMode: (() => void) | undefined
+  const opponents = ghostOpponentPicker(read, actions.preferences)
   const mode = createUiSurface('section', 'setup-section', 'dense')
   mode.append(element('h3', 'setup-label', 'Race Mode'))
   const modeButton = cycleControl('mode-cycle', () => nextMode?.())
@@ -203,9 +205,9 @@ function createSetupMode(actions: Actions, read: () => AppSnapshot) {
   const ghost = typeof availability === 'number' ? { kind: 'exact' as const, time: availability } : availability ?? { kind: 'none' as const }
   const ghostTime = ghost.kind === 'exact' ? ghost.time : null
   const ghostAvailable = ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0
-  const creatorChallenge = state.currentTrack?.creatorChallenge
+  const creatorChallenge = opponents.update(ghostAvailable ? ghostTime : null) ? state.currentTrack?.creatorChallenge : undefined
   const openRoute = state.currentTrack?.routeKind === 'point-to-point'
-  const raceMode = resolvedRaceMode(state.preferences.raceMode, openRoute, ghostAvailable)
+  const raceMode = resolvedRaceMode(state.preferences.raceMode, openRoute, ghostAvailable || Boolean(creatorChallenge))
   const modes = openRoute
     ? [['normal', 'Race AI'], ['time-trial', 'Time Trial'], ['ghost', 'Ghost Race'],
       ...(BOOST_PRACTICE_AVAILABLE ? [['boost-practice', 'Boost Practice']] as const : [])] as const
@@ -214,15 +216,14 @@ function createSetupMode(actions: Actions, read: () => AppSnapshot) {
   const available = modes.filter(([id]) => id !== 'ghost' || ghostAvailable || creatorChallenge)
   const index = available.findIndex(([id]) => id === raceMode)
   const next = available.length > 1 ? available[(index + 1) % available.length] : undefined
-  nextMode = next ? () => actions.preferences({ ...read().preferences, raceMode: next[0],
-    ...(next[0] === 'ghost' && creatorChallenge && !openRoute ? { raceLaps: creatorChallenge.laps } : {}) }) : undefined
+  nextMode = next ? () => actions.preferences({ ...read().preferences, raceMode: next[0] }) : undefined
   modeButton.dataset.raceMode = raceMode
   modeButton.dataset.availableModes = available.map(([id]) => id).join(' ')
   paintCycle(modeButton, modes.find(([id]) => id === raceMode)?.[1] ?? 'Normal Race', 'Race mode', next?.[1])
   description.textContent = describeRaceMode({ raceMode, creatorChallenge, ghost, ghostAvailable, ghostTime, openRoute })
     return { ghost, creatorChallenge, openRoute, raceMode }
   }
-  return { mode, updateMode }
+  return { mode, updateMode, opponents }
 }
 
 function createSetupLaps(actions: Actions, read: () => AppSnapshot) {
@@ -248,9 +249,7 @@ function createSetupLaps(actions: Actions, read: () => AppSnapshot) {
   lapSection.append(stepper, lapHint)
   function updateLaps(state: AppSnapshot, { ghost, creatorChallenge, openRoute }: RaceModeState, availableSetups?: readonly GhostSetup[]) {
   const laps = state.preferences.raceLaps ?? 2
-  const savedSetups = availableSetups ?? (creatorChallenge
-    ? [{ car: creatorChallenge.car, laps: creatorChallenge.laps }]
-    : ghost.kind === 'exact' ? [{ car: state.preferences.car, laps: openRoute ? 1 : laps }]
+  const savedSetups = availableSetups ?? (ghost.kind === 'exact' ? [{ car: state.preferences.car, laps: openRoute ? 1 : laps }]
       : ghost.kind === 'different-setup' ? [ghost.setup] : [])
   const lapLabel = (count: number) => count === 1 ? '1 lap' : `${count} laps`
   lapValue.dataset.raceLaps = String(laps)
@@ -417,8 +416,8 @@ function createSetupCarPickerUpdater(frame: SetupFrame, selectCar: (car: AppSnap
   return updateCarPicker
 }
 
-function updateSetupStartLabel(start: HTMLButtonElement, raceMode: RaceModeState['raceMode']): void {
-  const startLabel = raceMode === 'boost-practice' ? 'Start Boost Practice'
+function updateSetupStartLabel(start: HTMLButtonElement, { raceMode, creatorChallenge }: RaceModeState): void {
+  const startLabel = creatorChallenge ? 'Race Creator' : raceMode === 'boost-practice' ? 'Start Boost Practice'
     : raceMode === 'ghost' ? 'Start Ghost Race' : raceMode === 'time-trial' ? 'Start Time Trial' : 'Start Race'
   if (start.textContent !== startLabel) {
     // Keep the mounted optical and touch layers.

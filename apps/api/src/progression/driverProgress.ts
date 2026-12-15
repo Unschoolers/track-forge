@@ -1,3 +1,4 @@
+import { beatsGhost } from '../../../../src/domain/track/creatorGhostChallenge.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomUUID } from 'node:crypto'
 import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, masteryObjectiveStates, validDriverCourse, type DriverProgressSnapshot, type DriverXpBreakdown, type GhostMasteryReason, type TrackMastery } from '../../../../src/domain/progression/driverXp.js'
@@ -23,6 +24,7 @@ export interface DriverRaceSetup {
   readonly personalGhost: boolean
   readonly ghostOrigin?: GhostOrigin
   readonly ghostTime?: number
+  readonly personalGhostTime?: number
   readonly minimumElapsedMs?: number
 }
 
@@ -49,6 +51,7 @@ interface DriverReceiptDetails {
   readonly personalGhost: boolean
   readonly ghostOrigin?: GhostOrigin
   readonly ghostTime?: number
+  readonly personalGhostTime?: number
   readonly playerTime: number
   readonly elapsedMs: number
   readonly competitiveWin: boolean
@@ -103,6 +106,15 @@ export function driverReceipt(progress: DriverProgress, raceId: string): DriverR
   return progress.receipts.find(receipt => receipt.raceId === raceId)
 }
 
+function validGhostWin(ticket: DriverRaceTicket, finish: DriverFinish): boolean {
+  if (ticket.mode !== 'ghost') return false
+  if (ticket.personalGhost) return true
+  const { ghostOrigin, ghostTime, personalGhostTime } = ticket
+  return ghostOrigin === 'creator' && ghostTime !== undefined && personalGhostTime !== undefined &&
+    finish.playerTime !== undefined && Math.ceil(finish.playerTime * 1000) === finish.elapsedMs &&
+    beatsGhost(finish.playerTime, ghostTime) && beatsGhost(finish.playerTime, personalGhostTime)
+}
+
 function validateFinish(ticket: DriverRaceTicket, finish: DriverFinish, now: number): void {
   if (now < ticket.issuedAt || now >= ticket.expiresAt) throw new HttpError(HTTP_STATUS.conflict, 'XP race authorization expired.')
   // The server clock bounds the claimed simulation time. This is a sanity
@@ -110,13 +122,13 @@ function validateFinish(ticket: DriverRaceTicket, finish: DriverFinish, now: num
   if (!Number.isSafeInteger(finish.elapsedMs) || finish.elapsedMs < (ticket.minimumElapsedMs ?? 10_000) || finish.elapsedMs > now - ticket.issuedAt)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race duration.')
   if (finish.competitiveWin && ticket.mode !== 'normal') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid competitive win.')
-  if (finish.ghostBeaten && (ticket.mode !== 'ghost' || !ticket.personalGhost))
+  if (finish.ghostBeaten && !validGhostWin(ticket, finish))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid personal ghost result.')
 }
 
 function ghostMasteryReason(ticket: DriverRaceTicket, finish: DriverFinish, previous: TrackMastery, eligible: boolean): GhostMasteryReason {
   if (ticket.mode !== 'ghost') return 'not-ghost-race'
-  if (!ticket.personalGhost) return 'non-personal-or-unknown-origin'
+  if (!ticket.personalGhost && ticket.personalGhostTime === undefined) return 'non-personal-or-unknown-origin'
   if (!finish.ghostBeaten) return 'not-beaten'
   if (previous.beatPersonalGhost) return 'already-mastered'
   return eligible ? 'awarded' : 'mastery-limit'
@@ -127,6 +139,7 @@ function receiptDetails(ticket: DriverRaceTicket, finish: DriverFinish, now: num
   const { course, car, difficulty, mode, personalGhost, ghostOrigin, ghostTime } = ticket
   return { at: now, course, car, difficulty, mode, personalGhost,
     ...(ghostOrigin ? { ghostOrigin } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}),
+    ...(ticket.personalGhostTime !== undefined ? { personalGhostTime: ticket.personalGhostTime } : {}),
     playerTime: finish.playerTime ?? finish.elapsedMs / 1000, elapsedMs: finish.elapsedMs,
     competitiveWin: finish.competitiveWin, recoveryFree: finish.recoveryFree, ghostBeaten: finish.ghostBeaten,
     ghostMastery: ghostMasteryReason(ticket, finish, mastery.before, mastery.eligible),

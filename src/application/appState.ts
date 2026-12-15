@@ -194,7 +194,7 @@ export type AppCommand =
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
-  | { readonly type: 'start-race' }
+  | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator' }
   | { readonly type: 'start-ranked-race' }
   | { readonly type: 'submit-ranked-race' }
   | { readonly type: 'start-feature-lab-race'; readonly skinId: import('@/domain/progression/vehicleSkins').VehicleSkinId }

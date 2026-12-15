@@ -324,18 +324,43 @@ describe('Ghost Race setup', () => {
         { t: 61.25, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
       ],
     } }
-    const modal = createRaceSetupModal({ ...state, currentTrack: challenged }, actions(), { kind: 'exact', time: 61.25 })
-    expect(modal.textContent).toContain('Creator challenge: 01:01.250 · Red · 1 lap')
-    expect(modal.textContent).toContain('solo against this replay')
     const callbacks = actions()
-    const mismatchedLaps = createRaceSetupModal({ ...state, currentTrack: challenged }, callbacks, {
-      kind: 'different-setup', setup: { car: 'red', laps: 1 },
-    })
-    expect(mismatchedLaps.textContent).toContain('Choose Ghost Race to apply the target laps and race this replay.')
-    const ghost = mismatchedLaps.querySelector<HTMLButtonElement>('[data-action="mode-cycle"]')
-    expect(ghost?.disabled).toBe(false)
-    ghost?.click()
-    expect(callbacks.preferences).toHaveBeenCalledWith({ ...state.preferences, raceMode: 'ghost', raceLaps: 1 })
+    const initial = { ...state, currentTrack: challenged, preferences: { ...state.preferences, raceMode: 'ghost' as const, raceLaps: 1 as const } }
+    const modal = createRaceSetupModal(initial, callbacks, 63)
+    const tap = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)?.click()
+    const creator = modal.querySelector('[data-action="ghost-creator"]')
+    expect(creator?.textContent).toContain('Red · 1 lap')
+    expect(creator?.textContent).toContain('01:01.250')
+    expect(creator?.getAttribute('aria-pressed')).toBe('false')
+    expect(modal.querySelector('[data-action="ghost-personal"]')?.textContent).toContain('01:03.000')
+    tap('setup-start')
+    expect(callbacks.start).toHaveBeenLastCalledWith()
+    tap('ghost-creator')
+    createRaceSetupModal(initial, callbacks, 63, { existing: modal })
+    expect(creator?.getAttribute('aria-pressed')).toBe('true')
+    tap('setup-start')
+    expect(callbacks.start).toHaveBeenLastCalledWith('creator')
+    createRaceSetupModal({ ...initial, preferences: { ...initial.preferences, car: 'green' } }, callbacks, 64, { existing: modal })
+    expect(creator?.getAttribute('aria-pressed')).toBe('false')
+    tap('setup-start')
+    expect(callbacks.start).toHaveBeenLastCalledWith()
+  })
+  it('offers a first personal time without automatically selecting the creator', () => {
+    const challenged = { ...track, creatorChallenge: { car: 'red' as const, laps: 1 as const, time: 61.25, frames: [] } }
+    const callbacks = actions()
+    const initial = { ...state, currentTrack: challenged }
+    const modal = createRaceSetupModal(initial, callbacks, null)
+    const tap = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)?.click()
+    expect(modal.textContent).toContain('Set personal best')
+    tap('ghost-creator')
+    const preferences = { ...state.preferences, raceMode: 'ghost' as const, raceLaps: 1 as const }
+    expect(callbacks.preferences).toHaveBeenCalledWith(preferences)
+    createRaceSetupModal({ ...initial, preferences }, callbacks, null, { existing: modal })
+    expect(modal.querySelector('[data-action="setup-start"]')?.textContent).toBe('Race Creator')
+    tap('setup-start')
+    expect(callbacks.start).toHaveBeenCalledWith('creator')
+    tap('ghost-personal')
+    expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...preferences, raceMode: 'normal' })
   })
   it('offers and invokes the best ghost action when available', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,

@@ -25,6 +25,7 @@ export interface CareerDiagnosticFacts {
   readonly outcome: RaceResult['outcome']
   readonly playerTime: number | null
   readonly ghostTime: number | null
+  readonly personalGhostTime?: number
   readonly ghostOrigin: GhostOrigin | null
   readonly ghostOutcome: (typeof GHOST_OUTCOMES)[number] | null
   readonly recoveryFree: boolean | null
@@ -50,6 +51,7 @@ export function careerDiagnosticFacts(snapshot: RaceSessionSnapshot, id: string,
   if (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') return undefined
   return { id, at: Date.now(), course: courseIdentity(track), car: setup.car, mode, outcome: result.outcome,
     playerTime: result.playerTime, ghostTime: result.ghostTime ?? null, ghostOrigin: ghostOrigin ?? null,
+    ...(snapshot.personalGhostTime !== undefined ? { personalGhostTime: snapshot.personalGhostTime } : {}),
     ghostOutcome: ghostRaceOutcome(result) ?? null, recoveryFree: facts?.recoveryFree ?? null,
     personalGhostBeaten: facts?.beatPersonalGhost ?? null, raceId: raceId ?? null }
 }
@@ -74,6 +76,12 @@ function nullableBoolean(value: unknown): value is boolean | null {
   return value === null || typeof value === 'boolean'
 }
 
+function personalTarget(value: unknown): { personalGhostTime?: number } {
+  if (value === undefined) return {}
+  if (!nullableTime(value) || value === null) throw new Error('Invalid personal ghost target.')
+  return { personalGhostTime: value }
+}
+
 function decodeFacts(raw: Record<string, unknown>): CareerDiagnosticFacts {
   const { id, at, course, car, mode, outcome, playerTime, ghostTime, ghostOrigin, ghostOutcome,
     recoveryFree, personalGhostBeaten, raceId } = raw
@@ -84,7 +92,7 @@ function decodeFacts(raw: Record<string, unknown>): CareerDiagnosticFacts {
       (ghostOutcome !== null && !oneOf(ghostOutcome, GHOST_OUTCOMES)) || !nullableBoolean(recoveryFree) ||
       !nullableBoolean(personalGhostBeaten) || (raceId !== null && !uuid(raceId)))
     throw new Error('Invalid Career diagnostic facts.')
-  return { id, at, course, car, mode, outcome, playerTime, ghostTime, ghostOrigin, ghostOutcome,
+  return { id, at, course, car, mode, outcome, playerTime, ghostTime, ghostOrigin, ghostOutcome, ...personalTarget(raw.personalGhostTime),
     recoveryFree, personalGhostBeaten, raceId }
 }
 

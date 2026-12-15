@@ -17,6 +17,8 @@ export interface RaceSetup {
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
   readonly showBestGhost?: boolean
+  /** Selects the ghost source for creator tracks; defaults to the personal best. */
+  readonly ghostOpponent?: 'personal' | 'creator'
   /** Explicit remote opponent; null never falls back to a local personal best. */
   readonly weeklyGhost?: GhostRun | null
   readonly weeklyGhostName?: string
@@ -107,4 +109,6 @@ export interface RaceSessionSnapshot {
   readonly ghostOrigin?: GhostOrigin
   readonly ghost?: GhostPose | null
   readonly ghostTime?: number
+  /** Personal PB captured when a creator ghost race starts. */
+  readonly personalGhostTime?: number
 }

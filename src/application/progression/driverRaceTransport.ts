@@ -11,6 +11,7 @@ export interface CareerRaceStart {
   readonly personalGhost: boolean
   readonly ghostOrigin?: GhostOrigin
   readonly ghostTime?: number
+  readonly personalGhostTime?: number
 }
 
 export interface CareerRaceFinish {

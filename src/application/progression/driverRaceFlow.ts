@@ -33,6 +33,8 @@ function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined
     car: setup.car, difficulty: setup.difficulty, mode, laps: setup.laps,
     personalGhost: mode === 'ghost' && snapshot.ghostOrigin === 'personal',
     ...(mode === 'ghost' && snapshot.ghostOrigin ? { ghostOrigin: snapshot.ghostOrigin } : {}),
+    ...(mode === 'ghost' && snapshot.ghostOrigin === 'creator' && snapshot.personalGhostTime !== undefined
+      ? { personalGhostTime: snapshot.personalGhostTime } : {}),
     ...(mode === 'ghost' && snapshot.ghostTime !== undefined ? { ghostTime: snapshot.ghostTime } : {}) }
 }
 

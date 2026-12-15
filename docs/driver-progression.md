@@ -14,7 +14,7 @@ Lifetime XP begins at zero, with driver level zero. The XP required to reach the
 | Each newly unlocked mastery star | +250 |
 | First completion of all five mastery stars | +500 |
 
-The five permanent mastery objectives are win a race, win on Hard, finish without recovery, beat your personal ghost, and win with all four cars. Win with four cars counts distinct chassis IDs, not finishes or garage builds. A single race may unlock multiple stars; subsequent races never grant the same mastery bonus again. Hard losses and solo time trials are not competitive wins. Only a personal ghost counts for the ghost objective.
+The five permanent mastery objectives are win a race, win on Hard, finish without recovery, beat your personal ghost, and win with all four cars. Win with four cars counts distinct chassis IDs, not finishes or garage builds. A single race may unlock multiple stars; subsequent races never grant the same mastery bonus again. Hard losses and solo time trials are not competitive wins. The ghost objective requires beating an existing personal best for the same layout, direction, car and lap count. A creator race also requires beating the selected creator.
 
 ## Level-up rewards (owner decision)
 
@@ -88,9 +88,18 @@ The server stores a bounded permanent per-week receipt alongside the player's Ca
 The race session freezes the origin of the replay actually selected (personal,
 creator, friend, weekly) when a run begins. The Career start authorization and
 finish facts consume that origin rather than independently inferring it from
-track ownership or replay format. Existing creator/friend selection precedence
-and saved ghost keys remain unchanged. Legacy personal replays need no added
-metadata. Career, Quests and results use the existing half-millisecond ghost
+track ownership or replay format. Solo Ghost Race, Career and the results
+Race Ghost action use the player's own replay. Beat Creator explicitly selects
+the shared replay and its lap count for that setup. Changing cars returns to
+personal selection. Retry and Race Again retain the opponent type. Inbox and
+weekly races keep their assigned targets. Saved ghost keys remain unchanged.
+
+For a creator race the session captures the player's matching best at start,
+before a finish can replace it. Career credits a personal ghost win only if
+the player beats both frozen times. The first recording sets a baseline.
+Quests still compare against the opponent actually raced. Deploy the API
+before the client so the server recognizes these dual wins. Legacy personal
+replays need no added metadata. Career, Quests and results use the existing half-millisecond ghost
 tie tolerance. No reward amounts, online authorization rules, or stored mastery
 are reset.
 

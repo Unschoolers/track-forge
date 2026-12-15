@@ -46,6 +46,13 @@ export function raceSetupFromPreferences(
   }, random)
 }
 
+export function personalRematch({ track, setup }: RaceSessionSnapshot) {
+  if (!track || !setup || track.inboxChallengeOrigin || setup.weeklyGhost !== undefined ||
+      setup.mode === 'nearby' || setup.mode === 'boost-practice' || setup.previewSkin || setup.cupPractice) return undefined
+  const { ghostOpponent: _previousOpponent, ...settings } = setup
+  return { track, setup: { ...settings, mode: 'ghost' as const } }
+}
+
 /** Only completed ordinary solo sessions can enter the post-race tuning loop. */
 export function garageRematchAvailable(race: RaceSessionSnapshot | undefined): boolean {
   return Boolean(race?.track && race.setup && race.result && !race.result.featureLab &&

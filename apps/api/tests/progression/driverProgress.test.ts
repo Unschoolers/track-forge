@@ -81,3 +81,29 @@ it('explains a fifth star from a personal ghost without changing the reward poli
       masteryBefore: { ghost: false }, masteryAfter: { ghost: true } },
     breakdown: { finish: 25, cleanFinish: 15, beatPersonalGhost: 35, masteryStars: 250, fullMastery: 500, hourlyWithheld: 0 } })
 })
+
+it('awards the last star when a creator victory also beats the pre-race personal best', () => {
+  const before = { ...emptyDriverProgress(), mastery: { [setup.course]: {
+    winningCars: ['blue', 'red', 'green', 'yellow'] as const, hardWin: true, cleanFinish: true, beatPersonalGhost: false,
+  } } }
+  const started = issueDriverRace(before, { ...setup, car: 'red', mode: 'ghost',
+    ghostOrigin: 'creator', ghostTime: 22, personalGhostTime: 21 }, now)
+  const id = requireFixture(started.active).id
+  const next = finishDriverRace(started, id, { ...finish, competitiveWin: false, ghostBeaten: true, playerTime: 20 }, now + 25_000)
+  expect(driverReceipt(next, id)).toMatchObject({ xp: 825, newStars: 1,
+    details: { ghostOrigin: 'creator', personalGhost: false, ghostTime: 22, personalGhostTime: 21, ghostMastery: 'awarded' } })
+})
+
+it.each([
+  { ghostOrigin: 'creator', ghostTime: 21 },
+  { ghostOrigin: 'creator', ghostTime: 20.0001, personalGhostTime: 21 },
+  { ghostOrigin: 'creator', ghostTime: 21, personalGhostTime: 20.0001 },
+  { ghostOrigin: 'friend', ghostTime: 21, personalGhostTime: 22 },
+  { ghostOrigin: 'weekly', ghostTime: 21, personalGhostTime: 22 },
+] as const)('rejects unsupported personal victories against external ghosts %j', evidence => {
+  const started = issueDriverRace(emptyDriverProgress(), { ...setup, mode: 'ghost', ...evidence }, now)
+  const id = requireFixture(started.active).id
+  const attempt = { ...finish, competitiveWin: false, playerTime: 20 }
+  expect(() => finishDriverRace(started, id, { ...attempt, ghostBeaten: true }, now + 25_000)).toThrow('Invalid personal ghost result.')
+  expect(finishDriverRace(started, id, attempt, now + 25_000).receipts[0]?.breakdown?.beatPersonalGhost).toBe(0)
+})

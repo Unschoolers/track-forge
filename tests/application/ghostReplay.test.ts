@@ -197,7 +197,8 @@ it('preserves skin and paint in shared replays and keeps legacy replays without 
 })
 
 it('credits a fresh Red personal ghost on an imported track against the frozen previous time', () => {
-  const imported = { ...track, origin: 'imported' as const }
+  const imported = { ...track, origin: 'imported' as const,
+    creatorChallenge: { car: 'red' as const, laps: 1 as const, time: 18, frames } }
   const red = { ...setup, car: 'red' as const }
   const store = new BrowserGhostRepository(memory())
   let finishTime = 20
@@ -228,6 +229,6 @@ it('credits a fresh Red personal ghost on an imported track against the frozen p
     expect(store.load(imported, red)?.time).toBe(19)
     expect(completed.result).toMatchObject({ playerTime: 19, ghostTime: 20 })
     expect(driverRaceFacts(completed)?.beatPersonalGhost).toBe(true)
-    expect(questEventForRace(requireFixture(completed.result), 'red')?.activities).toContain('ghost')
+    expect(questEventForRace(requireFixture(completed.result), 'red')).toMatchObject({ activities: expect.arrayContaining(['ghost']) })
   } finally { session.destroy() }
 })

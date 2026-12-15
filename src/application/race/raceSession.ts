@@ -141,6 +141,10 @@ function oneRunForOpenRoute(track: Track, setup: RaceSetup): RaceSetup {
   return track.routeKind === 'point-to-point' && setup.laps !== 1 ? { ...setup, laps: 1 } : setup
 }
 
+function externalTarget(track: Track, setup: RaceSetup): boolean {
+  return Boolean(track.inboxChallengeOrigin) || setup.ghostOpponent === 'creator'
+}
+
 export class RaceSession implements RaceSessionPort {
   private readonly events = new EventBus<RaceSessionSnapshot>()
   private readonly now: () => number
@@ -163,6 +167,7 @@ export class RaceSession implements RaceSessionPort {
   private readonly geometry: TrackGeometryService
   private bestGhost: GhostRun | null = null
   private ghostOrigin: GhostOrigin | undefined
+  private personalGhostTime: number | undefined
   private completedGhost: { readonly trackId: Track['id']; readonly car: CarId; readonly laps: number; readonly run: GhostRun } | null = null
   private recording: GhostRecording | null = null
   private diagnostics: RaceDiagnosticsRecording | null = null
@@ -216,6 +221,8 @@ export class RaceSession implements RaceSessionPort {
     const state = this.createInitialState(track, setup, routeKind, { resolvedMode: resolved.mode, nearby, boostPractice })
     this.initializeRunRecordings(state, setup, nearby, boostPractice)
     this.runId += 1
+    this.personalGhostTime = opponent?.origin === 'creator'
+      ? this.dependencies.ghostStore?.load(track, setup)?.time : undefined
     this.publish(this.buildSnapshot(track, resolved, state, null))
     if (nearby && this.startsAt !== undefined) {
       this.dependencies.feedback.handle({ type: 'countdown', cue: countdownCue(state.countdown) })
@@ -283,9 +290,11 @@ export class RaceSession implements RaceSessionPort {
   private resolveBestGhost(track: Track, setup: RaceSetup, nearby: boolean, boostPractice: boolean): { run: GhostRun; origin: GhostOrigin } | null {
     if (nearby || boostPractice || setup.previewSkin || setup.cupPractice) return null
     if (setup.weeklyGhost !== undefined) return setup.weeklyGhost ? { run: setup.weeklyGhost, origin: 'weekly' } : null
-    const challenge = setup.mode === 'ghost' ? track.creatorChallenge : undefined
-    if (challenge) return challenge.laps === setup.laps
-      ? { run: challenge, origin: track.inboxChallengeOrigin ? 'friend' : 'creator' } : null
+    if (setup.mode === 'ghost' && externalTarget(track, setup)) {
+      const challenge = track.creatorChallenge
+      return challenge?.laps === setup.laps
+        ? { run: challenge, origin: track.inboxChallengeOrigin ? 'friend' : 'creator' } : null
+    }
     const personal = this.dependencies.ghostStore?.load(track, setup)
     return personal ? { run: personal, origin: 'personal' } : null
   }
@@ -303,7 +312,7 @@ export class RaceSession implements RaceSessionPort {
 
   /** Available replay combinations for the race preparation selectors. */
   ghostSetups(track: Track): readonly GhostSetup[] {
-    if (track.creatorChallenge) {
+    if (track.creatorChallenge && track.inboxChallengeOrigin) {
       const { car, laps } = track.creatorChallenge
       return [{ car, laps }]
     }
@@ -318,7 +327,8 @@ export class RaceSession implements RaceSessionPort {
   ghostAvailability(track: Track, setup: RaceSetup): GhostAvailability {
     setup = oneRunForOpenRoute(track, setup)
     if (setup.mode === 'boost-practice' || setup.previewSkin || setup.cupPractice) return { kind: 'none' }
-    if (track.creatorChallenge) {
+    if (externalTarget(track, setup)) {
+      if (!track.creatorChallenge) return { kind: 'none' }
       return track.creatorChallenge.laps === setup.laps
         ? { kind: 'exact', time: track.creatorChallenge.time }
         : { kind: 'different-setup', setup: { car: track.creatorChallenge.car, laps: track.creatorChallenge.laps } }
@@ -332,8 +342,8 @@ export class RaceSession implements RaceSessionPort {
   ghostTime(track: Track, setup: RaceSetup): number | null {
     if (setup.mode === 'boost-practice' || setup.previewSkin || setup.cupPractice) return null
     setup = oneRunForOpenRoute(track, setup)
-    if (track.creatorChallenge) {
-      return track.creatorChallenge.laps === setup.laps ? track.creatorChallenge.time : null
+    if (externalTarget(track, setup)) {
+      return track.creatorChallenge?.laps === setup.laps ? track.creatorChallenge.time : null
     }
     return this.dependencies.ghostStore?.load(track, setup)?.time ?? null
   }
@@ -380,6 +390,7 @@ export class RaceSession implements RaceSessionPort {
     this.rivalFinishRemaining = 0
     this.bestGhost = null
     this.ghostOrigin = undefined
+    this.personalGhostTime = undefined
     this.completedGhost = null
     this.recording = null
     this.diagnostics = null
@@ -773,6 +784,7 @@ export class RaceSession implements RaceSessionPort {
       state,
       standings,
       result,
+      ...(this.personalGhostTime === undefined ? {} : { personalGhostTime: this.personalGhostTime }),
       ...this.snapshotGhost(setup, elapsed),
       telemetry: this.snapshotTelemetry(setup, state, ranked, { player, nearbyPosition, latestSplit, elapsed, routeKind }),
     }

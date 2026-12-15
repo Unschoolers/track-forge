@@ -13,6 +13,9 @@ describe('last race storage', () => {
     const race = { trackId: asTrackId('saved'), course: 'v2:123', setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 2, mode: 'ghost' as const, lighting: 'night' as const } }
     expect(store.save(race)).toBe(true)
     expect(store.load()).toEqual(race)
+    const creator = { ...race, setup: { ...race.setup, ghostOpponent: 'creator' as const } }
+    expect(store.save(creator)).toBe(true)
+    expect(store.load()).toEqual(creator)
     const longRace = { ...race, setup: { ...race.setup, laps: 10 } }
     expect(store.save(longRace)).toBe(true)
     expect(store.load()).toEqual(longRace)

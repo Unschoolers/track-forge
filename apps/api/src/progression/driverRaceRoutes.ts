@@ -19,12 +19,15 @@ function positiveTime(value: unknown): value is number {
 }
 
 function ghostEvidence(body: Record<string, unknown>, mode: DriverRaceSetup['mode'], personalGhost: boolean) {
-  const { ghostOrigin, ghostTime } = body
+  const { ghostOrigin, ghostTime, personalGhostTime } = body
   if (ghostOrigin !== undefined && (!isGhostOrigin(ghostOrigin) || mode !== 'ghost' || (ghostOrigin === 'personal') !== personalGhost))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career ghost origin.')
   if (ghostTime !== undefined && (mode !== 'ghost' || !positiveTime(ghostTime)))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career ghost time.')
-  return { ...(ghostOrigin !== undefined ? { ghostOrigin } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}) }
+  if (personalGhostTime !== undefined && (ghostOrigin !== 'creator' || !positiveTime(ghostTime) || !positiveTime(personalGhostTime)))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Career personal ghost target.')
+  return { ...(personalGhostTime !== undefined ? { personalGhostTime } : {}),
+    ...(ghostOrigin !== undefined ? { ghostOrigin } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}) }
 }
 
 async function start(config: ApiConfig, owner: string, body: Record<string, unknown>, now: number) {

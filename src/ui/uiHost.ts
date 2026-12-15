@@ -865,8 +865,8 @@ export class DomUiHost implements UiHost {
           type: 'set-preferences',
           preferences,
         }),
-      start: () =>
-        this.controller.dispatch({ type: 'start-race' }),
+      start: ghostOpponent =>
+        this.controller.dispatch({ type: 'start-race', ...(ghostOpponent ? { ghostOpponent } : {}) }),
       startRanked: () => this.controller.dispatch({ type: 'start-ranked-race' }),
       previewSkin: skinId => this.controller.dispatch({ type: 'start-feature-lab-race', skinId }),
     }, availability, { flyover, availableSetups: currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existing: existingRaceSetup })
