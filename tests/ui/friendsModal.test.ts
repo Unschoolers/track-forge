@@ -148,7 +148,7 @@ it('refreshes activity on foreground without polling or updating a disposed dial
   }
 })
 
-it('opens an exact-name search view and returns to friends', async () => {
+it('opens a modal exact-name search and returns to friends', async () => {
   const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
   document.body.append(modal.element)
   try {
@@ -157,12 +157,13 @@ it('opens an exact-name search view and returns to friends', async () => {
     const input = modal.element.querySelector<HTMLInputElement>('#friend-search-name')
     const addButton = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-find"]')
     await vi.waitFor(() => expect(input?.disabled).toBe(false))
-    expect(input?.closest<HTMLElement>('.friends-search-view')?.hidden).toBe(false)
+    expect(input?.closest('[role=dialog]')?.getAttribute('aria-label')).toBe('Add a friend')
     expect(input?.labels?.[0]?.textContent).toBe('Exact player name')
     expect(addButton?.disabled).toBe(true)
     expect(document.activeElement).toBe(input)
     modal.element.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()
-    expect(input?.closest<HTMLElement>('.friends-search-view')?.hidden).toBe(true)
+    expect(input?.isConnected).toBe(false)
+    expect(document.activeElement?.getAttribute('data-action')).toBe('friends-add')
   } finally { modal.dispose(); modal.element.remove() }
 })
 
@@ -200,5 +201,61 @@ it('keeps the requests view available when both groups are empty', async () => {
     expect(requests?.querySelector('.friends-badge')).toBeNull()
     requests?.click()
     expect(modal.element.querySelectorAll('.friends-list .inbox-description')).toHaveLength(2)
+  } finally { modal.dispose() }
+})
+
+async function openInvite(find: (name: string, signal: AbortSignal) => Promise<string>) {
+  const items: Friend[] = []
+  const request = vi.fn(async (name: string) => { items.push({ id, name, state: 'outgoing' }) })
+  const modal = createFriendsModal({ list: async () => items, act: vi.fn(), find, request, current: () => true }, vi.fn())
+  const button = (key: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="friends-${key}"]`)
+  await vi.waitFor(() => expect(button('add')?.disabled).toBe(false))
+  button('add')?.click()
+  const input = modal.element.querySelector('input')
+  if (!input) throw new Error('Missing exact name field')
+  input.value = '  apexfox  '
+  input.dispatchEvent(new Event('input'))
+  button('find')?.click()
+  return { modal, request, input, button }
+}
+
+it('requires explicit confirmation of the current match, then displays the pending request without a badge', async () => {
+  const lookup = vi.fn(async () => 'ApexFox')
+  const { modal, request, button, input } = await openInvite(lookup)
+  try {
+    await vi.waitFor(() => expect(button('request')?.disabled).toBe(false))
+    expect(lookup).toHaveBeenCalledWith('apexfox', expect.any(AbortSignal))
+    expect(request).not.toHaveBeenCalled()
+    button('change')?.click()
+    expect(button('request')?.hidden).toBe(true)
+    expect(input.value).toBe('ApexFox')
+    expect(modal.element.querySelector('.friend-match')?.textContent).toBe('')
+    button('find')?.click()
+    await vi.waitFor(() => expect(button('request')?.disabled).toBe(false))
+    button('request')?.click()
+    button('request')?.click()
+    await vi.waitFor(() => expect(modal.element.textContent).toContain('Friend request sent to ApexFox.'))
+    expect(request).toHaveBeenCalledOnce()
+    expect(request).toHaveBeenCalledWith('ApexFox', expect.any(AbortSignal))
+    expect(button('tab-requests')?.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.element.querySelector('.friends-badge')).toBeNull()
+    expect(modal.element.querySelector('.friends-row')?.textContent).toContain('Request pending')
+  } finally { modal.dispose() }
+})
+
+it('consumes Android Back during lookup, ignores the late match and keeps the roster', async () => {
+  let resolve: (name: string) => void = () => undefined
+  const lookup = vi.fn((_name: string, _signal: AbortSignal) => new Promise<string>(done => { resolve = done }))
+  const { modal, request, button } = await openInvite(lookup)
+  try {
+    const event = new Event('trackforge:android-back', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(lookup.mock.calls[0]?.[1].aborted).toBe(true)
+    resolve('ApexFox')
+    await Promise.resolve()
+    expect(button('request')).toBeNull()
+    expect(button('add')?.disabled).toBe(false)
+    expect(request).not.toHaveBeenCalled()
   } finally { modal.dispose() }
 })

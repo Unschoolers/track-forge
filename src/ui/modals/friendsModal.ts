@@ -1,10 +1,10 @@
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
-import { normalizeDisplayName } from '@/domain/track/trackCreator'
+import { openAddFriendDialog } from './addFriendDialog'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { createModalFrame, setModalTitle } from './modalFrame'
+import { createModalFrame } from './modalFrame'
 
 interface FriendsAccess {
   list(signal: AbortSignal): Promise<readonly Friend[]>
@@ -36,20 +36,9 @@ function friendFailure(error: unknown, lookup: boolean): string {
 }
 
 function friendsView(ui: ReturnType<typeof createFriendsControls>, rows: ReturnType<typeof createFriendsListRenderer>) {
-  const { tabs, listView, searchView, input, status, add, refresh } = ui
+  const { tabs } = ui
   let tab: 'friends' | 'requests' = 'friends'
-  let searching = false
   let items: readonly Friend[] = []
-  function showSearch(show: boolean): void {
-    searching = show
-    input.value = ''
-    add.hidden = refresh.hidden = show
-    listView.hidden = show
-    searchView.hidden = !show
-    status.textContent = ''
-    if (show) input.focus()
-    else add.focus()
-  }
   function select(next: 'friends' | 'requests'): void {
     tab = next
     tabs.friends.setAttribute('aria-pressed', String(next === 'friends'))
@@ -65,31 +54,32 @@ function friendsView(ui: ReturnType<typeof createFriendsControls>, rows: ReturnT
     tabs.requests.replaceChildren(document.createTextNode('Requests'))
     if (incoming) tabs.requests.append(element('span', 'friends-badge', String(incoming)))
   }
-  return { select, showSearch, searching: () => searching, update(next: readonly Friend[]) { items = next; render() } }
-}
-
-function setFriendsControls(ui: ReturnType<typeof createFriendsControls>, busy: boolean, found: string | undefined): void {
-  const { input, search, request, refresh, add, list, tabs } = ui
-  input.disabled = busy
-  search.disabled = busy || !normalizeDisplayName(input.value)
-  request.hidden = !found
-  request.disabled = busy || !found
-  refresh.disabled = add.disabled = busy
-  tabs.friends.disabled = tabs.requests.disabled = busy
-  for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy
+  return { select, update(next: readonly Friend[]) { items = next; render() } }
 }
 
 export function createFriendsModal(access: FriendsAccess, close: () => void) {
-  const frame = createModalFrame('Friends', '', () => view.searching() && !busy ? showSearch(false) : close(), 'friends-modal')
+  const frame = createModalFrame('Friends', '', close, 'friends-modal')
   const abort = new AbortController()
   const alive = () => !abort.signal.aborted && access.current()
-  const ui = createFriendsControls(frame, {
-    find: () => { void find() }, send: () => { void send() }, refresh: () => { void run(load) },
-    add: () => showSearch(true), select: tab => view.select(tab),
-  })
-  const { form, input, status, list } = ui
   let busy = false
-  let found: string | undefined
+  let dialog: AbortSignal | undefined
+  const ui = createFriendsControls(frame, {
+    refresh: () => void run(load), select: tab => view.select(tab),
+    add: () => {
+      if (busy || !alive() || (dialog && !dialog.aborted)) return
+      dialog = openAddFriendDialog(frame.overlay, ui.add, {
+        find: access.find, request: access.request, current: alive, parentSignal: abort.signal, failure: friendFailure,
+        sent: name => {
+          view.select('requests')
+          void run(async () => {
+            await load()
+            if (alive()) status.textContent = `Friend request sent to ${name}.`
+          })
+        },
+      })
+    },
+  })
+  const { status, list } = ui
   const friendRows = createFriendsListRenderer(list, {
     act: (friend, action) => void run(async () => {
       await access.act(friend.id, action, abort.signal)
@@ -99,14 +89,12 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     challenge: friend => { if (alive() && !busy) access.challenge?.(friend) },
   })
   const view = friendsView(ui, friendRows)
-  function showSearch(show: boolean): void {
-    found = undefined
-    setModalTitle(frame, show ? 'Add a friend' : 'Friends')
-    view.showSearch(show)
-    controls()
+  function controls() {
+    ui.refresh.disabled = ui.add.disabled = busy
+    ui.tabs.friends.disabled = ui.tabs.requests.disabled = busy
+    for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy
   }
-  const controls = () => setFriendsControls(ui, busy, found)
-  async function run(operation: () => Promise<void>, lookup = false): Promise<void> {
+  async function run(operation: () => Promise<void>): Promise<void> {
     if (busy || !alive()) return
     busy = true
     controls()
@@ -114,32 +102,9 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     catch (error) {
       if (alive()) {
         console.error('Friends operation failed', error)
-        status.textContent = friendFailure(error, lookup)
+        status.textContent = friendFailure(error, false)
       }
     } finally { busy = false; if (alive()) controls() }
-  }
-  async function find(): Promise<void> {
-    const name = normalizeDisplayName(input.value)
-    if (!name) return
-    found = undefined
-    await run(async () => {
-      const result = await access.find(name, abort.signal)
-      if (!alive()) return
-      found = result
-      status.textContent = `Found ${result}. Send a friend request?`
-    }, true)
-  }
-  async function send(): Promise<void> {
-    const name = found
-    if (!name) return
-    await run(async () => {
-      await access.request(name, abort.signal)
-      if (!alive()) return
-      showSearch(false)
-      await load()
-      if (alive()) view.select('requests')
-      if (alive()) status.textContent = 'Friend request sent.'
-    })
   }
   async function load(): Promise<void> {
     const items = await access.list(abort.signal)
@@ -147,9 +112,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
     view.update(items)
     status.textContent = ''
   }
-  input.addEventListener('input', () => { found = undefined; controls() })
-  form.addEventListener('submit', event => { event.preventDefault(); void find() })
-  watchFriendActivity(abort.signal, () => { if (!view.searching()) void run(load) })
+  watchFriendActivity(abort.signal, () => { if (!dialog || dialog.aborted) void run(load) })
   void run(load)
   return { element: frame.overlay, dispose: () => abort.abort() }
 }
@@ -161,7 +124,7 @@ function watchFriendActivity(signal: AbortSignal, refresh: () => void): void {
 }
 
 function createFriendsControls(frame: ReturnType<typeof createModalFrame>, actions: {
-  find: () => void; send: () => void; refresh: () => void; add: () => void
+  refresh: () => void; add: () => void
   select: (tab: 'friends' | 'requests') => void
 }) {
   const iconButton = (label: string, action: string, icon: 'refresh' | 'add', callback: () => void) => {
@@ -187,24 +150,10 @@ function createFriendsControls(frame: ReturnType<typeof createModalFrame>, actio
   const list = createUiSurface('section', 'friends-list', 'dense')
   list.setAttribute('aria-label', 'Friends and requests')
   listView.append(group, list)
-  const searchView = element('div', 'friends-search-view')
-  searchView.hidden = true
-  const form = element('form', 'name-form friends-search')
-  const label = element('label', 'name-label', 'Exact player name')
-  const input = element('input', 'name-input')
-  input.id = 'friend-search-name'
-  input.maxLength = 24
-  input.autocomplete = 'off'
-  input.placeholder = 'Exact player name'
-  label.htmlFor = input.id
   const status = element('p', 'inbox-status', 'Loading friends…')
   status.setAttribute('role', 'status')
-  const search = button('Find', 'friends-find', actions.find)
-  const request = button('Send friend request', 'friends-request', actions.send, 'button button-primary')
-  form.append(label, input, search, request)
-  searchView.append(form)
-  frame.body.append(listView, searchView, status)
-  return { form, input, status, list, search, request, refresh, add, tabs: { friends, requests }, listView, searchView }
+  frame.body.append(listView, status)
+  return { status, list, refresh, add, tabs: { friends, requests } }
 }
 
 function renderIdentity(friend: Friend): HTMLElement {
