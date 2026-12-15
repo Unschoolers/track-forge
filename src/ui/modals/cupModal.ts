@@ -228,6 +228,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   appendCupRules(detail)
   appendTrackLineup(detail)
   appendWeeklyReward(detail)
+  if (detail.view === 'weekly') frame.body.append(destination('leaderboard', 'Global standings'))
   appendStartControls(detail)
   return frame.overlay
 }
@@ -402,7 +403,7 @@ function appendCupRules(context: CupDetailContext): void {
 }
 
 function appendTrackLineup(context: CupDetailContext): void {
-  const { frame, view, editable, lineup, findTrack, preview, actions, connected, state, destination } = context
+  const { frame, view, editable, lineup, findTrack, preview, actions, connected, state } = context
   const heading = element('h3', 'cup-lineup-heading', 'Track lineup')
   heading.append(element('span', 'cup-lineup-count', editable ? `${lineup.length} of ${MAX_CUP_ROUNDS} rounds` : `${lineup.length} rounds`))
   const list = element('ol', 'cup-track-list')
@@ -443,7 +444,7 @@ function appendTrackLineup(context: CupDetailContext): void {
     const copy = element('span', 'cup-ghost-copy')
     copy.append(element('strong', '', 'Global leader ghost'), element('small', '', 'Race the current #1 player. Solo until a leader replay is available.'))
     ghostLabel.append(cupIcon('ghost'), copy)
-    frame.body.append(ghostLabel, destination('leaderboard', 'Global standings'))
+    frame.body.append(ghostLabel)
     if (!connected) frame.body.append(element('p', 'cup-format-note', 'Connect your Google account in Profile to enter the Weekly Cup.'))
     if (state.notice) frame.body.append(element('p', 'cup-format-note', state.notice))
   }
