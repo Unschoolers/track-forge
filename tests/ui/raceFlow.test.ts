@@ -466,6 +466,10 @@ describe('race UI flow', () => {
     const { root, updateRace } = setupHud()
     const meter = requiredElement(root, '.race-progress-meter')
     expect(Array.from(meter.children, node => node.className)).toEqual(['complete', 'current', 'pending'])
+    const current = meter.querySelector('.current')
+    updateRace(raceSnapshot({ lap: 1, totalLaps: 3, routeProgress: .68 }))
+    expect(meter.querySelector('.current')).toBe(current)
+    expect(meter.style.getPropertyValue('--lap-fill')).toBe('68%')
     updateRace(raceSnapshot({ totalLaps: 1, lap: 0, routeProgress: .42 }))
     expect(root.querySelector('.race-lap-line')?.textContent).toBe('PROGRESS 42%')
     expect(requiredElement(root, '.race-progress-meter i').style.width).toBe('42%')
@@ -583,6 +587,7 @@ describe('race UI flow', () => {
     now = 1350
     updateRace(raceSnapshot({ position: 3 }))
     expect(banner.querySelector('.race-event-title')).toBe(currentTitle)
+    expect(banner.textContent).not.toContain('P1/4')
     now = 2250 // The first celebration has now finished.
     updateRace(raceSnapshot({ position: 3 }))
     expect(banner.dataset.kind).toBe('loss')

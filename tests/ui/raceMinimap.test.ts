@@ -202,7 +202,7 @@ describe('race minimap', () => {
 			'heading indicator',
 		)
 		const translation = `translate(${Number(marker.getAttribute('cx')).toFixed(2)} ${Number(marker.getAttribute('cy')).toFixed(2)})`
-		expect(heading.getAttribute('d')).toBe('M 1,-3 L 10,0 L 1,3 Z')
+		expect(heading.getAttribute('d')).toBe('M 1,-4 L 13,0 L 1,4 Z')
 		expect(heading.getAttribute('transform')).toBe(
 			`${translation} rotate(0.00)`,
 		)
@@ -243,13 +243,23 @@ describe('race minimap', () => {
 		)
 	})
 
+	it('uses car colors for nearby opponents', () => {
+		const minimap = createRaceMinimap()
+		minimap.update(snapshot(), [pose(30, 70, 'red')])
+		const marker = requiredElement(
+			minimap.element.querySelector('[data-kind="nearby"]'),
+			'nearby marker',
+		)
+		expect(marker.getAttribute('style')).toMatch(/^fill: #/)
+	})
+
 	it('adds a cached finish marker to a circuit with an authored start index', () => {
 		const minimap = createRaceMinimap()
 		const base = snapshot()
 		const state = { ...raceState(base), startPathIndex: 0 }
 		minimap.update({ ...base, state }, [])
 		const finish = minimap.element.querySelector('[data-kind="finish"]')
-		expect(finish).not.toBeNull()
+		expect(finish?.querySelectorAll('rect')).toHaveLength(5)
 		minimap.update({ ...base, state }, [])
 		expect(minimap.element.querySelector('[data-kind="finish"]')).toBe(finish)
 	})

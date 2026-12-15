@@ -27,7 +27,6 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   if (raceSession.snapshot().setup?.previewSkin) rank.append(element('span', 'label', 'ADMIN PREVIEW'))
   const minimap = createRaceMinimap()
 
-
   const timing = createUiSurface('div', 'hud-card race-timing', 'live')
   const lapLabel = element('span', 'label', 'LAP ')
   const lapValue = element('strong', 'race-lap-value', '1/3')
@@ -131,14 +130,18 @@ function updateProgress({ telemetry }: RaceSessionSnapshot, label: HTMLElement, 
   const percent = Math.round(fraction * ROUTE_PROGRESS_PERCENT)
   const text = byDistance ? `${percent}%` : `${current}/${telemetry.totalLaps}`
   setTextIfChanged(label, byDistance ? 'PROGRESS ' : 'LAP ')
-  if (value.textContent === text && meter.childElementCount) return
-  setTextIfChanged(value, text)
   if (byDistance) {
-    const fill = element('i', 'complete')
-    fill.style.width = text
-    meter.replaceChildren(fill)
+    if (value.textContent === text && meter.childElementCount) return
+    setTextIfChanged(value, text)
+    if (meter.childElementCount !== 1) meter.replaceChildren(element('i', 'complete'))
+    const fill = meter.firstElementChild
+    if (fill instanceof HTMLElement) fill.style.width = text
     return
   }
+  const fill = `${percent}%`
+  if (meter.style.getPropertyValue('--lap-fill') !== fill) meter.style.setProperty('--lap-fill', fill)
+  if (value.textContent === text && meter.childElementCount) return
+  setTextIfChanged(value, text)
   meter.replaceChildren(...Array.from({ length: telemetry.totalLaps }, (_, index) =>
     element('i', index + 1 === current ? 'current' : index < current ? 'complete' : 'pending')))
 }

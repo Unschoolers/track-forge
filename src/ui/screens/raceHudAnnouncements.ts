@@ -59,10 +59,10 @@ class RaceHudPositionTracker {
 	}
 }
 
-function positionAnnouncement(positionChange: ConfirmedPositionChange, vehicleCount: number): RaceHudAnnouncement {
+function positionAnnouncement(positionChange: ConfirmedPositionChange): RaceHudAnnouncement {
 	const { position: nextPosition, gained } = positionChange
 	const count = Math.abs(gained)
-	const detail = `${count} PLACE${count === 1 ? '' : 'S'} ${gained > 0 ? 'GAINED' : 'LOST'} · P${nextPosition}/${vehicleCount}`
+	const detail = `${count} PLACE${count === 1 ? '' : 'S'} ${gained > 0 ? 'GAINED' : 'LOST'}`
 	return gained > 0
 		? {
 			label: nextPosition === 1 ? 'YOU OWN THE FRONT' : 'NICE MOVE',
@@ -116,7 +116,7 @@ export class RaceHudAnnouncements {
 			announcement = lapAnnouncement(telemetry)
 		} else if (positionChange && now >= this.bannerUntil) {
 			// Do not interrupt a visible animation; confirm only the rank that still holds.
-			announcement = positionAnnouncement(positionChange, telemetry.vehicleCount)
+			announcement = positionAnnouncement(positionChange)
 		}
 		if (announcement) this.bannerUntil = now + announcement.duration
 		this.lastLap = telemetry.lap

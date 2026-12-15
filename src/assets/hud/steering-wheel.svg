@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <title>Graphite steering wheel</title>
+  <defs>
+    <linearGradient id="rim" x1="28" y1="8" x2="208" y2="230" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#74777a"/>
+      <stop offset=".14" stop-color="#35373a"/>
+      <stop offset=".34" stop-color="#17191b"/>
+      <stop offset=".54" stop-color="#48494a"/>
+      <stop offset=".72" stop-color="#222426"/>
+      <stop offset=".9" stop-color="#111315"/>
+      <stop offset="1" stop-color="#54575a"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="40" y1="16" x2="188" y2="225" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a4a6a7"/>
+      <stop offset=".28" stop-color="#4b4c4e"/>
+      <stop offset=".56" stop-color="#141516"/>
+      <stop offset=".83" stop-color="#6c6e70"/>
+      <stop offset="1" stop-color="#292b2d"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="105" y1="82" x2="118" y2="143" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a3a5a6"/>
+      <stop offset=".13" stop-color="#55585a"/>
+      <stop offset=".35" stop-color="#303234"/>
+      <stop offset=".58" stop-color="#646769"/>
+      <stop offset=".78" stop-color="#36383a"/>
+      <stop offset="1" stop-color="#17191b"/>
+    </linearGradient>
+    <linearGradient id="lower" x1="105" y1="164" x2="135" y2="164" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1a1c1e"/>
+      <stop offset=".18" stop-color="#777a7c"/>
+      <stop offset=".42" stop-color="#505254"/>
+      <stop offset=".73" stop-color="#303235"/>
+      <stop offset="1" stop-color="#777a7d"/>
+    </linearGradient>
+    <linearGradient id="hub" x1="105" y1="101" x2="136" y2="144" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5b5d5f"/>
+      <stop offset=".24" stop-color="#343638"/>
+      <stop offset=".68" stop-color="#1b1d1f"/>
+      <stop offset="1" stop-color="#101214"/>
+    </linearGradient>
+    <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path d="M0 1l1-.5m1 2l1-.5M0 4l1-.5" stroke="#aaa" stroke-opacity=".19" stroke-width=".45"/>
+      <path d="M2 0l1 1M0 2l1 1" stroke="#000" stroke-opacity=".45" stroke-width=".6"/>
+    </pattern>
+    <path id="grip" fill-rule="evenodd" d="M120 5a115 115 0 1 1 0 230 115 115 0 0 1 0-230Zm0 16a99 99 0 1 0 0 198 99 99 0 0 0 0-198Z"/>
+    <path id="arm" d="M112 111C95 108 68 101 32 87l-5 15c25 6 57 18 80 29l13-8Z"/>
+  </defs>
+  <path d="M105 124c7 23 8 49 6 71l-4 24 25 1-4-23c-3-26-1-49 7-73Z" fill="#111315" stroke="#111315" stroke-width="3"/>
+  <path d="M106 123c8 26 9 52 6 73l-3 21h22l-4-22c-3-25-1-49 7-72Z" fill="url(#lower)" stroke="#727577" stroke-width="1"/>
+  <path d="M114 145c4 20 4 40 1 61" stroke="#a4a6a8" stroke-opacity=".48" stroke-width="1"/>
+  <use href="#arm" fill="#101214" stroke="#101214" stroke-width="3" transform="translate(0 2)"/>
+  <use href="#arm" fill="url(#metal)" stroke="#797c7e" stroke-width="1"/>
+  <use href="#arm" fill="#101214" stroke="#101214" stroke-width="3" transform="translate(240 2) scale(-1 1)"/>
+  <use href="#arm" fill="url(#metal)" stroke="#797c7e" stroke-width="1" transform="translate(240 0) scale(-1 1)"/>
+  <path d="M35 90c27 10 50 16 69 20m101-20c-27 10-50 16-69 20" stroke="#c7c8c9" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round"/>
+  <use href="#grip" fill="url(#rim)"/>
+  <use href="#grip" fill="url(#grain)"/>
+  <circle cx="120" cy="120" r="114.5" stroke="url(#edge)" stroke-width="1.3"/>
+  <circle cx="120" cy="120" r="110.5" stroke="#a5a6a7" stroke-opacity=".26" stroke-width="1"/>
+  <circle cx="120" cy="120" r="101" stroke="#101214" stroke-width="2.5"/>
+  <circle cx="120" cy="120" r="98.8" stroke="url(#edge)" stroke-width="1.2"/>
+  <path d="M23 77c15-36 46-59 79-65m45 214c31-8 56-25 72-49" stroke="#c5c6c7" stroke-opacity=".38" stroke-width="1.4" stroke-linecap="round"/>
+  <circle cx="120" cy="121" r="25" fill="#101214" stroke="#111" stroke-width="2"/>
+  <circle cx="120" cy="120" r="23.5" fill="url(#edge)"/>
+  <circle cx="120" cy="120" r="21.5" fill="url(#hub)" stroke="#161719" stroke-width="1.5"/>
+  <path d="M103 111a20 20 0 0 1 29-7" stroke="#a2a3a5" stroke-opacity=".55" stroke-linecap="round"/>
+</svg>
