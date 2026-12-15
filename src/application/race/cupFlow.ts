@@ -637,10 +637,7 @@ case 'cup-discard-publication': {
     const name = validCupName(request.name) ? request.name : 'Player'
     const publish = request.cloud.publishCupResult
     if (!publish) throw new Error('Cup publication is unavailable.')
-    if (cup.weeklyId !== undefined && request.cloud.currentWeeklyCupConfiguration) {
-      const current = await this.fetchWeeklyConfiguration(request.cloud, cup.weeklyId, request.controller.signal)
-      if (cup.weeklyRevision && current.revision !== cup.weeklyRevision) throw new Error('Weekly Cup revision changed.')
-    }
+    await this.verifyPublicationRevision(cup, request)
     await rememberCommunityPolicy(request.cloud)
     request.controller.signal.throwIfAborted()
     this.requirePublicationOwner(request)
@@ -654,6 +651,12 @@ case 'cup-discard-publication': {
     const acknowledged = isCupMutationAcknowledgement(result, 'publish')
     if (!acknowledged && !result.personalBest) throw new Error('The server did not confirm your result.')
     return this.savePublicationReceipt(request, acknowledged ? result.cupXp : undefined)
+  }
+
+  private async verifyPublicationRevision(cup: CircuitCup, request: CupPublicationRequest): Promise<void> {
+    if (cup.weeklyId === undefined || !request.cloud.currentWeeklyCupConfiguration) return
+    const current = await this.fetchWeeklyConfiguration(request.cloud, cup.weeklyId, request.controller.signal)
+    if (cup.weeklyRevision && current.revision !== cup.weeklyRevision) throw new Error('Weekly Cup revision changed.')
   }
 
   private requirePublicationOwner(request: CupPublicationRequest): void {
