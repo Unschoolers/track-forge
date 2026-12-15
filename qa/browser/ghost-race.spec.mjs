@@ -35,10 +35,14 @@ test('shares a saved creator ghost and opens the imported challenge with its lap
   const garage = page.getByRole('dialog', { name: 'Choose a track' })
   await expect(garage).toBeVisible()
   await garage.locator('.track-card-overflow summary').click()
-  const download = page.waitForEvent('download')
   await garage.getByRole('button', { name: `Share ${OWNED_TRACK_NAME}`, exact: true }).click()
-  await page.getByRole('button', { name: 'EXPORT', exact: true }).click()
-  const downloaded = await download
+  const share = page.getByRole('dialog', { name: 'Share track' })
+  const exportTrack = share.getByRole('button', { name: /^Export track/ })
+  await expect(exportTrack).toBeVisible()
+  const [downloaded] = await Promise.all([
+    page.waitForEvent('download'),
+    exportTrack.click(),
+  ])
   expect(downloaded.suggestedFilename()).toMatch(/\.trackforge$/)
   const challengeContent = await readFile(await downloaded.path(), 'utf8')
   const challenge = JSON.parse(challengeContent)
