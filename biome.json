@@ -45,5 +45,83 @@
 			"quoteStyle": "single",
 			"semicolons": "asNeeded"
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": [
+				"**/*.js",
+				"**/*.jsx",
+				"**/*.mjs",
+				"**/*.cjs",
+				"**/*.ts",
+				"**/*.tsx",
+				"**/*.mts",
+				"**/*.cts",
+				"!**/test/**",
+				"!**/tests/**",
+				"!**/__tests__/**",
+				"!**/__fixtures__/**",
+				"!src/vendor/**",
+				"!**/*.test.js",
+				"!**/*.spec.js",
+				"!**/*.test.jsx",
+				"!**/*.spec.jsx",
+				"!**/*.test.mjs",
+				"!**/*.spec.mjs",
+				"!**/*.test.cjs",
+				"!**/*.spec.cjs",
+				"!**/*.test.ts",
+				"!**/*.spec.ts",
+				"!**/*.test.tsx",
+				"!**/*.spec.tsx",
+				"!**/*.test.mts",
+				"!**/*.spec.mts",
+				"!**/*.test.cts",
+				"!**/*.spec.cts"
+			],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"useMaxParams": {
+							"level": "error",
+							"options": {
+								"max": 5
+							}
+						},
+						"noExcessiveLinesPerFunction": {
+							"level": "error",
+							"options": {
+								"maxLines": 80,
+								"skipBlankLines": true,
+								"skipIifes": false
+							}
+						},
+						"noExcessiveNestedCallbacks": {
+							"level": "error",
+							"options": {
+								"max": 3
+							}
+						}
+					},
+					"style": {
+						"noExcessiveLinesPerFile": {
+							"level": "error",
+							"options": {
+								"maxLines": 1000,
+								"skipBlankLines": false
+							}
+						}
+					},
+					"nursery": {
+						"noExcessiveNestedBlocks": {
+							"level": "error",
+							"options": {
+								"max": 3
+							}
+						}
+					}
+				}
+			}
+		}
+	]
 }
