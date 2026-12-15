@@ -20,7 +20,7 @@ function personalRank(result: CupLeaderboard, entries = rankedEntries(result)): 
 
 /** The hub reads only the active solo board; the host owns request cancellation. */
 export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgressPort | undefined): () => void {
-  const hero = modal.querySelector<HTMLElement>('.cup-featured')
+  const hero = modal.querySelector<HTMLElement>('.cup-featured, .cup-event-overview')
   const number = hero?.querySelector<HTMLElement>('.cup-featured-rank')
   const label = hero?.querySelector<HTMLElement>('.cup-featured-rank-label')
   const week = Number(hero?.dataset.week)
