@@ -89,12 +89,13 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
     await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
   // Re-read progress after an ambiguous write. The week and permanent ownership keys make replay idempotent.
-  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => {
-    const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
+  const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
+  const updateProgress = (current: PlayerProgress): PlayerProgress => {
     const placement = current.racerCards?.find(card => card.week === week) ?? award
     const next = grantRacerCard(grantWeeklyCupXp(current, week, placement), award)
     return reward.skinId ? skinGrants[reward.skinId](next) : next
-  })))
+  }
+  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, updateProgress)))
   return reward.cardOutfitId
 }
 
