@@ -201,11 +201,11 @@ html { background: #080b10; }
 
 .title-screen__start[data-liquid-glass] {
   background: transparent;
-  border-color: #ffe0c566;
+  border-color: transparent;
   color: #fff5ed;
   text-shadow: 0 1px 4px #000, 0 0 10px #0008;
   --lg-tint: rgb(130 54 22 / 32%);
-  --lg-shadow-2: 0 5px 18px #0007;
+  --lg-shadow-2: 0 0 0 1px #ffe0c566, 0 5px 18px #0007;
   --glass-light-color: rgb(255 216 184 / 20%);
 }
 
