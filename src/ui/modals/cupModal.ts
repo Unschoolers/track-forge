@@ -1,3 +1,4 @@
+import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
@@ -49,11 +50,11 @@ function createCupProgress(checkpoint: CircuitCup, resume: () => void): HTMLElem
   return progress
 }
 
-function createCupRewardTiers(): HTMLElement {
+function createCupRewardTiers(includeXp: boolean): HTMLElement {
   const tiers = element('ul', 'cup-reward-tiers')
-  for (const [placement, rarity] of [['Top 3', 'Legendary'], ['Top 5%', 'Super Rare'], ['Top 25%', 'Rare'], ['All other finishers', 'Common']]) {
+  for (const [placement, rarity] of [['Top 3', 'Legendary'], ['Top 5%', 'Super Rare'], ['Top 25%', 'Rare'], ['All other finishers', 'Common']] as const) {
     const tier = element('li', '', placement)
-    const reward = element('strong', '', rarity)
+    const reward = element('strong', '', includeXp ? `${rarity} · ${WEEKLY_CUP_XP[rarity].toLocaleString('en-US')} XP` : rarity)
     reward.dataset.rarity = rarity
     tier.append(reward)
     tiers.append(tier)
@@ -61,6 +62,7 @@ function createCupRewardTiers(): HTMLElement {
   const rules = element('details', 'cup-settlement-rules')
   rules.append(element('summary', '', 'Settlement rules'),
     element('p', 'cup-format-note', 'Results settle five minutes after the event closes. Published finishes are ranked by exact elapsed time; equal times share rank. Cards arrive after settlement and cloud sync.'))
+  if (includeXp) rules.append(element('p', 'cup-format-note', 'Earn 250 XP on your first published finish. The displayed totals include that XP; the remaining bonus arrives after settlement. Replays do not grant extra completion XP.'))
   const result = element('div', '')
   result.append(tiers, rules)
   return result
@@ -304,7 +306,7 @@ function appendWeeklyReward(context: CupDetailContext): void {
     copy.append(element('span', 'cup-eyebrow', 'Season 1 cards'),
       element('h3', 'cup-reward-title', `${capitalize(weekly.car)} World Cup racer`),
       element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' : 'Publish a finish to earn a card. Top 3 unlock the alternate-pose Legendary racer, also equippable as your avatar.'))
-    if (weekly.week >= PODIUM_CUP_START) copy.append(createCupRewardTiers())
+    if (weekly.week >= PODIUM_CUP_START) copy.append(createCupRewardTiers(weeklyCupXpEligible(weekly.week)))
     if (weekly.week >= PODIUM_CUP_START && actions.racerCards) {
       copy.append(createMenuAction(unread ? `Reveal earned cards · ${unread}` : 'View racer cards', 'cup-racer-cards', actions.racerCards))
     }

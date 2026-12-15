@@ -7,7 +7,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
-import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
+import { awardWeeklyCupCompletion, registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from './publicContentSafety.js'
 import { cupRevision, hideCupContent, legacyCupCreator } from './cupContentSafety.js'
@@ -32,7 +32,7 @@ vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./playerNames.js', () => ({ cupPlayerName: async (_config: unknown, _owner: string, name: string) => name, resolveChallengeRecipient: vi.fn() }))
 vi.mock('./repository.js', () => ({ readProgress: vi.fn() }))
-vi.mock('./cupPodium.js', () => ({ registerPodiumCandidate: vi.fn(), settlePodium: vi.fn(), WITHDRAWN_CUP_RANK: 'casual-cup-withdrawn-rank' }))
+vi.mock('./cupPodium.js', () => ({ awardWeeklyCupCompletion: vi.fn(), registerPodiumCandidate: vi.fn(), settlePodium: vi.fn(), WITHDRAWN_CUP_RANK: 'casual-cup-withdrawn-rank' }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -286,6 +286,28 @@ it('retires participation claims and registers only published podium candidates 
   expect(marker).not.toHaveProperty('name')
   expect(marker).not.toHaveProperty('ghosts')
   expect((await weekly('GET', week)).jsonBody).toMatchObject({ personalBest: null, totalPlayers: 0 })
+})
+
+it('confirms Cup XP only after accepting a valid solo Weekly Cup publication', async () => {
+  vi.useFakeTimers()
+  const now = Date.UTC(2026, 11, 14)
+  const week = weeklyCupId(now)
+  vi.setSystemTime(now)
+  const f = setup()
+  vi.mocked(awardWeeklyCupCompletion).mockImplementation(async () => {
+    expect(f.rows.size).toBe(1)
+    return 250
+  })
+  const send = (car: string) => cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
+    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
+    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Racer',
+      run: { board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week, car,
+        rounds: weeklyCup(week).trackIds.map(() => ({ points: 10, timeMs: 20000 })) } }),
+  } as unknown as HttpRequest, context)
+  expect((await send('invalid')).status).toBe(400)
+  expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
+  expect((await send(weeklyCup(week).car)).jsonBody).toEqual({ accepted: true, action: 'publish', cupXp: 250 })
+  expect(awardWeeklyCupCompletion).toHaveBeenCalledWith(expect.anything(), '111', week)
 })
 
 it('returns exact rank outside the top 25 and shares rank for exact ties', async () => {

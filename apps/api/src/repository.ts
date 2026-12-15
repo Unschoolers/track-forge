@@ -1,5 +1,6 @@
 import { HTTP_STATUS } from './httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
+import { validWeeklyCupXpReceipts } from './weeklyCupXp.js';
 import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../src/domain/progression/driverXp.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
@@ -44,6 +45,7 @@ function validateStoredCollections(resource: StoredProgress): void {
     if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
   }
   if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
+  if (resource.weeklyCupXp !== undefined && !validWeeklyCupXpReceipts(resource.weeklyCupXp)) throw new Error('Invalid Cup XP receipts.');
 }
 
 export async function readProgress(config: ApiConfig, userId: string): Promise<StoredProgress | null> {
@@ -290,6 +292,7 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
     ...(communityPolicyAcceptance === undefined ? {} : { communityPolicyAcceptance }),
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
+    ...(next.weeklyCupXp === undefined ? {} : { weeklyCupXp: next.weeklyCupXp }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),

@@ -31,6 +31,7 @@ export interface PlayerProgress {
   paintSequence?: number;
   racerCards?: RacerCardAward[];
   driverProgress?: DriverProgress;
+  weeklyCupXp?: Readonly<Record<string, { readonly xp: number; readonly settled: boolean }>>;
   communityPolicyAcceptance?: { version: string; acceptedAt: number };
 }
 
