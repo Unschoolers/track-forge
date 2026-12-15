@@ -2,6 +2,7 @@ import { challengeDeliveryMessage } from '@/application/progression/challengeDel
 import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createCommunityConsent } from '@/ui/components/communityConsent'
+import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { Friend } from '@/domain/progression/friends'
@@ -13,38 +14,110 @@ interface ChallengeSenderAccess {
   send(recipient: string, content: string, policyVersion: string, signal: AbortSignal): Promise<void>
   list(signal: AbortSignal): Promise<readonly Friend[]>
   selectedId?: string | undefined
+  playerName?: string
+  playerAvatar?: Friend['avatar']
   current(): boolean
 }
 
-/** The signed bytes are retained for a retry in this dialog, so a network
- * failure cannot generate a second differently signed delivery. */
-export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChallenge, access: ChallengeSenderAccess) {
-  const abort = new AbortController()
-  const form = element('form', 'name-form')
-  const label = element('label', 'name-label', 'SEND TO FRIEND')
+function racerIdentity(name: string, avatar?: Friend['avatar']): HTMLElement {
+  const racer = element('div', 'challenge-racer')
+  racer.append(createRacerPortrait(name, avatar), element('strong', 'challenge-racer-name', name))
+  return racer
+}
+
+function createRecipientView(access: ChallengeSenderAccess) {
+  const root = element('div', 'challenge-sender')
+  const picker = element('div', 'challenge-picker')
+  picker.hidden = access.selectedId !== undefined
+  const label = element('label', 'name-label', 'CHALLENGE FRIEND')
   const input = element('select', 'name-input')
   input.id = 'challenge-recipient'
   input.name = 'challenge-recipient'
+  label.htmlFor = input.id
   const placeholder = element('option', '', 'Choose an accepted friend')
   placeholder.value = ''
   input.append(placeholder)
-  label.htmlFor = input.id
+  picker.append(label, input)
+  const matchup = element('div', 'challenge-matchup')
+  matchup.hidden = true
+  const notice = element('p', 'modal-subtitle', 'Loading friends…')
+  notice.setAttribute('role', 'status')
+  root.append(picker, matchup, notice)
+  return { root, input, picker, matchup, notice }
+}
+
+function loadRecipients(access: ChallengeSenderAccess, view: ReturnType<typeof createRecipientView>,
+  signal: AbortSignal, select: (friends: readonly Friend[], id: string) => boolean) {
+  const { input, picker, notice } = view
+  const current = () => !signal.aborted && access.current()
+  void access.list(signal).then(items => {
+    if (!current()) return
+    const friends = items.filter(item => item.state === 'accepted')
+    notice.hidden = true
+    if (access.selectedId !== undefined) {
+      if (!select(friends, access.selectedId)) {
+        notice.hidden = false
+        notice.textContent = 'This friend is no longer available for challenges.'
+      }
+      return
+    }
+    for (const friend of friends) {
+      const option = element('option', '', friend.name)
+      option.value = friend.id
+      input.append(option)
+    }
+    if (!friends.length) {
+      notice.hidden = false
+      notice.textContent = 'Add an accepted friend in Friends first.'
+    }
+    input.addEventListener('change', () => select(friends, input.value))
+  }).catch(error => {
+    if (current()) {
+      console.error('Friend selection unavailable', error)
+      picker.hidden = true
+      notice.textContent = 'Unable to load friends. Reopen Share to retry.'
+    }
+  })
+}
+
+/** Retain signed bytes for retries within this dialog. */
+export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChallenge, access: ChallengeSenderAccess) {
+  const abort = new AbortController()
+  const view = createRecipientView(access)
+  const { root, input, matchup } = view
+  const actions = element('form', 'challenge-actions')
   const consent = createCommunityConsent(access.cloud, 'challenge-accept-rules', refresh)
-  const status = element('p', 'modal-subtitle', 'Try to beat my score!')
+  const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const send = button('Send challenge', 'challenge-send', () => { void submit() }, 'button button-primary')
   let busy = false
+  let delivered = false
+  let recipient: Friend | undefined
   let content: string | undefined
   const current = () => !abort.signal.aborted && access.current()
+
   function refresh(): void {
-    input.disabled = busy
-    consent.refresh(busy)
-    send.disabled = busy || !consent.allowsSubmit() || !input.value || !current()
+    input.disabled = busy || delivered
+    consent.refresh(busy || delivered)
+    send.disabled = busy || delivered || !consent.allowsSubmit() || !recipient || !current()
   }
+
+  function selectFriend(friends: readonly Friend[], id: string): boolean {
+    if (busy || delivered || !current()) return false
+    recipient = friends.find(friend => friend.id === id)
+    matchup.replaceChildren()
+    matchup.hidden = !recipient
+    if (recipient) {
+      matchup.append(racerIdentity(access.playerName ?? 'You', access.playerAvatar),
+        element('span', 'challenge-versus', 'VS'), racerIdentity(recipient.name, recipient.avatar))
+    }
+    refresh()
+    return Boolean(recipient)
+  }
+
   async function submit(): Promise<void> {
-    const recipient = input.value
-    const name = input.selectedOptions[0]?.textContent ?? 'friend'
-    if (busy || !recipient || !consent.allowsSubmit() || !current()) return
+    if (busy || delivered || !recipient || !consent.allowsSubmit() || !current()) return
+    const friend = recipient
     busy = true
     refresh()
     status.textContent = 'Sending track and ghost…'
@@ -53,8 +126,11 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
       if (!current()) return
       content ??= await serializeSharedTrack(track, ghost)
       if (!current()) return
-      await access.send(recipient, content, COMMUNITY_POLICY_VERSION, abort.signal)
-      if (current()) status.textContent = `Challenge sent to ${name}.`
+      await access.send(friend.id, content, COMMUNITY_POLICY_VERSION, abort.signal)
+      if (current()) {
+        delivered = true
+        status.textContent = `Challenge sent to ${friend.name}.`
+      }
     } catch (error) {
       if (current()) {
         console.error('Track challenge delivery failed', error)
@@ -65,25 +141,10 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
       if (current()) refresh()
     }
   }
-  input.addEventListener('input', refresh)
-  form.addEventListener('submit', event => { event.preventDefault(); void submit() })
-  form.append(label, input, consent.element, send, status)
+
+  actions.addEventListener('submit', event => { event.preventDefault(); void submit() })
+  actions.append(consent.element, send, status)
   refresh()
-  void access.list(abort.signal).then(friends => {
-    if (!current()) return
-    for (const friend of friends.filter(item => item.state === 'accepted')) {
-      const option = element('option', '', friend.name)
-      option.value = friend.id
-      input.append(option)
-    }
-    if (access.selectedId && Array.from(input.options).some(option => option.value === access.selectedId)) input.value = access.selectedId
-    if (input.options.length === 1) status.textContent = 'Add an accepted friend in Friends first.'
-    refresh()
-  }).catch(error => {
-    if (current()) {
-      console.error('Friend selection unavailable', error)
-      status.textContent = 'Unable to load friends. Reopen Share to retry.'
-    }
-  })
-  return { element: form, dispose: () => abort.abort() }
+  loadRecipients(access, view, abort.signal, selectFriend)
+  return { element: root, actions, dispose: () => abort.abort() }
 }

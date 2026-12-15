@@ -1,3 +1,4 @@
+import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Vector2 } from '@/domain/model'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { element } from '@/ui/dom'
@@ -110,4 +111,17 @@ export function createTrackCardCopy(name: string, author: string, environmentId?
   creator.append(authorAction ?? authorLabel)
   copy.append(creator)
   return copy
+}
+
+export function appendTrackMarker(overview: SVGSVGElement, geometry: TrackGeometry, position: Vector2, label: string, kind: string): void {
+  const { x, y } = position
+  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+  circle.setAttribute('cx', String(x))
+  circle.setAttribute('cy', String(y))
+  circle.setAttribute('r', String(Math.max(geometry.path.totalLength * .004, 2)))
+  circle.setAttribute('class', `race-overview-marker ${kind}`)
+  const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
+  title.textContent = label
+  circle.append(title)
+  overview.append(circle)
 }

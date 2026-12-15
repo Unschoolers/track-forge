@@ -1,0 +1,61 @@
+.track-share-modal .modal-card { width: min(100%, 30rem); }
+.track-share-modal .modal-footer:empty,
+.track-share-modal .modal-subtitle:empty,
+.track-share-modal [hidden] { display: none; }
+.track-share-modal .modal-body { display: grid; gap: .7rem; grid-template-columns: minmax(0, 1fr); }
+.share-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 1.15fr);
+  gap: .8rem;
+  padding: 1rem;
+  align-items: center;
+  border-radius: 1rem;
+  background: linear-gradient(105deg, #0c192294, #111b26 65%),
+    repeating-linear-gradient(0deg, #9edbff22 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(90deg, #9edbff22 0 1px, transparent 1px 16px), #10202e;
+}
+.share-record .track-preview { width: 100%; height: 6.8rem; color: var(--menu-control-accent); }
+.share-record .track-preview-halo { stroke: #080e17; }
+.share-record .track-preview-route { stroke: currentColor; stroke-width: 3; }
+.share-track-name { margin: 0; overflow-wrap: anywhere; font-weight: 850; font-style: italic; font-size: 1.03rem; }
+.share-time { display: block; font: 800 clamp(1.18rem, 5.7vw, 1.65rem)/1.6 ui-monospace, monospace; letter-spacing: -.06em; }
+.share-meta { display: flex; align-items: center; gap: .4rem; color: #bed1e0; font-size: .83rem; }
+.share-meta .social-icon { width: 1.3rem; height: 1.3rem; }
+.track-share-modal .share-method {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  width: 100%;
+  align-items: center;
+  gap: .9rem;
+  padding: .9rem 1rem;
+  text-align: left;
+  white-space: normal;
+  text-transform: none;
+}
+.share-method .social-icon { width: 1.65rem; height: 1.65rem; color: var(--menu-control-accent); }
+.share-method-copy { text-align: left; display: grid; gap: .2rem; }
+.share-method-copy strong { font-size: 1rem; }
+.share-method-copy span, .track-share-modal .share-note { font-size: .82rem; font-weight: 450; color: #c0cedb; }
+.share-arrow { font-size: 1.5rem; color: #c0cedb; }
+.track-share-modal .share-note { text-align: center; margin: .25rem 0; }
+.challenge-picker { display: grid; gap: .45rem; margin-bottom: .75rem; }
+.challenge-picker .name-input { width: 100%; min-width: 0; }
+.challenge-matchup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  padding-block: .75rem;
+}
+.challenge-racer { display: grid; justify-items: center; text-align: center; gap: .6rem; overflow-wrap: anywhere; }
+.challenge-racer .racer-portrait { width: clamp(4rem, 20vw, 6rem); height: auto; aspect-ratio: 1; font-size: 1.85rem; }
+.challenge-racer .racer-portrait-image { width: 100%; height: 100%; object-fit: cover; }
+.challenge-versus { display: grid; place-items: center; height: clamp(4rem, 20vw, 6rem); position: relative; isolation: isolate; font-size: 2rem; font-weight: 1000; font-style: italic; letter-spacing: -.09em; }
+.challenge-versus::before { content: ''; position: absolute; z-index: -1; width: .48rem; height: 100%; background: var(--menu-control-accent); transform: skew(-24deg); box-shadow: -.55rem 0 #ff925c40; }
+.challenge-actions { display: grid; gap: .55rem; }
+.challenge-actions .button { min-height: 50px; }
+.track-share-modal .challenge-actions .modal-subtitle { overflow-wrap: anywhere; }
+@media (max-width: 370px) {
+  .track-share-modal .modal-body { padding-inline: .75rem; }
+  .track-share-modal .share-method { padding-inline: .75rem; gap: .6rem; }
+  .share-record { padding: .65rem; gap: .55rem; }
+}

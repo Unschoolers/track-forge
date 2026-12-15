@@ -45,3 +45,10 @@ export function createModalFrame(
   overlay.append(dialog)
   return { overlay, header, body, footer }
 }
+
+export function setModalTitle(frame: ModalFrame, title: string): void {
+  const heading = frame.header.querySelector('h2')
+  if (heading) heading.textContent = title
+  frame.overlay.querySelector('.modal-card')?.setAttribute('aria-label', title)
+  frame.body.scrollTop = 0
+}

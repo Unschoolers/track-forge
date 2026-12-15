@@ -25,7 +25,8 @@ import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createInboxModal } from '@/ui/modals/inboxModal'
-import { createTrackChallengeSender } from '@/ui/components/trackChallengeSender'
+import { createTrackShareModal } from '@/ui/modals/trackShareModal'
+import { menuRacerAvatar } from '@/presentation/racerArtwork'
 import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
@@ -688,45 +689,33 @@ export class DomUiHost implements UiHost {
   private renderTrackShareOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>, close: () => void): HTMLElement | undefined {
     const { track, challenge } = overlay
     const nearby = this.runtime.nearby
-    const frame = createModalFrame('Share track', track.name, close, 'track-share-modal')
-    const ghost = challenge ?? track.creatorChallenge
-    frame.body.classList.add('menu-buttons')
-    frame.body.append(element('p', 'modal-subtitle', ghost
-      ? `Ghost included · ${CAR_SPECS[ghost.car].name} · ${formatRaceTime(ghost.time)} · ${ghost.laps} ${ghost.laps === 1 ? 'lap' : 'laps'}`
-      : 'No saved ghost for this track and race setup.'))
-    frame.body.append(element('p', 'modal-subtitle', 'Sharing includes a signed, read-only track file.'))
-    const send = button('NEARBY', 'share-nearby', () =>
-      this.controller.dispatch({ type: 'send-nearby-track', track, challenge }), 'button button-primary')
-    send.disabled = nearby?.snapshot().phase !== 'idle'
-    frame.body.append(send)
-    if (send.disabled) frame.body.append(element('p', 'modal-subtitle', 'Nearby is unavailable right now.'))
-    frame.body.append(button('EXPORT', 'share-export', () => {
-      close()
-      void this.shareTrackChallenge(track, challenge)
-    }, 'button'))
-    this.appendFriendChallenge(frame.body, overlay)
-    frame.footer.append(button('CANCEL', 'share-cancel', close, 'button'))
-    return frame.overlay
+    const modal = createTrackShareModal({
+      track, challenge, close,
+      geometry: this.runtime.geometry.get(track),
+      sender: this.friendChallengeAccess(overlay),
+      nearby: nearby?.snapshot().phase === 'idle'
+        ? () => this.controller.dispatch({ type: 'send-nearby-track', track, challenge }) : undefined,
+      exportFile: () => { close(); void this.shareTrackChallenge(track, challenge) },
+    })
+    this.overlayCleanup = modal.dispose
+    return modal.element
   }
-  private appendFriendChallenge(body: HTMLElement, overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>): void {
+  private friendChallengeAccess(overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>) {
     const cloud = this.runtime.cloudProgress
     const account = cloud?.snapshot()
-    if (!cloud?.sendTrackChallenge || !cloud.friends || !account?.trackChallengesAllowed || !account.friendsAllowed) return
-    if (!overlay.challenge) {
-      body.append(element('p', 'modal-subtitle', 'Finish a race to save your own ghost before sending a friend challenge.'))
-      return
-    }
+    if (!cloud?.sendTrackChallenge || !cloud.friends || !account?.trackChallengesAllowed || !account.friendsAllowed) return undefined
+    const state = this.controller.snapshot()
     const epoch = cloud.accountEpoch?.()
-    const sender = createTrackChallengeSender(overlay.track, overlay.challenge, {
+    return {
+      playerName: state.preferences.displayName || 'You',
+      playerAvatar: menuRacerAvatar(state.quests),
       cloud,
       send: cloud.sendTrackChallenge.bind(cloud),
       list: cloud.friends.bind(cloud),
       selectedId: overlay.friendId,
       current: () => this.mounted && this.controller.snapshot().overlay === overlay &&
         cloud.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch,
-    })
-    this.overlayCleanup = sender.dispose
-    body.append(sender.element)
+    }
   }
 
   private renderTrackMarketOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
