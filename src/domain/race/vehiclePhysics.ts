@@ -223,10 +223,31 @@ function resolveSurfaceGrip(vehicle: RaceVehicle, context: VehicleStepContext, m
     targetGrip + (previousGrip - targetGrip) * Math.exp(-motion.dt / SURFACE_GRIP_TIME_CONSTANT)
 }
 
+function dynamicsSpeedParameters(
+  vehicle: RaceVehicle, context: VehicleStepContext,
+  { motion, speedAssist, boost }: PreparedVehicleMotion,
+): Pick<DynamicsParameters, 'maxSpeed' | 'steeringReferenceSpeed' | 'absoluteSpeedLimit' | 'accelerationMultiplier' | 'safetySpeed'> {
+  const { car } = motion
+  return {
+    maxSpeed: motion.maxSpeed,
+    ...(speedAssist ? { steeringReferenceSpeed: motion.stockMaxSpeed } : {}),
+    // On flat road, an AI must not carry forward velocity above its current
+    // engine allowance after catch-up shrinks or expires. Preserve the shared
+    // gravity and airborne model elsewhere; player physics is unchanged.
+    ...(boost || (!vehicle.player && vehicle.grounded && context.onRoad && Math.abs(context.grade) < 0.025)
+      ? { absoluteSpeedLimit: motion.maxSpeed } : {}),
+    ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
+      accelerationMultiplier: (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1),
+    } : {}),
+    safetySpeed: Math.min(motion.physicsSpeedLimit, context.surface === 'street' ? car.max : car.looseSafetySpeed ?? car.max),
+  }
+}
+
 function buildDynamicsParameters(
   vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext,
-  { motion, drift, surfaceGrip, speedAssist, boost }: PreparedVehicleMotion,
+  prepared: PreparedVehicleMotion,
 ): DynamicsParameters {
+  const { motion, drift, surfaceGrip } = prepared
   const tuning = VEHICLE_DYNAMICS_TUNING
   const { car, terrain, surface } = motion
   const driftTuning = BRAKE_TAP_DRIFT_TUNING
@@ -244,12 +265,7 @@ function buildDynamicsParameters(
     ...(assist ? { driftAssist: { rearGripScale: driftTuning.rearGripScale,
       yawRate: -drift.slip * drift.steeringDirection < driftTuning.targetSlipRadians
         ? drift.steeringDirection * driftTuning.yawRate : 0 } } : {}),
-    maxSpeed: motion.maxSpeed,
-    ...(boost ? { absoluteSpeedLimit: motion.maxSpeed } : {}),
-    ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
-      accelerationMultiplier: (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1),
-    } : {}),
-    safetySpeed: Math.min(motion.physicsSpeedLimit, context.surface === 'street' ? car.max : car.looseSafetySpeed ?? car.max),
+    ...dynamicsSpeedParameters(vehicle, context, prepared),
     engineAcceleration: car.accel * surface.accel * terrain.accel,
     maxSteerAngle: car.steer * tuning.steering.maximumAngleScale,
     ...(car.lowSpeedSteerAngle === undefined ? {} : { lowSpeedSteerAngle: car.lowSpeedSteerAngle }),

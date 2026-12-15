@@ -318,8 +318,7 @@ export const AI_CATCH_UP = {
   startGapSeconds: 1,
   fullGapSeconds: 5,
   initialSpeedBonus: 0,
-  maximumSpeedBonus: 1,
-  cornerTargetBonusScale: 1 / 3,
+  maximumSpeedBonus: 0.5,
   referenceSpeedFloorRatio: 0.5,
 } as const
 

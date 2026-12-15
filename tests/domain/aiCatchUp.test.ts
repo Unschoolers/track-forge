@@ -56,7 +56,7 @@ describe('AI catch-up', () => {
     expect(catchUpBonus(fullGapSeconds + 100)).toBeCloseTo(maximumSpeedBonus)
   })
 
-  it.each([[1, 0], [1.5, 0.125], [2, 0.25], [3, 0.5], [4, 0.75], [5, 1], [100, 1]])(
+  it.each([[1, 0], [1.5, 0.0625], [2, 0.125], [3, 0.25], [4, 0.375], [5, 0.5], [100, 0.5]])(
     'uses the exact linear bonus at a %s second gap', (gap, bonus) => {
       expect(catchUpBonus(gap)).toBeCloseTo(bonus, 10)
     },
@@ -67,8 +67,8 @@ describe('AI catch-up', () => {
     const rival = requireFixture(race.vehicles[2])
     const trailing = { ...rival, lap: 0 }
     const assist = requireFixture(rivalCatchUp(race, trailing))
-    expect(assist.multiplier).toBeLessThanOrEqual(2)
-    expect(assist.accelerationMultiplier).toBeLessThanOrEqual(2)
+    expect(assist.multiplier).toBeLessThanOrEqual(1.5)
+    expect(assist.accelerationMultiplier).toBeLessThanOrEqual(1.5)
     expect(rivalCatchUp(race, { ...rival, lap: 2 })).toBeUndefined()
   })
 
@@ -125,6 +125,40 @@ describe('AI catch-up', () => {
     const { race } = trailingRivals()
     const rival = { ...requireFixture(race.vehicles[2]), ...changes }
     expect(rivalCatchUp(race, rival)).toBeUndefined()
+  })
+
+  it('reduces the bonus on the way back through the same gaps', () => {
+    const gaps = [1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0, -1]
+    expect(gaps.map(catchUpBonus)).toEqual([
+      0, 0.125, 0.25, 0.375, 0.5, 0.5, 0.5, 0.375, 0.25, 0.125, 0, 0, 0,
+    ])
+  })
+
+  it.each([false, true])('never boosts a leading rival with a stale grid flag (reverse=%s)', reversed => {
+    const { race } = trailingRivals()
+    const length = race.path.points.length
+    const index = (progress: number) => (reversed ? length - progress : progress) % length
+    const player = { ...requireFixture(race.vehicles[0]), lap: 0, nextSector: 4,
+      pathIndex: index(Math.floor(length * 0.73)) }
+    const rival = { ...requireFixture(race.vehicles[1]), lap: 0, nextSector: 4,
+      pathIndex: index(Math.floor(length * 0.77)), gridApproach: true }
+    const state = { ...race, startPathIndex: 0, reversed, vehicles: [player, rival] }
+    expect(rivalCatchUp(state, rival)).toBeUndefined()
+  })
+
+  it('rejects a leading rival even when its projected sample is behind', () => {
+    const { race } = trailingRivals()
+    const rival = { ...requireFixture(race.vehicles[2]), nextSector: 5 }
+    expect(rivalCatchUp(race, rival)).toBeUndefined()
+  })
+
+  it('rejects an ambiguous projection across the finish before lap acceptance', () => {
+    const { race } = trailingRivals()
+    const length = race.path.points.length
+    const player = { ...requireFixture(race.vehicles[0]), pathIndex: length - 3 }
+    const rival = { ...requireFixture(race.vehicles[1]), pathIndex: 2 }
+    const state = { ...race, startPathIndex: 0, vehicles: [player, rival] }
+    expect(rivalCatchUp(state, rival)).toBeUndefined()
   })
 
   it('uses a speed floor for stationary cars instead of inventing an infinite time gap', () => {

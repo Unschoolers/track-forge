@@ -13,6 +13,24 @@ const path = buildRoadPath([
 ], EMPTY_TERRAIN)
 
 describe('AI approach speed planning', () => {
+  it('allows boosted straight speed but anticipates distant bends without raising apex speed', () => {
+    const long = buildRoadPath([
+      { x: 0, y: 0, surface: 'street', curve: 'corner' },
+      { x: 3600, y: 0, surface: 'street', curve: 'corner' },
+      { x: 3600, y: 1000, surface: 'street', curve: 'corner' },
+      { x: 0, y: 1000, surface: 'street', curve: 'corner' },
+      { x: 0, y: 0, surface: 'street', curve: 'corner' },
+    ], EMPTY_TERRAIN)
+    const options = { car: CAR_SPECS.blue, carId: 'blue' as const, useSharpBendSafety: true }
+    const plan = (distance: number, multiplier: number) => safeEntrySpeedAhead(
+      long, long.points.findIndex(point => point.distance >= distance), false, 1,
+      { ...options, straightSpeedMultiplier: multiplier },
+    )
+    expect(plan(400, 1.5)).toBeGreaterThan(plan(400, 1))
+    expect(plan(2900, 1.5)).toBeLessThan(plan(400, 1.5))
+    expect(plan(3590, 1.5)).toBeLessThanOrEqual(plan(3590, 1) + 1)
+  })
+
   it('uses finer surface-specific brake corrections without limiting full service brakes', () => {
     const red = CAR_SPECS.red
     const light = correctionBrakePressure(red, 'street', 0.25)
