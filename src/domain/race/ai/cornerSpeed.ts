@@ -278,6 +278,25 @@ function sampleEntrySpeed(preview: EntryPreview, index: number, point: RoadPath[
   return Math.sqrt((apexSpeed * corneringPace * icePace) ** 2 + 2 * brakeDeceleration * distance)
 }
 
+function scanEntryPreview(preview: EntryPreview): number {
+  const { path, nearestIndex, direction, straightSpeed, straightSpeedMultiplier } = preview
+  const count = path.points.length
+  const assisted = straightSpeedMultiplier > 1
+  let allowed = straightSpeed * straightSpeedMultiplier
+  const lookahead = assisted ? CATCH_UP_BRAKE_LOOKAHEAD : ENTRY_BRAKE_LOOKAHEAD
+  for (const step of lookahead) {
+    if (assisted && step >= count) break
+    const raw = nearestIndex + direction * step
+    if (outsideOpenPath(path, raw)) break
+    const index = ((raw % count) + count) % count
+    const point = path.points[index]
+    if (!point) continue
+    const entrySpeed = sampleEntrySpeed(preview, index, point, step)
+    allowed = Math.min(allowed, entrySpeed)
+  }
+  return allowed
+}
+
 /**
  * Predict a safe entry speed through the next bends. For every sampled apex,
  * allow only the speed that could still brake down to its corner speed.
@@ -320,23 +339,10 @@ export function safeEntrySpeedAhead(
   const turningPace = automaticTurningPace(steeringResponse, useAutomaticCornerPlanning)
   const iceApexReserve = 1 - clamp(iceApexPaceScale, 0, 1)
   const terrainSpecs = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[carId]
-  const assisted = straightSpeedMultiplier > 1
   const preview: EntryPreview = {
     path, nearestIndex, reversed, direction, startDistance: at.distance, car, carId,
     playerPhysics, terrainSpecs, straightSpeed, straightSpeedMultiplier, steeringResponse,
     turningPace, iceApexReserve, cornerSafety, useSharpBendSafety, fastCorners, useAutomaticCornerPlanning,
   }
-  let allowed = straightSpeed * straightSpeedMultiplier
-  const lookahead = assisted ? CATCH_UP_BRAKE_LOOKAHEAD : ENTRY_BRAKE_LOOKAHEAD
-  for (const step of lookahead) {
-    if (assisted && step >= count) break
-    const raw = nearestIndex + direction * step
-    if (outsideOpenPath(path, raw)) break
-    const index = ((raw % count) + count) % count
-    const point = path.points[index]
-    if (!point) continue
-    const entrySpeed = sampleEntrySpeed(preview, index, point, step)
-    allowed = Math.min(allowed, entrySpeed)
-  }
-  return allowed
+  return scanEntryPreview(preview)
 }
