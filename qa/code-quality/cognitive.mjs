@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { relative } from 'node:path'
+import { existsSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import parser from '@babel/eslint-parser'
 import { ESLint } from 'eslint'
@@ -8,10 +9,10 @@ import sonarjs from 'eslint-plugin-sonarjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const sourceExtension = /\.[cm]?[jt]sx?$/
 const excluded = /(^|\/)(vendor|node_modules|dist)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$/
-const files = execFileSync('git', ['ls-files', '-z', '--', 'src', 'apps/api/src', 'apps/api/validation', 'apps/admin'], {
+const files = [...new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'src', 'apps/api/src', 'apps/api/validation', 'apps/admin'], {
   cwd: root,
   encoding: 'utf8',
-}).split('\0').filter(file => sourceExtension.test(file) && !excluded.test(file))
+}).split('\0').filter(file => sourceExtension.test(file) && !excluded.test(file) && existsSync(resolve(root, file))))]
 if (!files.length) throw new Error('No production sources selected for cognitive complexity.')
 
 const strictCognitivePaths = [

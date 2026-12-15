@@ -157,7 +157,8 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).not.toContain('\n  ai-matrix:\n')
   const seasonalGate = verifyJob.split(/\n {6}- /).find(step => /^[ \t]+npm run verify:feature-lab[ \t]*$/m.test(step)) ?? ''
   expect(seasonalGate).not.toBe('')
-  expect(seasonalGate).not.toMatch(/^ {8}if:/m)
+  // This check must run after successful installation even when another static gate fails.
+  expect(seasonalGate.match(/^ {8}if:.*$/gm)).toEqual([`        if: \${{ !cancelled() && steps.install.outcome == 'success' }}`])
   expect(seasonalGate).toContain('node --test scripts/verify-feature-lab.test.mjs')
   // The complete fast suite already includes every Feature Lab component test.
   expect(verifyJob).not.toContain('run: npm run test:feature-lab')
@@ -399,7 +400,7 @@ it('starts development browser shards independently of frontend verification whi
   expect(qaScope('push', baseSha)).toEqual({ lanes: false, mobile: false, physics: false })
 })
 
-it('fails fast on frontend static errors before expensive tests and avoids a redundant typecheck', () => {
+it('reports independent frontend static failures before expensive tests and avoids a redundant typecheck', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const web = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
   const steps = ['npm ci', 'run: npm run typecheck', 'run: npm run lint', 'run: npm run verify:complexity',
@@ -413,6 +414,20 @@ it('fails fast on frontend static errors before expensive tests and avoids a red
   expect(web.match(/run: npm run typecheck/g)).toHaveLength(1)
   expect(web).not.toMatch(/^ +run: npm run build[ \t]*$/m)
   expect(web).not.toContain('continue-on-error')
+  const independentCondition = `        if: \${{ !cancelled() && steps.install.outcome == 'success' }}`
+  const verificationSteps = web.split(/\n {6}- /)
+  expect(verificationSteps.find(step => step.includes('run: npm ci'))).toContain('id: install')
+  const independentChecks = ['run: npm run typecheck', 'run: npm run lint', 'run: npm run verify:complexity',
+    'scripts/verify-standards.test.mjs', 'npm run verify:ui --', 'npm run verify:feature-lab']
+  for (const check of independentChecks) {
+    const step = verificationSteps.find(candidate => candidate.includes(check)) ?? ''
+    expect(step.match(/^ {8}if:.*$/gm), check).toEqual([independentCondition])
+  }
+  for (const check of ['npm run qa:race:test', 'npm run qa:optimize:test', 'npm run test:fast', 'npm run test:ai:matrix', 'npx --no-install vite build']) {
+    const step = verificationSteps.find(candidate => candidate.includes(check)) ?? ''
+    expect(step, check).not.toBe('')
+    expect(step, check).not.toMatch(/^ {8}if:/m)
+  }
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
   expect(scripts.build).toBe('npm run typecheck && vite build')
 })

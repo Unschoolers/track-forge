@@ -23,6 +23,8 @@
     "verify": "npm run verify:ui && npm test && npm run lint && npm run verify:complexity && npm run build",
     "verify:ui": "node scripts/verify-ui-material.mjs",
     "verify:complexity": "node scripts/verify-complexity.mjs",
+    "verify:cognitive": "node qa/code-quality/cognitive.mjs",
+    "verify:standards": "node scripts/verify-standards.mjs",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "qa:race": "node qa/race-analysis/cli.mjs",

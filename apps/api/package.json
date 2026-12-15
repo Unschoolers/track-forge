@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-track-validator.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run src",
     "verify": "npm run build && npm test",
     "backfill:track-discovery": "npm run build && node scripts/backfill-track-discovery.mjs",
