@@ -137,6 +137,7 @@ describe('race rendering contracts', () => {
       moveTo: () => undefined,
       lineTo: () => undefined,
       strokePath: () => undefined,
+      strokeCircle: () => undefined,
       fillStyle: () => undefined,
       fillCircle: () => undefined,
     }
