@@ -5,6 +5,7 @@ import type { CloudProgressPort, CupBoardContext } from '@/application/progressi
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
+import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 
 function rankedEntries(result: CupLeaderboard) {
   let rank = 0
@@ -69,6 +70,81 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
   return () => controller.abort()
 }
 
+const PODIUM = { first: 1, second: 2, third: 3 } as const
+const boardWeekFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+})
+
+function podiumTone(rank: number | undefined): string {
+  switch (rank) {
+    case PODIUM.first: return 'gold'
+    case PODIUM.second: return 'silver'
+    case PODIUM.third: return 'bronze'
+    default: return 'field'
+  }
+}
+
+function rankHeadline(rank: number | undefined, archived: boolean): string {
+  switch (rank) {
+    case PODIUM.first: return archived ? 'First place' : 'Cup leader'
+    case PODIUM.second: return 'Second place'
+    case PODIUM.third: return 'Third place'
+    default: return rank === undefined ? 'Your next challenge' : 'Keep climbing'
+  }
+}
+
+function rankFieldNote(result: CupLeaderboard, rank: number | undefined): string | undefined {
+  const total = result.totalPlayers
+  if (total === undefined) return undefined
+  if (total === 1 && rank === 1) return '1 racer · First to set a record'
+  const count = `${total.toLocaleString('en-US')} racers`
+  if (rank === undefined || total === 0) return count
+  const percentile = (rank / total * 100).toLocaleString('en-US', { maximumSignificantDigits: 3 })
+  return `${count} · Top ${percentile}%`
+}
+
+function rankShowcase(ownRank: number | undefined, archived: boolean): HTMLElement {
+  const rank = element('div', 'cup-rank-showcase')
+  if (ownRank === PODIUM.first) {
+    const crown = element('span', 'cup-rank-crown', '♛')
+    crown.setAttribute('aria-hidden', 'true')
+    rank.append(crown)
+  }
+  rank.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
+    element('strong', 'cup-rank-number', ownRank === undefined ? '—' : `#${ownRank.toLocaleString('en-US')}`),
+    element('strong', 'cup-rank-headline', rankHeadline(ownRank, archived)))
+  return rank
+}
+
+function rankMetric(label: string, value: string): HTMLElement {
+  const metric = element('div', 'cup-rank-metric')
+  metric.append(element('span', 'cup-format-note', label), element('strong', 'cup-rank-metric-value', value))
+  return metric
+}
+
+function rankBest(entry: CupBoardEntry): HTMLElement {
+  const identity = element('div', 'cup-rank-identity')
+  identity.append(createRacerPortrait(entry.name, entry.avatar), element('strong', 'cup-rank-player', entry.name))
+  const metrics = element('div', 'cup-rank-metrics')
+  metrics.append(rankMetric('Cup score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US')),
+    rankMetric('Best total time', formatRaceTime(entry.timeMs / 1000)))
+  const best = element('div', 'cup-rank-best')
+  best.append(identity, metrics)
+  return best
+}
+
+function racerCar(entry: CupBoardEntry): HTMLElement {
+  const car = element('small', 'cup-racer-car')
+  const image = element('img', 'cup-racer-car-art')
+  image.src = vehicleBitmapUrl(entry.car, false)
+  image.alt = ''
+  image.loading = 'lazy'
+  image.decoding = 'async'
+  image.addEventListener('error', () => { image.hidden = true }, { once: true })
+  car.append(image, ` · ${entry.car}`)
+  return car
+}
+
 /** Browse public boards. CupFlow owns result publication. */
 interface LeaderboardState {
   board: FixedCupBoard | typeof SOLO_WEEKLY_BOARD
@@ -93,8 +169,7 @@ interface LeaderboardSafetyCallbacks {
 export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, difficulty: DifficultyId,
   initialBoard: FixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD) {
   const root = createUiSurface('section', 'cup-leaderboard', 'dense')
-  root.append(element('h3', 'cup-lineup-heading', 'Global leaderboard'),
-    element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
+  root.append(element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
   const currentWeek = weeklyCupId(Date.now())
   const state: LeaderboardState = {
     board: initialBoard, level: difficulty, week: currentWeek, currentWeek,
@@ -125,7 +200,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     controls(false)
     void request()
   }
-  root.append(selection.boards, selection.levels, selection.weeklyLabel, selection.weekNav, standings.status,
+  root.append(selection.boards, selection.levels, selection.weekNav, standings.status,
     safety.safetyStatus, safety.safetyPanel, standings.personal, standings.topHeading, standings.rows,
     standings.nearbyHeading, standings.nearby, standings.more, selection.load, safety.communitySafety)
   reset()
@@ -144,11 +219,13 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
     boards.append(choice)
     return { value, choice }
   })
-  const weeklyLabel = element('p', 'modal-subtitle')
-  const weekNav = element('div', 'cup-track-actions')
-  const previousWeek = button('Previous week', 'cup-week-previous', () => { state.week -= 7; reset() }, 'button cup-secondary-action')
-  const nextWeek = button('Next week', 'cup-week-next', () => { state.week += 7; reset() }, 'button cup-secondary-action')
-  weekNav.append(previousWeek, nextWeek)
+  const weeklyLabel = element('p', 'cup-board-week-label')
+  const weekNav = element('div', 'cup-board-week-nav')
+  const previousWeek = button('‹', 'cup-week-previous', () => { state.week -= 7; reset() }, 'button cup-secondary-action')
+  const nextWeek = button('›', 'cup-week-next', () => { state.week += 7; reset() }, 'button cup-secondary-action')
+  previousWeek.setAttribute('aria-label', 'Previous week')
+  nextWeek.setAttribute('aria-label', 'Next week')
+  weekNav.append(previousWeek, weeklyLabel, nextWeek)
   const levels = element('div', 'cup-board-choices')
   levels.setAttribute('role', 'group')
   levels.setAttribute('aria-label', 'Cup difficulty')
@@ -180,10 +257,10 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
     nextWeek.disabled = busy || state.week >= state.currentWeek
     if (weekly && isWeeklyCupId(state.week)) {
       const info = weeklyCup(state.week)
-      weeklyLabel.textContent = `Week of ${new Date(info.startsAt).toISOString().slice(0, 10)} UTC${state.week === state.currentWeek ? ' · Active' : ' · Ended'}`
+      weeklyLabel.textContent = `Cup week · ${boardWeekFormat.format(info.startsAt)} UTC · ${state.week === state.currentWeek ? 'Active' : 'Ended'}`
     }
   }
-  return { boards, levels, weeklyLabel, weekNav, load, controls }
+  return { boards, levels, weekNav, load, controls }
 }
 
 function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgressPort | undefined, showEntrySafety: (entry: CupBoardEntry, trigger: HTMLButtonElement) => void) {
@@ -191,22 +268,23 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
   status.setAttribute('role', 'status')
   const rows = element('ol', 'cup-track-list')
   rows.setAttribute('aria-label', 'World Cup top 25')
-  const personal = createUiSurface('section', 'cup-personal-rank')
+  const personal = createUiSurface('section', 'cup-personal-rank', 'artwork')
   personal.setAttribute('aria-live', 'polite')
   const nearby = element('ol', 'cup-track-list')
   nearby.setAttribute('aria-label', 'Racers near your rank')
   const nearbyHeading = element('h3', 'cup-lineup-heading', 'Near your rank')
-  const topHeading = element('h3', 'cup-lineup-heading', 'Global leaders')
+  const topHeading = element('h3', 'cup-lineup-heading', 'World standings')
   const more = element('details', 'cup-board-more')
   const remaining = element('ol', 'cup-track-list')
   remaining.setAttribute('aria-label', 'Remaining top 25')
   more.append(element('summary', 'cup-format-note', 'More standings · Top 25'), remaining)
   function rowFor(entry: CupBoardEntry, rank: number) {
     const row = element('li', `cup-track-row${entry.mine ? ' cup-rank-own' : ''}`)
+    row.dataset.podium = podiumTone(rank)
     const identity = element('span', 'cup-track-name')
     const name = `${rank.toLocaleString('en-US')}. ${entry.name}${entry.mine ? ' (You)' : ''}`
     identity.title = name
-    identity.append(element('span', 'cup-racer-name', name), element('small', 'cup-racer-car', ` · ${entry.car}`))
+    identity.append(element('span', 'cup-racer-name', name), racerCar(entry))
     const metrics = element('span', 'cup-lineup-count')
     metrics.append(element('span', 'cup-racer-score', `${cupPerformanceScore(entry.timeMs).toLocaleString('en-US')} score`),
       element('span', 'cup-racer-time', ` · ${formatRaceTime(entry.timeMs / 1000)}`))
@@ -233,18 +311,18 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
     renderPersonalRank(result, ranked)
     topHeading.hidden = rows.hidden = !result.entries.length
     more.hidden = remaining.childElementCount === 0
-    status.textContent = result.entries.length ? '' : 'No published results yet. Be the first!'
+    status.textContent = result.entries.length || result.personalBest ? '' : 'No published results yet. Be the first!'
   }
   function renderPersonalRank(result: CupLeaderboard, ranked: ReturnType<typeof rankedEntries>) {
     const ownRank = personalRank(result, ranked)
     personal.hidden = false
-    personal.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
-      element('strong', 'cup-rank-number', ownRank === undefined ? '—' : `#${ownRank.toLocaleString('en-US')}`))
-    if (result.totalPlayers !== undefined) personal.append(element('p', 'cup-format-note',
-      'Out of ' + result.totalPlayers.toLocaleString('en-US') + ' racers' +
-      (ownRank !== undefined && result.totalPlayers > 0 ? ` · Top ${(ownRank / result.totalPlayers * 100).toLocaleString('en-US', { maximumSignificantDigits: 3 })}%` : '')))
+    personal.dataset.podium = podiumTone(ownRank)
+    const archived = isWeeklyCupBoard(state.board) && state.week !== state.currentWeek
+    personal.append(rankShowcase(ownRank, archived))
+    if (result.personalBest) personal.append(rankBest(result.personalBest))
+    const field = rankFieldNote(result, ownRank)
+    if (field) personal.append(element('p', 'cup-format-note', field))
     if (result.personalBest) {
-      personal.append(element('p', 'cup-format-note', `Your best: ${cupPerformanceScore(result.personalBest.timeMs).toLocaleString('en-US')} score · ${formatRaceTime(result.personalBest.timeMs / 1000)}`))
       if (ownRank === undefined) personal.append(element('p', 'cup-format-note', 'Worldwide rank unavailable until the server is updated.'))
       if (result.neighbors?.length && ownRank !== undefined) {
         nearbyHeading.hidden = nearby.hidden = false
@@ -257,6 +335,7 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
     rows.replaceChildren()
     remaining.replaceChildren()
     personal.replaceChildren()
+    delete personal.dataset.podium
     nearby.replaceChildren()
     personal.hidden = nearby.hidden = nearbyHeading.hidden = topHeading.hidden = rows.hidden = more.hidden = true
     more.open = false

@@ -15,7 +15,7 @@ it('loads automatically, shows own best, and never exposes a publication action'
   const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
   expect(cloud.cupLeaderboard).toHaveBeenCalledTimes(1)
   expect(cloud.publishCupResult).not.toHaveBeenCalled()
-  await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best: 12,500 score'))
+  await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-metrics')?.textContent).toContain('Cup score12,500'))
   expect(panel.element.querySelector('[data-action="cup-board-publish"]')).toBeNull()
   expect(cloud.publishCupResult).not.toHaveBeenCalled()
   expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
@@ -59,7 +59,7 @@ it('allows retry after a failed read without exposing result mutations', async (
     const retry = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')
     expect(retry?.hidden).toBe(false)
     retry?.click()
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best:'))
+    await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-metrics')?.textContent).toContain('Cup score'))
     expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
     expect(withdraw).not.toHaveBeenCalled()
   } finally { panel.cleanup() }
@@ -288,8 +288,8 @@ it('renders static earned portraits, preserves full long names and falls back on
   })) } as unknown as CloudProgressPort
   const panel = createCupLeaderboardPanel(cloud, 'normal', 'classic-v1')
   try {
-    await vi.waitFor(() => expect(panel.element.querySelectorAll('.cup-leaderboard-avatar')).toHaveLength(2))
-    const portraits = panel.element.querySelectorAll<HTMLElement>('.cup-leaderboard-avatar')
+    await vi.waitFor(() => expect(panel.element.querySelectorAll('.cup-track-row .cup-leaderboard-avatar')).toHaveLength(2))
+    const portraits = panel.element.querySelectorAll<HTMLElement>('.cup-track-row .cup-leaderboard-avatar')
     const picture = portraits[0]?.querySelector('img')
     expect(picture?.getAttribute('src')).toBe(racerPortrait('blue', 'Legendary'))
     expect(picture?.getAttribute('src')).not.toBe(racerArtwork('blue', 'Legendary'))
@@ -338,4 +338,42 @@ it('opens the advanced board and still browses its predecessor before nominal ro
     panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
     await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week))
   } finally { panel.cleanup(); vi.useRealTimers() }
+})
+
+it.each([
+  { rank: 1, tone: 'gold', headline: 'Cup leader' },
+  { rank: 2, tone: 'silver', headline: 'Second place' },
+  { rank: 3, tone: 'bronze', headline: 'Third place' },
+  { rank: 27, tone: 'field', headline: 'Keep climbing' },
+])('presents rank $rank with its own championship identity', async ({ rank, tone, headline }) => {
+  const row = { name: 'JulienQC', car: 'green' as const, points: 30, timeMs: 116916, mine: true }
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({
+    ranking: CUP_RANKING, entries: [], personalBest: row, personalRank: rank, totalPlayers: 30,
+  })) } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'normal')
+  try {
+    await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-headline')?.textContent).toBe(headline))
+    const hero = panel.element.querySelector<HTMLElement>('.cup-personal-rank')
+    expect(hero?.dataset.podium).toBe(tone)
+    expect(hero?.textContent).toContain(`#${rank}`)
+    expect(hero?.textContent).toContain('JulienQC')
+    expect(hero?.textContent).toContain('8,553')
+    expect(hero?.textContent).toContain('01:56.916')
+    expect(Boolean(hero?.querySelector('.cup-rank-crown'))).toBe(rank === 1)
+  } finally { panel.cleanup() }
+})
+
+it('celebrates the first racer without a misleading top 100 percent label', async () => {
+  const row = { name: 'Solo', car: 'green' as const, points: 30, timeMs: 80000, mine: true }
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({
+    ranking: CUP_RANKING, entries: [row], personalBest: row, personalRank: 1, totalPlayers: 1,
+  })) } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'normal')
+  try {
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('First to set a record'))
+    expect(panel.element.textContent).not.toContain('Top 100%')
+    expect(panel.element.querySelector('.cup-track-row')?.getAttribute('data-podium')).toBe('gold')
+    expect(panel.element.querySelector('.cup-racer-car-art')?.getAttribute('src')).toBeTruthy()
+    expect(panel.element.querySelector('[data-action="cup-week-previous"]')?.getAttribute('aria-label')).toBe('Previous week')
+  } finally { panel.cleanup() }
 })
