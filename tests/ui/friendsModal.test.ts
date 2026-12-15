@@ -13,10 +13,13 @@ it('requires an explicit friend acceptance and refreshes the accepted list', asy
   const challenge = vi.fn()
   const modal = createFriendsModal({ list, act, challenge, find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
   const find = (action: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
-  await vi.waitFor(() => expect(find(`friend-accept-${id}`)?.disabled).toBe(false))
+  await vi.waitFor(() => expect(find('friends-refresh')?.disabled).toBe(false))
+  find('friends-tab-requests')?.click()
+  expect(find(`friend-accept-${id}`)).not.toBeNull()
   expect(find(`friend-challenge-${id}`)).toBeNull()
   find(`friend-accept-${id}`)?.click()
-  await vi.waitFor(() => expect(find(`friend-challenge-${id}`)?.disabled).toBe(false))
+  await vi.waitFor(() => expect(find('friends-refresh')?.disabled).toBe(false))
+  find('friends-tab-friends')?.click()
   expect(act).toHaveBeenCalledExactlyOnceWith(id, 'accept', expect.any(AbortSignal))
   find(`friend-challenge-${id}`)?.click()
   expect(challenge).toHaveBeenCalledWith(expect.objectContaining({ id, state: 'accepted' }))
@@ -47,6 +50,8 @@ it.each([
   const lookup = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce('Fwenk')
   const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: lookup, request: vi.fn(), current: () => true }, vi.fn())
   try {
+    await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>('[data-action="friends-add"]')?.disabled).toBe(false))
+    modal.element.querySelector<HTMLButtonElement>('[data-action="friends-add"]')?.click()
     const input = modal.element.querySelector<HTMLInputElement>('#friend-search-name')
     const search = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-find"]')
     const request = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-request"]')
@@ -75,9 +80,9 @@ it('prioritizes accepted racers and hides management actions behind a disclosure
   try {
     await vi.waitFor(() => expect(find(`friend-more-${accepted.id}`)?.disabled).toBe(false))
     const rows = [...modal.element.querySelectorAll('.friends-row')]
-    expect(rows.map(row => row.querySelector('.inbox-title')?.textContent)).toEqual(['Fwenk', 'MaxRacer'])
+    expect(rows.map(row => row.querySelector('.inbox-title')?.textContent)).toEqual(['Fwenk'])
     expect(rows[0]?.querySelector('.friends-avatar')?.textContent).toBe('F')
-    expect(modal.element.textContent).toContain('My friends (1)')
+    expect(modal.element.textContent).toContain('Friends (1)')
     const more = find(`friend-more-${accepted.id}`)
     const panel = find(`friend-block-${accepted.id}`)?.closest<HTMLElement>('.friends-secondary')
     expect(panel?.hidden).toBe(true)
@@ -85,11 +90,11 @@ it('prioritizes accepted racers and hides management actions behind a disclosure
     more?.click()
     expect(panel?.hidden).toBe(false)
     expect(more?.getAttribute('aria-expanded')).toBe('true')
-    find(`friend-more-${incoming.id}`)?.click()
-    expect(panel?.hidden).toBe(true)
-    expect(more?.getAttribute('aria-expanded')).toBe('false')
+    find('friends-tab-requests')?.click()
+    expect(find(`friend-more-${incoming.id}`)).not.toBeNull()
+    find('friends-tab-friends')?.click()
     expect(act).not.toHaveBeenCalled()
-    more?.click()
+    find(`friend-more-${accepted.id}`)?.click()
     find(`friend-remove-${accepted.id}`)?.click()
     await vi.waitFor(() => expect(act).toHaveBeenCalledExactlyOnceWith(accepted.id, 'remove', expect.any(AbortSignal)))
   } finally { modal.dispose() }
@@ -143,29 +148,118 @@ it('refreshes activity on foreground without polling or updating a disposed dial
   }
 })
 
-it('keeps Add a friend labeled and available in the fixed modal footer', async () => {
+it('opens a modal exact-name search and returns to friends', async () => {
   const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
   document.body.append(modal.element)
   try {
+    await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>('[data-action="friends-add"]')?.disabled).toBe(false))
+    modal.element.querySelector<HTMLButtonElement>('[data-action="friends-add"]')?.click()
     const input = modal.element.querySelector<HTMLInputElement>('#friend-search-name')
     const addButton = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-find"]')
     await vi.waitFor(() => expect(input?.disabled).toBe(false))
-    expect(input?.closest('.modal-footer')).not.toBeNull()
-    expect(input?.labels?.[0]?.textContent).toBe('Add a friend')
+    expect(input?.closest('[role=dialog]')?.getAttribute('aria-label')).toBe('Add a friend')
+    expect(input?.labels?.[0]?.textContent).toBe('Exact player name')
     expect(addButton?.disabled).toBe(true)
-    input?.focus()
     expect(document.activeElement).toBe(input)
+    modal.element.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()
+    expect(input?.isConnected).toBe(false)
+    expect(document.activeElement?.getAttribute('data-action')).toBe('friends-add')
   } finally { modal.dispose(); modal.element.remove() }
 })
 
-it('places the saved ghost requirement with the accepted friends list when challenges are unavailable', async () => {
+it.each([
+  ['account', 'Friend challenges are unavailable for your account.'],
+  ['track', 'Choose a personal or downloaded track to challenge a friend.'],
+  ['ghost', 'Challenge requires your own saved ghost. Finish a race on this track first.'],
+] as const)('explains the %s challenge restriction with the accepted friends list', async (challengeUnavailableReason, message) => {
   const accepted: Friend = { id: 'd4311ce9-984a-4f0a-9158-1e7b91a0b307', name: 'Fwenk', state: 'accepted' }
-  const modal = createFriendsModal({ list: async () => [accepted], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  const modal = createFriendsModal({ list: async () => [accepted], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true, challengeUnavailableReason }, vi.fn())
   try {
     await vi.waitFor(() => expect(modal.element.querySelector('.friends-row')).not.toBeNull())
     const row = modal.element.querySelector('.friends-row')
     const requirement = row?.nextElementSibling
-    expect(requirement?.textContent).toBe('Challenge requires a saved ghost. Choose a track with one to start a challenge.')
+    expect(requirement?.textContent).toBe(message)
     expect(row?.querySelector('[data-action^="friend-challenge-"]')).toBeNull()
+  } finally { modal.dispose() }
+})
+
+it('shows requests without counting sent requests in the badge', async () => {
+  const outgoing: Friend = { id: 'e4311ce9-984a-4f0a-9158-1e7b91a0b307', name: 'SentRacer', state: 'outgoing' }
+  const modal = createFriendsModal({ list: async () => [incoming, outgoing], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  try {
+    const requests = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-tab-requests"]')
+    await vi.waitFor(() => expect(requests?.querySelector('.friends-badge')?.textContent).toBe('1'))
+    expect(requests?.getAttribute('aria-pressed')).toBe('false')
+    requests?.click()
+    expect(requests?.getAttribute('aria-pressed')).toBe('true')
+    expect([...modal.element.querySelectorAll('.friends-list h3.setup-label')].map(node => node.textContent)).toEqual(['Received', 'Sent'])
+    expect(modal.element.querySelectorAll('.friends-row')).toHaveLength(2)
+  } finally { modal.dispose() }
+})
+
+it('keeps the requests view available when both groups are empty', async () => {
+  const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  try {
+    const requests = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-tab-requests"]')
+    await vi.waitFor(() => expect(requests?.disabled).toBe(false))
+    expect(requests?.querySelector('.friends-badge')).toBeNull()
+    requests?.click()
+    expect(modal.element.querySelectorAll('.friends-list .inbox-description')).toHaveLength(2)
+  } finally { modal.dispose() }
+})
+
+async function openInvite(find: (name: string, signal: AbortSignal) => Promise<string>) {
+  const items: Friend[] = []
+  const request = vi.fn(async (name: string) => { items.push({ id, name, state: 'outgoing' }) })
+  const modal = createFriendsModal({ list: async () => items, act: vi.fn(), find, request, current: () => true }, vi.fn())
+  const button = (key: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="friends-${key}"]`)
+  await vi.waitFor(() => expect(button('add')?.disabled).toBe(false))
+  button('add')?.click()
+  const input = modal.element.querySelector('input')
+  if (!input) throw new Error('Missing exact name field')
+  input.value = '  apexfox  '
+  input.dispatchEvent(new Event('input'))
+  button('find')?.click()
+  return { modal, request, input, button }
+}
+
+it('requires explicit confirmation of the current match, then displays the pending request without a badge', async () => {
+  const lookup = vi.fn(async () => 'ApexFox')
+  const { modal, request, button, input } = await openInvite(lookup)
+  try {
+    await vi.waitFor(() => expect(button('request')?.disabled).toBe(false))
+    expect(lookup).toHaveBeenCalledWith('apexfox', expect.any(AbortSignal))
+    expect(request).not.toHaveBeenCalled()
+    button('change')?.click()
+    expect(button('request')?.hidden).toBe(true)
+    expect(input.value).toBe('ApexFox')
+    expect(modal.element.querySelector('.friend-match')?.textContent).toBe('')
+    button('find')?.click()
+    await vi.waitFor(() => expect(button('request')?.disabled).toBe(false))
+    button('request')?.click()
+    button('request')?.click()
+    await vi.waitFor(() => expect(modal.element.textContent).toContain('Friend request sent to ApexFox.'))
+    expect(request).toHaveBeenCalledOnce()
+    expect(request).toHaveBeenCalledWith('ApexFox', expect.any(AbortSignal))
+    expect(button('tab-requests')?.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.element.querySelector('.friends-badge')).toBeNull()
+    expect(modal.element.querySelector('.friends-row')?.textContent).toContain('Request pending')
+  } finally { modal.dispose() }
+})
+
+it('consumes Android Back during lookup, ignores the late match and keeps the roster', async () => {
+  let resolve: (name: string) => void = () => undefined
+  const lookup = vi.fn((_name: string, _signal: AbortSignal) => new Promise<string>(done => { resolve = done }))
+  const { modal, request, button } = await openInvite(lookup)
+  try {
+    const event = new Event('trackforge:android-back', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(lookup.mock.calls[0]?.[1].aborted).toBe(true)
+    resolve('ApexFox')
+    await Promise.resolve()
+    expect(button('request')).toBeNull()
+    expect(button('add')?.disabled).toBe(false)
+    expect(request).not.toHaveBeenCalled()
   } finally { modal.dispose() }
 })

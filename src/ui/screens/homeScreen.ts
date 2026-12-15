@@ -1,3 +1,4 @@
+import { createSocialIcon } from '@/ui/components/socialIcon'
 import { createHomeHeroIcon, createHomeNavigationIcon, type HomeNavigationIconKind } from '@/ui/components/homeNavigationIcon'
 import { createCareerShortcut } from '@/ui/components/careerShortcut'
 import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
@@ -99,7 +100,7 @@ function appendHomeShortcuts(header: HTMLElement, state: AppSnapshot, actions: H
     updateInboxShortcut(shortcut, actions.unreadInbox ?? 0)
     shortcuts.append(shortcut)
   }
-  if (actions.friends) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8'))
+  if (actions.friends) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, createSocialIcon('friends')))
   const optionsShortcut = element('div', 'home-quest-shortcut')
   optionsShortcut.append(createHeaderIcon('Options', 'options', actions.options, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z', '-1 0 26 28'))
   const syncBadge = element('span', 'home-sync-badge')
@@ -211,11 +212,15 @@ function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: 
   footer.append(play, navigationDock)
 }
 
-function createHeaderIcon(label: string, actionId: string, invoke: () => void, iconPath: string, viewBox = '0 0 24 24'): HTMLButtonElement {
+function createHeaderIcon(label: string, actionId: string, invoke: () => void, iconPath: string | SVGSVGElement, viewBox = '0 0 24 24'): HTMLButtonElement {
   const action = createMenuAction(label, actionId, invoke)
   action.classList.add('tf-menu-icon-action')
   action.setAttribute('aria-label', label)
   action.title = label
+  if (typeof iconPath !== 'string') {
+    action.replaceChildren(iconPath)
+    return action
+  }
   const ns = 'http://www.w3.org/2000/svg'
   const icon = document.createElementNS(ns, 'svg')
   icon.setAttribute('viewBox', viewBox)

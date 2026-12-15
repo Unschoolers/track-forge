@@ -1,3 +1,4 @@
+import { appendTrackMarker } from '@/ui/components/trackSummary'
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
@@ -159,21 +160,10 @@ function createFlyoverOverview(track: Track, geometry: TrackGeometry): HTMLEleme
   overview.removeAttribute('aria-hidden')
   overview.setAttribute('role', 'img')
   overview.setAttribute('aria-label', `Track map of ${track.name}; green marks the start and orange marks checkpoints`)
-  const marker = (x: number, y: number, label: string, kind: string) => {
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
-    circle.setAttribute('cx', String(x))
-    circle.setAttribute('cy', String(y))
-    circle.setAttribute('r', String(Math.max(geometry.path.totalLength * .004, 2)))
-    circle.setAttribute('class', `race-overview-marker ${kind}`)
-    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
-    title.textContent = label
-    circle.append(title)
-    overview.append(circle)
-  }
-  marker(geometry.start.position.x, geometry.start.position.y, 'Start', 'start')
+  appendTrackMarker(overview, geometry, geometry.start.position, 'Start', 'start')
   resolveRecoveryCheckpoints(geometry.path, track.recoveryCheckpoints).forEach((index, i) => {
     const point = geometry.path.points[index]
-    if (point) marker(point.x, point.y, `Checkpoint ${i + 1}`, 'checkpoint')
+    if (point) appendTrackMarker(overview, geometry, point, `Checkpoint ${i + 1}`, 'checkpoint')
   })
   const legend = element('div', 'race-overview-legend')
   const legendMarker = (label: string, kind: string) => {

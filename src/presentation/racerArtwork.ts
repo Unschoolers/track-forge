@@ -33,13 +33,18 @@ export function racerPortrait(car: CarId, rarity?: RacerCardRarity): string {
 }
 
 /** One account-wide display racer, independent of the car being driven. */
-export function menuRacer(progress: { readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection; readonly avatarRewards?: readonly AvatarReward[] } | null | undefined): { car: CarId; artwork: string } | undefined {
+export function menuRacerAvatar(progress: { readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection; readonly avatarRewards?: readonly AvatarReward[] } | null | undefined): { car: CarId; rarity: RacerCardRarity } | undefined {
   const selected = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])
   if (!selected) return undefined
   const { car, outfitId } = selected
   const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
     ?? progress?.avatarRewards?.find(reward => reward.outfitId === outfitId)?.rarity
-  return rarity ? { car, artwork: racerArtwork(car, rarity) } : undefined
+  return rarity ? { car, rarity } : undefined
+}
+
+export function menuRacer(progress: Parameters<typeof menuRacerAvatar>[0]): { car: CarId; artwork: string } | undefined {
+  const avatar = menuRacerAvatar(progress)
+  return avatar ? { car: avatar.car, artwork: racerArtwork(avatar.car, avatar.rarity) } : undefined
 }
 
 export function equippedRacerRank(car: CarId, progress: {

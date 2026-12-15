@@ -89,6 +89,33 @@ function setup(
 }
 
 describe('DomUiHost', () => {
+  it.each([
+    { allowed: false, seeded: false, message: 'Friend challenges are unavailable for your account.' },
+    { allowed: true, seeded: true, message: 'Choose a personal or downloaded track to challenge a friend.' },
+    { allowed: true, seeded: false, message: 'Challenge requires your own saved ghost. Finish a race on this track first.' },
+  ])('explains unavailable friend challenges (allowed=$allowed, seeded=$seeded)', async ({ allowed, seeded, message }) => {
+    const currentTrack = { ...track, ...(seeded ? { origin: 'seeded' as const } : {}) }
+    const state: AppSnapshot = { ...snapshot('home'), currentTrack, tracks: [currentTrack], overlay: { type: 'friends' } }
+    const account: CloudAccount = {
+      userId: 'player', friendsAllowed: true, trackChallengesAllowed: allowed,
+      progress: { ledger: newQuestLedger(0), ownedOutfits: [], equippedOutfits: {}, revision: 1, legacyImported: false },
+    }
+    const cloudProgress: CloudProgressPort = {
+      snapshot: () => account, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
+      equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(),
+      friends: async () => [{ id: 'friend', name: 'Fwenk', state: 'accepted' }],
+      findFriend: vi.fn(), requestFriend: vi.fn(), actOnFriend: vi.fn(), sendTrackChallenge: vi.fn(),
+    }
+    const root = document.createElement('div')
+    const port: UiControllerPort = { snapshot: () => state, dispatch: vi.fn(), subscribe: vi.fn(() => () => undefined) }
+    const host = new DomUiHost(root, port, { ...createUiRuntime(), cloudProgress })
+    host.mount()
+    try {
+      await vi.waitFor(() => expect(root.querySelector('.friends-list')?.textContent).toContain(message))
+      expect(root.querySelector('[data-action^="friend-challenge-"]')).toBeNull()
+    } finally { host.destroy() }
+  })
+
   it('updates the gear sync badge without rebuilding Home and opens Profile for a failure', () => {
     let account: CloudAccount | undefined
     let info: CloudSyncInfo = { enabled: true, busy: false, lastAttempt: null, lastSuccess: null,
