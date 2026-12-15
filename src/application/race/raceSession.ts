@@ -802,6 +802,7 @@ export class RaceSession implements RaceSessionPort {
         lap: player?.lap ?? 0,
         totalLaps: state.totalLaps,
         currentLapTime: this.timing.currentLap(elapsed),
+        lastLapTime: this.timing.lastLap,
         bestLapTime: this.timing.bestLap,
         ghostGap: this.timing.gap,
       }

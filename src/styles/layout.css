@@ -50,7 +50,13 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .editor-menu-environment { display: grid; gap: .35rem; }
 .editor-actions { position: absolute; right: max(.75rem, env(safe-area-inset-right)); bottom: var(--editor-track-actions-bottom); display: flex; gap: .4rem; }
 .race-controls { --race-control-gap: .5rem; position: absolute; right: max(.75rem, env(safe-area-inset-right)); bottom: max(.75rem, env(safe-area-inset-bottom)); left: max(.75rem, env(safe-area-inset-left)); display: flex; gap: var(--race-control-gap); container-type: inline-size; }
-.race-hud { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: .35rem; padding: .45rem max(.5rem, env(safe-area-inset-right)) .45rem max(.5rem, env(safe-area-inset-left)); }
+.race-hud { grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 6px; padding: .45rem max(.5rem, env(safe-area-inset-right)) .45rem max(.5rem, env(safe-area-inset-left)); }
+.race-position { justify-self: start; }
+@media (orientation: portrait) {
+  .race-hud { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 50px; column-gap: 0; align-items: stretch; }
+  .race-position { justify-self: stretch; }
+  .race-pause { justify-self: end; }
+}
 .race-controls { justify-content: space-between; align-items: end; }
 .race-controls[data-hand='right'] { flex-direction: row-reverse; }
 .race-steering { min-width: 0; }

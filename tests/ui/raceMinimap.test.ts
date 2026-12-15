@@ -201,17 +201,17 @@ describe('race minimap', () => {
 			minimap.element.querySelector('[data-map-heading]'),
 			'heading indicator',
 		)
-		const startX = Number(heading.getAttribute('x1'))
-		const startY = Number(heading.getAttribute('y1'))
-		const eastX = Number(heading.getAttribute('x2'))
-		const eastY = Number(heading.getAttribute('y2'))
-		expect(eastX).toBeGreaterThan(startX)
-		expect(eastY).toBe(startY)
+		const translation = `translate(${Number(marker.getAttribute('cx')).toFixed(2)} ${Number(marker.getAttribute('cy')).toFixed(2)})`
+		expect(heading.getAttribute('d')).toBe('M 1,-3 L 10,0 L 1,3 Z')
+		expect(heading.getAttribute('transform')).toBe(
+			`${translation} rotate(0.00)`,
+		)
 
 		updatePlayer(Math.PI / 2)
 		expect(minimap.element.querySelector('[data-map-heading]')).toBe(heading)
-		expect(Number(heading.getAttribute('x2'))).toBeCloseTo(startX)
-		expect(Number(heading.getAttribute('y2'))).toBeGreaterThan(eastY)
+		expect(heading.getAttribute('transform')).toBe(
+			`${translation} rotate(90.00)`,
+		)
 
 		updatePlayer(Number.NaN)
 		expect(heading.getAttribute('visibility')).toBe('hidden')
@@ -221,6 +221,26 @@ describe('race minimap', () => {
 
 		minimap.update({ ...base, state: null }, [])
 		expect(minimap.element.querySelector('[data-map-heading]')).toBeNull()
+	})
+
+	it('draws the route outline behind the same cached track geometry', () => {
+		const minimap = createRaceMinimap()
+		const base = snapshot()
+		minimap.update(base, [])
+		const outline = requiredElement(
+			minimap.element.querySelector('[data-kind="route-outline"]'),
+			'route outline',
+		)
+		const route = requiredElement(
+			minimap.element.querySelector('[data-kind="route"]'),
+			'route',
+		)
+		expect(outline.getAttribute('d')).toBe(route.getAttribute('d'))
+		expect(outline.nextElementSibling).toBe(route)
+		minimap.update(base, [])
+		expect(minimap.element.querySelector('[data-kind="route-outline"]')).toBe(
+			outline,
+		)
 	})
 
 	it('adds a cached finish marker to a circuit with an authored start index', () => {

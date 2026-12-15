@@ -12,7 +12,7 @@ const MAX_ROUTE_POINTS = 512
 interface MapPoint extends Vector2 {}
 interface Marker {
 	readonly node: SVGCircleElement
-	readonly heading?: SVGLineElement
+	readonly heading?: SVGPathElement
 	x: number
 	y: number
 }
@@ -83,7 +83,6 @@ export function createRaceMinimap(): {
 	const root = element('div', 'race-minimap')
 	root.hidden = true
 	let svg: SVGSVGElement | undefined
-	let route: SVGPathElement | undefined
 	let markerLayer: SVGGElement | undefined
 	let playerLayer: SVGGElement | undefined
 	let cachedPath: RoadPath | undefined
@@ -94,7 +93,6 @@ export function createRaceMinimap(): {
 	function clearMap(): void {
 		if (root.childNodes.length > 0) root.replaceChildren()
 		svg = undefined
-		route = undefined
 		markerLayer = undefined
 		playerLayer = undefined
 		cachedPath = undefined
@@ -103,12 +101,15 @@ export function createRaceMinimap(): {
 		markers.clear()
 	}
 
-	function prepare(state: NonNullable<RaceSessionSnapshot['state']>, runId: number | undefined): void {
+	function prepare(
+		state: NonNullable<RaceSessionSnapshot['state']>,
+		runId: number | undefined,
+	): void {
 		const path = state.path
-		const { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection } = createMinimapLayers(path, state.startPathIndex, state.reversed)
+		const { nextSvg, nextMarkerLayer, nextPlayerLayer, projection } =
+			createMinimapLayers(path, state.startPathIndex, state.reversed)
 		root.replaceChildren(nextSvg)
 		svg = nextSvg
-		route = nextRoute
 		markerLayer = nextMarkerLayer
 		playerLayer = nextPlayerLayer
 		cachedPath = path
@@ -149,7 +150,7 @@ export function createRaceMinimap(): {
 		}
 		if (!svg || path !== cachedPath || snapshot.runId !== cachedRunId)
 			prepare(state, snapshot.runId)
-		if (!svg || !route || !project) {
+		if (!svg || !project) {
 			setHidden(true)
 			return
 		}
@@ -161,7 +162,11 @@ export function createRaceMinimap(): {
 	return { element: root, update }
 }
 
-function createMinimapLayers(path: RoadPath, startIndex: number, reversed: boolean) {
+function createMinimapLayers(
+	path: RoadPath,
+	startIndex: number,
+	reversed: boolean,
+) {
 	const points = samplePoints(path.points)
 	const projection = points.length > 0 ? mapProjection(points) : undefined
 	const nextSvg = svgElement('svg')
@@ -186,12 +191,22 @@ function createMinimapLayers(path: RoadPath, startIndex: number, reversed: boole
 	nextMarkerLayer.setAttribute('aria-hidden', 'true')
 	const nextPlayerLayer = svgElement('g')
 	nextPlayerLayer.setAttribute('aria-hidden', 'true')
-	nextSvg.append(nextRoute)
-	const finish = path.closed ? (Number.isInteger(startIndex) ? path.points[startIndex] : undefined)
-		: (reversed ? points[0] : points.at(-1))
-	if (finish && projection && finitePoint(finish)) nextSvg.append(createFinishMarker(projection(finish)))
+	const outline = svgElement('path')
+	outline.setAttribute('data-kind', 'route-outline')
+	outline.setAttribute('aria-hidden', 'true')
+	outline.setAttribute('d', nextRoute.getAttribute('d') ?? '')
+	nextSvg.append(outline, nextRoute)
+	const finish = path.closed
+		? Number.isInteger(startIndex)
+			? path.points[startIndex]
+			: undefined
+		: reversed
+			? points[0]
+			: points.at(-1)
+	if (finish && projection && finitePoint(finish))
+		nextSvg.append(createFinishMarker(projection(finish)))
 	nextSvg.append(nextMarkerLayer, nextPlayerLayer)
-	return { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection }
+	return { nextSvg, nextMarkerLayer, nextPlayerLayer, projection }
 }
 
 function createFinishMarker(point: MapPoint): SVGRectElement {
@@ -206,10 +221,15 @@ function createFinishMarker(point: MapPoint): SVGRectElement {
 	return flag
 }
 
-function createMinimapMarker(kind: string, markerLayer: SVGGElement, playerLayer: SVGGElement): Marker {
-	let heading: SVGLineElement | undefined
+function createMinimapMarker(
+	kind: string,
+	markerLayer: SVGGElement,
+	playerLayer: SVGGElement,
+): Marker {
+	let heading: SVGPathElement | undefined
 	if (kind === 'player') {
-		heading = svgElement('line')
+		heading = svgElement('path')
+		heading.setAttribute('d', 'M 1,-3 L 10,0 L 1,3 Z')
 		heading.setAttribute('data-kind', 'heading')
 		heading.setAttribute('data-map-heading', '')
 		heading.setAttribute('aria-hidden', 'true')
@@ -229,7 +249,11 @@ function createMinimapMarker(kind: string, markerLayer: SVGGElement, playerLayer
 	return { node, ...(heading ? { heading } : {}), x: NaN, y: NaN }
 }
 
-function positionMinimapMarker(marker: Marker, mapped: MapPoint, angle?: number): void {
+function positionMinimapMarker(
+	marker: Marker,
+	mapped: MapPoint,
+	angle?: number,
+): void {
 	if (mapped.x !== marker.x) {
 		setAttributeIfChanged(marker.node, 'cx', mapped.x.toFixed(2))
 		marker.x = mapped.x
@@ -243,19 +267,12 @@ function positionMinimapMarker(marker: Marker, mapped: MapPoint, angle?: number)
 		setAttributeIfChanged(marker.heading, 'visibility', 'hidden')
 		return
 	}
-	const headingLength = 8
-	const endX = Math.max(
-		0,
-		Math.min(VIEW_SIZE, mapped.x + Math.cos(angle) * headingLength),
+	const degrees = (angle * 180) / Math.PI
+	setAttributeIfChanged(
+		marker.heading,
+		'transform',
+		`translate(${mapped.x.toFixed(2)} ${mapped.y.toFixed(2)}) rotate(${degrees.toFixed(2)})`,
 	)
-	const endY = Math.max(
-		0,
-		Math.min(VIEW_SIZE, mapped.y + Math.sin(angle) * headingLength),
-	)
-	setAttributeIfChanged(marker.heading, 'x1', mapped.x.toFixed(2))
-	setAttributeIfChanged(marker.heading, 'y1', mapped.y.toFixed(2))
-	setAttributeIfChanged(marker.heading, 'x2', endX.toFixed(2))
-	setAttributeIfChanged(marker.heading, 'y2', endY.toFixed(2))
 	setAttributeIfChanged(marker.heading, 'visibility', 'visible')
 }
 
@@ -264,7 +281,12 @@ function updateMinimapMarkers(
 	nearby: readonly GhostPose[],
 	ghost: RaceSessionSnapshot['ghost'],
 	markers: Map<string, Marker>,
-	updateMarker: (key: string, kind: string, point: Vector2, angle?: number) => void,
+	updateMarker: (
+		key: string,
+		kind: string,
+		point: Vector2,
+		angle?: number,
+	) => void,
 ): void {
 	const present = new Set<string>()
 	for (const vehicle of state.vehicles) {

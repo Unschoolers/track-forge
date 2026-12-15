@@ -48,6 +48,7 @@ export interface RaceTelemetry {
   readonly lap: number
   readonly totalLaps: number
   readonly currentLapTime?: number | null
+  readonly lastLapTime?: number | null
   readonly bestLapTime?: number | null
   readonly ghostGap?: number | null
 }

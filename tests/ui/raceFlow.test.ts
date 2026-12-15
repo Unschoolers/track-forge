@@ -462,6 +462,15 @@ describe('race UI flow', () => {
     expect(root.querySelector('.race-lap-line')?.textContent).toBe('PROGRESS 50%')
   })
 
+  it('marks the current lap and switches to distance for a single circuit', () => {
+    const { root, updateRace } = setupHud()
+    const meter = requiredElement(root, '.race-progress-meter')
+    expect(Array.from(meter.children, node => node.className)).toEqual(['complete', 'current', 'pending'])
+    updateRace(raceSnapshot({ totalLaps: 1, lap: 0, routeProgress: .42 }))
+    expect(root.querySelector('.race-lap-line')?.textContent).toBe('PROGRESS 42%')
+    expect(requiredElement(root, '.race-progress-meter i').style.width).toBe('42%')
+  })
+
   it('highlights fresh splits without inventing a reference time', () => {
     const { root, updateRace } = setupHud()
     const split = requiredElement(root, '[data-race-split]')
