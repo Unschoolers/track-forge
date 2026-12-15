@@ -137,13 +137,17 @@ describe('race rendering contracts', () => {
       moveTo: () => undefined,
       lineTo: () => undefined,
       strokePath: () => undefined,
+      strokeCircle: () => undefined,
       fillStyle: () => undefined,
       fillCircle: () => undefined,
     }
     const checkpoints = [4, 12]
     renderRecoveryCheckpoints(graphics as never, path, checkpoints, undefined, 12)
 
-    expect(widths).toEqual([5, 11])
+    expect(widths).toEqual([3, 7])
+    widths.length = 0
+    renderRecoveryCheckpoints(graphics as never, path, checkpoints, 2, 12)
+    expect(widths.filter((_, index) => index % 2 === 0)).toEqual([3, 3])
   })
 
   it('separates and softens a vehicle shadow as airborne clearance increases', () => {

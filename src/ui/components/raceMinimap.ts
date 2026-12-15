@@ -6,7 +6,7 @@ import { element } from '@/ui/dom'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const VIEW_SIZE = 100
-const MAP_PADDING = 8
+const MAP_PADDING = 6
 const MAX_ROUTE_POINTS = 512
 
 interface MapPoint extends Vector2 {}
@@ -103,8 +103,9 @@ export function createRaceMinimap(): {
 		markers.clear()
 	}
 
-	function prepare(path: RoadPath, runId: number | undefined): void {
-		const { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection } = createMinimapLayers(path)
+	function prepare(state: NonNullable<RaceSessionSnapshot['state']>, runId: number | undefined): void {
+		const path = state.path
+		const { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection } = createMinimapLayers(path, state.startPathIndex, state.reversed)
 		root.replaceChildren(nextSvg)
 		svg = nextSvg
 		route = nextRoute
@@ -147,7 +148,7 @@ export function createRaceMinimap(): {
 			return
 		}
 		if (!svg || path !== cachedPath || snapshot.runId !== cachedRunId)
-			prepare(path, snapshot.runId)
+			prepare(state, snapshot.runId)
 		if (!svg || !route || !project) {
 			setHidden(true)
 			return
@@ -160,7 +161,7 @@ export function createRaceMinimap(): {
 	return { element: root, update }
 }
 
-function createMinimapLayers(path: RoadPath) {
+function createMinimapLayers(path: RoadPath, startIndex: number, reversed: boolean) {
 	const points = samplePoints(path.points)
 	const projection = points.length > 0 ? mapProjection(points) : undefined
 	const nextSvg = svgElement('svg')
@@ -185,8 +186,24 @@ function createMinimapLayers(path: RoadPath) {
 	nextMarkerLayer.setAttribute('aria-hidden', 'true')
 	const nextPlayerLayer = svgElement('g')
 	nextPlayerLayer.setAttribute('aria-hidden', 'true')
-	nextSvg.append(nextRoute, nextMarkerLayer, nextPlayerLayer)
+	nextSvg.append(nextRoute)
+	const finish = path.closed ? (Number.isInteger(startIndex) ? path.points[startIndex] : undefined)
+		: (reversed ? points[0] : points.at(-1))
+	if (finish && projection && finitePoint(finish)) nextSvg.append(createFinishMarker(projection(finish)))
+	nextSvg.append(nextMarkerLayer, nextPlayerLayer)
 	return { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection }
+}
+
+function createFinishMarker(point: MapPoint): SVGRectElement {
+	const flag = svgElement('rect')
+	flag.setAttribute('data-kind', 'finish')
+	flag.setAttribute('aria-hidden', 'true')
+	flag.setAttribute('x', (point.x - 3).toFixed(2))
+	flag.setAttribute('y', (point.y - 3).toFixed(2))
+	flag.setAttribute('width', '6')
+	flag.setAttribute('height', '6')
+	flag.setAttribute('rx', '1')
+	return flag
 }
 
 function createMinimapMarker(kind: string, markerLayer: SVGGElement, playerLayer: SVGGElement): Marker {
@@ -204,7 +221,7 @@ function createMinimapMarker(kind: string, markerLayer: SVGGElement, playerLayer
 	node.setAttribute('aria-hidden', 'true')
 	node.setAttribute(
 		'r',
-		kind === 'player' ? '3.4' : kind === 'ghost' ? '2.7' : '2.4',
+		kind === 'player' ? '4' : kind === 'ghost' ? '2.7' : '2.4',
 	)
 	const layer = kind === 'player' ? playerLayer : markerLayer
 	if (heading) layer.append(heading)

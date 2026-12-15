@@ -223,6 +223,17 @@ describe('race minimap', () => {
 		expect(minimap.element.querySelector('[data-map-heading]')).toBeNull()
 	})
 
+	it('adds a cached finish marker to a circuit with an authored start index', () => {
+		const minimap = createRaceMinimap()
+		const base = snapshot()
+		const state = { ...raceState(base), startPathIndex: 0 }
+		minimap.update({ ...base, state }, [])
+		const finish = minimap.element.querySelector('[data-kind="finish"]')
+		expect(finish).not.toBeNull()
+		minimap.update({ ...base, state }, [])
+		expect(minimap.element.querySelector('[data-kind="finish"]')).toBe(finish)
+	})
+
 	it('preserves open routes and hides the map without state', () => {
 		const minimap = createRaceMinimap()
 		const closed = snapshot()

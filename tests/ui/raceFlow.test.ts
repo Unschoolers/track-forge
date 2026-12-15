@@ -446,6 +446,42 @@ describe('race UI flow', () => {
     }
   })
 
+  it('keeps the timer groups stable and labels lap versus route progress', () => {
+    const { root, updateRace } = setupHud()
+    const clock = requiredElement(root, '[data-race-time]')
+    const whole = requiredElement(clock, '.race-number-main')
+    const fraction = requiredElement(clock, '.race-number-suffix')
+    expect(whole.textContent).toBe('01:05')
+    expect(fraction.textContent).toBe('.432')
+    expect(root.querySelector('.race-lap-line')?.textContent).toBe('LAP 2/3')
+    expect(root.querySelector('[data-action="pause"]')?.getAttribute('aria-label')).toBe('Pause race')
+    updateRace(raceSnapshot({ elapsed: 66.01, routeKind: 'point-to-point', routeProgress: .5 }))
+    expect(clock.querySelector('.race-number-main')).toBe(whole)
+    expect(clock.querySelector('.race-number-suffix')).toBe(fraction)
+    expect(clock.textContent).toBe('01:06.010')
+    expect(root.querySelector('.race-lap-line')?.textContent).toBe('PROGRESS 50%')
+  })
+
+  it('highlights fresh splits without inventing a reference time', () => {
+    const { root, updateRace } = setupHud()
+    const split = requiredElement(root, '[data-race-split]')
+    const latestSplit = { lap: 1, gate: 2, time: 10 }
+    updateRace(raceSnapshot({ elapsed: 10.1, latestSplit }))
+    expect(split.dataset.splitTone).toBe('recent')
+    const ghost = (ghostGap: number, elapsed: number): RaceSessionSnapshot => ({
+      ...raceSnapshot({ elapsed, latestSplit, ghostGap }),
+      setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'ghost' },
+      ghostTime: 90,
+    })
+    updateRace(ghost(-.2, 10.1))
+    expect(split.dataset.splitTone).toBe('ahead')
+    expect(root.querySelector('[data-race-ghost-gap]')?.getAttribute('data-gap-tone')).toBe('ahead')
+    updateRace(ghost(.3, 10.2))
+    expect(split.dataset.splitTone).toBe('behind')
+    updateRace(ghost(.3, 11))
+    expect(split.dataset.splitTone).toBe('')
+  })
+
   it('keeps the hidden boost action disabled outside boost practice', () => {
     const { root, controls } = setupHud()
     const boost = root.querySelector<HTMLButtonElement>('button[data-action="boost"]')
@@ -723,6 +759,7 @@ describe('race UI flow', () => {
     pad.dispatchEvent(pointer('pointermove', 1, 198))
     expect(controls.snapshot().steering).toBeGreaterThan(0.25)
     expect(controls.snapshot().steering).toBeLessThan(0.4)
+    expect(root.querySelector('.race-controls')?.hasAttribute('data-steering-learned')).toBe(true)
     pad.dispatchEvent(pointer('pointermove', 1, 246))
     expect(controls.snapshot().steering).toBe(1)
     expect(indicator.style.transform).toBe('rotate(100deg)')
@@ -740,6 +777,7 @@ describe('race UI flow', () => {
     updateRace(raceSnapshot())
     expect(controls.snapshot().steering).toBe(0)
     expect(indicator.style.transform).toBe('rotate(0deg)')
+    expect(root.querySelector('.race-controls')?.hasAttribute('data-steering-learned')).toBe(true)
   })
 
   it('hands off overlapping steering touches and brakes only on the brake button', () => {
