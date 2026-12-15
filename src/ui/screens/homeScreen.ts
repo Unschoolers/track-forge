@@ -1,9 +1,13 @@
-import { createHomeNavigationIcon, type HomeNavigationIconKind } from '@/ui/components/homeNavigationIcon'
+import { createHomeHeroIcon, createHomeNavigationIcon, type HomeNavigationIconKind } from '@/ui/components/homeNavigationIcon'
 import { createCareerShortcut } from '@/ui/components/careerShortcut'
 import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
 import type { AvatarPlacement } from '@/application/avatarPlacement'
 import { createAvatarSticker } from '@/ui/components/avatarSticker'
 import { menuRacer, equippedRacerRank } from '@/presentation/racerArtwork'
+import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { createRaceIcon } from '@/ui/components/raceIcon'
+import type { CarId } from '@/domain/model'
 import { pendingQuestRewards } from '@/domain/progression/quests'
 import { cupTrackIds, cupRoundCount, cupDisplayName, unfinishedCup } from '@/application/race/circuitCup'
 import type { AppSnapshot } from '@/application/appState'
@@ -107,28 +111,76 @@ function appendHomeShortcuts(header: HTMLElement, state: AppSnapshot, actions: H
   header.append(shortcuts)
 }
 
-function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: HomeActions): void {
-  const primaryDock = createMenuDock('Race')
-  primaryDock.classList.add('home-primary-dock')
-  if (state.raceAgainTrackName) {
-    const label = `Race again · ${state.raceAgainTrackName}`
-    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, 'primary')
-    raceAgain.setAttribute('aria-label', label)
-    raceAgain.replaceChildren(
-      element('span', 'home-race-again-label', 'Race again'),
-      element('span', 'home-race-again-track', state.raceAgainTrackName),
-    )
-    primaryDock.append(raceAgain)
+type HomeCupTheme = { readonly car?: CarId; readonly subtitle: string }
+
+function homeCupTheme(state: AppSnapshot, now: number): HomeCupTheme {
+  const menu = state.weeklyCupMenu
+  if (menu?.status === 'ready') {
+    const configuration = menu.configuration
+    const window = configuration.effectiveWindow ?? configuration.snapshot
+    if (now >= window.startsAt && now < window.endsAt) {
+      return { car: configuration.snapshot.car, subtitle: cupDisplayTitle(configuration) }
+    }
   }
-  primaryDock.append(createMenuAction(state.raceAgainTrackName ? 'Choose track' : 'Race', 'race', actions.race, state.raceAgainTrackName ? 'secondary' : 'primary'))
+  const week = weeklyCupId(now)
+  if (state.quests?.source === 'cloud') {
+    const car = state.quests.ledger.weekly.id === week ? state.quests.featuredPaintCar : undefined
+    return car ? { car, subtitle: 'Weekly prizes' } : { subtitle: 'Weekly prizes' }
+  }
+  if (!isWeeklyCupId(week)) return { subtitle: 'Weekly prizes' }
+  const cup = weeklyCup(week)
+  return { car: cup.car, subtitle: cup.title }
+}
+
+function createHomeRaceAction(state: AppSnapshot, actions: HomeActions): HTMLButtonElement {
+  const trackName = state.raceAgainTrackName
+  const label = trackName ? 'Race again' : 'Race'
+  const race = createMenuAction(label, trackName ? 'race-again' : 'race', trackName ? actions.raceAgain : actions.race, 'primary')
+  race.classList.add('home-hero-action', 'home-hero-race')
+  race.setAttribute('aria-label', trackName ? `${label} · ${trackName}` : label)
+  race.replaceChildren(
+    createHomeHeroIcon('race'),
+    element('span', 'home-hero-title home-race-again-label', label),
+    element('span', 'home-hero-subtitle home-race-again-track', trackName ?? 'Choose your circuit'),
+  )
+  return race
+}
+
+function createHomeCupAction(state: AppSnapshot, open: () => void): HTMLButtonElement {
+  const theme = homeCupTheme(state, Date.now())
+  const cup = createMenuAction('Cup', 'arcade-cup', open)
+  cup.classList.add('home-hero-action', 'home-hero-cup')
+  if (theme.car) cup.dataset.featuredCar = theme.car
+  cup.setAttribute('aria-label', 'Cup')
+  cup.replaceChildren(
+    createHomeHeroIcon('cup'),
+    element('span', 'home-hero-title', 'Cup'),
+    element('span', 'home-hero-subtitle', theme.subtitle),
+  )
+  return cup
+}
+
+function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: HomeActions): void {
+  const primaryDock = createMenuDock('Race and Cup')
+  primaryDock.classList.add('home-primary-dock')
+  primaryDock.append(createHomeRaceAction(state, actions))
+  if (actions.cup) primaryDock.append(createHomeCupAction(state, actions.cup))
 
   // Layout-only grouping of compact controls. The individual actions own their lenses.
   const play = createUiSurface('section', 'home-play', 'dense')
   play.setAttribute('aria-label', 'Play')
   play.append(primaryDock)
   const modes = element('div', 'home-play-modes')
-  if (actions.cup) modes.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
-  if (actions.nearby) modes.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
+  if (state.raceAgainTrackName) {
+    const choose = createMenuAction('Choose track', 'race', actions.race)
+    choose.prepend(createRaceIcon('curated', 'home-navigation-icon'))
+    modes.append(choose)
+  }
+  if (actions.nearby) {
+    const multiplayer = createMenuAction('Multiplayer', 'nearby', actions.nearby)
+    multiplayer.prepend(createRaceIcon('nearby', 'home-navigation-icon'))
+    modes.append(multiplayer)
+  }
   if (modes.childElementCount) play.append(modes)
   const checkpoint = unfinishedCup(state.cupProgress?.checkpoint)
   if (checkpoint && actions.resumeCup) {
