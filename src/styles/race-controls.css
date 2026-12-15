@@ -1,0 +1,30 @@
+.race-controls { --steer-button-size: 64px; --steer-button-width: calc(var(--steer-button-size) * 1.125); --pedal-size: 6.875rem; --drive-rim: #bacbd647; --drive-surface: #15232de8; --drive-depth: inset 0 1px #ffffff25, inset 0 -3px 5px #0005, 0 3px 8px #0004; }
+.race-controls[data-size='large'] { --steer-button-size: 72px; --pedal-size: 7.5rem; }
+.steering-pad { position: relative; font-size: 1.6rem; width: 4.75em; height: 4.75em; margin: 0 .4rem; border-radius: 50%; touch-action: none; }
+.steering-buttons { display: none; }
+.race-controls[data-layout='buttons'] .steering-buttons { display: flex; }
+.steer-button { flex: none; width: var(--steer-button-width); height: min(calc(var(--steer-button-size) * 2), 40svh); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--drive-surface); border-color: var(--drive-rim); box-shadow: var(--drive-depth); color: var(--color-text); font-size: 1.4rem; touch-action: none; }
+.steer-button.pressed { background: var(--color-accent); color: white; }
+.steering-wheel, .steering-wheel-indicator { position: absolute; inset: .2em; pointer-events: none; }
+.steering-wheel { rotate: var(--wheel-angle, 0deg); background: url('../assets/hud/steering-wheel.svg') center / contain no-repeat; }
+.steering-wheel-indicator { transform: rotate(0deg); }
+.steering-wheel-dot { position: absolute; top: .05em; left: 50%; width: .25em; height: .42em; border-radius: 2px; translate: -50% 0; background: linear-gradient(#ffad34, #c96912); }
+.steering-wheel-center { display: none; }
+.brake-button, .throttle-button { width: var(--fitted-pedal-size, var(--pedal-size)); height: var(--fitted-pedal-size, var(--pedal-size)); border-radius: 50%; border: 2px solid #ff5262; background: linear-gradient(150deg, #56606bd9, #181c24e0 45%, #090e16ee); box-shadow: inset 0 1px #ffffff35, inset 0 -3px 5px #0005, 0 3px 8px #0006; color: #fffaf3; touch-action: none; font-family: var(--race-display); font-size: min(1.65rem, calc(var(--fitted-pedal-size, var(--pedal-size)) * .235)); font-weight: 800; font-style: italic; letter-spacing: .045em; transition: color 100ms ease, border-color 100ms ease; }
+.boost-button { width: calc(var(--fitted-pedal-size, var(--pedal-size)) * .72); min-height: 44px; border-radius: 999px; border-color: #ffd45c99; background: #4a3c18; color: #ffe391; font-size: .75rem; touch-action: none; }
+.boost-button:disabled { opacity: .55; }
+.race-boost-meter { position: relative; display: flex; align-items: center; width: var(--fitted-pedal-size, var(--pedal-size)); height: 1.05rem; overflow: hidden; border: 1px solid #ffd45c99; border-radius: 999px; background: #17191c; }
+.race-boost-fill { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left center; background: linear-gradient(90deg, #e29634, #ffe477); }
+.race-boost-status { position: relative; z-index: 1; width: 100%; color: white; font-size: .56rem; font-weight: 900; line-height: 1; text-align: center; text-shadow: 0 1px 2px #000; }
+.race-boost-meter[data-phase='ready'] { box-shadow: 0 0 .55rem #ffe47788; }
+.race-boost-meter[data-phase='active'] { border-color: #fff; box-shadow: 0 0 .8rem #ff9d38; }
+.throttle-button { border-color: #65d995; }
+.throttle-button[hidden] { display: none; }
+.throttle-button.pressed { background: #238954; border-color: #b5ffce; color: white; }
+.brake-button.pressed { box-shadow: inset 0 0 15px #ff596c, 0 0 12px #ff394b99; background: #a6354d; border-color: #ffd2db; color: white; }
+.recover-button { width: 3.25rem; height: 3.25rem; padding: 0; border: 1px solid #888; border-radius: 50%; background: linear-gradient(145deg, #393e43ed, #10131be8); box-shadow: var(--drive-depth); color: #fffaf3; font-size: 0; line-height: 1; touch-action: manipulation; }
+.recover-button::before { content: ''; display: block; margin: auto; width: 26px; height: 26px; background: url('../assets/hud/recover.svg') center / contain no-repeat; }
+@media (max-width: 400px), (max-height: 320px) {
+  .race-controls { --steer-button-size: 52px; --pedal-size: 5rem; }
+  .race-controls[data-size='large'] { --steer-button-size: 60px; --pedal-size: 5.3125rem; }
+}

@@ -1,3 +1,4 @@
+import { formatRaceTime } from '@/ui/format'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 
 const POSITION_CHANGE_HOLD_MS = 600
@@ -58,10 +59,10 @@ class RaceHudPositionTracker {
 	}
 }
 
-function positionAnnouncement(positionChange: ConfirmedPositionChange, vehicleCount: number): RaceHudAnnouncement {
+function positionAnnouncement(positionChange: ConfirmedPositionChange): RaceHudAnnouncement {
 	const { position: nextPosition, gained } = positionChange
 	const count = Math.abs(gained)
-	const detail = `${count} PLACE${count === 1 ? '' : 'S'} ${gained > 0 ? 'GAINED' : 'LOST'} · P${nextPosition}/${vehicleCount}`
+	const detail = `${count} PLACE${count === 1 ? '' : 'S'} ${gained > 0 ? 'GAINED' : 'LOST'}`
 	return gained > 0
 		? {
 			label: nextPosition === 1 ? 'YOU OWN THE FRONT' : 'NICE MOVE',
@@ -71,7 +72,18 @@ function positionAnnouncement(positionChange: ConfirmedPositionChange, vehicleCo
 		: { label: 'FIGHT BACK', title: 'YOU GOT PASSED!', detail, kind: 'loss', duration: 1400 }
 }
 
-/** Owns the timing transitions for final-lap and confirmed-position announcements. */
+function lapAnnouncement({ lap, totalLaps, lastLapTime }: RaceSessionSnapshot['telemetry']): RaceHudAnnouncement {
+	const finalLap = lap + 1 === totalLaps
+	return {
+		label: finalLap ? 'FINAL LAP' : 'LAP COMPLETE',
+		title: finalLap ? 'FINAL LAP!' : `LAP ${lap + 1}`,
+		detail: lastLapTime == null ? `LAP ${lap + 1} / ${totalLaps}` : `LAST ${formatRaceTime(lastLapTime)}`,
+		kind: 'lap',
+		duration: finalLap ? 1450 : 1150,
+	}
+}
+
+/** Owns the timing transitions for lap and confirmed-position announcements. */
 export class RaceHudAnnouncements {
 	private readonly positions = new RaceHudPositionTracker()
 	private lastLap: number | null = null
@@ -91,23 +103,20 @@ export class RaceHudAnnouncements {
 		const canAnnouncePosition = telemetry.vehicleCount > 1 && Boolean(
 			((snapshot.setup?.mode ?? 'normal') === 'normal' || (nearby && telemetry.positionKnown))
 		)
-		const finalLap = racing && telemetry.routeKind !== 'point-to-point' && this.lastLap !== null &&
-			telemetry.lap > this.lastLap && telemetry.lap + 1 === telemetry.totalLaps
+		const lapCrossed = racing && telemetry.routeKind !== 'point-to-point' && this.lastLap !== null &&
+			telemetry.lap === this.lastLap + 1 && telemetry.lap < telemetry.totalLaps
 		const positionChange = this.positions.update(
-			telemetry.position, racing, canAnnouncePosition, now, now >= this.bannerUntil && !finalLap,
+			telemetry.position, racing, canAnnouncePosition, now, now >= this.bannerUntil && !lapCrossed,
 		)
 
 		let announcement: RaceHudAnnouncement | null = null
 		if (!racing) {
 			this.bannerUntil = 0
-		} else if (finalLap) {
-			announcement = {
-				label: 'THE DECIDING LAP', title: 'FINAL LAP!', detail: 'EVERY SECOND COUNTS',
-				kind: 'lap', duration: 1450,
-			}
+		} else if (lapCrossed) {
+			announcement = lapAnnouncement(telemetry)
 		} else if (positionChange && now >= this.bannerUntil) {
 			// Do not interrupt a visible animation; confirm only the rank that still holds.
-			announcement = positionAnnouncement(positionChange, telemetry.vehicleCount)
+			announcement = positionAnnouncement(positionChange)
 		}
 		if (announcement) this.bannerUntil = now + announcement.duration
 		this.lastLap = telemetry.lap

@@ -31,7 +31,8 @@ function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, con
   const checkpoint = createRaceHudCheckpoint(() => {
     if (raceSession.snapshot().state?.missedCheckpoint) recoverPlayer()
   })
-  screen.append(header.element, feedback.banner, feedback.slide, countdown.element,
+  header.element.append(feedback.banner)
+  screen.append(header.element, feedback.slide, countdown.element,
     checkpoint.element, checkpoint.announcement, controlView.element)
   const input = bindRaceHudControls(controlView, controls, () => state.preferences.steeringSensitivity)
   const fps = createRaceHudFps(header.fps, () => state.preferences.showFps === true)

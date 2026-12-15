@@ -802,6 +802,7 @@ export class RaceSession implements RaceSessionPort {
         lap: player?.lap ?? 0,
         totalLaps: state.totalLaps,
         currentLapTime: this.timing.currentLap(elapsed),
+        lastLapTime: this.timing.lastLap,
         bestLapTime: this.timing.bestLap,
         ghostGap: this.timing.gap,
       }
@@ -810,7 +811,9 @@ export class RaceSession implements RaceSessionPort {
   private snapshotRouteProgress(player: ReturnType<typeof rankVehicles>[number] | undefined, state: RaceState, routeKind: RouteKind): number {
     if (!player) return 0
     const progress = raceProgress(player, state.path.points.length, state.startPathIndex, state.reversed, routeKind)
-    return Math.max(0, Math.min(1, progress / Math.max(1, state.path.points.length - 1)))
+    // Ranking accumulates completed circuits. The HUD measures the current lap only.
+    const distance = routeKind === 'circuit' ? progress - player.lap * state.path.points.length : progress
+    return Math.max(0, Math.min(1, distance / Math.max(1, state.path.points.length - 1)))
   }
 
   private withoutPlayerFinish(state: RaceState): RaceState {

@@ -1,8 +1,10 @@
 import type { GhostPose } from '@/application/race/ghostReplay'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
-import type { Vector2 } from '@/domain/model'
+import { isCarId, type Vector2 } from '@/domain/model'
+import { CAR_SPECS } from '@/domain/config'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { element } from '@/ui/dom'
+import { setAttributeIfChanged, setHiddenIfChanged } from '@/ui/screens/raceHudDom'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const VIEW_SIZE = 100
@@ -12,7 +14,7 @@ const MAX_ROUTE_POINTS = 512
 interface MapPoint extends Vector2 {}
 interface Marker {
 	readonly node: SVGCircleElement
-	readonly heading?: SVGLineElement
+	readonly heading?: SVGPathElement
 	x: number
 	y: number
 }
@@ -68,22 +70,12 @@ function mapProjection(
 	})
 }
 
-function setAttributeIfChanged(
-	node: SVGElement,
-	name: string,
-	value: string,
-): void {
-	if (node.getAttribute(name) !== value) node.setAttribute(name, value)
-}
-
 export function createRaceMinimap(): {
 	readonly element: HTMLElement
 	update(snapshot: RaceSessionSnapshot, nearby: readonly GhostPose[]): void
 } {
 	const root = element('div', 'race-minimap')
 	root.hidden = true
-	let svg: SVGSVGElement | undefined
-	let route: SVGPathElement | undefined
 	let markerLayer: SVGGElement | undefined
 	let playerLayer: SVGGElement | undefined
 	let cachedPath: RoadPath | undefined
@@ -93,8 +85,6 @@ export function createRaceMinimap(): {
 
 	function clearMap(): void {
 		if (root.childNodes.length > 0) root.replaceChildren()
-		svg = undefined
-		route = undefined
 		markerLayer = undefined
 		playerLayer = undefined
 		cachedPath = undefined
@@ -103,12 +93,14 @@ export function createRaceMinimap(): {
 		markers.clear()
 	}
 
-	function prepare(state: NonNullable<RaceSessionSnapshot['state']>, runId: number | undefined): void {
+	function prepare(
+		state: NonNullable<RaceSessionSnapshot['state']>,
+		runId: number | undefined,
+	): void {
 		const path = state.path
-		const { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection } = createMinimapLayers(path, state.startPathIndex, state.reversed)
+		const { nextSvg, nextMarkerLayer, nextPlayerLayer, projection } =
+			createMinimapLayers(path, state.startPathIndex, state.reversed)
 		root.replaceChildren(nextSvg)
-		svg = nextSvg
-		route = nextRoute
 		markerLayer = nextMarkerLayer
 		playerLayer = nextPlayerLayer
 		cachedPath = path
@@ -122,14 +114,16 @@ export function createRaceMinimap(): {
 		kind: string,
 		point: Vector2,
 		angle?: number,
+		car?: unknown,
 	): void {
-		if (!svg || !markerLayer || !playerLayer || !project || !finitePoint(point))
+		if (!markerLayer || !playerLayer || !project || !finitePoint(point))
 			return
 		let marker = markers.get(key)
 		if (!marker) {
 			marker = createMinimapMarker(kind, markerLayer, playerLayer)
 			markers.set(key, marker)
 		}
+		updateMarkerColor(marker, kind, car)
 		positionMinimapMarker(marker, project(point), angle)
 	}
 
@@ -137,23 +131,20 @@ export function createRaceMinimap(): {
 		snapshot: RaceSessionSnapshot,
 		nearby: readonly GhostPose[],
 	): void {
-		const setHidden = (hidden: boolean): void => {
-			if (root.hidden !== hidden) root.hidden = hidden
-		}
 		const state = snapshot.state
 		const path = state?.path
 		if (!state || !path || path.points.length === 0) {
-			setHidden(true)
+			setHiddenIfChanged(root, true)
 			clearMap()
 			return
 		}
-		if (!svg || path !== cachedPath || snapshot.runId !== cachedRunId)
+		if (path !== cachedPath || snapshot.runId !== cachedRunId)
 			prepare(state, snapshot.runId)
-		if (!svg || !route || !project) {
-			setHidden(true)
+		if (!project) {
+			setHiddenIfChanged(root, true)
 			return
 		}
-		setHidden(false)
+		setHiddenIfChanged(root, false)
 
 		updateMinimapMarkers(state, nearby, snapshot.ghost, markers, updateMarker)
 	}
@@ -161,7 +152,17 @@ export function createRaceMinimap(): {
 	return { element: root, update }
 }
 
-function createMinimapLayers(path: RoadPath, startIndex: number, reversed: boolean) {
+function updateMarkerColor(marker: Marker, kind: string, car: unknown): void {
+	if (kind === 'player') return
+	if (isCarId(car)) setAttributeIfChanged(marker.node, 'style', `fill: ${CAR_SPECS[car].color}`)
+	else if (marker.node.hasAttribute('style')) marker.node.removeAttribute('style')
+}
+
+function createMinimapLayers(
+	path: RoadPath,
+	startIndex: number,
+	reversed: boolean,
+) {
 	const points = samplePoints(path.points)
 	const projection = points.length > 0 ? mapProjection(points) : undefined
 	const nextSvg = svgElement('svg')
@@ -186,30 +187,67 @@ function createMinimapLayers(path: RoadPath, startIndex: number, reversed: boole
 	nextMarkerLayer.setAttribute('aria-hidden', 'true')
 	const nextPlayerLayer = svgElement('g')
 	nextPlayerLayer.setAttribute('aria-hidden', 'true')
-	nextSvg.append(nextRoute)
-	const finish = path.closed ? (Number.isInteger(startIndex) ? path.points[startIndex] : undefined)
-		: (reversed ? points[0] : points.at(-1))
-	if (finish && projection && finitePoint(finish)) nextSvg.append(createFinishMarker(projection(finish)))
+	const outline = svgElement('path')
+	outline.setAttribute('data-kind', 'route-outline')
+	outline.setAttribute('aria-hidden', 'true')
+	outline.setAttribute('d', nextRoute.getAttribute('d') ?? '')
+	nextSvg.append(outline, nextRoute)
+	const finish = path.closed
+		? Number.isInteger(startIndex)
+			? path.points[startIndex]
+			: undefined
+		: reversed
+			? points[0]
+			: points.at(-1)
+	if (finish && projection && finitePoint(finish))
+		nextSvg.append(createFinishMarker(projection(finish)))
 	nextSvg.append(nextMarkerLayer, nextPlayerLayer)
-	return { nextSvg, nextRoute, nextMarkerLayer, nextPlayerLayer, projection }
+	return { nextSvg, nextMarkerLayer, nextPlayerLayer, projection }
 }
 
-function createFinishMarker(point: MapPoint): SVGRectElement {
-	const flag = svgElement('rect')
+function createFinishMarker(point: MapPoint): SVGGElement {
+	const flag = svgElement('g')
 	flag.setAttribute('data-kind', 'finish')
 	flag.setAttribute('aria-hidden', 'true')
-	flag.setAttribute('x', (point.x - 3).toFixed(2))
-	flag.setAttribute('y', (point.y - 3).toFixed(2))
-	flag.setAttribute('width', '6')
-	flag.setAttribute('height', '6')
-	flag.setAttribute('rx', '1')
+	flag.setAttribute(
+		'transform',
+		`translate(${point.x.toFixed(2)} ${point.y.toFixed(2)})`,
+	)
+	const background = svgElement('rect')
+	background.setAttribute('x', '-4')
+	background.setAttribute('y', '-3')
+	background.setAttribute('width', '8')
+	background.setAttribute('height', '6')
+	background.setAttribute('fill', '#fff')
+	background.setAttribute('stroke', '#111820')
+	background.setAttribute('stroke-width', '1')
+	flag.append(background)
+	for (const [x, y] of [
+		[-4, -3],
+		[0, -3],
+		[-2, 0],
+		[2, 0],
+	]) {
+		const square = svgElement('rect')
+		square.setAttribute('x', String(x))
+		square.setAttribute('y', String(y))
+		square.setAttribute('width', '2')
+		square.setAttribute('height', '3')
+		square.setAttribute('fill', '#111820')
+		flag.append(square)
+	}
 	return flag
 }
 
-function createMinimapMarker(kind: string, markerLayer: SVGGElement, playerLayer: SVGGElement): Marker {
-	let heading: SVGLineElement | undefined
+function createMinimapMarker(
+	kind: string,
+	markerLayer: SVGGElement,
+	playerLayer: SVGGElement,
+): Marker {
+	let heading: SVGPathElement | undefined
 	if (kind === 'player') {
-		heading = svgElement('line')
+		heading = svgElement('path')
+		heading.setAttribute('d', 'M 1,-4 L 13,0 L 1,4 Z')
 		heading.setAttribute('data-kind', 'heading')
 		heading.setAttribute('data-map-heading', '')
 		heading.setAttribute('aria-hidden', 'true')
@@ -229,7 +267,11 @@ function createMinimapMarker(kind: string, markerLayer: SVGGElement, playerLayer
 	return { node, ...(heading ? { heading } : {}), x: NaN, y: NaN }
 }
 
-function positionMinimapMarker(marker: Marker, mapped: MapPoint, angle?: number): void {
+function positionMinimapMarker(
+	marker: Marker,
+	mapped: MapPoint,
+	angle?: number,
+): void {
 	if (mapped.x !== marker.x) {
 		setAttributeIfChanged(marker.node, 'cx', mapped.x.toFixed(2))
 		marker.x = mapped.x
@@ -243,19 +285,12 @@ function positionMinimapMarker(marker: Marker, mapped: MapPoint, angle?: number)
 		setAttributeIfChanged(marker.heading, 'visibility', 'hidden')
 		return
 	}
-	const headingLength = 8
-	const endX = Math.max(
-		0,
-		Math.min(VIEW_SIZE, mapped.x + Math.cos(angle) * headingLength),
+	const degrees = (angle * 180) / Math.PI
+	setAttributeIfChanged(
+		marker.heading,
+		'transform',
+		`translate(${mapped.x.toFixed(2)} ${mapped.y.toFixed(2)}) rotate(${degrees.toFixed(2)})`,
 	)
-	const endY = Math.max(
-		0,
-		Math.min(VIEW_SIZE, mapped.y + Math.sin(angle) * headingLength),
-	)
-	setAttributeIfChanged(marker.heading, 'x1', mapped.x.toFixed(2))
-	setAttributeIfChanged(marker.heading, 'y1', mapped.y.toFixed(2))
-	setAttributeIfChanged(marker.heading, 'x2', endX.toFixed(2))
-	setAttributeIfChanged(marker.heading, 'y2', endY.toFixed(2))
 	setAttributeIfChanged(marker.heading, 'visibility', 'visible')
 }
 
@@ -264,7 +299,13 @@ function updateMinimapMarkers(
 	nearby: readonly GhostPose[],
 	ghost: RaceSessionSnapshot['ghost'],
 	markers: Map<string, Marker>,
-	updateMarker: (key: string, kind: string, point: Vector2, angle?: number) => void,
+	updateMarker: (
+		key: string,
+		kind: string,
+		point: Vector2,
+		angle?: number,
+		car?: unknown,
+	) => void,
 ): void {
 	const present = new Set<string>()
 	for (const vehicle of state.vehicles) {
@@ -276,13 +317,14 @@ function updateMinimapMarkers(
 			vehicle.player ? 'player' : 'vehicle',
 			vehicle,
 			vehicle.player ? vehicle.angle : undefined,
+			vehicle.car,
 		)
 	}
 	nearby.forEach((pose, index) => {
 		const key = `nearby:${index}`
 		if (!finitePoint(pose)) return
 		present.add(key)
-		updateMarker(key, 'nearby', pose)
+		updateMarker(key, 'nearby', pose, undefined, pose.car)
 	})
 	if (ghost && finitePoint(ghost)) {
 		present.add('ghost:saved')

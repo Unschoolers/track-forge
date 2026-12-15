@@ -1,6 +1,7 @@
 /** Gate times use the same cumulative fixed-step clock as replay frames. */
 export class LapTiming {
   readonly splits: number[] = []
+  lastLap: number | null = null
   bestLap: number | null = null
   gap: number | null = null
   private lapStart = 0
@@ -24,9 +25,9 @@ export class LapTiming {
     const reference = this.target?.[index]
     this.gap = this.valid && reference !== undefined ? elapsed - reference : null
     if (gate === this.gatesPerLap) {
-      if (this.lapValid) {
-        const duration = elapsed - this.lapStart
-        this.bestLap = this.bestLap === null ? duration : Math.min(this.bestLap, duration)
+      this.lastLap = this.lapValid ? elapsed - this.lapStart : null
+      if (this.lastLap !== null) {
+        this.bestLap = this.bestLap === null ? this.lastLap : Math.min(this.bestLap, this.lastLap)
       }
       this.lapStart = elapsed
       this.lapValid = true

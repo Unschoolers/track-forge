@@ -2,7 +2,7 @@ import type { AppSnapshot } from '@/application/appState'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
 import type { RaceVehicle } from '@/domain/race/raceState'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { bindRacePointer } from '@/phaser/input/racePointer'
 import { setAttributeIfChanged, setDisabledIfChanged, setHiddenIfChanged, setPressedIfChanged, setTextIfChanged } from './raceHudDom'
 
@@ -13,7 +13,7 @@ export function createRaceHudControls(preferences: Preferences, recoverPlayer: (
   controlsBar.dataset.layout = preferences.steeringLayout ?? 'drag'
   controlsBar.dataset.hand = preferences.steeringHand ?? 'left'
   controlsBar.dataset.size = preferences.controlSize ?? 'standard'
-  const steeringGroup = element('div', 'race-steering')
+  const steeringGroup = createUiSurface('div', 'race-steering', 'live')
   const steeringButtons = element('div', 'steering-buttons')
   const left = button('◀', 'steer-left', () => undefined, 'steer-button')
   const right = button('▶', 'steer-right', () => undefined, 'steer-button')
@@ -27,11 +27,8 @@ export function createRaceHudControls(preferences: Preferences, recoverPlayer: (
   steering.setAttribute('aria-valuemin', '-1')
   steering.setAttribute('aria-valuemax', '1')
   steering.setAttribute('aria-valuenow', '0')
-  const steeringThumb = element('i', 'steering-thumb')
-  steeringThumb.setAttribute('aria-hidden', 'true')
   const wheel = element('span', 'steering-wheel')
   wheel.setAttribute('aria-hidden', 'true')
-  wheel.append(steeringThumb, element('span', 'steering-wheel-spokes'), element('span', 'steering-wheel-hub'))
   const indicator = element('span', 'steering-wheel-indicator')
   indicator.setAttribute('aria-hidden', 'true')
   indicator.append(element('span', 'steering-wheel-dot'))
@@ -57,7 +54,9 @@ export function createRaceHudControls(preferences: Preferences, recoverPlayer: (
   const throttle = button('GAS', 'throttle', () => undefined, 'throttle-button')
   throttle.setAttribute('aria-label', 'Accelerate')
   const recover = button('RECOVER', 'recover', recoverPlayer, 'button recover-button')
-  const pedals = element('div', 'race-pedals')
+  recover.setAttribute('aria-label', 'Recover')
+  recover.title = 'Recover'
+  const pedals = createUiSurface('div', 'race-pedals', 'live')
   pedals.append(recover, boostControl, brake, throttle)
   const steeringHint = element('div', 'touch-steer-hint', '↔ DRAG TO STEER')
   steeringHint.setAttribute('aria-hidden', 'true')
@@ -140,8 +139,12 @@ export function bindRaceHudControls(view: ControlView, controls: RaceControlsPor
       view.element.setAttribute('data-steering-learned', '')
     }
     setAttributeIfChanged(steering, 'aria-valuenow', input.steering.toFixed(2))
-    const indicatorTransform = `rotate(${Math.round(input.steering * 10000) / 100}deg)`
-    if (indicator.style.transform !== indicatorTransform) indicator.style.transform = indicatorTransform
+    const wheelAngle = `${Math.round(input.steering * 10000) / 100}deg`
+    const indicatorTransform = `rotate(${wheelAngle})`
+    if (indicator.style.transform !== indicatorTransform) {
+      indicator.style.transform = indicatorTransform
+      steering.style.setProperty('--wheel-angle', wheelAngle)
+    }
     setPressedIfChanged(left, input.steering < 0)
     setPressedIfChanged(right, input.steering > 0)
     setPressedIfChanged(brake, input.braking)

@@ -21,18 +21,21 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   const positionValue = createHudNumber('race-position-value', '1', '/4')
   positionValue.element.dataset.racePosition = ''
   const positionLabel = element('span', 'label', 'POSITION')
-  position.append(positionValue.element, positionLabel)
-  if (raceSession.snapshot().setup?.previewSkin) position.append(element('span', 'label', 'ADMIN PREVIEW'))
+  const rank = element('div', 'race-rank')
+  rank.append(positionLabel, positionValue.element)
+  position.append(rank)
+  if (raceSession.snapshot().setup?.previewSkin) rank.append(element('span', 'label', 'ADMIN PREVIEW'))
   const minimap = createRaceMinimap()
-  const leftHud = element('div', 'race-hud-left')
-  leftHud.append(position, minimap.element)
 
-  const lap = createUiSurface('div', 'hud-card race-timing align-right', 'live')
+  const timing = createUiSurface('div', 'hud-card race-timing', 'live')
   const lapLabel = element('span', 'label', 'LAP ')
   const lapValue = element('strong', 'race-lap-value', '1/3')
   lapValue.dataset.raceLap = ''
   const lapLine = element('div', 'race-lap-line')
-  lapLine.append(lapLabel, lapValue)
+  const meter = element('span', 'race-progress-meter')
+  meter.setAttribute('aria-hidden', 'true')
+  lapLine.append(lapLabel, lapValue, meter)
+  position.append(lapLine)
   const timeValue = createHudNumber('race-clock', '00:00', '.000')
   timeValue.element.dataset.raceTime = ''
   const lapTimes = element('span', 'label')
@@ -44,11 +47,16 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   const nearbyRace = raceSession.snapshot().setup?.mode === 'nearby'
   const pause = button(nearbyRace ? '☰' : 'Ⅱ', 'pause', pauseRace, 'icon-button race-pause')
   pause.setAttribute('aria-label', nearbyRace ? 'Race menu' : 'Pause race')
-  position.append(gap)
-  lap.append(lapLine, timeValue.element, lapTimes, splitTime)
-  lap.append(fps)
-  hud.append(leftHud, pause, lap)
-  const renderRacePosition = (snapshot: RaceSessionSnapshot): void => {
+  rank.append(gap)
+  timing.append(element('span', 'label', 'RACE TIME'), timeValue.element, lapTimes, splitTime)
+  hud.append(position, timing, pause, minimap.element, fps)
+  const renderRacePosition = createPositionRenderer(positionValue, positionLabel, gap)
+  const renderRaceTiming = createTimingRenderer({ lapLabel, lapValue, meter, timeValue, lapTimes, splitTime })
+  return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming }
+}
+
+function createPositionRenderer(positionValue: ReturnType<typeof createHudNumber>, positionLabel: HTMLElement, gap: HTMLElement) {
+  return (snapshot: RaceSessionSnapshot): void => {
     const { setup, telemetry } = snapshot
     const mode = setup?.mode
     const nearby = mode === 'nearby'
@@ -68,12 +76,22 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
     setHiddenIfChanged(gap, !gap.textContent)
     setAttributeIfChanged(gap, 'data-gap-tone', ghostGapTone(ghostRace ? delta : null))
   }
-  const renderRaceTiming = (snapshot: RaceSessionSnapshot): void => {
+}
+
+function createTimingRenderer(view: {
+  lapLabel: HTMLElement
+  lapValue: HTMLElement
+  meter: HTMLElement
+  timeValue: ReturnType<typeof createHudNumber>
+  lapTimes: HTMLElement
+  splitTime: HTMLElement
+}) {
+  const { lapLabel, lapValue, meter, timeValue, lapTimes, splitTime } = view
+  return (snapshot: RaceSessionSnapshot): void => {
     const { telemetry } = snapshot
     const openRoute = telemetry.routeKind === 'point-to-point'
     const ghostRace = isGhostRace(snapshot)
-    setTextIfChanged(lapLabel, openRoute ? 'PROGRESS ' : 'LAP ')
-    setTextIfChanged(lapValue, raceProgressLabel(snapshot))
+    updateProgress(snapshot, lapLabel, lapValue, meter)
     timeValue.update(formatRaceTime(telemetry.elapsed), '.')
     const bestLap = telemetry.bestLapTime
     setTextIfChanged(lapTimes, openRoute || bestLap == null || ghostRace ? '' : `BEST ${formatRaceTime(bestLap)}`)
@@ -85,7 +103,6 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
       telemetry.elapsed >= split.time && telemetry.elapsed - split.time < RECENT_SPLIT_SECONDS
     setAttributeIfChanged(splitTime, 'data-split-tone', recent ? ghostGapTone(ghostRace ? telemetry.ghostGap : null, 'recent') : '')
   }
-  return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming }
 }
 
 /** Keep digit groups mounted while the timer and rank change. */
@@ -106,12 +123,27 @@ function ghostGapTone(delta: number | null | undefined, fallback = ''): string {
   return delta < 0 ? 'ahead' : 'behind'
 }
 
-function raceProgressLabel(snapshot: RaceSessionSnapshot): string {
-  const { telemetry } = snapshot
-  if (telemetry.routeKind === 'point-to-point') {
-    return `${Math.round(Math.max(0, Math.min(1, telemetry.routeProgress ?? 0)) * ROUTE_PROGRESS_PERCENT)}%`
+function updateProgress({ telemetry }: RaceSessionSnapshot, label: HTMLElement, value: HTMLElement, meter: HTMLElement): void {
+  const byDistance = telemetry.routeKind === 'point-to-point' || telemetry.totalLaps === 1
+  const current = Math.min(telemetry.lap + 1, telemetry.totalLaps)
+  const fraction = Math.max(0, Math.min(1, telemetry.routeProgress ?? 0))
+  const percent = Math.round(fraction * ROUTE_PROGRESS_PERCENT)
+  const text = byDistance ? `${percent}%` : `${current}/${telemetry.totalLaps}`
+  setTextIfChanged(label, byDistance ? 'PROGRESS ' : 'LAP ')
+  if (byDistance) {
+    if (value.textContent === text && meter.childElementCount) return
+    setTextIfChanged(value, text)
+    if (meter.childElementCount !== 1) meter.replaceChildren(element('i', 'complete'))
+    const fill = meter.firstElementChild
+    if (fill instanceof HTMLElement) fill.style.width = text
+    return
   }
-  return `${Math.min(telemetry.lap + 1, telemetry.totalLaps)}/${telemetry.totalLaps}`
+  const fill = `${percent}%`
+  if (meter.style.getPropertyValue('--lap-fill') !== fill) meter.style.setProperty('--lap-fill', fill)
+  if (value.textContent === text && meter.childElementCount) return
+  setTextIfChanged(value, text)
+  meter.replaceChildren(...Array.from({ length: telemetry.totalLaps }, (_, index) =>
+    element('i', index + 1 === current ? 'current' : index < current ? 'complete' : 'pending')))
 }
 
 function latestSplitLabel(snapshot: RaceSessionSnapshot, openRoute: boolean): string {
