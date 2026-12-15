@@ -143,3 +143,79 @@
 .racer-portrait[data-rarity='Rare'] { border-color: #d4ecff; }
 .racer-portrait[data-rarity='Super Rare'] { border-color: #d6a8ff; }
 .racer-portrait[data-rarity='Legendary'] { border-color: #ffe096; }
+
+
+/* Fullscreen collectible inspection shares the original card, foil and tilt.
+   Static rarity illumination is artwork, not a second optical surface. */
+.racer-reveal[data-fullscreen='true'] {
+  --viewer-glow: #74b2eb;
+  min-width: 0;
+  min-height: 0;
+  align-content: center;
+  gap: .65rem;
+  padding: .25rem 0;
+  background: radial-gradient(ellipse at 50% 39%, color-mix(in srgb, var(--viewer-glow) 22%, transparent), transparent 68%);
+}
+.racer-reveal[data-fullscreen='true'][data-rarity='Rare'] { --viewer-glow: #d4ecff; }
+.racer-reveal[data-fullscreen='true'][data-rarity='Super Rare'] { --viewer-glow: #d6a8ff; }
+.racer-reveal[data-fullscreen='true'][data-rarity='Legendary'] { --viewer-glow: #ffe096; }
+.racer-reveal[data-fullscreen='true'] .racer-reveal-stage {
+  width: min(90%, 27rem, max(9rem, calc((100svh - 15rem) * .75)));
+  touch-action: none;
+}
+.racer-reveal[data-fullscreen='true'] .racer-reveal-caption {
+  padding: .45rem .4rem .6rem;
+  font: 800 clamp(1rem, 4.5vw, 1.75rem)/1.1 var(--menu-control-font, sans-serif);
+}
+.racer-reveal[data-fullscreen='true'] .racer-reveal-front img { height: 88%; }
+.racer-reveal[data-fullscreen='true'] .racer-card-rank {
+  top: .65rem;
+  right: .65rem;
+  font-size: clamp(.75rem, 2.5vw, 1.05rem);
+}
+.racer-reveal[data-fullscreen='true'] .modal-subtitle {
+  display: grid;
+  justify-items: center;
+  gap: .2rem;
+  margin: 0;
+  padding-inline: .3rem;
+  line-height: 1.35;
+}
+.racer-reveal-title {
+  color: #f3f6fa;
+  font: italic 800 clamp(1.3rem, 5vw, 2rem)/1.1 'Track Forge Title', system-ui, sans-serif;
+  text-transform: uppercase;
+}
+.racer-reveal-detail { color: #c8d4e2; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.racer-reveal[data-fullscreen='true'] .racer-reveal-actions { width: min(100%, 26rem); gap: .45rem; }
+.racer-reveal[data-fullscreen='true'] .racer-reveal-actions .tf-menu-action { min-height: 48px; flex: 1 1 auto; }
+.garage-card-viewer-navigation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  width: min(100%, 22rem);
+  gap: .55rem;
+  touch-action: pan-y;
+}
+.garage-card-viewer-navigation .tf-menu-action { min-width: 44px; min-height: 44px; }
+.garage-card-viewer-count { color: #b5c4d6; font-size: .75rem; text-align: center; }
+@media (orientation: landscape) and (max-height: 600px) {
+  .racer-reveal[data-fullscreen='true'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    align-items: center;
+    column-gap: 1.2rem;
+    background: radial-gradient(ellipse at 25% 50%, color-mix(in srgb, var(--viewer-glow) 22%, transparent), transparent 68%);
+  }
+  .racer-reveal[data-fullscreen='true'] .racer-reveal-stage {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    width: min(94%, 24rem, max(7rem, calc((100svh - 5.25rem) * .75)));
+  }
+  .racer-reveal[data-fullscreen='true'] .modal-subtitle { grid-column: 2; grid-row: 2; }
+  .racer-reveal[data-fullscreen='true'] .racer-reveal-actions { grid-column: 2; grid-row: 3; }
+  .racer-reveal[data-fullscreen='true'] .garage-card-viewer-navigation { grid-column: 2; grid-row: 4; align-self: start; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .racer-reveal[data-fullscreen='true'] { background: #0a1019; }
+}

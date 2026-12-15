@@ -2,7 +2,7 @@ import { createGarageReactionPanel } from '@/ui/components/garageReactionPanel'
 import type { ReactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
-import { createRacerReveal, createRewardReveal } from '@/ui/components/racerReveal'
+import { createRewardReveal } from '@/ui/components/racerReveal'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
@@ -12,7 +12,7 @@ import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presen
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
-import { equippedAvatar, equippedOutfit } from '@/domain/progression/outfits'
+import { equippedAvatar } from '@/domain/progression/outfits'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { createPaintCollection } from '@/ui/components/paintCollection'
@@ -20,6 +20,7 @@ import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
 import { element, button, createUiSurface } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewer'
 import { renderGarageRacerCollection } from './garageRacerCollection'
 import { createGarageTuningPanel } from './garageTuningPanel'
 
@@ -67,6 +68,7 @@ interface GarageState {
   artKey: string
   retrySaveRequired: boolean
   reactionPanel: ReturnType<typeof createGarageReactionPanel> | undefined
+  cardViewer: GarageCardViewer | undefined
 }
 
 interface GarageContext {
@@ -99,7 +101,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const state: GarageState = {
     paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: showCards && !mode.tuneOnly ? 'outfits' : 'performance',
     history: undefined, historyReturn: 'collection', saved, draft: { ...saved }, selected: initialCar,
-    artKey: '', retrySaveRequired: false, reactionPanel: undefined,
+    artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
   const clearHistory = () => { state.history?.dispose(); state.history = undefined }
   actions.registerCleanup?.(clearHistory)
@@ -253,6 +255,7 @@ function cancelGarageBack(context: GarageContext): void {
 
 function requestGarageBack(context: GarageContext): void {
   const { state, actions, changed, update, setTab, footer: { confirmation, keep } } = context
+  if (state.cardViewer) { state.cardViewer.dismiss(); return }
   if (!confirmation.hidden) { cancelGarageBack(context); return }
   if (state.activeTab === 'history') { setTab(state.historyReturn); return }
   if (state.activeTab === 'collection') { setTab('paint'); return }
@@ -378,22 +381,42 @@ function openGarageAvatarReward(context: GarageContext, reward: Extract<RewardRe
 }
 
 
+function setGarageCardScreen(context: GarageContext, open: boolean): void {
+  const { frame, view } = context
+  const title = frame.header.querySelector('.modal-title')
+  if (title) title.textContent = open ? 'Racer cards' : context.mode.title
+  frame.overlay.toggleAttribute('data-card-viewer', open)
+  frame.overlay.querySelector('.modal-card')?.setAttribute('aria-label', open ? 'Racer card viewer' : context.mode.title)
+  view.modeTabs.hidden = view.workspace.hidden = frame.footer.hidden = open
+  if (open) view.error.hidden = true
+}
+
 function openGarageCard(context: GarageContext, award: RacerCardAward, trigger: HTMLButtonElement): void {
-  const { state, actions, update, view: { outfitPanel } } = context
-  const id = awardOutfit(award)
-  const finish = () => {
+  const { state, actions, frame, update, view: { outfitPanel } } = context
+  if (state.cardViewer) return
+  const scrollTop = frame.body.scrollTop
+  const triggerAction = trigger.dataset.action
+  const close = () => {
+    state.cardViewer?.root.remove()
+    state.cardViewer = undefined
+    setGarageCardScreen(context, false)
     update()
-    outfitPanel.querySelector<HTMLButtonElement>(`[data-action="${trigger.dataset.action}"]`)?.focus()
-    if (!award.revealed) actions.revealCard?.(award.week)
+    frame.body.scrollTop = scrollTop
+    const control = Array.from(outfitPanel.querySelectorAll<HTMLButtonElement>('button')).find(button => button.dataset.action === triggerAction)
+    ;(control ?? context.view.outfitTab).focus({ preventScroll: true })
   }
-  const canEquip = actions.outfit && !state.paintSnapshot?.readOnly && !state.paintSnapshot?.unavailable &&
-    equippedOutfit(state.paintSnapshot?.equippedOutfits, award.car, state.paintSnapshot?.ownedOutfits ?? []) !== id
-  const reveal = createRacerReveal(award.car, finish, award, { equip: canEquip ? () => {
-    if (!state.paintSnapshot?.readOnly && !state.paintSnapshot?.unavailable) actions.outfit?.(award.car, id, award.revealed ? undefined : award.week)
-    update()
-  } : undefined })
-  outfitPanel.replaceChildren(reveal)
-  reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
+  const viewer = createGarageCardViewer(award, {
+    snapshot: () => state.paintSnapshot,
+    canEquip: card => canEquipGarageAvatar(context, awardOutfit(card)),
+    equip: card => actions.outfit?.(card.car, awardOutfit(card), card.revealed ? undefined : card.week),
+    acknowledge: card => actions.revealCard?.(card.week),
+    close,
+  })
+  state.cardViewer = viewer
+  setGarageCardScreen(context, true)
+  frame.body.append(viewer.root)
+  frame.body.scrollTop = 0
+  viewer.focus()
 }
 
 
@@ -551,6 +574,12 @@ function refreshGarage(context: GarageContext, snapshot: QuestSnapshot | undefin
   state.paintSnapshot = snapshot
   error.textContent = nextNotice ?? ''
   error.hidden = !nextNotice || nextNotice === 'Garage builds saved.'
+  if (state.cardViewer) {
+    error.hidden = true
+    if (state.cardViewer.refresh()) return
+    state.cardViewer.cancel()
+    return
+  }
   const active = outfitPanel.querySelector<HTMLElement>('[data-avatar-outfit]')
   const activeId = active?.dataset.avatarOutfit
   if (state.activeTab === 'outfits' && activeId && snapshot?.ownedOutfits?.includes(activeId)) {
