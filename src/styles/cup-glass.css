@@ -397,7 +397,7 @@
 #app .cup-board-week-nav {
   display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: .35rem; align-items: center;
 }
-#app .cup-board-week-nav .button { min-width: 0; min-height: 44px; padding: 0; font-size: 1.55rem; }
+#app .cup-leaderboard .cup-board-week-nav .button { min-width: 0; min-height: 44px; padding: 0; font-size: 1.55rem; }
 #app .cup-board-week-label { margin: 0; min-width: 0; text-align: center; font-size: .76rem; line-height: 1.35; color: var(--cup-muted); }
 #app .cup-rank-identity .cup-leaderboard-avatar { width: 3rem; height: 3rem; flex: none; }
 #app .cup-modal[data-menu-material="static"] .cup-weekly-facts[data-liquid-glass] > .cup-weekly-fact,

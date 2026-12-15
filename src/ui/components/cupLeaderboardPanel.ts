@@ -103,6 +103,19 @@ function rankFieldNote(result: CupLeaderboard, rank: number | undefined): string
   return `${count} · Top ${percentile}%`
 }
 
+function rankShowcase(ownRank: number | undefined, archived: boolean): HTMLElement {
+  const rank = element('div', 'cup-rank-showcase')
+  if (ownRank === PODIUM.first) {
+    const crown = element('span', 'cup-rank-crown', '♛')
+    crown.setAttribute('aria-hidden', 'true')
+    rank.append(crown)
+  }
+  rank.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
+    element('strong', 'cup-rank-number', ownRank === undefined ? '—' : `#${ownRank.toLocaleString('en-US')}`),
+    element('strong', 'cup-rank-headline', rankHeadline(ownRank, archived)))
+  return rank
+}
+
 function rankMetric(label: string, value: string): HTMLElement {
   const metric = element('div', 'cup-rank-metric')
   metric.append(element('span', 'cup-format-note', label), element('strong', 'cup-rank-metric-value', value))
@@ -305,16 +318,7 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
     personal.hidden = false
     personal.dataset.podium = podiumTone(ownRank)
     const archived = isWeeklyCupBoard(state.board) && state.week !== state.currentWeek
-    const rank = element('div', 'cup-rank-showcase')
-    if (ownRank === PODIUM.first) {
-      const crown = element('span', 'cup-rank-crown', '♛')
-      crown.setAttribute('aria-hidden', 'true')
-      rank.append(crown)
-    }
-    rank.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
-      element('strong', 'cup-rank-number', ownRank === undefined ? '—' : `#${ownRank.toLocaleString('en-US')}`),
-      element('strong', 'cup-rank-headline', rankHeadline(ownRank, archived)))
-    personal.append(rank)
+    personal.append(rankShowcase(ownRank, archived))
     if (result.personalBest) personal.append(rankBest(result.personalBest))
     const field = rankFieldNote(result, ownRank)
     if (field) personal.append(element('p', 'cup-format-note', field))
