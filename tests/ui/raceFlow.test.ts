@@ -446,6 +446,22 @@ describe('race UI flow', () => {
     }
   })
 
+  it('keeps the timer groups stable and labels lap versus route progress', () => {
+    const { root, updateRace } = setupHud()
+    const clock = requiredElement(root, '[data-race-time]')
+    const whole = requiredElement(clock, '.race-number-main')
+    const fraction = requiredElement(clock, '.race-number-suffix')
+    expect(whole.textContent).toBe('01:05')
+    expect(fraction.textContent).toBe('.432')
+    expect(root.querySelector('.race-lap-line')?.textContent).toBe('LAP 2/3')
+    expect(root.querySelector('[data-action="pause"]')?.getAttribute('aria-label')).toBe('Pause race')
+    updateRace(raceSnapshot({ elapsed: 66.01, routeKind: 'point-to-point', routeProgress: .5 }))
+    expect(clock.querySelector('.race-number-main')).toBe(whole)
+    expect(clock.querySelector('.race-number-suffix')).toBe(fraction)
+    expect(clock.textContent).toBe('01:06.010')
+    expect(root.querySelector('.race-lap-line')?.textContent).toBe('PROGRESS 50%')
+  })
+
   it('keeps the hidden boost action disabled outside boost practice', () => {
     const { root, controls } = setupHud()
     const boost = root.querySelector<HTMLButtonElement>('button[data-action="boost"]')
