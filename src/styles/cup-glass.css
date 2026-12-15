@@ -135,10 +135,10 @@
 }
 
 /* Featured season color follows the same shared rotation as weekly paint rewards. */
-#app .cup-modal [data-featured-car="blue"] { --cup-accent: #66aaff; }
-#app .cup-modal [data-featured-car="red"] { --cup-accent: #ff777d; }
-#app .cup-modal [data-featured-car="green"] { --cup-accent: #65df86; }
-#app .cup-modal [data-featured-car="yellow"] { --cup-accent: #f6da65; }
+#app .cup-modal[data-featured-car="blue"], #app .cup-modal [data-featured-car="blue"] { --cup-accent: #66aaff; }
+#app .cup-modal[data-featured-car="red"], #app .cup-modal [data-featured-car="red"] { --cup-accent: #ff777d; }
+#app .cup-modal[data-featured-car="green"], #app .cup-modal [data-featured-car="green"] { --cup-accent: #65df86; }
+#app .cup-modal[data-featured-car="yellow"], #app .cup-modal [data-featured-car="yellow"] { --cup-accent: #f6da65; }
 .cup-pending-results { display: grid; gap: .4rem; }
 
 #app .cup-personal-rank { display: grid; gap: .35rem; padding: 1rem; border-radius: 1rem; background: #17222ee8; border: 1px solid #a9c8de26; text-align: center; }
