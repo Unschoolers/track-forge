@@ -8,6 +8,8 @@ import type { ScoreEntry } from '@/application/ports/scoreStorage'
 
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
 
+export type GhostOrigin = 'personal' | 'creator' | 'friend' | 'weekly'
+
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
   readonly previewSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinId
@@ -100,6 +102,8 @@ export interface RaceSessionSnapshot {
   readonly telemetry: RaceTelemetry
   readonly standings: readonly RaceStanding[]
   readonly result: RaceResult | null
+  /** Origin of the replay actually selected for this run. */
+  readonly ghostOrigin?: GhostOrigin
   readonly ghost?: GhostPose | null
   readonly ghostTime?: number
 }

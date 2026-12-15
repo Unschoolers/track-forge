@@ -1,3 +1,5 @@
+import { driverRaceFacts } from '@/application/progression/driverRaceFacts'
+import { questEventForRace } from '@/application/progression/questService'
 import { requireFixture } from '../fixtures/requireFixture'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
@@ -192,4 +194,40 @@ it('preserves skin and paint in shared replays and keeps legacy replays without 
   expect(decodeCreatorGhostChallenge(legacy)?.appearance).toBeUndefined()
   expect(decodeCreatorGhostChallenge({ ...legacy, appearance: { ...appearance, paint: 'invalid' } })).toBeUndefined()
   expect(decodeCreatorGhostChallenge({ ...legacy, car: 'blue', appearance })).toBeUndefined()
+})
+
+it('credits a fresh Red personal ghost on an imported track against the frozen previous time', () => {
+  const imported = { ...track, origin: 'imported' as const }
+  const red = { ...setup, car: 'red' as const }
+  const store = new BrowserGhostRepository(memory())
+  let finishTime = 20
+  const step: RaceStep = state => ({
+    state: { ...state, phase: 'finished', elapsed: finishTime,
+      vehicles: state.vehicles.map(vehicle => vehicle.player
+        ? { ...vehicle, x: vehicle.x + 10, finishedAt: finishTime, speed: 100 } : vehicle) },
+    events: [{ type: 'race-finished', reason: 'finished' }],
+  })
+  const session = new RaceSession({
+    ghostStore: store, step,
+    scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
+    random: { next: () => 0.5 },
+    feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
+  })
+  const input = { steering: 0, throttle: 1, braking: false }
+  try {
+    session.start(imported, red)
+    session.advance(3.7, input)
+    session.advance(1 / 60, input)
+    expect(store.load(imported, red)?.time).toBe(20)
+    finishTime = 19
+    session.start(imported, { ...red, mode: 'ghost' })
+    expect(session.snapshot()).toMatchObject({ ghostOrigin: 'personal', ghostTime: 20 })
+    session.advance(3.7, input)
+    session.advance(1 / 60, input)
+    const completed = session.snapshot()
+    expect(store.load(imported, red)?.time).toBe(19)
+    expect(completed.result).toMatchObject({ playerTime: 19, ghostTime: 20 })
+    expect(driverRaceFacts(completed)?.beatPersonalGhost).toBe(true)
+    expect(questEventForRace(requireFixture(completed.result), 'red')?.activities).toContain('ghost')
+  } finally { session.destroy() }
 })

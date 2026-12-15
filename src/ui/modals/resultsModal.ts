@@ -1,7 +1,7 @@
 import { createCarPicker } from '@/ui/components/carPicker'
 import type { CarId } from '@/domain/model'
 import { createGhostReplyControls, type GhostReplyAction } from '@/ui/components/ghostChallengeReply'
-import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
+import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { playerTuningLabel, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -37,11 +37,8 @@ interface ResultsActions {
 function resultHeadline(result: RaceResult, timeTrial: boolean, boostPractice: boolean): string {
   if (result.outcome === 'abandoned') return 'RACE ABANDONED'
   if (result.outcome === 'water') return 'SUNK'
-  if (result.ghostTime !== undefined && result.playerTime !== null) {
-    const difference = Math.abs(result.playerTime - result.ghostTime)
-    if (difference < 0.0005) return 'GHOST TIED'
-    return result.playerTime < result.ghostTime ? 'GHOST BEATEN' : 'GHOST WINS'
-  }
+  const ghostOutcome = ghostRaceOutcome(result)
+  if (ghostOutcome) return ghostOutcome === 'won' ? 'GHOST BEATEN' : ghostOutcome === 'tied' ? 'GHOST TIED' : 'GHOST WINS'
   if (boostPractice && result.outcome === 'finished') return 'BOOST PRACTICE COMPLETE'
   if (!timeTrial && result.playerPlace === 1 && result.outcome === 'finished' && result.ghostTime === undefined) return 'VICTORY!'
   if (result.newRecord) return 'NEW RECORD'
@@ -237,7 +234,7 @@ function appendGhostComparison(frame: ModalFrame, result: RaceResult, actions: R
     frame.body.append(element('p', 'results-ghost-gap', `${formatRaceTime(-delta)} faster`))
   } else if (actions.friendChallenge || actions.replyChallengeResult) {
     frame.body.append(element('p', 'results-ghost-gap results-ghost-gap-behind',
-      Math.abs(delta) < 0.0005 ? 'Target time matched' : `${formatRaceTime(delta)} behind`))
+      ghostRaceOutcome(result) === 'tied' ? 'Target time matched' : `${formatRaceTime(delta)} behind`))
   }
 }
 
@@ -386,8 +383,7 @@ function arrangeRaceActions(
 }
 
 function isWinningGhostResult(result: RaceResult): boolean {
-  return isCompletedRace(result) && result.playerTime !== null && result.ghostTime !== undefined &&
-    beatsGhost(result.playerTime, result.ghostTime)
+  return isCompletedRace(result) && ghostRaceOutcome(result) === 'won'
 }
 
 function isCompletedRace(result: RaceResult): boolean {
@@ -400,7 +396,7 @@ type NextRaceAction = 'retry' | 'share' | 'ghost' | 'swap'
 function nextRaceAction(result: RaceResult, canShare: boolean, canRaceGhost: boolean, canSwap: boolean): NextRaceAction {
   if (result.outcome !== 'finished' || result.playerTime === null || result.featureLab || result.mode === 'boost-practice') return 'retry'
   if (result.ghostTime !== undefined) {
-    return canShare && beatsGhost(result.playerTime, result.ghostTime) ? 'share' : 'retry'
+    return canShare && isWinningGhostResult(result) ? 'share' : 'retry'
   }
   if (canSwap && result.mode !== 'time-trial') return result.playerPlace === 1 ? 'swap' : 'retry'
   return canRaceGhost && result.newRecord ? 'ghost' : 'retry'

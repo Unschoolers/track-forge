@@ -54,9 +54,9 @@ function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmissi
 }
 
 /** Only the frozen personal-ghost race can motivate the personal mastery objective. */
-function personalGhostGap({ track, setup, result }: ReturnType<UiRuntime['raceSession']['snapshot']>): number | undefined {
-  if (!track || track.creatorChallenge || track.inboxChallengeOrigin || setup?.mode !== 'ghost' ||
-      setup.weeklyGhost !== undefined || result?.outcome !== 'finished' || result.ghostTime === undefined ||
+function personalGhostGap({ ghostOrigin, setup, result }: ReturnType<UiRuntime['raceSession']['snapshot']>): number | undefined {
+  if (ghostOrigin !== 'personal' || setup?.mode !== 'ghost' ||
+      result?.outcome !== 'finished' || result.ghostTime === undefined ||
       result.playerTime === null || !Number.isFinite(result.ghostTime) || !Number.isFinite(result.playerTime)) return undefined
   const gap = result.playerTime - result.ghostTime
   return gap > 0 ? gap : undefined

@@ -35,9 +35,9 @@ describe('driver race facts', () => {
 
   it('does not treat a ghost or remote Cup opponent as a competitive win or personal ghost', () => {
     if (!base.setup || !base.result) throw new Error('Missing race fixture.')
-    const ghost: RaceSessionSnapshot = { ...base, setup: { ...base.setup, mode: 'ghost' },
+    const ghost: RaceSessionSnapshot = { ...base, ghostOrigin: 'personal', setup: { ...base.setup, mode: 'ghost' },
       result: { ...base.result, mode: 'ghost', ghostTime: 21 } }
     expect(driverRaceFacts(ghost)).toMatchObject({ competitiveWin: false, beatPersonalGhost: true })
-    expect(driverRaceFacts({ ...ghost, setup: { ...base.setup, mode: 'ghost', weeklyGhost: null } })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, ghostOrigin: 'weekly', setup: { ...base.setup, mode: 'ghost', weeklyGhost: null } })?.beatPersonalGhost).toBe(false)
   })
 })

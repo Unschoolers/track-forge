@@ -26,7 +26,7 @@ function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined
     inboxChallengeOrigin: _inboxChallengeOrigin, creatorChallenge: _creatorChallenge, ...exported } = track
   return { content: JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(exported), track: exported }),
     car: setup.car, difficulty: setup.difficulty, mode, laps: setup.laps,
-    personalGhost: mode === 'ghost' && setup.weeklyGhost === undefined && !track.creatorChallenge && !track.inboxChallengeOrigin }
+    personalGhost: mode === 'ghost' && snapshot.ghostOrigin === 'personal' }
 }
 
 /** No offline queue or repeated finish mutation. Ambiguous submissions are read-only reconciled. */
