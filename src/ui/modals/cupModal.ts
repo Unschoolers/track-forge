@@ -2,14 +2,14 @@ import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
-import { racerArtwork } from '@/presentation/racerArtwork'
+import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { RewardIntegrity } from '@/domain/progression/rewards'
 import { cupDisplayTitle, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
-import type { DifficultyId, Track } from '@/domain/model'
+import type { CarId, DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { CUP_DIFFICULTIES, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
@@ -49,19 +49,25 @@ function createCupProgress(checkpoint: CircuitCup, resume: () => void): HTMLElem
   return progress
 }
 
-function createCupRewardTiers(): HTMLElement {
+function createCupRewardTiers(car: CarId): HTMLElement {
   const tiers = element('ul', 'cup-reward-tiers')
   for (const [placement, rarity] of [['Top 3', 'Legendary'], ['Top 5%', 'Super Rare'], ['Top 25%', 'Rare'], ['All other finishers', 'Common']]) {
     const tier = element('li', '', placement)
     const reward = element('strong', '', rarity)
     reward.dataset.rarity = rarity
+    const portrait = element('img', 'cup-tier-portrait')
+    portrait.src = racerPortrait(car, rarity === 'Legendary' ? 'Legendary' : 'Common')
+    portrait.alt = ''
+    portrait.loading = 'lazy'
+    tier.dataset.rarity = rarity
+    tier.prepend(portrait)
     tier.append(reward)
     tiers.append(tier)
   }
   const rules = element('details', 'cup-settlement-rules')
   rules.append(element('summary', '', 'Settlement rules'),
     element('p', 'cup-format-note', 'Results settle five minutes after the event closes. Published finishes are ranked by exact elapsed time; equal times share rank. Cards arrive after settlement and cloud sync.'))
-  const result = element('div', '')
+  const result = element('div', 'cup-reward-breakdown')
   result.append(tiers, rules)
   return result
 }
@@ -85,6 +91,17 @@ const titles: Record<CupMenuView, string> = {
   weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups',
 }
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
+
+const eventDeadline = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  timeZone: 'UTC', timeZoneName: 'short',
+})
+
+function createEventDeadline(endsAt: number): HTMLElement {
+  const deadline = element('time', 'cup-event-date', `Closes ${eventDeadline.format(endsAt)}`)
+  deadline.dateTime = new Date(endsAt).toISOString()
+  return deadline
+}
 
 const SETTLEMENT_NOTICE_MS = 24 * 60 * 60_000
 
@@ -116,11 +133,13 @@ function appendSettlementNotice(body: HTMLElement, now: number, openCards: (() =
   const name = previous.early ? 'Previous Cup' : cup.special ? cup.title : `${capitalize(cup.car)} Cup`
   const notice = createUiSurface('section', 'cup-progress-card cup-settlement-notice')
   notice.setAttribute('role', 'status')
-  notice.append(element('span', 'cup-eyebrow', `${name} ended`),
+  const copy = element('div', 'cup-settlement-copy')
+  copy.append(element('span', 'cup-eyebrow', `${name} ended`),
     element('h3', 'cup-progress-title', finalizing ? 'Finalizing results' : 'Check your Cup reward'),
     element('p', 'cup-format-note', finalizing
-      ? 'Standings settle five minutes after closing. Eligible published finishes earn a racer card after cloud sync.'
-      : 'If you published an eligible finish, open Racer Cards while connected to check for your reward.'))
+      ? 'Eligible published finishes earn a card after settlement and cloud sync.'
+      : 'If you published an eligible finish, check Racer Cards.'))
+  notice.append(copy)
   if (!finalizing && openCards) notice.append(createMenuAction('Check racer cards', 'cup-check-settlement', openCards))
   body.append(notice)
 }
@@ -185,6 +204,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const frame = createModalFrame(title, '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
   frame.overlay.dataset.cupView = view ?? 'hub'
+  if (view === 'weekly' && weekly) frame.overlay.dataset.featuredCar = weekly.car
   frame.header.querySelector('.modal-subtitle')?.remove()
   const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
   const findTrack = (id: string): Track | undefined => tracks.find(track => track.id === id)
@@ -204,9 +224,10 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     connected: Boolean(rewardContext?.account && !rewardContext.reconnectRequired),
   }
   appendWeeklyStatus(detail)
-  appendWeeklyReward(detail)
+  appendWeeklyOverview(detail)
   appendCupRules(detail)
   appendTrackLineup(detail)
+  appendWeeklyReward(detail)
   appendStartControls(detail)
   return frame.overlay
 }
@@ -250,6 +271,7 @@ function appendFeaturedCup(context: CupModalContext): void {
     copy.append(element('span', 'cup-eyebrow', weekly.special ? 'Special event' : 'Featured event'),
       element('strong', 'cup-featured-title', weekly.title),
       element('span', 'cup-format-note', `${capitalize(weekly.car)} only · ${weekly.trackIds.length} solo time trials · Global competition`),
+      createEventDeadline(weekly.endsAt),
       element('span', 'cup-featured-prize', extraReward ? `Exclusive ${VEHICLE_SKINS[extraReward.skinId].label} · Top ${extraReward.topRank}` : weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week'))
     const art = element('span', 'cup-featured-art')
     if (weekly.special || weekly.week >= PODIUM_CUP_START) {
@@ -258,10 +280,10 @@ function appendFeaturedCup(context: CupModalContext): void {
       eventArt.alt = extraReward ? `${VEHICLE_SKINS[extraReward.skinId].label} vehicle skin` : `${capitalize(weekly.car)} racer card`
       art.append(eventArt)
     } else art.append(cupIcon('weekly'))
-    art.append(element('strong', 'cup-featured-rank', '—'), element('small', 'cup-featured-rank-label', 'World rank'))
-    const enter = element('span', 'cup-featured-enter', weekly.special ? `Enter ${weekly.title}` : 'Enter World Cup')
+    const rank = createWeeklyRank()
+    const enter = element('span', 'cup-featured-enter', 'Enter Cup')
     enter.append(element('span', 'cup-chevron', '›'))
-    featured.append(copy, art, enter)
+    featured.append(copy, art, rank, enter)
     frame.body.append(featured)
   }
 }
@@ -289,27 +311,42 @@ function appendCupDestinations(context: CupModalContext): HTMLElement {
   return frame.overlay
 }
 
+function createWeeklyRank(): HTMLElement {
+  const rank = element('span', 'cup-rank-lockup')
+  rank.append(element('strong', 'cup-featured-rank', '—'), element('small', 'cup-featured-rank-label', 'World rank'))
+  return rank
+}
+
+function appendWeeklyOverview(context: CupDetailContext): void {
+  const { frame, view, weekly } = context
+  if (view !== 'weekly' || !weekly) return
+  const overview = createUiSurface('section', 'cup-event-overview', 'artwork')
+  overview.dataset.week = String(weekly.week)
+  const copy = element('div', 'cup-event-overview-copy')
+  copy.append(element('span', 'cup-eyebrow', weekly.special ? 'Special event' : 'Weekly championship'),
+    createEventDeadline(weekly.endsAt))
+  overview.append(copy, createWeeklyRank())
+  frame.body.append(overview)
+}
+
 function appendWeeklyReward(context: CupDetailContext): void {
   const { frame, view, weekly, rewardContext, actions, extraReward } = context
   if (view === 'weekly' && weekly) {
-    const reward = createUiSurface('section', 'cup-weekly-reward')
+    const reward = createUiSurface('section', 'cup-weekly-reward cup-collectible-reward', 'artwork')
     reward.dataset.featuredCar = weekly.car
     const unread = rewardContext?.account?.progress?.racerCards?.filter(card => !card.revealed).length ?? 0
-    const closes = `${new Date(weekly.endsAt).toISOString().slice(0, 16).replace('T', ' · ')} UTC`
     const copy = element('div', 'cup-reward-copy')
-    const deadline = element('span', 'cup-event-date', `Closes ${closes}`)
     const portrait = element('img', 'cup-racer-preview racer-preview')
     portrait.src = racerArtwork(weekly.car, 'Legendary')
     portrait.alt = `${capitalize(weekly.car)} racer card`
     copy.append(element('span', 'cup-eyebrow', 'Season 1 cards'),
       element('h3', 'cup-reward-title', `${capitalize(weekly.car)} World Cup racer`),
       element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' : 'Publish a finish to earn a card. Top 3 unlock the alternate-pose Legendary racer, also equippable as your avatar.'))
-    if (weekly.week >= PODIUM_CUP_START) copy.append(createCupRewardTiers())
+    reward.append(copy)
+    if (weekly.week >= PODIUM_CUP_START) reward.append(portrait, createCupRewardTiers(weekly.car))
     if (weekly.week >= PODIUM_CUP_START && actions.racerCards) {
-      copy.append(createMenuAction(unread ? `Reveal earned cards · ${unread}` : 'View racer cards', 'cup-racer-cards', actions.racerCards))
+      reward.append(createMenuAction(unread ? `Reveal earned cards · ${unread}` : 'View racer cards', 'cup-racer-cards', actions.racerCards))
     }
-    reward.append(deadline, copy)
-    if (weekly.week >= PODIUM_CUP_START) reward.append(portrait)
     if (extraReward) frame.body.append(createSpecialCupReward(extraReward, skinArtwork))
     frame.body.append(reward)
   }
@@ -327,7 +364,6 @@ function appendWeeklyStatus(context: CupDetailContext): void {
     frame.body.append(element('p', 'cup-format-note', 'Weekly Cup unavailable. Retry the download.'),
       button('Retry Cup download', 'retry-weekly-cup', () => actions.navigate('weekly'), 'button'))
   }
-  appendRecentSettlement(context)
 }
 
 function appendCupRules(context: CupDetailContext): void {
