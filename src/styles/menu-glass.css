@@ -1,7 +1,7 @@
 .modal-overlay:is(.options-modal, .results-modal) {
   isolation: isolate;
   background: #080d14 linear-gradient(145deg, #070d162b, #080d1640) center / cover no-repeat;
-  background-image: linear-gradient(145deg, #070d1655, #080d1680), var(--session-artwork-image, none);
+  background-image: linear-gradient(145deg, #070d162b, #080d1640), var(--session-artwork-image, none);
   backdrop-filter: none;
 }
 
