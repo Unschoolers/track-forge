@@ -231,6 +231,13 @@
   --home-cup-jewel: #695021;
   --home-cup-ink: #ffe29a;
 }
+.home-cup-heading { display: grid; gap: .12rem; min-width: 0; }
+.home-cup-kicker {
+  font: 750 .56rem/1.1 var(--menu-control-font);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--home-cup-ink);
+}
 .home-hero-cup .home-hero-icon { color: var(--home-cup-ink); }
 .home-hero-cup .home-hero-title { font-size: clamp(1.65rem, 6vw, 2.2rem); }
 .home-hero-cup .home-hero-subtitle { color: var(--home-cup-ink); }
