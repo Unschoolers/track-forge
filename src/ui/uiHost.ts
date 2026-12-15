@@ -597,13 +597,16 @@ export class DomUiHost implements UiHost {
       return createModalFrame('Friends', 'Connect your account to see friends.', close).overlay
     const epoch = cloud.accountEpoch?.()
     const track = this.controller.snapshot().currentTrack
-    const ghost = account.trackChallengesAllowed && track && !isSeededTrack(track) ? this.creatorGhostForTrack(track) : undefined
+    const challengeAllowed = Boolean(account.trackChallengesAllowed && cloud.sendTrackChallenge)
+    const eligibleTrack = track && !isSeededTrack(track) ? track : undefined
+    const ghost = challengeAllowed && eligibleTrack ? this.creatorGhostForTrack(eligibleTrack) : undefined
     const modal = createFriendsModal({
       list: cloud.friends.bind(cloud), find: cloud.findFriend.bind(cloud), request: cloud.requestFriend.bind(cloud),
       act: cloud.actOnFriend.bind(cloud),
       current: () => this.mounted && this.controller.snapshot().overlay.type === 'friends' &&
         cloud.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch,
-      ...(track && ghost ? { challenge: (friend) => this.openTrackShare(track, ghost, friend.id) } : {}),
+      ...(eligibleTrack && ghost ? { challenge: (friend) => this.openTrackShare(eligibleTrack, ghost, friend.id) }
+        : { challengeUnavailableReason: !challengeAllowed ? 'account' : !eligibleTrack ? 'track' : 'ghost' }),
     }, close)
     this.overlayCleanup = modal.dispose
     return modal.element

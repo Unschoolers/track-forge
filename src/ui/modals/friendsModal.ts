@@ -6,12 +6,19 @@ import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIc
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 
+const challengeUnavailableMessages = {
+  account: 'Friend challenges are unavailable for your account.',
+  track: 'Choose a personal or downloaded track to challenge a friend.',
+  ghost: 'Challenge requires your own saved ghost. Finish a race on this track first.',
+} as const
+
 interface FriendsAccess {
   list(signal: AbortSignal): Promise<readonly Friend[]>
   find(name: string, signal: AbortSignal): Promise<string>
   request(name: string, signal: AbortSignal): Promise<void>
   act(id: string, action: FriendAction, signal: AbortSignal): Promise<void>
   challenge?(friend: Friend): void
+  challengeUnavailableReason?: keyof typeof challengeUnavailableMessages
   current(): boolean
 }
 
@@ -86,6 +93,8 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       if (alive()) await load()
     }),
     canChallenge: () => Boolean(access.challenge),
+    challengeUnavailableMessage: access.challengeUnavailableReason
+      ? challengeUnavailableMessages[access.challengeUnavailableReason] : 'Challenges are unavailable for the current track or account.',
     challenge: friend => { if (alive() && !busy) access.challenge?.(friend) },
   })
   const view = friendsView(ui, friendRows)
@@ -170,6 +179,7 @@ function renderIdentity(friend: Friend): HTMLElement {
 function createFriendsListRenderer(list: HTMLElement, callbacks: {
   act: (friend: Friend, action: FriendAction) => void
   canChallenge: () => boolean
+  challengeUnavailableMessage: string
   challenge: (friend: Friend) => void
 }) {
   let expanded: string | undefined
@@ -228,7 +238,7 @@ function createFriendsListRenderer(list: HTMLElement, callbacks: {
       if (items.length) list.append(...items.map(renderRow))
       else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer to get started.'))
       if (!callbacks.canChallenge() && items.length)
-        list.append(element('p', 'modal-subtitle', 'Challenge requires a saved ghost. Choose a track with one to start a challenge.'))
+        list.append(element('p', 'modal-subtitle', callbacks.challengeUnavailableMessage))
       return
     }
     for (const [state, title] of [['incoming', 'Received'], ['outgoing', 'Sent']] as const) {

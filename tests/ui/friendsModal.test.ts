@@ -167,14 +167,18 @@ it('opens a modal exact-name search and returns to friends', async () => {
   } finally { modal.dispose(); modal.element.remove() }
 })
 
-it('places the saved ghost requirement with the accepted friends list when challenges are unavailable', async () => {
+it.each([
+  ['account', 'Friend challenges are unavailable for your account.'],
+  ['track', 'Choose a personal or downloaded track to challenge a friend.'],
+  ['ghost', 'Challenge requires your own saved ghost. Finish a race on this track first.'],
+] as const)('explains the %s challenge restriction with the accepted friends list', async (challengeUnavailableReason, message) => {
   const accepted: Friend = { id: 'd4311ce9-984a-4f0a-9158-1e7b91a0b307', name: 'Fwenk', state: 'accepted' }
-  const modal = createFriendsModal({ list: async () => [accepted], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  const modal = createFriendsModal({ list: async () => [accepted], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true, challengeUnavailableReason }, vi.fn())
   try {
     await vi.waitFor(() => expect(modal.element.querySelector('.friends-row')).not.toBeNull())
     const row = modal.element.querySelector('.friends-row')
     const requirement = row?.nextElementSibling
-    expect(requirement?.textContent).toBe('Challenge requires a saved ghost. Choose a track with one to start a challenge.')
+    expect(requirement?.textContent).toBe(message)
     expect(row?.querySelector('[data-action^="friend-challenge-"]')).toBeNull()
   } finally { modal.dispose() }
 })
