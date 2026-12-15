@@ -216,7 +216,7 @@ export class AppController {
   }
 
   cloudSyncInfo(): CloudSyncInfo {
-    return this.cloud.cloudSyncInfo()
+    return { ...this.cloud.cloudSyncInfo(), careerRaceDiagnostics: this.driver.diagnostics() }
   }
 
   syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
@@ -246,7 +246,7 @@ export class AppController {
 
   private createDriverFlow(): DriverRaceFlow {
     const driver = new DriverRaceFlow(this.dependencies.cloudProgress, this.dependencies.geometry,
-      this.dependencies.isOnline ?? (() => true), () => { if (!this.destroyed) this.update(this.state) })
+      this.dependencies.isOnline ?? (() => true), () => { if (!this.destroyed) this.update(this.state) }, this.dependencies.careerDiagnosticStorage)
     this.dependencies.raceSession.setStartGate?.(runId => driver.isStartPending(runId))
     return driver
   }

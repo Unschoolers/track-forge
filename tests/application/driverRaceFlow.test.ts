@@ -91,6 +91,8 @@ describe('Career race authorization', () => {
       f.flow.observe(f.terminal())
       await vi.waitFor(() => expect(f.cloud.snapshot()?.progress?.driverProgress?.totalXp).toBe(565))
       expect(f.flow.status()).toMatchObject({ kind: 'confirmed', receipt: { xp: 565, totalXp: 565, newStars: 2 } })
+      expect(f.flow.diagnostics()?.recent).toMatchObject([{ status: 'confirmed', car: 'yellow', playerTime: 20,
+        receipt: { xp: 565, newStars: 2, breakdown: { finish: 25, cleanFinish: 15, masteryStars: 500 } } }])
       f.flow.observe(f.terminal())
       expect(f.finish).toHaveBeenCalledTimes(1)
     } finally { f.destroy() }
@@ -121,6 +123,7 @@ describe('Career race authorization', () => {
       f.flow.observe(f.terminal())
       expect(f.flow.status()).toMatchObject({ kind: 'unavailable' })
       expect(f.finish).not.toHaveBeenCalled()
+      expect(f.flow.diagnostics()?.recent).toMatchObject([{ status: 'offline', playerTime: 20, receipt: undefined }])
     } finally { f.destroy() }
   })
 })

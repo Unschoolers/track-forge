@@ -6,7 +6,7 @@ import type { ReceivedChallengeGhostStore } from '@/application/library/received
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import type { CupStore, LastRaceStore, PreferencesStore, ScoreStore, TrackStore } from '@/application/ports/storage'
+import type { CupStore, KeyValueStore, LastRaceStore, PreferencesStore, ScoreStore, TrackStore } from '@/application/ports/storage'
 import type { TrackId } from '@/domain/model'
 
 export interface AppControllerDependencies {
@@ -14,6 +14,7 @@ export interface AppControllerDependencies {
   readonly lastRaceStore?: LastRaceStore
   readonly cupStore?: CupStore
   readonly cloudProgress?: CloudProgressPort
+  readonly careerDiagnosticStorage?: KeyValueStore
   readonly cloudActivityQueue?: CloudActivityQueue
   readonly cloudRewardQueue?: CloudRewardQueue
   readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'> & Partial<Pick<PersonalSync, 'needsSync'>>
