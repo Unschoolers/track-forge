@@ -43,7 +43,7 @@ describe('home screen', () => {
     }
   })
 
-  it('keeps racing primary and exposes the available navigation and update actions', () => {
+  it('keeps Race and Cup as the two prominent home destinations', () => {
     const race = vi.fn()
     const raceAgain = vi.fn()
     const edit = vi.fn()
@@ -64,15 +64,29 @@ describe('home screen', () => {
     expect(raceAgainAction?.getAttribute('aria-label')).toBe('Race again · City Sprint')
     expect(raceAgainAction?.querySelector('.home-race-again-label')?.textContent).toBe('Race again')
     expect(raceAgainAction?.querySelector('.home-race-again-track')?.textContent).toBe('City Sprint')
+    expect(screen.querySelector('[aria-label="Race and Cup"] [data-action="arcade-cup"] .home-hero-title')?.textContent).toBe('Cup')
+    expect(screen.querySelectorAll('.home-primary-dock .home-hero-icon[aria-hidden="true"]')).toHaveLength(2)
+    expect(screen.querySelector('.home-play-modes [data-action="race"]')?.textContent).toBe('Choose track')
+  })
+
+  it('preserves secondary navigation, material grouping and action wiring', () => {
+    const race = vi.fn()
+    const raceAgain = vi.fn()
+    const edit = vi.fn()
+    const nearby = vi.fn()
+    const discover = vi.fn()
+    const cup = vi.fn()
+    const options = vi.fn()
+    const updates = vi.fn()
+    const garage = vi.fn()
+    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates, garage })
+
     const navigation = screen.querySelector('nav[aria-label="Main menu"]')
     expect(Array.from(navigation?.querySelectorAll(':scope > button') ?? [], button => button.textContent)).toEqual(['Discover', 'Create', 'Garage'])
     const play = screen.querySelector('section[aria-label="Play"]')
     expect(play?.getAttribute('data-ui-surface')).toBe('dense')
     expect(play?.querySelector('[data-ui-surface="glass"]')).toBeNull()
     expect(play?.querySelector('[data-action="nearby"]')?.textContent).toBe('Multiplayer')
-    expect(play?.querySelector('[aria-label="Race and Cup"] [data-action="arcade-cup"] .home-hero-title')?.textContent).toBe('Cup')
-    expect(play?.querySelectorAll('.home-primary-dock .home-hero-icon[aria-hidden="true"]')).toHaveLength(2)
-    expect(play?.querySelector('.home-play-modes [data-action="race"]')?.textContent).toBe('Choose track')
     expect(screen.querySelector('header [data-action="options"]')).not.toBeNull()
     expect(screen.querySelector('header [data-action="open-updates"]')).not.toBeNull()
     expect(navigation?.closest('[data-material]')).toBeNull()
