@@ -188,6 +188,7 @@
 }
 .racer-reveal-detail { color: #c8d4e2; font-size: .75rem; font-variant-numeric: tabular-nums; }
 .racer-reveal[data-fullscreen='true'] .racer-reveal-actions { width: min(100%, 26rem); gap: .45rem; }
+.garage-card-viewer-navigation .tf-menu-action { min-width: 44px; min-height: 44px; }
 .racer-reveal[data-fullscreen='true'] .racer-reveal-actions .tf-menu-action { min-height: 48px; flex: 1 1 auto; }
 .garage-card-viewer-navigation {
   display: grid;
@@ -197,7 +198,6 @@
   gap: .55rem;
   touch-action: pan-y;
 }
-.garage-card-viewer-navigation .tf-menu-action { min-width: 44px; min-height: 44px; }
 .garage-card-viewer-count { color: #b5c4d6; font-size: .75rem; text-align: center; }
 @media (orientation: landscape) and (max-height: 600px) {
   .racer-reveal[data-fullscreen='true'] {
