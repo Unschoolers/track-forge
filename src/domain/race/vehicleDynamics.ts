@@ -41,6 +41,8 @@ export interface VehicleDynamicsParameters {
   readonly driftAssist?: { readonly rearGripScale: number; readonly yawRate: number }
   /** Speed target for drive and drag, which can change at terrain boundaries. */
   readonly maxSpeed: number
+  /** Stock steering reference when engine power is temporarily assisted. */
+  readonly steeringReferenceSpeed?: number
   /** Separate numerical limit before the integration headroom is applied. */
   readonly safetySpeed?: number
   /** Absolute longitudinal cap, overriding normal integration headroom when set. */
@@ -246,9 +248,13 @@ function lateralForces(frame: DynamicsFrame, forces: LongitudinalForces, axles: 
   const { steeringInput, speedRatio, longitudinal, lateral, yawRate, lateralGripAcceleration, contactLoad } = frame
   const { pressure } = forces
   const { frontLoad, rearLoad, frontCapacity, rearCapacity } = axles
+  const steeringSpeedRatio = parameters.steeringReferenceSpeed === undefined ? speedRatio : clamp(
+    Math.abs(longitudinal) / Math.max(1, parameters.steeringReferenceSpeed),
+    0, Math.max(1, tuning.integration.maximumSpeedFactor),
+  )
   const steerAngle = steeringInput * steeringLimitAtSpeed(
     parameters.maxSteerAngle,
-    speedRatio,
+    steeringSpeedRatio,
     tuning.steering.highSpeedReduction,
     parameters.lowSpeedSteerAngle,
   )

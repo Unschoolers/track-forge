@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import type { DifficultyId, SurfaceId } from '@/domain/model'
+import { CAR_IDS, type DifficultyId, type SurfaceId } from '@/domain/model'
+import { CAR_SPECS } from '@/domain/config'
+import { stepVehicle } from '@/domain/race/vehiclePhysics'
+import { raceVehicleContext } from '@/domain/race/raceVehicleStepper'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
 import { rivalCatchUp } from '@/domain/race/ai/catchUp'
 import { stepRace } from '@/domain/race/raceEngine'
@@ -135,7 +138,7 @@ describe('rival catch-up', () => {
       const race = arranged(reversed)
       const assist = requireFixture(rivalCatchUp(race, requireFixture(race.vehicles[1])))
       expect(assist.multiplier).toBeGreaterThan(1)
-      expect(assist.multiplier).toBeLessThanOrEqual(2)
+      expect(assist.multiplier).toBeLessThanOrEqual(1.5)
       const [player, rival] = run(race, 90)
       expect(requireFixture(rival).speed).toBeGreaterThan(requireFixture(player).speed)
     },
@@ -162,5 +165,36 @@ describe('rival catch-up', () => {
         vehicle.id === 'ai-1' ? onStraight(farBehind, vehicle, 1_850, 20, 300) : vehicle),
     }
     expect(rivalCatchUp(almostCaught, requireFixture(almostCaught.vehicles[1]))).toBeUndefined()
+  })
+})
+
+describe('physical catch-up ceiling', () => {
+  it.each(CAR_IDS)('removes retained %s overspeed as the allowed bonus drops', car => {
+    const path = straightCircuit('street')
+    const race = createRace({ path, playerCar: car, difficulty: 'hard', laps: 2 })
+    const stock = CAR_SPECS[car].max
+    const rival = onStraight(race, requireFixture(race.vehicles[1]), 1_000, 0, stock * 1.5)
+    const context = raceVehicleContext(race, rival)
+    expect(context.onRoad).toBe(true)
+    let vehicle = rival
+    for (const multiplier of [1.5, 1.375, 1.25, 1.125, 1]) {
+      const speedAssist = multiplier === 1 ? undefined : {
+        multiplier, accelerationMultiplier: multiplier, ceiling: Number.POSITIVE_INFINITY,
+      }
+      vehicle = stepVehicle(vehicle, fullThrottle, context, 1 / 60, { speedAssist })
+      expect(vehicle.speed).toBeLessThanOrEqual(stock * multiplier + 0.001)
+    }
+  })
+
+  it.each(CAR_IDS)('removes overspeed from a leading %s at the next race tick', car => {
+    const path = straightCircuit('street')
+    const race = createRace({ path, playerCar: car, difficulty: 'hard', laps: 2 })
+    const stock = CAR_SPECS[car].max
+    const player = onStraight(race, requireFixture(race.vehicles[0]), 650, -20, stock)
+    const rival = onStraight(race, requireFixture(race.vehicles[1]), 900, 20, stock * 1.5)
+    const leading = { ...race, phase: 'running' as const, vehicles: [player, rival] }
+    expect(rivalCatchUp(leading, rival)).toBeUndefined()
+    const moved = requireFixture(run(leading, 1)[1])
+    expect(moved.speed).toBeLessThanOrEqual(stock + 1)
   })
 })

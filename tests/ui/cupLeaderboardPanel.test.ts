@@ -141,8 +141,11 @@ describe('Weekly Cup hero rank', () => {
     } finally { cleanup() }
   })
 
-  it('uses the rank-only Cup request for the hub badge', async () => {
+  it.each(['cup-featured', 'cup-event-overview'])('uses the rank-only Cup request for %s', async surface => {
     const modal = hero()
+    const event = modal.firstElementChild
+    if (!event) throw new Error('Missing weekly event rank fixture')
+    event.className = surface
     const cupRank = vi.fn(async () => ({ ranking: CUP_RANKING, rank: 1576 }))
     const cupLeaderboard = vi.fn()
     const cloud = { snapshot: () => ({ userId: '123' }), cupRank, cupLeaderboard } as unknown as CloudProgressPort

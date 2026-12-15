@@ -22,6 +22,10 @@ Home's Options gear has a small noninteractive cloud status badge: rotating arro
 
 Home's Android Back confirmation uses the ordinary in-game modal and two independent static-card lenses. Only an explicit Exit action calls the native app exit bridge. The legacy native dialog remains the recovery path when web navigation cannot handle Back.
 
+## Championship event presentation
+
+The weekly hub uses an editorial event poster with the featured car palette, full-color racer or special-prize art, a separate worldwide-rank lockup and one entry action. The current event detail puts the closing deadline and race lineup before the reward gallery; the previous-event settlement notice appears only in the hub. Dates remain explicitly UTC, rendered in readable calendar form. Card tier previews use existing portraits and the actual Legendary alternate pose, with a non-optical artwork surface and shared Liquid Glass actions. The primary preparation control follows the active event car color, preserving disabled and accessible fallback states. Phone layouts use available safe-area space; no new animations or live-canvas sampling.
+
 ## Racer collectible artwork
 
 Weekly Cup prizes are always sharp and full color, regardless of ownership. Garage alone uses full-opacity grayscale for unowned racer previews and a labeled lock control. Owned racers remain sharp and full color. If ownership changes while the racer is visible, a single color reveal communicates the unlock; reduced-motion preferences show the final color immediately. Glass belongs to the surrounding UI, never a blur on the reward artwork.
@@ -242,7 +246,6 @@ Use ice-blue fill and a visible edge for selected navigation choices. Primary ac
 Library and Discover share the circuit summary component. Each destination still owns its interactions, including moderation and votes. Cup and Quests share race outline icons. Quest progress and gift amounts are dense, non-interactive content with native actions kept separate. Friends uses the account portrait and initial fallback. Escape inside an expanded friend menu returns to its trigger before the destination handles Back.
 
 Verify at 320px portrait, ordinary portrait and short landscape. Include a long player name, earned quest, read message with an unclaimed gift, painted vehicle and missing ghost. Confirm Career tabs clear the level panel and the library filters remain legible. Revert the foundation PR as a unit if needed. No stored data migration is involved.
-
 
 ### Fullscreen racer card inspection
 

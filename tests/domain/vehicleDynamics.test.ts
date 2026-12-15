@@ -67,6 +67,14 @@ function run(
 }
 
 describe('dynamic bicycle vehicle model', () => {
+  it('does not increase steering authority when only engine speed is boosted', () => {
+    const initial = { angle: 0, vx: 270, vy: 0, yawRate: 0 }
+    const control = { steering: 0.6, throttle: 0, braking: false }
+    const stock = { ...PARAMETERS, rollingResistance: 0, aerodynamicResistance: 0 }
+    const assisted = { ...stock, maxSpeed: stock.maxSpeed * 1.5, steeringReferenceSpeed: stock.maxSpeed }
+    expect(run(initial, control, 1, assisted).yawRate).toBeCloseTo(run(initial, control, 1, stock).yawRate, 10)
+  })
+
   it('makes weak brake control amplify existing yaw under pressure, without affecting coasting', () => {
     const initial = { angle: 0, vx: 150, vy: 0, yawRate: 0.4 }
     const brake = { steering: 0, throttle: 0, braking: true }

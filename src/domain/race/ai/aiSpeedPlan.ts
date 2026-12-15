@@ -1,5 +1,4 @@
 import {
-  AI_CATCH_UP,
   AI_OVERTAKE,
   CAR_SPECS,
   ROAD_GEOMETRY,
@@ -170,20 +169,23 @@ function applyCornerBonuses({ difficulty, context, slipAngle, hardProfile, edgeR
   return curveSpeed
 }
 
-function cornerCatchUp({ catchUp, difficulty, context, vehicle, ai, edgeRisk, slipAngle, bend }: SpeedPlanContext, emergency: boolean, following: boolean): number {
-  // Hard rivals earn a small corner target lift only when trailing on a stable,
-  // grounded line. Keep the catch-up advantage out of ice, traffic maneuvers,
-  // passing, and recovery so it does not hide handling mistakes.
-  const cornerCatchUpBonus = catchUp && difficulty === 'hard' && context.onRoad &&
-    context.surface !== 'ice' && vehicle.grounded &&
-    !emergency && !following && ai.phase !== 'passing' &&
-    edgeRisk < 0.3 && Math.abs(slipAngle) < 0.08 && bend >= 0.015
-      ? Math.min(
-          Math.max(0, catchUp.multiplier - 1) * AI_CATCH_UP.cornerTargetBonusScale,
-          AI_CATCH_UP.maximumSpeedBonus * AI_CATCH_UP.cornerTargetBonusScale,
-        )
-      : 0
-  return cornerCatchUpBonus
+function straightCatchUp({ catchUp, context, vehicle, bend }: SpeedPlanContext, emergency: boolean, following: boolean): SpeedAssist | undefined {
+  return catchUp && context.onRoad && vehicle.grounded && !emergency && !following &&
+    Math.abs(context.grade) < 0.025 && bend < 0.015 ? catchUp : undefined
+}
+
+function assistedCurveTarget(plan: SpeedPlanContext, car: SpeedCar, curveSpeed: number, fastCorners: boolean, assist: SpeedAssist | undefined): number {
+  if (!assist) return curveSpeed
+  const { path, context, reversed, tuning, vehicle, difficulty, hardProfile, playerPhysics } = plan
+  // Keep real apex speeds and braking force; increase only the straight
+  // target and preview distance. The safe envelope wins over pace bonuses.
+  const safeTarget = safeEntrySpeedAhead(path, context.nearest.index, reversed, tuning.cornerSafety, {
+    car, pace: tuning.pace * vehicle.aiPace, carId: vehicle.car,
+    useSharpBendSafety: true, fastCorners, useAutomaticCornerPlanning: true,
+    iceApexPaceScale: difficulty === 'hard' ? hardProfile.hardIceApexPaceScale : undefined,
+    straightSpeedMultiplier: assist.multiplier, playerPhysics,
+  })
+  return Math.min(curveSpeed * assist.multiplier, safeTarget)
 }
 
 function planCurveBraking({ context, corner, vehicle }: SpeedPlanContext, car: SpeedCar, curveSpeed: number) {
@@ -241,18 +243,18 @@ interface LongitudinalDemand {
   readonly curveBraking: boolean
   readonly plannedBrakePressure: number
   readonly plannedThrottle: number
-  readonly cornerCatchUpBonus: number
+  readonly assist: SpeedAssist | undefined
 }
 
-function planLongitudinalInput({ context, catchUp, vehicle, bend, tuning }: SpeedPlanContext, {
-  emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, cornerCatchUpBonus,
+function planLongitudinalInput({ context, vehicle, tuning }: SpeedPlanContext, {
+  emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, assist,
 }: LongitudinalDemand) {
   const recovering = !context.onRoad
-  const speedAssist = catchUp && !recovering && !emergency && !following && plannedThrottle === 1 &&
-    vehicle.grounded && Math.abs(context.grade) < 0.025 &&
-    (bend < 0.015 || cornerCatchUpBonus > 0)
-      ? catchUp
-      : undefined
+  // Retain the current permitted ceiling while braking on a straight, but
+  // apply extra engine acceleration only at full power.
+  const speedAssist = assist && plannedThrottle === 1 && !curveBraking
+    ? assist
+    : assist && { ...assist, accelerationMultiplier: 1 }
   const offRoadBrake = recovering && context.nearest.distance > 72 && vehicle.speed > 90
   const braking = emergency || curveBraking
   const input = {
@@ -291,11 +293,11 @@ export function planAiSpeed(plan: SpeedPlanContext, captureDiagnostics = false):
     ahead.distance < tuning.followDistance &&
     ahead.vehicle.speed < vehicle.speed
   const base = baseCurveTarget(plan, car, terrain)
-  const cornerCatchUpBonus = cornerCatchUp(plan, emergency, following)
-  const curveSpeed = applyCornerBonuses(plan, base.curveSpeed) * (1 + cornerCatchUpBonus)
+  const assist = straightCatchUp(plan, emergency, following)
+  const curveSpeed = assistedCurveTarget(plan, car, applyCornerBonuses(plan, base.curveSpeed), base.fastCorners, assist)
   const { curveBraking, plannedBrakePressure } = planCurveBraking(plan, car, curveSpeed)
   const plannedThrottle = planCurveThrottle(plan, car, curveSpeed, base.fastCorners, curveBraking)
-  const { input, speedAssist, recovering } = planLongitudinalInput(plan, { emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, cornerCatchUpBonus })
+  const { input, speedAssist, recovering } = planLongitudinalInput(plan, { emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, assist })
   if (!captureDiagnostics) return { input, speedAssist }
   const controlMode = emergency ? 'traffic-emergency'
     : curveBraking ? 'corner-braking'

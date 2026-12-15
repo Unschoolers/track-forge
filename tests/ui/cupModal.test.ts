@@ -135,7 +135,9 @@ it('shows the Season 1 card artwork for the first Blue Cup', () => {
     expect(reward?.querySelectorAll('.cup-reward-tiers li')).toHaveLength(4)
     expect(reward?.querySelector('.cup-settlement-rules')?.hasAttribute('open')).toBe(false)
     expect(reward?.textContent).toContain('Top 3Legendary')
-    expect(reward?.querySelectorAll('.cup-event-date')).toHaveLength(1)
+    expect(overlay.querySelectorAll('.cup-event-date')).toHaveLength(1)
+    expect(reward?.querySelectorAll('.cup-tier-portrait')).toHaveLength(4)
+    expect(reward?.dataset.uiSurface).toBe('artwork')
     expect(reward?.querySelector('button')).toBeNull()
     expect(overlay.querySelector('[aria-label="Cup race difficulty"]')).toBeNull()
     expect(overlay.textContent).toContain('Fastest combined time wins')
@@ -197,7 +199,12 @@ describe('Championship event presentation', () => {
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Blue only')
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Garage tuning allowed')
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).not.toContain('Stock Red')
-      expect(overlay.querySelector('.cup-event-date')?.textContent).toBe('Closes 2026-12-07 · 00:00 UTC')
+      expect(overlay.querySelector<HTMLTimeElement>('.cup-event-date')?.dateTime).toBe('2026-12-07T00:00:00.000Z')
+      expect(overlay.querySelector('.cup-event-date')?.textContent).toBe('Closes 7 Dec 2026, 00:00 UTC')
+      const bodyChildren = [...overlay.querySelectorAll('.modal-body > *')]
+      expect(bodyChildren[0]?.classList.contains('cup-event-overview')).toBe(true)
+      expect(bodyChildren.findIndex(node => node.classList.contains('cup-weekly-lineup-surface'))).toBeLessThan(bodyChildren.findIndex(node => node.classList.contains('cup-collectible-reward')))
+      expect(overlay.dataset.featuredCar).toBe('blue')
       expect([...overlay.querySelectorAll('.cup-weekly-lineup .cup-track-name')].map(node => node.textContent))
         .toEqual(['Harbor Grid', 'Canyon Run', 'Playroom Clover'])
       expect([...overlay.querySelectorAll('.cup-round-label')].map(node => node.textContent))
@@ -266,19 +273,23 @@ describe('Weekly Cup settlement feedback', () => {
   const close = Date.UTC(2026, 11, 7)
   const ready = close + PODIUM_SETTLEMENT_GRACE_MS
 
-  it.each([undefined, 'weekly'] as const)('explains the grace period in the %s view and keeps the new event accessible', view => {
+  it('explains the grace period on the hub without duplicating it in the current event', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(close)
       const callbacks = { ...actions(), racerCards: vi.fn() }
-      const initial: AppSnapshot = { ...state([]), overlay: view ? { type: 'cup', view } : { type: 'cup' } }
-      const overlay = createCupModal(initial, callbacks, undefined, { account: { userId: '123', progress: null } })
+      const account = { userId: '123', progress: null }
+      const overlay = createCupModal(state([]), callbacks, undefined, { account })
       const notice = overlay.querySelector('.cup-settlement-notice')
       expect(notice?.textContent).toContain('Blue Cup ended')
       expect(notice?.textContent).toContain('Finalizing results')
       expect(notice?.textContent).toContain('Eligible published finishes')
       expect(notice?.querySelector('button')).toBeNull()
-      expect(overlay.querySelector<HTMLButtonElement>(view ? '[data-action="prepare-weekly-cup"]' : '[data-action="cup-select-weekly"]')?.disabled).toBe(false)
+      expect(overlay.querySelector<HTMLButtonElement>('[data-action="cup-select-weekly"]')?.disabled).toBe(false)
+      const detail = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'weekly' } }, callbacks, undefined, { account })
+      expect(detail.querySelector('.cup-settlement-notice')).toBeNull()
+      expect(detail.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.disabled).toBe(false)
+      expect(detail.querySelector('[data-action="cup-racer-cards"]')).not.toBeNull()
     } finally { vi.useRealTimers() }
   })
 
@@ -355,4 +366,22 @@ it('uses the effective early cutoff for the previous Cup settlement notice', () 
     effectiveWindow: { startsAt: cutoff, endsAt: snapshot.endsAt } }
   expect(nextCupPresentationBoundary(cutoff, selection)).toBe(cutoff + 300000)
   expect(nextCupPresentationBoundary(cutoff + 300000, selection)).toBe(cutoff + 86400000)
+})
+
+it('shows XP totals with the collectible portraits only for eligible weekly Cups', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 7))
+    const initial: AppSnapshot = { ...state([]), overlay: { type: 'cup', view: 'weekly' } }
+    const earlier = createCupModal(initial, actions())
+    expect(earlier.querySelector('.cup-reward-tiers')?.textContent).not.toContain('XP')
+    vi.setSystemTime(Date.UTC(2026, 11, 14))
+    const current = createCupModal(initial, actions())
+    const tiers = current.querySelector('.cup-reward-tiers')
+    expect(tiers?.querySelectorAll('.cup-tier-portrait')).toHaveLength(4)
+    expect([...tiers?.querySelectorAll('strong') ?? []].map(tier => tier.textContent)).toEqual([
+      'Legendary · 1,000 XP', 'Super Rare · 750 XP', 'Rare · 500 XP', 'Common · 250 XP',
+    ])
+    expect(current.querySelector('.cup-settlement-rules')?.textContent).toContain('remaining bonus arrives after settlement')
+  } finally { vi.useRealTimers() }
 })

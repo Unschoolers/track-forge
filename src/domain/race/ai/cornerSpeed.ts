@@ -1,4 +1,4 @@
-import { CAR_SPECS, SURFACE_SPECS, VEHICLE_TERRAIN_SPECS } from '@/domain/config'
+import { AI_CATCH_UP, CAR_SPECS, SURFACE_SPECS, VEHICLE_TERRAIN_SPECS } from '@/domain/config'
 import type { CarId, SurfaceId } from '@/domain/model'
 import { brakingTractionForSurface, VEHICLE_DYNAMICS_TUNING, type CarPhysicsSpec, type TerrainPhysicsModifier } from '@/domain/race/vehiclePhysicsConfig'
 import { clamp } from '@/domain/geometry/math'
@@ -19,6 +19,13 @@ const BRAKE_LOOKAHEAD = [0, 6, 12, 20, 30, 42, 58, 78, 100]
 // skip a sharp icy apex entirely, falsely permitting full-speed approach.
 const LOW_GRIP_BRAKE_LOOKAHEAD = Array.from({ length: 18 }, (_, i) => 106 + i * 6)
 const ENTRY_BRAKE_LOOKAHEAD = [...BRAKE_LOOKAHEAD, ...LOW_GRIP_BRAKE_LOOKAHEAD]
+// Braking distance grows with speed squared. Reuse the road's regular sample
+// spacing for a longer preview only when a rival is allowed extra speed.
+const CATCH_UP_SAMPLE_SPACING = 6
+const CATCH_UP_BRAKE_LOOKAHEAD = Array.from({
+  length: Math.ceil((ENTRY_BRAKE_LOOKAHEAD.at(-1) ?? 100) *
+    (1 + AI_CATCH_UP.maximumSpeedBonus) ** 2 / CATCH_UP_SAMPLE_SPACING) + 1,
+}, (_, i) => i * CATCH_UP_SAMPLE_SPACING)
 const BRAKE_TRACTION = VEHICLE_DYNAMICS_TUNING.forces.gravityAcceleration *
   VEHICLE_DYNAMICS_TUNING.forces.brakeGripUsage
 const PAVEMENT_PREVIEW = [0, 6, 12, 20, 30, 39, 48, 58]
@@ -226,6 +233,70 @@ function automaticTurningPace(steeringResponse: number, enabled: boolean): numbe
   return enabled ? clamp(steeringResponse, 0.84, 1) : 1
 }
 
+type EntryCar = Pick<CarPhysicsSpec, 'max' | 'grip' | 'brake' | 'steer' | 'yawInertia'>
+
+interface EntryPreview {
+  path: RoadPath
+  nearestIndex: number
+  reversed: boolean
+  direction: number
+  startDistance: number
+  car: EntryCar
+  carId: CarId
+  playerPhysics: PlayerPhysicsOverride | undefined
+  terrainSpecs: PlayerPhysicsOverride['terrain']
+  straightSpeed: number
+  straightSpeedMultiplier: number
+  steeringResponse: number
+  turningPace: number
+  iceApexReserve: number
+  cornerSafety: number
+  useSharpBendSafety: boolean
+  fastCorners: boolean
+  useAutomaticCornerPlanning: boolean
+}
+
+function sampleEntrySpeed(preview: EntryPreview, index: number, point: RoadPath['points'][number], step: number): number {
+  const { path, nearestIndex, reversed, direction, startDistance, car, carId, playerPhysics,
+    terrainSpecs, straightSpeed, straightSpeedMultiplier, steeringResponse, turningPace,
+    iceApexReserve, cornerSafety, useSharpBendSafety, fastCorners, useAutomaticCornerPlanning } = preview
+  const assisted = straightSpeedMultiplier > 1
+  const surface = SURFACE_SPECS[point.surface]
+  const terrain: TerrainPhysicsModifier = terrainSpecs[point.surface]
+  if (!assisted && step > 100 && surface.grip * terrain.grip >= 0.82) return Number.POSITIVE_INFINITY
+  const bend = Math.abs(turnAmountAt(path, index, 6))
+  const grip = car.grip * surface.grip * terrain.grip * (terrain.highSpeedGrip ?? 1)
+  const surfaceMax = straightSpeed * surface.max * terrain.max
+  const apexSpeed = bend < 0.001 && assisted
+    ? surfaceMax * straightSpeedMultiplier
+    : targetApexSpeed({ bend, grip, surfaceMax, straightSpeed, steeringResponse, cornerSafety, useSharpBendSafety, fastCorners })
+  const distance = forwardArcDistance(path, startDistance, point.distance, direction)
+  const plannedBrakeTraction = plannedEntryBrakeTraction(path, nearestIndex, reversed, { bend, surface: point.surface, carId, useAutomaticCornerPlanning, playerPhysics })
+  const brakeDeceleration = Math.min(95 * car.brake * surface.brake * terrain.brake, grip * BRAKE_TRACTION) *
+    VEHICLE_DYNAMICS_TUNING.forces.brakingTractionScale * plannedBrakeTraction
+  const { corneringPace, icePace } = entryPaceFactors({ steeringResponse, grip, turningPace, bend, iceApexReserve, surface: point.surface, useAutomaticCornerPlanning })
+  return Math.sqrt((apexSpeed * corneringPace * icePace) ** 2 + 2 * brakeDeceleration * distance)
+}
+
+function scanEntryPreview(preview: EntryPreview): number {
+  const { path, nearestIndex, direction, straightSpeed, straightSpeedMultiplier } = preview
+  const count = path.points.length
+  const assisted = straightSpeedMultiplier > 1
+  let allowed = straightSpeed * straightSpeedMultiplier
+  const lookahead = assisted ? CATCH_UP_BRAKE_LOOKAHEAD : ENTRY_BRAKE_LOOKAHEAD
+  for (const step of lookahead) {
+    if (assisted && step >= count) break
+    const raw = nearestIndex + direction * step
+    if (outsideOpenPath(path, raw)) break
+    const index = ((raw % count) + count) % count
+    const point = path.points[index]
+    if (!point) continue
+    const entrySpeed = sampleEntrySpeed(preview, index, point, step)
+    allowed = Math.min(allowed, entrySpeed)
+  }
+  return allowed
+}
+
 /**
  * Predict a safe entry speed through the next bends. For every sampled apex,
  * allow only the speed that could still brake down to its corner speed.
@@ -237,14 +308,15 @@ export function safeEntrySpeedAhead(
   reversed: boolean,
   cornerSafety: number,
   { car = CAR_SPECS.blue, pace = 1, carId = 'blue', useSharpBendSafety = false, fastCorners = false,
-    useAutomaticCornerPlanning = true, iceApexPaceScale = 1, playerPhysics }: {
-    car?: Pick<CarPhysicsSpec, 'max' | 'grip' | 'brake' | 'steer' | 'yawInertia'> | undefined
+    useAutomaticCornerPlanning = true, iceApexPaceScale = 1, straightSpeedMultiplier = 1, playerPhysics }: {
+    car?: EntryCar | undefined
     pace?: number | undefined
     carId?: CarId | undefined
     useSharpBendSafety?: boolean | undefined
     fastCorners?: boolean | undefined
     useAutomaticCornerPlanning?: boolean | undefined
     iceApexPaceScale?: number | undefined
+    straightSpeedMultiplier?: number | undefined
     playerPhysics?: PlayerPhysicsOverride | undefined
   } = {},
 ): number {
@@ -267,27 +339,10 @@ export function safeEntrySpeedAhead(
   const turningPace = automaticTurningPace(steeringResponse, useAutomaticCornerPlanning)
   const iceApexReserve = 1 - clamp(iceApexPaceScale, 0, 1)
   const terrainSpecs = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[carId]
-  let allowed = straightSpeed
-  for (const step of ENTRY_BRAKE_LOOKAHEAD) {
-    const raw = nearestIndex + direction * step
-    if (outsideOpenPath(path, raw)) break
-    const index = ((raw % count) + count) % count
-    const point = path.points[index]
-    if (!point) continue
-    const bend = Math.abs(turnAmountAt(path, index, 6))
-    const surface = SURFACE_SPECS[point.surface]
-    const terrain: TerrainPhysicsModifier = terrainSpecs[point.surface]
-    if (step > 100 && surface.grip * terrain.grip >= 0.82) continue
-    const grip = car.grip * surface.grip * terrain.grip * (terrain.highSpeedGrip ?? 1)
-    const surfaceMax = straightSpeed * surface.max * terrain.max
-    const apexSpeed = targetApexSpeed({ bend, grip, surfaceMax, straightSpeed, steeringResponse, cornerSafety, useSharpBendSafety, fastCorners })
-    const distance = forwardArcDistance(path, at.distance, point.distance, direction)
-    const plannedBrakeTraction = plannedEntryBrakeTraction(path, nearestIndex, reversed, { bend, surface: point.surface, carId, useAutomaticCornerPlanning, playerPhysics })
-    const brakeDeceleration = Math.min(95 * car.brake * surface.brake * terrain.brake, grip * BRAKE_TRACTION) *
-      VEHICLE_DYNAMICS_TUNING.forces.brakingTractionScale * plannedBrakeTraction
-    const { corneringPace, icePace } = entryPaceFactors({ steeringResponse, grip, turningPace, bend, iceApexReserve, surface: point.surface, useAutomaticCornerPlanning })
-    const entrySpeed = Math.sqrt((apexSpeed * corneringPace * icePace) ** 2 + 2 * brakeDeceleration * distance)
-    allowed = Math.min(allowed, entrySpeed)
+  const preview: EntryPreview = {
+    path, nearestIndex, reversed, direction, startDistance: at.distance, car, carId,
+    playerPhysics, terrainSpecs, straightSpeed, straightSpeedMultiplier, steeringResponse,
+    turningPace, iceApexReserve, cornerSafety, useSharpBendSafety, fastCorners, useAutomaticCornerPlanning,
   }
-  return allowed
+  return scanEntryPreview(preview)
 }

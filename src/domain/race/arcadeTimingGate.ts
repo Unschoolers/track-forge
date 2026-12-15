@@ -144,11 +144,11 @@ export function advanceArcadeTimingGate(
     if (finish) {
       const lap = previous.lap + 1
       const crossingTime = elapsed - (1 - crossing) * tickSeconds
-      return { vehicle: { ...vehicle, lap, nextSector: 1, finishedAt: lap >= race.totalLaps ? crossingTime : null }, missedCheckpoint: undefined }
+      return { vehicle: { ...vehicle, lap, nextSector: 1, gridApproach: false, finishedAt: lap >= race.totalLaps ? crossingTime : null }, missedCheckpoint: undefined }
     }
     gate++
   }
-  if (gate !== previous.nextSector) vehicle = { ...vehicle, nextSector: gate }
+  if (gate !== previous.nextSector) vehicle = { ...vehicle, nextSector: gate, gridApproach: false }
   const finish = gate === finishGate
   const position = pendingTimingGateIndex(race, gate)
   const crossedLine = crossesRoadGate(path, previous, vehicle, position, { roadRadius: Infinity, reversed })
