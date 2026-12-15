@@ -1,18 +1,18 @@
 .modal-overlay:is(.options-modal, .results-modal) {
   isolation: isolate;
-  background: #080d14 linear-gradient(145deg, #070d1655, #080d1680) center / cover no-repeat;
+  background: #080d14 linear-gradient(145deg, #070d162b, #080d1640) center / cover no-repeat;
   background-image: linear-gradient(145deg, #070d1655, #080d1680), var(--session-artwork-image, none);
   backdrop-filter: none;
 }
 
 /* The static source stays aligned with each destination's group lenses.
    Keep the brightest part of the photograph away from dense reading areas. */
-#app .track-library-modal { --destination-scrim: linear-gradient(155deg, #0c1b2bea, #070f19db 60%, #090f19f5); }
-#app .race-setup-modal { --destination-scrim: linear-gradient(#09121abc, #0a1521eb 52%, #070d16e6); }
-#app .garage-modal { --destination-scrim: linear-gradient(120deg, #07101bf5, #111d2bdf); }
-#app .cup-modal { --destination-scrim: linear-gradient(145deg, #261c1ace, #09111be6 48%, #080d16f2); }
-#app .nearby-static-modal { --destination-scrim: linear-gradient(140deg, #112336ca, #060e18e8 65%); }
-#app .quests-modal { --destination-scrim: linear-gradient(#0b1928cf, #08111ae8 38%, #08111af5); }
+#app .track-library-modal { --destination-scrim: linear-gradient(155deg, #0c1b2b75, #070f196e 60%, #090f197b); }
+#app .race-setup-modal { --destination-scrim: linear-gradient(#09121a5e, #0a152176 52%, #070d1673); }
+#app .garage-modal { --destination-scrim: linear-gradient(120deg, #07101b7b, #111d2b70); }
+#app .cup-modal { --destination-scrim: linear-gradient(145deg, #261c1a67, #09111b73 48%, #080d1679); }
+#app .nearby-static-modal { --destination-scrim: linear-gradient(140deg, #11233665, #060e1874 65%); }
+#app .quests-modal { --destination-scrim: linear-gradient(#0b192868, #08111a74 38%, #08111a7b); }
 #app .modal-overlay:is(.track-library-modal, .race-setup-modal, .garage-modal, .cup-modal, .nearby-static-modal, .quests-modal) {
   background-image: var(--destination-scrim), var(--session-artwork-image, none);
 }
@@ -20,7 +20,7 @@
   #app .modal-overlay[data-menu-material='static'] { --session-artwork-image: none; --destination-scrim: linear-gradient(#09121a, #09121a); }
 }
 @media (max-width: 520px) {
-  .modal-overlay:is(.options-modal, .results-modal) { background-image: linear-gradient(0deg, #080d1680, #080d1655), var(--session-artwork-image, none); }
+  .modal-overlay:is(.options-modal, .results-modal) { background-image: linear-gradient(0deg, #080d1640, #080d162b), var(--session-artwork-image, none); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .modal-overlay:is(.options-modal, .results-modal) { background: #05080d; }
@@ -109,7 +109,7 @@
   border-color: transparent;
   box-shadow: none;
   border-radius: var(--menu-control-rounding);
-  --lg-tint: rgb(15 28 41 / 20%);
+  --lg-tint: var(--menu-neutral-tint);
   --lg-shadow-2: 0 4px 10px #0005;
   text-shadow: 0 1px 3px #000b;
 }
@@ -154,7 +154,7 @@
   /* Keep the authored tint; contact reflection and elastic glass provide press feedback. */
 }
 #app :is(.track-library-modal, .options-modal) [data-liquid-glass-kind='group'][data-liquid-glass] {
-  --lg-tint: rgb(15 28 41 / 24%);
+  --lg-tint: var(--menu-neutral-group-tint);
 }
 /* Group children are paint-only so selection doesn't create nested lenses. */
 #app [data-menu-material='static'] :is(.career-tabs, .quest-tabs, .garage-mode-tabs, .track-library-filter, .options-tab-list) button[aria-pressed='true'] {

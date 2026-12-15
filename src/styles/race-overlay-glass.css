@@ -8,7 +8,7 @@
 	--overlay-line: #a9bdcc55;
 	--overlay-surface: #101821f5;
 	--overlay-accent: #ff925c;
-	background: #05090dd9;
+	background: var(--menu-modal-scrim);
 }
 
 .pause-modal .modal-card {

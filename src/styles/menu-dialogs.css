@@ -6,7 +6,7 @@
   --menu-control-radius: var(--menu-control-rounding);
   --menu-field-radius: 12px;
   --menu-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  background: rgb(5 8 13 / 84%);
+  background: var(--menu-modal-scrim);
 }
 .modal-overlay .modal-card {
   border: 1px solid #3c4c5b;
@@ -93,7 +93,7 @@
 
 /* The welcome is the first visible surface, not a translucent Home dialog. */
 #app .account-welcome-modal {
-  background: linear-gradient(115deg, #080b10e6, #080b1099), var(--session-artwork-image, none) center / cover no-repeat, #080b10;
+  background: linear-gradient(115deg, #080b1073, #080b104d), var(--session-artwork-image, none) center / cover no-repeat, #080b10;
   backdrop-filter: none;
 }
 .account-welcome-modal .modal-body { display: grid; gap: .75rem; }

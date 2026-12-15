@@ -5,7 +5,7 @@
   --cup-accent: #ff925c;
   isolation: isolate;
   overflow: hidden;
-  background: linear-gradient(145deg, #07101ab8, #09111bd9 68%, #080d16ed),
+  background: linear-gradient(145deg, #07101a5c, #09111b6d 68%, #080d1677),
     var(--session-artwork-image, none) center / cover no-repeat;
   backdrop-filter: none;
   color: var(--cup-ink);
@@ -344,18 +344,18 @@
 /* The shared LiquidGlass.dev adapter owns optics; Cup only sets content layout
    and the featured event's seasonal tint. Results and racer artwork stay plain. */
 #app .cup-modal[data-menu-material="static"] :is(.cup-featured, .cup-weekly-reward)[data-liquid-glass] {
-  --lg-tint: rgb(15 28 41 / 24%);
+  --lg-tint: var(--menu-neutral-group-tint);
 }
 #app .cup-modal[data-menu-material="static"] [data-liquid-glass].cup-destination {
-  --lg-tint: rgb(15 28 41 / 30%);
+  --lg-tint: rgb(15 28 41 / 15%);
 }
 #app .cup-modal[data-menu-material="static"] :is(.cup-board-choices, .cup-difficulty)[data-liquid-glass] {
   padding: .2rem;
-  --lg-tint: rgb(15 28 41 / 24%);
+  --lg-tint: var(--menu-neutral-group-tint);
 }
 
 #app .cup-modal[data-menu-material="static"] :is(.cup-weekly-facts, .cup-weekly-lineup-surface)[data-liquid-glass] {
-  --lg-tint: rgb(15 28 41 / 30%);
+  --lg-tint: rgb(15 28 41 / 15%);
 }
 #app .cup-modal[data-menu-material="static"] :is(.cup-weekly-facts, .cup-weekly-lineup-surface)[data-liquid-glass] {
   padding: .2rem;

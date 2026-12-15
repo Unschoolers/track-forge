@@ -1,6 +1,6 @@
 /* Art is a static optical backdrop, never a live simulation canvas. */
 .modal-overlay.garage-modal {
-  background: linear-gradient(125deg, #070d16e0, #071019b8), #080d14 var(--session-artwork-image, none) center / cover no-repeat;
+  background: linear-gradient(125deg, #070d1670, #0710195c), #080d14 var(--session-artwork-image, none) center / cover no-repeat;
   backdrop-filter: none;
   padding: 0;
 }
@@ -8,7 +8,7 @@
   width: 100%; height: 100%; max-height: 100%; min-height: 0; min-width: 0;
   border: 0; border-radius: 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: rgb(10 19 29 / 78%); border-color: #c9e2f455;
+  background: rgb(10 19 29 / 39%); border-color: #c9e2f455;
 }
 #app .garage-modal .modal-header {
   display: grid; grid-template-columns: auto minmax(0, 1fr);
@@ -51,7 +51,7 @@
 #app .garage-modal .modal-footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); gap: .45rem; padding: .5rem 1rem max(.5rem, env(safe-area-inset-bottom)); }
 .garage-setup-link { margin-top: .4rem; width: 100%; }
 @media (max-width: 640px) and (orientation: portrait) {
-  .modal-overlay.garage-modal { padding: 0; background-image: linear-gradient(0deg, #080d16e0, #080d16bb), var(--session-artwork-image, none); }
+  .modal-overlay.garage-modal { padding: 0; background-image: linear-gradient(0deg, #080d1670, #080d165e), var(--session-artwork-image, none); }
   #app .garage-modal .modal-card { width: 100%; height: 100%; border: 0; border-radius: 0; }
   #app .garage-modal .modal-header { padding-top: max(.7rem, env(safe-area-inset-top)); }
   .garage-layout { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
@@ -65,7 +65,7 @@
   .garage-car-art { height: 7rem; }
 }
 [data-graphics-quality='low'] .modal-overlay.garage-modal { background: #080d14; }
-#app .garage-modal .modal-card { background: rgb(10 19 29 / 94%); }
+#app .garage-modal .modal-card { background: rgb(10 19 29 / 47%); }
 #app [data-graphics-quality='low'] .garage-modal .modal-card,
 #app[data-graphics-quality='low'] .garage-modal .modal-card { background: #111923; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
