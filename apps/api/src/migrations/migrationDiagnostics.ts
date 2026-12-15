@@ -1,4 +1,4 @@
-import { serviceErrorDetails } from '../serviceErrorDetails.js'
+import { serviceErrorDetails } from '../infrastructure/serviceErrorDetails.js'
 // Diagnostics are returned to the authenticated operator and may appear in
 // public CI logs. Never serialize an exception, request, cursor or document.
 const safeReasons = new Set([

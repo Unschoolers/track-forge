@@ -1,9 +1,9 @@
 import { performance } from 'node:perf_hooks'
-import { createRaceProofSession, verifyRaceProof } from '../dist/apps/api/src/replayVerification.js'
-import { ReplayWorkerPool } from '../dist/apps/api/src/replayWorker.js'
-import { digest } from '../dist/apps/api/src/trackBackup.js'
+import { createRaceProofSession, verifyRaceProof } from '../dist/apps/api/src/verification/replayVerification.js'
+import { ReplayWorkerPool } from '../dist/apps/api/src/verification/replayWorker.js'
+import { digest } from '../dist/apps/api/src/tracks/trackBackup.js'
 import { simulateReplay } from '../dist/apps/api/src/race-verifier.mjs'
-import { MAX_REPLAY_TICKS } from '../dist/apps/api/src/replayContract.js'
+import { MAX_REPLAY_TICKS } from '../dist/apps/api/src/verification/replayContract.js'
 
 const cars = ['blue', 'red', 'green', 'yellow']
 const surfaces = ['street', 'dirt', 'ice']

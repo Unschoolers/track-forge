@@ -9,7 +9,7 @@ import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { validateTrack } from '../../apps/api/validation/track-validator'
 import { courseIdentity } from '@/application/race/raceRecords'
-import { emptyDriverProgress, finishDriverRace, issueDriverRace } from '../../apps/api/src/driverProgress'
+import { emptyDriverProgress, finishDriverRace, issueDriverRace } from '../../apps/api/src/progression/driverProgress'
 
 const track = OFFICIAL_CIRCUITS[0].track
 const setup = { car: 'yellow', difficulty: 'normal', laps: 1, mode: 'normal' } as const

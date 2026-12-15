@@ -1,7 +1,7 @@
 import type { Container } from '@azure/cosmos'
-import { HttpError } from '../http.js'
-import { isNotFoundError, withCosmosRetry } from '../cosmosErrors.js'
-import { deletionJobId } from '../accountDeletionContract.js'
+import { HttpError } from '../http/http.js'
+import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { deletionJobId } from '../account/accountDeletionContract.js'
 
 /** Discover only owners with private track rows. Keyset paging avoids exposing
  * player identities in logs or requiring manually maintained account lists. */

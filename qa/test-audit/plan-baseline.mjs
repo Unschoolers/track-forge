@@ -11,7 +11,7 @@ const pilot = [
   'src/phaser/rendering/graphicsQuality.ts',
   'src/domain/race/ai/catchUp.ts',
   'src/infrastructure/storage/trackLibraryRecovery.ts',
-  'apps/api/src/compressedContent.ts',
+  'apps/api/src/infrastructure/compressedContent.ts',
 ]
 const entries = files.map(path => ({ path, bytes: statSync(path).size,
   suite: path.startsWith('apps/api/') ? 'api' : 'frontend' }))

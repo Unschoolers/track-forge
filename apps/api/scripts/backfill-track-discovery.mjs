@@ -1,6 +1,6 @@
-import { getConfig } from '../dist/apps/api/src/config.js'
-import { cosmosContainer } from '../dist/apps/api/src/cloudCosmos.js'
-import { backfillPublicTrackDiscovery } from '../dist/apps/api/src/trackMarketplace.js'
+import { getConfig } from '../dist/apps/api/src/infrastructure/config.js'
+import { cosmosContainer } from '../dist/apps/api/src/infrastructure/cloudCosmos.js'
+import { backfillPublicTrackDiscovery } from '../dist/apps/api/src/marketplace/trackMarketplace.js'
 
 const args = new Set(process.argv.slice(2))
 const limitArg = process.argv.slice(2).find(value => value.startsWith('--limit='))

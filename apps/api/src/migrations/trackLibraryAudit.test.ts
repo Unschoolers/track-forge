@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { summarizeTrackLibrary } from './trackLibraryAudit.js'
-import type { PrivateTrackInspection } from '../publicationValidation.js'
+import type { PrivateTrackInspection } from '../tracks/publicationValidation.js'
 
 const row = (overrides: Partial<PrivateTrackInspection> = {}): PrivateTrackInspection => ({
   imported: true, inbox: 'none', numbered: false, layoutHash: 'same', signedFingerprint: 'author-a', ...overrides,

@@ -1,0 +1,349 @@
+import type { Container, FeedOptions, QueryIterator, SqlQuerySpec } from '@azure/cosmos'
+import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
+import type { ApiConfig } from '../infrastructure/config.js'
+import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { deletionJobId, ownsCupRecord } from './accountDeletionContract.js'
+import { ANNOUNCEMENT_PARTITION, audienceMember, type AudienceChunk } from '../social/announcementAudience.js'
+import { digest, isDigest } from '../tracks/trackBackup.js'
+import { erasePublicTrackVote, publicTrackVoteId } from '../marketplace/trackMarketplace.js'
+import { isTrackShortCode } from '../../../../src/domain/track/trackDiscovery.js'
+import { purgeFriendStep } from '../social/friendRepository.js'
+import { isWeeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
+import { weeklyBoardPartition } from '../cups/cupPodium.js'
+import { activeCupWeek } from '../cups/cupEffectiveSchedule.js'
+import { withCupScoreWriter } from '../cups/cupScoreWriter.js'
+
+export type DeletionCheckpoint = { stage: number; cursor?: string; recordBoard?: string }
+type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string; code?: string; ownerTrackId?: string }
+const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.leaderboardId,c.ghostId,c.code,c.ownerTrackId FROM c WHERE '
+const MAX_WORK = 32
+const PAGE_SIZE = 12
+// The numeric positions are persisted in active deletion jobs.
+const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox, purgeAnnouncementAudience, purgeSentChallenges, purgeFriends] as const
+const CUP_STAGE = 1
+const RECORD_STAGE = 2
+
+export function validDeletionCheckpoint(value: unknown): value is DeletionCheckpoint {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { stage, cursor, recordBoard } = value as Record<string, unknown>
+  if (typeof stage !== 'number' || !Number.isSafeInteger(stage) || stage < 0 || stage >= sweep.length) return false
+  if (stage === CUP_STAGE) return recordBoard === undefined &&
+    (cursor === undefined || typeof cursor === 'string' && cursor.length > 0 && cursor.length <= 1023)
+  if (stage === RECORD_STAGE) return cursor === undefined && (recordBoard === undefined || isDigest(recordBoard))
+  return cursor === undefined && recordBoard === undefined
+}
+
+function query(container: Container, where: string, parameters: SqlQuerySpec['parameters'], options: FeedOptions = {}) {
+  return container.items.query<Row>({ query: projection + where, parameters }, options)
+}
+function readOwner(container: Container, userId: string, partitionKey?: string, excludeJob = false) {
+  return query(container, `c.userId = @user${excludeJob ? ' AND c.id != @job' : ''}`, [
+    { name: '@user', value: userId }, ...(excludeJob ? [{ name: '@job', value: deletionJobId }] : []),
+  ], { ...(partitionKey ? { partitionKey } : {}), maxItemCount: PAGE_SIZE })
+}
+async function deleteOwned(container: Container, row: Row, partition: string) {
+  if (typeof row.id !== 'string' || !row.id || typeof row._etag !== 'string' || !row._etag || !partition) throw new Error('Invalid account data address.')
+  try {
+    await withCosmosRetry(() => container.item(row.id, partition).delete({ accessCondition: { type: 'IfMatch', condition: row._etag } }))
+  } catch (error) { if (!isNotFoundError(error)) throw error }
+}
+
+type Budget = { used: number }
+type PageResult = { rows: Row[]; exhausted: boolean }
+async function nextPage(iterator: QueryIterator<Row>, budget: Budget): Promise<PageResult | undefined> {
+  const startedWithFullBudget = budget.used === 0
+  let fetched = false
+  while (budget.used < MAX_WORK && (!fetched || iterator.hasMoreResults())) {
+    budget.used++
+    fetched = true
+    // The worker can retry from a durable boundary if a stateful iterator fails.
+    const page = await iterator.fetchNext()
+    const exhausted = !iterator.hasMoreResults()
+    if (page.resources.length > 0 || exhausted) return { rows: page.resources, exhausted }
+  }
+  if (startedWithFullBudget && fetched) throw new Error('Cosmos query exceeded the bounded empty-page retry budget.')
+  return undefined
+}
+
+/** Requery the shrinking match set after emptying each page. */
+async function drainPages(budget: Budget, read: () => QueryIterator<Row>, remove: (row: Row) => Promise<void>): Promise<boolean> {
+  while (budget.used < MAX_WORK) {
+    const page = await nextPage(read(), budget)
+    if (!page) return false
+    for (const row of page.rows) {
+      if (budget.used >= MAX_WORK) return false
+      await remove(row)
+      budget.used++
+    }
+    if (page.exhausted) return true
+  }
+  return false
+}
+
+type OwnerQueryScope = { partition?: string; excludeJob?: boolean }
+
+function drainOwner(container: Container, userId: string, budget: Budget,
+  scope: OwnerQueryScope, remove: (row: Row) => Promise<void>): Promise<boolean> {
+  return drainPages(budget, () => readOwner(container, userId, scope.partition, scope.excludeJob), remove)
+}
+
+type PurgeContext = {
+  config: ApiConfig; userId: string; players: Container; tracks: Container; records: Container; ghosts: Container; sessions: Container; inbox: Container
+  registry: string; syncPartition: string; budget: Budget; cursor: string | undefined; recordBoard: string | undefined
+}
+
+function checkpointFor(context: PurgeContext, stage: number): DeletionCheckpoint {
+  if (stage === CUP_STAGE && context.cursor) return { stage, cursor: context.cursor }
+  if (stage === RECORD_STAGE && context.recordBoard) return { stage, recordBoard: context.recordBoard }
+  return { stage }
+}
+
+async function purgeSessions(context: PurgeContext): Promise<boolean> {
+  const { sessions, userId, budget } = context
+  return drainOwner(sessions, userId, budget, {}, async row => {
+    if (row.userId !== userId || row.kind !== 'device-session' || !/^[a-f0-9]{32}$/.test(row.id)) throw new Error('Invalid account session.')
+    await deleteOwned(sessions, row, row.id)
+  })
+}
+
+async function purgeLegacyCup(context: PurgeContext): Promise<boolean> {
+  const { records, userId, budget } = context
+  while (budget.used < MAX_WORK) {
+    const where = `c.kind = @kind AND (c.userId = @user OR NOT IS_DEFINED(c.userId))${context.cursor ? ' AND c.id > @after' : ''}`
+    const parameters: SqlQuerySpec['parameters'] = [
+      { name: '@kind', value: 'casual-cup-best' }, { name: '@user', value: userId },
+      ...(context.cursor ? [{ name: '@after', value: context.cursor }] : []),
+    ]
+    const page = await nextPage(query(records, `${where} ORDER BY c.id`, parameters,
+      { maxItemCount: Math.min(PAGE_SIZE, MAX_WORK - budget.used) }), budget)
+    if (!page) return false
+    if (!await purgeLegacyCupPage(context, page.rows)) return false
+    if (page.exhausted) return true
+  }
+  return false
+}
+
+/** Erasure participates in the live solo board's fence. After closure the
+ * anonymized frozen rank distribution no longer depends on personal records. */
+async function eraseCupRank(context: PurgeContext, row: Row, board: string): Promise<void> {
+  const { config, records } = context
+  const week = await activeCupWeek(config, Date.now())
+  if (isWeeklyCupId(week) && weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY) === board) {
+    await withCupScoreWriter(config, week, write => write(() => deleteOwned(records, row, board)))
+  } else await deleteOwned(records, row, board)
+}
+
+async function purgeLegacyCupPage(context: PurgeContext, rows: readonly Row[]): Promise<boolean> {
+  const { userId, budget } = context
+  for (const row of rows) {
+    if (budget.used >= MAX_WORK) return false
+    if (row.userId !== undefined && row.userId !== userId) throw new Error('Invalid account Cup record owner.')
+    if (row.leaderboardId && ownsCupRecord({ ...row, kind: row.kind ?? '', leaderboardId: row.leaderboardId }, userId)) {
+      await eraseCupRank(context, row, row.leaderboardId)
+      budget.used++
+    }
+    // Unowned legacy rows stay in place, but cannot pin this keyset scan.
+    context.cursor = row.id
+  }
+  return true
+}
+
+async function drainVerifiedHistory(context: PurgeContext): Promise<boolean> {
+  const { records, ghosts, userId, budget } = context
+  const board = context.recordBoard
+  if (!board) throw new Error('Missing verified account board checkpoint.')
+  const recordId = digest(JSON.stringify(['player', userId]))
+  if (budget.used + 1 >= MAX_WORK) return false
+  budget.used++
+  let record: Row | undefined
+  try { record = (await withCosmosRetry(() => records.item(recordId, board).read<Row>())).resource ?? undefined }
+  catch (error) { if (!isNotFoundError(error)) throw error }
+  if (record && (record.userId !== userId || record.kind !== 'verified-best' || record.id !== recordId || record.leaderboardId !== board)) throw new Error('Invalid resumed verified account record.')
+  const ghostId = digest(JSON.stringify([board, recordId]))
+  const readVersions = () => query(ghosts, 'c.ghostId = @id AND c.kind = @kind', [
+    { name: '@id', value: ghostId }, { name: '@kind', value: 'verified-ghost' },
+  ], { partitionKey: ghostId, maxItemCount: PAGE_SIZE })
+  const drained = await drainPages(budget, readVersions, async version => {
+    if (version.kind !== 'verified-ghost' || version.ghostId !== ghostId || !isDigest(version.id)) throw new Error('Invalid account ghost version.')
+    await deleteOwned(ghosts, version, ghostId)
+  })
+  if (!drained) return false
+  if (record) {
+    if (budget.used >= MAX_WORK) return false
+    await deleteOwned(records, record, board)
+    budget.used++
+  }
+  context.recordBoard = undefined
+  return true
+}
+
+async function purgeRecords(context: PurgeContext): Promise<boolean> {
+  const { records, userId, budget } = context
+  while (budget.used < MAX_WORK) {
+    if (context.recordBoard) {
+      if (!await drainVerifiedHistory(context)) return false
+      continue
+    }
+    const page = await nextPage(readOwner(records, userId), budget)
+    if (!page) return false
+    const outcome = await purgeRecordPage(context, page.rows)
+    if (outcome === 'budget') return false
+    if (outcome === 'verified') continue
+    if (page.exhausted) return true
+  }
+  return false
+}
+
+async function purgeRecordPage(context: PurgeContext, rows: readonly Row[]): Promise<'budget' | 'verified' | 'done'> {
+  const { records, userId, budget, syncPartition } = context
+  for (const row of rows) {
+    if (budget.used >= MAX_WORK) return 'budget'
+    if (row.userId !== userId || !isDigest(row.leaderboardId)) throw new Error('Invalid account record.')
+    if (row.kind === 'verified-best' && row.id === digest(JSON.stringify(['player', userId]))) {
+      context.recordBoard = row.leaderboardId
+      return 'verified'
+    }
+    if (row.kind !== 'personal-sync' || row.leaderboardId !== syncPartition) throw new Error('Unknown account record.')
+    await deleteOwned(records, row, row.leaderboardId)
+    budget.used++
+  }
+  return 'done'
+}
+
+function validPurgeTrack(row: Row, syncPartition: string): boolean {
+  switch (row.kind) {
+    case 'public-track': return row.id === 'published'
+    case 'private-track-revision': return isDigest(row.id)
+    case 'personal-sync':
+    case 'personal-sync-migration-backup':
+    case 'personal-sync-received': return row.trackId === syncPartition
+    default: return false
+  }
+}
+
+async function purgeTracks(context: PurgeContext): Promise<boolean> {
+  const { tracks, userId, budget, syncPartition } = context
+  return drainOwner(tracks, userId, budget, {}, async row => {
+    if (row.userId !== userId) throw new Error('Invalid account track owner.')
+    if (row.kind === 'public-track-vote') {
+      if (!isDigest(row.trackId) || row.id !== publicTrackVoteId(userId)) throw new Error('Invalid account vote.')
+      await erasePublicTrackVote(tracks, userId, row.trackId)
+      return
+    }
+    if (row.kind === 'public-track-code-index') {
+      if (row.id !== 'public-code-index' || !isTrackShortCode(row.code) ||
+          row.trackId !== `public-code:${row.code}` || !isDigest(row.ownerTrackId)) throw new Error('Invalid account public track code index.')
+      const { userId: _userId, ownerTrackId: _ownerTrackId, _etag, ...permanentCode } = row
+      await withCosmosRetry(() => tracks.item(row.id, row.trackId).replace(permanentCode, {
+        accessCondition: { type: 'IfMatch', condition: row._etag },
+      }))
+      return
+    }
+    if (row.kind === 'public-track-code-claim') {
+      if (row.id !== 'public-code-claim' || !isTrackShortCode(row.code) || !isDigest(row.trackId)) throw new Error('Invalid account public track code claim.')
+      await deleteOwned(tracks, row, row.trackId)
+      return
+    }
+    if (!isDigest(row.trackId) || !validPurgeTrack(row, syncPartition)) throw new Error('Invalid account track.')
+    await deleteOwned(tracks, row, row.trackId)
+  })
+}
+
+async function purgePersonalGhosts(context: PurgeContext): Promise<boolean> {
+  const { ghosts, userId, budget, syncPartition } = context
+  return drainOwner(ghosts, userId, budget, { partition: syncPartition }, async row => {
+    if (row.userId !== userId || row.kind !== 'personal-sync' || row.ghostId !== syncPartition || !isDigest(row.id)) throw new Error('Invalid account ghost.')
+    await deleteOwned(ghosts, row, syncPartition)
+  })
+}
+
+async function purgeNameRegistry(context: PurgeContext): Promise<boolean> {
+  const { players, registry, userId, budget } = context
+  const readNames = () => query(players, 'c.userId = @registry AND c.owner = @user', [
+    { name: '@registry', value: registry }, { name: '@user', value: userId },
+  ], { partitionKey: registry, maxItemCount: PAGE_SIZE })
+  return drainPages(budget, readNames, async row => {
+    if (row.userId !== registry || row.owner !== userId || !((row.kind === 'player-name-owner' && row.id === `owner:${digest(userId)}`) ||
+        (row.kind === 'player-name-reservation' && /^name:[a-f0-9]{64}$/.test(row.id)))) throw new Error('Invalid account name reservation.')
+    await deleteOwned(players, row, registry)
+  })
+}
+
+async function purgePlayerData(context: PurgeContext): Promise<boolean> {
+  const { players, userId, budget } = context
+  return drainOwner(players, userId, budget, { partition: userId, excludeJob: true }, async row => {
+    if (row.userId !== userId) throw new Error('Invalid account item.')
+    await deleteOwned(players, row, userId)
+  })
+}
+
+async function purgeInbox(context: PurgeContext): Promise<boolean> {
+  const { inbox, userId, budget } = context
+  return drainOwner(inbox, userId, budget, { partition: userId }, async row => {
+    if (row.userId !== userId || !['inbox-message', 'track-challenge', 'track-challenge-sent', 'track-challenge-quota'].includes(row.kind ?? '')) throw new Error('Invalid account inbox message.')
+    await deleteOwned(inbox, row, userId)
+  })
+}
+
+/** Remove pseudonymous audience membership too; recreating an account cannot revive old gifts. */
+async function purgeAnnouncementAudience(context: PurgeContext): Promise<boolean> {
+  const { inbox, userId, budget } = context
+  const member = audienceMember(userId)
+  return drainPages(budget, () => query(inbox, 'c.kind = "announcement-audience" AND ARRAY_CONTAINS(c.members, @member)',
+    [{ name: '@member', value: member }], { partitionKey: ANNOUNCEMENT_PARTITION, maxItemCount: PAGE_SIZE }), async row => {
+    if (row.kind !== 'announcement-audience' || row.userId !== ANNOUNCEMENT_PARTITION) throw new Error('Invalid announcement audience.')
+    const item = inbox.item(row.id, ANNOUNCEMENT_PARTITION)
+    try {
+      const { resource: chunk } = await withCosmosRetry(() => item.read<AudienceChunk>())
+      if (!chunk) return
+      if (!chunk._etag || chunk.kind !== 'announcement-audience' || !Array.isArray(chunk.members)) throw new Error('Invalid audience chunk.')
+      const { _etag, ...document } = chunk
+      await withCosmosRetry(() => item.replace({ ...document, members: chunk.members.filter(value => value !== member),
+        ttl: Math.max(1, Math.ceil((chunk.expiresAt - Date.now()) / 1000)) }, { accessCondition: { type: 'IfMatch', condition: _etag } }))
+    } catch (error) { if (!isNotFoundError(error)) throw error }
+  })
+}
+
+/** Only account erasure needs a cross-partition scan; normal inbox operations stay partition-scoped. */
+async function purgeSentChallenges(context: PurgeContext): Promise<boolean> {
+  const { inbox, userId, budget } = context
+  return drainPages(budget, () => query(inbox, 'c.kind = "track-challenge" AND c.owner = @user',
+    [{ name: '@user', value: userId }], { maxItemCount: PAGE_SIZE }), async row => {
+    if (row.kind !== 'track-challenge' || row.owner !== userId || !row.userId || !row.id.startsWith('challenge:'))
+      throw new Error('Invalid sent challenge.')
+    await deleteOwned(inbox, row, row.userId)
+  })
+}
+
+async function purgeFriends(context: PurgeContext): Promise<boolean> {
+  while (context.budget.used + 4 <= MAX_WORK) {
+    context.budget.used += 4
+    if (await purgeFriendStep(context.players, context.userId)) return true
+  }
+  return false
+}
+
+/** Trusted only for the authenticated job owner. Each page read and owner item consumes a work unit. */
+export async function purgeAccountData(config: ApiConfig, userId: string, checkpoint: DeletionCheckpoint = { stage: 0 }): Promise<DeletionCheckpoint | undefined> {
+  if (!/^[0-9]{1,128}$/.test(userId) || !validDeletionCheckpoint(checkpoint)) throw new Error('Invalid account owner or deletion checkpoint.')
+  const context: PurgeContext = {
+    config, userId,
+    players: cosmosContainer(config, 'players'),
+    tracks: cosmosContainer(config, 'tracks'),
+    records: cosmosContainer(config, 'records'),
+    ghosts: cosmosContainer(config, 'ghosts'),
+    sessions: cosmosContainer(config, 'sessions'),
+    inbox: cosmosContainer(config, 'inbox'),
+    registry: 'player-name-registry-v1',
+    syncPartition: digest(JSON.stringify(['personal-sync', userId])),
+    budget: { used: 0 },
+    cursor: checkpoint.cursor,
+    recordBoard: checkpoint.recordBoard,
+  }
+  for (const [offset, step] of sweep.slice(checkpoint.stage).entries()) {
+    if (!await step(context)) return checkpointFor(context, checkpoint.stage + offset)
+    context.cursor = undefined
+    context.recordBoard = undefined
+  }
+  return undefined
+}

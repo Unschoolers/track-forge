@@ -1,10 +1,10 @@
 import type { DatabaseMigration, MigrationPlan } from './migrationContract.js'
-import { getConfig } from '../config.js'
-import { cosmosContainer } from '../cloudCosmos.js'
-import { createSyncStore } from '../personalSyncStore.js'
-import { resolvePrivateRetirements, type PrivateTrackInspection } from '../publicationValidation.js'
+import { getConfig } from '../infrastructure/config.js'
+import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
+import { createSyncStore } from '../tracks/personalSyncStore.js'
+import { resolvePrivateRetirements, type PrivateTrackInspection } from '../tracks/publicationValidation.js'
 import { discoverNextMigrationAccount, requireActiveAccount } from './migrationAccounts.js'
-import { HttpError } from '../http.js'
+import { HttpError } from '../http/http.js'
 import { scanTrackLibrary } from './trackLibraryScan.js'
 
 function groupBy(rows: readonly PrivateTrackInspection[], key: 'signedFingerprint' | 'layoutHash') {

@@ -2,17 +2,17 @@ import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { handler, sessionHandler, connectivityHandler } from './index.js'
-import { getConfig } from './config.js'
-import { gameUser } from './auth.js'
-import { eligibleChallengeAnnouncements } from './adminInboxStore.js'
-import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './repository.js'
+import { getConfig } from './infrastructure/config.js'
+import { gameUser } from './auth/auth.js'
+import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
+import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './progression/repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
-vi.mock('./featuredPaintResolution.js', () => ({ resolveFeaturedPaintCar: vi.fn(async () => 'green') }))
-vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
-vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
-vi.mock('./adminInboxStore.js', async importOriginal => ({ ...await importOriginal<typeof import('./adminInboxStore.js')>(), eligibleChallengeAnnouncements: vi.fn() }))
-vi.mock('./repository.js', () => ({
+vi.mock('./cups/featuredPaintResolution.js', () => ({ resolveFeaturedPaintCar: vi.fn(async () => 'green') }))
+vi.mock('./infrastructure/config.js', () => ({ getConfig: vi.fn() }))
+vi.mock('./auth/auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('./admin/adminInboxStore.js', async importOriginal => ({ ...await importOriginal<typeof import('./admin/adminInboxStore.js')>(), eligibleChallengeAnnouncements: vi.fn() }))
+vi.mock('./progression/repository.js', () => ({
   readProgress: vi.fn(), ensurePaintLedger: vi.fn(), changeProgressWithReceipt: vi.fn(), listPaintTransactions: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(), commitVerifiedActivity: vi.fn(),
 }))
 

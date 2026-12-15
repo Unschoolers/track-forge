@@ -1,7 +1,7 @@
-import { metadata, newer, projection, type SyncDocument, type SyncRow, type SyncStore } from '../personalSyncStore.js'
-import { inspectPrivateTrack, type PrivateTrackInspection } from '../publicationValidation.js'
-import { verifiedContent } from '../inboxRetirementArchive.js'
-import { withCosmosRetry } from '../cosmosErrors.js'
+import { metadata, newer, projection, type SyncDocument, type SyncRow, type SyncStore } from '../tracks/personalSyncStore.js'
+import { inspectPrivateTrack, type PrivateTrackInspection } from '../tracks/publicationValidation.js'
+import { verifiedContent } from '../social/inboxRetirementArchive.js'
+import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 
 export interface InspectedCloudTrack extends PrivateTrackInspection { readonly row: SyncDocument }
 
