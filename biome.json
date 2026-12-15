@@ -1,10 +1,14 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
 	"files": {
-		"includes": ["**", "!dist", "!dist-admin", "!apps/api/dist", "!android/app/src/main/assets/public", "!node_modules", "!qa/results", "!playwright-report", "!test-results", "!src/vendor/liquidglass"]
+		"includes": ["**", "!!**/dist", "!!**/dist-admin", "!!**/android/app/src/main/assets/public", "!!**/node_modules", "!!**/qa/results", "!!**/playwright-report", "!!**/test-results", "!src/vendor/liquidglass"]
 	},
 	"linter": {
 		"enabled": true,
+		"domains": {
+			"types": "recommended",
+			"react": "recommended"
+		},
 		"rules": {
 			"preset": "recommended",
 			"complexity": {
@@ -17,6 +21,10 @@
 			},
 			"correctness": {
 				"noUnusedImports": "error"
+			},
+			"nursery": {
+				"noFloatingPromises": "error",
+				"noMisusedPromises": "error"
 			},
 			"style": {
 				"noDescendingSpecificity": "error",
