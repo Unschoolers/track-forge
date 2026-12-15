@@ -1,5 +1,7 @@
 type Press = { button: HTMLButtonElement; bounds: DOMRect }
 
+export const glassPressChange = 'glass-press-change'
+
 const clamp = (value: number): number => Math.max(0, Math.min(100, value))
 
 /** Decorative pointer feedback for every native button, including live HUD
@@ -19,6 +21,7 @@ export function attachGlassTouch(root: HTMLElement): () => void {
     if (!press) return
     presses.delete(id)
     delete press.button.dataset.glassPressed
+    press.button.dispatchEvent(new Event(glassPressChange))
   }
 
   const down = (event: PointerEvent) => {
@@ -41,6 +44,7 @@ export function attachGlassTouch(root: HTMLElement): () => void {
     presses.set(event.pointerId, press)
     paint(press, event)
     button.dataset.glassPressed = ''
+    button.dispatchEvent(new Event(glassPressChange))
   }
 
   const move = (event: PointerEvent) => {

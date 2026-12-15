@@ -1,5 +1,6 @@
 import { attachLightingArtwork } from '@/ui/components/lightingToggle'
 import { glassOptics } from '@/ui/menu/glassMaterial'
+import { attachOpticalButtonPress, type OpticalSpringFactory } from '@/ui/menu/opticalButtonPress'
 
 /** Static artwork is a screen capability, not a per-button allowlist.
  * All standard actions share one policy; the track library also opts its
@@ -133,31 +134,38 @@ function createLens(surface: HTMLElement, group: boolean, card: boolean, backdro
   return panel
 }
 
-function updateGlassPanels(panels: Map<HTMLElement, HTMLElement>, selection: ReturnType<typeof opticalSurfaces>,
-  backdrop: string, high: boolean): void {
+type MountedLens = { panel: HTMLElement; disposePress: () => void }
+
+function removeLens(surface: HTMLElement, lens: MountedLens): void {
+  lens.disposePress()
+  lens.panel.remove()
+  delete surface.dataset.liquidGlass
+  delete surface.dataset.liquidGlassKind
+}
+
+function updateGlassPanels(panels: Map<HTMLElement, MountedLens>, selection: ReturnType<typeof opticalSurfaces>,
+  backdrop: string, high: boolean, springFactory: OpticalSpringFactory): void {
   const { surfaces, groups, cardSet } = selection
-  const removeStalePanels = (surfaces: ReadonlySet<HTMLElement>): void => {
-    for (const [surface, panel] of panels) {
-      if (surfaces.has(surface)) continue
-      panel.remove()
-      delete surface.dataset.liquidGlass
-      delete surface.dataset.liquidGlassKind
-      panels.delete(surface)
-    }
+  for (const [surface, lens] of panels) {
+    if (surfaces.has(surface) && lens.panel.parentElement === surface) continue
+    removeLens(surface, lens)
+    panels.delete(surface)
   }
 
-  removeStalePanels(surfaces)
   for (const surface of surfaces) {
-    if (panels.get(surface)?.parentElement === surface) continue
+    if (panels.has(surface)) continue
     const group = groups.includes(surface)
     const card = cardSet.has(surface)
     const panel = createLens(surface, group, card, backdrop, high)
-    panels.set(surface, panel)
     surface.prepend(panel)
+    const disposePress = !group && !card
+      ? attachOpticalButtonPress(surface, panel, springFactory)
+      : () => undefined
+    panels.set(surface, { panel, disposePress })
   }
 }
 
-function observeMenuControls(screen: HTMLElement, selector: string, panels: Map<HTMLElement, HTMLElement>, sync: () => void) {
+function observeMenuControls(screen: HTMLElement, selector: string, panels: Map<HTMLElement, MountedLens>, sync: () => void) {
   const containsControl = (node: Node) => node instanceof Element &&
     (node.matches(selector) || node.querySelector(selector) !== null)
   const observer = new MutationObserver(records => {
@@ -178,7 +186,7 @@ function observeMenuControls(screen: HTMLElement, selector: string, panels: Map<
 export function attachMenuGlass(
   root: HTMLElement,
   screen: HTMLElement | undefined,
-  load: () => Promise<unknown> = () => import('../../vendor/liquidglass/components.js'),
+  load: () => Promise<{ createSpring: OpticalSpringFactory }> = () => import('../../vendor/liquidglass/components.js'),
 ): () => void {
   const config = screen && menuConfiguration(screen)
   if (!screen || !config) return () => undefined
@@ -191,40 +199,36 @@ export function attachMenuGlass(
       typeof ResizeObserver === 'undefined' || !window.CSS?.supports?.('filter', 'url(#liquidglass)')) return () => undefined
 
   const preference = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)')
-  const panels = new Map<HTMLElement, HTMLElement>()
+  const panels = new Map<HTMLElement, MountedLens>()
   let disposed = false
   let loading = false
-  let loaded = false
+  let glass: { createSpring: OpticalSpringFactory } | undefined
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
   const visibility = observeGlassVisibility(screen, () => sync())
   const clear = () => {
     lightingCleanup?.()
     lightingCleanup = undefined
-    for (const [surface, panel] of panels) {
-      panel.remove()
-      delete surface.dataset.liquidGlass
-      delete surface.dataset.liquidGlassKind
-    }
+    for (const [surface, lens] of panels) removeLens(surface, lens)
     panels.clear()
   }
 
   const sync = () => {
-    if (disposed || !loaded || preference.matches || !root.contains(screen)) return
+    if (disposed || !glass || preference.matches || !root.contains(screen)) return
     const lighting = screen.querySelector<HTMLButtonElement>('.lighting-toggle')
     if (lighting && !lightingCleanup) {
       lightingCleanup = attachLightingArtwork(lighting, root.dataset.graphicsQuality === 'high')
     }
     const { surfaces, groups, cardSet } = opticalSurfaces(screen, visibility, { library, actionsSelector, groupSelector })
-    updateGlassPanels(panels, { surfaces, groups, cardSet }, config.backdrop, root.dataset.graphicsQuality === 'high')
+    updateGlassPanels(panels, { surfaces, groups, cardSet }, config.backdrop, root.dataset.graphicsQuality === 'high', glass.createSpring)
   }
 
   const mount = () => {
     if (disposed || preference.matches || loading) return
-    if (loaded) { sync(); return }
+    if (glass) { sync(); return }
     loading = true
-    void load().then(() => {
-      loaded = true
+    void load().then(module => {
+      glass = module
       sync()
     }).catch((error: unknown) => {
       clear()

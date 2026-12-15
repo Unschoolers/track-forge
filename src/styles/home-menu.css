@@ -241,12 +241,13 @@
 .home-hero-cup .home-hero-icon { color: var(--home-cup-ink); }
 .home-hero-cup .home-hero-title { font-size: clamp(1.65rem, 6vw, 2.2rem); }
 .home-hero-cup .home-hero-subtitle { color: var(--home-cup-ink); }
-#app .home-screen[data-menu-material='static'] .home-hero-cup {
+#app .home-screen[data-menu-material='static'] .home-hero-cup:not([data-liquid-glass]) {
   color: #f4f7fa;
   border-color: var(--home-cup-ink);
 }
 #app .home-screen[data-menu-material='static'] .home-hero-cup[data-liquid-glass] {
   --lg-tint: color-mix(in srgb, var(--home-cup-dark) 90%, transparent);
+  --menu-optical-rim: var(--home-cup-ink);
   text-shadow: none;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

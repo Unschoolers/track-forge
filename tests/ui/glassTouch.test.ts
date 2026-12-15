@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
+import { attachOpticalButtonPress, type OpticalSpringFactory } from '@/ui/menu/opticalButtonPress'
 
 let cleanup: (() => void) | undefined
 afterEach(() => {
   cleanup?.()
   cleanup = undefined
   document.body.replaceChildren()
+  vi.unstubAllGlobals()
 })
 
 function pointer(target: EventTarget, type: string, id: number, x = 25, y = 10) {
@@ -48,6 +50,41 @@ describe('shared glass touch', () => {
     expect(click).toHaveBeenCalledOnce()
     pointer(window, 'pointercancel', 2)
     expect(brake.dataset.glassPressed).toBeUndefined()
+  })
+
+  it('drives one upstream optical surface from native contact and stops on teardown', () => {
+    const { buttons } = setup()
+    const [action] = buttons
+    if (!action) throw new Error('Missing action')
+    const panel = document.createElement('lg-panel')
+    const setDelta = vi.fn()
+    Object.defineProperty(panel, 'surface', { value: { setDelta } })
+    action.prepend(panel)
+    const stop = vi.fn()
+    const springFactory: OpticalSpringFactory = (_initial, update) => ({ set: update, stop })
+    const dispose = attachOpticalButtonPress(action, panel, springFactory)
+    pointer(action, 'pointerdown', 1)
+    expect(setDelta).toHaveBeenLastCalledWith({ x: -5, y: 2, w: 10, h: -4 })
+    pointer(window, 'pointercancel', 1)
+    expect(setDelta).toHaveBeenLastCalledWith({ x: -0, y: 0, w: 0, h: -0 })
+    dispose()
+    expect(stop).toHaveBeenCalledOnce()
+    setDelta.mockClear()
+    pointer(action, 'pointerdown', 2)
+    expect(setDelta).not.toHaveBeenCalled()
+  })
+
+  it('keeps optical geometry at rest for reduced motion', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const { buttons } = setup()
+    const [action] = buttons
+    if (!action) throw new Error('Missing action')
+    const set = vi.fn()
+    const dispose = attachOpticalButtonPress(action, document.createElement('lg-panel'), () => ({ set, stop: vi.fn() }))
+    pointer(action, 'pointerdown', 1)
+    expect(action.dataset.glassPressed).toBe('')
+    expect(set).toHaveBeenLastCalledWith(0)
+    dispose()
   })
 
   it('ignores disabled buttons and cleans up on cancellation, blur and teardown', () => {
