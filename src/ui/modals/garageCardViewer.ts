@@ -81,7 +81,7 @@ export function createGarageCardViewer(initial: RacerCardAward, actions: CardVie
     const cards = revealedCollection(actions.snapshot())
     const index = cards.findIndex(card => awardOutfit(card) === awardOutfit(current))
     if (cards.length < 2 || index < 0) return undefined
-    const rail = element('nav', 'garage-card-viewer-navigation')
+    const rail = createUiSurface('nav', 'garage-card-viewer-navigation', 'dense')
     rail.setAttribute('aria-label', 'Browse owned racer cards')
     const previous = createMenuAction('‹', 'racer-card-previous', () => move(-1))
     const next = createMenuAction('›', 'racer-card-next', () => move(1))
