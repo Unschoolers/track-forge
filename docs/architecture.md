@@ -107,7 +107,7 @@ Verification: `npx vitest run tests/infrastructure/singleRulesetMigration.test.t
 
 ## Backend API module ownership
 
-`apps/api/src` is organized by capability rather than as a flat directory. Keep the handler, implementation, contracts, and focused tests together in their owning module:
+`apps/api/src` is organized by capability rather than as a flat directory. Keep handlers, implementations and contracts in their owning source module; mirror these capability folders under `apps/api/tests` for focused tests:
 
 | Directory | Responsibility |
 | --- | --- |
@@ -127,4 +127,4 @@ Verification: `npx vitest run tests/infrastructure/singleRulesetMigration.test.t
 | `tracks/` | Track storage, publication and synchronization |
 | `verification/` | Replay validation, workers and verified ghosts |
 
-Keep only the API composition root (`index.ts`), separately loaded worker/service entry points, and their root-level integration test at the source root. Place new production modules and tests in their capability directory. Use explicit imports from the owning module; avoid adding root-level compatibility files or generic barrels merely to hide dependencies. Preserve existing route, persistence, authorization and worker-loading contracts when reorganizing modules. The source-layout regression test enforces the root exceptions.
+Keep only the API composition root (`index.ts`) and separately loaded worker/service entry points at the source root. Place new production modules in `apps/api/src/<capability>/` and their tests in `apps/api/tests/<capability>/`. Cross-capability composition tests may live at the test root; architecture contracts live in `apps/api/tests/architecture/`. Tests must not live in the production source tree. Use explicit imports from the owning module; avoid adding root-level compatibility files or generic barrels merely to hide dependencies. Preserve existing route, persistence, authorization and worker-loading contracts when reorganizing modules. The source-layout regression test enforces both the root exceptions and the separation of production and test code.

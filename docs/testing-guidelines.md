@@ -30,12 +30,15 @@ The levels describe **scope**, not just folders: `tests/ui` can contain cheap co
 | --- | --- | --- |
 | Domain/contract | Deterministic race physics, gates, geometry, editing, normalization, scores | `tests/domain`, `tests/application` |
 | Component/adapter | Phaser input/camera/rendering decisions, UI events and storage/native adapter contracts | `tests/phaser`, `tests/ui`, `tests/infrastructure` |
+| Backend API | Unit and integration contracts organized by owning capability | `apps/api/tests` (mirrors `apps/api/src`) |
 | Deterministic scenario | Realistic track/vehicle progress, reverse hairpins, recoveries, AI balance | `qa/lanes` and selected `tests/domain` |
 | Browser touch smoke | Real multi-touch, focus, scene transitions, asset loading, presentation integration | `qa/browser` |
 | Production/native smoke | Release loading, native API/signature/update/install boundaries | `qa/production`, Android tests, release verification |
 | Device performance/feel | Android GPU, steering feel, haptics and real touch ergonomics | Manual/profiled device protocol |
 
 **Prefer unit/component tests over integration tests, and integration tests over Playwright.** Use Playwright only for browser-level interactions impossible to prove at the narrower boundary, or one representative end-to-end journey. A browser test is not a replacement for failing fast on a domain invariant.
+
+Keep API tests outside production `apps/api/src`, using matching capability folders under `apps/api/tests`. Run the API suite with `npm --prefix apps/api run verify` (builds the packaged verifier before tests), or `npm --prefix apps/api test -- account` for a focused source-only test selection. Do not place test helpers or fixtures in the production source tree.
 
 ## Separate vehicle feel from AI race balancing
 
