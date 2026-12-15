@@ -9,6 +9,7 @@ import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progre
 import { createHomeScreen } from '@/ui/screens/homeScreen'
 import { menuRacer, racerArtwork } from '@/presentation/racerArtwork'
 import { createCup } from '@/application/race/circuitCup'
+import { weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { applySessionTitleArtwork } from '@/ui/components/titlePresentation'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
@@ -42,7 +43,7 @@ describe('home screen', () => {
     }
   })
 
-  it('keeps racing primary and exposes the available navigation and update actions', () => {
+  it('keeps Race and Cup as the two prominent home destinations', () => {
     const race = vi.fn()
     const raceAgain = vi.fn()
     const edit = vi.fn()
@@ -55,20 +56,37 @@ describe('home screen', () => {
     const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates, garage })
 
     expect(screen.classList.contains('tf-menu')).toBe(true)
-    expect(screen.querySelector('[aria-label="Race"] [data-action="race"]')?.classList.contains('tf-menu-action--secondary')).toBe(true)
-    expect(screen.querySelector('[aria-label="Race"] [data-action="race-again"]')?.classList.contains('tf-menu-action--primary')).toBe(true)
-    expect(screen.querySelector('[aria-label="Race"] > button:first-child')?.getAttribute('data-action')).toBe('race-again')
-    const raceAgainAction = screen.querySelector('[aria-label="Race"] [data-action="race-again"]')
+    expect(screen.querySelector('.home-play-modes [data-action="race"]')?.classList.contains('tf-menu-action--secondary')).toBe(true)
+    expect(screen.querySelector('[aria-label="Race and Cup"] [data-action="race"]')).toBeNull()
+    expect(screen.querySelector('[aria-label="Race and Cup"] [data-action="race-again"]')?.classList.contains('tf-menu-action--primary')).toBe(true)
+    expect(screen.querySelector('[aria-label="Race and Cup"] > button:first-child')?.getAttribute('data-action')).toBe('race-again')
+    const raceAgainAction = screen.querySelector('[aria-label="Race and Cup"] [data-action="race-again"]')
     expect(raceAgainAction?.getAttribute('aria-label')).toBe('Race again · City Sprint')
     expect(raceAgainAction?.querySelector('.home-race-again-label')?.textContent).toBe('Race again')
     expect(raceAgainAction?.querySelector('.home-race-again-track')?.textContent).toBe('City Sprint')
+    expect(screen.querySelector('[aria-label="Race and Cup"] [data-action="arcade-cup"] .home-hero-title')?.textContent).toBe('Cup')
+    expect(screen.querySelectorAll('.home-primary-dock .home-hero-icon[aria-hidden="true"]')).toHaveLength(2)
+    expect(screen.querySelector('.home-play-modes [data-action="race"]')?.textContent).toBe('Choose track')
+  })
+
+  it('preserves secondary navigation, material grouping and action wiring', () => {
+    const race = vi.fn()
+    const raceAgain = vi.fn()
+    const edit = vi.fn()
+    const nearby = vi.fn()
+    const discover = vi.fn()
+    const cup = vi.fn()
+    const options = vi.fn()
+    const updates = vi.fn()
+    const garage = vi.fn()
+    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates, garage })
+
     const navigation = screen.querySelector('nav[aria-label="Main menu"]')
     expect(Array.from(navigation?.querySelectorAll(':scope > button') ?? [], button => button.textContent)).toEqual(['Discover', 'Create', 'Garage'])
     const play = screen.querySelector('section[aria-label="Play"]')
     expect(play?.getAttribute('data-ui-surface')).toBe('dense')
     expect(play?.querySelector('[data-ui-surface="glass"]')).toBeNull()
     expect(play?.querySelector('[data-action="nearby"]')?.textContent).toBe('Multiplayer')
-    expect(play?.querySelector('[data-action="arcade-cup"]')?.textContent).toBe('Cup')
     expect(screen.querySelector('header [data-action="options"]')).not.toBeNull()
     expect(screen.querySelector('header [data-action="open-updates"]')).not.toBeNull()
     expect(navigation?.closest('[data-material]')).toBeNull()
@@ -198,4 +216,43 @@ it('offers placement for an equipped racer even when driving a different car', (
   const otherCar = createHomeScreen({ ...state, preferences: { ...state.preferences, car: 'red' }, quests }, actions)
   expect(otherCar.querySelector<HTMLImageElement>('.home-racer-avatar')?.getAttribute('src')).toBe(racerArtwork('blue', 'Legendary'))
   expect(menuRacer({ ...quests, ownedOutfits: [] })).toBeUndefined()
+})
+
+const homeActions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), cup: vi.fn() }
+
+it.each(['blue', 'red', 'green', 'yellow'] as const)('uses the published %s Cup instead of the selected race car', car => {
+  const now = Date.UTC(2026, 11, 14, 12)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(now)
+    const week = weeklyCupId(now)
+    const configuration = { schemaVersion: 1 as const, source: 'published' as const, revision: 'a'.repeat(64),
+      snapshot: { ...weeklyCup(week), car }, displayTitle: 'Special championship' }
+    const screen = createHomeScreen({ ...state, weeklyCupMenu: { status: 'ready', week, configuration, courses: [] } }, homeActions)
+    const cup = screen.querySelector<HTMLElement>('[data-action="arcade-cup"]')
+    expect(cup?.dataset.featuredCar).toBe(car)
+    expect(cup?.querySelector('.home-hero-subtitle')?.textContent).toBe('Special championship')
+  } finally { vi.useRealTimers() }
+})
+
+it('uses confirmed cloud paint rotation without pretending to know the event title', () => {
+  const now = Date.UTC(2026, 11, 14, 12)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(now)
+    const quests = { ledger: newQuestLedger(now), error: null, source: 'cloud' as const, featuredPaintCar: 'green' as const }
+    const screen = createHomeScreen({ ...state, quests }, homeActions)
+    const cup = screen.querySelector<HTMLElement>('[data-action="arcade-cup"]')
+    expect(cup?.dataset.featuredCar).toBe('green')
+    expect(cup?.querySelector('.home-hero-subtitle')?.textContent).toBe('Weekly prizes')
+    const unknown = createHomeScreen({ ...state, quests: { ...quests, featuredPaintCar: null } }, homeActions)
+    expect(unknown.querySelector('[data-action="arcade-cup"]')?.hasAttribute('data-featured-car')).toBe(false)
+  } finally { vi.useRealTimers() }
+})
+
+it('keeps first-time Race beside Cup without duplicating track selection', () => {
+  const screen = createHomeScreen({ ...state, raceAgainTrackName: undefined }, homeActions)
+  expect([...screen.querySelectorAll('.home-primary-dock > button')].map(action => action.getAttribute('data-action'))).toEqual(['race', 'arcade-cup'])
+  expect(screen.querySelectorAll('[data-action="race"]')).toHaveLength(1)
+  expect(screen.querySelector('.home-play-modes')).toBeNull()
 })

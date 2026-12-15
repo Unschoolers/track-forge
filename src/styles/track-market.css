@@ -1,7 +1,7 @@
 /* Community destinations use the existing static artwork and Liquid Glass
  * adapter. Cards are the only repeated optical surfaces, capped by the library. */
 .modal-overlay.track-market-modal {
-  background-image: linear-gradient(145deg, #070d16e0, #080d16d6), var(--session-artwork-image, none);
+  background-image: linear-gradient(145deg, #070d1670, #080d166b), var(--session-artwork-image, none);
 }
 .track-market-modal .modal-body { display: grid; align-content: start; gap: .65rem; }
 .track-library-modal.track-market-modal .modal-header { padding-block: .65rem .5rem; }

@@ -3,7 +3,7 @@
 .nearby-static-modal {
   background-color: #080d14;
   background-image:
-    linear-gradient(145deg, rgb(5 10 17 / 66%), rgb(5 9 15 / 84%) 72%),
+    linear-gradient(145deg, rgb(5 10 17 / 33%), rgb(5 9 15 / 42%) 72%),
     var(--session-artwork-image, none);
   background-position: center;
   background-size: cover;
