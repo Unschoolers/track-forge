@@ -16,23 +16,57 @@ const iconMarkup: Record<HomeNavigationIconKind, string[]> = {
   ],
 }
 
-export function createHomeNavigationIcon(kind: HomeNavigationIconKind): SVGSVGElement {
+type HomeHeroIconKind = 'race' | 'cup'
+
+const heroMarkup: Record<HomeHeroIconKind, readonly { d: string; fill: string; stroke?: string }[]> = {
+  race: [
+    { d: 'M10 57 17 7', fill: 'none', stroke: 'currentColor' },
+    { d: 'M17 8 57 14 53 42 13 36Z', fill: '#fff2df', stroke: 'currentColor' },
+    { d: 'M17 8 27 9.5 25.7 18.8 15.7 17.3Z M37 11 47 12.5 45.7 21.8 35.7 20.3Z M25.7 18.8 35.7 20.3 34.3 29.7 24.3 28.2Z M45.7 21.8 55.7 23.3 54.3 32.7 44.3 31.2Z M14.3 26.7 24.3 28.2 23 37.5 13 36Z M34.3 29.7 44.3 31.2 43 40.5 33 39Z', fill: 'currentColor' },
+    { d: 'M17 8 57 14 53 42 13 36Z', fill: 'none', stroke: 'currentColor' },
+  ],
+  cup: [
+    { d: 'M32 3 58 12V33C58 46 47 55 32 62 17 55 6 46 6 33V12Z', fill: 'none', stroke: 'currentColor' },
+    { d: 'M21 17H43V29C43 36 38 40 32 40S21 36 21 29Z', fill: 'currentColor' },
+    { d: 'M21 21H14V26C14 32 18 35 24 35 M43 21H50V26C50 32 46 35 40 35 M32 40V48 M24 49H40', fill: 'none', stroke: 'currentColor' },
+    { d: 'M32 20 34 25 39 25.5 35 29 36 34 32 31 28 34 29 29 25 25.5 30 25Z', fill: 'var(--home-cup-dark, #162332)' },
+  ],
+}
+
+function createHomeIcon(viewBox: string, className: string, strokeWidth: string): SVGSVGElement {
   const namespace = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(namespace, 'svg')
-  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('viewBox', viewBox)
   svg.setAttribute('fill', 'none')
   svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '1.5')
+  svg.setAttribute('stroke-width', strokeWidth)
   svg.setAttribute('stroke-linecap', 'round')
   svg.setAttribute('stroke-linejoin', 'round')
   svg.setAttribute('aria-hidden', 'true')
-  svg.classList.add('home-navigation-icon')
+  svg.classList.add(className)
+  return svg
+}
+
+export function createHomeNavigationIcon(kind: HomeNavigationIconKind): SVGSVGElement {
+  const svg = createHomeIcon('0 0 24 24', 'home-navigation-icon', '1.5')
 
   for (const pathData of iconMarkup[kind]) {
-    const path = document.createElementNS(namespace, 'path')
+    const path = document.createElementNS(svg.namespaceURI, 'path')
     path.setAttribute('d', pathData)
     svg.append(path)
   }
 
+  return svg
+}
+
+export function createHomeHeroIcon(kind: HomeHeroIconKind): SVGSVGElement {
+  const svg = createHomeIcon('0 0 64 64', 'home-hero-icon', '2.4')
+  for (const shape of heroMarkup[kind]) {
+    const path = document.createElementNS(svg.namespaceURI, 'path')
+    path.setAttribute('d', shape.d)
+    path.setAttribute('fill', shape.fill)
+    path.setAttribute('stroke', shape.stroke ?? 'none')
+    svg.append(path)
+  }
   return svg
 }
