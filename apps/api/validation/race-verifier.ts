@@ -2,7 +2,7 @@ import { CompiledReplayTracks } from './compiledReplayTracks'
 import { createRace } from '@/domain/race/raceFactory'
 import { recoverRacePlayer, stepSoloReplayTick } from '@/domain/race/raceEngine'
 import { GhostRecording } from '@/application/race/ghostRecording'
-import { decodeControls, replayRandom, validSetup, type ReplayOutcome, type ReplaySetup } from '../src/replayContract'
+import { decodeControls, replayRandom, validSetup, type ReplayOutcome, type ReplaySetup } from '../src/verification/replayContract'
 
 const compiledTracks = new CompiledReplayTracks()
 

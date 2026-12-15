@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminPlayersHandler } from './adminPlayersRoutes.js'
-import { ADMIN_ORIGIN } from '../adminIdentity.js'
-import { authorizeModerator } from '../adminIdentity.js'
-import { getConfig } from '../config.js'
-import { readPaintHistoryPage, readProgress } from '../repository.js'
-import { readPlayerLastConnectedAt } from '../playerPresence.js'
-import { registeredPlayerName, resolveChallengeRecipient } from '../playerNames.js'
+import { ADMIN_ORIGIN } from './adminIdentity.js'
+import { authorizeModerator } from './adminIdentity.js'
+import { getConfig } from '../infrastructure/config.js'
+import { readPaintHistoryPage, readProgress } from '../progression/repository.js'
+import { readPlayerLastConnectedAt } from '../auth/playerPresence.js'
+import { registeredPlayerName, resolveChallengeRecipient } from '../auth/playerNames.js'
 import { createPaintInventory } from '../../../../src/domain/progression/carPaint.js'
-import { HttpError } from '../http.js'
+import { HttpError } from '../http/http.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
-vi.mock('../adminIdentity.js', async importOriginal => ({ ...(await importOriginal<typeof import('../adminIdentity.js')>()), authorizeModerator: vi.fn() }))
-vi.mock('../config.js', () => ({ getConfig: vi.fn(() => ({ endpoint: 'test' })) }))
-vi.mock('../repository.js', () => ({ readProgress: vi.fn(), readPaintHistoryPage: vi.fn() }))
-vi.mock('../playerPresence.js', () => ({ readPlayerLastConnectedAt: vi.fn() }))
-vi.mock('../playerNames.js', () => ({ registeredPlayerName: vi.fn(), resolveChallengeRecipient: vi.fn() }))
+vi.mock('./adminIdentity.js', async importOriginal => ({ ...(await importOriginal<typeof import('./adminIdentity.js')>()), authorizeModerator: vi.fn() }))
+vi.mock('../infrastructure/config.js', () => ({ getConfig: vi.fn(() => ({ endpoint: 'test' })) }))
+vi.mock('../progression/repository.js', () => ({ readProgress: vi.fn(), readPaintHistoryPage: vi.fn() }))
+vi.mock('../auth/playerPresence.js', () => ({ readPlayerLastConnectedAt: vi.fn() }))
+vi.mock('../auth/playerNames.js', () => ({ registeredPlayerName: vi.fn(), resolveChallengeRecipient: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
 const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN) => ({

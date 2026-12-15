@@ -3,11 +3,11 @@ import type { HttpRequest } from '@azure/functions'
 import { adminMarketHandler, ADMIN_ORIGIN } from './adminMarketRoutes.js'
 const mocks = vi.hoisted(() => ({ authorize: vi.fn(), market: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
-vi.mock('../adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://unschoolers.github.io', authorizeModerator: mocks.authorize }))
-vi.mock('../config.js', () => ({ getConfig: () => ({}) }))
-vi.mock('../trackMarketplace.js', () => ({ cosmosTrackMarketplace: mocks.market }))
-vi.mock('../trackBackup.js', () => ({ MAX_TRACK_BYTES: 1000 }))
-vi.mock('../compressedContent.js', () => ({ decodeContent: vi.fn(() => '{"track":true}') }))
+vi.mock('./adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://unschoolers.github.io', authorizeModerator: mocks.authorize }))
+vi.mock('../infrastructure/config.js', () => ({ getConfig: () => ({}) }))
+vi.mock('../marketplace/trackMarketplace.js', () => ({ cosmosTrackMarketplace: mocks.market }))
+vi.mock('../tracks/trackBackup.js', () => ({ MAX_TRACK_BYTES: 1000 }))
+vi.mock('../infrastructure/compressedContent.js', () => ({ decodeContent: vi.fn(() => '{"track":true}') }))
 const context = { error: vi.fn() } as never
 function request(method: string, body = '', url = 'https://api.test/api/trackforge/admin/market') {
   return { method, url, headers: new Headers({ origin: ADMIN_ORIGIN }), text: async () => body } as unknown as HttpRequest

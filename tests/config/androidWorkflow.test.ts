@@ -327,7 +327,7 @@ describe('Standalone admin release isolation', () => {
 })
 
 it('does not release the game when only admin authentication changes', () => {
-  const paths = ['apps/api/src/adminSessions.ts', 'apps/api/src/adminSessionRoutes.ts', 'apps/api/src/adminIdentity.ts',
+  const paths = ['apps/api/src/admin/adminSessions.ts', 'apps/api/src/admin/adminSessionRoutes.ts', 'apps/api/src/admin/adminIdentity.ts',
     'apps/api/src/index.ts', 'src/ui/admin/adminSessionClient.ts', 'src/ui/admin/adminDeviceStore.ts',
     'src/ui/admin/main.ts', 'tests/ui/adminSessionClient.test.ts', 'docs/admin-dashboard.md']
   const diff = () => `${paths.join('\0')}\0`

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminFeatureLabHandler } from './adminFeatureLabRoutes.js'
-import { ADMIN_ORIGIN, isFeatureLabOwner } from '../adminIdentity.js'
-import { verifyGoogleUser } from '../auth.js'
+import { ADMIN_ORIGIN, isFeatureLabOwner } from './adminIdentity.js'
+import { verifyGoogleUser } from '../auth/auth.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
-vi.mock('../auth.js', () => ({ verifyGoogleUser: vi.fn() }))
+vi.mock('../auth/auth.js', () => ({ verifyGoogleUser: vi.fn() }))
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'admin-audience')
   vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', '123')

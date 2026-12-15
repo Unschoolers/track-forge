@@ -104,3 +104,27 @@ Identify the **owner of the rule**, the **authoritative data structure**, the **
   data. No track, creator or player identity migration is required.
 
 Verification: `npx vitest run tests/infrastructure/singleRulesetMigration.test.ts tests/infrastructure/storage.test.ts tests/infrastructure/scoreRetentionEfficiency.test.ts tests/application/ghostReplay.test.ts tests/application/lastRace.test.ts` followed by the standard CI gates.
+
+## Backend API module ownership
+
+`apps/api/src` is organized by capability rather than as a flat directory. Keep the handler, implementation, contracts, and focused tests together in their owning module:
+
+| Directory | Responsibility |
+| --- | --- |
+| `account/` | Account lifecycle and deletion |
+| `admin/` | Administration and operational routes |
+| `admin/cups/` | Administrative cup management |
+| `auth/` | Authentication, sessions, client versions and player identity |
+| `cups/` | Cup scheduling, courses, scoring and leaderboards |
+| `http/` | Shared HTTP transport, status and error helpers |
+| `infrastructure/` | Configuration, Cosmos DB, compression and connectivity |
+| `marketplace/` | Track discovery and marketplace operations |
+| `migrations/` | Versioned migration implementations and registry |
+| `moderation/` | Content safety and moderation |
+| `progression/` | XP, progression, rewards, paint economy and live events |
+| `racing/` | Ranked races, race proofs and records |
+| `social/` | Friends, inbox, announcements and challenges |
+| `tracks/` | Track storage, publication and synchronization |
+| `verification/` | Replay validation, workers and verified ghosts |
+
+Keep only the API composition root (`index.ts`), separately loaded worker/service entry points, and their root-level integration test at the source root. Place new production modules and tests in their capability directory. Use explicit imports from the owning module; avoid adding root-level compatibility files or generic barrels merely to hide dependencies. Preserve existing route, persistence, authorization and worker-loading contracts when reorganizing modules. The source-layout regression test enforces the root exceptions.

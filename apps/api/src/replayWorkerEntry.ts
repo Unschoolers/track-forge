@@ -1,7 +1,7 @@
 import { parentPort } from 'node:worker_threads'
-import { verifyRaceProof } from './replayVerification.js'
-import type { ReplayWorkerJob, ReplayWorkerReply, ReplayWorkerResponse } from './replayWorker.js'
-import { ReplayProofRejected } from './replayErrors.js'
+import { verifyRaceProof } from './verification/replayVerification.js'
+import type { ReplayWorkerJob, ReplayWorkerReply, ReplayWorkerResponse } from './verification/replayWorker.js'
+import { ReplayProofRejected } from './verification/replayErrors.js'
 
 if (!parentPort) throw new Error('Replay worker must run in an isolated thread.')
 const port = parentPort

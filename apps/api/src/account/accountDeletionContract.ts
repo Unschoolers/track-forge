@@ -1,4 +1,4 @@
-import { digest, isDigest } from '../trackBackup.js'
+import { digest, isDigest } from '../tracks/trackBackup.js'
 
 export const deletionJobId = 'account-deletion-v1'
 export const DELETION_GRACE_MS = 10 * 60_000

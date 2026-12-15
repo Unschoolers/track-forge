@@ -6,8 +6,8 @@ import { parseSync } from 'rolldown/utils'
 // Existing verified grant owners and legacy receipt recovery are the only
 // permissible direct consumers of the storage mutation primitives.
 const verifiedGrantOwners = new Set([
-  'apps/api/src/progress.ts', 'apps/api/src/repository.ts',
-  'apps/api/src/seasonal.ts', 'apps/api/src/cupPodium.ts',
+  'apps/api/src/progression/progress.ts', 'apps/api/src/progression/repository.ts',
+  'apps/api/src/progression/seasonal.ts', 'apps/api/src/cups/cupPodium.ts',
 ])
 const grants = new Set(['grantVerifiedOutfit', 'grantCollectibleOutfit', 'grantRacerCard', 'grantVintageSkin', 'commitVerifiedOutfit'])
 

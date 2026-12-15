@@ -1,8 +1,8 @@
-import { HTTP_STATUS } from '../httpStatus.js'
+import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
-import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
-import { HttpError, response } from '../http.js'
-import { readSeasonalCatalog } from '../seasonal.js'
+import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
+import { HttpError, response } from '../http/http.js'
+import { readSeasonalCatalog } from '../progression/seasonal.js'
 
 /** Read-only owner capability. No player inventory, grants or database access. */
 export async function adminFeatureLabHandler(request: HttpRequest, context: InvocationContext) {

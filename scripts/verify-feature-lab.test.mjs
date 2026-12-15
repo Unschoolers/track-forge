@@ -8,7 +8,7 @@ test('allows ordinary seasonal refactoring without requiring cosmetic test edits
     "import { HTTP_STATUS } from './httpStatus.js'",
     "export const invalidRequestStatus = HTTP_STATUS.badRequest",
   ].join('\n')
-  assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/seasonal.ts', source), [])
+  assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/progression/seasonal.ts', source), [])
 })
 
 test('rejects direct grant imports in new API subsystems, even if the filename is unknown', () => {
@@ -16,7 +16,7 @@ test('rejects direct grant imports in new API subsystems, even if the filename i
   assert.equal(inspectSeasonalBoundaries('apps/api/src/newMechanic.ts', "import * as progress from './progress.js'").length, 1)
   assert.equal(inspectSeasonalBoundaries('apps/api/src/newMechanic.ts', "import { commitVerifiedOutfit } from './repository.js'").length, 1)
   assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/newMechanic.ts', "import type { PlayerProgress } from './progress.js'"), [])
-  assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/seasonal.ts', "import { grantVerifiedOutfit } from './progress.js'"), [])
+  assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/progression/seasonal.ts', "import { grantVerifiedOutfit } from './progress.js'"), [])
 })
 test('rejects a duplicate card or avatar reveal surface regardless of UI filename', () => {
   assert.equal(inspectSeasonalBoundaries('src/ui/newAvatar.ts', "const card = createUiSurface('div', 'racer-reveal-card', 'artwork')").length, 1)

@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { digest } from '../trackBackup.js'
+import { digest } from '../tracks/trackBackup.js'
 import { deletionPage, parseDeletionRequest, ownsCupRecord } from './accountDeletionContract.js'
 
 describe('account deletion contract', () => {

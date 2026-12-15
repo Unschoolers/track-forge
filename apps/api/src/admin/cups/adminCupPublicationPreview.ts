@@ -1,0 +1,59 @@
+import { HTTP_STATUS } from '../../http/httpStatus.js'
+import { isWeeklyCupId, weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
+import { CUP_SNAPSHOT_VERSION, decodeCupSnapshot, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { podiumOutfit } from '../../../../../src/domain/progression/outfits.js'
+import { cupDraftRevision, type CupDraft } from './adminCupDrafts.js'
+import type { ApiConfig } from '../../infrastructure/config.js'
+import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
+import { HttpError } from '../../http/http.js'
+import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
+import { prepareDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
+import { digest } from '../../tracks/trackBackup.js'
+
+export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
+  const { definition, tracks } = draft
+  if (!definition || !Array.isArray(tracks) || tracks.length !== 3 ||
+      !Array.isArray(definition.trackIds) || definition.trackIds.length !== 3 ||
+      tracks.some((track, index) => !track || typeof track.content !== 'string' ||
+        track.revision !== digest(track.content) || definition.trackIds[index] !== `official-event-${track.revision}`) ||
+      cupDraftRevision(definition, tracks) !== draft.id) throw new HttpError(HTTP_STATUS.conflict, 'Frozen draft content changed.')
+  const startsAt = Date.parse(`${definition.date}T00:00:00Z`)
+  const week = startsAt / 86400000
+  if (!isWeeklyCupId(week) || new Date(startsAt).toISOString().slice(0, 10) !== definition.date ||
+      definition.kind !== 'special') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid draft schedule.')
+  const snapshot = decodeCupSnapshot({ week, startsAt, endsAt: startsAt + 7 * 86400000,
+    car: definition.car, special: definition.id, title: definition.title, trackIds: definition.trackIds,
+    extraReward: definition.extraReward, reward: `${definition.car}:world-cup-racer`, podiumReward: podiumOutfit(definition.car) })
+  if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid frozen Cup definition.')
+  return snapshot
+}
+
+async function publicationTarget(config: ApiConfig, snapshot: CupSnapshot, now: number) {
+  if (snapshot.endsAt <= now) return { status: 'completed' as const }
+  const manifest = await readCupManifest(config, snapshot.week)
+  if (!manifest) return { status: snapshot.week > weeklyCupId(now) ? 'future' as const : 'legacy-active' as const }
+  return { status: manifest.admission === 'open' ? 'replaceable' as const : 'locked' as const,
+    expectedRevision: manifest.revision }
+}
+
+/** A preview is deliberately not a publication capability or test receipt. */
+export async function previewCupPublication(config: ApiConfig, draft: CupDraft, now: number) {
+  const snapshot = snapshotFromDraft(draft)
+  const target = await publicationTarget(config, snapshot, now)
+  const courses = await prepareDraftCupCourses(draft)
+  return { draftId: draft.id, configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published' as const,
+    revision: cupSnapshotRevision(snapshot), snapshot }, target,
+    rounds: courses.map(({ trackId, contentDigest }) => ({ trackId, contentDigest })),
+    practiceRequired: true as const, publicationAvailable: false as const }
+}
+
+/** Authorized practice download only; no public manifest or reward mutation. */
+export async function privatePracticeCourse(draft: CupDraft, revision: unknown, index: unknown) {
+  const snapshot = snapshotFromDraft(draft)
+  if (revision !== cupSnapshotRevision(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Cup practice revision changed.')
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 2)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup round.')
+  const course = (await prepareDraftCupCourses(draft))[index]
+  if (!course) throw new Error('Missing private Cup course.')
+  return course
+}
