@@ -94,7 +94,7 @@ export class AdminSessionClient {
   async logout(): Promise<void> {
     const device = this.device
     if (device && device.expiresAt > this.now()) {
-      if (this.renewing) await this.renewing.catch(() => undefined) // Revocation uses its own proof, even after a failed renewal.
+      if (this.renewing !== undefined) await this.renewing.catch(() => undefined) // Revocation uses its own proof, even after a failed renewal.
       await this.call('logout', await this.proof('logout', device))
     }
     try { await this.forget() }

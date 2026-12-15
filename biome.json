@@ -6,8 +6,7 @@
 	"linter": {
 		"enabled": true,
 		"domains": {
-			"types": "recommended",
-			"react": "recommended"
+			"types": "recommended"
 		},
 		"rules": {
 			"preset": "recommended",
