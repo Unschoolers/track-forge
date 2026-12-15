@@ -19,12 +19,30 @@ Use small, complete vertical slices. Parallel work is welcome when ownership is 
 
 ## Phase 3 — Verify
 
-Run the narrowest relevant tests, then:
+### Mandatory standards preflight
+
+After installing the existing dependencies (`npm ci`, `npm ci --prefix apps/api`, and `npm install --prefix qa/code-quality --package-lock=false --no-audit --no-fund`), stage new files so the UI diff can see them. Run:
+
+```sh
+npm run verify:standards -- origin/main
+```
+
+Use the exact fetched PR base commit instead of `origin/main` when appropriate. The command runs all independent static checks and returns a nonzero status if any fails. It does not replace the remaining CI gates or change their severity. Fix all reported failures at their source before the next readiness review; do not suppress rules. The Frontend workflow likewise reports independent static failures together before starting expensive tests.
+
+| Recurring standards failure | Required existing check |
+| --- | --- |
+| Invalid types, missing or unused declarations, incorrect property access | Frontend and API TypeScript checks |
+| Biome errors/warnings, including descending CSS selector specificity | `npm run lint` |
+| Cyclomatic complexity above 20, more than 3 nested callbacks or blocks, more than 5 parameters, explicit any, function over 80 code lines, file over 1,000 lines | `npm run verify:complexity` (existing test/vendor exemptions) |
+| Cognitive complexity above 15 | `npm run verify:cognitive` (blocking in existing strict scopes; remaining findings advisory) |
+| Unapproved custom optics or duplicate seasonal reveal implementations | Existing UI material and Feature Lab verifiers |
+
+Magic-number severity remains unchanged. These checks use the existing rule configurations, not a second copy of the thresholds. A clean static report does not establish functional correctness. Run the affected unit/component tests first, then the full verification and scoped device/browser tests. For mobile changes verify actual viewport, scroll, Back, focus and touch behavior in portrait and landscape; do not weaken a test solely because a redesign fails it. For test timeouts, distinguish a reproducible regression from runner contention; do not globally inflate timeouts.
+
+Remote-only authors without an executable checkout must explicitly record missing verification and inspect the resulting CI failures before requesting merge. A pushed commit is not evidence that checks passed.
 
 ```sh
 npm test
-npm run typecheck
-npm run lint
 npm run build
 ```
 

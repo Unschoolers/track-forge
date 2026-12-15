@@ -28,9 +28,9 @@ jobs:
         run: |
           npm ci
           npm install --prefix qa/code-quality --package-lock=false --no-audit --no-fund
-      - name: Report cognitive complexity above 15 (advisory)
+      - name: Enforce cognitive complexity (15 in strict scopes; advisory elsewhere)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node qa/code-quality/cognitive.mjs
+        run: npm run verify:cognitive
       - name: Enforce duplication below 3 percent
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |

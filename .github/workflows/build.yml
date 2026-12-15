@@ -52,15 +52,25 @@ jobs:
             fi
           fi
           node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"
-      - run: npm ci
+      - name: Install frontend dependencies
+        id: install
+        run: npm ci
+      # Report independent standards failures together, but keep every failure
+      # blocking and leave expensive tests gated by the normal success condition.
       - name: Typecheck frontend before expensive verification
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck
-      - run: npm run lint
-      - name: Enforce maximum cyclomatic complexity (20)
+      - name: Enforce Biome lint (including CSS specificity)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint
+      - name: Enforce maximum cyclomatic complexity (20) and structural standards
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run verify:complexity
       - name: Verify release policy promotion
-        run: node --test scripts/promote-client-version.test.mjs scripts/verify-play-promotion.test.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test scripts/promote-client-version.test.mjs scripts/verify-play-promotion.test.mjs scripts/verify-standards.test.mjs
       - name: Enforce shared UI material
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -74,6 +84,7 @@ jobs:
           npm run verify:ui -- "$BASE_SHA"
           node --test scripts/verify-ui-material.test.mjs
       - name: Enforce seasonal reward and reveal boundaries
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           npm run verify:feature-lab
           node --test scripts/verify-feature-lab.test.mjs
