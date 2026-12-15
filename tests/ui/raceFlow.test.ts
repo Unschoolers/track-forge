@@ -430,6 +430,22 @@ describe('race UI flow', () => {
     expect(lights.dataset.signal).toBe('green')
   })
 
+  it('keeps the race clock at three fractional digits across second and minute boundaries', () => {
+    const { root, updateRace } = setupHud()
+    const clock = requiredElement(root, '[data-race-time]')
+    const cases = [
+      [1.983333333333331, '00:01.983'],
+      [1.9999999999999978, '00:02.000'],
+      [2.0166666666666644, '00:02.016'],
+      [59.99999999999999, '01:00.000'],
+    ] as const
+    for (const [elapsed, label] of cases) {
+      updateRace(raceSnapshot({ phase: 'running', elapsed }))
+      expect(root.querySelector('[data-race-time]')).toBe(clock)
+      expect(clock.textContent).toBe(label)
+    }
+  })
+
   it('keeps the hidden boost action disabled outside boost practice', () => {
     const { root, controls } = setupHud()
     const boost = root.querySelector<HTMLButtonElement>('button[data-action="boost"]')

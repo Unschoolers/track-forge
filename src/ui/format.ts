@@ -1,10 +1,16 @@
+const millisecondsPerSecond = 1000
+const secondsPerMinute = 60
+const millisecondTolerance = 1e-6
+
 export function formatRaceTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '--:--.---'
-  const minutes = Math.floor(seconds / 60)
-  const wholeSeconds = Math.floor(seconds % 60)
-  const milliseconds = Math.floor(
-    (seconds - Math.floor(seconds)) * 1000 + 1e-6,
-  )
+  // Normalize once before splitting the units so rounding tolerance can carry
+  // into the next second/minute instead of producing a fourth fractional digit.
+  const totalMilliseconds = Math.floor(seconds * millisecondsPerSecond + millisecondTolerance)
+  const totalSeconds = Math.floor(totalMilliseconds / millisecondsPerSecond)
+  const minutes = Math.floor(totalSeconds / secondsPerMinute)
+  const wholeSeconds = totalSeconds % secondsPerMinute
+  const milliseconds = totalMilliseconds % millisecondsPerSecond
   return `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}.${String(milliseconds).padStart(3, '0')}`
 }
 
