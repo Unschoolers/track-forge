@@ -152,11 +152,16 @@ function createHomeCupAction(state: AppSnapshot, open: () => void): HTMLButtonEl
   cup.classList.add('home-hero-action', 'home-hero-cup')
   if (theme.car) cup.dataset.featuredCar = theme.car
   cup.setAttribute('aria-label', 'Cup')
+  const heading = element('span', 'home-cup-heading')
+  const kicker = element('span', 'home-cup-kicker', 'Weekly event')
+  kicker.setAttribute('aria-hidden', 'true')
+  heading.append(kicker, element('span', 'home-hero-title', 'Cup'))
   cup.replaceChildren(
     createHomeHeroIcon('cup'),
-    element('span', 'home-hero-title', 'Cup'),
+    heading,
     element('span', 'home-hero-subtitle', theme.subtitle),
   )
+  cup.title = theme.subtitle
   return cup
 }
 
