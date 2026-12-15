@@ -462,6 +462,26 @@ describe('race UI flow', () => {
     expect(root.querySelector('.race-lap-line')?.textContent).toBe('PROGRESS 50%')
   })
 
+  it('highlights fresh splits without inventing a reference time', () => {
+    const { root, updateRace } = setupHud()
+    const split = requiredElement(root, '[data-race-split]')
+    const latestSplit = { lap: 1, gate: 2, time: 10 }
+    updateRace(raceSnapshot({ elapsed: 10.1, latestSplit }))
+    expect(split.dataset.splitTone).toBe('recent')
+    const ghost = (ghostGap: number, elapsed: number): RaceSessionSnapshot => ({
+      ...raceSnapshot({ elapsed, latestSplit, ghostGap }),
+      setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'ghost' },
+      ghostTime: 90,
+    })
+    updateRace(ghost(-.2, 10.1))
+    expect(split.dataset.splitTone).toBe('ahead')
+    expect(root.querySelector('[data-race-ghost-gap]')?.getAttribute('data-gap-tone')).toBe('ahead')
+    updateRace(ghost(.3, 10.2))
+    expect(split.dataset.splitTone).toBe('behind')
+    updateRace(ghost(.3, 11))
+    expect(split.dataset.splitTone).toBe('')
+  })
+
   it('keeps the hidden boost action disabled outside boost practice', () => {
     const { root, controls } = setupHud()
     const boost = root.querySelector<HTMLButtonElement>('button[data-action="boost"]')

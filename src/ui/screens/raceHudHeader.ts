@@ -5,6 +5,7 @@ import { createRaceMinimap } from '@/ui/components/raceMinimap'
 import { setTextIfChanged, setHiddenIfChanged, setAttributeIfChanged } from './raceHudDom'
 
 const ROUTE_PROGRESS_PERCENT = 100
+const RECENT_SPLIT_SECONDS = .85
 
 function isGhostRace(snapshot: RaceSessionSnapshot): boolean {
   const { setup } = snapshot
@@ -65,6 +66,7 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
     setTextIfChanged(gap, ghostRace && delta != null
       ? `GAP ${delta >= 0 ? '+' : '−'}${formatRaceTime(Math.abs(delta))}` : '')
     setHiddenIfChanged(gap, !gap.textContent)
+    setAttributeIfChanged(gap, 'data-gap-tone', ghostGapTone(ghostRace ? delta : null))
   }
   const renderRaceTiming = (snapshot: RaceSessionSnapshot): void => {
     const { telemetry } = snapshot
@@ -78,6 +80,10 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
     setHiddenIfChanged(lapTimes, !lapTimes.textContent)
     setTextIfChanged(splitTime, latestSplitLabel(snapshot, openRoute))
     setHiddenIfChanged(splitTime, !splitTime.textContent)
+    const split = telemetry.latestSplit
+    const recent = split && telemetry.phase === 'running' &&
+      telemetry.elapsed >= split.time && telemetry.elapsed - split.time < RECENT_SPLIT_SECONDS
+    setAttributeIfChanged(splitTime, 'data-split-tone', recent ? ghostGapTone(ghostRace ? telemetry.ghostGap : null, 'recent') : '')
   }
   return { element: hud, fps, minimap, renderRacePosition, renderRaceTiming }
 }
@@ -93,6 +99,11 @@ function createHudNumber(className: string, initial: string, suffix: string) {
     setTextIfChanged(primary, index < 0 ? value : value.slice(0, index))
     setTextIfChanged(secondary, index < 0 ? '' : value.slice(index))
   } }
+}
+
+function ghostGapTone(delta: number | null | undefined, fallback = ''): string {
+  if (delta == null || !Number.isFinite(delta) || delta === 0) return fallback
+  return delta < 0 ? 'ahead' : 'behind'
 }
 
 function raceProgressLabel(snapshot: RaceSessionSnapshot): string {

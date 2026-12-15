@@ -14,8 +14,8 @@ export interface RoadTransitionCue {
   readonly night: boolean
 }
 
-const ACTIVE_CHECKPOINT = { width: 11, line: 0x79efff, alpha: 1, dot: 0xffdf68, dotAlpha: 1, radius: 7 }
-const INACTIVE_CHECKPOINT = { width: 5, line: 0x38a5c4, alpha: 0.58, dot: 0x9bdbe8, dotAlpha: 0.72, radius: 4 }
+const ACTIVE_CHECKPOINT = { width: 7, line: 0x79efff, alpha: 0.94, dot: 0xffdf68, dotAlpha: 1, radius: 5 }
+const INACTIVE_CHECKPOINT = { width: 3, line: 0x38a5c4, alpha: 0.46, dot: 0x9bdbe8, dotAlpha: 0.62, radius: 3 }
 
 /** Player recovery markers use the same geometry as the timing gates. */
 export function renderRecoveryCheckpoints(

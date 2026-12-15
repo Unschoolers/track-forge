@@ -62,6 +62,9 @@
 .race-timing { min-width: min(100%, 7rem); gap: .18rem; }
 .race-timing [data-race-split], .race-timing [data-race-lap-times] { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .race-timing [data-race-split]:not([hidden]) { padding-top: .2rem; border-top: 1px solid #ffffff18; }
+.race-timing [data-race-split][data-split-tone='recent'] { color: #ffe0a4; }
+.race-hud [data-split-tone='ahead'], .race-hud [data-gap-tone='ahead'] { color: #a1f1c2; }
+.race-hud [data-split-tone='behind'], .race-hud [data-gap-tone='behind'] { color: #ffafb9; }
 .race-pause { border-color: var(--race-hud-rim); background: var(--race-hud-surface); color: var(--race-hud-ink); font-size: 1.25rem; box-shadow: inset 0 1px #ffffff15, 0 2px 6px #0003; }
 .race-hud .hud-card:first-child { justify-self: start; }
 .race-hud > .icon-button { justify-self: center; }
@@ -269,6 +272,7 @@
   max-width: min(23rem, 78vw);
   padding: .48rem 1.1rem .6rem;
   border: 1px solid #ffcf72b0;
+  border-radius: .7rem;
   background: linear-gradient(120deg, #0a1829f5, #453322f2 60%, #0a1829f5);
   box-shadow: 0 .4rem 1.2rem #000a, inset 0 0 1.3rem #ffca7633;
   color: #fff4d6;
@@ -279,9 +283,11 @@
 }
 .race-event-banner[hidden] { display: none; }
 .race-event-banner.visible { opacity: 1; }
+.race-event-banner[data-kind='gain'] { border-color: #9ce8bd99; background: linear-gradient(120deg, #101f29f5, #234739f2 60%, #101f29f5); color: #d2ffe4; }
 .race-event-banner[data-kind='loss'] { border-color: #ff7778c0; background: linear-gradient(120deg, #201924f5, #5c2632f2 60%, #201924f5); color: #ffdce0; }
 .race-event-banner[data-kind='lead'] { border-color: #fff5a4; box-shadow: 0 0 1.3rem #ffdb7870, 0 .4rem 1.2rem #000a; }
 .race-event-kicker { color: #ffd990; font-size: .59rem; font-weight: 900; letter-spacing: .22em; }
+.race-event-banner[data-kind='gain'] .race-event-kicker { color: #9ce8bd; }
 .race-event-banner[data-kind='loss'] .race-event-kicker { color: #ff9ca7; }
 .race-event-title { display: block; font-size: clamp(1.2rem, 4vw, 1.8rem); font-weight: 1000; line-height: 1.13; letter-spacing: .045em; text-shadow: 0 2px 10px #000d; }
 .race-event-detail { color: #e3d8c4; font-size: .63rem; font-weight: 850; letter-spacing: .12em; }
