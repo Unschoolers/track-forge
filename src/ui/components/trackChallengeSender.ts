@@ -29,12 +29,12 @@ function createRecipientView(access: ChallengeSenderAccess) {
   const root = element('div', 'challenge-sender')
   const picker = element('div', 'challenge-picker')
   picker.hidden = access.selectedId !== undefined
-  const label = element('label', 'name-label', 'CHALLENGE FRIEND')
+  const label = element('label', 'name-label', 'Choose a friend')
   const input = element('select', 'name-input')
   input.id = 'challenge-recipient'
   input.name = 'challenge-recipient'
   label.htmlFor = input.id
-  const placeholder = element('option', '', 'Choose an accepted friend')
+  const placeholder = element('option', '', 'Select a racer')
   placeholder.value = ''
   input.append(placeholder)
   picker.append(label, input)
@@ -75,7 +75,7 @@ function loadRecipients(access: ChallengeSenderAccess, view: ReturnType<typeof c
     if (current()) {
       console.error('Friend selection unavailable', error)
       picker.hidden = true
-      notice.textContent = 'Unable to load friends. Reopen Share to retry.'
+      notice.textContent = 'Unable to load friends. Go back and try again.'
     }
   })
 }

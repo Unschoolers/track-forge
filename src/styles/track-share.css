@@ -1,7 +1,7 @@
 .track-share-modal .modal-card { width: min(100%, 30rem); }
 .track-share-modal .modal-footer:empty,
 .track-share-modal .modal-subtitle:empty,
-.track-share-modal [hidden] { display: none; }
+#app .track-share-modal [hidden] { display: none; }
 .track-share-modal .modal-body { display: grid; gap: .7rem; grid-template-columns: minmax(0, 1fr); }
 .share-record {
   display: grid;
@@ -17,6 +17,7 @@
 .share-record .track-preview { width: 100%; height: 6.8rem; color: var(--menu-control-accent); }
 .share-record .track-preview-halo { stroke: #080e17; }
 .share-record .track-preview-route { stroke: currentColor; stroke-width: 3; }
+.share-record .race-overview-marker.start { stroke: #7affca; stroke-width: 4; fill: #7affca; }
 .share-track-name { margin: 0; overflow-wrap: anywhere; font-weight: 850; font-style: italic; font-size: 1.03rem; }
 .share-time { display: block; font: 800 clamp(1.18rem, 5.7vw, 1.65rem)/1.6 ui-monospace, monospace; letter-spacing: -.06em; }
 .share-meta { display: flex; align-items: center; gap: .4rem; color: #bed1e0; font-size: .83rem; }
