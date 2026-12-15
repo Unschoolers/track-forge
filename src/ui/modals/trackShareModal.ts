@@ -49,14 +49,16 @@ export function createTrackShareModal(options: ShareOptions) {
   const { sender, challenge, track, close, nearby, exportFile } = options
   const direct = Boolean(sender?.selectedId && challenge)
   let active: ReturnType<typeof createTrackChallengeSender> | undefined
-  const frame = createModalFrame('Share track', '', () => {
+  const lifetime = new AbortController()
+  const frame = createModalFrame('Share track', '', back, 'track-share-modal')
+  function back() {
     if (!active || direct) return close()
-    dispose()
+    disposeChallenge()
     showMethods()
     frame.body.querySelector<HTMLButtonElement>('[data-action="share-challenge"]')?.focus()
-  }, 'track-share-modal')
+  }
   const record = trackRecord(options)
-  function dispose() {
+  function disposeChallenge() {
     active?.dispose()
     active = undefined
   }
@@ -78,5 +80,11 @@ export function createTrackShareModal(options: ShareOptions) {
   }
   if (direct) showChallenge()
   else showMethods()
-  return { element: frame.overlay, dispose }
+  window.addEventListener('trackforge:android-back', event => {
+    if (!active || direct) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    back()
+  }, { signal: lifetime.signal, capture: true })
+  return { element: frame.overlay, dispose: () => { lifetime.abort(); disposeChallenge() } }
 }

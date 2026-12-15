@@ -8,7 +8,7 @@ import { createTrackShareModal } from '@/ui/modals/trackShareModal'
 function setup(selectedId?: string, ownGhost = true) {
   const track = createStarterTrack(asTrackId('social'), 1)
   const ghost = { car: 'blue' as const, time: 36.115, laps: 1 as const, frames: [] }
-  const list = vi.fn(async () => [{ id: 'f', name: 'Fwenk', state: 'accepted' as const }])
+  const list = vi.fn(async (_signal: AbortSignal) => [{ id: 'f', name: 'Fwenk', state: 'accepted' as const }])
   const close = vi.fn()
   const exportFile = vi.fn()
   const modal = createTrackShareModal({
@@ -52,4 +52,50 @@ it('allows exporting a creator ghost without letting it stand in for the player 
   expect(find('share-export')?.disabled).toBe(false)
   expect(list).not.toHaveBeenCalled()
   modal.dispose()
+})
+
+it('consumes Android Back only for a nested challenge and restores the share controls', () => {
+  const { modal, find, list, close } = setup()
+  document.body.append(modal.element)
+  const outerBack = vi.fn()
+  window.addEventListener('trackforge:android-back', outerBack)
+  try {
+    find('share-challenge')?.click()
+    const event = new Event('trackforge:android-back', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(outerBack).not.toHaveBeenCalled()
+    expect(close).not.toHaveBeenCalled()
+    expect(list.mock.calls[0]?.[0].aborted).toBe(true)
+    expect(modal.element.querySelector('select')).toBeNull()
+    expect(modal.element.querySelector('.modal-title')?.textContent).toBe('Share track')
+    expect(document.activeElement).toBe(find('share-challenge'))
+
+    const next = new Event('trackforge:android-back', { cancelable: true })
+    window.dispatchEvent(next)
+    expect(next.defaultPrevented).toBe(false)
+    expect(outerBack).toHaveBeenCalledOnce()
+
+    find('share-challenge')?.click()
+    modal.dispose()
+    const disposed = new Event('trackforge:android-back', { cancelable: true })
+    window.dispatchEvent(disposed)
+    expect(disposed.defaultPrevented).toBe(false)
+    expect(outerBack).toHaveBeenCalledTimes(2)
+  } finally {
+    window.removeEventListener('trackforge:android-back', outerBack)
+    modal.dispose()
+    modal.element.remove()
+  }
+})
+
+it('leaves Android Back to application navigation for a direct challenge', () => {
+  const { modal, close } = setup('f')
+  try {
+    const event = new Event('trackforge:android-back', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+    expect(close).not.toHaveBeenCalled()
+    expect(modal.element.querySelector('.modal-title')?.textContent).toBe('Challenge')
+  } finally { modal.dispose() }
 })
