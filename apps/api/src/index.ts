@@ -1,6 +1,7 @@
 import { HTTP_STATUS } from './http/httpStatus.js'
 import './admin/adminPlayersRoutes.js'
 import './admin/adminHealthRoutes.js'
+import './admin/operations/incidentRoutes.js'
 import './admin/adminAnalyticsRoutes.js'
 import './admin/adminMarketRoutes.js'
 import './progression/driverRaceRoutes.js'
