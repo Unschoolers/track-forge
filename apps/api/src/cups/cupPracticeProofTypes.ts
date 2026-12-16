@@ -20,6 +20,7 @@ export interface PracticeProofSubmission {
   readonly retryAt?: number
   readonly receipt?: PracticeProofReceipt
   readonly rejected?: true
+  readonly retiredAt?: number
 }
 export interface PracticeProofJob {
   readonly id: typeof JOB_ID
@@ -36,4 +37,9 @@ export interface PracticeProofJob {
 export interface PracticeProofStore {
   read(userId: string): Promise<{ job: PracticeProofJob; etag: string } | null>
   write(job: PracticeProofJob, etag?: string, content?: string): Promise<boolean>
+}
+
+export function practiceProofPending(job: PracticeProofJob): boolean {
+  const submission = job.submission
+  return !!submission && !submission.receipt && !submission.rejected && submission.retiredAt === undefined
 }

@@ -15,10 +15,9 @@ import { changePracticeProof, cosmosPracticeProofStore, MAX_PRACTICE_ISSUES_PER_
   practiceProofRef, readPracticeProofCourse, requirePracticeProof, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofStore.js'
 import { CupPracticeProofProcessor, inlinePracticeProofDispatcher, type PracticeProofDispatcher } from './cupPracticeProofProcessor.js'
 
+import { practiceProofPending } from './cupPracticeProofTypes.js'
+
 const DAY_MS = 86_400_000
-function pending(job: PracticeProofJob): boolean {
-  return !!job.submission && !job.submission.receipt && !job.submission.rejected
-}
 function matchesPracticeRound(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
   return job.draftId === draftId && job.session.setup.cup?.roundIndex === session.setup.cup?.roundIndex
 }
@@ -48,7 +47,7 @@ export class CupPracticeProofService {
     const day = Math.floor(session.issuedAt / DAY_MS)
     const job = await changePracticeProof(this.store, session.userId, current => {
       if (current && current.day > day) throw new Error('Practice proof clock moved backwards.')
-      if (current && pending(current)) {
+      if (current && practiceProofPending(current)) {
         if (!matchesPracticeRound(current, draftId, session))
           throw new HttpError(HTTP_STATUS.conflict, 'Recover the pending draft first.')
         return { result: current }
@@ -65,7 +64,7 @@ export class CupPracticeProofService {
 
   async resume(userId: string, draftId: string) {
     const current = (await this.store.read(userId))?.job
-    if (current?.draftId !== draftId || !current.submission || current.submission.rejected) return null
+    if (current?.draftId !== draftId || !current.submission || current.submission.rejected || current.submission.retiredAt !== undefined) return null
     if (current.submission.receipt && current.session.physicsVersion !== await physicsVersion()) return null
     return this.dispatch(current)
   }
@@ -81,6 +80,7 @@ export class CupPracticeProofService {
     const fingerprint = digest(canonical)
     const job = await changePracticeProof(this.store, ref.userId, current => {
       const row = requirePracticeProof(current, ref)
+      if (row.submission?.retiredAt !== undefined) throw new HttpError(HTTP_STATUS.conflict, 'Private practice proof retired. Start a new certification race.')
       if (row.submission) {
         if (row.submission.fingerprint !== fingerprint) throw new HttpError(HTTP_STATUS.conflict, 'Practice proof already submitted.')
         return { result: row }
@@ -94,7 +94,7 @@ export class CupPracticeProofService {
   }
 
   private async dispatch(job: PracticeProofJob) {
-    if (!pending(job)) return view(job)
+    if (!practiceProofPending(job)) return view(job)
     const ref = practiceProofRef(job)
     await this.dispatcher.dispatch(ref)
     const current = await this.store.read(ref.userId)
@@ -112,16 +112,18 @@ async function sessionForDraft(draft: CupDraft, userId: string, now: number, rou
       roundIndex, lighting: round.settings.lighting, weather: round.settings.weather } }, now)
   return { session, content: course.content }
 }
-function service(config: ApiConfig) {
-  const store = cosmosPracticeProofStore(config)
-  const processor = new CupPracticeProofProcessor({ store,
+export function createPracticeProofProcessor(config: ApiConfig, store: PracticeProofStore) {
+  return new CupPracticeProofProcessor({ store,
     course: async ref => {
       const row = requirePracticeProof((await store.read(ref.userId))?.job, ref)
       if (row.session.physicsVersion !== await physicsVersion()) throw new Error('Pending practice requires its original verifier build.')
       return readPracticeProofCourse(config, ref, row.session.revision)
     },
     verify: request => remoteVerifier.verify(request) })
-  return new CupPracticeProofService(store, inlinePracticeProofDispatcher(processor))
+}
+function service(config: ApiConfig) {
+  const store = cosmosPracticeProofStore(config)
+  return new CupPracticeProofService(store, inlinePracticeProofDispatcher(createPracticeProofProcessor(config, store)))
 }
 export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number, roundIndex = 0) {
   const { session, content } = await sessionForDraft(draft, userId, now, roundIndex)
