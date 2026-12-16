@@ -17,6 +17,13 @@ const COURSE_ID = 'cup-practice-course-v1'
 export const MAX_PRACTICE_ISSUES_PER_DAY = 24
 const MAX_ITEM_BYTES = 1_200_000
 
+function assertRetirement(job: PracticeProofJob): void {
+  const submission = job.submission
+  if (submission?.retiredAt === undefined) return
+  if (!Number.isSafeInteger(submission.retiredAt) || submission.retiredAt < submission.receivedAt ||
+      submission.lease || submission.retryAt !== undefined || submission.receipt || submission.rejected)
+    throw new Error('Invalid private practice retirement.')
+}
 function assertSubmission(job: PracticeProofJob): void {
   const s = job.submission
   if (!s) return
@@ -44,6 +51,7 @@ function assertJob(job: PracticeProofJob, owner: string): void {
     throw new Error('Invalid stored practice proof job.')
   assertSession(job, owner)
   assertSubmission(job)
+  assertRetirement(job)
 }
 
 export function newPracticeProofJob(draftId: string, session: RaceProofSession, day: number, issuedCount: number): PracticeProofJob {
@@ -58,8 +66,19 @@ interface PracticeCourseRow {
   readonly sessionId: string
   readonly content: string
 }
+const RECOVERY_AUDIT_TTL_SECONDS = 90 * 24 * 60 * 60
+interface PracticeRetirementAudit {
+  readonly id: string
+  readonly kind: 'cup-practice-retirement'
+  readonly userId: string
+  readonly draftId: string
+  readonly sessionId: string
+  readonly physicsVersion: string
+  readonly retiredAt: number
+  readonly ttl: number
+}
 type BatchBody = Extract<OperationInput, { operationType: 'Create' }>['resourceBody']
-function batchBody(value: PracticeProofJob | PracticeCourseRow | PracticeCertificateDocument): BatchBody {
+function batchBody(value: PracticeProofJob | PracticeCourseRow | PracticeCertificateDocument | PracticeRetirementAudit): BatchBody {
   return JSON.parse(JSON.stringify(value)) as BatchBody
 }
 
@@ -91,6 +110,18 @@ async function writeCertifiedJob(container: ReturnType<typeof cosmosContainer>, 
   return writePracticeBatch(container, job.userId, [
     { operationType: 'Replace', id: JOB_ID, ifMatch: etag, resourceBody: batchBody(job) },
     { operationType: 'Upsert', resourceBody: batchBody(certificate) },
+  ])
+}
+
+async function writeRetiredJob(container: ReturnType<typeof cosmosContainer>, job: PracticeProofJob, etag: string): Promise<boolean> {
+  const retiredAt = job.submission?.retiredAt
+  if (retiredAt === undefined) throw new Error('Missing retirement timestamp.')
+  const audit: PracticeRetirementAudit = { id: digest(JSON.stringify(['cup-practice-retirement', job.session.sessionId])),
+    kind: 'cup-practice-retirement', userId: job.userId, draftId: job.draftId, sessionId: job.session.sessionId,
+    physicsVersion: job.session.physicsVersion, retiredAt, ttl: RECOVERY_AUDIT_TTL_SECONDS }
+  return writePracticeBatch(container, job.userId, [
+    { operationType: 'Replace', id: JOB_ID, ifMatch: etag, resourceBody: batchBody(job) },
+    { operationType: 'Create', resourceBody: batchBody(audit) },
   ])
 }
 
@@ -131,6 +162,7 @@ export function cosmosPracticeProofStore(config: ApiConfig): PracticeProofStore 
       try {
         if (content !== undefined) return await writeIssuedJob(container, job, content, etag)
         if (job.submission?.receipt && etag) return await writeCertifiedJob(container, job, etag)
+        if (job.submission?.retiredAt !== undefined && etag) return await writeRetiredJob(container, job, etag)
         if (etag) await container.item(job.id, job.userId).replace(job, { accessCondition: { type: 'IfMatch', condition: etag } })
         else await container.items.create(job)
         return true

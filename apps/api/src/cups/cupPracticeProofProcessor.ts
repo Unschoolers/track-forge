@@ -24,7 +24,7 @@ export class CupPracticeProofProcessor {
       const row = requirePracticeProof(current, ref)
       const submission = row.submission
       const now = this.now()
-      if (!submission || submission.receipt || submission.rejected ||
+      if (!submission || submission.receipt || submission.rejected || submission.retiredAt !== undefined ||
           (submission.lease?.until ?? 0) > now || (submission.retryAt ?? 0) > now) return { result: row }
       const next = { ...row, submission: { ...submission, lease } }
       return { next, result: next }
