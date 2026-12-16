@@ -111,6 +111,13 @@ function validFinalization(state: CupLifecycle): boolean {
     writer.proof.receivedAt < finalization.endsAt)
 }
 
+function validLegacyClosure(state: CupLifecycle): boolean {
+  const { committed, advanceToken, writers } = state
+  if (advanceToken !== null && (writers.length > 0 || committed)) return false
+  return !committed || writers.every(writer => writer.week === committed.plan.next.week &&
+    writer.purpose === 'score' && writer.token !== committed.token)
+}
+
 export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
   if (!object(value) || !isWeeklyCupId(value.week) || !Array.isArray(value.writers) ||
       value.writers.length > MAX_WRITERS || (value.advanceToken !== null && !validToken(value.advanceToken))) return
@@ -118,15 +125,14 @@ export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
   const writers = decodeWriters(value.writers, week)
   if (!writers) return
   const committed = decodeCommit(value.committed, week)
-  if (committed === undefined || (value.advanceToken !== null && (writers.length > 0 || committed))) return
-  if (committed && writers.some(writer => writer.week !== committed.plan.next.week || writer.purpose !== 'score' || writer.token === committed.token)) return
+  if (committed === undefined) return
   const calendarAdjustments = value.calendarAdjustments === undefined ? undefined : decodeCalendarAdjustments(value.calendarAdjustments)
   if (value.calendarAdjustments !== undefined && (week !== WEEKLY_CUP_START || !calendarAdjustments)) return
   const finalization = decodeFinalization(value.finalization, week)
   if (value.finalization !== undefined && !finalization) return
   const state: CupLifecycle = { week, writers, advanceToken: value.advanceToken, committed,
     ...(calendarAdjustments === undefined ? {} : { calendarAdjustments }), ...(finalization ? { finalization } : {}) }
-  return validFinalization(state) ? state : undefined
+  return validLegacyClosure(state) && validFinalization(state) ? state : undefined
 }
 /** Only reservations that have never crossed the durable mutation boundary can
  * be reclaimed. A paused caller must CAS its token into writing before I/O. */
@@ -177,7 +183,8 @@ export function reserveCupProofWriter(state: CupLifecycle, token: string, proof:
       !Number.isSafeInteger(now) || now < proof.receivedAt) return
   const writer: CupWriter = { token, week: state.week, purpose: 'score', reservedAt: proof.receivedAt, writing: true, proof }
   if (state.writers.some(item => item.token === token)) return reserveWriter(state, writer)
-  if (now >= identity.endsAt || state.writers.some(item => item.proof?.userId === proof.userId && item.proof.jobId === proof.jobId)) return
+  if (now >= identity.endsAt || state.writers.some(item => item.week === state.week && item.purpose === 'schedule')) return
+  if (state.writers.some(item => item.proof?.userId === proof.userId && item.proof.jobId === proof.jobId)) return
   return reserveWriter(state, writer)
 }
 
