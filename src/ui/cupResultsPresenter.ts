@@ -194,7 +194,7 @@ export class CupResultsPresenter {
   }
   private appendPracticeEntry(modal: HTMLElement, state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>): void {
     if (!overlay.view && !overlay.returnTo && state.featureLab && this.runtime.cloudProgress?.cupPractice)
-      modal.querySelector('.modal-body')?.append(createCupPracticeEntry(state, draftId => this.controller.dispatch({ type: 'start-cup-practice', draftId })))
+      modal.querySelector('.modal-body')?.append(createCupPracticeEntry(state, (draftId, certify) => this.controller.dispatch({ type: 'start-cup-practice', draftId, ...(certify ? { certify } : {}) })))
   }
   private attachCupClock(modal: HTMLElement): () => void {
     const now = Date.now()
