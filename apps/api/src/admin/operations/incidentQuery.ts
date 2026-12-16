@@ -9,6 +9,8 @@ export const INCIDENT_OPERATIONS = {
   '/api/trackforge/driver-finish': 'Career finish',
   '/api/trackforge/driver-receipt': 'Career receipt',
   '/api/trackforge/session': 'Authentication',
+  '/api/trackforge/auth/exchange': 'Authentication exchange',
+  '/api/trackforge/auth/refresh': 'Authentication refresh',
   '/api/internal/replay/verify': 'Replay verification',
 } as const
 export type IncidentWindow = keyof typeof INCIDENT_WINDOWS
@@ -21,7 +23,7 @@ const HTTP_SERVER_ERROR_MIN = 500
 const HTTP_SERVER_ERROR_MAX = 599
 const HTTP_THROTTLED = 429
 export const STAGES = ['unknown', 'request', 'podium', 'standings', 'inventory', 'settlement', 'entitlements', 'authorization', 'finish', 'receipt'] as const
-export const REASONS = ['unknown', 'storage-throttled', 'timeout', 'service-error'] as const
+export const REASONS = ['unknown', 'upstream-throttled', 'timeout', 'service-error'] as const
 export type Stage = typeof STAGES[number]
 export type Reason = typeof REASONS[number]
 
@@ -121,17 +123,18 @@ export function incidentDetailQuery(scope: IncidentScope, group: IncidentGroup) 
 | where route == '${group.route}' and code == ${group.code} and stage == '${stageOf(group.stage)}' and reason == '${reasonOf(group.reason)}'
 | order by TimeGenerated desc
 | take ${DETAIL_LIMIT + 1}
-| project TimeGenerated, OperationId, ItemCount, DurationMs`
+| project TimeGenerated, OperationId, coalesce(ItemCount, 1), DurationMs, AppVersion`
 }
 
 const OPERATION_ID = /^[0-9a-f]{16,32}$/i
 
 export function decodeOccurrence(value: unknown) {
-  if (!Array.isArray(value) || value.length !== 4) throw new Error('Invalid occurrence.')
-  const [time, operationId, samples, duration]: unknown[] = value
+  if (!Array.isArray(value) || value.length !== 5) throw new Error('Invalid occurrence.')
+  const [time, operationId, samples, duration, version]: unknown[] = value
   if (!validTime(time) || !validCount(samples)) throw new Error('Invalid occurrence evidence.')
   return { time, samples,
     operationId: typeof operationId === 'string' && OPERATION_ID.test(operationId) ? operationId : undefined,
+    version: typeof version === 'string' && /^[0-9]+(?:\\.[0-9]+){0,3}(?:-[a-zA-Z0-9.-]{1,24})?$/.test(version) ? version : undefined,
     durationMs: typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? duration : undefined }
 }
 
