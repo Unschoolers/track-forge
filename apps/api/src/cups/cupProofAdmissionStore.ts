@@ -97,14 +97,14 @@ export async function readCupProofAdmission(config: ApiConfig, ref: CupProofJobR
   return (await readStoredProof(config, ref))?.job
 }
 
-async function readStoredProof(config: ApiConfig, ref: CupProofJobRef): Promise<StoredProofJob | undefined> {
+export async function readStoredProof(config: ApiConfig, ref: CupProofJobRef): Promise<StoredProofJob | undefined> {
   if (!/^[0-9]{1,128}$/.test(ref.userId) || !isDigest(ref.jobId)) throw new Error('Invalid Cup proof job address.')
   try {
     const response = await withCosmosRetry(() => cosmosContainer(config, 'players').item(ref.jobId, ref.userId)
       .read<CupProofAdmissionJob & { _etag: string }>({ consistencyLevel: 'Strong' }))
     if (response.statusCode === 404 && response.resource === undefined) return
     const job = response.resource
-    if (!job || !job._etag) throw new Error('Missing Cup proof job resource or ETag.')
+    if (!job?._etag) throw new Error('Missing Cup proof job resource or ETag.')
     assertJob(job, ref)
     const { id, kind, schemaVersion, ttl, userId, week, session, receivedAt, raw, fingerprint, verification, resolution } = job
     return { etag: job._etag, job: { id, kind, schemaVersion, ttl, userId, week, session, receivedAt, raw, fingerprint,
@@ -115,14 +115,14 @@ async function readStoredProof(config: ApiConfig, ref: CupProofJobRef): Promise<
   }
 }
 
-interface StageProof {
+export interface StageProof {
   readonly attempt: CupAttempt
   readonly session: RaceProofSession
   readonly raw: string
   readonly receivedAt: number
 }
 
-function canonicalProof(session: RaceProofSession, raw: string) {
+export function canonicalProof(session: RaceProofSession, raw: string) {
   const { controls } = decodeRaceProof(session.sessionId, raw)
   return JSON.stringify({ version: REPLAY_VERSION, sessionId: session.sessionId, controls })
 }
@@ -141,7 +141,7 @@ function authorizeSession({ attempt, session, receivedAt }: StageProof): void {
     throw new Error('Session differs from the official Cup attempt.')
 }
 
-function requireSameIntent(saved: CupProofAdmissionJob, input: StageProof, raw: string): CupProofAdmissionJob {
+export function requireSameIntent(saved: CupProofAdmissionJob, input: StageProof, raw: string): CupProofAdmissionJob {
   const session = input.session
   const { controls } = decodeRaceProof(session.sessionId, raw)
   if (saved.week !== input.attempt.week || saved.fingerprint !== digest(raw) ||
@@ -151,20 +151,29 @@ function requireSameIntent(saved: CupProofAdmissionJob, input: StageProof, raw: 
   return saved
 }
 
-/** Internal only: attempt and session must be resolved from server-owned issuance,
- * not deserialized from a public request. First receipt time and tape win. */
-export async function stageCupProofAdmission(config: ApiConfig, input: StageProof): Promise<CupProofAdmissionJob> {
+/** Build a bounded intent for same-partition transactional staging. */
+export function newCupProofAdmission(input: StageProof): CupProofAdmissionJob {
   const { session, receivedAt, attempt } = input
-  await requireAccountNotDeleting(config, session.userId)
   const raw = canonicalProof(session, input.raw)
   const ref = { userId: session.userId, jobId: cupProofJobId(session.userId, session.sessionId) }
-  const previous = await readCupProofAdmission(config, ref)
-  if (previous) return requireSameIntent(previous, input, raw)
   authorizeSession(input)
   const job: CupProofAdmissionJob = { id: ref.jobId, kind: KIND, schemaVersion: 1, ttl: -1,
     userId: ref.userId, week: attempt.week, session, receivedAt, raw, fingerprint: digest(raw) }
   assertJob(job, ref)
   if (Buffer.byteLength(JSON.stringify(job), 'utf8') > MAX_JOB_BYTES) throw new Error('Cup proof item exceeds storage budget.')
+  return job
+}
+
+/** Internal only: attempt and session must be resolved from server-owned issuance,
+ * not deserialized from a public request. First receipt time and tape win. */
+export async function stageCupProofAdmission(config: ApiConfig, input: StageProof): Promise<CupProofAdmissionJob> {
+  const { session } = input
+  await requireAccountNotDeleting(config, session.userId)
+  const raw = canonicalProof(session, input.raw)
+  const ref = { userId: session.userId, jobId: cupProofJobId(session.userId, session.sessionId) }
+  const previous = await readCupProofAdmission(config, ref)
+  if (previous) return requireSameIntent(previous, input, raw)
+  const job = newCupProofAdmission(input)
   try {
     await withCosmosRetry(() => cosmosContainer(config, 'players').items.create(job))
     return job
