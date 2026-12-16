@@ -2,7 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
-import { abortCupAdvance, beginCupWriter, CUP_PREWRITE_TIMEOUT_MS, reapUnstartedCupWriters, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
+import { beginCupFinalization, commitCupFinalization, reserveCupProofWriter, resolveCupProofWriter, abortCupAdvance, beginCupWriter, CUP_PREWRITE_TIMEOUT_MS, reapUnstartedCupWriters, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
 
 const week = WEEKLY_CUP_START + 14
 const previous = { revision: 'a'.repeat(64), snapshot: weeklyCup(week) }
@@ -59,4 +59,40 @@ it('only reclaims abandoned reservations which never began remote mutation', () 
   expect(reapUnstartedCupWriters(started, now + CUP_PREWRITE_TIMEOUT_MS)).toBe(started)
   const legacy = requireFixture(reserveCupWriter(newCupLifecycle(week), writer))
   expect(reapUnstartedCupWriters(legacy, now + CUP_PREWRITE_TIMEOUT_MS)).toBe(legacy)
+})
+
+
+const identity = { week, revision: previous.revision, endsAt: previous.snapshot.endsAt }
+const proof = { userId: '123', jobId: '1'.repeat(64), revision: identity.revision,
+  fingerprint: '2'.repeat(64), receivedAt: identity.endsAt - 1 }
+
+it('preserves the exact admitted proof past cutoff and never admits a new one afterwards', () => {
+  const initial = newCupLifecycle(week)
+  expect(reserveCupProofWriter(initial, token, proof, identity, identity.endsAt)).toBeUndefined()
+  const admitted = requireFixture(reserveCupProofWriter(initial, token, proof, identity, proof.receivedAt))
+  expect(decodeCupLifecycle(JSON.parse(JSON.stringify(admitted)))).toEqual(admitted)
+  const closing = requireFixture(beginCupFinalization(admitted, identity, identity.endsAt))
+  expect(reapUnstartedCupWriters(closing, identity.endsAt + CUP_PREWRITE_TIMEOUT_MS)).toBe(closing)
+  expect(reserveCupProofWriter(closing, token, proof, identity, identity.endsAt + 1)).toBe(closing)
+  expect(reserveCupProofWriter(closing, token, { ...proof, fingerprint: '3'.repeat(64) }, identity, identity.endsAt + 1)).toBeUndefined()
+  expect(reserveCupProofWriter(closing, 'f'.repeat(32), proof, identity, identity.endsAt + 1)).toBeUndefined()
+  expect(releaseCupWriter.bind(null, closing, token)).toThrow('durable terminal')
+  expect(commitCupFinalization(closing, identity, [100])).toBeUndefined()
+  expect(resolveCupProofWriter(closing, token, { ...proof, userId: '456' })).toBeUndefined()
+  const drained = requireFixture(resolveCupProofWriter(closing, token, proof))
+  const closed = requireFixture(commitCupFinalization(drained, identity, [100, 200]))
+  expect(closed.finalization?.frozenTimes).toEqual([100, 200])
+  expect(commitCupFinalization(closed, identity, [999])).toBe(closed)
+  expect(reserveCupWriter(closed, writer)).toBeUndefined()
+  expect(reserveCupWriter(closed, { ...writer, week: week + 7, purpose: 'schedule' })).toBeDefined()
+})
+
+it('rejects early closure and invalid persisted proof or finalization identities', () => {
+  const initial = newCupLifecycle(week)
+  expect(beginCupFinalization(initial, identity, identity.endsAt - 1)).toBeUndefined()
+  const admitted = requireFixture(reserveCupProofWriter(initial, token, proof, identity, proof.receivedAt))
+  expect(reserveCupAdvance(admitted, 'e'.repeat(32))).toBeUndefined()
+  expect(beginCupFinalization(admitted, { ...identity, revision: 'f'.repeat(64) }, identity.endsAt)).toBeUndefined()
+  expect(decodeCupLifecycle({ ...admitted, finalization: { ...identity, frozenTimes: [] } })).toBeUndefined()
+  expect(decodeCupLifecycle({ ...admitted, writers: [{ ...requireFixture(admitted.writers[0]), writing: false }] })).toBeUndefined()
 })

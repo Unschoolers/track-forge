@@ -340,3 +340,34 @@ it('does not swallow a real candidate storage failure', async () => {
   await expect(reconcilePodiumCandidates(config, owner, close)).rejects.toMatchObject({ stage: 'settlement' })
   expect(players.get(key(owner, `cup-podium:${week}:normal`))?.status).toBe('pending')
 })
+
+
+it('keeps natural Cup closure pending until its immutable standings are committed', async () => {
+  const cup = weeklyCup(week)
+  const identity = { week, revision: cupSnapshotRevision(cup), endsAt: cup.endsAt }
+  addResult('first', 200)
+  vi.mocked(readCupLifecycle).mockResolvedValue({ state: { ...newCupLifecycle(week), finalization: identity }, etag: 'pending' })
+  await expect(settlePodium(config, 'first', week, 'normal', close)).rejects.toThrow('finalized')
+  expect(awards.size).toBe(0)
+  expect(standingsQueries).not.toHaveBeenCalled()
+
+  vi.mocked(readCupLifecycle).mockResolvedValue({
+    state: { ...newCupLifecycle(week), finalization: { ...identity, frozenTimes: [100, 200, 200, 300] } },
+    etag: 'closed',
+  })
+  await settlePodium(config, 'first', week, 'normal', close)
+  expect(awards.get('first')).toMatchObject({ rank: 2, entrants: 4 })
+  expect(standingsQueries).not.toHaveBeenCalled()
+})
+
+it('fails closed when the finalized Cup revision differs from the selected manifest', async () => {
+  const cup = weeklyCup(week)
+  addResult('first', 100)
+  vi.mocked(readCupLifecycle).mockResolvedValue({
+    state: { ...newCupLifecycle(week), finalization: { week, revision: digest('wrong revision'), endsAt: cup.endsAt, frozenTimes: [100] } },
+    etag: 'closed',
+  })
+  await expect(settlePodium(config, 'first', week, 'normal', close)).rejects.toThrow('Finalized Cup revision differs')
+  expect(awards.size).toBe(0)
+  expect(standingsQueries).not.toHaveBeenCalled()
+})
