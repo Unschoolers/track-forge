@@ -52,10 +52,10 @@ function paintHistory(progress: Progress) {
 
 export function playerProfile(name: string, id: string | undefined, progress: Progress, details: HTMLElement) {
   const profile = element('div', 'admin-profile')
-  const panes = [playerGarage(progress), playerProgress(progress), paintHistory(progress)]
+  const panes = [playerGarage(progress), playerProgress(progress), paintHistory(progress), details]
   const nav = createUiSurface('nav', 'admin-profile-nav')
   nav.setAttribute('aria-label', 'Player details')
-  const controls = ['Garage', 'Progress', 'History'].map((label, index) =>
+  const controls = ['Garage', 'Progress', 'History', 'Diagnostics'].map((label, index) =>
     button(label, `admin-profile-${label.toLowerCase()}`, () => show(index), 'tf-menu-action'))
   function show(index: number) {
     panes.forEach((pane, i) => { pane.hidden = i !== index })
@@ -63,6 +63,6 @@ export function playerProfile(name: string, id: string | undefined, progress: Pr
   }
   nav.append(...controls)
   show(0)
-  profile.append(identity(name, id, progress), nav, ...panes, details)
+  profile.append(identity(name, id, progress), nav, ...panes)
   return profile
 }

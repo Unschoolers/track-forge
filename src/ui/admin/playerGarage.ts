@@ -116,7 +116,7 @@ function appendSkin(root: HTMLElement, value: unknown): void {
   root.append(skin)
 }
 
-function readCarPaint(value: unknown): PlayerPaint | undefined {
+export function readCarPaint(value: unknown): PlayerPaint | undefined {
   const data = record(value)
   if (!data || !Array.isArray(data.owned) || !data.owned.every(color => typeof color === 'string' && PAINT_IDS.includes(color as PaintColor)) || typeof data.equipped !== 'string') return undefined
   return { owned: data.owned as PaintColor[], equipped: data.equipped }

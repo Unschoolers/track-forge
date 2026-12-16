@@ -1,135 +1,151 @@
-import { QUEST_KINDS, QUEST_RULES, type QuestPeriod } from '@/domain/progression/quests'
+import { CAR_IDS } from '@/domain/carId'
+import { decodeDriverProgress, masteryStars } from '@/domain/progression/driverXp'
+import { canonicalOwnedOutfits, isCollectibleOutfit } from '@/domain/progression/outfits'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { adminIcon } from './adminIcons'
+import { adminMetric } from './adminComponents'
+import { readCarPaint } from './playerGarage'
+import { playerQuestActivity, setInactiveQuestsVisible } from './playerQuestActivity'
 import { appendStructuredValue } from './technicalValue'
-import { createTechnicalExport, isCount, technicalRecord } from './playerTechnicalExport'
+import { createTechnicalExport } from './playerTechnicalExport'
+import { playerRecord, validCount, type AdminPlayerData as Data } from './playerData'
 import './playerTechnicalDetails.css'
 
-type Data = Record<string, unknown>
-const PERIODS = ['daily', 'weekly'] as const
-const COSMETICS = [
-  ['paintGarage', 'Paint garage'], ['ownedOutfits', 'Owned outfits'],
-  ['equippedOutfits', 'Equipped outfits'], ['vintageSkin', 'Vintage skin'], ['racerCards', 'Racer cards'],
-] as const
-const PROGRESSION = [['seasonalProgress', 'Seasonal progress'], ['driverProgress', 'Driver progress']] as const
-
-function emptyCollection(value: unknown): boolean {
-  const record = technicalRecord(value)
-  return Array.isArray(value) ? value.length === 0 : record !== undefined && Object.keys(record).length === 0
+function metricStrip(progress: Data): HTMLElement {
+  const driver = decodeDriverProgress(progress.driverProgress)
+  const mastery = driver ? Object.values(driver.mastery) : undefined
+  const strip = createUiSurface('div', 'admin-diagnostics-metrics', 'dense')
+  strip.append(adminMetric('Lifetime XP', driver?.totalXp.toLocaleString() ?? '—'),
+    adminMetric('Mastery stars', mastery?.reduce((sum, track) => sum + masteryStars(track), 0) ?? '—'),
+    adminMetric('Tracks with mastery', mastery?.length ?? '—'))
+  if (!driver) strip.setAttribute('aria-label', 'Driver progression not recorded or invalid')
+  return strip
 }
 
-function field(list: HTMLElement, label: string, value: string): void {
-  list.append(element('dt', '', label), element('dd', '', value))
+function quantity(count: number, noun: string): string {
+  return count === 0 ? 'None' : `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`
 }
 
-function displayCount(value: unknown): string {
-  return isCount(value) ? String(value) : 'Not recorded'
+function paintSummary(value: unknown): string {
+  const garage = playerRecord(value)
+  if (!garage) return 'Not recorded'
+  const cars = CAR_IDS.filter(car => Object.hasOwn(garage, car))
+  const paints = cars.map(car => readCarPaint(garage[car]))
+  if (paints.some(paint => !paint)) return 'Check stored data'
+  return quantity(paints.reduce((sum, paint) => sum + (paint?.owned.length ?? 0), 0), 'finish')
 }
 
-function questIsEmpty(data: Data): boolean {
-  const counts = technicalRecord(data.counts)
-  return QUEST_KINDS.every(kind => counts?.[kind] === 0) &&
-    Array.isArray(data.builtTracks) && data.builtTracks.length === 0 &&
-    Array.isArray(data.claimed) && data.claimed.length === 0
+function outfitSummary(value: unknown): string {
+  if (!Array.isArray(value)) return 'Not recorded'
+  if (!value.every(isCollectibleOutfit)) return 'Check stored data'
+  return quantity(canonicalOwnedOutfits(value).length, 'outfit')
 }
 
-function questCounters(data: Data, showEmpty: boolean): HTMLElement {
-  const list = element('dl', 'admin-player-fields admin-technical-counters')
-  const counts = technicalRecord(data.counts)
-  for (const kind of QUEST_KINDS) {
-    const count = counts?.[kind]
-    if (count !== 0 || showEmpty) field(list, QUEST_RULES[kind].label, displayCount(count))
-  }
-  field(list, 'Built tracks', Array.isArray(data.builtTracks) ? String(data.builtTracks.length) : 'Not recorded')
-  field(list, 'Rewards claimed', Array.isArray(data.claimed) ? String(data.claimed.length) : 'Not recorded')
-  return list
+function arraySummary(value: unknown, noun: string): string {
+  return Array.isArray(value) ? quantity(value.length, noun) : 'Not recorded'
 }
 
-function storedFields(label: string, value: unknown): HTMLDetailsElement {
+interface CollectionRow {
+  readonly label: string
+  readonly icon: string
+  readonly value: unknown
+  readonly description: string
+}
+
+function storedFields(row: CollectionRow): HTMLDetailsElement {
   const disclosure = element('details', 'admin-technical-nested')
-  disclosure.append(element('summary', '', label))
+  disclosure.dataset.detail = row.label
+  const summary = element('summary', 'admin-diagnostic-row')
+  const glyph = element('span', 'admin-diagnostic-icon')
+  glyph.append(adminIcon(row.icon))
+  summary.append(glyph, element('span', 'admin-diagnostic-label', row.label), element('span', 'admin-diagnostic-value', row.description))
+  disclosure.append(summary)
   disclosure.addEventListener('toggle', () => {
     if (!disclosure.open || disclosure.childElementCount > 1) return
     const content = element('div', 'admin-technical-nested-body')
-    if (value === undefined || value === null) content.append(element('p', 'admin-muted', 'Not recorded'))
-    else appendStructuredValue(content, value, 0)
+    if (row.value === undefined || row.value === null) content.append(element('p', 'admin-muted', 'Not recorded'))
+    else appendStructuredValue(content, row.value, 0)
     disclosure.append(content)
   })
   return disclosure
 }
 
-function questPeriod(period: QuestPeriod, value: unknown, showEmpty: boolean): HTMLElement {
-  const card = createUiSurface('article', 'admin-case admin-technical-quest', 'dense')
-  card.append(element('h4', '', period === 'daily' ? 'Daily' : 'Weekly'))
-  const data = technicalRecord(value)
-  if (!data) {
-    card.append(element('p', 'admin-muted', 'Not recorded'))
-    return card
-  }
-  card.append(element('p', 'admin-muted', `Period ID · ${displayCount(data.id)}`))
-  if (questIsEmpty(data) && !showEmpty) card.append(element('p', 'admin-technical-empty', 'No activity recorded'))
-  else card.append(questCounters(data, showEmpty))
-  card.append(storedFields('Show counters and stored fields', data))
-  return card
+function collectionRows(progress: Data): CollectionRow[] {
+  const equipped = playerRecord(progress.equippedOutfits)
+  const vintage = progress.vintageSkin
+  return [
+    { label: 'Paint garage', icon: 'paint', value: progress.paintGarage, description: paintSummary(progress.paintGarage) },
+    { label: 'Owned outfits', icon: 'outfits', value: progress.ownedOutfits, description: outfitSummary(progress.ownedOutfits) },
+    { label: 'Equipped outfits', icon: 'outfits', value: equipped, description: equipped ? quantity(Object.keys(equipped).length, 'selection') : 'Not recorded' },
+    { label: 'Racer cards', icon: 'cards', value: progress.racerCards, description: arraySummary(progress.racerCards, 'card') },
+    { label: 'Vintage skin', icon: 'skin', value: vintage, description: vintage === 'owned' ? 'Owned' : vintage === 'equipped' ? 'Equipped' : vintage == null ? 'Not recorded' : 'Check stored data' },
+    { label: 'Seasonal progress', icon: 'cups', value: progress.seasonalProgress, description: arraySummary(progress.seasonalProgress, 'event') },
+  ]
 }
 
-function group(title: string, entries: readonly (readonly [string, string])[], progress: Data, showEmpty: boolean): HTMLElement {
+function collection(progress: Data): HTMLElement {
   const section = createUiSurface('section', 'admin-technical-group', 'dense')
-  section.append(element('h3', '', title))
-  const rows = element('div', 'admin-technical-collection')
-  const missing: string[] = []
-  let empty = 0
-  for (const [key, label] of entries) {
-    const value = progress[key]
-    if (!showEmpty && (value === undefined || value === null)) { missing.push(label); continue }
-    if (!showEmpty && emptyCollection(value)) { empty++; continue }
-    rows.append(storedFields(label, value))
-  }
-  if (empty > 0) rows.append(element('p', 'admin-muted', `${empty} empty collections hidden`))
-  if (missing.length) rows.append(element('p', 'admin-muted', `Not recorded: ${missing.join(', ')}`))
+  section.append(element('h3', '', 'Collection diagnostics'))
+  const rows = createUiSurface('div', 'admin-technical-collection admin-case', 'dense')
+  for (const row of collectionRows(progress)) rows.append(storedFields(row))
   section.append(rows)
   return section
 }
 
-function renderGroups(content: HTMLElement, progress: Data, showEmpty: boolean): void {
-  const section = createUiSurface('section', 'admin-technical-group', 'dense')
-  section.append(element('h3', '', 'Quest progress'))
-  const quests = technicalRecord(progress.quests)
-  const grid = element('div', 'admin-technical-quest-grid')
-  for (const period of PERIODS) grid.append(questPeriod(period, quests?.[period], showEmpty))
-  section.append(grid)
-  content.replaceChildren(section, group('Cosmetics', COSMETICS, progress, showEmpty),
-    group('Driver & seasonal', PROGRESSION, progress, showEmpty))
-}
-
-function rawDisclosure(progress: Data): HTMLElement {
+function reportDisclosure(progress: Data): HTMLElement {
   const raw = element('details', 'admin-technical-nested')
-  raw.append(element('summary', '', 'Raw technical payload (sanitized)'))
+  raw.append(element('summary', '', 'Sanitized diagnostic report (JSON)'))
   raw.addEventListener('toggle', () => {
     if (!raw.open || raw.childElementCount > 1) return
-    raw.append(element('p', 'admin-muted', 'Diagnostic projection only. Identifiers, private strings, tickets and unlisted fields are omitted.'),
+    raw.append(element('p', 'admin-muted', 'Summary only. Identifiers, private strings, tickets and unlisted fields are omitted.'),
       element('pre', 'admin-technical-raw', createTechnicalExport(progress)))
   })
   return raw
 }
 
-export function playerTechnicalDetails(progress: Data): HTMLElement {
-  const root = element('details', 'admin-record admin-technical')
-  root.append(element('summary', '', 'Technical details'))
-  const controls = element('div', 'admin-technical-controls')
+function advanced(progress: Data): HTMLElement {
+  const section = element('details', 'admin-technical-advanced')
+  section.append(element('summary', '', 'Advanced diagnostics'))
+  const quests = playerRecord(progress.quests)
+  const rows: CollectionRow[] = [
+    { label: 'Daily quest stored fields', icon: 'history', value: quests?.daily, description: 'Stored data' },
+    { label: 'Weekly quest stored fields', icon: 'history', value: quests?.weekly, description: 'Stored data' },
+    { label: 'Driver progress', icon: 'analytics', value: progress.driverProgress, description: 'Stored data' },
+  ]
+  for (const row of rows) section.append(storedFields(row))
+  section.append(reportDisclosure(progress))
+  return section
+}
+
+function questFilter(quests: HTMLElement): HTMLElement {
   const label = element('label', 'admin-technical-toggle')
   const toggle = element('input')
   toggle.type = 'checkbox'
-  label.append(toggle, element('span', '', 'Show empty fields'))
+  toggle.addEventListener('change', () => setInactiveQuestsVisible(quests, toggle.checked))
+  label.append(toggle, element('span', '', 'Show inactive objectives'))
+  return label
+}
+
+function copyAction(progress: Data): HTMLElement {
+  const actions = element('div', 'admin-technical-actions')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
-  const copy = button('Copy diagnostic data', 'admin-player-copy-technical', () => {
+  const copy = button('Copy diagnostic report', 'admin-player-copy-technical', () => {
     void copyTechnical(progress, status)
   }, 'tf-menu-action')
-  controls.append(label, copy)
-  const content = element('div', 'admin-technical-content')
-  toggle.addEventListener('change', () => renderGroups(content, progress, toggle.checked))
-  renderGroups(content, progress, false)
-  root.append(controls, status, content, rawDisclosure(progress))
+  copy.prepend(adminIcon('copy'))
+  actions.append(copy, status)
+  return actions
+}
+
+export function playerTechnicalDetails(progress: Data): HTMLElement {
+  const root = createUiSurface('section', 'admin-technical', 'dense')
+  root.setAttribute('aria-label', 'Player diagnostics')
+  const heading = element('div', 'admin-diagnostic-heading')
+  heading.append(element('p', 'admin-kicker', 'DRIVER TELEMETRY'), element('h2', '', 'Diagnostics'),
+    element('p', 'admin-muted', 'Recorded player progress · Read only'))
+  const quests = playerQuestActivity(progress.quests, true)
+  root.append(heading, metricStrip(progress), questFilter(quests), quests, collection(progress), advanced(progress), copyAction(progress))
   return root
 }
 
@@ -139,6 +155,6 @@ async function copyTechnical(progress: Data, status: HTMLElement): Promise<void>
     await navigator.clipboard.writeText(createTechnicalExport(progress))
     status.textContent = 'Diagnostic data copied.'
   } catch {
-    status.textContent = 'Could not copy diagnostic data. Open the sanitized payload to select it manually.'
+    status.textContent = 'Could not copy diagnostic data. Open the sanitized report to select it manually.'
   }
 }

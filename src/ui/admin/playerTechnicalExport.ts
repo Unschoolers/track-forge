@@ -1,15 +1,7 @@
 import { QUEST_KINDS, QUEST_REWARDS } from '@/domain/progression/quests'
 import { decodeDriverProgress } from '@/domain/progression/driverXp'
 
-type Data = Record<string, unknown>
-
-export function technicalRecord(value: unknown): Data | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Data : undefined
-}
-
-export function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
+import { playerRecord as technicalRecord, validCount as isCount, type AdminPlayerData as Data } from './playerData'
 
 function count(value: unknown): number | null {
   return isCount(value) ? value : null

@@ -1,23 +1,16 @@
 import { isCarId, type CarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
 import { decodeDriverProgress, driverLevel, masteryStars } from '@/domain/progression/driverXp'
-import { QUEST_KINDS, QUEST_RULES, type QuestPeriod } from '@/domain/progression/quests'
 import { RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
 import { canonicalOwnedOutfits, isCollectibleOutfit, outfitCar } from '@/domain/progression/outfits'
 import { isWeeklyCupId, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { createUiSurface, element } from '@/ui/dom'
 import './playerProgress.css'
+import { playerQuestActivity } from './playerQuestActivity'
+import { playerRecord as record, validCount } from './playerData'
 
 const RECENT_CARDS = 4
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-}
-
-function validCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
 
 /** Compact, read-only progression summary for the admin player record. */
 export function playerProgress(progress: Record<string, unknown>): HTMLElement {
@@ -29,7 +22,7 @@ export function playerProgress(progress: Record<string, unknown>): HTMLElement {
   const driver = decodeDriverProgress(progress.driverProgress)
   if (driver) root.append(driverSummary(driver))
   const quests = record(progress.quests)
-  if (quests) root.append(questSummary(quests))
+  if (quests) root.append(playerQuestActivity(quests))
   const cards = Array.isArray(progress.racerCards) ? progress.racerCards : []
   const outfits = Array.isArray(progress.ownedOutfits) ? progress.ownedOutfits : []
   const seasons = Array.isArray(progress.seasonalProgress) ? progress.seasonalProgress : []
@@ -53,39 +46,6 @@ function driverSummary(driver: ReturnType<typeof decodeDriverProgress> & {}): HT
   metric.append(bar, element('span', 'admin-muted', `${level.xp.toLocaleString()} / ${level.required.toLocaleString()} XP to next level`))
   const footer = element('p', 'admin-muted', `${Object.keys(mastery).length} tracks with mastery · ${stars} stars`)
   section.append(metric, footer)
-  return section
-}
-
-function questSummary(quests: Record<string, unknown>): HTMLElement {
-  const section = createUiSurface('section', 'admin-player-progression-block', 'dense')
-  section.append(element('h3', '', 'Quests'))
-  const grid = element('div', 'admin-player-quest-grid')
-  for (const period of ['daily', 'weekly'] as const satisfies readonly QuestPeriod[]) {
-    const data = record(quests[period])
-    const counts = record(data?.counts)
-    if (!counts) continue
-    const column = element('div', 'admin-player-quest-period')
-    column.append(element('h4', '', period === 'daily' ? 'Daily' : 'Weekly'))
-    for (const kind of QUEST_KINDS) {
-      const count = counts[kind]
-      if (!validCount(count)) continue
-      const target = QUEST_RULES[kind][period].target
-      const row = element('div', 'admin-player-quest-row')
-      const labels = element('div')
-      labels.append(element('span', '', QUEST_RULES[kind].label), element('span', 'admin-muted', `${Math.min(count, target)} / ${target}`))
-      const meter = element('progress', '')
-      meter.max = target
-      meter.value = Math.min(count, target)
-      meter.setAttribute('aria-label', `${QUEST_RULES[kind].label} ${period} progress`)
-      row.append(labels, meter)
-      column.append(row)
-    }
-    const claimed = Array.isArray(data?.claimed) ? data.claimed.filter(item => typeof item === 'string') : []
-    const complete = QUEST_KINDS.filter(kind => validCount(counts[kind]) && counts[kind] >= QUEST_RULES[kind][period].target).length
-    column.append(element('p', 'admin-muted', `${complete} / ${QUEST_KINDS.length} complete · ${claimed.length} rewards claimed`))
-    grid.append(column)
-  }
-  section.append(grid)
   return section
 }
 
