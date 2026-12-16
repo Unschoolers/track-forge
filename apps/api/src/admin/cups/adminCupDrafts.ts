@@ -1,3 +1,5 @@
+import { MAX_CUP_ROUNDS } from '../../../../../src/domain/race/cupLineup.js'
+import { decodeCupRoundSettings, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { createHash } from 'node:crypto'
 import { weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
@@ -38,17 +40,28 @@ function reward(value: unknown, car: CarId): CupReward | undefined {
     throw new HttpError(HTTP_STATUS.badRequest, 'Select a registered skin for the featured car and a podium rank from 1 to 3.')
   return { skinId: row.skinId, topRank: row.topRank }
 }
-async function prepareTracks(value: unknown, validate: Validator): Promise<DraftTrack[]> {
-  if (!Array.isArray(value) || value.length !== 3 || value.some(item => typeof item !== 'string' || !item.length))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Upload exactly three Track Forge exports.')
+async function prepareTracks(value: readonly string[], validate: Validator, settings?: readonly CupRoundSettings[]): Promise<DraftTrack[]> {
   const tracks: DraftTrack[] = []
-  for (const content of value as string[]) {
+  for (const content of value) {
     const result = await validate(content)
     if (!result.valid) throw new HttpError(HTTP_STATUS.badRequest, `Round ${tracks.length + 1}: ${result.reason}`)
+    const round = settings?.[tracks.length]
+    if (result.routeKind === 'point-to-point' && round && round.laps !== 1)
+      throw new HttpError(HTTP_STATUS.badRequest, `Round ${tracks.length + 1}: point-to-point tracks require one lap.`)
     tracks.push({ content, revision: hash(content), name: result.name })
   }
-  if (new Set(tracks.map(track => track.revision)).size !== 3) throw new HttpError(HTTP_STATUS.badRequest, 'Choose three distinct track snapshots.')
+  if (new Set(tracks.map(track => track.revision)).size !== tracks.length) throw new HttpError(HTTP_STATUS.badRequest, 'Choose distinct track snapshots.')
   return tracks
+}
+function draftRounds(body: Record<string, unknown>) {
+  const tracks = body.tracks
+  if (!Array.isArray(tracks) || !tracks.length || tracks.length > MAX_CUP_ROUNDS ||
+      tracks.some(item => typeof item !== 'string' || !item.length))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Upload 1–12 Track Forge exports.')
+  const settings = decodeCupRoundSettings(body.roundSettings, tracks.length)
+  if (body.roundSettings === undefined ? tracks.length !== 3 : !settings)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Provide valid race settings for every configured round.')
+  return { tracks: tracks as string[], settings }
 }
 function enforceDraftByteLimit(value: unknown, message: string): void {
   if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, message)
@@ -74,17 +87,17 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   if (!Number.isFinite(startsAt) || (!replacingCurrent && startsAt <= now) || startsAt > now + 366 * DAY)
     throw new HttpError(HTTP_STATUS.badRequest, 'Choose a future Monday within one year or an unlocked current Cup.')
   const extraReward = reward(body.extraReward, car)
+  const { tracks: exports, settings } = draftRounds(body)
   // Reject occupied dates and IDs before expensive track validation.
   const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
-    trackIds: ['official-draft-one', 'official-draft-two', 'official-draft-three'] as const,
+    trackIds: exports.map((_, index) => `official-draft-${index + 1}`),
+    ...(settings ? { roundSettings: settings } : {}),
     ...(extraReward ? { extraReward } : {}) }
   try { compileWeeklyEvents([...WEEKLY_EVENTS.filter(event => !replacingCurrent || event.date !== date), candidate]) }
   catch (error) { throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
-  const tracks = await prepareTracks(body.tracks, validate)
+  const tracks = await prepareTracks(exports, validate, settings)
   const trackIds = tracks.map(track => `official-event-${track.revision}`)
-  const [first, second, third] = trackIds
-  if (!first || !second || !third) throw new Error('Missing validated tracks.')
-  const definition: WeeklyEventDefinition = { ...candidate, trackIds: [first, second, third] }
+  const definition: WeeklyEventDefinition = { ...candidate, trackIds }
   const id = cupDraftRevision(definition, tracks)
   const draft: CupDraft = { id, userId: partition, kind: 'admin-cup-draft', state: 'draft', definition, tracks, createdAt: now, ttl: -1 }
   enforceDraftByteLimit(draft, 'Cup draft exceeds the storage limit.')

@@ -18,7 +18,7 @@ export function createCupPracticeEntry(state: AppSnapshot, start: (id: string) =
   input.disabled = state.cupPractice?.status === 'loading'
   input.addEventListener('input', () => { launch.disabled = !/^[a-f0-9]{64}$/.test(input.value.trim()) })
   panel.append(element('h3', '', 'Admin · Cup practice'),
-    element('p', 'cup-format-note', 'Test all three frozen rounds. No records, XP or rewards.'),
+    element('p', 'cup-format-note', 'Test all frozen rounds. No records, XP or rewards.'),
     label, launch)
   if (input.disabled) panel.append(element('p', 'cup-format-note', 'Loading private courses…'))
   if (state.notice) panel.append(element('p', 'cup-format-note', state.notice))
@@ -28,7 +28,7 @@ export function createCupPracticeEntry(state: AppSnapshot, start: (id: string) =
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
-  const frame = createModalFrame(practice.title, `PRIVATE PRACTICE · Round ${practice.round} of 3`, undefined, 'results-modal')
+  const frame = createModalFrame(practice.title, `PRIVATE PRACTICE · Round ${practice.round} of ${practice.totalRounds ?? 3}`, undefined, 'results-modal')
   frame.body.append(element('p', 'cup-format-note', result.trackName),
     element('h3', '', result.playerTime === null ? 'Round not completed' : formatRaceTime(result.playerTime)),
     element('p', 'cup-format-note', 'No ranked result, XP, record or reward saved.'))
@@ -39,7 +39,7 @@ export function createCupPracticeResults(state: AppSnapshot, result: RaceResult,
   frame.footer.append(button(practice.status === 'complete' ? 'Done' : 'Exit practice', 'exit-cup-practice', actions.exit, 'tf-menu-action'))
   if (practice.status === 'retry' || practice.status === 'ready')
     frame.footer.append(button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action'))
-  if (practice.status === 'ready') frame.footer.append(button(practice.round === 3 ? 'Save practice receipt' : 'Next round',
+  if (practice.status === 'ready') frame.footer.append(button(practice.round === (practice.totalRounds ?? 3) ? 'Save practice receipt' : 'Next round',
     'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
   return frame.overlay
 }

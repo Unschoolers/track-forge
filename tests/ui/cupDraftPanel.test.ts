@@ -87,7 +87,7 @@ it('updates artwork and invalidates a reviewed draft when the featured car chang
 it('explains included Legendary rewards independently of the optional body skin catalog', () => {
   const panel = createCupDraftPanel(vi.fn(), () => true)
   const selects = panel.element.querySelectorAll('select')
-  const car = selects[0], skin = selects[1]
+  const car = selects[0], skin = panel.element.querySelector<HTMLSelectElement>('[aria-label="Optional extra vehicle skin"]')
   if (!car || !skin) throw new Error('Missing reward controls')
   car.value = 'green'
   car.dispatchEvent(new Event('change'))
@@ -123,6 +123,7 @@ it('reuses the exact saved track exports when changing the featured vehicle', as
   panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'preview', draft: {
     title: 'Green Monster', eventId: 'green-monster', date: '2026-12-21', car: 'red', tracks: files,
+    roundSettings: Array.from({ length: 3 }, () => ({ laps: 1, lighting: 'day', weather: 'clear' })),
   } }))
   expect(panel.element.textContent).toContain('Actual test races have not been completed.')
 })
@@ -165,4 +166,34 @@ it('reorders selected track exports through the same immutable lineup rule as cu
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
     action: 'preview', draft: expect.objectContaining({ tracks: ['1', '0', '2'] }),
   })))
+})
+
+it('adds and removes rounds while keeping individual settings attached to reordered tracks', async () => {
+  const request = vi.fn().mockResolvedValue({ id: 'a'.repeat(64), definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue',
+    roundSettings: [{ laps: 1, lighting: 'day', weather: 'clear' }, { laps: 5, lighting: 'night', weather: 'snowstorm' }] },
+    tracks: ['B', 'A'].map(name => ({ name, revision: 'a'.repeat(64) })) })
+  const { element } = createCupDraftPanel(request, () => true)
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-add-round"]')?.click()
+  expect(element.querySelectorAll('.admin-cup-round-card')).toHaveLength(4)
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-round-remove-3"]')?.click()
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-round-remove-2"]')?.click()
+  const cards = [...element.querySelectorAll('.admin-cup-round-card')]
+  expect(cards).toHaveLength(2)
+  for (const [index, card] of cards.entries()) {
+    const file = card.querySelector('input[type=file]')
+    if (!file) throw new Error('Missing track input')
+    Object.defineProperty(file, 'files', { value: [{ size: 2, text: async () => String(index) }] })
+  }
+  const first = cards[0]
+  if (!first) throw new Error('Missing first round')
+  const laps = first.querySelector<HTMLSelectElement>('[aria-label="Laps"]')
+  const lighting = first.querySelector<HTMLSelectElement>('[aria-label="Lighting"]')
+  const weather = first.querySelector<HTMLSelectElement>('[aria-label="Weather"]')
+  if (!laps || !lighting || !weather) throw new Error('Missing race conditions')
+  laps.value = '5'; lighting.value = 'night'; weather.value = 'snowstorm'
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-round-down-0"]')?.click()
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'preview', draft: expect.objectContaining({
+    tracks: ['1', '0'], roundSettings: [{ laps: 1, lighting: 'day', weather: 'clear' }, { laps: 5, lighting: 'night', weather: 'snowstorm' }],
+  }) })))
 })

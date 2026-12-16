@@ -1,3 +1,4 @@
+import { requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
@@ -41,6 +42,7 @@ async function assertStoredCourses(config: ApiConfig, ids: readonly string[], di
  * cutover before exposing this mutation. The manifest is the only commit point. */
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
+  if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
   const revision = cupSnapshotRevision(snapshot)
   const expected = expectedRevision(body.expectedRevision)
   if (body.confirmed !== draft.id || body.revision !== revision)
