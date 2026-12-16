@@ -26,9 +26,6 @@
   line-height: 1.12;
   letter-spacing: -.045em;
 }
-.admin-production-status[data-tone='attention'] .admin-production-headline > strong {
-  color: var(--tf-accent);
-}
 .admin-production-headline > p {
   max-width: 65ch;
   line-height: 1.5;
@@ -153,6 +150,9 @@
 }
 .admin-operations-diagnostics > summary {
   color: var(--color-muted);
+}
+.admin-production-status[data-tone='attention'] .admin-production-headline > strong {
+  color: var(--tf-accent);
 }
 @media (min-width: 1050px) {
   .admin-operations-workspace {

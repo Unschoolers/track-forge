@@ -2,18 +2,18 @@ import { isCarId } from '@/domain/carId'
 import { isDifficultyId, isGhostOrigin } from '@/domain/race/ghostRaceConditions'
 import { isGhostMasteryReason, validDriverCourse } from '@/domain/progression/driverXp'
 import { decodeCareerRaceId, decodeCareerReceipt, decodeCareerXpBreakdown } from '@/application/progression/driverRaceTransport'
-import { isCount, technicalRecord } from '../playerTechnicalExport'
+import { playerRecord, validCount, type AdminPlayerData } from '../playerData'
 
 export interface RaceLookup { readonly mode: 'name' | 'id'; readonly value: string }
 export type RaceRequest = (action: 'list' | 'detail', body: Record<string, unknown>) => Promise<unknown>
-type Data = Record<string, unknown>
+type Data = AdminPlayerData
 const PAGE_SIZE = 25
 const RETENTION_LIMIT = 32
 const CURSOR = /^[0-9a-f]{64}$/
 
 function invalid(): never { throw new Error('Invalid Race Inspector response.') }
-function record(value: unknown): Data { return technicalRecord(value) ?? invalid() }
-function count(value: unknown): number { return isCount(value) ? value : invalid() }
+function record(value: unknown): Data { return playerRecord(value) ?? invalid() }
+function count(value: unknown): number { return validCount(value) ? value : invalid() }
 function flag(value: unknown): boolean { return typeof value === 'boolean' ? value : invalid() }
 function time(value: unknown): number { return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : invalid() }
 function optional<T>(value: unknown, decode: (input: unknown) => T): T | undefined {
