@@ -8,7 +8,7 @@ const HOST_TYPES = ['System.InvalidOperationException', 'System.TimeoutException
   'System.OperationCanceledException', 'Microsoft.Azure.WebJobs.Host.FunctionInvocationException',
   'Microsoft.Azure.WebJobs.Script.Workers.Rpc.RpcException', 'Grpc.Core.RpcException', 'Other exception'] as const
 const CATEGORIES = ['timer', 'successful-http', 'unmatched', 'platform'] as const
-function literals(values: readonly string[]) { return `'${value}'`.join(', ') }
+function literals(values: readonly string[]) { return values.map(value => `'${value}'`).join(', ') }
 
 export function runtimeEvidenceQuery(scope: IncidentScope) {
   const timers = literals([...registeredTimerNames(), ''])
