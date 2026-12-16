@@ -1,3 +1,4 @@
+import { validWeeklyCupLineup } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { CUP_SNAPSHOT_VERSION, decodeCupSnapshot, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -12,8 +13,8 @@ import { digest } from '../../tracks/trackBackup.js'
 
 export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
   const { definition, tracks } = draft
-  if (!definition || !Array.isArray(tracks) || tracks.length !== 3 ||
-      !Array.isArray(definition.trackIds) || definition.trackIds.length !== 3 ||
+  if (!definition || !Array.isArray(tracks) || !validWeeklyCupLineup(definition.trackIds, definition.roundSettings) ||
+      tracks.length !== definition.trackIds.length ||
       tracks.some((track, index) => !track || typeof track.content !== 'string' ||
         track.revision !== digest(track.content) || definition.trackIds[index] !== `official-event-${track.revision}`) ||
       cupDraftRevision(definition, tracks) !== draft.id) throw new HttpError(HTTP_STATUS.conflict, 'Frozen draft content changed.')
@@ -23,6 +24,7 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
       definition.kind !== 'special') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid draft schedule.')
   const snapshot = decodeCupSnapshot({ week, startsAt, endsAt: startsAt + 7 * 86400000,
     car: definition.car, special: definition.id, title: definition.title, trackIds: definition.trackIds,
+    roundSettings: definition.roundSettings,
     extraReward: definition.extraReward, reward: `${definition.car}:world-cup-racer`, podiumReward: podiumOutfit(definition.car) })
   if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid frozen Cup definition.')
   return snapshot
@@ -51,7 +53,7 @@ export async function previewCupPublication(config: ApiConfig, draft: CupDraft, 
 export async function privatePracticeCourse(draft: CupDraft, revision: unknown, index: unknown) {
   const snapshot = snapshotFromDraft(draft)
   if (revision !== cupSnapshotRevision(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Cup practice revision changed.')
-  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 2)
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= snapshot.trackIds.length)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup round.')
   const course = (await prepareDraftCupCourses(draft))[index]
   if (!course) throw new Error('Missing private Cup course.')

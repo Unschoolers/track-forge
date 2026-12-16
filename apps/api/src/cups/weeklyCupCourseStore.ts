@@ -1,3 +1,4 @@
+import { validWeeklyCupLineup } from '../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { MAX_CUP_COURSE_BYTES, decodeRemoteCupCourse, isRemoteCupCourseId, type RemoteCupCourse } from '../../../../src/domain/race/remoteCupCourse.js'
 import type { CupDraft } from '../admin/cups/adminCupDrafts.js'
@@ -53,9 +54,8 @@ async function storeCourse(config: ApiConfig, row: CourseRow): Promise<void> {
 /** Internal only: validate every round before writing. Partial storage cannot
  * activate an event; the publication service must separately commit its manifest. */
 async function prepareDraftCourseRows(draft: CupDraft, validate = prepareCupCourse): Promise<CourseRow[]> {
-  if (draft.tracks.length !== 3 || draft.definition.trackIds.length !== 3 ||
-      new Set(draft.definition.trackIds).size !== 3) throw new Error('Invalid Cup lineup.')
-  return Promise.all([0, 1, 2].map(index => prepareDraftCourse(draft, index, validate)))
+  if (!validWeeklyCupLineup(draft.definition.trackIds, draft.definition.roundSettings) || draft.tracks.length !== draft.definition.trackIds.length) throw new Error('Invalid Cup lineup.')
+  return Promise.all(draft.tracks.map((_, index) => prepareDraftCourse(draft, index, validate)))
 }
 
 /** Private practice uses exactly the same frozen bytes as eventual publication. */

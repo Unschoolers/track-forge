@@ -56,3 +56,16 @@ export function requireCupCalendarRelease(body: Record<string, unknown>): void {
   if (!cupCalendarReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release and enforce the calendar-compatible APK and EXE before editing the end date.')
   requireCupPublicationRelease(body)
 }
+
+/** Only protected release promotion can certify the configured-round client contract. */
+export function cupRoundRulesReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupCalendarReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_ROUND_RULES_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_ROUND_RULES_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupRoundRulesRelease(body: Record<string, unknown>): void {
+  if (!cupRoundRulesReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release and enforce the configurable-Cup-compatible clients before publishing this draft.')
+  requireCupPublicationRelease(body)
+}

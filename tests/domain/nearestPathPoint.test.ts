@@ -11,7 +11,7 @@ function reference(path: RoadPath, target: Vector2, start = 0, range = Infinity)
     const distance = Math.hypot(target.x - point.x, target.y - point.y)
     if (!result || distance < result.distance) result = { index, point, distance }
   }
-  if (!Number.isFinite(range)) path.points.forEach((_, index) => inspect(index))
+  if (!Number.isFinite(range)) path.points.forEach((_, index) => { inspect(index) })
   else if (path.closed) {
     const count = path.points.length
     const center = ((Math.round(start) % count) + count) % count

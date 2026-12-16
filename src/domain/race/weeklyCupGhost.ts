@@ -1,3 +1,4 @@
+import type { CupRoundSettings } from './cupRoundSettings.js'
 import { decodeCreatorGhostChallenge, type CreatorGhostChallenge } from '../track/creatorGhostChallenge.js'
 import { weeklyCup, isWeeklyCupId, validCupName, type CupSubmission, type ResolveWeeklyCup } from './cupLeaderboard.js'
 
@@ -16,14 +17,22 @@ export const MAX_WEEKLY_GHOST_JSON = 900_000
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
+function matchesRoundSettings(replay: CreatorGhostChallenge, settings: CupRoundSettings | undefined): boolean {
+  if (replay.laps !== (settings?.laps ?? 1)) return false
+  if (!settings) return true
+  const conditions = replay.conditions
+  return conditions?.difficulty === 'normal' && conditions.lighting === settings.lighting && conditions.weather === settings.weather
+}
+
 export function decodeWeeklyRoundGhost(value: unknown, week: number, index: number, timeMs?: number, resolve: ResolveWeeklyCup = weeklyCup): WeeklyRoundGhost | undefined {
   if (!isWeeklyCupId(week) || !object(value)) return undefined
   const event = resolve(week)
   const trackId = event.trackIds[index]
   const replay = decodeCreatorGhostChallenge(value.replay)
+  const settings = event.roundSettings?.[index]
   if (!trackId || value.trackId !== trackId || typeof value.revision !== 'number' ||
       !Number.isSafeInteger(value.revision) || value.revision < 0 || !replay ||
-      replay.car !== event.car || replay.laps !== 1 ||
+      replay.car !== event.car || !matchesRoundSettings(replay, settings) ||
       (timeMs !== undefined && Math.round(replay.time * 1000) !== timeMs)) return undefined
   return { trackId, revision: value.revision, replay }
 }

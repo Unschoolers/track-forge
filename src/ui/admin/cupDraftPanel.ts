@@ -1,4 +1,7 @@
-import { moveCupTrack } from '@/domain/race/cupLineup'
+import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
+import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
+import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
+import { createCupRoundEditor } from './cupRoundEditor'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupCalendarPanel } from './cupCalendarPanel'
@@ -14,7 +17,7 @@ import './cupDraft.css'
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
 interface Summary {
   id: string
-  definition: { title: string; date: string; id: string; car: string; extraReward?: { skinId: string; topRank: number } }
+  definition: { title: string; date: string; id: string; car: string; roundSettings?: readonly CupRoundSettings[]; extraReward?: { skinId: string; topRank: number } }
   tracks: { name: string; revision: string }[]
 }
 export function decodeCupSummary(value: unknown): Summary {
@@ -23,7 +26,8 @@ export function decodeCupSummary(value: unknown): Summary {
   if (typeof row.id !== 'string' || !/^[a-f0-9]{64}$/.test(row.id) || !row.definition ||
       typeof row.definition.title !== 'string' || typeof row.definition.date !== 'string' ||
       typeof row.definition.id !== 'string' || typeof row.definition.car !== 'string' ||
-      !Array.isArray(row.tracks) || row.tracks.length !== 3 ||
+      !Array.isArray(row.tracks) || row.tracks.length < 1 || row.tracks.length > MAX_CUP_ROUNDS ||
+      (row.definition.roundSettings === undefined ? row.tracks.length !== 3 : !decodeCupRoundSettings(row.definition.roundSettings, row.tracks.length)) ||
       row.tracks.some(track => typeof track?.name !== 'string' || typeof track?.revision !== 'string')) throw new Error('Invalid draft response.')
   return { id: row.id, definition: row.definition, tracks: row.tracks }
 }
@@ -49,6 +53,8 @@ function draftDetails(row: Summary) {
   row.tracks.forEach((track, index) => {
     const item = element('li')
     item.append(element('span', 'admin-muted', `ROUND ${index + 1}`), element('strong', '', track.name))
+    const settings = row.definition.roundSettings?.[index]
+    if (settings) item.append(element('small', 'admin-muted', `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
     list.append(item)
   })
   detail.append(list, element('p', 'admin-muted', `Revision ${row.id.slice(0, 12)}`))
@@ -56,7 +62,6 @@ function draftDetails(row: Summary) {
 }
 interface CupDraftState {
   busy: boolean
-  reusedTracks: readonly string[] | undefined
   prepared: { row: Summary; draft: Record<string, unknown> } | undefined
 }
 
@@ -79,16 +84,16 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   status.setAttribute('role', 'status')
   const review = element('div', 'admin-cup-review')
   const history = element('div', 'admin-list')
-  const state: CupDraftState = { busy: false, reusedTracks: undefined, prepared: undefined }
+  const state: CupDraftState = { busy: false, prepared: undefined }
   const composer = createCupDraftComposer(state, status, review, {
     validate: () => validateCupDraft(context), save: () => saveCupDraft(context),
   })
-  const { form, title, car, date, clearReuse, resetReview, wizard } = composer
+  const { form, title, car, date, lineup, resetReview, wizard } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
     if (state.busy || !current()) return
-    if (state.reusedTracks) clearReuse.click()
+    if (lineup.hasFrozen()) lineup.reset()
     date.value = value
     resetReview()
     navigation.show(0)
@@ -151,15 +156,10 @@ function createCupDraftFields() {
   const car = element('select', 'admin-announcement-input')
   car.append(...CAR_IDS.map(id => option(CAR_SPECS[id].name, id)))
   const skin = element('select', 'admin-announcement-input')
+  skin.setAttribute('aria-label', 'Optional extra vehicle skin')
   const rank = element('select', 'admin-announcement-input')
   rank.append(...[1, 2, 3].map(value => option(`Top ${value}`, String(value))))
-  const files = Array.from({ length: 3 }, () => {
-    const input = element('input', 'admin-announcement-input')
-    input.type = 'file'
-    input.accept = '.json,.trackforge'
-    return input
-  })
-  return { form, title, eventId, date, car, skin, rank, files }
+  return { form, title, eventId, date, car, skin, rank }
 }
 
 function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>) {
@@ -186,33 +186,9 @@ function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>) 
   return { includedRewards, legendaryPreview, extraRewardHelp, updateSkins }
 }
 
-function renderUploadOrder(root: HTMLElement, files: HTMLInputElement[], changed: () => void) {
-  function move(index: number, direction: -1 | 1) {
-    const ordered = moveCupTrack(files, index, direction)
-    if (!ordered) return
-    files.splice(0, files.length, ...ordered)
-    changed()
-    renderUploadOrder(root, files, changed)
-  }
-  root.replaceChildren(...files.map((file, index) => {
-    const row = element('div', 'admin-cup-upload-row')
-    const actions = element('div', 'admin-actions')
-    const up = button('Move up', `admin-cup-round-up-${index}`, () => move(index, -1), 'tf-menu-action')
-    const down = button('Move down', `admin-cup-round-down-${index}`, () => move(index, 1), 'tf-menu-action')
-    up.disabled = index === 0
-    down.disabled = index === files.length - 1
-    up.dataset.boundary = String(up.disabled)
-    down.dataset.boundary = String(down.disabled)
-    actions.append(up, down)
-    row.append(field(`Round ${index + 1} · Track Forge export`, file), actions)
-    return row
-  }))
-}
-
 function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }) {
   const fields = createCupDraftFields()
-  const { form, title, eventId, date, car, skin, rank, files } = fields
-  const reuseStatus = element('p', 'admin-muted')
+  const { form, title, eventId, date, car, skin, rank } = fields
   const { includedRewards, legendaryPreview, extraRewardHelp, updateSkins } = createCupDraftRewards(fields)
   function resetReview() {
     if (state.prepared) status.textContent = ''
@@ -220,7 +196,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
     review.replaceChildren()
     save.hidden = true
   }
-  const controls = [title, eventId, date, car, skin, rank, ...files]
+  const controls = [title, eventId, date, car, skin, rank]
   const preview = button('Validate and review', 'admin-cup-preview', () => { void actions.validate() }, 'tf-menu-action')
   const save = button('Confirm & save private draft', 'admin-cup-save', () => { void actions.save() }, 'tf-menu-action tf-menu-action--primary')
   save.hidden = true
@@ -229,19 +205,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   car.addEventListener('change', updateSkins)
   skin.addEventListener('change', () => { rank.disabled = !skin.value })
   updateSkins()
-  const rounds = element('fieldset', 'admin-cup-rounds')
-  rounds.append(element('legend', '', 'Race order'))
-  const uploadFields = element('div', 'admin-cup-rounds')
-  renderUploadOrder(uploadFields, files, resetReview)
-  const clearReuse = button('Choose different tracks', 'admin-cup-clear-reused', () => {
-    state.reusedTracks = undefined
-    reuseStatus.textContent = ''
-    uploadFields.hidden = false
-    clearReuse.hidden = true
-    resetReview()
-  }, 'tf-menu-action')
-  clearReuse.hidden = true
-  rounds.append(reuseStatus, clearReuse, uploadFields)
+  const lineup = createCupRoundEditor(resetReview)
   const wizard = createCupWizard([
     { title: 'Define your Cup', description: 'Give the event an identity, schedule and featured vehicle.',
       content: [field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
@@ -249,25 +213,24 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
       validate: () => !title.value.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId.value) || !date.value
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
     { title: 'Build the lineup', description: 'Choose the circuits in the order players will race them.',
-      content: [rounds], validate: () => !state.reusedTracks && files.some(file => !file.files?.[0])
-        ? 'Choose a track export for each round.' : undefined },
+      content: [lineup.root], validate: lineup.validate },
     { title: 'Choose rewards', description: 'Racer cards are included. Add an optional featured-car skin.',
       content: [includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
     { title: 'Review your Cup', description: 'Validate the exact lineup and save a private draft. Practice and publication remain separate.',
       content: [preview, review, save] },
   ])
   form.append(wizard.root)
-  return { ...fields, controls, preview, save, resetReview, reuseStatus, clearReuse, uploadFields, wizard }
+  return { ...fields, controls, preview, save, resetReview, lineup, wizard }
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
-  const { controls, skin, rank, preview, save, clearReuse, uploadFields } = composer
+  const { controls, skin, rank, preview, save, lineup } = composer
   for (const control of controls) control.disabled = value
   skin.disabled = value || skin.options.length <= 1
   rank.disabled = value || !skin.value
-  preview.disabled = save.disabled = clearReuse.disabled = value
+  preview.disabled = save.disabled = value
   composer.wizard.setBusy(value)
-  for (const control of uploadFields.querySelectorAll('button')) control.disabled = value || control.dataset.boundary === 'true'
+  lineup.setBusy(value)
   for (const control of history.querySelectorAll('button')) control.disabled = value
 }
 
@@ -303,19 +266,9 @@ async function renamePublishedCup(context: CupDraftContext, body: Record<string,
   })
 }
 
-async function selectedTrackExports(files: readonly HTMLInputElement[]): Promise<string[]> {
-    const selected = files.map(file => file.files?.[0])
-    if (selected.some(file => !file)) throw new Error('Choose three exported tracks.')
-    if (selected.reduce((sum, file) => sum + (file?.size ?? 0), 0) > 1_500_000) throw new Error('The combined files exceed 1.5 MB.')
-    return Promise.all(selected.map(file => {
-      if (!file) throw new Error('Missing track.')
-      return file.text()
-    }))
-}
-
 async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<void> {
-  const { state, request, current, status, run, composer } = context
-  const { title, eventId, date, car, skin, rank, files, resetReview, uploadFields, clearReuse, reuseStatus, form } = composer
+  const { request, current, status, run, composer } = context
+  const { title, eventId, date, car, skin, rank, lineup, resetReview, form } = composer
   await run(async () => {
     const value = await request({ action: 'open', id: row.id })
     if (!current()) return
@@ -323,9 +276,9 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
     if (source.id !== row.id || !isCarId(source.definition.car) || source.tracks.some((track, index) => track.revision !== row.tracks[index]?.revision))
       throw new Error('The source draft changed. Refresh the draft list.')
     const exports = (value as { files?: unknown }).files
-    if (!Array.isArray(exports) || exports.length !== 3 || exports.some(content => typeof content !== 'string' || !content))
+    if (!Array.isArray(exports) || exports.length !== source.tracks.length || exports.some(content => typeof content !== 'string' || !content))
       throw new Error('Missing frozen track exports.')
-    state.reusedTracks = [...exports] as string[]
+    lineup.loadFrozen(exports as string[], source.tracks.map(track => track.name), source.definition.roundSettings)
     title.value = source.definition.title
     eventId.value = source.definition.id
     date.value = source.definition.date
@@ -338,11 +291,7 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
       rank.value = String(extra.topRank)
     }
     resetReview()
-    for (const file of files) file.value = ''
-    uploadFields.hidden = true
-    clearReuse.hidden = false
-    reuseStatus.textContent = `Reusing frozen rounds: ${source.tracks.map(track => track.name).join(' · ')}`
-    status.textContent = 'Choose the featured car and validate. A changed car requires a new private practice receipt before publication.'
+    status.textContent = 'Review the lineup and race conditions before validating. Changed rules require new practice.'
     context.showCreate()
     form.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   })
@@ -351,12 +300,12 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
 
 async function validateCupDraft(context: CupDraftContext): Promise<void> {
   const { state, request, current, status, review, run, composer } = context
-  const { title, eventId, date, car, skin, rank, files, save, resetReview } = composer
+  const { title, eventId, date, car, skin, rank, lineup, save, resetReview } = composer
   resetReview()
   status.textContent = ''
   await run(async () => {
-    const tracks = state.reusedTracks ?? await selectedTrackExports(files)
-    const draft = { title: title.value, eventId: eventId.value, date: date.value, car: car.value, tracks,
+    const rounds = await lineup.read()
+    const draft = { title: title.value, eventId: eventId.value, date: date.value, car: car.value, ...rounds,
       ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
     const row = decodeCupSummary(await request({ action: 'preview', draft }))
     if (!current()) return
@@ -394,12 +343,12 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   const { state, request, current, status, run, load } = context
   const detail = draftDetails(row)
   detail.dataset.date = row.definition.date
-  const readiness = element('p', 'admin-cup-readiness', '3 frozen exports validated · practice: not checked')
+  const readiness = element('p', 'admin-cup-readiness', `${row.tracks.length} frozen exports validated · practice: not checked`)
   const draftId = element('input', 'admin-announcement-input')
   draftId.value = row.id
   draftId.readOnly = true
   draftId.addEventListener('focus', () => draftId.select())
-  detail.append(readiness, element('p', 'admin-muted', 'To test this Cup, copy the ID below, open Championship → Admin · Cup practice in the game, complete all three rounds and save the practice receipt. No track downloads or imports are needed.'), field('Private draft ID', draftId))
+  detail.append(readiness, element('p', 'admin-muted', 'To test this Cup, copy the ID below, open Championship → Admin · Cup practice in the game, complete all rounds and save the practice receipt. No track downloads or imports are needed.'), field('Private draft ID', draftId))
   const actions = element('div', 'admin-actions')
   const copyStatus = element('p', 'admin-muted')
   copyStatus.setAttribute('role', 'status')
@@ -411,7 +360,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
       copyStatus.textContent = 'ID selected. Use your device’s Copy action.'
     })
   }, 'tf-menu-action'))
-  actions.append(button('Reuse tracks & edit featured car', 'admin-cup-reuse-draft', () => { void reuseCupDraft(context, row) }, 'tf-menu-action'))
+  actions.append(button('Edit as new draft', 'admin-cup-reuse-draft', () => { void reuseCupDraft(context, row) }, 'tf-menu-action'))
   const exports = element('details')
   exports.append(element('summary', 'admin-muted', 'Optional individual track exports'))
   const exportActions = element('div', 'admin-actions')
@@ -439,18 +388,18 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
       const result = publicationPreview(value, row.id, body => applyCupPublication(context, body))
       preflight.replaceChildren(result)
       if (value && typeof value === 'object' && 'practiceRecorded' in value)
-        readiness.textContent = value.practiceRecorded === true ? '3 frozen rounds · practice recorded' : '3 frozen exports validated · practice: not recorded'
+        readiness.textContent = value.practiceRecorded === true ? `${row.tracks.length} frozen rounds · practice recorded` : `${row.tracks.length} frozen exports validated · practice: not recorded`
     }
   }) }, 'tf-menu-action'))
   actions.append(button('Check practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
     const value = await request({ action: 'practice-receipt', id: row.id })
     if (!current()) return
     if (!value || typeof value !== 'object' || !('receipt' in value)) throw new Error('Invalid practice receipt response.')
-    if (value.receipt === null) { readiness.textContent = '3 frozen exports validated · practice: not recorded'; return }
+    if (value.receipt === null) { readiness.textContent = `${row.tracks.length} frozen exports validated · practice: not recorded`; return }
     if (typeof value.receipt !== 'object' || !('draftId' in value.receipt) || value.receipt.draftId !== row.id ||
         !('recordedAt' in value.receipt) || typeof value.receipt.recordedAt !== 'number' || !Number.isFinite(value.receipt.recordedAt))
       throw new Error('Invalid practice receipt response.')
-    readiness.textContent = `3 frozen rounds · practice recorded ${new Date(value.receipt.recordedAt).toLocaleString()}`
+    readiness.textContent = `${row.tracks.length} frozen rounds · practice recorded ${new Date(value.receipt.recordedAt).toLocaleString()}`
   }) }, 'tf-menu-action'))
   detail.append(actions, copyStatus, preflight, exports)
   return detail

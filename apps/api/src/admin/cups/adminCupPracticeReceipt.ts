@@ -47,13 +47,13 @@ async function readReceipt(config: ApiConfig, identity: PracticeIdentity): Promi
   } catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
   if (!row || row.id !== id || row.userId !== partition || row.kind !== 'admin-cup-practice-receipt' ||
       row.schemaVersion !== 1 || row.ttl !== -1 || row.draftId !== identity.draftId || row.revision !== identity.revision ||
-      !sameDigests(row.courseDigests, identity.courseDigests) || !validTimes(row.roundTimesMs) ||
+      !sameDigests(row.courseDigests, identity.courseDigests) || !validTimes(row.roundTimesMs, identity.courseDigests.length) ||
       !Number.isSafeInteger(row.recordedAt) || row.recordedAt < 0 || !isDigest(row.replayDigest))
     throw new Error('Invalid stored Cup practice receipt.')
   return row
 }
-function validTimes(value: unknown): boolean {
-  return Array.isArray(value) && value.length === 3 &&
+function validTimes(value: unknown, count: number): boolean {
+  return Array.isArray(value) && value.length === count &&
     value.every(time => Number.isSafeInteger(time) && time >= 1 && time <= 3600000)
 }
 function summary(row: PracticeReceipt) {
@@ -72,7 +72,7 @@ export async function recordCupPracticeReceipt(config: ApiConfig, draft: CupDraf
   if (body.revision !== identity.revision || !sameDigests(body.courseDigests, identity.courseDigests))
     throw new HttpError(HTTP_STATUS.conflict, 'Cup practice configuration changed.')
   const rounds = decodeCupPracticeRounds(body.rounds, snapshotFromDraft(draft))
-  if (!rounds) throw new HttpError(HTTP_STATUS.badRequest, 'Complete all three exact Cup rounds before recording practice.')
+  if (!rounds) throw new HttpError(HTTP_STATUS.badRequest, 'Complete all exact Cup rounds before recording practice.')
   const row: PracticeReceipt = { ...identity, id: receiptId(identity), userId: partition,
     kind: 'admin-cup-practice-receipt', schemaVersion: 1, ttl: -1, recordedAt: now,
     roundTimesMs: rounds.map(round => Math.round(round.replay.time * 1000)), replayDigest: digest(JSON.stringify(rounds)) }

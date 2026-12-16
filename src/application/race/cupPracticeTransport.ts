@@ -8,10 +8,10 @@ export interface CupPracticeDefinition {
   readonly courseDigests: readonly string[]
 }
 export function decodeCupPracticeDefinition(value: unknown, draftId: string): CupPracticeDefinition {
-  if (!object(value) || value.draftId !== draftId || !Array.isArray(value.rounds) || value.rounds.length !== 3)
+  if (!object(value) || value.draftId !== draftId || !Array.isArray(value.rounds))
     throw new Error('Invalid private Cup definition.')
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
-  if (configuration?.source !== 'published' || !configuration.snapshot.trackIds.every(isRemoteCupCourseId))
+  if (configuration?.source !== 'published' || value.rounds.length !== configuration.snapshot.trackIds.length || !configuration.snapshot.trackIds.every(isRemoteCupCourseId))
     throw new Error('Invalid private Cup configuration.')
   const courseDigests = value.rounds.map((round, index) => {
     if (!object(round) || round.trackId !== configuration.snapshot.trackIds[index] || !isDigest(round.contentDigest))
@@ -22,9 +22,9 @@ export function decodeCupPracticeDefinition(value: unknown, draftId: string): Cu
 }
 export function assertCupPracticeReceipt(value: unknown, definition: CupPracticeDefinition): void {
   if (!object(value) || value.draftId !== definition.draftId || value.revision !== definition.configuration.revision ||
-      !Array.isArray(value.courseDigests) || value.courseDigests.length !== 3 ||
+      !Array.isArray(value.courseDigests) || value.courseDigests.length !== definition.courseDigests.length ||
       !definition.courseDigests.every((digest, index) => Array.isArray(value.courseDigests) && value.courseDigests[index] === digest) ||
-      !Array.isArray(value.roundTimesMs) || value.roundTimesMs.length !== 3 ||
+      !Array.isArray(value.roundTimesMs) || value.roundTimesMs.length !== definition.courseDigests.length ||
       !value.roundTimesMs.every(time => Number.isSafeInteger(time) && time >= 1 && time <= 3600000) ||
       !isDigest(value.replayDigest)) throw new Error('Invalid practice completion receipt.')
 }

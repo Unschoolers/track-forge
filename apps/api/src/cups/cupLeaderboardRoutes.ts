@@ -1,3 +1,4 @@
+import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -90,7 +91,7 @@ function createCupStore(config: ReturnType<typeof getConfig>, userId: string, no
     const row = result.resources[0]
     if (!row || row.kind === WITHDRAWN_CUP_RANK) return null
     if (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag ||
-        !isCarId(row.car) || !Number.isSafeInteger(row.timeMs) || row.timeMs < 1 || row.timeMs > 4 * 3_600_000) {
+        !isCarId(row.car) || !Number.isSafeInteger(row.timeMs) || row.timeMs < 1 || row.timeMs > MAX_CUP_ROUNDS * 3_600_000) {
       throw new Error('Invalid Cup record.')
     }
     return row
