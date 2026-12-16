@@ -1,4 +1,4 @@
-import { logBackendException, backendExceptionDetails } from '../infrastructure/backendException.js'
+import { logBackendException, backendExceptionDetails, backendExceptionRecord } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
 import { HttpError, readBody, response } from '../http/http.js'
@@ -64,7 +64,7 @@ async function executeMigration(request: HttpRequest, context: InvocationContext
     return response(HTTP_STATUS.ok, { done: false, next: plan.next, ...applied }, origin)
   } catch (error) {
     const diagnostic = migrationFailure(error, phase, context.invocationId, Date.now() - started)
-    context.error('Database migration stopped', JSON.stringify({ ...diagnostic, ...backendExceptionDetails(error) }))
+    context.error('Database migration stopped', backendExceptionRecord({ ...diagnostic, ...backendExceptionDetails(error) }))
     return response(error instanceof HttpError ? error.status : 503, { error: diagnostic.reason, diagnostic }, origin)
   }
 }

@@ -1,6 +1,7 @@
 import type { InvocationContext } from '@azure/functions'
 import { serviceErrorDetails } from './serviceErrorDetails.js'
 
+export const BACKEND_EXCEPTION_MARKER = 'TF_BACKEND_EXCEPTION_V1 '
 const MAX_STACK_CHARS = 24_000
 const MAX_FRAMES = 12
 const MAX_CAUSES = 3
@@ -76,6 +77,10 @@ export function backendExceptionDetails(error: unknown) {
   return { ...details, ...(causes.length ? { causes } : {}) }
 }
 
+export function backendExceptionRecord<T extends ReturnType<typeof backendExceptionDetails>>(details: T): string {
+  return BACKEND_EXCEPTION_MARKER + JSON.stringify(details)
+}
+
 export function logBackendException(context: InvocationContext, operation: string, error: unknown, action?: string): void {
-  context.error(operation, JSON.stringify({ ...backendExceptionDetails(error), ...(action ? { action } : {}) }))
+  context.error(operation, backendExceptionRecord({ ...backendExceptionDetails(error), ...(action ? { action } : {}) }))
 }

@@ -1,6 +1,6 @@
 import type { InvocationContext } from '@azure/functions'
 import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
-import { backendExceptionDetails } from '../infrastructure/backendException.js'
+import { backendExceptionDetails, backendExceptionRecord } from '../infrastructure/backendException.js'
 import type { RewardFailureStage } from '../../../../src/domain/progression/rewardFailure.js'
 import { HttpError } from '../http/httpError.js'
 
@@ -26,7 +26,7 @@ export function rewardFailureDetails(error: unknown) {
 }
 
 export function logRewardFailure(context: InvocationContext, error: unknown): void {
-  context.error('Reward synchronization failed', JSON.stringify(rewardFailureDetails(error)))
+  context.error('Reward synchronization failed', backendExceptionRecord(rewardFailureDetails(error)))
   if (error instanceof RewardFailure) logOperationFailure(context, error.stage, error.cause)
   else logOperationFailure(context, 'request', error)
 }

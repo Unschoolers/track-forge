@@ -176,8 +176,7 @@ export async function connectivityHandler(_request: HttpRequest, context: Invoca
     await checkPlayersConnectivity(getConfig())
     return response(HTTP_STATUS.ok, { cosmos: 'ok' })
   } catch (error) {
-    context.error('Track Forge Cosmos metadata probe failed', error instanceof Error ? error.name : 'Unknown error',
-      typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '')
+    logBackendException(context, 'Track Forge Cosmos metadata probe failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable' })
   }
 }
@@ -193,7 +192,7 @@ export async function itemConnectivityHandler(request: HttpRequest, context: Inv
     await checkItemConnectivity(getConfig())
     return response(HTTP_STATUS.ok, { cosmos: 'ok', itemLifecycle: 'ok', containers: itemConnectivityContainers() })
   } catch (error) {
-    context.error('Track Forge synthetic item probe failed', error instanceof Error ? error.message : 'Unknown error')
+    logBackendException(context, 'Track Forge synthetic item probe failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
   }
 }

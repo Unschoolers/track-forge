@@ -1,4 +1,4 @@
-import { logBackendException } from '../infrastructure/backendException.js'
+import { logBackendException, backendExceptionRecord } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { RewardFailure, rewardStep, rewardFailureDetails, logRewardFailure } from './rewardFailure.js'
 import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../../src/domain/progression/rewardFailure.js'
@@ -27,7 +27,7 @@ async function reconcileUserRewards(config: ReturnType<typeof getConfig>, userId
     const preservePodium = podium.error instanceof HttpError || !(entitlements.error instanceof HttpError)
     const secondary = preservePodium ? entitlements : podium
     if (!secondary.ok && !(secondary.error instanceof HttpError)) {
-      context.error('Secondary reward reconciliation failed', JSON.stringify(rewardFailureDetails(secondary.error)))
+      context.error('Secondary reward reconciliation failed', backendExceptionRecord(rewardFailureDetails(secondary.error)))
     }
   }
   if (!podium.ok && podium.error instanceof HttpError) throw podium.error

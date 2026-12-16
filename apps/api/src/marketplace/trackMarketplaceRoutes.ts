@@ -1,4 +1,4 @@
-import { backendExceptionDetails, logBackendException } from '../infrastructure/backendException.js'
+import { backendExceptionDetails, backendExceptionRecord, logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
@@ -43,7 +43,7 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
 function logMarketplaceFailure(context: InvocationContext, action: MarketplaceAction, request: HttpRequest, error: unknown): void {
   // Only fixed actions and the reviewed sort value; no request content.
   const sort = action === 'list' && request.query.get('sort') === 'top' ? 'top' : undefined
-  context.error('Public track marketplace request failed', JSON.stringify({ action, sort, ...backendExceptionDetails(error) }))
+  context.error('Public track marketplace request failed', backendExceptionRecord({ ...backendExceptionDetails(error), ...{ action, sort } }))
 }
 
 type MarketplaceSafety = ReturnType<typeof cosmosPublicContentSafety>

@@ -18,7 +18,7 @@ it('never emits unrecognized raw messages, stack headers, paths, function names 
   error.stack = 'Error: ' + error.message + '\n    at ' + secret + ' (/private/apps/api/src/admin/adminReviewRoutes.js:5:6)\n    at unrelated (/home/private/credentials.js:1:2)'
   const context = { error: vi.fn() } as unknown as InvocationContext
   logBackendException(context, 'Admin moderation operation failed', error)
-  expect(context.error).toHaveBeenCalledExactlyOnceWith('Admin moderation operation failed', expect.stringContaining('apps/api/src/admin/adminReviewRoutes.js:5:6'))
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Admin moderation operation failed', expect.stringMatching(/^TF_BACKEND_EXCEPTION_V1 .*apps\/api\/src\/admin\/adminReviewRoutes\.js:5:6/))
   const payload = JSON.stringify(vi.mocked(context.error).mock.calls)
   for (const text of [secret, '/private/', 'fake.js', 'credentials.js']) expect(payload).not.toContain(text)
   expect(JSON.stringify(backendExceptionDetails({ message: secret, data: secret }))).not.toContain(secret)
