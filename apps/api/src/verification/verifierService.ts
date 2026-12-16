@@ -1,3 +1,4 @@
+import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { HttpError, response } from '../http/http.js'
@@ -57,6 +58,7 @@ export function verifierServiceHandler(workers: Pick<ReplayWorkerPool, 'verify'>
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message })
       context.error('Isolated replay verification failed', error instanceof Error ? error.name : 'Unknown error')
+      logOperationFailure(context, 'request', error)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Race verification temporarily unavailable.' })
     }
   }
