@@ -1,5 +1,5 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app } from '@azure/functions'
 import { getConfig } from '../infrastructure/config.js'
 import { HttpError, readBody, response } from '../http/http.js'
 import { createAdminRouteHandler } from './adminRoute.js'
@@ -33,5 +33,5 @@ export const adminMarketHandler = createAdminRouteHandler({
   },
 })
 
-app.http('trackForgeAdminMarket', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeAdminMarket', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/admin/market', handler: adminMarketHandler })

@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { getConfig } from '../infrastructure/config.js'
 import { HttpError, readBody, response } from '../http/http.js'
@@ -46,4 +47,4 @@ export async function adminInboxHandler(request: HttpRequest, context: Invocatio
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Announcement unavailable. Refresh before retrying.' }, origin)
   }
 }
-app.http('trackForgeAdminInbox', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/inbox', handler: adminInboxHandler })
+registerHttp('trackForgeAdminInbox', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/inbox', handler: adminInboxHandler })

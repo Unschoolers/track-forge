@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { getConfig } from '../infrastructure/config.js'
 import { HttpError, response } from '../http/http.js'
 import { inspectPaintWallet, paintEconomyPage } from './repository.js'
@@ -44,10 +45,10 @@ export async function paintEconomyHandler(request: HttpRequest, context: Invocat
 }
 
 export function registerPaintEconomyRoutes(): void {
-  app.http('trackForgePaintWalletAudit', {
+  registerHttp('trackForgePaintWalletAudit', {
     methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-wallet', handler: paintWalletAuditHandler,
   })
-  app.http('trackForgePaintEconomy', {
+  registerHttp('trackForgePaintEconomy', {
     methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-economy', handler: paintEconomyHandler,
   })
 }

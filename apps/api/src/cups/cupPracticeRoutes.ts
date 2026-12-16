@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { MAX_WEEKLY_GHOST_JSON } from '../../../../src/domain/race/weeklyCupGhost.js'
 import { gameUser } from '../auth/auth.js'
 import { isFeatureLabOwner } from '../admin/adminIdentity.js'
@@ -41,5 +42,5 @@ export async function cupPracticeHandler(request: HttpRequest, context: Invocati
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Private Cup practice unavailable.' }, origin)
   }
 }
-app.http('trackForgeCupPractice', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeCupPractice', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/weekly-cup/practice', handler: cupPracticeHandler })

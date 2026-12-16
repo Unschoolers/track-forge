@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { friendAction, relationshipId } from '../../../../src/domain/progression/friends.js'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -36,4 +37,4 @@ async function dispatchFriendAction(config: ReturnType<typeof getConfig>, owner:
   else throw new HttpError(HTTP_STATUS.badRequest, 'Invalid friend action.')
   return response(HTTP_STATUS.ok, { accepted: true }, origin)
 }
-app.http('trackForgeFriends', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/friends', handler: friendsHandler })
+registerHttp('trackForgeFriends', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/friends', handler: friendsHandler })
