@@ -33,6 +33,7 @@ function draftControl(draft: CupPracticeDraft, select: (id: string) => void): HT
 export function createCupPracticePicker(state: AppSnapshot, actions: PickerActions) {
   const frame = createModalFrame('Cup testing', 'Private test environment', actions.close, 'cup-modal')
   frame.overlay.dataset.cupView = 'practice'
+  frame.footer.classList.add('cup-practice-actions')
   const abort = new AbortController()
   const list = createUiSurface('div', 'cup-destination-list')
   const status = element('p', 'cup-format-note')
@@ -43,7 +44,7 @@ export function createCupPracticePicker(state: AppSnapshot, actions: PickerActio
   const retry = button('Retry', 'retry-cup-drafts', () => { void load() }, 'tf-menu-action')
   const active = () => !abort.signal.aborted && actions.current()
   function start(certification?: true) {
-    if (!selected || !active()) return
+    if (!selected || !active() || launch.disabled) return
     launch.disabled = certify.disabled = true
     actions.start(selected, certification)
   }
