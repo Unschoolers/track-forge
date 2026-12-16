@@ -15,25 +15,25 @@ const sample = (userId: string, patch: Partial<Report> = {}): Report => ({
 })
 const config = { cosmosEndpoint: 'https://example.test/', databaseId: 'test', googleClientId: 'client' }
 
-function iterator(pages: readonly (readonly Report[])[]) {
+function iterator(pages: readonly (readonly Report[] | undefined)[]) {
   let pageIndex = 0
   return {
     hasMoreResults: () => pageIndex < pages.length,
-    fetchNext: vi.fn(async () => ({ resources: pages[pageIndex++] ?? [] })),
+    fetchNext: vi.fn(async () => ({ resources: pages[pageIndex++] })),
   }
 }
 
 it('fetches projected pending pages explicitly and groups reports across a page boundary', async () => {
   const cupEntry = sample('entry-reporter')
   const legacyCreator = sample('legacy-reporter', { kind: 'creator', cupLegacy: true, createdAt: 200 })
-  const feed = iterator([[cupEntry], [legacyCreator]])
+  const feed = iterator([undefined, [cupEntry], [], undefined, [legacyCreator], undefined])
   mocks.query.mockReturnValueOnce(feed)
 
   const reports = await cosmosPublicContentSafety(config).pendingAll()
   const [query] = requireFixture(mocks.query.mock.calls[0])
   const cases = moderationCases(reports, 300)
 
-  expect(feed.fetchNext).toHaveBeenCalledTimes(2)
+  expect(feed.fetchNext).toHaveBeenCalledTimes(6)
   expect(query.query).toContain('SELECT c.id,c.userId,c.trackId,c.creatorKey')
   expect(query.query).not.toContain('SELECT *')
   expect(cases).toHaveLength(1)
@@ -58,6 +58,29 @@ it('queries the full content identity predicate and excludes legacy rows from sh
   const [creatorQuery] = requireFixture(mocks.query.mock.calls.at(-1))
   expect(creatorQuery.query).toContain('c.kind = @creatorKind AND c.creatorKey = @creatorKey')
   expect(creatorQuery.query).toContain('(NOT IS_DEFINED(c.cupLegacy) OR c.cupLegacy = false)')
+})
+
+it('continues scoped case lookup after an undefined intermediate page', async () => {
+  const row = sample('case-reporter')
+  const feed = iterator([undefined, [], [row], undefined])
+  mocks.query.mockReturnValueOnce(feed)
+  await expect(cosmosPublicContentSafety(config).pendingForCase(moderationLookup(row))).resolves.toEqual([row])
+  expect(feed.fetchNext).toHaveBeenCalledTimes(4)
+})
+
+it('returns an empty moderation queue only after the iterator is exhausted', async () => {
+  const feed = iterator([undefined, [], undefined])
+  mocks.query.mockReturnValueOnce(feed)
+  await expect(cosmosPublicContentSafety(config).pendingAll()).resolves.toEqual([])
+  expect(feed.fetchNext).toHaveBeenCalledTimes(3)
+})
+
+it('propagates an actual Cosmos query failure instead of returning an empty queue', async () => {
+  const feed = iterator([undefined])
+  const failure = new TypeError('Synthetic query failure')
+  feed.fetchNext.mockRejectedValueOnce(failure)
+  mocks.query.mockReturnValueOnce(feed)
+  await expect(cosmosPublicContentSafety(config).pendingAll()).rejects.toBe(failure)
 })
 
 it('reads only Cup title and revision metadata for list titles', async () => {

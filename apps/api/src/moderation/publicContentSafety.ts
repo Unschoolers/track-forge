@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import type { Container, ItemDefinition } from '@azure/cosmos'
+import type { Container, ItemDefinition, QueryIterator } from '@azure/cosmos'
 import { COMMUNITY_REPORT_REASONS, type BlockedCreator } from '../../../../src/domain/community/publicContentPolicy.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -127,6 +127,18 @@ function reportSubmissionControls(players: Container) {
   }
 }
 
+async function collectPendingReports(iterator: QueryIterator<Report>): Promise<Report[]> {
+  const reports: Report[] = []
+  while (iterator.hasMoreResults()) {
+    const page = await withCosmosRetry(() => iterator.fetchNext())
+    // Cosmos SDK 4.10 can return undefined resources for an empty intermediate page (#39871).
+    const rows = page.resources ?? []
+    if (!Array.isArray(rows)) throw new Error('Invalid Cosmos moderation page.')
+    for (const row of rows) reports.push(row)
+  }
+  return reports
+}
+
 function reportSafetyControls(players: Container) {
   return {
     async pending(): Promise<readonly Report[]> {
@@ -142,12 +154,7 @@ function reportSafetyControls(players: Container) {
         query: 'SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
         parameters: [{ name: '@type', value: 'public-content-report' }, { name: '@status', value: 'pending' }],
       }, { maxItemCount: 100 })
-      const reports: Report[] = []
-      while (iterator.hasMoreResults()) {
-        const page = await withCosmosRetry(() => iterator.fetchNext())
-        reports.push(...page.resources)
-      }
-      return reports
+      return collectPendingReports(iterator)
     },
     async pendingForCase(lookup: ModerationLookup): Promise<readonly Report[]> {
       const predicate = lookup.scope === 'creator'
@@ -165,12 +172,7 @@ function reportSafetyControls(players: Container) {
         query: `SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status AND ${predicate}`,
         parameters,
       }, { maxItemCount: 100 })
-      const reports: Report[] = []
-      while (iterator.hasMoreResults()) {
-        const page = await withCosmosRetry(() => iterator.fetchNext())
-        reports.push(...page.resources)
-      }
-      return reports
+      return collectPendingReports(iterator)
     },
     async byId(userId: string, id: string): Promise<Report | undefined> {
       const row = await read<Report>(players, id, userId)
