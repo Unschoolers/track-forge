@@ -126,3 +126,43 @@ it('reuses the exact saved track exports when changing the featured vehicle', as
   } }))
   expect(panel.element.textContent).toContain('Actual test races have not been completed.')
 })
+
+it('guides creation through sequential steps and preserves inputs on Back', () => {
+  const { element } = createCupDraftPanel(vi.fn(), () => true)
+  const next = element.querySelector<HTMLButtonElement>('[data-action="admin-cup-next"]')
+  const back = element.querySelector<HTMLButtonElement>('[data-action="admin-cup-back"]')
+  const panels = [...element.querySelectorAll<HTMLElement>('.admin-cup-wizard-step')]
+  if (!next || !back) throw new Error('Missing wizard navigation')
+  expect(panels.map(panel => panel.hidden)).toEqual([false, true, true, true])
+  next.click()
+  expect(element.querySelector('[role=alert]')?.textContent).toContain('Enter a Cup title')
+  const inputs = panels[0]?.querySelectorAll('input')
+  if (!inputs?.[0] || !inputs[1] || !inputs[2]) throw new Error('Missing event fields')
+  inputs[0].value = 'Winter Sprint'
+  inputs[1].value = 'winter-sprint'
+  inputs[2].value = '2027-01-04'
+  next.click()
+  expect(panels.map(panel => panel.hidden)).toEqual([true, false, true, true])
+  next.click()
+  expect(element.querySelector('[role=alert]')?.textContent).toContain('Choose a track export')
+  back.click()
+  expect(inputs[0].value).toBe('Winter Sprint')
+  expect(panels[0]?.hidden).toBe(false)
+})
+
+it('reorders selected track exports through the same immutable lineup rule as custom Cups', async () => {
+  const id = 'a'.repeat(64)
+  const request = vi.fn().mockResolvedValue({ id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue' },
+    tracks: ['B', 'A', 'C'].map(name => ({ name, revision: id })) })
+  const { element } = createCupDraftPanel(request, () => true)
+  const files = [...element.querySelectorAll('input[type=file]')]
+  for (const [index, file] of files.entries()) {
+    Object.defineProperty(file, 'files', { value: [{ size: 2, text: async () => String(index) }] })
+  }
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-round-down-0"]')?.click()
+  expect([...element.querySelectorAll('input[type=file]')]).toEqual([files[1], files[0], files[2]])
+  element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'preview', draft: expect.objectContaining({ tracks: ['1', '0', '2'] }),
+  })))
+})

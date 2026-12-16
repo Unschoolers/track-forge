@@ -18,7 +18,7 @@ import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, CUP_RANKING } from '@/domain/race/cupLeaderboard'
-import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, createConfiguredSoloCup, cupWeeklyResolver, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { MAX_CUP_ROUNDS, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, createConfiguredSoloCup, cupWeeklyResolver, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
 type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-refresh-weekly' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'prepare-weekly-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
 
@@ -306,7 +306,7 @@ break
 
   private openCupTrackPicker(): void {
     const overlay = this.state.overlay
-    if (overlay.type !== 'cup' || (this.state.cupProgress?.lineup?.length ?? DEFAULT_CUP_TRACK_IDS.length) >= 12) return
+    if (overlay.type !== 'cup' || (this.state.cupProgress?.lineup?.length ?? DEFAULT_CUP_TRACK_IDS.length) >= MAX_CUP_ROUNDS) return
     this.update({ ...this.state, overlay: { type: 'track-library', purpose: 'cup',
       ...(overlay.returnTo ? { cupReturnTo: overlay.returnTo } : {}),
       ...(overlay.view === 'custom' || overlay.view === 'nearby' ? { cupView: overlay.view } : {}) },

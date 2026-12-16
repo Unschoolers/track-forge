@@ -1,6 +1,5 @@
 .admin-cup-studio { gap: 1.25rem; }
 .admin-cup-composer { display: grid; gap: .2rem; }
-.admin .admin-cup-step { margin: 1rem 0 .25rem; padding-top: .75rem; border-top: 1px solid var(--color-line); }
 .admin-cup-rounds { min-width: 0; margin: .8rem 0; padding: .25rem .85rem .85rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); }
 .admin-cup-rounds legend { padding-inline: .35rem; font-weight: 700; }
 .admin-cup-rounds .admin-announcement-field { margin-block: .5rem; }
@@ -17,17 +16,6 @@
 .admin-cup-review { display: grid; gap: .5rem; }
 .admin-cup-studio .admin-actions { gap: .45rem; }
 .admin-cup-studio .admin-actions .tf-menu-action { min-width: 0; }
-@media (min-width: 760px) {
-  .admin-cup-composer { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
-  .admin-cup-composer > .admin-kicker, .admin-cup-composer > h2, .admin-cup-composer > p,
-  .admin-cup-composer > .admin-cup-step, .admin-cup-composer > fieldset,
-  .admin-cup-composer > .admin-cup-review, .admin-cup-composer > [data-action="admin-cup-preview"],
-  .admin-cup-composer > [data-action="admin-cup-save"] { grid-column: 1 / -1; }
-  .admin-cup-composer > .admin-cup-step { margin-top: .6rem; }
-  .admin-cup-rounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: .85rem; }
-  .admin-cup-rounds legend { grid-column: 1 / -1; }
-}
-.admin-cup-composer > .admin-cup-step:first-child { border: 0; margin-top: 0; padding-top: 0; }
 .admin-cup-rounds input::file-selector-button {
   background: var(--color-panel);
   color: var(--color-text);
@@ -39,3 +27,11 @@
 }
 
 .admin-cup-legendary-preview { width: 100%; height: 9rem; object-fit: contain; }
+
+.admin-cup-view, .admin-cup-wizard, .admin-cup-wizard-step { display: grid; gap: .75rem; min-width: 0; }
+.admin-cup-studio [hidden] { display: none; }
+.admin-cup-navigation { display: flex; flex-wrap: wrap; gap: .35rem; }
+.admin-cup-studio .admin-cup-navigation .tf-menu-action { flex: 1; min-width: 0; }
+.admin-cup-wizard-heading { margin: 0; font-size: 1.35rem; }
+.admin-cup-wizard-navigation { justify-content: space-between; border-top: 1px solid var(--color-line); padding-top: .85rem; }
+.admin-cup-wizard-navigation .tf-menu-action--primary { margin-inline-start: auto; }
