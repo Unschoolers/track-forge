@@ -95,7 +95,7 @@ export class CupPracticeFlow {
     if (this.session || this.state.mode !== 'home' || this.state.overlay.type !== 'cup' ||
         this.state.cup || !cloud?.cupPractice || !account?.featureLab) return
     if (!isDigest(draftId)) {
-      this.update({ ...this.state, notice: 'Enter the full private Cup draft ID from Cup Studio.' })
+      this.update({ ...this.state, notice: 'Select a valid private Cup draft from Cup testing.' })
       return
     }
     const session: Session = { owner: account.userId, epoch: cloud.accountEpoch?.(),
