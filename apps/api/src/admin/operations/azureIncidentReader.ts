@@ -74,6 +74,11 @@ function createQueryReader() {
   }
 }
 
+export function configuredAzureView(): string | undefined {
+  const resourceId = process.env.TRACKFORGE_MONITOR_RESOURCE_ID?.trim()
+  return resourceId && RESOURCE_ID.test(resourceId) ? `https://portal.azure.com/#resource${resourceId}/overview` : undefined
+}
+
 export function createAzureIncidentReader(): IncidentReader {
   const read = createQueryReader()
   const detail = createQueryReader()
