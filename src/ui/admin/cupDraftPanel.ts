@@ -1,3 +1,4 @@
+import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupCalendarPanel } from './cupCalendarPanel'
 import { draftArtwork } from './cupArtwork'
@@ -67,6 +68,7 @@ type CupDraftContext = {
   composer: ReturnType<typeof createCupDraftComposer>
   run: (work: () => Promise<void>) => Promise<void>
   load: () => Promise<void>
+  showCreate: () => void
   refreshCalendar: () => Promise<void> | undefined
 }
 
@@ -80,7 +82,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   const composer = createCupDraftComposer(state, status, review, {
     validate: () => validateCupDraft(context), save: () => saveCupDraft(context),
   })
-  const { form, title, car, date, clearReuse, resetReview } = composer
+  const { form, title, car, date, clearReuse, resetReview, wizard } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
@@ -88,11 +90,17 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     if (state.reusedTracks) clearReuse.click()
     date.value = value
     resetReview()
+    navigation.show(0)
+    wizard.show(0, false)
     date.focus()
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, body => applyCupPublication(context, body), advanceRequest) : undefined
-  if (calendar) panel.append(calendar.element)
-  panel.append(draftArtwork(title, car), form, status, historySection)
+  const create = element('div', 'admin-cup-view')
+  create.append(draftArtwork(title, car), form)
+  const views = [create, ...(calendar ? [calendar.element] : []), historySection]
+  const labels = ['Create Cup', ...(calendar ? ['Schedule'] : []), 'Saved drafts']
+  const navigation = createCupStudioNavigation(views, labels)
+  panel.append(navigation.element, ...views, status)
   function setBusy(value: boolean): void {
     state.busy = value
     setCupDraftBusy(composer, history, value)
@@ -113,8 +121,22 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     history.replaceChildren(...items.map(row => showCupDraft(context, row)))
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
-  const context: CupDraftContext = { state, request, current, status, review, composer, run, load, refreshCalendar: () => calendar?.refresh() }
+  const context: CupDraftContext = { state, request, current, status, review, composer, run, load, showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh() }
   return { element: panel, refresh: async () => { await Promise.all([run(load), calendar?.refresh()]) } }
+}
+
+function createCupStudioNavigation(views: readonly HTMLElement[], labels: readonly string[]) {
+  const nav = createUiSurface('div', 'admin-category admin-cup-navigation')
+  nav.setAttribute('role', 'group')
+  nav.setAttribute('aria-label', 'Cup Studio')
+  const controls = labels.map((label, index) => button(label, `admin-cup-view-${index}`, () => show(index), 'tf-menu-action'))
+  function show(index: number) {
+    for (const [position, view] of views.entries()) view.hidden = index !== position
+    for (const [position, control] of controls.entries()) control.setAttribute('aria-pressed', String(index === position))
+  }
+  nav.append(...controls)
+  show(0)
+  return { element: nav, show }
 }
 
 function createCupDraftFields() {
@@ -184,7 +206,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   skin.addEventListener('change', () => { rank.disabled = !skin.value })
   updateSkins()
   const rounds = element('fieldset', 'admin-cup-rounds')
-  rounds.append(element('legend', '', '3 · Add tracks in race order'))
+  rounds.append(element('legend', '', 'Race order'))
   const uploadFields = element('div', 'admin-cup-rounds')
   files.forEach((file, index) => { uploadFields.append(field(`Round ${index + 1} · Track Forge export`, file)) })
   const clearReuse = button('Choose different tracks', 'admin-cup-clear-reused', () => {
@@ -196,14 +218,22 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   }, 'tf-menu-action')
   clearReuse.hidden = true
   rounds.append(reuseStatus, clearReuse, uploadFields)
-  form.append(
-    element('h3', 'admin-cup-step', '1 · Name the event'),
-    field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
-    element('h3', 'admin-cup-step', '2 · Set the schedule and featured car'),
-    field('Start date (Monday UTC)', date), field('Featured vehicle', car),
-    rounds, element('h3', 'admin-cup-step', '4 · Cup rewards'), includedRewards, legendaryPreview, extraRewardHelp,
-    field('Optional extra vehicle skin', skin), field('Extra skin placement', rank), preview, review, save)
-  return { ...fields, controls, preview, save, resetReview, reuseStatus, clearReuse, uploadFields }
+  const wizard = createCupWizard([
+    { title: 'Define your Cup', description: 'Give the event an identity, schedule and featured vehicle.',
+      content: [field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
+        field('Start date (Monday UTC)', date), field('Featured vehicle', car)],
+      validate: () => !title.value.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId.value) || !date.value
+        ? 'Enter a Cup title, valid event ID and start date.' : undefined },
+    { title: 'Build the lineup', description: 'Choose the circuits in the order players will race them.',
+      content: [rounds], validate: () => !state.reusedTracks && files.some(file => !file.files?.[0])
+        ? 'Choose a track export for each round.' : undefined },
+    { title: 'Choose rewards', description: 'Racer cards are included. Add an optional featured-car skin.',
+      content: [includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
+    { title: 'Review your Cup', description: 'Validate the exact lineup and save a private draft. Practice and publication remain separate.',
+      content: [preview, review, save] },
+  ])
+  form.append(wizard.root)
+  return { ...fields, controls, preview, save, resetReview, reuseStatus, clearReuse, uploadFields, wizard }
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
@@ -212,6 +242,7 @@ function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, hi
   skin.disabled = value || skin.options.length <= 1
   rank.disabled = value || !skin.value
   preview.disabled = save.disabled = clearReuse.disabled = value
+  composer.wizard.setBusy(value)
   for (const control of history.querySelectorAll('button')) control.disabled = value
 }
 
@@ -287,9 +318,10 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
     clearReuse.hidden = false
     reuseStatus.textContent = `Reusing frozen rounds: ${source.tracks.map(track => track.name).join(' · ')}`
     status.textContent = 'Choose the featured car and validate. A changed car requires a new private practice receipt before publication.'
+    context.showCreate()
     form.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   })
-  if (current()) car.focus()
+  if (current()) { composer.wizard.show(0, false); car.focus() }
 }
 
 async function validateCupDraft(context: CupDraftContext): Promise<void> {
