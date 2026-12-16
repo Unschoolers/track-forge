@@ -14,6 +14,7 @@ import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
 import { CupVerifiedProofProcessor } from '../../src/cups/cupVerifiedProofProcessor.js'
+import { recoverCupProofs } from '../../src/cups/cupVerifiedProofRecovery.js'
 import { readVerifiedCupRoundGhost } from '../../src/cups/cupVerifiedRoundStore.js'
 import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS } from '../../src/cups/cupProofVerification.js'
 
@@ -214,5 +215,22 @@ it('fences an obsolete worker even when it returns a definitive rejection after 
   expect((await processor.process(ref)).verification).toMatchObject({ kind: 'verified' })
   rejectOld(new ReplayProofRejected('Stale result'))
   expect((await old).verification).toMatchObject({ kind: 'verified' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+})
+
+
+it('discovers admitted work without a client reference and skips already verified rounds', async () => {
+  const { ref, processor, verify } = await processorFixture()
+  const now = snapshot.endsAt + 1000
+  await expect(recoverCupProofs(config, week, processor, now)).resolves.toBe(1)
+  expect((await readCupProofAdmission(config, ref))?.verification).toMatchObject({ kind: 'verified' })
+  await expect(recoverCupProofs(config, week, processor, now)).resolves.toBe(0)
+  expect(verify).toHaveBeenCalledOnce()
+})
+
+it('reports a missing admitted job rather than silently releasing its reservation', async () => {
+  const { ref, processor } = await processorFixture()
+  rows.delete(address('players', ref.userId, ref.jobId))
+  await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).rejects.toThrow('recoveries failed')
   expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
 })
