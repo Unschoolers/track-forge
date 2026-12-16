@@ -1,3 +1,4 @@
+import type { CareerRaceDiagnostics } from './driverRaceJournal'
 import { WEEKLY_CUP_XP } from '@/domain/progression/weeklyCupXp'
 import { inboxId } from '@/domain/progression/inboxChallengeOrigin'
 import type { CareerRaceStart, CareerRaceFinish, CareerRaceReceipt } from './driverRaceTransport'
@@ -187,6 +188,7 @@ export interface PersonalSyncDiagnostics {
 }
 
 export interface CloudSyncInfo {
+  readonly careerRaceDiagnostics?: CareerRaceDiagnostics | null
   readonly personalSyncDiagnostics?: PersonalSyncDiagnostics | null
   readonly pendingRewards?: number | null
   readonly rewardIntegrity?: RewardIntegrity | null

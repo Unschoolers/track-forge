@@ -35,9 +35,25 @@ describe('driver race facts', () => {
 
   it('does not treat a ghost or remote Cup opponent as a competitive win or personal ghost', () => {
     if (!base.setup || !base.result) throw new Error('Missing race fixture.')
-    const ghost: RaceSessionSnapshot = { ...base, setup: { ...base.setup, mode: 'ghost' },
+    const ghost: RaceSessionSnapshot = { ...base, ghostOrigin: 'personal', setup: { ...base.setup, mode: 'ghost' },
       result: { ...base.result, mode: 'ghost', ghostTime: 21 } }
     expect(driverRaceFacts(ghost)).toMatchObject({ competitiveWin: false, beatPersonalGhost: true })
-    expect(driverRaceFacts({ ...ghost, setup: { ...base.setup, mode: 'ghost', weeklyGhost: null } })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, ghostOrigin: 'weekly', setup: { ...base.setup, mode: 'ghost', weeklyGhost: null } })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, ghostOrigin: 'creator' })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, ghostOrigin: 'friend' })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, result: { ...base.result, mode: 'ghost', ghostTime: 20.0001 } })?.beatPersonalGhost).toBe(false)
+    expect(driverRaceFacts({ ...ghost, result: { ...base.result, mode: 'ghost', ghostTime: 19 } })?.beatPersonalGhost).toBe(false)
   })
+})
+
+it('requires both a creator win and a faster time than the pre-race personal target', () => {
+  if (!base.setup || !base.result) throw new Error('Missing race fixture.')
+  const result = { ...base.result, mode: 'ghost' as const, ghostTime: 21 }
+  const creator: RaceSessionSnapshot = { ...base, ghostOrigin: 'creator', setup: { ...base.setup, mode: 'ghost' },
+    result, personalGhostTime: 22 }
+  expect(driverRaceFacts(creator)?.beatPersonalGhost).toBe(true)
+  expect(driverRaceFacts({ ...creator, personalGhostTime: 20.0001 })?.beatPersonalGhost).toBe(false)
+  expect(driverRaceFacts({ ...creator, result: { ...result, ghostTime: 19 } })?.beatPersonalGhost).toBe(false)
+  expect(driverRaceFacts({ ...creator, ghostOrigin: 'friend' })?.beatPersonalGhost).toBe(false)
+  expect(driverRaceFacts({ ...creator, ghostOrigin: 'weekly' })?.beatPersonalGhost).toBe(false)
 })

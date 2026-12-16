@@ -169,7 +169,25 @@ export interface DriverRaceFacts {
   readonly beatPersonalGhost: boolean
 }
 
+export const GHOST_MASTERY_REASONS = ['not-ghost-race', 'non-personal-or-unknown-origin',
+  'not-beaten', 'already-mastered', 'mastery-limit', 'awarded'] as const
+export type GhostMasteryReason = (typeof GHOST_MASTERY_REASONS)[number]
+export function isGhostMasteryReason(value: unknown): value is GhostMasteryReason {
+  return GHOST_MASTERY_REASONS.some(reason => reason === value)
+}
+
+export interface DriverXpBreakdown {
+  readonly finish: number
+  readonly win: number
+  readonly hardWin: number
+  readonly cleanFinish: number
+  readonly beatPersonalGhost: number
+  readonly masteryStars: number
+  readonly fullMastery: number
+}
+
 export interface DriverRaceAward {
+  readonly breakdown: DriverXpBreakdown
   readonly mastery: TrackMastery
   readonly newStars: number
   readonly masteryBonus: number
@@ -190,9 +208,14 @@ export function driverRaceAward(previous: TrackMastery, race: DriverRaceFacts): 
   const before = masteryStars(previous)
   const after = masteryStars(mastery)
   const newStars = after - before
-  const masteryBonus = newStars * DRIVER_XP.masteryStar + (before < 5 && after === 5 ? DRIVER_XP.fullMastery : 0)
-  const xp = DRIVER_XP.finish + (race.competitiveWin ? DRIVER_XP.win : 0) +
-    (hardWin ? DRIVER_XP.hardWin : 0) + (race.recoveryFree ? DRIVER_XP.cleanFinish : 0) +
-    (race.beatPersonalGhost ? DRIVER_XP.beatPersonalGhost : 0) + masteryBonus
-  return { mastery, newStars, masteryBonus, xp }
+  const breakdown = {
+    finish: DRIVER_XP.finish, win: race.competitiveWin ? DRIVER_XP.win : 0,
+    hardWin: hardWin ? DRIVER_XP.hardWin : 0, cleanFinish: race.recoveryFree ? DRIVER_XP.cleanFinish : 0,
+    beatPersonalGhost: race.beatPersonalGhost ? DRIVER_XP.beatPersonalGhost : 0,
+    masteryStars: newStars * DRIVER_XP.masteryStar,
+    fullMastery: before < 5 && after === 5 ? DRIVER_XP.fullMastery : 0,
+  }
+  const masteryBonus = breakdown.masteryStars + breakdown.fullMastery
+  const xp = Object.values(breakdown).reduce((total, amount) => total + amount, 0)
+  return { mastery, newStars, masteryBonus, xp, breakdown }
 }

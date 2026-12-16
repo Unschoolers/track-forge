@@ -161,7 +161,7 @@ const controller = new AppController({
   nearby,
   cupStore,
   isOnline: () => navigator.onLine,
-  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
+  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage), careerDiagnosticStorage: storage } : {}),
   ...(personalSync ? { personalSync } : {}),
   trackStore,
   receivedGhosts,

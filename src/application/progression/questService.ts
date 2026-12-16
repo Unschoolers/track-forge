@@ -1,3 +1,4 @@
+import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
 import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { featuredPaintCar, paintTotal, selectCarPaint, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
@@ -41,8 +42,7 @@ export function questEventForRace(result: RaceResult, car?: CarId): QuestEvent |
   if ((result.mode ?? 'normal') === 'normal' && result.playerPlace === 1 &&
       result.standings.some(driver => !driver.player)) activities.push('win')
   if (result.mode === 'nearby') activities.push('multiplayer')
-  if (result.mode === 'ghost' && result.ghostTime !== undefined &&
-      Number.isFinite(result.ghostTime) && result.ghostTime > result.playerTime) activities.push('ghost')
+  if (result.mode === 'ghost' && ghostRaceOutcome(result) === 'won') activities.push('ghost')
   return { kind: 'race', activities, ...(car ? { car } : {}) }
 }
 

@@ -62,16 +62,23 @@ describe('Arcade ghost racing', () => {
     const store = new BrowserGhostRepository(memory())
     store.record(shared, { ...setup, laps: 2 }, 1, frames)
     const race = session(store)
-    expect(race.ghostAvailability(shared, { ...setup, car: 'green' })).toEqual({ kind: 'exact', time: 1 })
-    expect(race.ghostAvailability(shared, { ...setup, laps: 2 })).toEqual({
+    const creator = { ...setup, ghostOpponent: 'creator' as const, mode: 'ghost' as const, car: 'green' as const }
+    expect(race.ghostAvailability(shared, creator)).toEqual({ kind: 'exact', time: 1 })
+    expect(race.ghostAvailability(shared, { ...creator, laps: 2 })).toEqual({
       kind: 'different-setup', setup: { car: 'red', laps: 1 },
     })
-    race.start(shared, { ...setup, car: 'green', mode: 'ghost' })
-    expect(race.snapshot().ghostTime).toBe(1)
+    expect(race.ghostTime(shared, setup)).toBeNull()
+    expect(race.ghostSetups(shared)).toEqual([{ car: 'blue', laps: 2 }])
+    expect(store.record(shared, creator, 2, frames.map(frame => ({ ...frame, t: frame.t * 2 })))).toBe(true)
+    race.start(shared, creator)
+    expect(race.snapshot()).toMatchObject({ ghostOrigin: 'creator', ghostTime: 1, personalGhostTime: 2 })
     expect(race.snapshot().ghost?.car).toBe('red')
     expect(race.snapshot().state?.vehicles.find((vehicle) => vehicle.player)?.car).toBe('green')
-    race.start(shared, { ...setup, mode: 'ghost', laps: 2 })
+    race.restart()
+    expect(race.snapshot()).toMatchObject({ ghostOrigin: 'creator', ghostTime: 1 })
+    race.start(shared, { ...creator, laps: 2, car: 'blue' })
     expect(race.snapshot().setup?.mode).toBe('normal')
+    expect(race.snapshot().personalGhostTime).toBeUndefined()
     expect(store.load(shared, { ...setup, laps: 2 })?.time).toBe(1)
   })
 

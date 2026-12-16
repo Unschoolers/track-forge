@@ -1,3 +1,4 @@
+import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
@@ -13,7 +14,7 @@ import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/compone
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { carSwapAvailable, garageRematchAvailable } from '@/application/race/raceSetup'
+import { carSwapAvailable, garageRematchAvailable, personalRematch } from '@/application/race/raceSetup'
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
 import { updateStandings } from '@/ui/components/scoreboard'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -54,9 +55,9 @@ function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmissi
 }
 
 /** Only the frozen personal-ghost race can motivate the personal mastery objective. */
-function personalGhostGap({ track, setup, result }: ReturnType<UiRuntime['raceSession']['snapshot']>): number | undefined {
-  if (!track || track.creatorChallenge || track.inboxChallengeOrigin || setup?.mode !== 'ghost' ||
-      setup.weeklyGhost !== undefined || result?.outcome !== 'finished' || result.ghostTime === undefined ||
+function personalGhostGap({ ghostOrigin, setup, result }: ReturnType<UiRuntime['raceSession']['snapshot']>): number | undefined {
+  if (ghostOrigin !== 'personal' || setup?.mode !== 'ghost' ||
+      !result || ghostRaceOutcome(result) !== 'lost' || result.ghostTime === undefined ||
       result.playerTime === null || !Number.isFinite(result.ghostTime) || !Number.isFinite(result.playerTime)) return undefined
   const gap = result.playerTime - result.ghostTime
   return gap > 0 ? gap : undefined
@@ -214,12 +215,12 @@ export class CupResultsPresenter {
     return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined
   }
   private completedFriendChallenge(state: AppSnapshot): (() => void) | undefined {
-    const { track, setup, result } = this.runtime.raceSession.snapshot()
+    const { track, setup, result, ghostOrigin } = this.runtime.raceSession.snapshot()
     if (state.cup || !track || !setup || !result || result.outcome !== 'finished' ||
         result.featureLab || setup.previewSkin || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
         isSeededTrack(track) || (track.origin === 'imported' && !track.signedSource)) return undefined
     // Existing creator-ghost replies retain their dedicated Send back my time action.
-    if (track.origin === 'imported' && track.creatorChallenge && setup.mode === 'ghost') return undefined
+    if (setup.mode === 'ghost' && (ghostOrigin === 'creator' || ghostOrigin === 'friend')) return undefined
     const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
     return challenge ? () => this.ports.openTrackShare(track, challenge) : undefined
   }
@@ -253,8 +254,8 @@ export class CupResultsPresenter {
       exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.ports.exportRaceDiagnostics() } : undefined,
       diagnosticsOpened: () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }),
       raceBestGhost: (() => {
-        const { track, setup } = this.runtime.raceSession.snapshot()
-        return track && setup && this.runtime.raceSession.ghostTime?.(track, setup) != null
+        const race = personalRematch(this.runtime.raceSession.snapshot())
+        return race && this.runtime.raceSession.ghostTime?.(race.track, race.setup) != null
           ? () => this.controller.dispatch({ type: 'race-best-ghost' }) : undefined
       })(),
       replyChallengeResult: (() => {
@@ -266,8 +267,8 @@ export class CupResultsPresenter {
         return challenge ? this.inboxReply.action(track, challenge, result, this.runtime.cloudProgress, () => reactionGarageActions(this.controller, this.runtime.cloudProgress).read().equipped) : undefined
       })(),
       shareChallengeResult: (() => {
-        const { track, setup } = this.runtime.raceSession.snapshot()
-        if (track?.origin !== 'imported' || !track.creatorChallenge ||
+        const { track, setup, ghostOrigin } = this.runtime.raceSession.snapshot()
+        if (ghostOrigin !== 'creator' || track?.origin !== 'imported' || !track.creatorChallenge ||
             isSeededTrack(track) || setup?.mode !== 'ghost' || this.inboxReply.matches(track)) return undefined
         const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
         return challenge ? () => this.ports.openTrackShare(track, challenge) : undefined

@@ -1804,7 +1804,12 @@ describe('AppController', () => {
     vi.mocked(raceSession.snapshot).mockReturnValue({ track: activeTrack, setup: activeSetup } as ReturnType<RaceSessionPort['snapshot']>)
     raceSession.ghostTime = vi.fn(() => 100)
     controller.dispatch({ type: 'race-best-ghost' })
-    expect(raceSession.start).toHaveBeenLastCalledWith(activeTrack, { ...activeSetup, mode: 'ghost' })
+    const personal = { ...activeSetup, mode: 'ghost' as const }
+    expect(raceSession.start).toHaveBeenLastCalledWith(activeTrack, personal)
+    vi.mocked(raceSession.snapshot).mockReturnValue({ track: activeTrack, setup: { ...personal, ghostOpponent: 'creator' } } as ReturnType<RaceSessionPort['snapshot']>)
+    controller.dispatch({ type: 'race-best-ghost' })
+    expect(raceSession.ghostTime).toHaveBeenLastCalledWith(activeTrack, personal)
+    expect(raceSession.start).toHaveBeenLastCalledWith(activeTrack, personal)
     expect(controller.snapshot().overlay.type).toBe('none')
   })
 

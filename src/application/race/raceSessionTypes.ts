@@ -8,12 +8,17 @@ import type { ScoreEntry } from '@/application/ports/scoreStorage'
 
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
 
+import type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
+export type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
+
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
   readonly previewSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinId
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
   readonly showBestGhost?: boolean
+  /** Selects the ghost source for creator tracks; defaults to the personal best. */
+  readonly ghostOpponent?: 'personal' | 'creator'
   /** Explicit remote opponent; null never falls back to a local personal best. */
   readonly weeklyGhost?: GhostRun | null
   readonly weeklyGhostName?: string
@@ -100,6 +105,10 @@ export interface RaceSessionSnapshot {
   readonly telemetry: RaceTelemetry
   readonly standings: readonly RaceStanding[]
   readonly result: RaceResult | null
+  /** Origin of the replay actually selected for this run. */
+  readonly ghostOrigin?: GhostOrigin
   readonly ghost?: GhostPose | null
   readonly ghostTime?: number
+  /** Personal PB captured when a creator ghost race starts. */
+  readonly personalGhostTime?: number
 }

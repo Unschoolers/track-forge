@@ -14,7 +14,7 @@ Lifetime XP begins at zero, with driver level zero. The XP required to reach the
 | Each newly unlocked mastery star | +250 |
 | First completion of all five mastery stars | +500 |
 
-The five permanent mastery objectives are win a race, win on Hard, finish without recovery, beat your personal ghost, and win with all four cars. Win with four cars counts distinct chassis IDs, not finishes or garage builds. A single race may unlock multiple stars; subsequent races never grant the same mastery bonus again. Hard losses and solo time trials are not competitive wins. Only a personal ghost counts for the ghost objective.
+The five permanent mastery objectives are win a race, win on Hard, finish without recovery, beat your personal ghost, and win with all four cars. Win with four cars counts distinct chassis IDs, not finishes or garage builds. A single race may unlock multiple stars; subsequent races never grant the same mastery bonus again. Hard losses and solo time trials are not competitive wins. The ghost objective requires beating an existing personal best for the same layout, direction, car and lap count. A creator race also requires beating the selected creator.
 
 ## Level-up rewards (owner decision)
 
@@ -81,3 +81,36 @@ Starting with the nominal December 14, 2026 Cup identity, an authenticated accep
 At the existing authoritative Cup settlement, award only the difference between the confirmed completion XP and the final non-stacking total: Common 250, Rare 500, Super Rare 750, Legendary 1,000. Reuse the Racer Card placement policy (top three, top 5%, top 25%, everyone else; exact ties share rank). If the publication succeeded but the first XP write failed, settlement can recover the full total. Previous Cup identities are not backfilled. Withdrawal does not revoke committed XP or permit another completion grant; an eligible retained final result is required for the placement bonus. The casual Cup board is not independently replay-verified; the fixed weekly ceiling bounds this progression exposure. There is no extra repeatable race XP or mastery award from this policy.
 
 The server stores a bounded permanent per-week receipt alongside the player's Career progress in the existing ETag-guarded account document. Settlement commits the receipt and the Racer Card in the same replacement, without coupling their entitlements. Preserve legacy reaction entitlement before adding XP. Old player documents need no migration. Rollback must preserve the receipt field and committed XP, not restore a writer that drops receipts. Deploy API before client. Publication acknowledgements expose confirmed completion XP (the total for the Cup, not a repeatable delta); older responses remain accepted. The Cup menu shows total XP by tier using its existing reward panel. Account progress is refreshed through the existing inventory sync.
+
+
+## Ghost provenance and diagnostic history
+
+The race session freezes the origin of the replay actually selected (personal,
+creator, friend, weekly) when a run begins. The Career start authorization and
+finish facts consume that origin rather than independently inferring it from
+track ownership or replay format. Solo Ghost Race, Career and the results
+Race Ghost action use the player's own replay. Beat Creator explicitly selects
+the shared replay and its lap count for that setup. Changing cars returns to
+personal selection. Retry and Race Again retain the opponent type. Inbox and
+weekly races keep their assigned targets. Saved ghost keys remain unchanged.
+
+For a creator race the session captures the player's matching best at start,
+before a finish can replace it. Career credits a personal ghost win only if
+the player beats both frozen times. The first recording sets a baseline.
+Quests still compare against the opponent actually raced. Deploy the API
+before the client so the server recognizes these dual wins. Legacy personal
+replays need no added metadata. Career, Quests and results use the existing half-millisecond ghost
+tie tolerance. No reward amounts, online authorization rules, or stored mastery
+are reset.
+
+New server receipts retain the existing 32-entry bound and add timestamp,
+canonical course, car, mode, reported player and target times, replay origin
+when supplied, accepted facts, before/after mastery objectives, ghost mastery
+reason and XP breakdown (gross categories less hourly withholding). Old clients
+and receipts remain compatible; absent evidence is not reconstructed. The client
+also retains the last ten terminal Career attempts for the current account in
+local diagnostic-only storage, including authorization/finish/refresh failures,
+and exports those through Profile → Diagnostics. No credentials, account subject,
+track content or ghost frames are exported. A failed diagnostic write is visible
+in the report and cannot block the race or grant/replay XP. Deploy the API first
+to ensure new clients receive the additional receipt fields.

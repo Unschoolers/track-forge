@@ -36,9 +36,12 @@ function decodeSavedSetup(setup: Record<string, unknown>): LastRace['setup'] | n
   if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || !isRaceLapCount(setup.laps) ||
       !isSavedRaceMode(mode) || !isLightingMode(setup.lighting) || !isSavedWeather(setup.weather)) return null
   if (mode === 'boost-practice' && (!isDriftBoostRules(setup.driftBoostRules) || setup.playerTuning !== undefined)) return null
+  const opponent = setup.ghostOpponent
+  if (opponent !== undefined && (mode !== 'ghost' || (opponent !== 'creator' && opponent !== 'personal'))) return null
   const playerTuning = setup.playerTuning === undefined ? undefined : createPlayerTuning(setup.playerTuning)
   return {
     car: setup.car, difficulty: setup.difficulty, laps: setup.laps, mode, lighting: setup.lighting,
+    ...(opponent ? { ghostOpponent: opponent } : {}),
     ...(isWeatherId(setup.weather) ? { weather: setup.weather } : {}),
     ...(playerTuning ? { playerTuning } : {}),
     ...(mode === 'boost-practice' ? { driftBoostRules: DRIFT_BOOST_V1_RULES } : {}),

@@ -5,7 +5,7 @@ import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Track } from '@/domain/model'
 import type { LastRace, LastRaceStore, ScoreEntry, TrackStore } from '@/application/ports/storage'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import type { RaceSessionPort, RaceSessionSnapshot } from './raceSession'
+import type { RaceSessionPort, RaceSessionSnapshot, RaceSetup } from './raceSession'
 import type { CupFlow } from './cupFlow'
 import type { RankedGameCoordinator } from './rankedGameCoordinator'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
@@ -19,7 +19,7 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { courseIdentity, timeMedal, promotedTimeMedal } from './raceRecords'
 import { recordCupResult, retryCupRace, cupWeeklyResolver, type CircuitCup } from './circuitCup'
-import { raceSetupFromPreferences, withFreshStartGrid } from './raceSetup'
+import { personalRematch, raceSetupFromPreferences, withFreshStartGrid } from './raceSetup'
 
 interface RaceGameDependencies {
   readonly raceSession: RaceSessionPort
@@ -142,7 +142,7 @@ export class RaceGameCoordinator {
         // A Nearby lobby must never launch a solo race, even via stale UI commands.
         if (this.state.overlay.type === 'nearby' ||
             (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'nearby-host')) break
-        this.startRace()
+        this.startRace(undefined, command.ghostOpponent)
         break
       case 'start-feature-lab-race':
         if (this.state.overlay.type === 'race-setup' && this.dependencies.cloud.hasFeatureLab() && !this.state.cup && !locked && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
@@ -208,10 +208,10 @@ export class RaceGameCoordinator {
               }
               break
       case 'race-best-ghost': {
-              const { track, setup } = this.dependencies.raceSession.snapshot()
-              if (this.state.mode === 'race' && !this.state.cup?.solo && track && setup && !setup.previewSkin && setup.mode !== 'nearby' &&
-                  this.dependencies.raceSession.ghostTime?.(track, setup) != null) {
-                this.dependencies.raceSession.start(track, { ...setup, mode: 'ghost' })
+              const race = personalRematch(this.dependencies.raceSession.snapshot())
+              if (this.state.mode === 'race' && !this.state.cup?.solo && race &&
+                  this.dependencies.raceSession.ghostTime?.(race.track, race.setup) != null) {
+                this.dependencies.raceSession.start(race.track, race.setup)
                 if (!this.state.cup) this.rememberRace()
                 this.dependencies.update({ ...this.state, paused: false, overlay: { type: 'none' }, notice: null })
               }
@@ -290,7 +290,18 @@ export class RaceGameCoordinator {
     return { race, track }
   }
 
-  private startRace(previewSkin?: VehicleSkinId): void {
+  private soloSetup(track: Track, previewSkin?: VehicleSkinId, ghostOpponent?: RaceSetup['ghostOpponent']): RaceSetup {
+    const { overlay, preferences, raceLighting, raceWeather } = this.state
+    const preparing = overlay.type === 'race-setup'
+    const selected = previewSkin ? { ...preferences, car: VEHICLE_SKINS[previewSkin].car, raceMode: 'normal' as const } : preferences
+    const setup = raceSetupFromPreferences(track, selected, preparing ? raceLighting ?? track.lighting : track.lighting,
+      Math.random, preparing ? raceWeather : DEFAULT_WEATHER)
+    if (previewSkin) return { ...setup, previewSkin, showBestGhost: false }
+    if (setup.mode === 'ghost' && ghostOpponent && !track.inboxChallengeOrigin) return { ...setup, ghostOpponent }
+    return setup
+  }
+
+  private startRace(previewSkin?: VehicleSkinId, ghostOpponent?: 'personal' | 'creator'): void {
     this.dependencies.ranked.cancel()
     const track = this.state.currentTrack
     if (!track) {
@@ -310,17 +321,7 @@ export class RaceGameCoordinator {
       this.dependencies.geometry.get(track).path.totalLength,
     )
     if (validation.ready) {
-      const preferences = previewSkin ? { ...this.state.preferences, car: VEHICLE_SKINS[previewSkin].car, raceMode: 'normal' as const } : this.state.preferences
-      const setup = raceSetupFromPreferences(
-        track,
-        preferences,
-        this.state.overlay.type === 'race-setup'
-          ? this.state.raceLighting ?? track.lighting
-          : track.lighting,
-        Math.random,
-        this.state.overlay.type === 'race-setup' ? this.state.raceWeather : DEFAULT_WEATHER,
-      )
-      this.dependencies.raceSession.start(track, previewSkin ? { ...setup, previewSkin, showBestGhost: false } : setup)
+      this.dependencies.raceSession.start(track, this.soloSetup(track, previewSkin, ghostOpponent))
       if (!previewSkin) this.rememberRace()
     }
     this.dependencies.update(
