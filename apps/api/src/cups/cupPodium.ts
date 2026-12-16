@@ -114,7 +114,8 @@ export async function reconcilePodiumCandidates(config: ApiConfig, userId: strin
   const pending = await pendingCandidates(players, userId, closedBefore)
   let recovered = 0
   const finalizingWeeks: number[] = []
-  for (const row of pending.slice(0, PODIUM_RECONCILE_LIMIT)) {
+  const unique = new Map(pending.map(row => [row.id, row]))
+  for (const row of [...unique.values()].slice(0, PODIUM_RECONCILE_LIMIT)) {
     assertCandidate(row, userId)
     if (row.status !== 'pending') throw new Error('Invalid pending podium candidate.')
     const outcome = await reconcileCandidateReward(config, userId, row, now)
@@ -156,30 +157,41 @@ async function pendingCandidates(players: CandidateContainer, userId: string, cl
   return [...fresh, ...checked]
 }
 
+async function replaceCandidate(players: CandidateContainer, current: StoredCandidate, next: Candidate): Promise<StoredCandidate | undefined> {
+  try {
+    await withCosmosRetry(() => players.item(current.id, current.userId).replace(next,
+      { accessCondition: { type: 'IfMatch', condition: current._etag } }))
+    return undefined
+  } catch (error) {
+    // Confirm raw Cosmos 412 before rewardStep wraps it. This also covers
+    // an ambiguous successful replacement followed by a stale-ETag retry.
+    if (!isPreconditionFailedError(error)) throw error
+    const saved = await readOptional(() => players.item(current.id, current.userId).read<Candidate>())
+    assertCandidate(saved, current.userId)
+    if (saved.id !== current.id) throw new Error('Podium candidate identity changed.')
+    return saved
+  }
+}
+
+function persistedOutcome(current: StoredCandidate, settle: boolean, checkedAt: number): boolean | undefined {
+  if (current.status === 'settled') return true
+  if (!settle && (current.lastCheckedAt ?? 0) >= checkedAt) return false
+  return undefined
+}
+
 async function persistCandidateOutcome(players: CandidateContainer, original: StoredCandidate, settle: boolean, now: number): Promise<boolean> {
   let current = original
   const checkedAt = Math.max(now, (original.lastCheckedAt ?? 0) + 1)
-  for (let attempt = 0; attempt < 5; attempt++) {
-    if (current.status === 'settled') return true
-    if (!settle && (current.lastCheckedAt ?? 0) >= checkedAt) return false
+  for (let attempt = 0; attempt <= 5; attempt++) {
+    const persisted = persistedOutcome(current, settle, checkedAt)
+    if (persisted !== undefined) return persisted
+    if (attempt === 5) break
     const { _etag, ...document } = current
     const next: Candidate = { ...document, status: settle ? 'settled' : 'pending',
       lastCheckedAt: Math.max(checkedAt, current.lastCheckedAt ?? 0) }
-    try {
-      await withCosmosRetry(() => players.item(current.id, current.userId).replace(next,
-        { accessCondition: { type: 'IfMatch', condition: _etag } }))
-      return settle
-    } catch (error) {
-      // Handle raw Cosmos 412 before rewardStep wraps it. An ambiguous success
-      // followed by 412 is confirmed by reading the durable candidate.
-      if (!isPreconditionFailedError(error)) throw error
-      const saved = await readOptional(() => players.item(original.id, original.userId).read<Candidate>())
-      assertCandidate(saved, original.userId)
-      if (saved.id !== original.id) throw new Error('Podium candidate identity changed.')
-      if (saved.status === 'settled') return true
-      if (!settle && (saved.lastCheckedAt ?? 0) >= checkedAt) return false
-      current = saved
-    }
+    const saved = await replaceCandidate(players, current, next)
+    if (!saved) return settle
+    current = saved
   }
   throw new Error('Podium candidate changed repeatedly. Retry reconciliation.')
 }
