@@ -2671,12 +2671,12 @@ describe('startup cloud lifecycle', () => {
     try {
       await controller.syncStartupCloud(new AbortController().signal, vi.fn())
       vi.useFakeTimers()
-      vi.setSystemTime(1000)
+      const retryAt = Date.now() + 60_000
       setPendingCupWeek(PODIUM_CUP_START)
       controller.requestStartupFollowup()
       await vi.advanceTimersByTimeAsync(0)
       expect(controller.cloudSyncInfo()).toMatchObject({
-        busy: false, lastError: null, startupFollowupPending: true, nextRetryAt: 61_000,
+        busy: false, lastError: null, startupFollowupPending: true, nextRetryAt: retryAt,
         rewardIntegrity: { cupFinalization: { weeks: [PODIUM_CUP_START], more: false } },
       })
       const rewardCalls = () => transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile')).length
