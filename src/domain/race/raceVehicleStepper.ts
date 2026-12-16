@@ -1,3 +1,4 @@
+import { cachedRaceRoadContact } from '@/domain/race/raceRoadContactCache'
 import type { RandomSource } from '@/domain/race/randomSource'
 import { stepAiVehicle, type AiDecisionObserver } from '@/domain/race/ai/aiDriver'
 import { getTrafficState } from '@/domain/race/ai/traffic'
@@ -15,7 +16,9 @@ export function raceVehicleContext(race: RaceState, vehicle: RaceVehicle, previo
   // road when a nearby return arm is closer; physical road reacquisition
   // beyond this window does not by itself advance timing gates.
   const radius = race.routeKind === 'point-to-point' || vehicle.player ? PLAYER_ROUTE_WINDOW : undefined
-  return getVehicleStepContext(race.path, vehicle, previous, radius)
+  return previous === undefined
+    ? cachedRaceRoadContact(race, vehicle, radius)
+    : getVehicleStepContext(race.path, vehicle, previous, radius)
 }
 
 function boostSpeedCeiling(rules: NonNullable<RaceState['driftBoostRules']>, snapshot: ReturnType<typeof advanceDriftBoost>['snapshot']): number {
