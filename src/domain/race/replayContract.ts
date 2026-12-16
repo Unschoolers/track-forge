@@ -1,13 +1,28 @@
 import { isCarId, type CarId } from '../carId.js'
+import { MAX_CUP_ROUNDS } from './cupLineup.js'
+import { MAX_CUP_ROUND_LAPS } from './cupRoundSettings.js'
+import { isLightingMode, type LightingMode } from './ghostRaceConditions.js'
+import { isRaceLapCount } from './raceLaps.js'
+import { isWeatherId, type WeatherId } from './weather.js'
 
 export const MAX_REPLAY_TICKS = 18_000
+export const CUP_REPLAY_TRACK_LIMITS = { length: 40_000, cells: 8_000 } as const
 export const MAX_REPLAY_BYTES = 1_000_000
 export const REPLAY_VERSION = 1
 export type ReplayControl = readonly [ticks: number, steering: number, throttle: number, braking: 0 | 1, recover: 0 | 1]
+/** Trusted official Cup identity; never supplied by the player proof envelope. */
+export interface CupReplayContext {
+  readonly attemptId: string
+  readonly revision: string
+  readonly roundIndex: number
+  readonly lighting: LightingMode
+  readonly weather: WeatherId
+}
 export interface ReplaySetup {
   readonly car: CarId
   readonly laps: number
   readonly seed: number
+  readonly cup?: CupReplayContext
 }
 export interface ReplayFrame {
   readonly t: number
@@ -23,9 +38,34 @@ export type ReplayOutcome =
   | { readonly finished: true; readonly ticks: number; readonly timeMicros: number; readonly frames: readonly ReplayFrame[];
       readonly routeKind: 'circuit' | 'point-to-point'; readonly direction: 'forward' | 'reverse' }
 
+function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function decodeCupReplayContext(value: unknown): CupReplayContext | undefined {
+  if (!object(value) || Object.keys(value).length !== 5 ||
+      typeof value.attemptId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value.attemptId) ||
+      typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
+      typeof value.roundIndex !== 'number' || !Number.isSafeInteger(value.roundIndex) ||
+      value.roundIndex < 0 || value.roundIndex >= MAX_CUP_ROUNDS ||
+      !isLightingMode(value.lighting) || !isWeatherId(value.weather)) return undefined
+  return { attemptId: value.attemptId, revision: value.revision, roundIndex: value.roundIndex,
+    lighting: value.lighting, weather: value.weather }
+}
+
+/** The legacy ranked setup stays limited to five laps. Cup setup uses the
+ * shared authoring lap limit and the same tick and proof-size budgets. */
+export function decodeReplaySetup(value: unknown): ReplaySetup | undefined {
+  if (!object(value) || !isCarId(value.car) || !isRaceLapCount(value.laps) ||
+      typeof value.seed !== 'number' || !Number.isInteger(value.seed) || value.seed < 0 || value.seed > 0xffffffff) return undefined
+  const setup = { car: value.car, laps: value.laps, seed: value.seed }
+  if (!Object.hasOwn(value, 'cup')) return Object.keys(value).length === 3 && value.laps <= 5 ? setup : undefined
+  const cup = decodeCupReplayContext(value.cup)
+  return Object.keys(value).length === 4 && cup && value.laps <= MAX_CUP_ROUND_LAPS ? { ...setup, cup } : undefined
+}
+
 export function validSetup(value: ReplaySetup): boolean {
-  return isCarId(value.car) && Number.isSafeInteger(value.laps) && value.laps >= 1 && value.laps <= 5 &&
-    Number.isInteger(value.seed) && value.seed >= 0 && value.seed <= 0xffffffff
+  return decodeReplaySetup(value) !== undefined
 }
 
 function validControlAxis(value: unknown, minimum: number): value is number {

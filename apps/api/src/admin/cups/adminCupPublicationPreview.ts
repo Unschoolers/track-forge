@@ -3,7 +3,7 @@ import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { CUP_SNAPSHOT_VERSION, decodeCupSnapshot, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { podiumOutfit } from '../../../../../src/domain/progression/outfits.js'
-import { cupDraftRevision, type CupDraft } from './adminCupDrafts.js'
+import { cupDraftRevision, requireCupLapLimit, type CupDraft } from './adminCupDrafts.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError } from '../../http/http.js'
@@ -18,6 +18,7 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
       tracks.some((track, index) => !track || typeof track.content !== 'string' ||
         track.revision !== digest(track.content) || definition.trackIds[index] !== `official-event-${track.revision}`) ||
       cupDraftRevision(definition, tracks) !== draft.id) throw new HttpError(HTTP_STATUS.conflict, 'Frozen draft content changed.')
+  requireCupLapLimit(definition.roundSettings)
   const startsAt = Date.parse(`${definition.date}T00:00:00Z`)
   const week = startsAt / 86400000
   if (!isWeeklyCupId(week) || new Date(startsAt).toISOString().slice(0, 10) !== definition.date ||

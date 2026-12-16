@@ -1,9 +1,11 @@
-import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { decodeTrackExport, parseSharedTrackImport } from '@/application/library/trackImport'
 import { roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
 import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
 import type { RouteKind } from '@/domain/model'
-import { MAX_TRACK_EXPORT_CHARS } from '@/domain/track/trackCodec'
+import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
+import { CUP_REPLAY_TRACK_LIMITS } from '@/domain/race/replayContract'
 
 interface CompiledReplayTrack {
   readonly path: RoadPath
@@ -15,6 +17,13 @@ interface CompiledReplayTrack {
 type CompiledResult = { readonly ok: true; readonly geometry: CompiledReplayTrack } |
   { readonly ok: false; readonly reason: string }
 
+type ReplayTrackProfile = 'ranked' | 'cup'
+
+// Only server-bound Cup sessions use the expanded, still bounded envelope.
+const TRACK_LIMITS = {
+  ranked: { length: 20_000, cells: 2_000 },
+  cup: CUP_REPLAY_TRACK_LIMITS,
+} as const
 const MAX_ENTRIES = 2
 const MAX_RETAINED_CHARS = MAX_TRACK_EXPORT_CHARS
 
@@ -26,16 +35,18 @@ export class CompiledReplayTracks {
   private readonly entries = new Map<string, CompiledReplayTrack>()
   private retainedChars = 0
 
-  async get(content: string, laps: number): Promise<CompiledResult> {
-    const cached = this.entries.get(content)
+  async get(content: string, laps: number, profile: ReplayTrackProfile = 'ranked'): Promise<CompiledResult> {
+    // Profile separation prevents a warm Cup entry bypassing ranked limits.
+    const key = `${profile}:${content}`
+    const cached = this.entries.get(key)
     if (cached) {
       if (cached.routeKind === 'point-to-point' && laps !== 1) return { ok: false, reason: 'Stage requires one run.' }
-      this.entries.delete(content)
-      this.entries.set(content, cached)
+      this.entries.delete(key)
+      this.entries.set(key, cached)
       return { ok: true, geometry: cached }
     }
-    const result = await compileTrack(content, laps)
-    if (result.ok && content.length <= MAX_RETAINED_CHARS) this.remember(content, result.geometry)
+    const result = await compileTrack(content, laps, profile)
+    if (result.ok && key.length <= MAX_RETAINED_CHARS) this.remember(key, result.geometry)
     return result
   }
 
@@ -53,18 +64,33 @@ export class CompiledReplayTracks {
   }
 }
 
-async function compileTrack(content: string, laps: number): Promise<CompiledResult> {
-  const parsed = await parseSharedTrackImport(content)
+/** Published Cup storage contains the frozen Track payload, not a signed
+ * export envelope. Reuse the strict shared payload decoder; the caller has
+ * already bound the exact frozen bytes to the trusted session digest. */
+function parseFrozenCup(content: string): ReturnType<typeof decodeTrackExport> {
+  const invalid = { ok: false as const, message: 'Invalid frozen Cup course.' }
+  if (content.length > MAX_TRACK_EXPORT_CHARS) return invalid
+  let input: unknown
+  try { input = JSON.parse(content) } catch { return invalid }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid
+  const track = input as Record<string, unknown>
+  if (!isRemoteCupCourseId(track.id) || track.origin !== 'seeded') return invalid
+  return decodeTrackExport({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(track), track })
+}
+
+async function compileTrack(content: string, laps: number, profile: ReplayTrackProfile): Promise<CompiledResult> {
+  const limits = TRACK_LIMITS[profile]
+  const parsed = profile === 'cup' ? parseFrozenCup(content) : await parseSharedTrackImport(content)
   if (!parsed.ok) return { ok: false, reason: parsed.message }
   const track = parsed.track
-  if (track.points.length < EDITOR_LIMITS.minimumPoints || roadControlLength(track) > 20_000 ||
-      track.terrain.cells.length > 2_000) return { ok: false, reason: 'Track exceeds verifier preview limits.' }
+  if (track.points.length < EDITOR_LIMITS.minimumPoints || roadControlLength(track) > limits.length ||
+      track.terrain.cells.length > limits.cells) return { ok: false, reason: 'Track exceeds verifier preview limits.' }
   const routeKind = track.routeKind ?? 'circuit'
   const reversed = routeKind === 'circuit' && Boolean(track.start?.reversed)
   if (routeKind === 'point-to-point' && laps !== 1) return { ok: false, reason: 'Stage requires one run.' }
   const path = buildRoadPath(track.points, track.terrain, 100_000, routeKind)
   if (!Number.isFinite(path.totalLength) || path.totalLength < EDITOR_LIMITS.minimumTrackLength ||
-      path.totalLength > 20_000 || (routeKind === 'circuit' && !path.closed) ||
+      path.totalLength > limits.length || (routeKind === 'circuit' && !path.closed) ||
       (reversed && path.roadSurface.jumpLips.length)) return { ok: false, reason: 'Unsupported race route.' }
   return { ok: true, geometry: { path, routeKind, reversed, startRatio: track.start?.ratio,
     recoveryCheckpoints: track.recoveryCheckpoints } }

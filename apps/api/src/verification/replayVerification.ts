@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { ReplayProofRejected } from './replayErrors.js'
 import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
-import { decodeControls, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
+import { decodeControls, decodeReplaySetup, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
 const bundleUrl = new URL('../race-verifier.mjs', import.meta.url)
 let version: Promise<string> | undefined
@@ -28,10 +28,11 @@ interface Verifier {
  * authenticated subject and owned/published revision before returning it.
  * Never accept this descriptor back from an untrusted client as authority. */
 export async function createRaceProofSession(userId: string, trackId: string, revision: string,
-  race: Pick<ReplaySetup, 'car' | 'laps'>, now: number): Promise<RaceProofSession> {
-  const setup = { car: race.car, laps: race.laps, seed: randomBytes(4).readUInt32LE(0) }
+  race: Pick<ReplaySetup, 'car' | 'laps' | 'cup'>, now: number): Promise<RaceProofSession> {
+  const setup = decodeReplaySetup({ ...race, seed: randomBytes(4).readUInt32LE(0) })
   if (!validUserId(userId) || !isDigest(trackId) || !isDigest(revision) ||
-      !Number.isSafeInteger(now) || now < 0 || !validSetup(setup)) throw new Error('Invalid race session.')
+      !Number.isSafeInteger(now) || now < 0 || !setup) throw new Error('Invalid race session.')
+  if (setup.cup) Object.freeze(setup.cup)
   return Object.freeze({ sessionId: randomUUID(), userId, trackId, revision, physicsVersion: await physicsVersion(),
     issuedAt: now, expiresAt: now + 15 * 60_000, setup: Object.freeze(setup) })
 }
@@ -70,8 +71,12 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
 
 /** Canonical proof identity binds the exact normalized inputs to the server session. */
 export function raceProofHash(session: RaceProofSession, controls: readonly ReplayControl[]): string {
-  return digest(JSON.stringify([REPLAY_VERSION, session.sessionId, session.userId, session.trackId,
-    session.physicsVersion, session.revision, session.setup.car, session.setup.laps, session.setup.seed, controls]))
+  const identity = [REPLAY_VERSION, session.sessionId, session.userId, session.trackId,
+    session.physicsVersion, session.revision, session.setup.car, session.setup.laps, session.setup.seed]
+  const cup = session.setup.cup
+  // Preserve existing ranked hashes byte for byte; domain-separate Cup proofs.
+  const binding = cup ? ['weekly-cup-v1', cup.attemptId, cup.revision, cup.roundIndex, cup.lighting, cup.weather] : []
+  return digest(JSON.stringify([...identity, ...binding, controls]))
 }
 
 /** Shared proof envelope parser for the coordinator and the isolated verifier. */

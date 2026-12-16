@@ -1,7 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { isCarId } from '../../../../src/domain/carId.js'
 import { HttpError } from '../http/http.js'
-import { MAX_REPLAY_BYTES, validSetup, type ReplaySetup } from './replayContract.js'
+import { MAX_REPLAY_BYTES, decodeReplaySetup, type ReplaySetup } from './replayContract.js'
 import type { RaceProofSession } from './replayVerification.js'
 import type { ReplayWorkerRequest } from './replayWorker.js'
 import { isDigest, MAX_TRACK_BYTES, MAX_TRACK_CHARS } from '../tracks/trackBackup.js'
@@ -15,12 +14,8 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 function decodeSetup(value: unknown): ReplaySetup {
-  if (!object(value) || Object.keys(value).length !== 3 || !isCarId(value.car) ||
-      typeof value.laps !== 'number' || typeof value.seed !== 'number') {
-    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier setup.')
-  }
-  const setup = { car: value.car, laps: value.laps, seed: value.seed }
-  if (!validSetup(setup)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier setup.')
+  const setup = decodeReplaySetup(value)
+  if (!setup) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verifier setup.')
   return setup
 }
 

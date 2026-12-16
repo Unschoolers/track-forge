@@ -1,5 +1,5 @@
 import { MAX_CUP_ROUNDS } from '../../../../../src/domain/race/cupLineup.js'
-import { decodeCupRoundSettings, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
+import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { createHash } from 'node:crypto'
 import { weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
@@ -61,7 +61,12 @@ function draftRounds(body: Record<string, unknown>) {
   const settings = decodeCupRoundSettings(body.roundSettings, tracks.length)
   if (body.roundSettings === undefined ? tracks.length !== 3 : !settings)
     throw new HttpError(HTTP_STATUS.badRequest, 'Provide valid race settings for every configured round.')
+  requireCupLapLimit(settings)
   return { tracks: tracks as string[], settings }
+}
+export function requireCupLapLimit(settings: readonly CupRoundSettings[] | undefined): void {
+  if (settings?.some(round => round.laps > MAX_CUP_ROUND_LAPS))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Official Cup rounds support at most five laps.')
 }
 function enforceDraftByteLimit(value: unknown, message: string): void {
   if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, message)

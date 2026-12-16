@@ -67,3 +67,18 @@ it('rejects overload before reading a third body and releases slots after failur
   }
   expect((await handler(request('invalid'), ctx)).status).toBe(400)
 })
+
+
+it('accepts only strictly bound Cup setup descriptors at the trusted worker boundary', async () => {
+  const verify = vi.fn().mockRejectedValue(new ReplayProofRejected('Incomplete.'))
+  const handler = verifierServiceHandler({ verify })
+  const cup = { attemptId: session.sessionId, revision: digest('cup'), roundIndex: 0, lighting: 'night', weather: 'snowstorm' }
+  const candidate = { ...input, session: { ...session, setup: { ...session.setup, cup } } }
+  expect((await handler(request(JSON.stringify(candidate)), ctx)).status).toBe(422)
+  expect(verify).toHaveBeenCalledWith(candidate)
+  for (const invalid of [{ ...cup, roundIndex: 12 }, { ...cup, weather: 'bad' }, { ...cup, time: 1 }]) {
+    const changed = { ...candidate, session: { ...session, setup: { ...session.setup, cup: invalid } } }
+    expect((await handler(request(JSON.stringify(changed)), ctx)).status).toBe(400)
+  }
+  expect((await handler(request(JSON.stringify({ ...candidate, session: { ...session, setup: { ...session.setup, cup, laps: 6 } } })), ctx)).status).toBe(400)
+})

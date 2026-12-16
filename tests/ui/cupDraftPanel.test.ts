@@ -190,6 +190,7 @@ it('adds and removes rounds while keeping individual settings attached to reorde
   const lighting = first.querySelector<HTMLSelectElement>('[aria-label="Lighting"]')
   const weather = first.querySelector<HTMLSelectElement>('[aria-label="Weather"]')
   if (!laps || !lighting || !weather) throw new Error('Missing race conditions')
+  expect(Array.from(laps.options, option => option.value)).toEqual(['1', '2', '3', '4', '5'])
   laps.value = '5'; lighting.value = 'night'; weather.value = 'snowstorm'
   element.querySelector<HTMLButtonElement>('[data-action="admin-cup-round-down-0"]')?.click()
   element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()

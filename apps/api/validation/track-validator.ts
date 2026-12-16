@@ -1,3 +1,4 @@
+import { CUP_REPLAY_TRACK_LIMITS } from '@/domain/race/replayContract'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { isSeededTrack } from '@/domain/track/trackCreator'
@@ -84,5 +85,10 @@ export async function extractRetiredReplay(source: string, target: string, owner
 /** Reuse the same race-ready import validation; emit only public frozen course data. */
 export async function prepareCupCourse(content: string, id: string) {
   const result = await validateTrack(content)
-  return result.valid ? { valid: true as const, content: JSON.stringify(freezeCupCourse(result.track, id)) } : result
+  if (!result.valid) return result
+  const { track, length } = result
+  if (roadControlLength(track) > CUP_REPLAY_TRACK_LIMITS.length || length > CUP_REPLAY_TRACK_LIMITS.length ||
+      track.terrain.cells.length > CUP_REPLAY_TRACK_LIMITS.cells)
+    return { valid: false as const, reason: 'Cup courses must stay within 40,000 road units and 8,000 terrain cells.' }
+  return { valid: true as const, content: JSON.stringify(freezeCupCourse(track, id)) }
 }
