@@ -49,7 +49,7 @@ function occurrenceRow(row: ReturnType<typeof occurrence>) {
   if (row.exception) {
     const disclosure = element('details', 'admin-exception-details')
     disclosure.append(element('summary', '', 'Exception and stack trace'),
-      element('p', '', row.exception.errorType + ': ' + row.exception.message),
+      element('p', '', `${row.exception.errorType}: ${row.exception.message}`),
       element('pre', 'admin-exception-evidence', JSON.stringify(row.exception, undefined, 2)))
     item.append(disclosure)
   } else item.append(element('p', 'admin-muted', 'No correlated exception evidence recorded.'))

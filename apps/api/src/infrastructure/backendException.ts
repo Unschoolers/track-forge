@@ -49,9 +49,9 @@ function safeMessage(value: string): string {
 const SOURCE_FRAME = /^(?:(?:apps\/api\/src|src\/domain|src\/application)\/[a-zA-Z0-9_/-]{1,180}\.[jt]s:\d{1,7}:\d{1,7}|apps\/api\/track-validator\.mjs:\d{1,7}:\d{1,7})$/
 
 function stackFrames(error: Error): string[] {
-  const header = error.message ? error.name + ': ' + error.message : error.name
+  const header = error.message ? `${error.name}: ${error.message}` : error.name
   const stack = error.stack
-  if (!stack?.startsWith(header + '\n')) return []
+  if (!stack?.startsWith(`${header}\n`)) return []
   const frames = stack.slice(header.length, header.length + MAX_STACK_CHARS).replaceAll('\\', '/').split('\n')
   const result: string[] = []
   for (const line of frames) {
