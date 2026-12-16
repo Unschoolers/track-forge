@@ -1,0 +1,97 @@
+import { randomUUID } from 'node:crypto'
+import { cupRoundRaceSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../src/domain/race/cupRoundSettings.js'
+import { isLightingMode } from '../../../../src/domain/race/ghostRaceConditions.js'
+import { decodeRemoteCupCourse, MAX_CUP_COURSE_BYTES, type RemoteCupCourse } from '../../../../src/domain/race/remoteCupCourse.js'
+import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import type { CarId } from '../../../../src/domain/carId.js'
+import type { RaceProofSession } from '../verification/replayVerification.js'
+import { digest, isDigest } from '../tracks/trackBackup.js'
+import { cupSnapshotRevision } from './historicalCupManifest.js'
+
+export interface CupAttemptRound {
+  readonly courseId: string
+  readonly contentDigest: string
+  readonly settings: CupRoundSettings
+}
+
+export interface CupAttempt {
+  readonly id: string
+  readonly userId: string
+  readonly week: number
+  readonly revision: string
+  readonly physicsVersion: string
+  readonly car: CarId
+  readonly issuedAt: number
+  readonly endsAt: number
+  readonly rounds: readonly CupAttemptRound[]
+}
+
+interface AttemptSource {
+  readonly userId: string
+  readonly configuration: WeeklyCupConfiguration
+  readonly courses: readonly RemoteCupCourse[]
+  readonly physicsVersion: string
+  readonly now: number
+}
+
+function frozenRound(course: RemoteCupCourse, configuration: WeeklyCupConfiguration, index: number): CupAttemptRound {
+  if (!decodeRemoteCupCourse(course) || course.trackId !== configuration.snapshot.trackIds[index] ||
+      Buffer.byteLength(course.content, 'utf8') > MAX_CUP_COURSE_BYTES ||
+      digest(course.content) !== course.contentDigest) throw new Error('Invalid frozen Cup course identity.')
+  const value: unknown = JSON.parse(course.content)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid frozen Cup course.')
+  const track = value as Record<string, unknown>
+  if (track.id !== course.trackId || track.origin !== 'seeded' || !isLightingMode(track.lighting))
+    throw new Error('Invalid frozen Cup course.')
+  const settings = cupRoundRaceSettings(configuration.snapshot.roundSettings, index, track.lighting)
+  if (settings.laps > MAX_CUP_ROUND_LAPS || (track.routeKind === 'point-to-point' && settings.laps !== 1))
+    throw new Error('Unsupported verified Cup lap count.')
+  return Object.freeze({ courseId: course.trackId, contentDigest: course.contentDigest, settings: Object.freeze({ ...settings }) })
+}
+
+/** Internal contract only: callers must resolve the active published manifest,
+ * effective window and exact frozen courses on the server. Never deserialize
+ * an AttemptSource from a player request. No session is persisted here. */
+export function createCupAttempt(source: AttemptSource): CupAttempt {
+  const { userId, now, courses, physicsVersion } = source
+  const configuration = decodeWeeklyCupConfiguration(source.configuration)
+  if (configuration?.source !== 'published' ||
+      cupSnapshotRevision(configuration.snapshot) !== configuration.revision ||
+      courses.length !== configuration.snapshot.trackIds.length ||
+      !/^[0-9]{1,128}$/.test(userId) || !Number.isSafeInteger(now) || !isDigest(physicsVersion))
+    throw new Error('Invalid Cup attempt source.')
+  const { snapshot, revision } = configuration
+  const window = configuration.effectiveWindow ?? snapshot
+  if (now < window.startsAt || now >= window.endsAt) throw new Error('Cup is not active.')
+  const rounds = courses.map((course, index) => frozenRound(course, configuration, index))
+  return Object.freeze({ id: randomUUID(), userId, week: snapshot.week, revision, physicsVersion,
+    car: snapshot.car, issuedAt: now, endsAt: window.endsAt, rounds: Object.freeze(rounds) })
+}
+
+interface RoundContext {
+  readonly userId: string
+  readonly roundIndex: number
+  readonly activeWeek: number
+  readonly activeRevision: string
+  readonly physicsVersion: string
+  readonly now: number
+}
+
+/** Derive the arguments for createRaceProofSession from trusted state.
+ * The subsequent persistence layer must enforce sequential rounds, quotas,
+ * expiry, and atomic receipt writes before exposing any route. */
+export function cupRoundAuthorization(attempt: CupAttempt, context: RoundContext) {
+  const { userId, roundIndex, activeWeek, activeRevision, physicsVersion, now } = context
+  if (attempt.userId !== userId || attempt.week !== activeWeek || attempt.revision !== activeRevision ||
+      attempt.physicsVersion !== physicsVersion || !Number.isSafeInteger(now) ||
+      now < attempt.issuedAt || now >= attempt.endsAt) throw new Error('Cup attempt is no longer authorized.')
+  const round = Number.isSafeInteger(roundIndex) && roundIndex >= 0 ? attempt.rounds[roundIndex] : undefined
+  if (!round) throw new Error('Invalid Cup round index.')
+  const race: Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup'> = {
+      car: attempt.car, laps: round.settings.laps,
+      cup: { attemptId: attempt.id, revision: attempt.revision, roundIndex,
+        lighting: round.settings.lighting, weather: round.settings.weather },
+    }
+  return { trackId: digest(JSON.stringify(['weekly-cup-course', round.courseId])),
+    revision: round.contentDigest, race }
+}
