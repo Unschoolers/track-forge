@@ -331,6 +331,14 @@ it('renders the published car, event title and downloaded course rather than the
       special: 'green-harbor', trackIds: [remote.id, ...weeklyCup(week).trackIds.slice(1)] }
     const initial: AppSnapshot = { ...state([]), weeklyCupMenu: { week, status: 'ready',
       configuration: { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64), snapshot }, courses: [remote] } }
+    const loading: AppSnapshot = { ...initial, weeklyCupMenu: { week, status: 'ready',
+      configuration: { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64), snapshot },
+      courses: [], courseStatus: 'loading' } }
+    const loadingHub = createCupModal(loading, actions())
+    expect(loadingHub.querySelector('.cup-featured-title')?.textContent).toBe('Green Harbor Cup')
+    const loadingWeekly = createCupModal({ ...loading, overlay: { type: 'cup', view: 'weekly' } }, actions())
+    expect(loadingWeekly.querySelector('.cup-track-name')?.textContent).toBe('Loading course…')
+    expect(loadingWeekly.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.disabled).toBe(true)
     const hub = createCupModal(initial, actions())
     expect(hub.querySelector('.cup-featured')?.getAttribute('data-featured-car')).toBe('green')
     expect(hub.querySelector('.cup-featured-title')?.textContent).toBe('Green Harbor Cup')
