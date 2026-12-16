@@ -253,8 +253,23 @@ function createCupDestination(actions: CupMenuActions, preview: CupModalContext[
   return destination
 }
 
+function appendPendingCupSettlement(body: HTMLElement, integrity: RewardIntegrity | null | undefined): boolean {
+  const pending = integrity?.cupFinalization
+  if (!pending || (!pending.weeks.length && !pending.more)) return false
+  const notice = createUiSurface('section', 'cup-progress-card cup-settlement-notice')
+  notice.setAttribute('role', 'status')
+  const copy = element('div', 'cup-settlement-copy')
+  copy.append(element('span', 'cup-eyebrow', 'Previous Cups'),
+    element('h3', 'cup-progress-title', 'Cup rewards pending'),
+    element('p', 'cup-format-note', 'Standings are being finalized or more rewards remain to be checked. You can enter the current Cup now.'))
+  notice.append(copy)
+  body.append(notice)
+  return true
+}
+
 function appendRecentSettlement(context: CupModalContext): void {
   const { frame, rewardContext, weekId, now, actions, menu } = context
+  if (appendPendingCupSettlement(frame.body, rewardContext?.integrity)) return
   const awarded = Boolean(rewardContext?.account?.progress?.racerCards?.some(card => card.week === weekId - 7))
   appendSettlementNotice(frame.body, now, actions.racerCards, awarded, menu?.status === 'ready' ? menu.configuration : undefined)
 }
