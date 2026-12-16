@@ -1,38 +1,64 @@
-/* Race Control: one readable instrument, then the triage log and evidence rail.
- * Shared Liquid Glass controls remain optical; operational evidence stays dense. */
+/* Race Control: player impact first, investigation second, diagnostics last.
+ * Use shared optical actions; dense evidence is intentionally non-optical. */
 .admin-operations-page, .admin-operations-workspace {
   display: grid;
   gap: 1rem;
   min-width: 0;
   align-items: start;
 }
-.admin-operations-health, .admin-operations-incidents {
+.admin-production-status, .admin-operations-health, .admin-operations-incidents {
   display: grid;
-  gap: .65rem;
+  gap: .75rem;
   min-width: 0;
 }
-.admin-operations-page .admin-health-panel {
-  grid-template-columns: minmax(0, 1fr);
-  border-inline-start: 3px solid var(--tf-accent);
-}
-.admin-operations-page .admin-health-state {
-  min-width: 0;
-}
-.admin-operations-page .admin-health-metrics {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-.admin-operations-page .admin-health-metrics strong {
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-.admin-operations-page .admin-health-metrics .admin-metric:last-child strong {
-  font-size: .95rem;
-  line-height: 1.35;
-}
-.admin-operations-health > .admin-kicker, .admin-operations-incidents > .admin-kicker {
+.admin-production-status > .admin-kicker, .admin-operations-health > .admin-kicker, .admin-operations-incidents > .admin-kicker {
   margin: 0;
   font-size: .7rem;
   letter-spacing: .14em;
+}
+.admin-production-headline {
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+}
+.admin-production-headline > strong {
+  font-size: clamp(1.65rem, 4vw, 2.6rem);
+  line-height: 1.12;
+  letter-spacing: -.045em;
+}
+.admin-production-status[data-tone='attention'] .admin-production-headline > strong {
+  color: var(--tf-accent);
+}
+.admin-production-headline > p {
+  max-width: 65ch;
+  line-height: 1.5;
+}
+.admin-production-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  border-top: 1px solid var(--color-line);
+  padding-top: .85rem;
+}
+.admin-production-metric {
+  display: grid;
+  align-content: start;
+  gap: .3rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-production-metric + .admin-production-metric {
+  border-inline-start: 1px solid var(--color-line);
+  padding-inline-start: .7rem;
+}
+.admin-production-metric > strong {
+  font-size: clamp(1.85rem, 4vw, 2.8rem);
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+}
+.admin-production-metric > .admin-muted {
+  font-size: .78rem;
+  line-height: 1.4;
 }
 .admin-operations-grid {
   display: grid;
@@ -41,13 +67,13 @@
 }
 .admin-operations-service {
   display: grid;
-  gap: .35rem;
+  gap: .25rem;
   min-width: 0;
-  padding-block: .8rem;
+  padding-block: .75rem;
   border-top: 1px solid var(--color-line);
   overflow-wrap: anywhere;
 }
-.admin-operations-service-heading, .admin-incident-heading {
+.admin-operations-service-heading, .admin-incident-title {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -59,7 +85,7 @@
   font-size: .95rem;
 }
 .admin-operations-service .admin-muted, .admin-incident-state .admin-muted, .admin-incident-details .admin-muted {
-  font-size: .85rem;
+  font-size: .82rem;
   line-height: 1.5;
 }
 .admin-operations-windows {
@@ -73,22 +99,19 @@
   white-space: normal;
 }
 .admin-incident-state {
-  padding-block: .75rem;
+  padding-block: .65rem;
   min-width: 0;
-  border-block-start: 1px solid var(--color-line);
   overflow-wrap: anywhere;
 }
 .admin-incident-state-title {
   display: block;
-  font-size: clamp(1.3rem, 2.5vw, 1.75rem);
-  line-height: 1.2;
-  letter-spacing: -.035em;
+  font-size: 1.05rem;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
-.admin-incident-state[data-tone='attention'] .admin-incident-state-title {
-  color: var(--tf-accent);
-}
 .admin-incident-list {
+  display: grid;
+  gap: .65rem;
   min-width: 0;
 }
 .admin-incident-list:empty {
@@ -96,53 +119,57 @@
 }
 .admin-operations-group {
   display: grid;
-  gap: .5rem;
-  padding-block: 1rem;
-  border-top: 1px solid var(--color-line);
+  gap: .4rem;
+  padding: .8rem;
+  border-inline-start: 2px solid var(--tf-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel-raised);
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.admin-incident-title {
-  flex: 1 1 9rem;
-  min-width: 0;
 }
 .admin-incident-title h3 {
   margin-block: 0;
   line-height: 1.3;
-  letter-spacing: -.015em;
 }
-.admin-incident-title .admin-muted, .admin-incident-evidence .admin-muted {
-  font-size: .82rem;
+.admin-operations-group > p {
+  line-height: 1.5;
 }
-.admin-incident-heading > .admin-badge {
-  flex: 0 0 auto;
+.admin-incident-details, .admin-system-details, .admin-operations-diagnostics {
+  border-block-start: 1px solid var(--color-line);
+  min-width: 0;
 }
-.admin-incident-evidence {
-  font-variant-numeric: tabular-nums;
+.admin-incident-details > summary, .admin-system-details > summary, .admin-operations-diagnostics > summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.admin-incident-details > summary {
+  color: var(--tf-accent);
 }
 .admin-incident-count {
   font-weight: 650;
-  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
 }
-.admin-incident-details {
-  border-block-start: 1px solid var(--color-line);
-}
-.admin-incident-details > summary {
-  box-sizing: border-box;
-  min-height: 44px;
-  color: var(--color-text);
-  font-weight: 600;
+.admin-operations-diagnostics > summary {
+  color: var(--color-muted);
 }
 @media (min-width: 1050px) {
   .admin-operations-workspace {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   }
-  .admin-operations-page .admin-health-panel {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  .admin-production-status {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-items: center;
   }
-  .admin-operations-page .admin-health-panel > h2 { grid-column: 1; grid-row: 1; }
-  .admin-operations-page .admin-health-state { grid-column: 1; grid-row: 2; }
-  .admin-operations-page .admin-health-metrics { grid-column: 2; grid-row: 1 / span 2; }
-  .admin-operations-page .admin-health-panel > p:last-child { grid-column: 1 / -1; }
+  .admin-production-status > .admin-kicker { grid-column: 1; grid-row: 1; }
+  .admin-production-status > h2 { grid-column: 1; grid-row: 2; }
+  .admin-production-headline { grid-column: 1; grid-row: 3; }
+  .admin-production-metrics {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    border-top: 0;
+    border-inline-start: 1px solid var(--color-line);
+    padding: 0 0 0 1rem;
+  }
 }
