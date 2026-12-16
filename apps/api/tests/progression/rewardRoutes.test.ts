@@ -53,7 +53,7 @@ it('reports bounded reconciliation timings without changing reward results or CO
   const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
   vi.mocked(getConfig).mockReturnValue(config)
   vi.mocked(gameUser).mockResolvedValue('111')
-  vi.mocked(reconcilePodiumCandidates).mockResolvedValue(2)
+  vi.mocked(reconcilePodiumCandidates).mockResolvedValue({ recovered: 2, finalizingWeeks: [], more: false })
   const integrity: Awaited<ReturnType<typeof reconcileRewardEntitlements>> = {
     recovered: 1, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
     audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 4,
@@ -96,7 +96,7 @@ it('keeps a retryable entitlement error observable after attempting podium recon
   const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
   vi.mocked(getConfig).mockReturnValue(config)
   vi.mocked(gameUser).mockResolvedValue('111')
-  vi.mocked(reconcilePodiumCandidates).mockResolvedValue(0)
+  vi.mocked(reconcilePodiumCandidates).mockResolvedValue({ recovered: 0, finalizingWeeks: [], more: false })
   vi.mocked(reconcileRewardEntitlements).mockRejectedValue(new HttpError(409, 'Initialize your inventory first.'))
 
   const result = await rewardHandler('reconcile')(request({}), context)
@@ -130,4 +130,20 @@ it('logs the failing application frame and database codes without raw exceptions
   expect(details).toMatchObject({ stage: 'standings', status: 400, substatus: 1004, source: 'apps/api/src/cups/cupPodium.js:44:7' })
   expect(JSON.stringify(details)).not.toContain('private')
   expect(rewardFailureDetails(new Error('Invalid Cup result.')).reason).toBe('Invalid Cup result.')
+})
+
+it('reports finalizing Cup weeks without hiding recovered rewards or failing account reconciliation', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
+  vi.mocked(gameUser).mockResolvedValue('111')
+  const week = weeklyCupId(Date.UTC(2026, 10, 30))
+  vi.mocked(reconcilePodiumCandidates).mockResolvedValue({ recovered: 2, finalizingWeeks: [week], more: true })
+  vi.mocked(reconcileRewardEntitlements).mockResolvedValue({
+    recovered: 1, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
+    audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 4,
+    currentQuestEntitlements: 0, completedSeasonal: 0, recent: [],
+  })
+  expect(await rewardHandler('reconcile')(request({}), context)).toMatchObject({
+    status: 200, jsonBody: { recovered: 3, cupFinalization: { weeks: [week], more: true } },
+  })
 })
