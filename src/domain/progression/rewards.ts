@@ -19,6 +19,10 @@ export interface CupFinalization {
   readonly more: boolean
 }
 
+export function hasPendingCupFinalization(value: CupFinalization | undefined): boolean {
+  return Boolean(value && (value.weeks.length > 0 || value.more))
+}
+
 export interface RewardIntegrity {
   readonly cupFinalization?: CupFinalization
   readonly recovered: number
