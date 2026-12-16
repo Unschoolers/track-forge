@@ -1,0 +1,220 @@
+/* Race Control: player impact first, investigation second, diagnostics last.
+ * Use shared optical actions; dense evidence is intentionally non-optical. */
+.admin-operations-page, .admin-operations-workspace {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  align-items: start;
+}
+.admin-production-status, .admin-operations-health, .admin-operations-incidents {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+.admin-production-status > .admin-kicker, .admin-operations-health > .admin-kicker, .admin-operations-incidents > .admin-kicker {
+  margin: 0;
+  font-size: .7rem;
+  letter-spacing: .14em;
+}
+.admin-production-headline {
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+}
+.admin-production-headline > strong {
+  font-size: clamp(1.65rem, 4vw, 2.6rem);
+  line-height: 1.12;
+  letter-spacing: -.045em;
+}
+.admin-production-headline > p {
+  max-width: 65ch;
+  line-height: 1.5;
+}
+.admin-production-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  border-top: 1px solid var(--color-line);
+  padding-top: .85rem;
+}
+.admin-production-metric {
+  display: grid;
+  align-content: start;
+  gap: .3rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-production-metric + .admin-production-metric {
+  border-inline-start: 1px solid var(--color-line);
+  padding-inline-start: .7rem;
+}
+.admin-production-metric > strong {
+  font-size: clamp(1.85rem, 4vw, 2.8rem);
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+}
+.admin-production-metric > .admin-muted {
+  font-size: .78rem;
+  line-height: 1.4;
+}
+.admin-operations-grid {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+.admin-operations-service {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+  padding-block: .75rem;
+  border-top: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}
+.admin-operations-service-heading, .admin-incident-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .3rem .75rem;
+  min-width: 0;
+}
+.admin-operations-service-heading > strong {
+  font-size: .95rem;
+}
+.admin-operations-service .admin-muted, .admin-incident-state .admin-muted, .admin-incident-details .admin-muted {
+  font-size: .82rem;
+  line-height: 1.5;
+}
+.admin-operations-windows {
+  min-width: 0;
+  width: 100%;
+  max-width: 27rem;
+  box-sizing: border-box;
+}
+.admin-operations-windows .tf-menu-action {
+  min-height: 44px;
+  white-space: normal;
+}
+.admin-incident-state {
+  padding-block: .65rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-incident-state-title {
+  display: block;
+  font-size: 1.05rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.admin-incident-list {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+}
+.admin-incident-list:empty {
+  display: none;
+}
+.admin-operations-group {
+  display: grid;
+  gap: .4rem;
+  padding: .8rem;
+  border-inline-start: 2px solid var(--tf-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel-raised);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-incident-title h3 {
+  margin-block: 0;
+  line-height: 1.3;
+}
+.admin-operations-group > p {
+  line-height: 1.5;
+}
+.admin-incident-details, .admin-system-details, .admin-operations-diagnostics {
+  border-block-start: 1px solid var(--color-line);
+  min-width: 0;
+}
+.admin-incident-details > summary, .admin-system-details > summary, .admin-operations-diagnostics > summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.admin-incident-details > summary {
+  color: var(--tf-accent);
+}
+.admin-incident-count {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.admin-operations-diagnostics > summary {
+  color: var(--color-muted);
+}
+.admin-production-status[data-tone='attention'] .admin-production-headline > strong {
+  color: var(--tf-accent);
+}
+
+.admin-operations-checks, .admin-incident-occurrences {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+.admin-incident-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.admin-incident-filter {
+  display: grid;
+  gap: .3rem;
+  font-size: .82rem;
+  color: var(--color-muted);
+  min-width: 0;
+}
+.admin-incident-filter select {
+  min-height: 44px;
+  min-width: 0;
+}
+.admin-occurrence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .6rem;
+}
+.admin-occurrence, .admin-service-operation {
+  border-block-start: 1px solid var(--color-line);
+  padding-block: .6rem;
+  overflow-wrap: anywhere;
+}
+.admin-occurrence code {
+  font-size: .78rem;
+  user-select: text;
+}
+.admin-azure-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--tf-accent);
+  text-decoration: underline;
+}
+@media (min-width: 1050px) {
+  .admin-operations-workspace {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  }
+  .admin-production-status {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .admin-production-status > .admin-kicker { grid-column: 1; grid-row: 1; }
+  .admin-production-status > h2 { grid-column: 1; grid-row: 2; }
+  .admin-production-headline { grid-column: 1; grid-row: 3; }
+  .admin-production-metrics {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    border-top: 0;
+    border-inline-start: 1px solid var(--color-line);
+    padding: 0 0 0 1rem;
+  }
+}

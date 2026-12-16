@@ -1,0 +1,216 @@
+import { adminStatus } from '../adminComponents'
+import { button, createUiSurface, element } from '@/ui/dom'
+import './operations.css'
+import type { IncidentSummary } from './productionStatus'
+import { attachIncidentDetail, type DetailRequest } from './incidentDetail'
+
+const WINDOWS = ['24h', '7d', '30d'] as const
+type Window = typeof WINDOWS[number]
+const MAX_GROUPS = 25
+const UUID = /^[0-9a-f-]{36}$/i
+const CURSOR = /^[0-9a-f-]{36}:(?:all|rewards|career|authentication|verification):(?:all|degraded|informational):\d{1,3}$/i
+const STAGES = ['request', 'podium', 'standings', 'inventory', 'settlement', 'entitlements', 'authorization', 'finish', 'receipt']
+const REASONS = ['upstream-throttled', 'timeout', 'service-error']
+const HTTP_THROTTLED = 429
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid incident response.')
+  return value as Record<string, unknown>
+}
+
+function date(value: unknown) {
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw new Error('Invalid incident date.')
+  return new Date(value).toLocaleString()
+}
+
+function count(value: unknown) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid incident count.')
+  return value
+}
+
+function nonnegative(value: unknown) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('Invalid incident total.')
+  return value
+}
+
+function decodeGroup(value: unknown) {
+  const row = record(value)
+  if (typeof row.operation !== 'string' || !row.operation || row.operation.length > 80 || row.severity !== 'attention') {
+    throw new Error('Invalid incident group.')
+  }
+  const code = count(row.code)
+  const observed = count(row.observed)
+  const estimated = count(row.estimated)
+  if (estimated < observed) throw new Error('Invalid incident count.')
+  return { operation: row.operation, code, observed, estimated, firstSeen: date(row.firstSeen), lastSeen: date(row.lastSeen),
+    reference: typeof row.reference === 'string' && UUID.test(row.reference) ? row.reference : undefined,
+    classification: row.classification === 'degraded' ? 'degraded' : 'informational',
+    stage: STAGES.find(stage => stage === row.stage) ?? 'unknown', reason: REASONS.find(reason => reason === row.reason) ?? 'unknown' }
+}
+
+function decodeFeed(value: unknown, window: Window) {
+  const data = record(value)
+  if (data.schemaVersion !== 1 || data.window !== window) throw new Error('Invalid incident response.')
+  if (data.status === 'unavailable') return { status: 'unavailable' as const, reason: data.reason }
+  if (data.status !== 'available') throw new Error('Invalid incident status.')
+  const evidence = record(data.evidence)
+  if (!Array.isArray(evidence.groups) || evidence.groups.length > MAX_GROUPS || typeof evidence.truncated !== 'boolean') {
+    throw new Error('Invalid incident evidence.')
+  }
+  const summary = evidence.summary === undefined ? undefined : record(evidence.summary)
+  const groups = evidence.groups.map(decodeGroup)
+  const nextCursor = evidence.nextCursor
+  if (nextCursor !== undefined && (typeof nextCursor !== 'string' || !CURSOR.test(nextCursor))) throw new Error('Invalid incident cursor.')
+  return { status: 'available' as const, groups, truncated: evidence.truncated, nextCursor,
+    matchingGroups: evidence.matchingGroups === undefined ? groups.length : nonnegative(evidence.matchingGroups),
+    totalGroups: summary ? nonnegative(summary.groups) : groups.length,
+    totalEstimated: summary ? nonnegative(summary.estimated) : groups.reduce((sum, row) => sum + row.estimated, 0),
+    from: date(data.from), to: date(data.to) }
+}
+
+const WINDOW_LABELS: Record<Window, string> = { '24h': '24 hours', '7d': '7 days', '30d': '30 days' }
+
+const OPERATION_TITLES: Record<string, string> = {
+  'Reward reconciliation': 'Reward processing',
+  'Reward acceptance': 'Reward claim',
+  'Career authorization': 'Starting a Career race',
+  'Career finish': 'Saving Career race results',
+}
+
+function monitoringAdvice(reason: unknown): string {
+  if (reason === 'monitoring-not-configured') return 'Connect production monitoring to see recent failures. Player impact is unknown.'
+  if (reason === 'monitoring-busy') return 'A monitoring request is already running. Refresh to retry.'
+  return 'Check the monitoring connection and refresh. Player impact is unknown.'
+}
+
+function incidentDescription(operation: string): string {
+  if (operation.startsWith('Reward')) return 'Reward requests failed. Whether rewards were ultimately delivered is unknown.'
+  if (operation.startsWith('Career')) return 'Career requests failed. Whether race progress was ultimately saved is unknown.'
+  return 'Requests failed. The effect on players has not been established.'
+}
+
+function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest | undefined, current: () => boolean) {
+  const item = createUiSurface('article', 'admin-operations-group', 'dense')
+  const title = element('div', 'admin-incident-title')
+  const symptom = row.code === HTTP_THROTTLED ? 'Request throttled' : 'Server request failed'
+  title.append(element('h3', '', OPERATION_TITLES[row.operation] ?? row.operation), adminStatus(symptom, row.classification === 'degraded' ? 'attention' : 'neutral'))
+  item.append(title, element('p', '', incidentDescription(row.operation)),
+    element('p', 'admin-muted', `Last observed ${row.lastSeen}`))
+  const details = element('details', 'admin-incident-details')
+  details.append(element('summary', '', 'Investigate'),
+    element('p', '', `${row.operation} · HTTP ${row.code} · ${row.classification}`),
+    element('p', 'admin-incident-count', `${row.observed} observed · ${row.estimated} estimated requests`),
+    element('p', 'admin-muted', `First observed ${row.firstSeen}`),
+    element('p', 'admin-muted', row.stage === 'unknown' ? 'HTTP symptom only. Failure stage, root cause and affected players are not established.' : `Recorded stage: ${row.stage} · Reason: ${row.reason}. Root cause and affected players are not established.`),
+    element('p', '', 'Next step: compare the operation and observation time with production logs before retrying or changing rewards.'))
+  if (request && row.reference) attachIncidentDetail(details, row.reference, request, { operation: row.operation, code: row.code, observed: row.observed, estimated: row.estimated, firstSeen: row.firstSeen, lastSeen: row.lastSeen, stage: row.stage, reason: row.reason }, current)
+  item.append(details)
+  return item
+}
+
+function setFeedState(state: HTMLElement, headline: string, detail: string, tone: 'neutral' | 'attention') {
+  state.dataset.tone = tone
+  state.replaceChildren(element('strong', 'admin-incident-state-title', headline), element('p', 'admin-muted', detail))
+}
+
+function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, rows: HTMLElement, request: DetailRequest | undefined, current: () => boolean) {
+  if (data.status === 'unavailable') {
+    setFeedState(state, 'Monitoring unavailable', monitoringAdvice(data.reason), 'attention')
+    return
+  }
+  const period = `${data.from} – ${data.to} (local time)`
+  if (!data.groups.length) {
+    setFeedState(state, 'No matching failures observed', `${period}. ${data.truncated ? 'Snapshot capped; more groups may exist. ' : ''}This does not establish service health.`, 'neutral')
+    return
+  }
+  const countLabel = data.matchingGroups === 1 ? 'failure group' : 'failure groups'
+  const shown = data.truncated ? 'Snapshot limit reached; more results exist.' : data.nextCursor ? 'More matching groups available.' : 'End of matching groups.'
+  setFeedState(state, `${data.matchingGroups} ${countLabel} observed`, `${period}. ${shown}`, 'attention')
+  rows.replaceChildren(...data.groups.map(row => incidentRow(row, request, current)))
+}
+
+function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): IncidentSummary {
+  const windowLabel = WINDOW_LABELS[window]
+  if (data.status === 'unavailable') return { status: 'unavailable', windowLabel }
+  const estimated = data.totalEstimated
+  if (!Number.isSafeInteger(estimated)) throw new Error('Invalid total estimate.')
+  return { status: 'available', windowLabel, groups: data.totalGroups, estimated, truncated: data.truncated }
+}
+
+function filterSelect(label: string, entries: readonly (readonly [string, string])[]) {
+  const root = element('label', 'admin-incident-filter', label)
+  const select = element('select', 'admin-announcement-input')
+  for (const [value, title] of entries) {
+    const option = element('option', '', title)
+    option.value = value
+    select.append(option)
+  }
+  root.append(select)
+  return { root, select }
+}
+
+export function createIncidentFeed(request: DetailRequest, isCurrent: () => boolean, onSummary?: (summary: IncidentSummary) => void,
+  detailRequest?: DetailRequest) {
+  const panel = createUiSurface('section', 'admin-case admin-operations-incidents', 'dense')
+  const filter = createUiSurface('div', 'admin-category admin-operations-windows')
+  filter.setAttribute('role', 'group')
+  filter.setAttribute('aria-label', 'Observation window')
+  const service = filterSelect('Service', [['all', 'All services'], ['rewards', 'Rewards & Cup'], ['career', 'Career'], ['authentication', 'Authentication'], ['verification', 'Verification']])
+  const severity = filterSelect('Severity', [['all', 'All observations'], ['degraded', 'Degraded'], ['informational', 'Informational']])
+  const options = element('div', 'admin-incident-filters')
+  options.append(service.root, severity.root)
+  const state = element('div', 'admin-incident-state')
+  state.setAttribute('role', 'status')
+  const rows = element('div', 'admin-incident-list')
+  const pagination = element('div', 'admin-actions')
+  let pending = false
+  let selectedWindow: Window = '24h'
+  const controls = WINDOWS.map(window => button(WINDOW_LABELS[window], `admin-incidents-${window}`,
+    () => { void load(window) }, 'tf-menu-action'))
+  filter.append(...controls)
+  service.select.addEventListener('change', () => { void load(selectedWindow) })
+  severity.select.addEventListener('change', () => { void load(selectedWindow) })
+  panel.append(element('p', 'admin-kicker', 'INCIDENT LOG'), element('h2', '', 'What needs your attention'), filter, options, state, rows, pagination)
+  function setBusy(busy: boolean) {
+    pending = busy
+    service.select.disabled = severity.select.disabled = busy
+    for (const [index, control] of controls.entries()) {
+      control.disabled = busy
+      control.setAttribute('aria-pressed', String(WINDOWS[index] === selectedWindow))
+    }
+  }
+  function query(window: Window, cursor?: string) {
+    return { window, ...(service.select.value !== 'all' ? { service: service.select.value } : {}),
+      ...(severity.select.value !== 'all' ? { severity: severity.select.value } : {}), ...(cursor ? { cursor } : {}) }
+  }
+  function showPages(data: ReturnType<typeof decodeFeed>, cursor?: string) {
+    if (data.status !== 'available') return
+    if (cursor) pagination.append(button('First page', 'admin-incidents-first', () => { void load(selectedWindow) }, 'tf-menu-action'))
+    if (data.nextCursor) pagination.append(button('Next page', 'admin-incidents-next', () => { void load(selectedWindow, data.nextCursor) }, 'tf-menu-action'))
+  }
+  async function load(window: Window, cursor?: string) {
+    if (pending || !isCurrent()) return
+    selectedWindow = window
+    setBusy(true)
+    onSummary?.({ status: 'loading', windowLabel: WINDOW_LABELS[window] })
+    setFeedState(state, 'Loading observations…', 'Reading production monitoring.', 'neutral')
+    rows.replaceChildren()
+    pagination.replaceChildren()
+    try {
+      const data = decodeFeed(await request(query(window, cursor)), window)
+      if (!isCurrent()) return
+      onSummary?.(summarizeFeed(data, window))
+      renderFeed(data, state, rows, detailRequest, isCurrent)
+      showPages(data, cursor)
+    } catch {
+      if (isCurrent()) {
+        onSummary?.({ status: 'unavailable', windowLabel: WINDOW_LABELS[window] })
+        setFeedState(state, 'Incident observations unavailable', 'Refresh to retry or restart the expired page.', 'attention')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  void load('24h')
+  return panel
+}
