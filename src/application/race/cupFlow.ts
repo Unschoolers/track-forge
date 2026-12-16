@@ -35,6 +35,17 @@ interface CupPublicationRequest {
 
 type ReadyWeeklyMenu = Extract<NonNullable<AppSnapshot['weeklyCupMenu']>, { status: 'ready' }>
 const MENU_FRESH_MS = 30_000
+function sameMenuPresentation(previous: AppSnapshot['weeklyCupMenu'], next: NonNullable<AppSnapshot['weeklyCupMenu']>): boolean {
+  if (!previous || previous.week !== next.week || previous.status !== next.status) return false
+  if (previous.status !== 'ready' || next.status !== 'ready') return true
+  const before = previous.configuration.effectiveWindow ?? previous.configuration.snapshot
+  const after = next.configuration.effectiveWindow ?? next.configuration.snapshot
+  return previous.configuration.revision === next.configuration.revision &&
+    previous.configuration.displayTitle === next.configuration.displayTitle &&
+    before.startsAt === after.startsAt && before.endsAt === after.endsAt &&
+    previous.courses === next.courses && previous.courseStatus === next.courseStatus && previous.rank === next.rank
+}
+
 interface WeeklyMenuRequest {
   readonly owner: string
   readonly cloud: CloudProgressPort
@@ -160,7 +171,7 @@ break
   }
 
   private menuFromConfiguration(configuration: WeeklyCupConfiguration, previous?: ReadyWeeklyMenu): ReadyWeeklyMenu {
-    const sameRevision = previous?.configuration.revision === configuration.revision
+    const sameRevision = previous !== undefined && previous.configuration.revision === configuration.revision
     const courses = sameRevision ? previous.courses : []
     const pending = configuration.snapshot.trackIds.some(id => isRemoteCupCourseId(id) && !courses.some(course => course.id === id))
     return { week: configuration.snapshot.week, status: 'ready', configuration, courses,
@@ -169,7 +180,8 @@ break
   }
 
   private publishWeeklyMenu(menu: NonNullable<AppSnapshot['weeklyCupMenu']>): void {
-    if (this.state.mode === 'home') this.update({ ...this.state, weeklyCupMenu: menu })
+    if (this.state.mode !== 'home' || sameMenuPresentation(this.state.weeklyCupMenu, menu)) return
+    this.update({ ...this.state, weeklyCupMenu: menu })
   }
 
   private async refreshWeeklyMenu(background = false, preload = false): Promise<void> {
