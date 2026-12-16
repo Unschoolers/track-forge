@@ -122,7 +122,8 @@ export class CupPracticeFlow {
     if (!track) throw new Error('Practice course missing.')
     const car = run.definition.configuration.snapshot.car
     const tuning = playerTuningForBuild(car, this.state.preferences.playerBuilds?.[car])
-    const settings = cupRoundRaceSettings(run.definition.configuration.snapshot.roundSettings, run.index, track.lighting)
+    const roundSettings = run.definition.configuration.snapshot.roundSettings
+    const settings = roundSettings ? cupRoundRaceSettings(roundSettings, run.index, track.lighting) : { laps: 1 }
     this.dependencies.race.start(track, { car, difficulty: 'normal', ...settings, mode: 'time-trial',
       cupPractice: true, weeklyGhost: null, gridPositions: [0, 1, 2, 3], ...(tuning ? { playerTuning: tuning } : {}) })
     this.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },

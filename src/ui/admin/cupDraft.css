@@ -35,3 +35,9 @@
 .admin-cup-wizard-heading { margin: 0; font-size: 1.35rem; }
 .admin-cup-wizard-navigation { justify-content: space-between; border-top: 1px solid var(--color-line); padding-top: .85rem; }
 .admin-cup-wizard-navigation .tf-menu-action--primary { margin-inline-start: auto; }
+
+.admin-cup-lineup, .admin-cup-round-list, .admin-cup-round-card { display: grid; gap: .75rem; min-width: 0; }
+.admin-cup-round-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.admin-cup-round-settings select { min-width: 0; width: 100%; }
+.admin-cup-track-order small { grid-column: 2; }
+@media (max-width: 380px) { .admin-cup-round-settings { grid-template-columns: 1fr; } }

@@ -921,7 +921,8 @@ case 'cup-discard-publication': {
       car: cup.car,
       ...(playerTuning ? { playerTuning } : {}),
       difficulty: cup.difficulty,
-      ...cupRoundRaceSettings(cup.weeklyConfiguration?.snapshot.roundSettings, cup.index, track.lighting),
+      ...(cup.weeklyConfiguration?.snapshot.roundSettings
+        ? cupRoundRaceSettings(cup.weeklyConfiguration.snapshot.roundSettings, cup.index, track.lighting) : { laps: 1 }),
 
       mode: cup.solo ? 'time-trial' : 'normal',
       ...(cup.solo ? { weeklyGhost: cup.leaderGhost?.rounds[cup.index]?.replay ?? null,

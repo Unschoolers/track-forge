@@ -1,0 +1,138 @@
+import { MAX_CUP_ROUNDS, moveCupTrack, removeCupTrack } from '@/domain/race/cupLineup'
+import { type CupRoundSettings, decodeCupRoundSettings } from '@/domain/race/cupRoundSettings'
+import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
+import { LIGHTING_MODES } from '@/domain/race/ghostRaceConditions'
+import { WEATHER_IDS, WEATHER_DEFINITIONS } from '@/domain/race/weather'
+import { button, createUiSurface, element } from '@/ui/dom'
+
+interface Round {
+  file: HTMLInputElement
+  laps: HTMLSelectElement
+  lighting: HTMLSelectElement
+  weather: HTMLSelectElement
+  frozen?: string
+  name?: string
+}
+function select(label: string, options: readonly (readonly [string, string])[], changed: () => void) {
+  const control = element('select', 'admin-announcement-input')
+  control.setAttribute('aria-label', label)
+  for (const [value, title] of options) {
+    const option = element('option', '', title)
+    option.value = value
+    control.append(option)
+  }
+  control.addEventListener('change', changed)
+  return control
+}
+function field(label: string, control: HTMLElement) {
+  const wrapper = element('label', 'admin-announcement-field', label)
+  wrapper.append(control)
+  return wrapper
+}
+function createRound(changed: () => void, settings?: CupRoundSettings): Round {
+  const file = element('input', 'admin-announcement-input')
+  file.type = 'file'
+  file.accept = '.json,.trackforge'
+  file.addEventListener('change', changed)
+  const laps = select('Laps', RACE_LAP_COUNTS.map(count => [String(count), String(count)] as const), changed)
+  const lighting = select('Lighting', LIGHTING_MODES.map(mode => [mode, mode === 'day' ? 'Day' : 'Night'] as const), changed)
+  const weather = select('Weather', WEATHER_IDS.map(id => [id, WEATHER_DEFINITIONS[id].label] as const), changed)
+  laps.value = String(settings?.laps ?? 1)
+  lighting.value = settings?.lighting ?? 'day'
+  weather.value = settings?.weather ?? 'clear'
+  return { file, laps, lighting, weather }
+}
+const MAX_DRAFT_BYTES = 1_500_000
+
+export function createCupRoundEditor(changed: () => void) {
+  let rounds = Array.from({ length: 3 }, () => createRound(changed))
+  let busy = false
+  const root = element('div', 'admin-cup-lineup')
+  const count = element('p', 'admin-muted')
+  const list = element('div', 'admin-cup-round-list')
+  const add = button('+ Add round', 'admin-cup-add-round', () => {
+    if (busy || rounds.length >= MAX_CUP_ROUNDS) return
+    rounds.push(createRound(changed))
+    update()
+  }, 'tf-menu-action')
+  const status = element('p', 'admin-muted')
+  const clear = button('Start a new lineup', 'admin-cup-clear-reused', () => reset(), 'tf-menu-action')
+  root.append(count, status, list, add, clear)
+  function update() { changed(); render() }
+  function move(index: number, direction: -1 | 1) {
+    const next = moveCupTrack(rounds, index, direction)
+    if (busy || !next) return
+    rounds = next
+    update()
+  }
+  function remove(index: number) {
+    const next = removeCupTrack(rounds, index)
+    if (busy || rounds.length <= 1 || !next) return
+    rounds = next
+    update()
+  }
+  function renderRound(round: Round, index: number) {
+    const card = createUiSurface('section', 'admin-cup-round-card', 'dense')
+    card.append(element('p', 'admin-kicker', `ROUND ${index + 1}`))
+    const track = field('Track Forge export', round.file)
+    if (round.frozen !== undefined) {
+      card.append(element('strong', '', round.name ?? 'Frozen track'))
+      track.hidden = true
+    }
+    card.append(track)
+    const settings = element('div', 'admin-cup-round-settings')
+    settings.append(field('Laps', round.laps), field('Lighting', round.lighting), field('Weather', round.weather))
+    const actions = element('div', 'admin-actions')
+    const up = button('Move up', `admin-cup-round-up-${index}`, () => move(index, -1), 'tf-menu-action')
+    const down = button('Move down', `admin-cup-round-down-${index}`, () => move(index, 1), 'tf-menu-action')
+    const discard = button('Remove', `admin-cup-round-remove-${index}`, () => remove(index), 'tf-menu-action')
+    up.disabled = busy || index === 0
+    down.disabled = busy || index === rounds.length - 1
+    discard.disabled = busy || rounds.length <= 1
+    for (const input of [round.file, round.laps, round.lighting, round.weather]) input.disabled = busy
+    actions.append(up, down, discard)
+    card.append(settings, actions)
+    return card
+  }
+  function render() {
+    count.textContent = `${rounds.length} of ${MAX_CUP_ROUNDS} rounds · individual race conditions`
+    list.replaceChildren(...rounds.map(renderRound))
+    add.disabled = busy || rounds.length >= MAX_CUP_ROUNDS
+    clear.disabled = busy
+    clear.hidden = !rounds.some(round => round.frozen !== undefined)
+  }
+  function reset() {
+    rounds = Array.from({ length: 3 }, () => createRound(changed))
+    status.textContent = ''
+    update()
+  }
+  function loadFrozen(exports: readonly string[], names: readonly string[], settings?: readonly CupRoundSettings[]) {
+    rounds = exports.map((content, index) => ({ ...createRound(changed, settings?.[index]), frozen: content, name: names[index] }))
+    status.textContent = `Reusing frozen rounds: ${names.join(' · ')}${settings ? '' : '. Review race conditions: legacy rounds used their original track lighting.'}`
+    update()
+  }
+  function validate(): string | undefined {
+    return rounds.some(round => round.frozen === undefined && !round.file.files?.[0]) ? 'Choose a track export for each round.' : undefined
+  }
+  async function read() {
+    const problem = validate()
+    if (problem) throw new Error(problem)
+    const settings = decodeCupRoundSettings(rounds.map(round => ({
+      laps: Number(round.laps.value), lighting: round.lighting.value, weather: round.weather.value,
+    })), rounds.length)
+    if (!settings) throw new Error('Invalid race conditions.')
+    const tracks = await Promise.all(rounds.map(round => {
+      if (round.frozen !== undefined) return round.frozen
+      const file = round.file.files?.[0]
+      if (!file || file.size > MAX_DRAFT_BYTES) throw new Error('Track export exceeds the upload limit.')
+      return file.text()
+    }))
+    if (new TextEncoder().encode(JSON.stringify({ tracks, roundSettings: settings })).length > MAX_DRAFT_BYTES)
+      throw new Error('The combined track exports exceed 1.5 MB.')
+    return { tracks, roundSettings: settings }
+  }
+  render()
+  return { root, validate, read, loadFrozen, reset,
+    hasFrozen: () => rounds.some(round => round.frozen !== undefined),
+    setBusy(value: boolean) { busy = value; render() } }
+}
