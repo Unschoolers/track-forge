@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { adminPublicationReadiness, mutateCupPublication } from '../../../src/admin/cups/adminCupPublicationActions.js'
 import { readCupDraft, type CupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
 import { previewCupPublication } from '../../../src/admin/cups/adminCupPublicationPreview.js'
+import { readDraftCertification } from '../../../src/admin/cups/adminCupCertification.js'
 import { readCupPracticeReceipt } from '../../../src/admin/cups/adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
@@ -9,6 +10,7 @@ import { weeklyCup, WEEKLY_CUP_START } from '../../../../../src/domain/race/cupL
 
 vi.mock('../../../src/admin/cups/adminCupDrafts.js', () => ({ readCupDraft: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublicationPreview.js', () => ({ previewCupPublication: vi.fn() }))
+vi.mock('../../../src/admin/cups/adminCupCertification.js', () => ({ readDraftCertification: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPracticeReceipt.js', () => ({ readCupPracticeReceipt: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublication.js', () => ({ publishCupDraft: vi.fn(), cancelScheduledCup: vi.fn() }))
 
@@ -21,6 +23,8 @@ const preview = { draftId: draft.id, configuration: { schemaVersion: 1 as const,
   target: { status: 'future' as const }, rounds, practiceRequired: true as const, publicationAvailable: false as const }
 const receipt = { draftId: draft.id, revision, courseDigests: rounds.map(round => round.contentDigest),
   roundTimesMs: [1000, 1000, 1000], recordedAt: 1, replayDigest: 'd'.repeat(64) }
+const certification = { physicsVersion: 'e'.repeat(64), complete: true, courseDigests: receipt.courseDigests,
+  rounds: rounds.map(() => ({ timeMicros: 1_000_000, verificationMs: 100, ticks: 60, proofBytes: 100 })) }
 const policy = { github: '4031.1', play: '1250600' }
 const confirmation = { releasePolicy: policy, releaseVerified: true }
 beforeEach(() => {
@@ -29,14 +33,17 @@ beforeEach(() => {
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', policy.play)
   vi.mocked(previewCupPublication).mockResolvedValue(preview)
   vi.mocked(readCupPracticeReceipt).mockResolvedValue(receipt)
+  vi.mocked(readDraftCertification).mockResolvedValue(certification)
   vi.mocked(readCupDraft).mockResolvedValue(draft)
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
 
-it('reports ready only with the exact practice receipt, an eligible target and enforced floors', async () => {
+it('reports ready only with all certificates, an eligible target and enforced floors', async () => {
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: true, practiceRecorded: true, releasePolicy: policy })
-  vi.mocked(readCupPracticeReceipt).mockResolvedValueOnce({ ...receipt, courseDigests: ['wrong'] })
-  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: false, practiceRecorded: false })
+  vi.mocked(readDraftCertification).mockResolvedValueOnce({ ...certification, complete: false, rounds: [null, ...certification.rounds.slice(1)] })
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: false, practiceRecorded: true })
+  vi.mocked(readCupPracticeReceipt).mockResolvedValueOnce(null)
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: true, practiceRecorded: false })
   vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, target: { status: 'locked', expectedRevision: revision } })
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: false, practiceRecorded: true })
   vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '')

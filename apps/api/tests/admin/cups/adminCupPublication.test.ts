@@ -3,14 +3,14 @@ import { weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupDraftRevision, type CupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
 import { snapshotFromDraft } from '../../../src/admin/cups/adminCupPublicationPreview.js'
 import { cupSnapshotRevision, historicalCupManifest } from '../../../src/cups/historicalCupManifest.js'
-import { readCupPracticeReceipt } from '../../../src/admin/cups/adminCupPracticeReceipt.js'
+import { readDraftCertification } from '../../../src/admin/cups/adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../../src/cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, readCupManifest, replaceOpenCupManifest } from '../../../src/cups/weeklyCupManifestStore.js'
 import { publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import { digest } from '../../../src/tracks/trackBackup.js'
 
-vi.mock('../../../src/admin/cups/adminCupPracticeReceipt.js', () => ({ readCupPracticeReceipt: vi.fn() }))
+vi.mock('../../../src/admin/cups/adminCupCertification.js', () => ({ readDraftCertification: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupCourseStore.js', () => ({ readRemoteCupCourse: vi.fn(), storeDraftCupCourses: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ createFutureCupManifest: vi.fn(), readCupManifest: vi.fn(), replaceOpenCupManifest: vi.fn() }))
 
@@ -25,15 +25,15 @@ const revision = cupSnapshotRevision(snapshot)
 const before = snapshot.startsAt - 86400000
 const active = snapshot.startsAt + 1000
 const body = { confirmed: draft.id, revision, expectedRevision: null }
-const receipt = { draftId: draft.id, revision, courseDigests: definition.trackIds.map(digest),
-  recordedAt: before, roundTimesMs: [20000, 20000, 20000], replayDigest: digest('replay') }
+const certification = { physicsVersion: digest('physics'), complete: true, courseDigests: definition.trackIds.map(digest),
+  rounds: definition.trackIds.map(() => ({ timeMicros: 20_000_000, verificationMs: 100, ticks: 1200, proofBytes: 100 })) }
 const previous = { ...historicalCupManifest(snapshot.week), admission: 'open' as const, _etag: '1' }
 const selected = { ...previous, snapshot, revision }
 
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(readCupManifest).mockResolvedValue(undefined)
-  vi.mocked(readCupPracticeReceipt).mockResolvedValue(receipt)
+  vi.mocked(readDraftCertification).mockResolvedValue(certification)
   vi.mocked(readRemoteCupCourse).mockImplementation(async (_config, trackId) => ({
     trackId, content: trackId, contentDigest: digest(trackId),
   }))
@@ -52,15 +52,24 @@ it('commits a future manifest only after exact practice and all immutable course
 
 it('rejects missing practice and mismatched confirmations before any writes', async () => {
   await expect(publishCupDraft(config, draft, { ...body, confirmed: 'wrong' }, () => before)).rejects.toMatchObject({ status: 409 })
-  vi.mocked(readCupPracticeReceipt).mockResolvedValueOnce(null)
+  vi.mocked(readDraftCertification).mockResolvedValueOnce({ ...certification, complete: false, rounds: [null, ...certification.rounds.slice(1)] })
   await expect(publishCupDraft(config, draft, body, () => before)).rejects.toMatchObject({ status: 409 })
   expect(storeDraftCupCourses).not.toHaveBeenCalled()
   expect(createFutureCupManifest).not.toHaveBeenCalled()
 })
 
-it('does not activate a manifest if a persisted course differs from the practiced bytes', async () => {
+it('rejects stale certification digests with a conflict and never activates the manifest', async () => {
+  vi.mocked(readDraftCertification).mockResolvedValueOnce({ ...certification,
+    courseDigests: [digest('stale course'), ...certification.courseDigests.slice(1)] })
+  await expect(publishCupDraft(config, draft, body, () => before)).rejects.toMatchObject({
+    status: 409, message: 'Stored Cup course differs from certified content. Refresh certification.',
+  })
+  expect(createFutureCupManifest).not.toHaveBeenCalled()
+})
+
+it('fails closed if a course disappears after its publication write', async () => {
   vi.mocked(readRemoteCupCourse).mockResolvedValueOnce(undefined)
-  await expect(publishCupDraft(config, draft, body, () => before)).rejects.toThrow('Stored Cup course differs')
+  await expect(publishCupDraft(config, draft, body, () => before)).rejects.toThrow('Stored Cup course missing')
   expect(createFutureCupManifest).not.toHaveBeenCalled()
 })
 

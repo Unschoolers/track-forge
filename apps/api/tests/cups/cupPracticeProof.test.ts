@@ -96,3 +96,26 @@ it('distinguishes invalid replay from infrastructure failure', async () => {
   expect(await f.service.submit(ref, raw, now + 1000)).toEqual({ status: 'rejected' })
   expect(f.verify).toHaveBeenCalledOnce()
 })
+
+it('reuses a certified slot without spending quota even if issuance raced with certification', async () => {
+  const f = fixture()
+  await f.service.start(draftId, session, content)
+  await f.service.submit(ref, raw, now + 1000)
+  const retry = { ...session, sessionId: '33333333-3333-4333-8333-333333333333',
+    issuedAt: now + 2000, expiresAt: session.expiresAt + 2000 }
+  expect(await f.service.start(draftId, retry, content)).toMatchObject({ status: 'verified', timeMicros: 120_000 })
+  expect(f.row()?.issuedCount).toBe(1)
+  expect(f.row()?.session.sessionId).toBe(session.sessionId)
+  expect(f.verify).toHaveBeenCalledOnce()
+})
+
+it('issues a new session if the physics digest changed', async () => {
+  const f = fixture()
+  await f.service.start(draftId, session, content)
+  await f.service.submit(ref, raw, now + 1000)
+  const retry = { ...session, sessionId: '33333333-3333-4333-8333-333333333333',
+    physicsVersion: digest('new physics'), issuedAt: now + 2000, expiresAt: session.expiresAt + 2000 }
+  expect(await f.service.start(draftId, retry, content)).toMatchObject({ status: 'issued' })
+  expect(f.row()?.issuedCount).toBe(2)
+  expect(f.row()?.session.physicsVersion).toBe(retry.physicsVersion)
+})

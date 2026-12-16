@@ -5,7 +5,7 @@ import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
 import type { CupDraft } from './adminCupDrafts.js'
 import { snapshotFromDraft } from './adminCupPublicationPreview.js'
-import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
+import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, readCupManifest, replaceOpenCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { isDigest } from '../../tracks/trackBackup.js'
@@ -33,8 +33,9 @@ async function assertTarget(config: ApiConfig, week: number, expected: string | 
 async function assertStoredCourses(config: ApiConfig, ids: readonly string[], digests: readonly string[]) {
   for (const [index, id] of ids.entries()) {
     const stored = await readRemoteCupCourse(config, id)
-    if (!stored || stored.contentDigest !== digests[index])
-      throw new Error('Stored Cup course differs from practiced content.')
+    if (!stored) throw new Error('Stored Cup course missing after publication write.')
+    if (stored.contentDigest !== digests[index])
+      throw new HttpError(HTTP_STATUS.conflict, 'Stored Cup course differs from certified content. Refresh certification.')
   }
 }
 
@@ -48,11 +49,11 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
   if (body.confirmed !== draft.id || body.revision !== revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact validated draft and configuration revision.')
   await assertTarget(config, snapshot.week, expected, clock())
-  const receipt = await readCupPracticeReceipt(config, draft)
-  if (!receipt || receipt.revision !== revision || receipt.draftId !== draft.id)
-    throw new HttpError(HTTP_STATUS.conflict, 'Complete private practice for this exact draft first.')
+  const certification = await readDraftCertification(config, draft)
+  if (!certification.complete)
+    throw new HttpError(HTTP_STATUS.conflict, 'Server-certify every round of this exact draft first.')
   await storeDraftCupCourses(config, draft)
-  await assertStoredCourses(config, snapshot.trackIds, receipt.courseDigests)
+  await assertStoredCourses(config, snapshot.trackIds, certification.courseDigests)
   const now = clock()
   await assertTarget(config, snapshot.week, expected, now)
   return expected === null ? createFutureCupManifest(config, snapshot, now) :

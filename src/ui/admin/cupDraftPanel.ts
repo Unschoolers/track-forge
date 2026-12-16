@@ -343,12 +343,13 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   const { state, request, current, status, run, load } = context
   const detail = draftDetails(row)
   detail.dataset.date = row.definition.date
-  const readiness = element('p', 'admin-cup-readiness', `${row.tracks.length} frozen exports validated · practice: not checked`)
+  const readiness = element('p', 'admin-cup-readiness', `${row.tracks.length} frozen exports validated · certification: not checked`)
+  const legacyPractice = element('p', 'admin-muted', 'Legacy practice: not checked (optional).')
   const draftId = element('input', 'admin-announcement-input')
   draftId.value = row.id
   draftId.readOnly = true
   draftId.addEventListener('focus', () => draftId.select())
-  detail.append(readiness, element('p', 'admin-muted', 'To test this Cup, copy the ID below, open Championship → Admin · Cup practice in the game, complete all rounds and save the practice receipt. No track downloads or imports are needed.'), field('Private draft ID', draftId))
+  detail.append(readiness, legacyPractice, element('p', 'admin-muted', 'To test this Cup, copy the ID below, open Championship → Admin · Cup practice in the game, select Certify Cup, then verify every round. Reopen the same ID to resume. No track downloads or imports are needed.'), field('Private draft ID', draftId))
   const actions = element('div', 'admin-actions')
   const copyStatus = element('p', 'admin-muted')
   copyStatus.setAttribute('role', 'status')
@@ -387,19 +388,18 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
     if (current()) {
       const result = publicationPreview(value, row.id, body => applyCupPublication(context, body))
       preflight.replaceChildren(result)
-      if (value && typeof value === 'object' && 'practiceRecorded' in value)
-        readiness.textContent = value.practiceRecorded === true ? `${row.tracks.length} frozen rounds · practice recorded` : `${row.tracks.length} frozen exports validated · practice: not recorded`
+      readiness.textContent = `${row.tracks.length} frozen exports validated · certification: see preflight below`
     }
   }) }, 'tf-menu-action'))
-  actions.append(button('Check practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
+  actions.append(button('Check legacy practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
     const value = await request({ action: 'practice-receipt', id: row.id })
     if (!current()) return
     if (!value || typeof value !== 'object' || !('receipt' in value)) throw new Error('Invalid practice receipt response.')
-    if (value.receipt === null) { readiness.textContent = `${row.tracks.length} frozen exports validated · practice: not recorded`; return }
+    if (value.receipt === null) { legacyPractice.textContent = 'Legacy practice: not recorded (optional).'; return }
     if (typeof value.receipt !== 'object' || !('draftId' in value.receipt) || value.receipt.draftId !== row.id ||
         !('recordedAt' in value.receipt) || typeof value.receipt.recordedAt !== 'number' || !Number.isFinite(value.receipt.recordedAt))
       throw new Error('Invalid practice receipt response.')
-    readiness.textContent = `${row.tracks.length} frozen rounds · practice recorded ${new Date(value.receipt.recordedAt).toLocaleString()}`
+    legacyPractice.textContent = `Legacy practice: recorded ${new Date(value.receipt.recordedAt).toLocaleString()} (not server-certified).`
   }) }, 'tf-menu-action'))
   detail.append(actions, copyStatus, preflight, exports)
   return detail

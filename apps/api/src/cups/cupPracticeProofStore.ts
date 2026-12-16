@@ -4,51 +4,19 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
-import { HTTP_STATUS } from '../http/httpStatus.js'
+import { certificateDocument, type PracticeCertificateDocument } from './cupPracticeCertificate.js'
+import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { validSetup, MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 
-const JOB_ID = 'cup-practice-proof-v1'
+import { JOB_ID, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofTypes.js'
+export type { PracticeProofJob, PracticeProofRef, PracticeProofStore, PracticeProofSubmission, PracticeProofReceipt } from './cupPracticeProofTypes.js'
 const COURSE_ID = 'cup-practice-course-v1'
-export const MAX_PRACTICE_ISSUES_PER_DAY = 8
+export const MAX_PRACTICE_ISSUES_PER_DAY = 24
 const MAX_ITEM_BYTES = 1_200_000
 
-export interface PracticeProofRef {
-  readonly userId: string
-  readonly draftId: string
-  readonly sessionId: string
-}
-export interface PracticeProofReceipt {
-  readonly timeMicros: number
-  readonly proofHash: string
-}
-export interface PracticeProofSubmission {
-  readonly raw: string
-  readonly fingerprint: string
-  readonly receivedAt: number
-  readonly lease?: { readonly id: string; readonly until: number }
-  readonly retryAt?: number
-  readonly receipt?: PracticeProofReceipt
-  readonly rejected?: true
-}
-export interface PracticeProofJob {
-  readonly id: typeof JOB_ID
-  readonly kind: 'cup-practice-proof'
-  readonly schemaVersion: 1
-  readonly ttl: -1
-  readonly userId: string
-  readonly draftId: string
-  readonly session: RaceProofSession
-  readonly day: number
-  readonly issuedCount: number
-  readonly submission?: PracticeProofSubmission
-}
-export interface PracticeProofStore {
-  read(userId: string): Promise<{ job: PracticeProofJob; etag: string } | null>
-  write(job: PracticeProofJob, etag?: string, content?: string): Promise<boolean>
-}
 function assertSubmission(job: PracticeProofJob): void {
   const s = job.submission
   if (!s) return
@@ -62,7 +30,7 @@ function assertSubmission(job: PracticeProofJob): void {
 function assertSession(job: PracticeProofJob, owner: string): void {
   const session = job.session
   if (!session?.setup?.cup || session.userId !== owner ||
-      !validSetup(session.setup) || session.setup.cup.roundIndex !== 0 ||
+      !validSetup(session.setup) ||
       !isDigest(session.revision) || !isDigest(session.trackId) || !isDigest(session.physicsVersion) ||
       !/^[a-f0-9-]{36}$/.test(session.sessionId) || !Number.isSafeInteger(session.issuedAt) ||
       session.issuedAt < 0 || session.expiresAt !== session.issuedAt + 900_000)
@@ -91,7 +59,7 @@ interface PracticeCourseRow {
   readonly content: string
 }
 type BatchBody = Extract<OperationInput, { operationType: 'Create' }>['resourceBody']
-function batchBody(value: PracticeProofJob | PracticeCourseRow): BatchBody {
+function batchBody(value: PracticeProofJob | PracticeCourseRow | PracticeCertificateDocument): BatchBody {
   return JSON.parse(JSON.stringify(value)) as BatchBody
 }
 
@@ -106,11 +74,24 @@ async function writeIssuedJob(container: ReturnType<typeof cosmosContainer>, job
   if (Buffer.byteLength(JSON.stringify(course), 'utf8') > 1_800_000) throw new Error('Frozen course storage budget exceeded.')
   const mutation = etag ? { operationType: 'Replace' as const, id: JOB_ID, ifMatch: etag, resourceBody: batchBody(job) }
     : { operationType: 'Create' as const, resourceBody: batchBody(job) }
-  const response = await container.items.batch([mutation, { operationType: 'Upsert', resourceBody: batchBody(course) }], job.userId)
+  return writePracticeBatch(container, job.userId, [mutation, { operationType: 'Upsert', resourceBody: batchBody(course) }])
+}
+
+async function writePracticeBatch(container: ReturnType<typeof cosmosContainer>, userId: string, operations: OperationInput[]): Promise<boolean> {
+  const response = await container.items.batch(operations, userId)
   const statuses = response.result?.map(item => item.statusCode) ?? []
-  if (statuses.length === 2 && statuses.every(status => status >= 200 && status < 300)) return true
-  if (statuses.some(status => status === 409 || status === 412)) return false
-  throw new Error('Practice course issuance transaction failed.')
+  if (statuses.length === operations.length && statuses.every(isHttpSuccess)) return true
+  if (statuses.some(status => status === HTTP_STATUS.conflict || status === HTTP_STATUS.preconditionFailed)) return false
+  throw new Error('Practice proof transaction failed.')
+}
+
+async function writeCertifiedJob(container: ReturnType<typeof cosmosContainer>, job: PracticeProofJob, etag: string): Promise<boolean> {
+  const certificate = certificateDocument(job)
+  // The fenced terminal write and small durable certificate are atomic.
+  return writePracticeBatch(container, job.userId, [
+    { operationType: 'Replace', id: JOB_ID, ifMatch: etag, resourceBody: batchBody(job) },
+    { operationType: 'Upsert', resourceBody: batchBody(certificate) },
+  ])
 }
 
 export async function readPracticeProofCourse(config: ApiConfig, ref: PracticeProofRef, revision: string): Promise<string> {
@@ -149,6 +130,7 @@ export function cosmosPracticeProofStore(config: ApiConfig): PracticeProofStore 
       if (Buffer.byteLength(JSON.stringify(job), 'utf8') > MAX_ITEM_BYTES) throw new Error('Practice proof item exceeds budget.')
       try {
         if (content !== undefined) return await writeIssuedJob(container, job, content, etag)
+        if (job.submission?.receipt && etag) return await writeCertifiedJob(container, job, etag)
         if (etag) await container.item(job.id, job.userId).replace(job, { accessCondition: { type: 'IfMatch', condition: etag } })
         else await container.items.create(job)
         return true

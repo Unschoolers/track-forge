@@ -5,6 +5,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import type { CupDraft } from '../admin/cups/adminCupDrafts.js'
 import { privatePracticeCourse, snapshotFromDraft } from '../admin/cups/adminCupPublicationPreview.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
+import { certificateIdentity, readPracticeCertificate } from './cupPracticeCertificate.js'
 import { frozenCupAttemptRound } from './cupAttempt.js'
 import { createRaceProofSession, decodeRaceProof, physicsVersion, type RaceProofSession } from '../verification/replayVerification.js'
 import { REPLAY_VERSION } from '../verification/replayContract.js'
@@ -17,6 +18,20 @@ import { CupPracticeProofProcessor, inlinePracticeProofDispatcher, type Practice
 const DAY_MS = 86_400_000
 function pending(job: PracticeProofJob): boolean {
   return !!job.submission && !job.submission.receipt && !job.submission.rejected
+}
+function matchesPracticeRound(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
+  return job.draftId === draftId && job.session.setup.cup?.roundIndex === session.setup.cup?.roundIndex
+}
+function matchesCertificateIdentity(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
+  return matchesPracticeRound(job, draftId, session) && job.session.physicsVersion === session.physicsVersion &&
+    job.session.revision === session.revision && job.session.setup.cup?.revision === session.setup.cup?.revision
+}
+function reusableSession(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
+  if (!matchesCertificateIdentity(job, draftId, session)) return false
+  // A terminal receipt with metrics was committed atomically with its certificate.
+  // Legacy receipts without metrics still require one new certified run.
+  if (job.submission?.receipt?.verificationMs !== undefined) return true
+  return !job.submission && job.session.expiresAt > session.issuedAt
 }
 function view(job: PracticeProofJob) {
   const s = job.submission
@@ -34,12 +49,11 @@ export class CupPracticeProofService {
     const job = await changePracticeProof(this.store, session.userId, current => {
       if (current && current.day > day) throw new Error('Practice proof clock moved backwards.')
       if (current && pending(current)) {
-        if (current.draftId !== draftId) throw new HttpError(HTTP_STATUS.conflict, 'Recover the pending draft first.')
+        if (!matchesPracticeRound(current, draftId, session))
+          throw new HttpError(HTTP_STATUS.conflict, 'Recover the pending draft first.')
         return { result: current }
       }
-      if (current?.draftId === draftId && current.session.physicsVersion === session.physicsVersion &&
-          current.session.revision === session.revision &&
-          (current.submission?.receipt || (!current.submission && current.session.expiresAt > session.issuedAt)))
+      if (current && reusableSession(current, draftId, session))
         return { result: current }
       const count = current?.day === day ? current.issuedCount + 1 : 1
       if (count > MAX_PRACTICE_ISSUES_PER_DAY) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Practice certification quota reached.')
@@ -88,14 +102,14 @@ export class CupPracticeProofService {
   }
 }
 
-async function sessionForDraft(draft: CupDraft, userId: string, now: number) {
+async function sessionForDraft(draft: CupDraft, userId: string, now: number, roundIndex: number) {
   const snapshot = snapshotFromDraft(draft)
   const revision = cupSnapshotRevision(snapshot)
-  const course = await privatePracticeCourse(draft, revision, 0)
-  const round = frozenCupAttemptRound(course, snapshot, 0)
+  const course = await privatePracticeCourse(draft, revision, roundIndex)
+  const round = frozenCupAttemptRound(course, snapshot, roundIndex)
   const session = await createRaceProofSession(userId, digest(JSON.stringify(['cup-private-practice', draft.id, course.trackId])),
     round.contentDigest, { car: snapshot.car, laps: round.settings.laps, cup: { attemptId: randomUUID(), revision,
-      roundIndex: 0, lighting: round.settings.lighting, weather: round.settings.weather } }, now)
+      roundIndex, lighting: round.settings.lighting, weather: round.settings.weather } }, now)
   return { session, content: course.content }
 }
 function service(config: ApiConfig) {
@@ -109,8 +123,10 @@ function service(config: ApiConfig) {
     verify: request => remoteVerifier.verify(request) })
   return new CupPracticeProofService(store, inlinePracticeProofDispatcher(processor))
 }
-export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number) {
-  const { session, content } = await sessionForDraft(draft, userId, now)
+export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number, roundIndex = 0) {
+  const { session, content } = await sessionForDraft(draft, userId, now, roundIndex)
+  const certificate = await readPracticeCertificate(config, certificateIdentity(draft.id, session))
+  if (certificate) return { status: 'verified' as const, timeMicros: certificate.timeMicros, proofHash: certificate.proofHash, physicsVersion: certificate.physicsVersion }
   return service(config).start(draft.id, session, content)
 }
 export async function resumePracticeCertification(config: ApiConfig, userId: string, draftId: string) {

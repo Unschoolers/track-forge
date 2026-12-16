@@ -26,15 +26,23 @@ async function fixture(owner = true) {
   const receipt = { draftId, revision, courseDigests: courses.map(course => course.contentDigest),
     roundTimesMs: [12000, 12000, 12000], replayDigest: 'c'.repeat(64) }
   const sessionId = '11111111-1111-4111-8111-111111111111'
-  const ticket = { sessionId, trackId: await personalHash(JSON.stringify(['cup-private-practice', draftId, ids[0]])),
-    revision: courses[0]?.contentDigest, physicsVersion: 'd'.repeat(64), issuedAt: 1, expiresAt: 900001,
-    setup: { car: snapshot.car, laps: 1, seed: 1, cup: { attemptId: sessionId, revision, roundIndex: 0,
-      lighting: original.lighting, weather: 'clear' } } }
+  const tickets = await Promise.all(ids.map(async (id, index) => ({
+    sessionId, trackId: await personalHash(JSON.stringify(['cup-private-practice', draftId, id])),
+    revision: courses[index]?.contentDigest, physicsVersion: 'd'.repeat(64), issuedAt: 1, expiresAt: 900001,
+    setup: { car: snapshot.car, laps: 1, seed: 1, cup: { attemptId: sessionId, revision, roundIndex: index,
+      lighting: original.lighting, weather: 'clear' } },
+  })))
+  const verified = { status: 'verified', timeMicros: 12345000, proofHash: 'c'.repeat(64), physicsVersion: 'd'.repeat(64) }
+  const certified = new Set<number>()
+  let activeRound = 0
   let resumed: unknown = null
   const request = vi.fn(async (body: Record<string, unknown>) => {
     if (body.action === 'certification-resume') return resumed
-    if (body.action === 'certification-start') return { status: 'issued', session: ticket }
-    if (body.action === 'certification-submit') return { status: 'verified', timeMicros: 12345000, proofHash: 'c'.repeat(64), physicsVersion: ticket.physicsVersion }
+    if (body.action === 'certification-start') {
+      activeRound = Number(body.round)
+      return certified.has(activeRound) ? verified : { status: 'issued', session: tickets[activeRound] }
+    }
+    if (body.action === 'certification-submit') { certified.add(activeRound); return verified }
     if (body.action === 'prepare') return { draftId, configuration: { schemaVersion: 1, source: 'published', revision, snapshot }, rounds: courses }
     if (body.action === 'course') return courses[Number(body.round)]
     if (body.action === 'complete') return receipt
@@ -64,7 +72,7 @@ async function fixture(owner = true) {
     expect(flow.observe({ ...capturedRace, result: { outcome: 'finished', playerTime: 12 } } as unknown as RaceSessionSnapshot)).toBe(true)
   }
   return { flow, request, start, startProofCapture, finish, finishCertified, state: () => state, account,
-    setResumed: (value: unknown) => { resumed = value } }
+    certified, verified, setResumed: (value: unknown) => { resumed = value } }
 }
 
 it('runs all three ordered private rounds and saves only the practice receipt', async () => {
@@ -98,24 +106,43 @@ it('never accesses private drafts for non-owners and blocks stale account comple
   expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)
 })
 
-it('certifies the first private round using server seed and stock capture, never legacy publication', async () => {
+it('certifies every private round using server seed and stock capture, never legacy publication', async () => {
   const f = await fixture()
   f.flow.dispatch({ type: 'start-cup-practice', draftId, certify: true })
   await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('racing'))
   expect(f.start).not.toHaveBeenCalled()
-  expect(f.startProofCapture).toHaveBeenCalledOnce()
-  f.finishCertified()
-  expect(f.state().cupPractice?.status).toBe('ready')
-  f.flow.dispatch({ type: 'next-cup-practice' })
-  await vi.waitFor(() => expect(f.state().cupPractice?.verifiedTimeMicros).toBe(12345000))
+  for (let index = 0; index < tracks.length; index++) {
+    await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ round: index + 1, status: 'racing' }))
+    f.finishCertified()
+    expect(f.state().cupPractice?.status).toBe('ready')
+    f.flow.dispatch({ type: 'next-cup-practice' })
+    await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ status: 'complete', verifiedTimeMicros: 12345000 }))
+    if (index < tracks.length - 1) f.flow.dispatch({ type: 'next-cup-practice' })
+  }
+  expect(f.startProofCapture).toHaveBeenCalledTimes(tracks.length)
   expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)
+  expect(f.state().notice).toContain('All Cup rounds server-certified')
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice).toBeUndefined())
+  expect(f.state().currentTrack).toBe(original)
+  expect(f.state().overlay).toEqual({ type: 'cup' })
+  expect(f.state().notice).toContain('All Cup rounds server-certified')
 })
 
 it('recovers a durable certification before fetching or starting the original draft', async () => {
   const f = await fixture()
-  f.setResumed({ status: 'verified', timeMicros: 12345000, proofHash: 'c'.repeat(64), physicsVersion: 'd'.repeat(64) })
+  f.setResumed({ status: 'pending' })
   f.flow.dispatch({ type: 'start-cup-practice', draftId, certify: true })
-  await vi.waitFor(() => expect(f.state().notice).toContain('Server verified'))
+  await vi.waitFor(() => expect(f.state().notice).toContain('Proof accepted'))
   expect(f.request).toHaveBeenCalledTimes(1)
   expect(f.startProofCapture).not.toHaveBeenCalled()
+})
+
+it('skips certified rounds after reopening the same draft', async () => {
+  const f = await fixture()
+  f.certified.add(0)
+  f.setResumed(f.verified)
+  f.flow.dispatch({ type: 'start-cup-practice', draftId, certify: true })
+  await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ round: 2, status: 'racing' }))
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
 })

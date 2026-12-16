@@ -34,9 +34,10 @@ export class CupPracticeProofProcessor {
     let outcome: Pick<PracticeProofSubmission, 'receipt' | 'rejected' | 'retryAt'>
     try {
       const content = await this.dependencies.course(ref)
+      const started = performance.now()
       const proof = await this.dependencies.verify({ session: job.session, userId: ref.userId,
         content, raw: submission.raw, receivedAt: submission.receivedAt })
-      outcome = { receipt: { timeMicros: proof.timeMicros, proofHash: proof.proofHash } }
+      outcome = { receipt: { timeMicros: proof.timeMicros, proofHash: proof.proofHash, verificationMs: Math.round(performance.now() - started) } }
     } catch (error) {
       if (error instanceof ReplayProofRejected) outcome = { rejected: true }
       else {
