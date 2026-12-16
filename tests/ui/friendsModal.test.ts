@@ -160,6 +160,8 @@ it('opens a modal exact-name search and returns to friends', async () => {
     expect(input?.closest('[role=dialog]')?.getAttribute('aria-label')).toBe('Add a friend')
     expect(input?.labels?.[0]?.textContent).toBe('Exact player name')
     expect(addButton?.disabled).toBe(true)
+    expect(document.activeElement?.getAttribute('data-action')).toBe('close-dialog')
+    input?.focus()
     expect(document.activeElement).toBe(input)
     modal.element.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()
     expect(input?.isConnected).toBe(false)
