@@ -354,13 +354,24 @@ export function nearestPathPoint(
   range = Number.POSITIVE_INFINITY,
 ): NearestPathPoint | undefined {
   let nearest: NearestPathPoint | undefined
+  let upperBound = Number.POSITIVE_INFINITY
   const inspect = (index: number): void => {
     const point = path.points[index]
     if (!point) return
-    const candidateDistance = distance(point, target)
+    const dx = target.x - point.x
+    const dy = target.y - point.y
+    // Either axis alone is a lower bound. Keep exact hypot and first-wins
+    // traversal for the actual winner; never approximate the returned distance.
+    if (nearest && (Math.abs(dx) > upperBound || Math.abs(dy) > upperBound)) return
+    const candidateDistance = Math.hypot(dx, dy)
     if (!nearest || candidateDistance < nearest.distance) {
       nearest = { index, point, distance: candidateDistance }
+      upperBound = Math.min(upperBound, candidateDistance)
     }
+  }
+  const seed = (index: number): void => {
+    const point = path.points[index]
+    if (point) upperBound = distance(point, target)
   }
   if (!Number.isFinite(range)) {
     path.points.forEach((_, index) => {
@@ -370,12 +381,15 @@ export function nearestPathPoint(
     const count = path.points.length
     const center = ((Math.round(start) % count) + count) % count
     const radius = Math.min(count - 1, Math.max(0, Math.ceil(range)))
+    seed(center)
     for (let offset = -radius; offset <= radius; offset += 1) {
       inspect((center + offset + count) % count)
     }
   } else {
     const from = Math.max(0, Math.floor(start - range))
     const to = Math.min(path.points.length - 1, Math.ceil(start + range))
+    const center = Math.round(start)
+    if (center >= from && center <= to) seed(center)
     for (let index = from; index <= to; index += 1) inspect(index)
   }
   return nearest
