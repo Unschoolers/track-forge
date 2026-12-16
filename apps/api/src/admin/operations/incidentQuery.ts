@@ -43,22 +43,31 @@ export type IncidentScope = ReturnType<typeof incidentScope>
 
 function literals(values: readonly string[]) { return values.map(value => `'${value}'`).join(', ') }
 
+/** Application Insights component-scoped queries use the app schema, not workspace tables.
+ * Normalize only the fields consumed by the incident and metrics projections. */
+export function applicationInsightsRequests(scope: IncidentScope) {
+  return `requests
+| where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
+| project TimeGenerated = timestamp, Url = url, ResultCode = resultCode, Id = id,
+    OperationId = operation_Id, ItemCount = itemCount, DurationMs = todouble(duration), AppVersion = application_Version
+| extend route = tolower(tostring(parse_url(Url).Path)), code = toint(ResultCode)`
+}
+
 /** Fixed source projection; only an exact request-parent correlation is accepted.
  * Multiple or missing markers remain unknown; no message text leaves Azure. */
 function requests(scope: IncidentScope) {
-  return `let markers = AppTraces
-| where TimeGenerated >= datetime(${scope.from}) and TimeGenerated < datetime(${scope.to})
-| where Message startswith "TF_OPERATION_FAILURE_V1 "
-| extend stage = extract(@"^TF_OPERATION_FAILURE_V1 ([a-z-]+) [a-z-]+$", 1, Message),
-    reason = extract(@"^TF_OPERATION_FAILURE_V1 [a-z-]+ ([a-z-]+)$", 1, Message)
+  return `let markers = traces
+| where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
+| where message startswith "TF_OPERATION_FAILURE_V1 "
+| extend stage = extract(@"^TF_OPERATION_FAILURE_V1 ([a-z-]+) [a-z-]+$", 1, message),
+    reason = extract(@"^TF_OPERATION_FAILURE_V1 [a-z-]+ ([a-z-]+)$", 1, message)
 | where stage in (${literals(STAGES)}) and reason in (${literals(REASONS)})
+| project OperationId = operation_Id, ParentId = operation_ParentId, stage, reason
 | where isnotempty(OperationId) and isnotempty(ParentId)
 | summarize stages = make_set(stage, 2), reasons = make_set(reason, 2) by OperationId, ParentId
 | project OperationId, requestId = ParentId, stage = iff(array_length(stages) == 1, tostring(stages[0]), "unknown"),
     reason = iff(array_length(reasons) == 1, tostring(reasons[0]), "unknown");
-AppRequests
-| where TimeGenerated >= datetime(${scope.from}) and TimeGenerated < datetime(${scope.to})
-| extend route = tolower(tostring(parse_url(Url).Path)), code = toint(ResultCode)
+${applicationInsightsRequests(scope)}
 | where route in (${literals(Object.keys(INCIDENT_OPERATIONS))})
 | where code == ${HTTP_THROTTLED} or code between (${HTTP_SERVER_ERROR_MIN} .. ${HTTP_SERVER_ERROR_MAX})
 | extend requestId = Id

@@ -4,7 +4,7 @@ import { createIncidentHandlers, createIncidentListHandler } from '../../src/adm
 import { decodeIncidentRow, decodeOccurrences, incidentDetailQuery, incidentQuery, incidentScope } from '../../src/admin/operations/incidentQuery.js'
 import { decodeAzureIncidentResponse } from '../../src/admin/operations/azureIncidentReader.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
-import { decodeServiceMetrics } from '../../src/admin/operations/serviceMetrics.js'
+import { decodeServiceMetrics, serviceMetricsQuery } from '../../src/admin/operations/serviceMetrics.js'
 import { operationFailureMarker } from '../../src/infrastructure/operationFailureTelemetry.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
 
@@ -44,6 +44,23 @@ it('uses fixed path filters and a server-owned time range, excludes normal valid
   expect(query).toContain('/api/trackforge/rewards/reconcile')
   expect(query).toContain('code == 429 or code between (500 .. 599)')
   expect(query).toContain('take 251')
+})
+
+it('uses the Application Insights component schema for every monitoring query', () => {
+  const scope = incidentScope('24h', Date.parse('2026-12-15T20:00:00Z'))
+  const queries = [incidentQuery(scope), incidentDetailQuery(scope, group(503)), serviceMetricsQuery(scope)]
+  for (const query of queries) {
+    expect(query).toMatch(/(?:^|\n)requests\n/)
+    expect(query).toContain('where timestamp >=')
+    expect(query).toContain('ResultCode = resultCode')
+    expect(query).toContain('DurationMs = todouble(duration)')
+    expect(query).toContain('ItemCount = itemCount')
+    expect(query).not.toMatch(/\bAppRequests\b|\bAppTraces\b/)
+  }
+  expect(queries[0]).toContain('let markers = traces')
+  expect(queries[0]).toContain('ParentId = operation_ParentId')
+  expect(queries[0]).toContain('OperationId = operation_Id')
+  expect(queries[1]).toContain('AppVersion = application_Version')
 })
 
 it('keeps samples and estimates distinct and rejects private or invalid projection fields', () => {
