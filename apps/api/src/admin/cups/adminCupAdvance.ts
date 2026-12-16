@@ -1,13 +1,11 @@
 import { HTTP_STATUS } from '../../http/httpStatus.js'
-import { isWeeklyCupId, weeklyCup, weeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../../../src/domain/race/cupLeaderboard.js'
+import { isWeeklyCupId, weeklyCup, weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { planEarlyCupAdvance, type EarlyCupAdvance } from '../../../../../src/domain/race/cupEarlyAdvance.js'
-import { commitCupAdvance, newCupLifecycle, reapUnstartedCupWriters, reserveCupAdvance, validFrozenCupTimes, MAX_FROZEN_CUP_TIMES } from '../../../../../src/domain/race/cupLifecycle.js'
+import { commitCupAdvance, newCupLifecycle, reapUnstartedCupWriters, reserveCupAdvance } from '../../../../../src/domain/race/cupLifecycle.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
-import { cosmosContainer } from '../../infrastructure/cloudCosmos.js'
-import { withCosmosRetry } from '../../infrastructure/cosmosErrors.js'
 import { readCupLifecycle, commitCupLifecycleSnapshot } from '../../cups/cupLifecycleStore.js'
 import { requireCupAdvanceRelease } from '../../cups/cupPublicationRelease.js'
-import { weeklyBoardPartition, WITHDRAWN_CUP_RANK } from '../../cups/cupPodium.js'
+import { freezeCupStandings } from '../../cups/cupFrozenStandings.js'
 import { historicalCupManifest } from '../../cups/historicalCupManifest.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { digest, isDigest } from '../../tracks/trackBackup.js'
@@ -30,14 +28,6 @@ async function confirmedSelections(config: ApiConfig, expected: ReturnType<typeo
     throw new HttpError(HTTP_STATUS.conflict, 'Cup selection changed. Review the current and next Cup again.')
   return { previous, next, legacy }
 }
-async function freezeStandings(config: ApiConfig, week: number, car: string): Promise<readonly number[]> {
-  const result = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<number>({
-    query: `SELECT TOP ${MAX_FROZEN_CUP_TIMES + 1} VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC`,
-    parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK }, { name: '@car', value: car }],
-  }, { partitionKey: weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY), consistencyLevel: 'Strong' }).fetchAll())
-  if (!validFrozenCupTimes(result.resources)) throw new HttpError(HTTP_STATUS.conflict, 'Standings exceed the supported closure limit or contain invalid times.')
-  return result.resources
-}
 function ensureEarlyWindow(week: number, now: number): void {
   if (week !== weeklyCupId(now) || now >= weeklyCup(week).endsAt - 300000)
     throw new HttpError(HTTP_STATUS.conflict, 'Too close to the scheduled rollover, or the Cup has changed.')
@@ -58,7 +48,7 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
   const reserved = reserveCupAdvance(reapUnstartedCupWriters(initial, clock()), token)
   if (!reserved) throw new HttpError(HTTP_STATUS.conflict, 'Cup writes are in progress or the Cup already advanced.')
   const { previous, next, legacy } = await confirmedSelections(config, expected)
-  const times = await freezeStandings(config, week, previous.snapshot.car)
+  const times = await freezeCupStandings(config, week, previous.snapshot.car)
   const cutoff = clock()
   ensureEarlyWindow(week, cutoff)
   const plan = planEarlyCupAdvance(previous, next, cutoff)
