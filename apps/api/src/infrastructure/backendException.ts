@@ -6,6 +6,7 @@ const MAX_STACK_CHARS = 24_000
 const MAX_FRAMES = 12
 const MAX_CAUSES = 3
 const MAX_MESSAGE_CHARS = 500
+export const MAX_DIAGNOSTIC_CHARS = 3000
 
 // Only reviewed, constant messages may be emitted verbatim. SDK messages can contain
 // credentials, request URLs, account IDs, document contents, or arbitrary input.
@@ -28,11 +29,14 @@ const safeMessages = new Set([
   'Cannot read properties of undefined (reading \'map\')',
   'Cannot read properties of null (reading \'length\')',
   'page.resources is not iterable', 'undefined is not iterable', 'object is not iterable',
+  'Unexpected non-iterable value or non-callable function.',
+  'Unexpected access to an undefined or null value.', 'Required module or package could not be loaded.',
+  'Module runtime or format mismatch.', 'Unrecognized exception message omitted.', 'Non-Error rejection; value omitted.',
 ])
 
-function safeMessage(error: Error): string {
-  const message = error.message.slice(0, MAX_MESSAGE_CHARS)
-  if (safeMessages.has(error.message)) return error.message
+function safeMessage(value: string): string {
+  const message = value.slice(0, MAX_MESSAGE_CHARS)
+  if (safeMessages.has(value)) return value
   if (/is not iterable|is not a function/i.test(message)) return 'Unexpected non-iterable value or non-callable function.'
   if (/Cannot read properties of (?:undefined|null)/i.test(message)) return 'Unexpected access to an undefined or null value.'
   if (/Cannot find (?:module|package)|ERR_MODULE_NOT_FOUND/i.test(message)) return 'Required module or package could not be loaded.'
@@ -42,6 +46,8 @@ function safeMessage(error: Error): string {
 
 // Strip the complete message header before inspecting V8 frames. Never emit raw
 // stack lines, function names, arbitrary paths, query strings, or absolute paths.
+const SOURCE_FRAME = /^(?:(?:apps\/api\/src|src\/domain|src\/application)\/[a-zA-Z0-9_/-]{1,180}\.[jt]s:\d{1,7}:\d{1,7}|apps\/api\/track-validator\.mjs:\d{1,7}:\d{1,7})$/
+
 function stackFrames(error: Error): string[] {
   const header = error.message ? error.name + ': ' + error.message : error.name
   const stack = error.stack
@@ -51,7 +57,7 @@ function stackFrames(error: Error): string[] {
   for (const line of frames) {
     if (result.length >= MAX_FRAMES) break
     const match = line.match(/^\s+at\s+.*?\/((?:apps\/api\/src|src\/domain|src\/application)\/[a-zA-Z0-9_/-]{1,180}\.[jt]s:\d{1,7}:\d{1,7}|apps\/api\/track-validator\.mjs:\d{1,7}:\d{1,7})\)?$/)
-    if (match?.[1]) result.push(match[1])
+    if (match?.[1] && SOURCE_FRAME.test(match[1])) result.push(match[1])
   }
   return result
 }
@@ -60,7 +66,7 @@ function oneException(error: unknown) {
   const details = serviceErrorDetails(error)
   if (!(error instanceof Error)) return { ...details, message: 'Non-Error rejection; value omitted.', stack: [] as string[] }
   const stack = stackFrames(error)
-  return { ...details, message: safeMessage(error), stack, source: stack[0] }
+  return { ...details, message: safeMessage(error.message), stack, source: stack[0] }
 }
 
 /** Bounded, allowlisted telemetry only; never serialize the exception or request. */
@@ -74,6 +80,30 @@ export function backendExceptionDetails(error: unknown) {
     causes.push(oneException(cause))
     cause = cause instanceof Error ? cause.cause : undefined
   }
+  return { ...details, ...(causes.length ? { causes } : {}) }
+}
+
+function readRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function decodeDiagnostic(value: unknown) {
+  const row = readRecord(value)
+  if (!row || typeof row.message !== 'string' || !Array.isArray(row.stack)) return undefined
+  const details = serviceErrorDetails({ name: row.errorType, status: row.status, substatus: row.substatus, activityId: row.activityId })
+  const stack: string[] = row.stack.slice(0, MAX_FRAMES).filter((frame): frame is string => typeof frame === 'string' && SOURCE_FRAME.test(frame))
+  return { ...details, message: safeMessage(row.message), stack, source: stack[0] }
+}
+
+/** Telemetry is untrusted input: re-project only normalized fields, not the original log. */
+export function decodeBackendExceptionEvidence(value: unknown) {
+  if (typeof value !== 'string' || !value || value.length > MAX_DIAGNOSTIC_CHARS) return undefined
+  let parsed: unknown
+  try { parsed = JSON.parse(value) } catch { return undefined }
+  const row = readRecord(parsed)
+  const details = decodeDiagnostic(row)
+  if (!row || !details) return undefined
+  const causes = Array.isArray(row.causes) ? row.causes.slice(0, MAX_CAUSES).map(decodeDiagnostic).filter(cause => cause !== undefined) : []
   return { ...details, ...(causes.length ? { causes } : {}) }
 }
 

@@ -1,3 +1,4 @@
+import { decodeBackendExceptionEvidence, MAX_DIAGNOSTIC_CHARS, BACKEND_EXCEPTION_MARKER } from '../../infrastructure/backendException.js'
 import { HttpError } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 
@@ -128,20 +129,31 @@ export function decodeIncidentRows(rows: unknown) {
 
 export function incidentDetailQuery(scope: IncidentScope, group: IncidentGroup) {
   if (!incidentOperation(group.route) || !validCode(group.code)) throw new Error('Invalid group reference.')
-  return `${requests(scope)}
+  return `let diagnostics = traces
+| where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
+| where message contains "${BACKEND_EXCEPTION_MARKER}"
+| extend diagnostic = extract(@"${BACKEND_EXCEPTION_MARKER}(.+)$", 1, message)
+| where isnotempty(diagnostic) and strlen(diagnostic) <= ${MAX_DIAGNOSTIC_CHARS}
+| where isnotempty(operation_Id) and isnotempty(operation_ParentId)
+| summarize arg_max(timestamp, diagnostic) by operation_Id, operation_ParentId
+| project OperationId = operation_Id, requestId = operation_ParentId, diagnostic;
+${requests(scope)}
 | where route == '${group.route}' and code == ${group.code} and stage == '${stageOf(group.stage)}' and reason == '${reasonOf(group.reason)}'
 | order by TimeGenerated desc
 | take ${DETAIL_LIMIT + 1}
-| project TimeGenerated, OperationId, coalesce(ItemCount, 1), DurationMs, AppVersion`
+| join kind=leftouter diagnostics on OperationId, requestId
+| order by TimeGenerated desc
+| project TimeGenerated, OperationId, coalesce(ItemCount, 1), DurationMs, AppVersion, diagnostic`
 }
 
 const OPERATION_ID = /^[0-9a-f]{16,32}$/i
 
 export function decodeOccurrence(value: unknown) {
-  if (!Array.isArray(value) || value.length !== 5) throw new Error('Invalid occurrence.')
-  const [time, operationId, samples, duration, version]: unknown[] = value
+  if (!Array.isArray(value) || (value.length !== 5 && value.length !== 6)) throw new Error('Invalid occurrence.')
+  const [time, operationId, samples, duration, version, diagnostic]: unknown[] = value
   if (!validTime(time) || !validCount(samples)) throw new Error('Invalid occurrence evidence.')
-  return { time, samples,
+  const exception = decodeBackendExceptionEvidence(diagnostic)
+  return { time, samples, ...(exception ? { exception } : {}),
     operationId: typeof operationId === 'string' && OPERATION_ID.test(operationId) ? operationId : undefined,
     version: typeof version === 'string' && /^[0-9]{1,8}(?:\.[0-9]{1,8}){0,3}(?:-[a-zA-Z0-9.-]{1,24})?$/.test(version) ? version : undefined,
     durationMs: typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? duration : undefined }

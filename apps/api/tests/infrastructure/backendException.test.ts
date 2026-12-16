@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { InvocationContext } from '@azure/functions'
-import { backendExceptionDetails, logBackendException } from '../../src/infrastructure/backendException.js'
+import { backendExceptionDetails, decodeBackendExceptionEvidence, logBackendException } from '../../src/infrastructure/backendException.js'
 
 it('captures recognized messages, relative application frames and Cosmos metadata', () => {
   const error = Object.assign(new TypeError('page.resources is not iterable'), { code: 400, substatus: 1004 })
@@ -34,4 +34,11 @@ it('keeps safe wrapped causes and bounds stack and cause depth', () => {
   expect(details.causes?.[0]).toMatchObject({ errorType: 'TypeError', message: root.message })
   expect(details.causes?.[0]?.stack).toHaveLength(12)
   expect(JSON.stringify(details)).not.toContain('secret wrapper')
+})
+
+it('rejects oversized, malformed and unrecognized telemetry payloads', () => {
+  expect(decodeBackendExceptionEvidence('x'.repeat(3001))).toBeUndefined()
+  expect(decodeBackendExceptionEvidence('not json')).toBeUndefined()
+  expect(decodeBackendExceptionEvidence(JSON.stringify({ message: 'private data', stack: ['https://private.example/a.js:1:2'] })))
+    .toMatchObject({ message: 'Unrecognized exception message omitted.', stack: [] })
 })
