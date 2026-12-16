@@ -1,3 +1,4 @@
+import { moveCupTrack } from '@/domain/race/cupLineup'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupCalendarPanel } from './cupCalendarPanel'
@@ -185,6 +186,29 @@ function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>) 
   return { includedRewards, legendaryPreview, extraRewardHelp, updateSkins }
 }
 
+function renderUploadOrder(root: HTMLElement, files: HTMLInputElement[], changed: () => void) {
+  function move(index: number, direction: -1 | 1) {
+    const ordered = moveCupTrack(files, index, direction)
+    if (!ordered) return
+    files.splice(0, files.length, ...ordered)
+    changed()
+    renderUploadOrder(root, files, changed)
+  }
+  root.replaceChildren(...files.map((file, index) => {
+    const row = element('div', 'admin-cup-upload-row')
+    const actions = element('div', 'admin-actions')
+    const up = button('Move up', `admin-cup-round-up-${index}`, () => move(index, -1), 'tf-menu-action')
+    const down = button('Move down', `admin-cup-round-down-${index}`, () => move(index, 1), 'tf-menu-action')
+    up.disabled = index === 0
+    down.disabled = index === files.length - 1
+    up.dataset.boundary = String(up.disabled)
+    down.dataset.boundary = String(down.disabled)
+    actions.append(up, down)
+    row.append(field(`Round ${index + 1} · Track Forge export`, file), actions)
+    return row
+  }))
+}
+
 function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }) {
   const fields = createCupDraftFields()
   const { form, title, eventId, date, car, skin, rank, files } = fields
@@ -208,7 +232,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   const rounds = element('fieldset', 'admin-cup-rounds')
   rounds.append(element('legend', '', 'Race order'))
   const uploadFields = element('div', 'admin-cup-rounds')
-  files.forEach((file, index) => { uploadFields.append(field(`Round ${index + 1} · Track Forge export`, file)) })
+  renderUploadOrder(uploadFields, files, resetReview)
   const clearReuse = button('Choose different tracks', 'admin-cup-clear-reused', () => {
     state.reusedTracks = undefined
     reuseStatus.textContent = ''
@@ -237,12 +261,13 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
-  const { controls, skin, rank, preview, save, clearReuse } = composer
+  const { controls, skin, rank, preview, save, clearReuse, uploadFields } = composer
   for (const control of controls) control.disabled = value
   skin.disabled = value || skin.options.length <= 1
   rank.disabled = value || !skin.value
   preview.disabled = save.disabled = clearReuse.disabled = value
   composer.wizard.setBusy(value)
+  for (const control of uploadFields.querySelectorAll('button')) control.disabled = value || control.dataset.boundary === 'true'
   for (const control of history.querySelectorAll('button')) control.disabled = value
 }
 

@@ -1,3 +1,5 @@
+import { validCupLineup } from '@/domain/race/cupLineup'
+export { MAX_CUP_ROUNDS, validCupLineup, moveCupTrack, removeCupTrack } from '@/domain/race/cupLineup'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CarId, DifficultyId } from '@/domain/model'
@@ -32,7 +34,6 @@ export interface CircuitCup {
   readonly publicationOwner?: string
   readonly completedAt?: number
 }
-export const MAX_CUP_ROUNDS = 12
 export const DEFAULT_CUP_TRACK_IDS = CUP_CIRCUITS.map(({ track }) => track.id)
 /** A short, authored progression that leaves the legacy/default lineup intact. */
 export const CURATED_CUP_ROUNDS = [
@@ -48,29 +49,6 @@ export type CupMenuView = 'classic' | 'curated' | 'custom' | 'weekly' | 'leaderb
 export function cupLineupForView(view: CupMenuView | undefined, lineup: readonly string[]): readonly string[] {
   return view === 'classic' ? DEFAULT_CUP_TRACK_IDS : view === 'curated' ? CURATED_CUP_TRACK_IDS : lineup
 }
-export function validCupLineup(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.length <= MAX_CUP_ROUNDS &&
-    value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 120)
-}
-/** Immutable cup-lineup edit rules; invalid requests never alter the current lineup. */
-export function removeCupTrack(lineup: readonly string[], index: number): string[] | null {
-  if (!Number.isInteger(index) || index < 0 || index >= lineup.length) return null
-  return lineup.filter((_, current) => current !== index)
-}
-
-export function moveCupTrack(lineup: readonly string[], index: number, direction: -1 | 1): string[] | null {
-  const target = index + direction
-  if ((direction !== -1 && direction !== 1) || !Number.isInteger(index) ||
-      index < 0 || target < 0 || index >= lineup.length || target >= lineup.length) return null
-  const updated = [...lineup]
-  const selected = updated[index]
-  const displaced = updated[target]
-  if (selected === undefined || displaced === undefined) return null
-  updated[index] = displaced
-  updated[target] = selected
-  return updated
-}
-
 export function cupTrackIds(cup: CircuitCup): readonly string[] {
   return cup.trackIds ?? DEFAULT_CUP_TRACK_IDS
 }
