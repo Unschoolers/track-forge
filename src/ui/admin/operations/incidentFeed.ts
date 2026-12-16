@@ -1,6 +1,7 @@
 import { adminStatus } from '../adminComponents'
 import { button, createUiSurface, element } from '@/ui/dom'
 import './operations.css'
+import type { IncidentSummary } from './productionStatus'
 
 const WINDOWS = ['24h', '7d', '30d'] as const
 type Window = typeof WINDOWS[number]
@@ -49,20 +50,26 @@ function decodeFeed(value: unknown, window: Window) {
 
 const WINDOW_LABELS: Record<Window, string> = { '24h': '24 hours', '7d': '7 days', '30d': '30 days' }
 
+function incidentDescription(operation: string): string {
+  if (operation.startsWith('Reward')) return 'Reward requests failed. Whether rewards were ultimately delivered is unknown.'
+  if (operation.startsWith('Career')) return 'Career requests failed. Whether race progress was ultimately saved is unknown.'
+  return 'Requests failed. The effect on players has not been established.'
+}
+
 function incidentRow(row: ReturnType<typeof decodeGroup>) {
   const item = createUiSurface('article', 'admin-operations-group', 'dense')
-  const heading = element('div', 'admin-incident-heading')
   const title = element('div', 'admin-incident-title')
   const symptom = row.code === HTTP_THROTTLED ? 'Request throttled' : 'Server request failed'
-  title.append(element('h3', '', row.operation), element('p', 'admin-muted', symptom))
-  heading.append(title, adminStatus(`HTTP ${row.code}`, 'attention'))
-  const evidence = element('div', 'admin-incident-evidence')
-  evidence.append(element('p', 'admin-incident-count', `${row.observed} observed · ${row.estimated} estimated requests`),
+  title.append(element('h3', '', row.operation), adminStatus(symptom, 'attention'))
+  item.append(title, element('p', '', incidentDescription(row.operation)),
     element('p', 'admin-muted', `Last observed ${row.lastSeen}`))
   const details = element('details', 'admin-incident-details')
-  details.append(element('summary', '', 'Inspect evidence'), element('p', 'admin-muted', `First observed ${row.firstSeen}`),
+  details.append(element('summary', '', 'Investigate'),
+    element('p', '', `HTTP ${row.code}`),
+    element('p', 'admin-incident-count', `${row.observed} observed · ${row.estimated} estimated requests`),
+    element('p', 'admin-muted', `First observed ${row.firstSeen}`),
     element('p', 'admin-muted', 'HTTP symptom only. Failure stage, root cause and affected players are not established.'))
-  item.append(heading, evidence, details)
+  item.append(details)
   return item
 }
 
@@ -87,7 +94,15 @@ function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, row
   rows.replaceChildren(...data.groups.map(incidentRow))
 }
 
-export function createIncidentFeed(request: (body: Record<string, unknown>) => Promise<unknown>, isCurrent: () => boolean) {
+function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): IncidentSummary {
+  const windowLabel = WINDOW_LABELS[window]
+  if (data.status === 'unavailable') return { status: 'unavailable', windowLabel }
+  const estimated = data.groups.reduce((sum, row) => sum + row.estimated, 0)
+  if (!Number.isSafeInteger(estimated)) throw new Error('Invalid total estimate.')
+  return { status: 'available', windowLabel, groups: data.groups.length, estimated, truncated: data.truncated }
+}
+
+export function createIncidentFeed(request: (body: Record<string, unknown>) => Promise<unknown>, isCurrent: () => boolean, onSummary?: (summary: IncidentSummary) => void) {
   const panel = createUiSurface('section', 'admin-case admin-operations-incidents', 'dense')
   const filter = createUiSurface('div', 'admin-category admin-operations-windows')
   filter.setAttribute('role', 'group')
@@ -99,7 +114,7 @@ export function createIncidentFeed(request: (body: Record<string, unknown>) => P
   const controls = WINDOWS.map(window => button(WINDOW_LABELS[window], `admin-incidents-${window}`,
     () => { void load(window) }, 'tf-menu-action'))
   filter.append(...controls)
-  panel.append(element('p', 'admin-kicker', 'INCIDENT LOG'), element('h2', '', 'Observed failures'), filter, state, rows)
+  panel.append(element('p', 'admin-kicker', 'INCIDENT LOG'), element('h2', '', 'What needs your attention'), filter, state, rows)
   async function load(window: Window) {
     if (pending || !isCurrent()) return
     pending = true
@@ -107,13 +122,19 @@ export function createIncidentFeed(request: (body: Record<string, unknown>) => P
       control.disabled = true
       control.setAttribute('aria-pressed', String(WINDOWS[index] === window))
     })
+    onSummary?.({ status: 'loading', windowLabel: WINDOW_LABELS[window] })
     setFeedState(state, 'Loading observations…', 'Reading production monitoring.', 'neutral')
     rows.replaceChildren()
     try {
       const data = decodeFeed(await request({ window }), window)
-      if (isCurrent()) renderFeed(data, state, rows)
+      if (!isCurrent()) return
+      onSummary?.(summarizeFeed(data, window))
+      renderFeed(data, state, rows)
     } catch {
-      if (isCurrent()) setFeedState(state, 'Incident observations unavailable', 'No incident conclusion can be drawn. Refresh to retry.', 'attention')
+      if (isCurrent()) {
+        onSummary?.({ status: 'unavailable', windowLabel: WINDOW_LABELS[window] })
+        setFeedState(state, 'Incident observations unavailable', 'No incident conclusion can be drawn. Refresh to retry.', 'attention')
+      }
     } finally {
       pending = false
       for (const control of controls) control.disabled = false
