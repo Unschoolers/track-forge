@@ -202,10 +202,11 @@ export class CupResultsPresenter {
     const owner = cloud?.snapshot()?.userId
     const epoch = cloud?.accountEpoch?.()
     if (!state.featureLab || !owner || !cloud?.cupPractice) return undefined
+    const request = cloud.cupPractice.bind(cloud)
     const picker = createCupPracticePicker(state, {
       close,
       current: () => cloud.snapshot()?.userId === owner && cloud.snapshot()?.featureLab === true && cloud.accountEpoch?.() === epoch,
-      list: signal => cloud.cupPractice!({ action: 'list' }, signal),
+      list: signal => request({ action: 'list' }, signal),
       start: (draftId, certify) => this.controller.dispatch({ type: 'start-cup-practice', draftId, ...(certify ? { certify } : {}) }),
     })
     this.ports.setCleanup(picker.cleanup)
