@@ -14,7 +14,7 @@ interface StatusEvidence {
 function statusMessage({ api, storage, incidents }: StatusEvidence) {
   if (api === 'unavailable') return { title: 'Needs attention', detail: 'The admin API could not be reached. Check your connection and the API.', tone: 'attention' }
   if (storage === 'unavailable') return { title: 'Needs attention', detail: 'The database metadata check could not complete. Investigate storage connectivity.', tone: 'attention' }
-  if (incidents.status === 'available' && incidents.groups > 0) return { title: 'Needs attention', detail: 'Request failures were observed. Review the issues below.', tone: 'attention' }
+  if (incidents.status === 'available' && incidents.groups > 0) return { title: 'Needs attention', detail: 'Request failures were observed. Review the issues below; filters affect only the list.', tone: 'attention' }
   if (incidents.status === 'unavailable') return { title: 'Limited visibility', detail: 'Monitoring is unavailable. Current player impact cannot be determined.', tone: 'neutral' }
   if (api === 'checking' || storage === 'checking' || incidents.status === 'loading') return { title: 'Checking production…', detail: 'Reading service checks and recent failures.', tone: 'neutral' }
   return { title: 'No matching failures observed', detail: 'The monitored requests show no matching failures. Other services are not fully verified.', tone: 'neutral' }
@@ -40,7 +40,7 @@ export function createProductionStatus() {
     status.replaceChildren(element('strong', '', message.title), element('p', 'admin-muted', message.detail))
     const feed = evidence.incidents
     const value = feed.status === 'available' ? feed.estimated.toLocaleString() : '—'
-    const scope = feed.status === 'available' && feed.truncated ? 'Shown groups only' : 'Monitored requests only'
+    const scope = feed.status === 'available' && feed.truncated ? 'Shown groups only (bounded snapshot)' : 'Monitored requests only'
     metrics.replaceChildren(metric('Failed requests', value, feed.status === 'available' ? `Estimated · ${feed.windowLabel} · ${scope}` : 'No current estimate'),
       metric('Affected players', '—', 'Not established'))
   }
