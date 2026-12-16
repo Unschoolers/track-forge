@@ -28,15 +28,17 @@ function decodeDependencies(value: unknown) {
 
 function serviceRow(title: string, status: string, explanation: string, tone: 'neutral' | 'attention' | 'healthy') {
   const row = createUiSurface('div', 'admin-operations-service', 'dense')
-  row.append(element('strong', '', title), adminStatus(status, tone), element('p', 'admin-muted', explanation))
+  const heading = element('div', 'admin-operations-service-heading')
+  heading.append(element('strong', '', title), adminStatus(status, tone))
+  row.append(heading, element('p', 'admin-muted', explanation))
   return row
 }
 
 function unavailableServices() {
   return [
-    serviceRow('Race verification', 'Unknown', 'No dependency-specific health observation.', 'neutral'),
-    serviceRow('Rewards & Cup reconciliation', 'Unknown', 'No dependency-specific health observation.', 'neutral'),
-    serviceRow('Authentication & cloud sync', 'Unknown', 'No dependency-specific health observation.', 'neutral'),
+    serviceRow('Race verification', 'Unknown', 'No verification health data yet.', 'neutral'),
+    serviceRow('Rewards & Cup reconciliation', 'Unknown', 'No reward pipeline health data yet.', 'neutral'),
+    serviceRow('Authentication & cloud sync', 'Unknown', 'No sign-in or sync health data yet.', 'neutral'),
   ]
 }
 
@@ -46,15 +48,15 @@ export function createDependencyHealth(request: () => Promise<unknown>, isCurren
   state.setAttribute('role', 'status')
   const grid = element('div', 'admin-operations-grid')
   grid.append(serviceRow('Cosmos DB', 'Checking', 'Read-only players container metadata.', 'neutral'), ...unavailableServices())
-  section.append(element('h2', '', 'Dependency health'), state, grid)
+  section.append(element('p', 'admin-kicker', 'SYSTEM CHECKS'), element('h2', '', 'Dependency health'), state, grid)
   async function load() {
     try {
       const data = decodeDependencies(await request())
       if (!isCurrent()) return
-      state.textContent = `Updated ${data.updated} · Dependency observations only`
+      state.textContent = `Checked ${data.updated}`
       const metadata = data.metadataAvailable ? 'Metadata reachable' : 'Probe unavailable'
       grid.replaceChildren(serviceRow('Cosmos DB', metadata,
-        `Players container metadata · ${data.checked}. Does not verify item operations or other containers.`,
+        `Players container metadata checked ${data.checked}. Item reads, writes and other containers are not verified.`,
         data.metadataAvailable ? 'healthy' : 'attention'), ...unavailableServices())
     } catch {
       if (!isCurrent()) return
