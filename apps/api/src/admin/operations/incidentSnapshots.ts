@@ -94,7 +94,7 @@ export function createIncidentSnapshots(now = Date.now) {
       const snapshot: Snapshot = { id: randomUUID(), owner, window: filters.window, scope, created: now(), truncated,
         groups: groups.map(group => ({ ...group, reference: randomUUID(), classification: classify(group) })) }
       snapshots.set(snapshot.id, snapshot)
-      return page(snapshot, 0)
+      return page(snapshot, filters, 0)
     },
     next(owner: string, filters: Filters, cursor: unknown) {
       if (typeof cursor !== 'string' || cursor.length > 100) return bad()
@@ -102,7 +102,8 @@ export function createIncidentSnapshots(now = Date.now) {
       if (extra !== undefined || !/^\d{1,3}$/.test(raw ?? '')) return bad()
       const snapshot = get(readReference(id), owner)
       const offset = Number(raw)
-      if (!sameFilters(snapshot.filters, filters) || offset < PAGE_LIMIT || offset % PAGE_LIMIT || offset >= snapshot.groups.length) return stale()
+      if (snapshot.window !== filters.window || service !== filters.service || severity !== filters.severity || offset < PAGE_LIMIT || offset % PAGE_LIMIT) return stale()
+      if (offset >= snapshot.groups.filter(group => matches(group, filters)).length) return stale()
       return { scope: snapshot.scope, evidence: page(snapshot, filters, offset) }
     },
     detail(owner: string, reference: string) {
