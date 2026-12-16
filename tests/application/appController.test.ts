@@ -8,7 +8,7 @@ import { CloudProgressClient, personalHash, type CloudProgressPort, type CupMuta
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
-import { CUP_RANKING, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
