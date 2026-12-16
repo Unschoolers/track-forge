@@ -35,14 +35,6 @@ export function serviceRow(title: string, status: string, explanation: string, t
   return row
 }
 
-function unavailableServices() {
-  return [
-    serviceRow('Race verification', 'Unknown', 'No verification health data yet.', 'neutral'),
-    serviceRow('Rewards & Cup reconciliation', 'Unknown', 'No reward pipeline health data yet.', 'neutral'),
-    serviceRow('Authentication & cloud sync', 'Unknown', 'No sign-in or sync health data yet.', 'neutral'),
-  ]
-}
-
 export function createDependencyHealth(request: () => Promise<unknown>, isCurrent: () => boolean, onCheck?: (state: CheckState) => void, apiRow?: HTMLElement) {
   const section = createUiSurface('section', 'admin-case admin-operations-health', 'dense')
   const state = element('p', 'admin-muted', 'Checking dependencies…')
@@ -50,7 +42,7 @@ export function createDependencyHealth(request: () => Promise<unknown>, isCurren
   const grid = element('div', 'admin-operations-grid')
   if (apiRow) grid.append(apiRow)
   const dependencies = element('div', 'admin-operations-grid')
-  dependencies.append(serviceRow('Database', 'Checking', 'Read-only players container metadata.', 'neutral'), ...unavailableServices())
+  dependencies.append(serviceRow('Database', 'Checking', 'Read-only players container metadata.', 'neutral'))
   section.append(element('p', 'admin-kicker', 'SYSTEM CHECKS'), element('h2', '', 'Dependency health'), grid)
   grid.append(dependencies)
   const diagnostics = element('details', 'admin-system-details')
@@ -65,12 +57,12 @@ export function createDependencyHealth(request: () => Promise<unknown>, isCurren
       const metadata = data.metadataAvailable ? 'Metadata reachable' : 'Probe unavailable'
       dependencies.replaceChildren(serviceRow('Database', metadata,
         `Cosmos DB players container metadata checked ${data.checked}. Item reads, writes and other containers are not verified.`,
-        data.metadataAvailable ? 'healthy' : 'attention'), ...unavailableServices())
+        data.metadataAvailable ? 'healthy' : 'attention'))
     } catch {
       if (!isCurrent()) return
       onCheck?.('unavailable')
       state.textContent = 'Dependency health unavailable. The API may still be reachable.'
-      dependencies.replaceChildren(serviceRow('Database', 'Unknown', 'No current metadata observation.', 'neutral'), ...unavailableServices())
+      dependencies.replaceChildren(serviceRow('Database', 'Unknown', 'No current metadata observation.', 'neutral'))
     }
   }
   void load()
