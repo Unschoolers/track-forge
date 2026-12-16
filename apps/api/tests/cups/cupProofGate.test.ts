@@ -5,7 +5,7 @@ import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
 import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
-import { stageCupProofAdmission, readCupProofAdmission } from '../../src/cups/cupProofAdmissionStore.js'
+import { stageCupProofAdmission, readCupProofAdmission, cupProofJobId } from '../../src/cups/cupProofAdmissionStore.js'
 import { admitStagedCupProof, releaseResolvedCupProof, requireAdmittedCupProof } from '../../src/cups/cupProofGate.js'
 import { finalizeVerifiedCup } from '../../src/cups/cupFinalization.js'
 import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
@@ -20,7 +20,6 @@ import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS } from '../../src/cups/cupProofV
 import { issueOrderedCupSession, newOrderedCupAttempt, MAX_OFFICIAL_CUP_SESSIONS } from '../../src/cups/cupOrderedAttempt.js'
 import { changeOrderedCupAttempt, readOrderedCupAttempt, submitOrderedCupProof, commitOrderedCupOutcome } from '../../src/cups/cupOrderedAttemptStore.js'
 import { resumeOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
-import { cupProofJobId } from '../../src/cups/cupProofAdmissionStore.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
@@ -236,13 +235,19 @@ it('fences an obsolete worker even when it returns a definitive rejection after 
 })
 
 
-it('discovers admitted work without a client reference and skips already verified rounds', async () => {
-  const { ref, processor, verify } = await processorFixture()
-  const now = snapshot.endsAt + 1000
-  await expect(recoverCupProofs(config, week, processor, now)).resolves.toBe(1)
-  expect((await readCupProofAdmission(config, ref))?.verification).toMatchObject({ kind: 'verified' })
-  await expect(recoverCupProofs(config, week, processor, now)).resolves.toBe(0)
-  expect(verify).toHaveBeenCalledOnce()
+it('discovers a verified round whose ordered receipt was not committed before a crash', async () => {
+  const { attempt, ref, first, rawFor, processor } = orderedFixture()
+  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
+  await changeOrderedCupAttempt(config, ref, async () => initial)
+  const job = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  const jobRef = { userId, jobId: job.id }
+  await processor.process(jobRef)
+  expect((await readOrderedCupAttempt(config, ref))?.row.pendingJobId).toBe(job.id)
+  expect((await readCupProofAdmission(config, jobRef))?.verification).toMatchObject({ kind: 'verified' })
+  await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(1)
+  expect((await readOrderedCupAttempt(config, ref))?.row.receipts.map(receipt => receipt.jobId)).toEqual([job.id])
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(0)
 })
 
 it('reports a missing admitted job rather than silently releasing its reservation', async () => {
@@ -274,8 +279,9 @@ function orderedFixture() {
   const first = sessionFor(0, attempt.issuedAt)
   const second = sessionFor(1, receivedAt)
   const rawFor = (session: RaceProofSession) => JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] })
+  let processingTime = receivedAt
   const processor = new CupVerifiedProofProcessor({ config, course: async job => job.session.trackId === first.trackId ? content : secondContent,
-    now: () => snapshot.endsAt + 1000, verify: async request => {
+    now: () => processingTime, verify: async request => {
       const { session } = request
       return { userId, sessionId: session.sessionId, finishedAt: request.receivedAt, timeMicros: 100_000,
         proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
@@ -285,11 +291,11 @@ function orderedFixture() {
         frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
           { t: 0.1, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
     } })
-  return { attempt, ref, first, second, rawFor, processor, selectedRevision }
+  return { attempt, ref, first, second, rawFor, processor, selectedRevision, afterCutoff: () => { processingTime = snapshot.endsAt + 1000 } }
 }
 
 it('atomically binds a staged tape, resumes an intermediate receipt and preserves the final score fence', async () => {
-  const { attempt, ref, first, second, rawFor, processor, selectedRevision } = orderedFixture()
+  const { attempt, ref, first, second, rawFor, processor, selectedRevision, afterCutoff } = orderedFixture()
   const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
   await changeOrderedCupAttempt(config, ref, async () => initial)
   const input = { ...ref, sessionId: first.sessionId, raw: rawFor(first) }
@@ -313,6 +319,7 @@ it('atomically binds a staged tape, resumes an intermediate receipt and preserve
     return issueOrderedCupSession(current, second, receivedAt)
   })
   const finalJob = await submitOrderedCupProof(config, { ...ref, sessionId: second.sessionId, raw: rawFor(second) }, () => receivedAt)
+  afterCutoff()
   await processor.process({ userId, jobId: finalJob.id })
   loseBatch = true
   await expect(commitOrderedCupOutcome(config, { userId, jobId: finalJob.id })).rejects.toThrow('Lost batch acknowledgement')
@@ -321,6 +328,7 @@ it('atomically binds a staged tape, resumes an intermediate receipt and preserve
   expect(completed.issuedCount).toBe(2)
   expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
   expect((await readCupProofAdmission(config, { userId, jobId: finalJob.id }))?.resolution).toBeUndefined()
+  await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(0)
   await expect(finalizeVerifiedCup(config, week, selectedRevision, () => snapshot.endsAt)).rejects.toMatchObject({ status: 409 })
 })
 
