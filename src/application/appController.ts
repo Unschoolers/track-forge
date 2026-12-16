@@ -219,6 +219,8 @@ export class AppController {
     return { ...this.cloud.cloudSyncInfo(), careerRaceDiagnostics: this.driver.diagnostics() }
   }
 
+  preloadWeeklyCup(): void { if (!this.destroyed) this.cupFlow.preloadWeeklyMenu() }
+
   syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
     return this.cloud.syncStartupCloud(signal, report)
   }
@@ -278,7 +280,7 @@ export class AppController {
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
     const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,
       careerRun: this.driver.status() }))
-    this.state = this.attachMastery(normalized)
+    this.state = this.attachMastery(this.cupFlow.projectWeeklyMenu(normalized))
     this.finishStateTransition(this.state, enteringHome, leavingRace, leavingLobby)
   }
 
