@@ -14,7 +14,6 @@ import { remoteVerifier } from '../verification/remoteVerifier.js'
 import { changePracticeProof, cosmosPracticeProofStore, MAX_PRACTICE_ISSUES_PER_DAY, newPracticeProofJob,
   practiceProofRef, readPracticeProofCourse, requirePracticeProof, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofStore.js'
 import { CupPracticeProofProcessor, inlinePracticeProofDispatcher, type PracticeProofDispatcher } from './cupPracticeProofProcessor.js'
-
 import { practiceProofPending } from './cupPracticeProofTypes.js'
 
 const DAY_MS = 86_400_000
@@ -34,6 +33,7 @@ function reusableSession(job: PracticeProofJob, draftId: string, session: RacePr
 }
 function view(job: PracticeProofJob) {
   const s = job.submission
+  if (s?.retiredAt !== undefined) throw new HttpError(HTTP_STATUS.conflict, 'Private practice proof retired. Start a new certification race.')
   if (s?.receipt) return { status: 'verified' as const, ...s.receipt, physicsVersion: job.session.physicsVersion }
   if (s?.rejected) return { status: 'rejected' as const }
   if (s) return { status: 'pending' as const }
