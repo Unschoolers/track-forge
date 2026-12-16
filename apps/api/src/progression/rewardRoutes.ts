@@ -3,7 +3,7 @@ import { logBackendException, backendExceptionRecord } from '../infrastructure/b
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { RewardFailure, rewardStep, rewardFailureDetails, logRewardFailure } from './rewardFailure.js'
 import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../../src/domain/progression/rewardFailure.js'
-import { type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'

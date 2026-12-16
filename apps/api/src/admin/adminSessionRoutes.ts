@@ -1,7 +1,7 @@
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeGoogleOwner, configuredAdminOwner } from './adminIdentity.js'
 import { adminSessionStore, createAdminSession, useAdminProof } from './adminSessions.js'
 import { getConfig } from '../infrastructure/config.js'

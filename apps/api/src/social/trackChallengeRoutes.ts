@@ -1,7 +1,7 @@
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS } from '../../../../src/domain/community/publicContentPolicy.js'
 import { isRaceReaction } from '../../../../src/domain/progression/trackChallenge.js'
 import { gameUser } from '../auth/auth.js'

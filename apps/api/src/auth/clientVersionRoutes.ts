@@ -1,6 +1,6 @@
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { type HttpRequest } from '@azure/functions'
+import type { HttpRequest } from '@azure/functions'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
 import { currentClientVersion } from './clientVersion.js'
 

@@ -1,7 +1,7 @@
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException, backendExceptionDetails, backendExceptionRecord } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
+import type { HttpRequest, InvocationContext, HttpFunctionOptions } from '@azure/functions'
 import { HttpError, readBody, response } from '../http/http.js'
 import { migrationFailure } from './migrationDiagnostics.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
