@@ -1,28 +1,85 @@
 import { app } from '@azure/functions'
 import { createAdminRouteHandler } from '../adminRoute.js'
-import { readBody, response } from '../../http/http.js'
+import { HttpError, readBody, response } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { createAzureIncidentReader, type IncidentReader } from './azureIncidentReader.js'
-import { incidentScope, readIncidentWindow } from './incidentQuery.js'
+import { incidentScope } from './incidentQuery.js'
+import { createIncidentSnapshots, monitoringOwner, parseFilters, readReference } from './incidentSnapshots.js'
 
-const MAX_FILTER_CHARS = 128
+const MAX_FILTER_CHARS = 512
+const METRICS_CACHE_MS = 60_000
+const MAX_METRICS_CONTEXTS = 12
+const unavailable = { status: 'unavailable', reason: 'monitoring-not-configured' } as const
 
-export function createIncidentListHandler(reader: IncidentReader) {
-  return createAdminRouteHandler({
+export function createIncidentHandlers(reader: IncidentReader) {
+  const snapshots = createIncidentSnapshots()
+  const metricsCache = new Map<string, { checkedAt: number; result: unknown }>()
+  const list = createAdminRouteHandler({
     methods: ['POST'],
     errorMessage: 'Incident observations unavailable.',
     handle: async (request, context, origin) => {
-      const window = readIncidentWindow(await readBody(request, MAX_FILTER_CHARS))
-      const scope = incidentScope(window, Date.now())
+      const body = await readBody(request, MAX_FILTER_CHARS)
+      const filters = parseFilters(body)
+      const owner = monitoringOwner(request.headers.get('authorization'))
+      const cached = body.cursor === undefined ? snapshots.cached(owner, filters) : snapshots.next(owner, filters, body.cursor)
+      if (cached) return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...cached.scope, status: 'available', evidence: cached.evidence }, origin)
+      const scope = incidentScope(filters.window, Date.now())
       const result = await reader.read(scope)
-      if (result.status === 'unavailable') context.warn('Admin incident observations unavailable', result.reason)
-      return response(HTTP_STATUS.ok, { schemaVersion: 1, window, ...scope, ...result }, origin)
+      if (result.status === 'unavailable') {
+        context.warn('Admin incident observations unavailable', result.reason)
+        return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...scope, ...result }, origin)
+      }
+      const evidence = snapshots.save(owner, filters, scope, result.evidence.groups, result.evidence.truncated)
+      return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...scope, status: 'available', evidence }, origin)
     },
   })
+  const detail = createAdminRouteHandler({
+    methods: ['POST'],
+    errorMessage: 'Incident detail unavailable.',
+    handle: async (request, context, origin) => {
+      const body = await readBody(request, MAX_FILTER_CHARS)
+      if (Object.keys(body).length !== 1) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid incident detail request.')
+      const reference = readReference(body.reference)
+      const { scope, group } = snapshots.detail(monitoringOwner(request.headers.get('authorization')), reference)
+      const result = await reader.detail?.(scope, group) ?? unavailable
+      if (result.status === 'unavailable') context.warn('Admin incident detail unavailable', result.reason)
+      return response(HTTP_STATUS.ok, { schemaVersion: 1, reference, ...scope, ...result }, origin)
+    },
+  })
+  const metrics = createAdminRouteHandler({
+    methods: ['POST'],
+    errorMessage: 'Service observations unavailable.',
+    handle: async (request, context, origin) => {
+      const body = await readBody(request, MAX_FILTER_CHARS)
+      if (Object.keys(body).length) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid metrics request.')
+      const owner = monitoringOwner(request.headers.get('authorization'))
+      const now = Date.now()
+      const cached = metricsCache.get(owner)
+      if (cached && now - cached.checkedAt < METRICS_CACHE_MS) return response(HTTP_STATUS.ok, cached.result, origin)
+      const scope = incidentScope('24h', now)
+      const result = await reader.metrics?.(scope) ?? unavailable
+      const payload = { schemaVersion: 1, ...scope, ...result }
+      if (result.status === 'available') {
+        if (metricsCache.size >= MAX_METRICS_CONTEXTS) metricsCache.clear()
+        metricsCache.set(owner, { checkedAt: now, result: payload })
+      } else context.warn('Admin service observations unavailable', result.reason)
+      return response(HTTP_STATUS.ok, payload, origin)
+    },
+  })
+  return { list, detail, metrics }
 }
 
-export const adminIncidentListHandler = createIncidentListHandler(createAzureIncidentReader())
+export function createIncidentListHandler(reader: IncidentReader) { return createIncidentHandlers(reader).list }
+
+const handlers = createIncidentHandlers(createAzureIncidentReader())
+export const adminIncidentListHandler = handlers.list
 
 app.http('trackForgeAdminIncidentsList', {
-  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/list', handler: adminIncidentListHandler,
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/list', handler: handlers.list,
+})
+app.http('trackForgeAdminIncidentsDetail', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/detail', handler: handlers.detail,
+})
+app.http('trackForgeAdminOperationsMetrics', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/operations/metrics', handler: handlers.metrics,
 })
