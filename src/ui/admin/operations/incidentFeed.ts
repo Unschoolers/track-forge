@@ -1,3 +1,4 @@
+import { attachIncidentTracking } from './incidentTracking'
 import { adminStatus } from '../adminComponents'
 import { button, createUiSurface, element } from '@/ui/dom'
 import './operations.css'
@@ -90,7 +91,7 @@ function incidentDescription(operation: string): string {
   return 'Requests failed. The effect on players has not been established.'
 }
 
-function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest | undefined, current: () => boolean) {
+function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest | undefined, current: () => boolean, tracking?: DetailRequest) {
   const item = createUiSurface('article', 'admin-operations-group', 'dense')
   const title = element('div', 'admin-incident-title')
   const symptom = row.code === HTTP_THROTTLED ? 'Request throttled' : 'Server request failed'
@@ -106,6 +107,7 @@ function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest
     element('p', '', 'Next step: compare the operation and observation time with production logs before retrying or changing rewards.'))
   if (row.fingerprint) details.append(element('p', 'admin-muted', `Stack fingerprint: ${row.fingerprint.slice(0, 12)}`))
   if (request && row.reference) attachIncidentDetail(details, row.reference, request, { operation: row.operation, code: row.code, observed: row.observed, estimated: row.estimated, firstSeen: row.firstSeen, lastSeen: row.lastSeen, stage: row.stage, reason: row.reason, fingerprint: row.fingerprint }, current)
+  if (tracking && row.reference) attachIncidentTracking(details, row.reference, tracking, current)
   item.append(details)
   return item
 }
@@ -115,7 +117,9 @@ function setFeedState(state: HTMLElement, headline: string, detail: string, tone
   state.replaceChildren(element('strong', 'admin-incident-state-title', headline), element('p', 'admin-muted', detail))
 }
 
-function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, rows: HTMLElement, request: DetailRequest | undefined, current: () => boolean) {
+interface FeedRenderTargets { state: HTMLElement; rows: HTMLElement }
+
+function renderFeed(data: ReturnType<typeof decodeFeed>, { state, rows }: FeedRenderTargets, request: DetailRequest | undefined, current: () => boolean, tracking?: DetailRequest) {
   if (data.status === 'unavailable') {
     setFeedState(state, 'Monitoring unavailable', monitoringAdvice(data.reason), 'attention')
     return
@@ -128,7 +132,7 @@ function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, row
   const countLabel = data.matchingGroups === 1 ? 'failure group' : 'failure groups'
   const shown = data.truncated ? 'Snapshot limit reached; more results exist.' : data.nextCursor ? 'More matching groups available.' : 'End of matching groups.'
   setFeedState(state, `${data.matchingGroups} ${countLabel} observed`, `${period}. ${shown}`, 'attention')
-  rows.replaceChildren(...data.groups.map(row => incidentRow(row, request, current)))
+  rows.replaceChildren(...data.groups.map(row => incidentRow(row, request, current, tracking)))
 }
 
 function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): IncidentSummary {
@@ -152,7 +156,7 @@ function filterSelect(label: string, entries: readonly (readonly [string, string
 }
 
 export function createIncidentFeed(request: DetailRequest, isCurrent: () => boolean, onSummary?: (summary: IncidentSummary) => void,
-  detailRequest?: DetailRequest) {
+  detailRequest?: DetailRequest, trackingRequest?: DetailRequest) {
   const panel = createUiSurface('section', 'admin-case admin-operations-incidents', 'dense')
   const filter = createUiSurface('div', 'admin-category admin-operations-windows')
   filter.setAttribute('role', 'group')
@@ -202,7 +206,7 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
       const data = decodeFeed(await request(query(window, cursor)), window)
       if (!isCurrent()) return
       onSummary?.(summarizeFeed(data, window))
-      renderFeed(data, state, rows, detailRequest, isCurrent)
+      renderFeed(data, { state, rows }, detailRequest, isCurrent, trackingRequest)
       showPages(data, cursor)
     } catch {
       if (isCurrent()) {

@@ -1,3 +1,5 @@
+import { createIncidentTrackingHandler } from './incidentTrackingHandler.js'
+import { cosmosIncidentTracking } from './incidentTrackingStore.js'
 import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { createAdminRouteHandler } from '../adminRoute.js'
 import { HttpError, readBody, response } from '../../http/http.js'
@@ -77,7 +79,7 @@ export function createIncidentHandlers(reader: IncidentReader) {
       return response(HTTP_STATUS.ok, { schemaVersion: 1, ...scope, ...result }, origin)
     },
   })
-  return { list, detail, metrics, runtime }
+  return { list, detail, metrics, runtime, tracking: createIncidentTrackingHandler(snapshots, cosmosIncidentTracking()) }
 }
 
 export function createIncidentListHandler(reader: IncidentReader) { return createIncidentHandlers(reader).list }
@@ -97,4 +99,8 @@ registerHttp('trackForgeAdminOperationsMetrics', {
 
 registerHttp('trackForgeAdminRuntimeEvidence', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/runtime', handler: handlers.runtime,
+})
+
+registerHttp('trackForgeAdminIncidentTracking', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/tracking', handler: handlers.tracking,
 })
