@@ -73,7 +73,7 @@ function questPeriod(period: QuestPeriod, value: unknown, showEmpty: boolean): H
 }
 
 function group(title: string, entries: readonly (readonly [string, string])[], progress: Data, showEmpty: boolean): HTMLElement {
-  const section = element('section', 'admin-technical-group')
+  const section = createUiSurface('section', 'admin-technical-group', 'dense')
   section.append(element('h3', '', title))
   const rows = element('div', 'admin-technical-collection')
   const missing: string[] = []
@@ -91,7 +91,7 @@ function group(title: string, entries: readonly (readonly [string, string])[], p
 }
 
 function renderGroups(content: HTMLElement, progress: Data, showEmpty: boolean): void {
-  const section = element('section', 'admin-technical-group')
+  const section = createUiSurface('section', 'admin-technical-group', 'dense')
   section.append(element('h3', '', 'Quest progress'))
   const quests = technicalRecord(progress.quests)
   const grid = element('div', 'admin-technical-quest-grid')

@@ -9,6 +9,9 @@ describe('technical player details', () => {
   it('summarizes empty quests and restores zero counts without raw data', () => {
     const panel = playerTechnicalDetails({ quests: { daily: empty, weekly: empty }, ownedOutfits: [] })
     expect(panel.querySelectorAll('.admin-technical-empty')).toHaveLength(2)
+    const groups = Array.from(panel.querySelectorAll<HTMLElement>('.admin-technical-group'))
+    expect(groups).toHaveLength(3)
+    expect(groups.every(group => group.dataset.uiSurface === 'dense')).toBe(true)
     expect(panel.querySelector('.admin-technical-counters')).toBeNull()
     expect(panel.querySelector('pre')).toBeNull()
     panel.querySelector<HTMLInputElement>('input')?.click()
