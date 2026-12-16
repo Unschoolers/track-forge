@@ -8,7 +8,7 @@ const WINDOWS = ['24h', '7d', '30d'] as const
 type Window = typeof WINDOWS[number]
 const MAX_GROUPS = 25
 const UUID = /^[0-9a-f-]{36}$/i
-const CURSOR = /^[0-9a-f-]{36}:(?:all|rewards|career|authentication|verification):(?:all|degraded|informational):\d{1,3}$/i
+const CURSOR = /^[0-9a-f-]{36}:(?:all|rewards|career|authentication|verification|other):(?:all|degraded|informational):\d{1,3}$/i
 const STAGES = ['request', 'podium', 'standings', 'inventory', 'settlement', 'entitlements', 'authorization', 'finish', 'receipt']
 const REASONS = ['upstream-throttled', 'timeout', 'service-error']
 const HTTP_THROTTLED = 429
@@ -155,7 +155,7 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
   const filter = createUiSurface('div', 'admin-category admin-operations-windows')
   filter.setAttribute('role', 'group')
   filter.setAttribute('aria-label', 'Observation window')
-  const service = filterSelect('Service', [['all', 'All services'], ['rewards', 'Rewards & Cup'], ['career', 'Career'], ['authentication', 'Authentication'], ['verification', 'Verification']])
+  const service = filterSelect('Service', [['all', 'All services'], ['rewards', 'Rewards & Cup'], ['career', 'Career'], ['authentication', 'Authentication'], ['verification', 'Verification'], ['other', 'Other API operations']])
   const severity = filterSelect('Severity', [['all', 'All observations'], ['degraded', 'Degraded'], ['informational', 'Informational']])
   const options = element('div', 'admin-incident-filters')
   options.append(service.root, severity.root)

@@ -160,3 +160,15 @@ it('returns only revalidated diagnostic evidence correlated to a request', () =>
   expect(evidence.occurrences[1]).not.toHaveProperty('exception')
   expect(JSON.stringify(evidence)).not.toContain('private')
 })
+
+it('includes production moderation, storage, Cup and community routes without exposing parameter values', () => {
+  const query = incidentQuery(incidentScope('24h', Date.parse(last)))
+  expect(query).toContain('/api/trackforge/admin/review')
+  expect(query).toContain('/api/trackforge/personal-sync')
+  expect(query).toContain('/api/trackforge/weekly-cup')
+  expect(query).toContain('/api/trackforge/inbox')
+  expect(query).toContain('^/api/trackforge/ranked/sessions/[^/]+/proof$')
+  const row = ['/api/trackforge/ranked/sessions/{id}/proof', 500, 1, 1, first, last]
+  expect(decodeIncidentRow(row).operation).toBe('Ranked race submission')
+  expect(() => decodeIncidentRow(['/api/trackforge/ranked/sessions/private-player-id/proof', ...row.slice(1)])).toThrow()
+})

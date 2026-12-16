@@ -7,7 +7,7 @@ const CACHE_MS = 60_000
 const SNAPSHOT_MS = 300_000
 const MAX_SNAPSHOTS = 12
 const TOKEN_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-const SERVICES = ['all', 'rewards', 'career', 'authentication', 'verification'] as const
+const SERVICES = ['all', 'rewards', 'career', 'authentication', 'verification', 'other'] as const
 const SEVERITIES = ['all', 'degraded', 'informational'] as const
 type Service = typeof SERVICES[number]
 type Severity = typeof SEVERITIES[number]
@@ -40,7 +40,9 @@ export function readReference(value: unknown): string {
 function serviceOf(group: IncidentGroup): Service {
   if (group.operation.startsWith('Reward')) return 'rewards'
   if (group.operation.startsWith('Career')) return 'career'
-  return group.operation.startsWith('Authentication') ? 'authentication' : 'verification'
+  if (group.operation.startsWith('Authentication')) return 'authentication'
+  if (group.operation === 'Replay verification' || group.operation.startsWith('Ranked') || group.operation.startsWith('Owned ghost')) return 'verification'
+  return 'other'
 }
 
 export function classify(group: IncidentGroup): Group['classification'] {

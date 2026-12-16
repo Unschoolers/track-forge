@@ -13,6 +13,65 @@ export const INCIDENT_OPERATIONS = {
   '/api/trackforge/auth/exchange': 'Authentication exchange',
   '/api/trackforge/auth/refresh': 'Authentication refresh',
   '/api/internal/replay/verify': 'Replay verification',
+  '/api/trackforge/auth/logout': 'Authentication logout',
+  '/api/trackforge/profile/name': 'Player name',
+  '/api/trackforge/profile/name/ensure': 'Player name initialization',
+  '/api/trackforge/inventory': 'Cloud inventory',
+  '/api/trackforge/initialize': 'Cloud initialization',
+  '/api/trackforge/claim': 'Cloud quest claim',
+  '/api/trackforge/paint': 'Cloud paint equipment',
+  '/api/trackforge/paint-convert': 'Cloud paint conversion',
+  '/api/trackforge/outfit': 'Cloud outfit',
+  '/api/trackforge/events': 'Cloud events',
+  '/api/trackforge/activity': 'Cloud activity',
+  '/api/trackforge/paint-history': 'Cloud paint history',
+  '/api/trackforge/card-reveal': 'Cloud card reveal',
+  '/api/trackforge/driver-claim': 'Career reward claim',
+  '/api/trackforge/accept-community-policy': 'Community policy acceptance',
+  '/api/trackforge/personal-sync': 'Cloud track synchronization',
+  '/api/trackforge/tracks/backup': 'Cloud track backup',
+  '/api/trackforge/tracks/library': 'Cloud track library',
+  '/api/trackforge/tracks/validate': 'Track validation',
+  '/api/trackforge/tracks/public': 'Marketplace listing or publishing',
+  '/api/trackforge/community/blocked': 'Community blocked creators',
+  '/api/trackforge/community/review': 'Community moderation',
+  '/api/trackforge/admin/review': 'Admin moderation',
+  '/api/trackforge/weekly-cup': 'Cup configuration',
+  '/api/trackforge/weekly-cup/course': 'Cup course',
+  '/api/trackforge/weekly-cup/practice': 'Cup practice',
+  '/api/trackforge/cup-leaderboard': 'Cup leaderboard',
+  '/api/trackforge/friends': 'Community friends',
+  '/api/trackforge/inbox': 'Community inbox',
+  '/api/trackforge/inbox/challenges': 'Community challenges',
+  '/api/trackforge/ranked/sessions': 'Ranked race authorization',
+  '/api/trackforge/ghost-verification/sessions': 'Owned ghost authorization',
+  '/api/trackforge/records/leaderboard': 'Ranked leaderboard',
+  '/api/trackforge/records/ghost': 'Ranked ghost retrieval',
+  '/api/trackforge/account-deletion': 'Account deletion',
+  '/api/trackforge/admin/players': 'Admin player lookup',
+  '/api/trackforge/admin/market': 'Admin marketplace',
+  '/api/trackforge/admin/inbox': 'Admin announcements',
+  '/api/trackforge/admin/analytics': 'Admin analytics',
+  '/api/trackforge/admin/migrations': 'Admin migrations',
+  '/api/trackforge/admin/cup-advance': 'Admin Cup advance',
+  '/api/trackforge/admin/cup-calendar': 'Admin Cup calendar',
+  '/api/trackforge/admin/cup-drafts': 'Admin Cup drafts',
+  '/api/trackforge/diagnostics/cosmos': 'Cosmos metadata probe',
+  '/api/trackforge/diagnostics/cosmos-item': 'Cosmos item probe',
+  '/api/trackforge/diagnostics/rewards': 'Reward integrity audit',
+  '/api/trackforge/diagnostics/paint-wallet': 'Paint wallet audit',
+  '/api/trackforge/diagnostics/paint-economy': 'Paint economy analytics',
+  '/api/trackforge/ranked/sessions/{id}/proof': 'Ranked race submission',
+  '/api/trackforge/ghost-verification/sessions/{id}/proof': 'Owned ghost verification',
+  '/api/trackforge/tracks/public/{id}': 'Marketplace track',
+  '/api/trackforge/tracks/public/{id}/vote': 'Marketplace vote',
+  '/api/trackforge/tracks/public/{id}/report': 'Marketplace report',
+  '/api/trackforge/tracks/public/{id}/block-creator': 'Marketplace creator block',
+  '/api/trackforge/community/blocked/{id}': 'Community unblock',
+  '/api/trackforge/inbox/challenges/{id}': 'Community challenge detail',
+  '/api/trackforge/events/{id}/claim': 'Cloud event claim',
+  '/api/trackforge/admin/migrations/{id}': 'Admin migration batch',
+  '/api/trackforge/migrations/{id}': 'Database migration batch',
 } as const
 export type IncidentWindow = keyof typeof INCIDENT_WINDOWS
 export type IncidentOperation = keyof typeof INCIDENT_OPERATIONS
@@ -44,6 +103,12 @@ export type IncidentScope = ReturnType<typeof incidentScope>
 
 function literals(values: readonly string[]) { return values.map(value => `'${value}'`).join(', ') }
 
+function routeNormalization(): string {
+  const templates = Object.keys(INCIDENT_OPERATIONS).filter(route => route.includes('{id}'))
+  const branches = templates.map(route => `route matches regex @"^${route.replace('{id}', '[^/]+')}$", '${route}'`)
+  return `case(${branches.join(', ')}, route)`
+}
+
 /** Application Insights component-scoped queries use the app schema, not workspace tables.
  * Normalize only the fields consumed by the incident and metrics projections. */
 export function applicationInsightsRequests(scope: IncidentScope) {
@@ -51,7 +116,8 @@ export function applicationInsightsRequests(scope: IncidentScope) {
 | where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
 | project TimeGenerated = timestamp, Url = url, ResultCode = resultCode, Id = id,
     OperationId = operation_Id, ItemCount = itemCount, DurationMs = todouble(duration), AppVersion = application_Version
-| extend route = tolower(tostring(parse_url(Url).Path)), code = toint(ResultCode)`
+| extend route = tolower(tostring(parse_url(Url).Path)), code = toint(ResultCode)
+| extend route = ${routeNormalization()}`
 }
 
 /** Fixed source projection; only an exact request-parent correlation is accepted.
