@@ -216,6 +216,7 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
     rewardOwner: () => cloud.cloudOwner(),
     queueWeeklyReward: cup => cloud.queueWeeklyReward(cup),
     cupStore: dependencies.cupStore,
+    weeklyMenuStorage: dependencies.weeklyCupMenuStorage,
     cloud: dependencies.cloudProgress,
     isOnline: () => dependencies.isOnline?.() ?? true,
     nearby: dependencies.nearby,
