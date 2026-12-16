@@ -1,3 +1,4 @@
+import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -421,6 +422,8 @@ function appendTrackLineup(context: CupDetailContext): void {
     const name = element('span', 'cup-track-name', (view === 'weekly' ? '' : `${index + 1}. `) + (track?.name ?? (pending ? 'Loading course…' : 'Missing track')))
     if (!track && !pending) name.classList.add('cup-track-missing')
     row.append(name)
+    const settings = view === 'weekly' && menu?.status === 'ready' ? menu.configuration.snapshot.roundSettings?.[index] : undefined
+    if (settings) row.append(element('small', 'cup-format-note', `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
     if (editable) {
       const controls = element('div', 'cup-track-actions')
       const up = button('↑', `cup-up-${index}`, () => actions.moveTrack(index, -1), 'track-mini-button')

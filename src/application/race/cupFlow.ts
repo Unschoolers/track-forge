@@ -1,3 +1,4 @@
+import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 
 import { activeWeeklyCup, sameWeeklyCup, WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
@@ -920,7 +921,7 @@ case 'cup-discard-publication': {
       car: cup.car,
       ...(playerTuning ? { playerTuning } : {}),
       difficulty: cup.difficulty,
-      laps: 1,
+      ...cupRoundRaceSettings(cup.weeklyConfiguration?.snapshot.roundSettings, cup.index, track.lighting),
 
       mode: cup.solo ? 'time-trial' : 'normal',
       ...(cup.solo ? { weeklyGhost: cup.leaderGhost?.rounds[cup.index]?.replay ?? null,

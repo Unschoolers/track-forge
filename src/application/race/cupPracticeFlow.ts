@@ -1,3 +1,4 @@
+import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { Track } from '@/domain/model'
@@ -121,10 +122,11 @@ export class CupPracticeFlow {
     if (!track) throw new Error('Practice course missing.')
     const car = run.definition.configuration.snapshot.car
     const tuning = playerTuningForBuild(car, this.state.preferences.playerBuilds?.[car])
-    this.dependencies.race.start(track, { car, difficulty: 'normal', laps: 1, mode: 'time-trial',
+    const settings = cupRoundRaceSettings(run.definition.configuration.snapshot.roundSettings, run.index, track.lighting)
+    this.dependencies.race.start(track, { car, difficulty: 'normal', ...settings, mode: 'time-trial',
       cupPractice: true, weeklyGhost: null, gridPositions: [0, 1, 2, 3], ...(tuning ? { playerTuning: tuning } : {}) })
     this.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },
-      cupPractice: { title: run.definition.configuration.snapshot.title, round: run.index + 1, status: 'racing' }, notice: null })
+      cupPractice: { title: run.definition.configuration.snapshot.title, round: run.index + 1, totalRounds: run.tracks.length, status: 'racing' }, notice: null })
   }
   observe(snapshot: RaceSessionSnapshot): boolean {
     if (!snapshot.setup?.cupPractice) return false
@@ -138,7 +140,7 @@ export class CupPracticeFlow {
     const ghost = this.completedRoundGhost(run, snapshot)
     if (ghost) run.rounds = [...run.rounds.slice(0, run.index), ghost]
     this.update({ ...this.state, paused: true, overlay: { type: 'results' },
-      cupPractice: { title: cup.title, round: run.index + 1, status: ghost ? 'ready' : 'retry' },
+      cupPractice: { title: cup.title, round: run.index + 1, totalRounds: run.tracks.length, status: ghost ? 'ready' : 'retry' },
       notice: ghost ? null : 'Complete this round with a valid replay before continuing.' })
     return true
   }
@@ -157,7 +159,7 @@ export class CupPracticeFlow {
     if (run && !this.current(run)) { this.leave(); return }
     if (!run || this.state.overlay.type !== 'results' ||
         this.state.cupPractice?.status !== 'ready' || run.rounds.length !== run.index + 1) return
-    if (run.index < 2) {
+    if (run.index < run.tracks.length - 1) {
       run.index++
       this.launch(run)
       return
