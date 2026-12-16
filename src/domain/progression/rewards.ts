@@ -78,6 +78,16 @@ function decodeCupFinalization(value: unknown): CupFinalization | undefined {
   return { weeks: value.weeks, more: value.more }
 }
 
+function decodeRewardIntegrityEntries(values: readonly unknown[]): RewardIntegrity['recent'] | undefined {
+  const recent: RewardIntegrity['recent'][number][] = []
+  for (const raw of values) {
+    const entry = decodeRewardIntegrityEntry(raw)
+    if (!entry) return undefined
+    recent.push(entry)
+  }
+  return recent
+}
+
 export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefined {
   if (!object(value) || !count(value.recovered) || !count(value.failed) || !count(value.sampled, 25) ||
       !count(value.pending, 25) || typeof value.audited !== 'boolean' ||
@@ -89,12 +99,8 @@ export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefin
   const cupFinalization = decodeCupFinalization(value.cupFinalization)
   if (value.cupFinalization !== undefined && !cupFinalization) return undefined
   if (!audit) return undefined
-  const recent: RewardIntegrity['recent'][number][] = []
-  for (const raw of value.recent as unknown[]) {
-    const entry = decodeRewardIntegrityEntry(raw)
-    if (!entry) return undefined
-    recent.push(entry)
-  }
+  const recent = decodeRewardIntegrityEntries(value.recent)
+  if (!recent) return undefined
   return { recovered: value.recovered, failed: value.failed, sampled: value.sampled, complete: value.complete, pending: value.pending,
     pendingMore: value.pendingMore, ...audit, inventoryRevision: value.inventoryRevision,
     currentQuestEntitlements: value.currentQuestEntitlements, completedSeasonal: value.completedSeasonal, recent,
