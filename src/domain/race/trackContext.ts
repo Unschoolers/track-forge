@@ -198,6 +198,11 @@ function heightCompatible(
   )
 }
 
+/** Only an existing raised-road support can influence the next contact query. */
+export function hasContinuousRoadSupport(previous?: VehicleStepContext): previous is VehicleStepContext {
+  return previous?.onRoad === true && previous.structureRunId !== null
+}
+
 function roadAboveVehicle(
   surface: RoadSurfaceSample,
   vehicle: Pick<RaceVehicle, 'z'> & Partial<Pick<RaceVehicle, 'grounded'>>,
@@ -208,8 +213,7 @@ function roadAboveVehicle(
   // Carry only support approached from above on the same continuous run;
   // actual underpass traffic never satisfies this condition.
   if (
-    previousSupport?.onRoad &&
-    previousSupport.structureRunId !== null &&
+    hasContinuousRoadSupport(previousSupport) &&
     previousSupport.structureRunId === surface.structureRunId &&
     vehicle.z >= previousSupport.surfaceHeight - SUPPORT_HEIGHT_EPSILON
   ) return false
