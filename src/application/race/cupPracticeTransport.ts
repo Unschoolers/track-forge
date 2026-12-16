@@ -2,6 +2,31 @@ import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/dom
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { isDigest, object } from '@/application/progression/cloudProgressWire'
 
+import { isCarId, type CarId } from '@/domain/carId'
+import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
+
+export interface CupPracticeDraft {
+  readonly id: string
+  readonly title: string
+  readonly date: string
+  readonly car: CarId
+  readonly rounds: number
+}
+
+function decodePracticeDraft(value: unknown): CupPracticeDraft {
+  if (!object(value) || !isDigest(value.id) || typeof value.title !== 'string' ||
+      typeof value.date !== 'string' || !isCarId(value.car) || typeof value.rounds !== 'number' ||
+      !Number.isInteger(value.rounds) || value.rounds < 1 || value.rounds > MAX_CUP_ROUNDS)
+    throw new Error('Invalid private Cup draft summary.')
+  return { id: value.id, title: value.title, date: value.date, car: value.car, rounds: value.rounds }
+}
+
+export function decodeCupPracticeDrafts(value: unknown): readonly CupPracticeDraft[] {
+  if (!object(value) || !Array.isArray(value.items) || value.items.length > 50)
+    throw new Error('Invalid private Cup draft list.')
+  return value.items.map(decodePracticeDraft)
+}
+
 export interface CupPracticeDefinition {
   readonly draftId: string
   readonly configuration: WeeklyCupConfiguration
