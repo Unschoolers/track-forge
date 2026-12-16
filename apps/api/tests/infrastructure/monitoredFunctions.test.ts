@@ -10,9 +10,12 @@ import '../../src/verifierServiceEntry.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 const timestamp = '2026-12-15T20:00:00Z'
 const scope = incidentScope('24h', Date.parse(timestamp))
+// Registrations occur during module evaluation, before the runner resets mocks.
+const initialHttpRoutes = vi.mocked(app.http).mock.calls.map(([name, options]) => canonicalHttpRoute(name, options.route))
+const initialTimers = vi.mocked(app.timer).mock.calls.map(([name]) => name)
 
 it('covers every actual HTTP registration from both entrypoints without a second route list', () => {
-  const registered = vi.mocked(app.http).mock.calls.map(([name, options]) => canonicalHttpRoute(name, options.route))
+  const registered = initialHttpRoutes
   expect(registered.length).toBeGreaterThan(68)
   expect(registeredHttpRoutes()).toEqual([...new Set(registered)].sort())
   const incidents = incidentQuery(scope)
@@ -25,7 +28,7 @@ it('covers every actual HTTP registration from both entrypoints without a second
   }
   expect(registered).toContain('/api/trackforge/admin/health')
   expect(registered).toContain('/api/internal/replay/verify')
-  expect(vi.mocked(app.timer).mock.calls.map(([name]) => name)).toContain('trackForgeAutomaticCupSchedule')
+  expect(initialTimers).toContain('trackForgeAutomaticCupSchedule')
 })
 
 it('automatically monitors a new parameterized route and never exports its concrete identifiers', () => {
