@@ -617,7 +617,8 @@ case 'cup-discard-publication': {
     if (!ids.length) return new Map<string, Track>()
     const cloud = this.dependencies.cloud
     if (!cloud?.weeklyCupCourse) throw new Error('Remote Cup course downloads are unavailable.')
-    const cache = this.remoteCourseCache ??= new RemoteCupCourseCache(cloud.weeklyCupCourse.bind(cloud))
+    this.remoteCourseCache ??= new RemoteCupCourseCache(cloud.weeklyCupCourse.bind(cloud))
+    const cache = this.remoteCourseCache
     const entries = await Promise.all(ids.map(async id => [id, await cache.load(configuration, id, signal)] as const))
     return new Map(entries)
   }
