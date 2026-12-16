@@ -117,6 +117,17 @@ export class AutomaticCloudSync {
     this.dependencies.publish()
   }
 
+  /** Normal Cup finalization is pending work, not a failed account sync. */
+  deferCupFinalization(owner: string): void {
+    if (this.dependencies.isDestroyed() || owner !== this.dependencies.owner()) return
+    if (this.followupOwner !== owner) this.clearFollowup()
+    this.followupOwner = owner
+    this.followupRetryAt = Math.max(this.followupRetryAt ?? 0, Date.now() + 60_000)
+    this.startupFollowupPending = true
+    this.dependencies.publish()
+    this.drainStartupFollowup()
+  }
+
   /** Called after entry and on foreground/online changes; requests coalesce by owner. */
 
   queueAutomaticSync(reuseFresh: boolean): void {
