@@ -156,6 +156,7 @@ function createCupDraftFields() {
   const car = element('select', 'admin-announcement-input')
   car.append(...CAR_IDS.map(id => option(CAR_SPECS[id].name, id)))
   const skin = element('select', 'admin-announcement-input')
+  skin.setAttribute('aria-label', 'Optional extra vehicle skin')
   const rank = element('select', 'admin-announcement-input')
   rank.append(...[1, 2, 3].map(value => option(`Top ${value}`, String(value))))
   return { form, title, eventId, date, car, skin, rank }

@@ -48,3 +48,18 @@ it('allows a private replacement only for the current week when server admission
   expect(await prepareCupDraft(candidate, active, validate, true)).toMatchObject({ definition: { date: candidate.date }, state: 'draft' })
   await expect(prepareCupDraft({ ...candidate, date: '2026-11-30' }, active, validate, true)).rejects.toMatchObject({ status: 400 })
 })
+
+it('freezes arbitrary supported round counts and race settings while rejecting invalid point-to-point laps', async () => {
+  const settings = [{ laps: 5, lighting: 'night', weather: 'snowstorm' }, { laps: 2, lighting: 'day', weather: 'thunderstorm' }]
+  const draft = await prepareCupDraft({ ...input, tracks: ['one', 'two'], roundSettings: settings }, now, validate)
+  expect(draft.definition.trackIds).toHaveLength(2)
+  expect(draft.definition.roundSettings).toEqual(settings)
+  const changed = await prepareCupDraft({ ...input, tracks: ['one', 'two'], roundSettings: [{ ...settings[0], laps: 4 }, settings[1]] }, now, validate)
+  expect(changed.id).not.toBe(draft.id)
+  await expect(prepareCupDraft({ ...input, tracks: ['one'], roundSettings: settings }, now, validate)).rejects.toMatchObject({ status: 400 })
+  const pointToPoint: typeof validatePublication = async content => {
+    const result = await validate(content)
+    return result.valid ? { ...result, routeKind: 'point-to-point' } : result
+  }
+  await expect(prepareCupDraft({ ...input, tracks: ['one', 'two'], roundSettings: settings }, now, pointToPoint)).rejects.toThrow('point-to-point tracks require one lap')
+})

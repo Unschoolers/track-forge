@@ -44,6 +44,52 @@ function createRound(changed: () => void, settings?: CupRoundSettings): Round {
 }
 const MAX_DRAFT_BYTES = 1_500_000
 
+interface RoundControls { busy: boolean; count: number; move: (index: number, direction: -1 | 1) => void; remove: (index: number) => void }
+function renderRound(round: Round, index: number, { busy, count, move, remove }: RoundControls) {
+  const card = createUiSurface('section', 'admin-cup-round-card', 'dense')
+  card.append(element('p', 'admin-kicker', `ROUND ${index + 1}`))
+  const track = field('Track Forge export', round.file)
+  if (round.frozen !== undefined) {
+    card.append(element('strong', '', round.name ?? 'Frozen track'))
+    track.hidden = true
+  }
+  card.append(track)
+  const settings = element('div', 'admin-cup-round-settings')
+  settings.append(field('Laps', round.laps), field('Lighting', round.lighting), field('Weather', round.weather))
+  const actions = element('div', 'admin-actions')
+  const up = button('Move up', `admin-cup-round-up-${index}`, () => move(index, -1), 'tf-menu-action')
+  const down = button('Move down', `admin-cup-round-down-${index}`, () => move(index, 1), 'tf-menu-action')
+  const discard = button('Remove', `admin-cup-round-remove-${index}`, () => remove(index), 'tf-menu-action')
+  up.disabled = busy || index === 0
+  down.disabled = busy || index === count - 1
+  discard.disabled = busy || count <= 1
+  for (const input of [round.file, round.laps, round.lighting, round.weather]) input.disabled = busy
+  actions.append(up, down, discard)
+  card.append(settings, actions)
+  return card
+}
+
+function validateRounds(rounds: readonly Round[]): string | undefined {
+  return rounds.some(round => round.frozen === undefined && !round.file.files?.[0]) ? 'Choose a track export for each round.' : undefined
+}
+async function readRounds(rounds: readonly Round[]) {
+  const problem = validateRounds(rounds)
+  if (problem) throw new Error(problem)
+  const settings = decodeCupRoundSettings(rounds.map(round => ({
+    laps: Number(round.laps.value), lighting: round.lighting.value, weather: round.weather.value,
+  })), rounds.length)
+  if (!settings) throw new Error('Invalid race conditions.')
+  const tracks = await Promise.all(rounds.map(round => {
+    if (round.frozen !== undefined) return round.frozen
+    const file = round.file.files?.[0]
+    if (!file || file.size > MAX_DRAFT_BYTES) throw new Error('Track export exceeds the upload limit.')
+    return file.text()
+  }))
+  if (new TextEncoder().encode(JSON.stringify({ tracks, roundSettings: settings })).length > MAX_DRAFT_BYTES)
+    throw new Error('The combined track exports exceed 1.5 MB.')
+  return { tracks, roundSettings: settings }
+}
+
 export function createCupRoundEditor(changed: () => void) {
   let rounds = Array.from({ length: 3 }, () => createRound(changed))
   let busy = false
@@ -71,32 +117,9 @@ export function createCupRoundEditor(changed: () => void) {
     rounds = next
     update()
   }
-  function renderRound(round: Round, index: number) {
-    const card = createUiSurface('section', 'admin-cup-round-card', 'dense')
-    card.append(element('p', 'admin-kicker', `ROUND ${index + 1}`))
-    const track = field('Track Forge export', round.file)
-    if (round.frozen !== undefined) {
-      card.append(element('strong', '', round.name ?? 'Frozen track'))
-      track.hidden = true
-    }
-    card.append(track)
-    const settings = element('div', 'admin-cup-round-settings')
-    settings.append(field('Laps', round.laps), field('Lighting', round.lighting), field('Weather', round.weather))
-    const actions = element('div', 'admin-actions')
-    const up = button('Move up', `admin-cup-round-up-${index}`, () => move(index, -1), 'tf-menu-action')
-    const down = button('Move down', `admin-cup-round-down-${index}`, () => move(index, 1), 'tf-menu-action')
-    const discard = button('Remove', `admin-cup-round-remove-${index}`, () => remove(index), 'tf-menu-action')
-    up.disabled = busy || index === 0
-    down.disabled = busy || index === rounds.length - 1
-    discard.disabled = busy || rounds.length <= 1
-    for (const input of [round.file, round.laps, round.lighting, round.weather]) input.disabled = busy
-    actions.append(up, down, discard)
-    card.append(settings, actions)
-    return card
-  }
   function render() {
     count.textContent = `${rounds.length} of ${MAX_CUP_ROUNDS} rounds · individual race conditions`
-    list.replaceChildren(...rounds.map(renderRound))
+    list.replaceChildren(...rounds.map((round, index) => renderRound(round, index, { busy, count: rounds.length, move, remove })))
     add.disabled = busy || rounds.length >= MAX_CUP_ROUNDS
     clear.disabled = busy
     clear.hidden = !rounds.some(round => round.frozen !== undefined)
@@ -111,28 +134,9 @@ export function createCupRoundEditor(changed: () => void) {
     status.textContent = `Reusing frozen rounds: ${names.join(' · ')}${settings ? '' : '. Review race conditions: legacy rounds used their original track lighting.'}`
     update()
   }
-  function validate(): string | undefined {
-    return rounds.some(round => round.frozen === undefined && !round.file.files?.[0]) ? 'Choose a track export for each round.' : undefined
-  }
-  async function read() {
-    const problem = validate()
-    if (problem) throw new Error(problem)
-    const settings = decodeCupRoundSettings(rounds.map(round => ({
-      laps: Number(round.laps.value), lighting: round.lighting.value, weather: round.weather.value,
-    })), rounds.length)
-    if (!settings) throw new Error('Invalid race conditions.')
-    const tracks = await Promise.all(rounds.map(round => {
-      if (round.frozen !== undefined) return round.frozen
-      const file = round.file.files?.[0]
-      if (!file || file.size > MAX_DRAFT_BYTES) throw new Error('Track export exceeds the upload limit.')
-      return file.text()
-    }))
-    if (new TextEncoder().encode(JSON.stringify({ tracks, roundSettings: settings })).length > MAX_DRAFT_BYTES)
-      throw new Error('The combined track exports exceed 1.5 MB.')
-    return { tracks, roundSettings: settings }
-  }
+  function validate() { return validateRounds(rounds) }
   render()
-  return { root, validate, read, loadFrozen, reset,
+  return { root, validate, read: () => readRounds(rounds), loadFrozen, reset,
     hasFrozen: () => rounds.some(round => round.frozen !== undefined),
     setBusy(value: boolean) { busy = value; render() } }
 }

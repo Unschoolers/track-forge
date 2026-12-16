@@ -46,3 +46,17 @@ it('keeps a corrected display title outside the immutable revision and rejects i
   for (const displayTitle of ['', '   ', ' Too much space ', 'a'.repeat(81), 'a\nb', 123, null])
     expect(decodeWeeklyCupConfiguration({ ...value, displayTitle })).toBeUndefined()
 })
+
+it('keeps historical revision bytes and binds the exact configured round settings to new revisions', () => {
+  const legacy = JSON.stringify([1, cup.week, cup.trackIds, cup.car, cup.special, cup.title,
+    cup.extraReward ? [cup.extraReward.skinId, cup.extraReward.topRank] : null, cup.reward, cup.podiumReward, cup.startsAt, cup.endsAt])
+  expect(cupSnapshotRevisionPayload(cup)).toBe(legacy)
+  const settings = [{ laps: 5, lighting: 'night', weather: 'snowstorm' }] as const
+  const configured = { ...cup, trackIds: ['official-one'], roundSettings: settings }
+  expect(decodeCupSnapshot(configured)).toEqual(configured)
+  expect(cupSnapshotRevisionPayload(configured)).not.toBe(cupSnapshotRevisionPayload({ ...configured,
+    roundSettings: [{ ...settings[0], weather: 'clear' }] }))
+  expect(decodeCupSnapshot({ ...configured, roundSettings: [] })).toBeUndefined()
+  expect(decodeCupSnapshot({ ...configured, roundSettings: [{ ...settings[0], laps: 11 }] })).toBeUndefined()
+  expect(decodeCupSnapshot({ ...configured, trackIds: Array.from({ length: 13 }, (_, index) => `official-${index}`) })).toBeUndefined()
+})

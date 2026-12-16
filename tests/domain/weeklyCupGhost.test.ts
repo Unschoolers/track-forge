@@ -20,3 +20,14 @@ describe('weekly leader replay contract', () => {
     expect(decodeWeeklyLeaderGhost({ name: 'Racer', timeMs: 1, rounds }, week)).toBeUndefined()
   })
 })
+
+it('requires configured laps, lighting and weather in every new round replay', () => {
+  const settings = [{ laps: 3, lighting: 'night', weather: 'thunderstorm' }] as const
+  const configured = { ...event, trackIds: event.trackIds.slice(0, 1), roundSettings: settings }
+  const replay = { ...rounds[0]?.replay, laps: 3, conditions: { difficulty: 'normal', lighting: 'night', weather: 'thunderstorm' } }
+  const evidence = [{ ...rounds[0], replay }]
+  const submission = { ...run, rounds: run.rounds.slice(0, 1) }
+  expect(decodeWeeklySubmissionGhosts(evidence, submission, () => configured)).toHaveLength(1)
+  expect(decodeWeeklySubmissionGhosts([{ ...evidence[0], replay: { ...replay, laps: 1 } }], submission, () => configured)).toBeUndefined()
+  expect(decodeWeeklySubmissionGhosts([{ ...evidence[0], replay: { ...replay, conditions: { ...replay.conditions, weather: 'clear' } } }], submission, () => configured)).toBeUndefined()
+})
