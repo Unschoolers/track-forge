@@ -8,8 +8,10 @@ type OperationsRequest = (route: 'operations/health' | 'incidents/list', body: R
 
 export function createOperationsPanel(request: Request, isCurrent: () => boolean, operationsRequest: OperationsRequest) {
   const panel = element('div', 'admin-operations-page')
-  panel.append(createHealthPanel(request, isCurrent),
-    createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent),
-    createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent))
+  const api = createHealthPanel(request, isCurrent)
+  const workspace = element('div', 'admin-operations-workspace')
+  workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent),
+    createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent))
+  panel.append(api, workspace)
   return panel
 }
