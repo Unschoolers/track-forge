@@ -6,14 +6,14 @@ import { PAGE_LIMIT, readIncidentWindow, type IncidentGroup, type IncidentScope,
 const CACHE_MS = 60_000
 const SNAPSHOT_MS = 300_000
 const MAX_SNAPSHOTS = 12
-const TOKEN_PATTERN = /^[0-9a-f-]{36}$/i
+const TOKEN_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const SERVICES = ['all', 'rewards', 'career', 'authentication', 'verification'] as const
 const SEVERITIES = ['all', 'degraded', 'informational'] as const
 type Service = typeof SERVICES[number]
 type Severity = typeof SEVERITIES[number]
 interface Filters { window: IncidentWindow; service: Service; severity: Severity }
 interface Group extends IncidentGroup { reference: string; classification: 'degraded' | 'informational' }
-interface Snapshot { id: string; owner: string; filters: Filters; scope: IncidentScope; groups: Group[]; truncated: boolean; created: number }
+interface Snapshot { id: string; owner: string; window: IncidentWindow; scope: IncidentScope; groups: Group[]; truncated: boolean; created: number }
 const SUSTAINED_MS = 300_000
 
 function bad(): never { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid incident filters or reference.') }
@@ -27,8 +27,8 @@ export function monitoringOwner(authorization: string | null) {
 export function parseFilters(body: Record<string, unknown>): Filters {
   if (Object.keys(body).some(key => !['window', 'service', 'severity', 'cursor'].includes(key))) bad()
   const window = readIncidentWindow({ window: body.window })
-  const service = SERVICES.find(value => value === (body.service ?? 'all'))
-  const severity = SEVERITIES.find(value => value === (body.severity ?? 'all'))
+  const service = SERVICES.find(value => value === (body.service === undefined ? 'all' : body.service))
+  const severity = SEVERITIES.find(value => value === (body.severity === undefined ? 'all' : body.severity))
   if (!service || !severity) return bad()
   return { window, service, severity }
 }
@@ -53,17 +53,14 @@ function matches(group: Group, filters: Filters) {
     (filters.severity === 'all' || group.classification === filters.severity)
 }
 
-function sameFilters(a: Filters, b: Filters) {
-  return a.window === b.window && a.service === b.service && a.severity === b.severity
-}
-
-function page(snapshot: Snapshot, offset: number) {
-  const groups = snapshot.groups.slice(offset, offset + PAGE_LIMIT)
+function page(snapshot: Snapshot, filters: Filters, offset: number) {
+  const matching = snapshot.groups.filter(group => matches(group, filters))
+  const groups = matching.slice(offset, offset + PAGE_LIMIT)
   const next = offset + PAGE_LIMIT
   const estimated = snapshot.groups.reduce((sum, row) => sum + row.estimated, 0)
   if (!Number.isSafeInteger(estimated)) throw new Error('Invalid incident total.')
-  return { groups, truncated: snapshot.truncated, summary: { groups: snapshot.groups.length, estimated },
-    nextCursor: next < snapshot.groups.length ? `${snapshot.id}:${next}` : undefined }
+  return { groups, truncated: snapshot.truncated, matchingGroups: matching.length, summary: { groups: snapshot.groups.length, estimated },
+    nextCursor: next < matching.length ? `${snapshot.id}:${filters.service}:${filters.severity}:${next}` : undefined }
 }
 
 export function createIncidentSnapshots(now = Date.now) {
@@ -86,27 +83,27 @@ export function createIncidentSnapshots(now = Date.now) {
   return {
     cached(owner: string, filters: Filters) {
       for (const snapshot of snapshots.values()) {
-        if (snapshot.owner === owner && sameFilters(snapshot.filters, filters) && now() - snapshot.created < CACHE_MS) {
-          return { scope: snapshot.scope, evidence: page(snapshot, 0) }
+        if (snapshot.owner === owner && snapshot.window === filters.window && now() - snapshot.created < CACHE_MS) {
+          return { scope: snapshot.scope, evidence: page(snapshot, filters, 0) }
         }
       }
       return undefined
     },
     save(owner: string, filters: Filters, scope: IncidentScope, groups: IncidentGroup[], truncated: boolean) {
       prune()
-      const snapshot: Snapshot = { id: randomUUID(), owner, filters, scope, created: now(), truncated,
-        groups: groups.map(group => ({ ...group, reference: randomUUID(), classification: classify(group) })).filter(group => matches(group, filters)) }
+      const snapshot: Snapshot = { id: randomUUID(), owner, window: filters.window, scope, created: now(), truncated,
+        groups: groups.map(group => ({ ...group, reference: randomUUID(), classification: classify(group) })) }
       snapshots.set(snapshot.id, snapshot)
       return page(snapshot, 0)
     },
     next(owner: string, filters: Filters, cursor: unknown) {
-      if (typeof cursor !== 'string' || cursor.length > 48) return bad()
-      const [id, raw, extra] = cursor.split(':')
+      if (typeof cursor !== 'string' || cursor.length > 100) return bad()
+      const [id, service, severity, raw, extra] = cursor.split(':')
       if (extra !== undefined || !/^\d{1,3}$/.test(raw ?? '')) return bad()
       const snapshot = get(readReference(id), owner)
       const offset = Number(raw)
       if (!sameFilters(snapshot.filters, filters) || offset < PAGE_LIMIT || offset % PAGE_LIMIT || offset >= snapshot.groups.length) return stale()
-      return { scope: snapshot.scope, evidence: page(snapshot, offset) }
+      return { scope: snapshot.scope, evidence: page(snapshot, filters, offset) }
     },
     detail(owner: string, reference: string) {
       for (const snapshot of snapshots.values()) {
