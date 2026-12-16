@@ -8,7 +8,7 @@ const WINDOWS = ['24h', '7d', '30d'] as const
 type Window = typeof WINDOWS[number]
 const MAX_GROUPS = 25
 const UUID = /^[0-9a-f-]{36}$/i
-const CURSOR = /^[0-9a-f-]{36}:\d{1,3}$/i
+const CURSOR = /^[0-9a-f-]{36}:(?:all|rewards|career|authentication|verification):(?:all|degraded|informational):\d{1,3}$/i
 const STAGES = ['request', 'podium', 'standings', 'inventory', 'settlement', 'entitlements', 'authorization', 'finish', 'receipt']
 const REASONS = ['upstream-throttled', 'timeout', 'service-error']
 const HTTP_THROTTLED = 429
@@ -62,6 +62,7 @@ function decodeFeed(value: unknown, window: Window) {
   const nextCursor = evidence.nextCursor
   if (nextCursor !== undefined && (typeof nextCursor !== 'string' || !CURSOR.test(nextCursor))) throw new Error('Invalid incident cursor.')
   return { status: 'available' as const, groups, truncated: evidence.truncated, nextCursor,
+    matchingGroups: evidence.matchingGroups === undefined ? groups.length : nonnegative(evidence.matchingGroups),
     totalGroups: summary ? nonnegative(summary.groups) : groups.length,
     totalEstimated: summary ? nonnegative(summary.estimated) : groups.reduce((sum, row) => sum + row.estimated, 0),
     from: date(data.from), to: date(data.to) }
@@ -102,7 +103,7 @@ function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest
     element('p', 'admin-muted', `First observed ${row.firstSeen}`),
     element('p', 'admin-muted', row.stage === 'unknown' ? 'HTTP symptom only. Failure stage, root cause and affected players are not established.' : `Recorded stage: ${row.stage} · Reason: ${row.reason}. Root cause and affected players are not established.`),
     element('p', '', 'Next step: compare the operation and observation time with production logs before retrying or changing rewards.'))
-  if (request && row.reference) attachIncidentDetail(details, row.reference, request, row, current)
+  if (request && row.reference) attachIncidentDetail(details, row.reference, request, { operation: row.operation, code: row.code, observed: row.observed, estimated: row.estimated, firstSeen: row.firstSeen, lastSeen: row.lastSeen, stage: row.stage, reason: row.reason }, current)
   item.append(details)
   return item
 }
@@ -122,9 +123,9 @@ function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, row
     setFeedState(state, 'No matching failures observed', `${period}. This does not establish service health.`, 'neutral')
     return
   }
-  const countLabel = data.totalGroups === 1 ? 'failure group' : 'failure groups'
+  const countLabel = data.matchingGroups === 1 ? 'failure group' : 'failure groups'
   const shown = data.truncated ? 'Snapshot limit reached; more results exist.' : data.nextCursor ? 'More matching groups available.' : 'End of matching groups.'
-  setFeedState(state, `${data.totalGroups} ${countLabel} observed`, `${period}. ${shown}`, 'attention')
+  setFeedState(state, `${data.matchingGroups} ${countLabel} observed`, `${period}. ${shown}`, 'attention')
   rows.replaceChildren(...data.groups.map(row => incidentRow(row, request, current)))
 }
 
