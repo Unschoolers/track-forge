@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException, backendExceptionDetails, backendExceptionRecord } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
+import { type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
 import { HttpError, readBody, response } from '../http/http.js'
 import { migrationFailure } from './migrationDiagnostics.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
@@ -72,7 +73,7 @@ async function executeMigration(request: HttpRequest, context: InvocationContext
 export const databaseMigrationRoute: HttpFunctionOptions = {
   methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/{migrationId}', handler: databaseMigrationHandler,
 }
-app.http('trackForgeDatabaseMigration', databaseMigrationRoute)
+registerHttp('trackForgeDatabaseMigration', databaseMigrationRoute)
 
 
 /** Owner session authorization is independent of the existing function-key runner.
@@ -95,7 +96,7 @@ export async function adminMigrationHandler(request: HttpRequest, context: Invoc
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Migration console unavailable.' }, origin)
   }
 }
-app.http('trackForgeAdminMigrationCatalog', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeAdminMigrationCatalog', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/admin/migrations', handler: adminMigrationHandler })
-app.http('trackForgeAdminMigrationBatch', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeAdminMigrationBatch', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/admin/migrations/{migrationId}', handler: adminMigrationHandler })

@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeGoogleOwner, configuredAdminOwner } from './adminIdentity.js'
 import { adminSessionStore, createAdminSession, useAdminProof } from './adminSessions.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -29,7 +30,7 @@ export function adminSessionHandler(action: 'exchange' | 'refresh' | 'logout') {
   }
 }
 for (const action of ['exchange', 'refresh', 'logout'] as const) {
-  app.http(`trackForgeAdminSession${action}`, {
+  registerHttp(`trackForgeAdminSession${action}`, {
     methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
     route: `trackforge/admin/session/${action}`, handler: adminSessionHandler(action),
   })

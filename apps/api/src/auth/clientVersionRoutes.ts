@@ -1,5 +1,6 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest } from '@azure/functions'
+import { type HttpRequest } from '@azure/functions'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
 import { currentClientVersion } from './clientVersion.js'
 
@@ -16,5 +17,5 @@ export function clientVersionHandler(request: HttpRequest) {
   }
 }
 
-app.http('trackForgeClientVersion', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeClientVersion', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/client-version', handler: clientVersionHandler })

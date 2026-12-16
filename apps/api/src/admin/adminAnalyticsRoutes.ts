@@ -1,5 +1,5 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app } from '@azure/functions'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from '../infrastructure/config.js'
 import { response } from '../http/http.js'
@@ -22,4 +22,4 @@ export const adminAnalyticsHandler = createAdminRouteHandler({
   },
 })
 
-app.http('trackForgeAdminAnalytics', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/analytics', handler: adminAnalyticsHandler })
+registerHttp('trackForgeAdminAnalytics', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/analytics', handler: adminAnalyticsHandler })

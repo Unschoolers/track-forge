@@ -1,8 +1,9 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException, backendExceptionRecord } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { RewardFailure, rewardStep, rewardFailureDetails, logRewardFailure } from './rewardFailure.js'
 import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../../src/domain/progression/rewardFailure.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
@@ -100,6 +101,6 @@ export async function rewardAuditHandler(request: HttpRequest, context: Invocati
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Reward audit unavailable.' })
   }
 }
-app.http('trackForgeRewardAccept', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/rewards', handler: rewardHandler('accept') })
-app.http('trackForgeRewardReconcile', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/rewards/reconcile', handler: rewardHandler('reconcile') })
-app.http('trackForgeRewardAudit', { methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/rewards', handler: rewardAuditHandler })
+registerHttp('trackForgeRewardAccept', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/rewards', handler: rewardHandler('accept') })
+registerHttp('trackForgeRewardReconcile', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/rewards/reconcile', handler: rewardHandler('reconcile') })
+registerHttp('trackForgeRewardAudit', { methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/rewards', handler: rewardAuditHandler })
