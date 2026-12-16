@@ -3,9 +3,10 @@ import { element } from '@/ui/dom'
 import { createDependencyHealth, serviceRow } from './dependencyHealth'
 import { createIncidentFeed } from './incidentFeed'
 import { createProductionStatus } from './productionStatus'
+import { createServiceObservations } from './serviceObservations'
 
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
-type OperationsRequest = (route: 'operations/health' | 'incidents/list', body: Record<string, unknown>) => Promise<unknown>
+type OperationsRequest = (route: 'operations/health' | 'incidents/list' | 'incidents/detail' | 'operations/metrics', body: Record<string, unknown>) => Promise<unknown>
 
 export function createOperationsPanel(request: Request, isCurrent: () => boolean, operationsRequest: OperationsRequest) {
   const panel = element('div', 'admin-operations-page')
@@ -22,8 +23,11 @@ export function createOperationsPanel(request: Request, isCurrent: () => boolean
   const diagnostics = element('details', 'admin-operations-diagnostics')
   diagnostics.append(element('summary', '', 'Technical diagnostics'), api)
   const workspace = element('div', 'admin-operations-workspace')
-  workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents),
-    createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent, production.setStorage, apiRow))
+  const checks = element('div', 'admin-operations-checks')
+  checks.append(createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent, production.setStorage, apiRow),
+    createServiceObservations(body => operationsRequest('operations/metrics', body), isCurrent))
+  workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents,
+    body => operationsRequest('incidents/detail', body)), checks)
   panel.append(production.element, workspace, diagnostics)
   return panel
 }
