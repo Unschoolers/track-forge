@@ -58,9 +58,36 @@ it('reuses contact only for identical canonical inputs and bypasses support-sens
     expect(at.mock.calls.length).toBeGreaterThan(before)
   }
   const beforeSupport = at.mock.calls.length
-  expect(raceVehicleContext(race, vehicle, context)).toEqual(getVehicleStepContext(path, vehicle, context, PLAYER_ROUTE_WINDOW))
+  const previousDeck = { ...context, onRoad: true, structureRunId: 'previous-deck' }
+  expect(raceVehicleContext(race, vehicle, previousDeck)).toEqual(getVehicleStepContext(path, vehicle, previousDeck, PLAYER_ROUTE_WINDOW))
   expect(at.mock.calls.length).toBeGreaterThan(beforeSupport)
   const beforeTick = at.mock.calls.length
   expect(raceVehicleContext({ ...race, tick: race.tick + 1 }, vehicle)).toEqual(context)
+  expect(raceVehicleContext(race, vehicle, { ...context, onRoad: false })).toEqual(context)
+  expect(raceVehicleContext(race, vehicle, { ...context, structureRunId: null })).toEqual(context)
+  expect(at.mock.calls.length).toBe(beforeTick)
+  expect(raceVehicleContext({ ...race, path: { ...race.path } }, vehicle)).toEqual(context)
   expect(at.mock.calls.length).toBeGreaterThan(beforeTick)
+})
+
+
+it('bounds contact storage and separates different route search windows', () => {
+  const path = stage()
+  const at = vi.fn(path.roadSurface.at)
+  const race = createRace({ path: { ...path, roadSurface: { ...path.roadSurface, at } },
+    routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1 })
+  const rival = { ...requireFixture(race.vehicles[0]), player: false }
+  at.mockClear()
+  const first = raceVehicleContext(race, rival)
+  const beforeRadius = at.mock.calls.length
+  const circuit = { ...race, routeKind: 'circuit' as const }
+  expect(raceVehicleContext(circuit, rival)).toEqual(getVehicleStepContext(path, rival))
+  expect(at.mock.calls.length).toBeGreaterThan(beforeRadius)
+  for (let offset = 1; offset <= 8; offset++) {
+    const moved = { ...rival, x: rival.x + offset }
+    expect(raceVehicleContext(race, moved)).toEqual(getVehicleStepContext(path, moved, undefined, PLAYER_ROUTE_WINDOW))
+  }
+  const beforeEviction = at.mock.calls.length
+  expect(raceVehicleContext(race, rival)).toEqual(first)
+  expect(at.mock.calls.length).toBeGreaterThan(beforeEviction)
 })
