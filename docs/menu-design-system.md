@@ -7,6 +7,10 @@ Inspired by [Adopting Liquid Glass](https://developer.apple.com/documentation/te
 - Editorial headlines, readable sentence-case control labels and title-case section headings, tabular numerals for timings. No nested panels for decoration. Circular icon buttons and capsule actions; concentric radii on grouped controls.
 - Motion communicates interaction, not ornament. No idle animated glass or device-motion effects.
 
+## Mobile keyboard behavior
+
+Do not automatically focus text inputs or other form controls when opening or rebuilding a screen or dialog. Focus a safe navigation action or the dialog itself; retain explicit keyboard navigation and allow text entry only after deliberate interaction. Prefer touch-friendly selection over identifier entry.
+
 ## Architecture and boundaries
 Application state, commands, persistence and navigation remain authoritative in appState/appController. Screen composition belongs to ui/screens and ui/modals. Shared DOM primitives in ui/menu use ui/dom and stable data-action attributes. styles/app.css defines the production cascade. styles/tokens.css owns reusable design tokens; styles/menu-system.css loads the shared shell, glass and painted controls. Each screen stylesheet owns its layout and content. Retain DialogController's focus/scroll restoration and existing modal semantics when migrating dialogs; the shell is not a new router or modal manager. No new framework, library, global state or gameplay dependency.
 

@@ -345,22 +345,8 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   detail.dataset.date = row.definition.date
   const readiness = element('p', 'admin-cup-readiness', `${row.tracks.length} frozen exports validated · certification: not checked`)
   const legacyPractice = element('p', 'admin-muted', 'Legacy practice: not checked (optional).')
-  const draftId = element('input', 'admin-announcement-input')
-  draftId.value = row.id
-  draftId.readOnly = true
-  draftId.addEventListener('focus', () => draftId.select())
-  detail.append(readiness, legacyPractice, element('p', 'admin-muted', 'To test this Cup, copy the ID below, open Championship → Admin · Cup practice in the game, select Certify Cup, then verify every round. Reopen the same ID to resume. No track downloads or imports are needed.'), field('Private draft ID', draftId))
+  detail.append(readiness, legacyPractice, element('p', 'admin-muted', 'To test this Cup, open Championship → Cup testing in the game, select this draft, then certify every round. Select the same draft to resume. No track downloads or imports are needed.'))
   const actions = element('div', 'admin-actions')
-  const copyStatus = element('p', 'admin-muted')
-  copyStatus.setAttribute('role', 'status')
-  actions.append(button('Copy practice ID', 'admin-cup-copy-practice-id', () => {
-    draftId.focus()
-    draftId.select()
-    if (!navigator.clipboard?.writeText) { copyStatus.textContent = 'ID selected. Use your device’s Copy action.'; return }
-    void navigator.clipboard.writeText(row.id).then(() => { copyStatus.textContent = 'Practice ID copied.' }, () => {
-      copyStatus.textContent = 'ID selected. Use your device’s Copy action.'
-    })
-  }, 'tf-menu-action'))
   actions.append(button('Edit as new draft', 'admin-cup-reuse-draft', () => { void reuseCupDraft(context, row) }, 'tf-menu-action'))
   const exports = element('details')
   exports.append(element('summary', 'admin-muted', 'Optional individual track exports'))
@@ -401,6 +387,6 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
       throw new Error('Invalid practice receipt response.')
     legacyPractice.textContent = `Legacy practice: recorded ${new Date(value.receipt.recordedAt).toLocaleString()} (not server-certified).`
   }) }, 'tf-menu-action'))
-  detail.append(actions, copyStatus, preflight, exports)
+  detail.append(actions, preflight, exports)
   return detail
 }

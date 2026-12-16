@@ -7,7 +7,7 @@ import { gameUser } from '../auth/auth.js'
 import { isFeatureLabOwner } from '../admin/adminIdentity.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
-import { readCupDraft } from '../admin/cups/adminCupDrafts.js'
+import { listCupDrafts, readCupDraft } from '../admin/cups/adminCupDrafts.js'
 import { previewCupPublication, privatePracticeCourse } from '../admin/cups/adminCupPublicationPreview.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
@@ -15,6 +15,13 @@ import { resumePracticeCertification, startPracticeCertification, submitPractice
 import { recordCupPracticeReceipt, readCupPracticeReceipt } from '../admin/cups/adminCupPracticeReceipt.js'
 
 async function practiceAction(config: ApiConfig, body: Record<string, unknown>, userId: string, now: number) {
+  if (body.action === 'list') {
+    const drafts = await listCupDrafts(config)
+    return { items: drafts.filter(draft => draft.state === 'draft').map(draft => ({
+      id: draft.id, title: draft.definition.title, date: draft.definition.date,
+      car: draft.definition.car, rounds: draft.tracks.length,
+    })) }
+  }
   if (body.action === 'certification-resume' || body.action === 'certification-submit') {
     if (!isDigest(body.id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice draft.')
     if (body.action === 'certification-resume') return resumePracticeCertification(config, userId, body.id)

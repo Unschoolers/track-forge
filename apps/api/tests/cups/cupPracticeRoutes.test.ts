@@ -2,20 +2,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../../src/auth/auth.js'
 import { isFeatureLabOwner } from '../../src/admin/adminIdentity.js'
-import { readCupDraft } from '../../src/admin/cups/adminCupDrafts.js'
+import { listCupDrafts, readCupDraft } from '../../src/admin/cups/adminCupDrafts.js'
 import { cupPracticeHandler } from '../../src/cups/cupPracticeRoutes.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('../../src/admin/adminIdentity.js', () => ({ isFeatureLabOwner: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
-vi.mock('../../src/admin/cups/adminCupDrafts.js', () => ({ readCupDraft: vi.fn() }))
+vi.mock('../../src/admin/cups/adminCupDrafts.js', () => ({ listCupDrafts: vi.fn(), readCupDraft: vi.fn() }))
 vi.mock('../../src/admin/cups/adminCupPublicationPreview.js', () => ({ previewCupPublication: vi.fn(), privatePracticeCourse: vi.fn() }))
 vi.mock('../../src/admin/cups/adminCupPracticeReceipt.js', () => ({ recordCupPracticeReceipt: vi.fn(), readCupPracticeReceipt: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
-function request(method = 'POST') {
-  return { method, headers: new Headers(), text: async () => JSON.stringify({ action: 'prepare', id: 'a'.repeat(64) }) } as unknown as HttpRequest
+function request(method = 'POST', action = 'prepare') {
+  return { method, headers: new Headers(), text: async () => JSON.stringify({ action, id: 'a'.repeat(64) }) } as unknown as HttpRequest
 }
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
@@ -34,4 +34,22 @@ it('rejects GET and disabled cloud access without inspecting drafts', async () =
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
   expect((await cupPracticeHandler(request(), context)).status).toBe(503)
   expect(readCupDraft).not.toHaveBeenCalled()
+})
+
+it('lists only draft metadata for the authenticated owner', async () => {
+  vi.mocked(isFeatureLabOwner).mockReturnValue(true)
+  const id = 'a'.repeat(64)
+  vi.mocked(listCupDrafts).mockResolvedValue([{
+    id, state: 'draft', definition: { id: 'winter', title: 'Winter', date: '2027-01-04', kind: 'standard', car: 'blue', trackIds: ['circuit'] },
+    createdAt: 0, tracks: [{ name: 'Circuit', revision: id }],
+  }])
+  const result = await cupPracticeHandler(request('POST', 'list'), context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toEqual({ items: [{ id, title: 'Winter', date: '2027-01-04', car: 'blue', rounds: 1 }] })
+  expect(readCupDraft).not.toHaveBeenCalled()
+})
+
+it('never lists private drafts for a non-owner', async () => {
+  expect((await cupPracticeHandler(request('POST', 'list'), context)).status).toBe(403)
+  expect(listCupDrafts).not.toHaveBeenCalled()
 })

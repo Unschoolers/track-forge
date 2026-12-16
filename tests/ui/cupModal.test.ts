@@ -4,6 +4,7 @@ import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup, createWeeklyCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
+import { createCupPracticePicker } from '@/ui/modals/cupPracticeModal'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { weeklyCup, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
@@ -392,4 +393,37 @@ it('shows XP totals with the collectible portraits only for eligible weekly Cups
     ])
     expect(current.querySelector('.cup-settlement-rules')?.textContent).toContain('remaining bonus arrives after settlement')
   } finally { vi.useRealTimers() }
+})
+
+it('selects and certifies a saved Cup without entering an ID', async () => {
+  const id = 'a'.repeat(64)
+  const start = vi.fn()
+  const picker = createCupPracticePicker(state([]), {
+    close: vi.fn(), current: () => true, start,
+    list: async () => ({ items: [{ id, title: 'Winter', date: '2027-01-04', car: 'blue', rounds: 3 }] }),
+  })
+  try {
+    const find = (action: string) => picker.element.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+    expect(picker.element.querySelector('input')).toBeNull()
+    expect(find('certify-cup-round')?.disabled).toBe(true)
+    await vi.waitFor(() => expect(find(`cup-practice-draft-${id}`)).not.toBeNull())
+    find(`cup-practice-draft-${id}`)?.click()
+    expect(find(`cup-practice-draft-${id}`)?.getAttribute('aria-pressed')).toBe('true')
+    expect(find('certify-cup-round')?.disabled).toBe(false)
+    find('certify-cup-round')?.click()
+    expect(start).toHaveBeenCalledExactlyOnceWith(id, true)
+  } finally { picker.cleanup() }
+})
+
+it('shows a retry after an unavailable draft list and leaves actions disabled for an empty list', async () => {
+  const list = vi.fn().mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({ items: [] })
+  const picker = createCupPracticePicker(state([]), { close: vi.fn(), current: () => true, start: vi.fn(), list })
+  try {
+    await vi.waitFor(() => expect(picker.element.textContent).toContain('Unavailable'))
+    const retry = picker.element.querySelector<HTMLButtonElement>('[data-action="retry-cup-drafts"]')
+    expect(retry?.hidden).toBe(false)
+    retry?.click()
+    await vi.waitFor(() => expect(picker.element.textContent).toContain('No private drafts'))
+    expect(picker.element.querySelector<HTMLButtonElement>('[data-action="start-cup-practice"]')?.disabled).toBe(true)
+  } finally { picker.cleanup() }
 })

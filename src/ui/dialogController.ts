@@ -7,7 +7,7 @@ function isOpen(overlay: AppOverlay): boolean {
 function focusable(dialog: Element): HTMLElement[] {
   return [
     ...dialog.querySelectorAll<HTMLElement>(
-      'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), summary:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
+      'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), summary:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
     ),
   ].filter(control => {
     if (control.closest('[hidden]')) return false
@@ -18,6 +18,10 @@ function focusable(dialog: Element): HTMLElement[] {
     }
     return true
   })
+}
+
+function automaticFocusTarget(control: HTMLElement): boolean {
+  return !control.matches('input, textarea, select, [contenteditable]')
 }
 
 function changedQuestPeriod(previous: AppOverlay, next: AppOverlay, active: Element | null): boolean {
@@ -82,17 +86,19 @@ export class DialogController {
     if (dialog) {
       document.addEventListener('keydown', this.onKeyDown)
       const controls = focusable(dialog)
-      const control = controls.find((item) => item.dataset.action === this.dialogAction) ?? controls[0]
-      control?.focus({ preventScroll: true })
+      const safe = controls.filter(automaticFocusTarget)
+      const control = (this.dialogAction ? safe.find(item => item.dataset.action === this.dialogAction) : undefined) ?? safe[0]
+      if (control) control.focus({ preventScroll: true })
+      else {
+        dialog.tabIndex = -1
+        dialog.focus({ preventScroll: true })
+      }
       const body = dialog.querySelector<HTMLElement>('.modal-body')
       if (body) body.scrollTop = this.dialogScroll
     } else if (isOpen(this.previousOverlay) && !isOpen(overlay)) {
       if (this.restoreAction) {
-        root
-          .querySelector<HTMLElement>(
-            `[data-action="${this.restoreAction}"]`,
-          )
-          ?.focus()
+        const control = root.querySelector<HTMLElement>(`[data-action="${this.restoreAction}"]`)
+        if (control && automaticFocusTarget(control)) control.focus()
       }
       this.restoreAction = undefined
     }
@@ -115,6 +121,12 @@ export class DialogController {
     if (controls.length === 0) return
     const first = controls[0]
     const last = controls.at(-1)
+    if (document.activeElement === dialog) {
+      event.preventDefault()
+      if (event.shiftKey) last?.focus()
+      else first?.focus()
+      return
+    }
     if (
       event.shiftKey &&
       document.activeElement === first &&

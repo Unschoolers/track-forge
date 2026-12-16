@@ -118,7 +118,7 @@ export function openAddFriendDialog(parent: HTMLElement, opener: HTMLButtonEleme
   refresh()
   if (card) card.inert = true
   parent.prepend(overlay)
-  input.focus()
+  overlay.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.focus({ preventScroll: true })
   return signal
 }
 

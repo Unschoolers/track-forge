@@ -8,7 +8,7 @@ import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
-import { createCupPracticeEntry, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
+import { createCupPracticeEntry, createCupPracticePicker, createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
@@ -156,6 +156,7 @@ export class CupResultsPresenter {
   }
 
   renderCupOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>, close: () => void): HTMLElement | undefined {
+    if (overlay.view === 'practice') return this.renderPracticePicker(state, close)
     if (overlay.view === 'completed' && state.cupProgress?.lastCompleted) {
       const latest = state.cupProgress.lastCompleted
       const pending = pendingCupPublications(state.cupProgress)
@@ -194,7 +195,22 @@ export class CupResultsPresenter {
   }
   private appendPracticeEntry(modal: HTMLElement, state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>): void {
     if (!overlay.view && !overlay.returnTo && state.featureLab && this.runtime.cloudProgress?.cupPractice)
-      modal.querySelector('.modal-body')?.append(createCupPracticeEntry(state, (draftId, certify) => this.controller.dispatch({ type: 'start-cup-practice', draftId, ...(certify ? { certify } : {}) })))
+      modal.querySelector('.modal-body')?.append(createCupPracticeEntry(() => this.controller.dispatch({ type: 'cup-navigate', view: 'practice' })))
+  }
+  private renderPracticePicker(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    const cloud = this.runtime.cloudProgress
+    const owner = cloud?.snapshot()?.userId
+    const epoch = cloud?.accountEpoch?.()
+    if (!state.featureLab || !owner || !cloud?.cupPractice) return undefined
+    const request = cloud.cupPractice.bind(cloud)
+    const picker = createCupPracticePicker(state, {
+      close,
+      current: () => cloud.snapshot()?.userId === owner && cloud.snapshot()?.featureLab === true && cloud.accountEpoch?.() === epoch,
+      list: signal => request({ action: 'list' }, signal),
+      start: (draftId, certify) => this.controller.dispatch({ type: 'start-cup-practice', draftId, ...(certify ? { certify } : {}) }),
+    })
+    this.ports.setCleanup(picker.cleanup)
+    return picker.element
   }
   private attachCupClock(modal: HTMLElement): () => void {
     const now = Date.now()
