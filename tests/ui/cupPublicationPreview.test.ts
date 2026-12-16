@@ -8,10 +8,13 @@ const response = { draftId: id, configuration: { schemaVersion: 1, revision: 'b'
   source: 'published', snapshot: weeklyCup(WEEKLY_CUP_START) },
   target: { status: 'locked' }, practiceRequired: true, publicationAvailable: false }
 
+const certification = { physicsVersion: 'c'.repeat(64), complete: true,
+  rounds: response.configuration.snapshot.trackIds.map(() => ({ timeMicros: 1_000_000, verificationMs: 50, ticks: 60, proofBytes: 100 })) }
+
 it('explains why a locked Cup cannot change and never exposes a publish button', () => {
   const panel = publicationPreview(response, id)
   expect(panel.textContent).toContain('Results locked')
-  expect(panel.textContent).toContain('Exact-revision practice completion required')
+  expect(panel.textContent).toContain('Not certified')
   expect(panel.querySelector('button')).toBeNull()
 })
 
@@ -26,7 +29,7 @@ it('publishes only the confirmed ready draft and exact current policy', () => {
   const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
   try {
     const panel = publicationPreview({ ...response, target: { status: 'future' }, publicationAvailable: true,
-      practiceRecorded: true, releasePolicy }, id, publish)
+      practiceRecorded: true, certification, releasePolicy }, id, publish)
     const action = panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-publish"]')
     expect(action).not.toBeNull()
     action?.click()
@@ -50,4 +53,16 @@ it('publishes a GitHub-only draft with explicit unreleased Play confirmation', (
     expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('Google Play not released'))
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ releasePolicy, releaseVerified: true }))
   } finally { confirmation.mockRestore() }
+})
+
+it('shows exact verified timings and prevents legacy practice from publishing', () => {
+  const releasePolicy = { github: '4040.1', play: null }
+  const pending = publicationPreview({ ...response, target: { status: 'future' }, practiceRecorded: true, releasePolicy,
+    certification: { ...certification, complete: false, rounds: [null, ...certification.rounds.slice(1)] } }, id, vi.fn())
+  expect(pending.textContent).toContain('Not certified')
+  expect(pending.textContent).toContain('not server-certified')
+  expect(pending.querySelector('[data-action="admin-cup-publish"]')).toBeNull()
+  const ready = publicationPreview({ ...response, certification, target: { status: 'future' }, releasePolicy, publicationAvailable: true }, id, vi.fn())
+  expect(ready.textContent).toContain('Verifier response 50 ms')
+  expect(ready.querySelector('[data-action="admin-cup-publish"]')).not.toBeNull()
 })
