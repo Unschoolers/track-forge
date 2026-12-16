@@ -58,9 +58,18 @@ it('rejects missing practice and mismatched confirmations before any writes', as
   expect(createFutureCupManifest).not.toHaveBeenCalled()
 })
 
-it('does not activate a manifest if a persisted course differs from the practiced bytes', async () => {
+it('rejects stale certification digests with a conflict and never activates the manifest', async () => {
+  vi.mocked(readDraftCertification).mockResolvedValueOnce({ ...certification,
+    courseDigests: [digest('stale course'), ...certification.courseDigests.slice(1)] })
+  await expect(publishCupDraft(config, draft, body, () => before)).rejects.toMatchObject({
+    status: 409, message: 'Stored Cup course differs from certified content. Refresh certification.',
+  })
+  expect(createFutureCupManifest).not.toHaveBeenCalled()
+})
+
+it('fails closed if a course disappears after its publication write', async () => {
   vi.mocked(readRemoteCupCourse).mockResolvedValueOnce(undefined)
-  await expect(publishCupDraft(config, draft, body, () => before)).rejects.toThrow('Stored Cup course differs')
+  await expect(publishCupDraft(config, draft, body, () => before)).rejects.toThrow('Stored Cup course missing')
   expect(createFutureCupManifest).not.toHaveBeenCalled()
 })
 

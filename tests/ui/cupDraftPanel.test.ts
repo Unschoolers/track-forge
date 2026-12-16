@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { createCupDraftPanel } from '@/ui/admin/cupDraftPanel'
+import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 
 it('starts private and never exposes a publish action; rejects deletion without confirmation', async () => {
   const id = 'a'.repeat(64)
@@ -197,4 +198,36 @@ it('adds and removes rounds while keeping individual settings attached to reorde
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'preview', draft: expect.objectContaining({
     tracks: ['1', '0'], roundSettings: [{ laps: 1, lighting: 'day', weather: 'clear' }, { laps: 5, lighting: 'night', weather: 'snowstorm' }],
   }) })))
+})
+
+it('keeps certification readiness and optional legacy practice status independent', async () => {
+  const id = 'a'.repeat(64)
+  const snapshot = weeklyCup(WEEKLY_CUP_START)
+  const row = { id, definition: { title: 'Winter Cup', id: 'winter', date: '2027-01-04', car: 'green' },
+    tracks: ['one', 'two', 'three'].map(name => ({ name, revision: id })) }
+  const request = vi.fn(async (body?: Record<string, unknown>) => {
+    if (body?.action === 'publication-preview') return { draftId: id, configuration: {
+      schemaVersion: 1, source: 'published', revision: 'b'.repeat(64), snapshot },
+      target: { status: 'future' }, practiceRequired: true, publicationAvailable: false }
+    if (body?.action === 'practice-receipt') return { receipt: { draftId: id, recordedAt: 1 } }
+    return { items: [row] }
+  })
+  const panel = createCupDraftPanel(request, () => true)
+  await panel.refresh()
+  const root = panel.element
+  const preflight = root.querySelector<HTMLButtonElement>('[data-action="admin-cup-preflight"]')
+  const legacy = root.querySelector<HTMLButtonElement>('[data-action="admin-cup-practice-receipt"]')
+  if (!preflight || !legacy) throw new Error('Missing readiness controls.')
+  preflight.click()
+  await vi.waitFor(() => expect(root.textContent).toContain('3 frozen exports validated · certification: see preflight below'))
+  await vi.waitFor(() => expect(legacy.disabled).toBe(false))
+  legacy.click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Legacy practice: recorded'))
+  expect(root.textContent).toContain('3 frozen exports validated · certification: see preflight below')
+  expect(root.textContent).toContain('Server certification')
+  await vi.waitFor(() => expect(preflight.disabled).toBe(false))
+  preflight.click()
+  await vi.waitFor(() => expect(preflight.disabled).toBe(false))
+  expect(root.textContent).toContain('Legacy practice: recorded')
+  expect(root.textContent).toContain('3 frozen exports validated · certification: see preflight below')
 })

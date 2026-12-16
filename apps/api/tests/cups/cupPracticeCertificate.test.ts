@@ -40,3 +40,14 @@ it('accepts the exact time ceiling and refuses invalid latency before writing', 
   expect(() => certificateDocument({ ...certified, submission: { ...certified.submission,
     receipt: { ...certified.submission.receipt, verificationMs: -1 } } })).toThrow('Invalid practice certificate metrics.')
 })
+
+it('retains separate edited drafts but supersedes obsolete physics within a draft round', () => {
+  const original = certificateDocument(certified)
+  const edited = certificateDocument({ ...certified, draftId: digest('edited draft') })
+  expect(edited.id).not.toBe(original.id)
+  const upgradedSession = { ...session, physicsVersion: digest('new physics') }
+  const upgraded = certificateDocument({ ...certified, session: upgradedSession })
+  expect(upgraded.id).toBe(original.id)
+  expect(matchPracticeCertificate(original, certificateIdentity(draftId, upgradedSession))).toBeNull()
+  expect(matchPracticeCertificate(upgraded, certificateIdentity(draftId, upgradedSession))).not.toBeNull()
+})

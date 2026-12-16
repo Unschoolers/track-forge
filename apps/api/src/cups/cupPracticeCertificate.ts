@@ -28,6 +28,9 @@ export interface PracticeCertificateDocument extends PracticeCertificate {
   readonly schemaVersion: 1
   readonly ttl: -1
 }
+// Draft IDs already bind the definition and ordered signed exports. Keep one current
+// certificate per immutable draft/round: verifier or frozen-format upgrades supersede
+// stale evidence rather than accumulating historical certificates on every deployment.
 function certificateId(identity: PracticeCertificateIdentity): string {
   return digest(JSON.stringify(['cup-practice-certificate-v1', identity.draftId, identity.roundIndex]))
 }

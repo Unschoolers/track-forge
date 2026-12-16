@@ -88,6 +88,8 @@ function decodePreview(value: unknown, draftId: string) {
   const policy = decodeCupPublicationPolicy(value.releasePolicy)
   const practice = value.practiceRecorded === true
   const certification = decodeCertification(value.certification, configuration.snapshot.trackIds.length)
+  // Verified practice supersedes the optional, client-reported legacy receipt.
+  // A legacy receipt is neither necessary nor sufficient to authorize publication.
   if (value.publicationAvailable && (!policy || !certification.complete || !target.eligible))
     throw new Error('Invalid publication preview.')
   return { configuration, ...target, policy, practice, certification, available: value.publicationAvailable }

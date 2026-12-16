@@ -33,8 +33,9 @@ async function assertTarget(config: ApiConfig, week: number, expected: string | 
 async function assertStoredCourses(config: ApiConfig, ids: readonly string[], digests: readonly string[]) {
   for (const [index, id] of ids.entries()) {
     const stored = await readRemoteCupCourse(config, id)
-    if (!stored || stored.contentDigest !== digests[index])
-      throw new Error('Stored Cup course differs from practiced content.')
+    if (!stored) throw new Error('Stored Cup course missing after publication write.')
+    if (stored.contentDigest !== digests[index])
+      throw new HttpError(HTTP_STATUS.conflict, 'Stored Cup course differs from certified content. Refresh certification.')
   }
 }
 

@@ -62,7 +62,7 @@ it('shows exact verified timings and prevents legacy practice from publishing', 
   expect(pending.textContent).toContain('Not certified')
   expect(pending.textContent).toContain('not server-certified')
   expect(pending.querySelector('[data-action="admin-cup-publish"]')).toBeNull()
-  const ready = publicationPreview({ ...response, certification, target: { status: 'future' }, releasePolicy, publicationAvailable: true }, id, vi.fn())
+  const ready = publicationPreview({ ...response, certification, practiceRecorded: false, target: { status: 'future' }, releasePolicy, publicationAvailable: true }, id, vi.fn())
   expect(ready.textContent).toContain('Verifier response 50 ms')
   expect(ready.querySelector('[data-action="admin-cup-publish"]')).not.toBeNull()
 })
