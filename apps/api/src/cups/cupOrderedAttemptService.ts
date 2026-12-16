@@ -8,7 +8,9 @@ import { readCupManifest } from './weeklyCupManifestStore.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { issueOrderedCupSession, newOrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
-import { changeOrderedCupAttempt } from './cupOrderedAttemptStore.js'
+import { changeOrderedCupAttempt, commitOrderedCupOutcome, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
+import { admitStagedCupProof } from './cupProofGate.js'
+import { createCupVerifiedProofProcessor, type CupVerifiedProofProcessor } from './cupVerifiedProofProcessor.js'
 
 async function activeSelection(config: ApiConfig, week: number, now: number) {
   const manifest = await readCupManifest(config, week, 'Strong')
@@ -29,6 +31,7 @@ export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttem
     const selection = await activeSelection(config, ref.week, clock())
     const version = await physicsVersion()
     const row = current ?? await createAttempt(config, ref, selection, version, clock())
+    if (row.pendingJobId || row.receipts.length === row.attempt.rounds.length) return row
     const now = clock()
     const authorization = cupRoundAuthorization(row.attempt, { userId: ref.userId, roundIndex: row.receipts.length,
       activeWeek: ref.week, activeRevision: selection.revision, physicsVersion: version, now })
@@ -47,4 +50,20 @@ async function createAttempt(config: ApiConfig, ref: OrderedAttemptRef,
     return course
   }))
   return newOrderedCupAttempt(createCupAttempt({ userId: ref.userId, configuration: selection, courses, physicsVersion: version, now }))
+}
+
+
+/** Resume the durable attempt, not a client-supplied proof descriptor. A
+ * staged but unadmitted tape still has to pass the admission cutoff. */
+export async function resumeOfficialCupRound(config: ApiConfig, ref: OrderedAttemptRef,
+  processor: Pick<CupVerifiedProofProcessor, 'process'> = createCupVerifiedProofProcessor(config), clock = Date.now) {
+  await requireAccountNotDeleting(config, ref.userId)
+  const stored = await readOrderedCupAttempt(config, ref)
+  const row = stored?.row
+  if (!row?.pendingJobId) return row
+  const jobRef = { userId: ref.userId, jobId: row.pendingJobId }
+  await admitStagedCupProof(config, jobRef, clock)
+  const job = await processor.process(jobRef)
+  if (job.resolution || job.verification?.kind === 'verified') return commitOrderedCupOutcome(config, jobRef)
+  return (await readOrderedCupAttempt(config, ref))?.row
 }
