@@ -1,0 +1,39 @@
+import type { RaceProofSession } from '../verification/replayVerification.js'
+
+export const JOB_ID = 'cup-practice-proof-v1'
+
+export interface PracticeProofRef {
+  readonly userId: string
+  readonly draftId: string
+  readonly sessionId: string
+}
+export interface PracticeProofReceipt {
+  readonly timeMicros: number
+  readonly proofHash: string
+  readonly verificationMs?: number
+}
+export interface PracticeProofSubmission {
+  readonly raw: string
+  readonly fingerprint: string
+  readonly receivedAt: number
+  readonly lease?: { readonly id: string; readonly until: number }
+  readonly retryAt?: number
+  readonly receipt?: PracticeProofReceipt
+  readonly rejected?: true
+}
+export interface PracticeProofJob {
+  readonly id: typeof JOB_ID
+  readonly kind: 'cup-practice-proof'
+  readonly schemaVersion: 1
+  readonly ttl: -1
+  readonly userId: string
+  readonly draftId: string
+  readonly session: RaceProofSession
+  readonly day: number
+  readonly issuedCount: number
+  readonly submission?: PracticeProofSubmission
+}
+export interface PracticeProofStore {
+  read(userId: string): Promise<{ job: PracticeProofJob; etag: string } | null>
+  write(job: PracticeProofJob, etag?: string, content?: string): Promise<boolean>
+}

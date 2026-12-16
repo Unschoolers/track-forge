@@ -19,6 +19,13 @@ const DAY_MS = 86_400_000
 function pending(job: PracticeProofJob): boolean {
   return !!job.submission && !job.submission.receipt && !job.submission.rejected
 }
+function matchesPracticeRound(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
+  return job.draftId === draftId && job.session.setup.cup?.roundIndex === session.setup.cup?.roundIndex
+}
+function reusableSession(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
+  return matchesPracticeRound(job, draftId, session) && job.session.physicsVersion === session.physicsVersion &&
+    job.session.revision === session.revision && !job.submission && job.session.expiresAt > session.issuedAt
+}
 function view(job: PracticeProofJob) {
   const s = job.submission
   if (s?.receipt) return { status: 'verified' as const, ...s.receipt, physicsVersion: job.session.physicsVersion }
@@ -35,14 +42,11 @@ export class CupPracticeProofService {
     const job = await changePracticeProof(this.store, session.userId, current => {
       if (current && current.day > day) throw new Error('Practice proof clock moved backwards.')
       if (current && pending(current)) {
-        if (current.draftId !== draftId || current.session.setup.cup?.roundIndex !== session.setup.cup?.roundIndex)
+        if (!matchesPracticeRound(current, draftId, session))
           throw new HttpError(HTTP_STATUS.conflict, 'Recover the pending draft first.')
         return { result: current }
       }
-      if (current?.draftId === draftId && current.session.physicsVersion === session.physicsVersion &&
-          current.session.revision === session.revision &&
-          current.session.setup.cup?.roundIndex === session.setup.cup?.roundIndex &&
-          !current.submission && current.session.expiresAt > session.issuedAt)
+      if (current && reusableSession(current, draftId, session))
         return { result: current }
       const count = current?.day === day ? current.issuedCount + 1 : 1
       if (count > MAX_PRACTICE_ISSUES_PER_DAY) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Practice certification quota reached.')

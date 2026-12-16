@@ -11,46 +11,12 @@ import type { RaceProofSession } from '../verification/replayVerification.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { validSetup, MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 
-const JOB_ID = 'cup-practice-proof-v1'
+import { JOB_ID, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofTypes.js'
+export type { PracticeProofJob, PracticeProofRef, PracticeProofStore, PracticeProofSubmission, PracticeProofReceipt } from './cupPracticeProofTypes.js'
 const COURSE_ID = 'cup-practice-course-v1'
 export const MAX_PRACTICE_ISSUES_PER_DAY = 24
 const MAX_ITEM_BYTES = 1_200_000
 
-export interface PracticeProofRef {
-  readonly userId: string
-  readonly draftId: string
-  readonly sessionId: string
-}
-export interface PracticeProofReceipt {
-  readonly timeMicros: number
-  readonly proofHash: string
-  readonly verificationMs?: number
-}
-export interface PracticeProofSubmission {
-  readonly raw: string
-  readonly fingerprint: string
-  readonly receivedAt: number
-  readonly lease?: { readonly id: string; readonly until: number }
-  readonly retryAt?: number
-  readonly receipt?: PracticeProofReceipt
-  readonly rejected?: true
-}
-export interface PracticeProofJob {
-  readonly id: typeof JOB_ID
-  readonly kind: 'cup-practice-proof'
-  readonly schemaVersion: 1
-  readonly ttl: -1
-  readonly userId: string
-  readonly draftId: string
-  readonly session: RaceProofSession
-  readonly day: number
-  readonly issuedCount: number
-  readonly submission?: PracticeProofSubmission
-}
-export interface PracticeProofStore {
-  read(userId: string): Promise<{ job: PracticeProofJob; etag: string } | null>
-  write(job: PracticeProofJob, etag?: string, content?: string): Promise<boolean>
-}
 function assertSubmission(job: PracticeProofJob): void {
   const s = job.submission
   if (!s) return

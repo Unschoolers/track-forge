@@ -5,7 +5,7 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { decodeRaceProof } from '../verification/replayVerification.js'
 import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '../verification/replayContract.js'
-import type { PracticeProofJob } from './cupPracticeProofStore.js'
+import type { PracticeProofJob } from './cupPracticeProofTypes.js'
 
 export interface PracticeCertificateIdentity {
   readonly userId: string

@@ -283,13 +283,8 @@ export class CupPracticeFlow {
     const run = this.run
     if (run && !this.current(run)) { this.leave(); return }
     if (!run || this.state.overlay.type !== 'results') return
-    if (run.certify && this.state.cupPractice?.status === 'complete' && run.index < run.tracks.length - 1) {
-      run.index++
-      await this.beginCertification(run)
-      return
-    }
+    if (run.certify) { await this.advanceCertification(run); return }
     if (this.state.cupPractice?.status !== 'ready') return
-    if (run.certify) { await this.submitCertification(run); return }
     if (run.rounds.length !== run.index + 1) return
     if (run.index < run.tracks.length - 1) {
       run.index++
@@ -309,6 +304,17 @@ export class CupPracticeFlow {
       else if (this.session === run) this.leave()
     }
   }
+  private async advanceCertification(run: PracticeRun): Promise<void> {
+    const status = this.state.cupPractice?.status
+    if (status === 'ready') {
+      await this.submitCertification(run)
+      return
+    }
+    if (status !== 'complete' || run.index >= run.tracks.length - 1) return
+    run.index++
+    await this.beginCertification(run)
+  }
+
   private leave(): void {
     const previousTrack = this.session?.previousTrack ?? null
     this.destroy()
