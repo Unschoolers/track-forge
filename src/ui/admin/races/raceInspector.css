@@ -1,0 +1,13 @@
+.admin-race-search {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .6rem;
+}
+.admin-race-search > *, .admin-race-tabs > * { min-width: 0; }
+.admin-race-search .tf-menu-action { min-height: 48px; }
+.admin-race-tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.admin-race-tabs .tf-menu-action { min-height: 44px; flex: 1 1 auto; }
+.admin-race-tabs [aria-pressed='true'] { color: var(--tf-accent); }
+.admin-race-row { display: grid; gap: .35rem; }
+.admin-race-id, .admin-race-fields dd { overflow-wrap: anywhere; min-width: 0; }
+.admin-race-section { min-width: 0; }
