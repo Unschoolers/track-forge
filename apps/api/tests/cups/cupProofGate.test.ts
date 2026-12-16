@@ -10,7 +10,12 @@ import { admitStagedCupProof, releaseResolvedCupProof, requireAdmittedCupProof }
 import { finalizeVerifiedCup } from '../../src/cups/cupFinalization.js'
 import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { readCupManifest, lockCupForResult } from '../../src/cups/weeklyCupManifestStore.js'
-import type { RaceProofSession } from '../../src/verification/replayVerification.js'
+import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
+import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
+import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
+import { CupVerifiedProofProcessor } from '../../src/cups/cupVerifiedProofProcessor.js'
+import { readVerifiedCupRoundGhost } from '../../src/cups/cupVerifiedRoundStore.js'
+import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS } from '../../src/cups/cupProofVerification.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
@@ -32,6 +37,7 @@ const address = (container: string, partition: string, id: string) => `${contain
 let version = 0
 let loseAdmission = false
 let loseStage = false
+let loseReceipt = false
 const standings = vi.fn(async () => ({ resources: [100, 200] }))
 function save(container: string, row: Row) {
   rows.set(address(container, row.userId, row.id), structuredClone({ ...row, _etag: String(++version) }))
@@ -41,6 +47,7 @@ beforeEach(() => {
   version = 0
   loseAdmission = false
   loseStage = false
+  loseReceipt = false
   vi.resetAllMocks()
   standings.mockResolvedValue({ resources: [100, 200] })
   vi.mocked(readCupManifest).mockResolvedValue(manifest)
@@ -65,6 +72,10 @@ beforeEach(() => {
       replace: async (row: Row, options: { accessCondition: { condition: string } }) => {
         if (rows.get(address(name, partition, id))?._etag !== options.accessCondition.condition) throw { code: 412 }
         save(name, row)
+        if (loseReceipt && (row.verification as { kind?: string } | undefined)?.kind === 'verified') {
+          loseReceipt = false
+          throw new Error('Lost receipt acknowledgement')
+        }
       },
     }),
   }) as unknown as ReturnType<typeof cosmosContainer>)
@@ -118,4 +129,90 @@ it('never accepts a merely staged proof at cutoff or releases an unresolved acce
   await expect(finalizeVerifiedCup(config, week, revision, () => snapshot.endsAt + 1)).resolves.toEqual([100, 200])
   expect(standings).toHaveBeenCalledTimes(1)
   expect(await readCupProofAdmission(config, ref)).toMatchObject({ receivedAt })
+})
+
+
+async function processorFixture() {
+  const input = fixture()
+  const job = await stageCupProofAdmission(config, input)
+  const ref = { userId, jobId: job.id }
+  await admitStagedCupProof(config, ref, () => receivedAt)
+  let now = snapshot.endsAt + 1000
+  const verify = vi.fn(async (request: ReplayWorkerRequest): Promise<VerifiedProof> => {
+    expect(request.receivedAt).toBe(receivedAt)
+    expect(request.raw).toBe(job.raw)
+    const session = request.session
+    return { userId, sessionId: session.sessionId, finishedAt: receivedAt,
+      timeMicros: 100_000, proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
+      category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
+        car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
+        build: 'stock', direction: 'forward', routeKind: 'circuit' },
+      frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
+        { t: 0.1, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+  })
+  const processor = new CupVerifiedProofProcessor({ config, course: async () => content, verify, now: () => now })
+  return { ref, job, processor, verify, advance: (ms: number) => { now += ms } }
+}
+
+it('verifies an admitted proof after cutoff and durably retains ghost and receipt without releasing projection', async () => {
+  const { ref, processor, verify } = await processorFixture()
+  await Promise.all([processor.process(ref), processor.process(ref)])
+  const saved = await readCupProofAdmission(config, ref)
+  if (saved?.verification?.kind !== 'verified') throw new Error('Expected a verified receipt.')
+  expect(saved.verification.receipt.timeMicros).toBe(100_000)
+  expect(JSON.parse(await readVerifiedCupRoundGhost(config, saved, saved.verification.receipt))).toMatchObject({ time: 0.1 })
+  expect(saved.resolution).toBeUndefined()
+  expect(verify).toHaveBeenCalledOnce()
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  await expect(finalizeVerifiedCup(config, week, revision, () => snapshot.endsAt)).rejects.toMatchObject({ status: 409 })
+  await processor.process(ref)
+  expect(verify).toHaveBeenCalledOnce()
+})
+
+it('keeps infrastructure failures retryable and recovers the exact proof after cooldown', async () => {
+  const { ref, processor, verify, advance } = await processorFixture()
+  verify.mockRejectedValueOnce(new Error('Unavailable verifier build'))
+  await expect(processor.process(ref)).rejects.toThrow('Unavailable verifier build')
+  expect((await readCupProofAdmission(config, ref))?.verification).toMatchObject({ kind: 'retry' })
+  await processor.process(ref)
+  expect(verify).toHaveBeenCalledOnce()
+  advance(CUP_PROOF_RETRY_MS)
+  expect((await processor.process(ref)).verification).toMatchObject({ kind: 'verified' })
+  expect(verify).toHaveBeenCalledTimes(2)
+})
+
+it('releases only a durable definitive rejection and never verifies it twice', async () => {
+  const { ref, processor, verify } = await processorFixture()
+  verify.mockRejectedValueOnce(new ReplayProofRejected('Incomplete race'))
+  expect(await processor.process(ref)).toMatchObject({ resolution: { kind: 'rejected' } })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  await processor.process(ref)
+  expect(verify).toHaveBeenCalledOnce()
+})
+
+it('recovers a lost receipt acknowledgement without re-verifying or dropping the gate', async () => {
+  const { ref, processor, verify } = await processorFixture()
+  loseReceipt = true
+  await expect(processor.process(ref)).rejects.toThrow('Lost receipt acknowledgement')
+  expect((await processor.process(ref)).verification).toMatchObject({ kind: 'verified' })
+  expect(verify).toHaveBeenCalledOnce()
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+})
+
+it('fences an obsolete worker even when it returns a definitive rejection after takeover', async () => {
+  const { ref, processor, verify, advance } = await processorFixture()
+  let rejectOld: (error: Error) => void = () => { throw new Error('Missing worker.') }
+  let started: () => void = () => {}
+  const entered = new Promise<void>(resolve => { started = resolve })
+  verify.mockImplementationOnce(() => new Promise<VerifiedProof>((_resolve, reject) => {
+    rejectOld = reject
+    started()
+  }))
+  const old = processor.process(ref)
+  await entered
+  advance(CUP_PROOF_LEASE_MS + 1)
+  expect((await processor.process(ref)).verification).toMatchObject({ kind: 'verified' })
+  rejectOld(new ReplayProofRejected('Stale result'))
+  expect((await old).verification).toMatchObject({ kind: 'verified' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
 })
