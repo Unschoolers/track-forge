@@ -91,7 +91,7 @@ function createSpecialCupReward(reward: { skinId: VehicleSkinId; topRank: number
 
 const titles: Record<CupMenuView, string> = {
   classic: 'Classic Cup', curated: 'Curated Cup', custom: 'Custom Cup',
-  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups',
+  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups', practice: 'Cup testing',
 }
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
 
@@ -219,7 +219,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const destination = createCupDestination(actions, preview)
   const context: CupModalContext = { ...content, frame, state, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination }
   if (!view) return appendCupDestinations(context)
-  if (view === 'leaderboard' || view === 'completed') return frame.overlay
+  if (view === 'leaderboard' || view === 'completed' || view === 'practice') return frame.overlay
   const hosting = view === 'nearby'
   const detail: CupDetailContext = {
     ...context, view, hosting, editable: view === 'custom' || hosting,
@@ -242,7 +242,7 @@ function createCupDestination(actions: CupMenuActions, preview: CupModalContext[
     const art = element('span', 'cup-destination-art')
     art.setAttribute('aria-hidden', 'true')
     const route = preview(ids?.[0])
-    art.append(route ?? cupIcon(target))
+    art.append(route ?? cupIcon(target === 'practice' ? 'classic' : target))
     const copy = element('span', 'cup-destination-copy')
     copy.append(element('strong', '', titles[target]), element('small', '', description))
     const arrow = element('span', 'cup-chevron', '›')
