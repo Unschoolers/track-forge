@@ -38,7 +38,7 @@ function decodeGroup(value: unknown) {
 function decodeFeed(value: unknown, window: Window) {
   const data = record(value)
   if (data.schemaVersion !== 1 || data.window !== window) throw new Error('Invalid incident response.')
-  if (data.status === 'unavailable') return { status: 'unavailable' as const }
+  if (data.status === 'unavailable') return { status: 'unavailable' as const, reason: data.reason }
   if (data.status !== 'available') throw new Error('Invalid incident status.')
   const evidence = record(data.evidence)
   if (!Array.isArray(evidence.groups) || evidence.groups.length > MAX_GROUPS || typeof evidence.truncated !== 'boolean') {
@@ -50,6 +50,19 @@ function decodeFeed(value: unknown, window: Window) {
 
 const WINDOW_LABELS: Record<Window, string> = { '24h': '24 hours', '7d': '7 days', '30d': '30 days' }
 
+const OPERATION_TITLES: Record<string, string> = {
+  'Reward reconciliation': 'Reward processing',
+  'Reward acceptance': 'Reward claim',
+  'Career authorization': 'Starting a Career race',
+  'Career finish': 'Saving Career race results',
+}
+
+function monitoringAdvice(reason: unknown): string {
+  if (reason === 'monitoring-not-configured') return 'Connect production monitoring to see recent failures. Player impact is unknown.'
+  if (reason === 'monitoring-busy') return 'A monitoring request is already running. Refresh to retry.'
+  return 'Check the monitoring connection and refresh. Player impact is unknown.'
+}
+
 function incidentDescription(operation: string): string {
   if (operation.startsWith('Reward')) return 'Reward requests failed. Whether rewards were ultimately delivered is unknown.'
   if (operation.startsWith('Career')) return 'Career requests failed. Whether race progress was ultimately saved is unknown.'
@@ -60,15 +73,16 @@ function incidentRow(row: ReturnType<typeof decodeGroup>) {
   const item = createUiSurface('article', 'admin-operations-group', 'dense')
   const title = element('div', 'admin-incident-title')
   const symptom = row.code === HTTP_THROTTLED ? 'Request throttled' : 'Server request failed'
-  title.append(element('h3', '', row.operation), adminStatus(symptom, 'attention'))
+  title.append(element('h3', '', OPERATION_TITLES[row.operation] ?? row.operation), adminStatus(symptom, 'attention'))
   item.append(title, element('p', '', incidentDescription(row.operation)),
     element('p', 'admin-muted', `Last observed ${row.lastSeen}`))
   const details = element('details', 'admin-incident-details')
   details.append(element('summary', '', 'Investigate'),
-    element('p', '', `HTTP ${row.code}`),
+    element('p', '', `${row.operation} · HTTP ${row.code}`),
     element('p', 'admin-incident-count', `${row.observed} observed · ${row.estimated} estimated requests`),
     element('p', 'admin-muted', `First observed ${row.firstSeen}`),
-    element('p', 'admin-muted', 'HTTP symptom only. Failure stage, root cause and affected players are not established.'))
+    element('p', 'admin-muted', 'HTTP symptom only. Failure stage, root cause and affected players are not established.'),
+    element('p', '', 'Next step: compare the operation and observation time with production logs before retrying or changing rewards.'))
   item.append(details)
   return item
 }
@@ -80,7 +94,7 @@ function setFeedState(state: HTMLElement, headline: string, detail: string, tone
 
 function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, rows: HTMLElement) {
   if (data.status === 'unavailable') {
-    setFeedState(state, 'Monitoring unavailable', 'No incident conclusion can be drawn. Check the monitoring connection and refresh.', 'attention')
+    setFeedState(state, 'Monitoring unavailable', monitoringAdvice(data.reason), 'attention')
     return
   }
   const period = `${data.from} – ${data.to} (local time)`
