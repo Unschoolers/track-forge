@@ -38,6 +38,6 @@ export function operationsHealth(cosmos: ProbeResult) {
     checkedAt: Date.now(),
     api: { status: 'reachable', source: 'authenticated-request' },
     cosmos: { ...cosmos, source: 'players-container-metadata' },
-    telemetry: { status: 'unavailable', reason: 'monitoring-not-configured' },
+    telemetry: { status: 'unavailable', reason: 'dependency-telemetry-not-observed' },
   } as const
 }
