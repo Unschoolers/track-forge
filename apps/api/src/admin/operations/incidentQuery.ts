@@ -58,11 +58,11 @@ export function applicationInsightsRequests(scope: IncidentScope) {
 function requests(scope: IncidentScope) {
   return `let markers = traces
 | where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
-| project Message = message, OperationId = operation_Id, ParentId = operation_ParentId
-| where Message startswith "TF_OPERATION_FAILURE_V1 "
-| extend stage = extract(@"^TF_OPERATION_FAILURE_V1 ([a-z-]+) [a-z-]+$", 1, Message),
-    reason = extract(@"^TF_OPERATION_FAILURE_V1 [a-z-]+ ([a-z-]+)$", 1, Message)
+| where message startswith "TF_OPERATION_FAILURE_V1 "
+| extend stage = extract(@"^TF_OPERATION_FAILURE_V1 ([a-z-]+) [a-z-]+$", 1, message),
+    reason = extract(@"^TF_OPERATION_FAILURE_V1 [a-z-]+ ([a-z-]+)$", 1, message)
 | where stage in (${literals(STAGES)}) and reason in (${literals(REASONS)})
+| project OperationId = operation_Id, ParentId = operation_ParentId, stage, reason
 | where isnotempty(OperationId) and isnotempty(ParentId)
 | summarize stages = make_set(stage, 2), reasons = make_set(reason, 2) by OperationId, ParentId
 | project OperationId, requestId = ParentId, stage = iff(array_length(stages) == 1, tostring(stages[0]), "unknown"),
