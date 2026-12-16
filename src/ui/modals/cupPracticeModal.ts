@@ -14,7 +14,7 @@ export function createCupPracticeEntry(state: AppSnapshot, start: (id: string, c
   input.placeholder = 'Paste draft ID from Cup Studio'
   label.append(input)
   const launch = button('Start private practice', 'start-cup-practice', () => start(input.value.trim()), 'tf-menu-action')
-  const certify = button('Certify first round', 'certify-cup-round', () => start(input.value.trim(), true), 'tf-menu-action tf-menu-action--primary')
+  const certify = button('Certify Cup', 'certify-cup-round', () => start(input.value.trim(), true), 'tf-menu-action tf-menu-action--primary')
   launch.disabled = certify.disabled = true
   input.disabled = state.cupPractice?.status === 'loading'
   input.addEventListener('input', () => { launch.disabled = certify.disabled = !/^[a-f0-9]{64}$/.test(input.value.trim()) })
@@ -47,17 +47,19 @@ function practiceNextLabel(practice: PracticePresentation): string {
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
-  const frame = createModalFrame(practice.title, practice.certifying ? 'PRIVATE CERTIFICATION · Round 1' : `PRIVATE PRACTICE · Round ${practice.round} of ${practice.totalRounds ?? 3}`, undefined, 'results-modal')
+  const frame = createModalFrame(practice.title, practice.certifying ? `PRIVATE CERTIFICATION · Round ${practice.round} of ${practice.totalRounds ?? 3}` : `PRIVATE PRACTICE · Round ${practice.round} of ${practice.totalRounds ?? 3}`, undefined, 'results-modal')
   frame.body.append(element('p', 'cup-format-note', result.trackName),
     element('h3', '', practiceTime(practice, result)),
     element('p', 'cup-format-note', 'No ranked result, XP, record or reward saved.'))
   const status = element('p', '', practiceStatus(practice, state.notice))
   status.setAttribute('role', 'status')
   frame.body.append(status)
-  frame.footer.append(button(practice.status === 'complete' ? 'Done' : 'Exit practice', 'exit-cup-practice', actions.exit, 'tf-menu-action'))
+  const nextCertifiedRound = practice.certifying && practice.status === 'complete' && practice.round < (practice.totalRounds ?? 1)
+  frame.footer.append(button(practice.status === 'complete' && !nextCertifiedRound ? 'Done' : 'Exit practice', 'exit-cup-practice', actions.exit, 'tf-menu-action'))
   if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready'))
     frame.footer.append(button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action'))
   if (practice.status === 'ready') frame.footer.append(button(practiceNextLabel(practice),
     'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
+  if (nextCertifiedRound) frame.footer.append(button('Next round', 'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
   return frame.overlay
 }

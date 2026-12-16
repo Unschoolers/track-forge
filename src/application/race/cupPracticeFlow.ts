@@ -130,6 +130,7 @@ export class CupPracticeFlow {
     if (value === null) return false
     const status = decodePracticeStatus(value)
     if (!status) throw new Error('Invalid recovered practice certification.')
+    if (status.status === 'verified') return false
     this.leave()
     this.update({ ...this.state, notice: this.certificationMessage(status) })
     return true
@@ -137,7 +138,7 @@ export class CupPracticeFlow {
 
   private async loadCourses(definition: CupPracticeDefinition, session: Session): Promise<Track[]> {
     const tracks: Track[] = []
-    const ids = session.certify ? definition.configuration.snapshot.trackIds.slice(0, 1) : definition.configuration.snapshot.trackIds
+    const ids = definition.configuration.snapshot.trackIds
     for (const [round, id] of ids.entries()) {
       const course = decodeRemoteCupCourse(await this.request({ action: 'course', id: definition.draftId,
         revision: definition.configuration.revision, round }, session))
@@ -147,25 +148,41 @@ export class CupPracticeFlow {
     return tracks
   }
   private async beginCertification(run: PracticeRun): Promise<void> {
-    const track = run.tracks[0]
-    if (!track || !this.current(run)) return
-    this.update({ ...this.state, cupPractice: { title: run.definition.configuration.snapshot.title,
-      round: 1, totalRounds: 1, certifying: true, status: 'loading' }, notice: null })
+    this.update({ ...this.state, cupPractice: this.certificationPresentation(run, 'loading'), notice: null })
     try {
-      const value = await this.request({ action: 'certification-start', id: run.definition.draftId }, run)
-      const result = await decodePracticeCertification(value, run.definition, track)
-      if (!this.current(run)) return
-      if (result.status !== 'issued') {
-        this.leave()
-        this.update({ ...this.state, notice: this.certificationMessage(result) })
-        return
+      while (this.current(run) && run.index < run.tracks.length) {
+        if (!await this.prepareCertificationRound(run)) return
+        run.index++
       }
-      this.launchCertification(run, track, result.session)
+      if (!this.current(run)) return
+      this.leave()
+      this.update({ ...this.state, notice: 'All Cup rounds server-certified. Refresh Cup Studio.' })
     } catch (error) {
       if (!this.current(run)) return
       this.leave()
       this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Certification unavailable. Open the same draft to retry.' })
     }
+  }
+
+  /** Only advance past an already certified round, never an accepted pending proof. */
+  private async prepareCertificationRound(run: PracticeRun): Promise<boolean> {
+    const track = run.tracks[run.index]
+    if (!track) throw new Error('Missing practice round.')
+    const value = await this.request({ action: 'certification-start', id: run.definition.draftId, round: run.index }, run)
+    const result = await decodePracticeCertification(value, run.definition, track, run.index)
+    if (!this.current(run)) return false
+    if (result.status === 'verified') return true
+    if (result.status === 'issued') this.launchCertification(run, track, result.session)
+    else {
+      this.leave()
+      this.update({ ...this.state, notice: this.certificationMessage(result) })
+    }
+    return false
+  }
+
+  private certificationPresentation(run: PracticeRun, status: NonNullable<AppSnapshot['cupPractice']>['status']) {
+    return { title: run.definition.configuration.snapshot.title, round: run.index + 1,
+      totalRounds: run.tracks.length, certifying: true as const, status }
   }
 
   private launchCertification(run: PracticeRun, track: Track, session: RankedRaceSession): void {
@@ -178,7 +195,7 @@ export class CupPracticeFlow {
         snapshot.track !== track || !snapshot.setup?.cupPractice) throw new Error('Practice input capture could not start.')
     run.captureRunId = snapshot.runId
     this.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },
-      cupPractice: { title: run.definition.configuration.snapshot.title, round: 1, totalRounds: 1, certifying: true, status: 'racing' }, notice: null })
+      cupPractice: this.certificationPresentation(run, 'racing'), notice: null })
   }
 
   private certificationMessage(result: PracticeCertificationStatus): string {
@@ -190,7 +207,7 @@ export class CupPracticeFlow {
   private observeCertification(run: PracticeRun, snapshot: RaceSessionSnapshot): void {
     const capture = this.dependencies.race.proofCaptureResult?.()
     let notice = 'Complete the round with a valid input tape.'
-    if (run.ticket && snapshot.runId === run.captureRunId && snapshot.track === run.tracks[0] &&
+    if (run.ticket && snapshot.runId === run.captureRunId && snapshot.track === run.tracks[run.index] &&
         snapshot.result?.outcome === 'finished' && capture?.status === 'complete') {
       try {
         run.proof = encodeRankedProof(run.ticket, capture.controls)
@@ -198,19 +215,18 @@ export class CupPracticeFlow {
       } catch (error) { notice = error instanceof Error ? error.message : notice }
     }
     this.update({ ...this.state, paused: true, overlay: { type: 'results' },
-      cupPractice: { title: run.definition.configuration.snapshot.title, round: 1, totalRounds: 1, certifying: true,
-        status: run.proof ? 'ready' : 'retry' }, notice })
+      cupPractice: this.certificationPresentation(run, run.proof ? 'ready' : 'retry'), notice })
   }
 
   private async submitCertification(run: PracticeRun): Promise<void> {
     const presentation = this.state.cupPractice
-    const track = run.tracks[0]
+    const track = run.tracks[run.index]
     if (!run.ticket || !run.proof || !track || presentation?.status !== 'ready') return
     this.update({ ...this.state, cupPractice: { ...presentation, status: 'saving' }, notice: null })
     try {
       const value = await this.request({ action: 'certification-submit', id: run.definition.draftId,
         sessionId: run.ticket.sessionId, raw: run.proof }, run)
-      const result = await decodePracticeCertification(value, run.definition, track)
+      const result = await decodePracticeCertification(value, run.definition, track, run.index)
       if (!this.current(run)) return
       if (result.status === 'issued') throw new Error('Server did not accept the proof.')
       const verified = result.status === 'verified'
@@ -266,7 +282,13 @@ export class CupPracticeFlow {
   private async advance(): Promise<void> {
     const run = this.run
     if (run && !this.current(run)) { this.leave(); return }
-    if (!run || this.state.overlay.type !== 'results' || this.state.cupPractice?.status !== 'ready') return
+    if (!run || this.state.overlay.type !== 'results') return
+    if (run.certify && this.state.cupPractice?.status === 'complete' && run.index < run.tracks.length - 1) {
+      run.index++
+      await this.beginCertification(run)
+      return
+    }
+    if (this.state.cupPractice?.status !== 'ready') return
     if (run.certify) { await this.submitCertification(run); return }
     if (run.rounds.length !== run.index + 1) return
     if (run.index < run.tracks.length - 1) {
