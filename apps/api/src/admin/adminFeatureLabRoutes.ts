@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
@@ -16,7 +17,7 @@ export async function adminFeatureLabHandler(request: HttpRequest, context: Invo
     return response(HTTP_STATUS.ok, { seasonalEvents: readSeasonalCatalog() }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Feature Lab unavailable', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Feature Lab unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Feature Lab unavailable.' }, origin)
   }
 }

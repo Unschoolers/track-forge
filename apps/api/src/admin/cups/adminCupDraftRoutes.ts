@@ -1,3 +1,4 @@
+import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
@@ -70,7 +71,7 @@ export async function adminCupDraftHandler(request: HttpRequest, context: Invoca
     return await handleDraftAction(request, config, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Cup draft operation failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Cup draft operation failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup drafts temporarily unavailable. Retry.' }, origin)
   }
 }

@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomBytes } from 'node:crypto'
 import { app, type HttpRequest, type InvocationContext, type Timer } from '@azure/functions'
@@ -48,7 +49,7 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
     return response(HTTP_STATUS.accepted, { accepted: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Track Forge account deletion request failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Track Forge account deletion request failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Account deletion temporarily unavailable.' }, origin)
   }
 }
@@ -65,7 +66,7 @@ export async function processAccountDeletions(_timer: Timer, context: Invocation
       if (checkpoint) await checkpointAccountDeletion(config, job, checkpoint, now)
       else await finishAccountDeletion(config, job, now)
     } catch (error) {
-      context.error('Track Forge account deletion processing failed', error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Track Forge account deletion processing failed', error)
       try { await retryAccountDeletion(config, job, Date.now()) }
       catch { context.error('Track Forge account deletion retry could not be scheduled') }
     }

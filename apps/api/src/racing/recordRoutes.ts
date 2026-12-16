@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import './publicRankedRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
@@ -26,7 +27,7 @@ export function recordHandler(action: 'leaderboard' | 'ghost') {
       return { ...response(HTTP_STATUS.ok, undefined, origin), body: await records.ghost(userId, trackId, revision, leaderboardId) }
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Ranked record preview failed', error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Ranked record preview failed', error)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Ranked record preview unavailable.' }, origin)
     }
   }
