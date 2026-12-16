@@ -33,12 +33,15 @@ export async function requireCupSettlementReady(config: ApiConfig, selection: We
     ? await changeCupLifecycle(config, week, current => reapUnstartedCupWriters(current, now))
     : observed
   const closed = state?.committed?.plan.previous
+  const finalization = state?.finalization
+  if (finalization && finalization.revision !== selection.revision) throw new Error('Finalized Cup revision differs from selected manifest.')
   if (closed && closed.revision !== selection.revision) throw new Error('Closed Cup revision differs from selected manifest.')
   const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)
-  if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
-      now < (closed?.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
+  if ((finalization && finalization.frozenTimes === undefined) ||
+      state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
+      now < (finalization?.endsAt ?? closed?.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
     throw new CupFinalizingError()
-  return state?.committed?.frozenTimes
+  return finalization?.frozenTimes ?? state?.committed?.frozenTimes
 }
 
 export async function closedCupCandidateWeek(config: ApiConfig, now: number): Promise<number> {
