@@ -30,7 +30,7 @@ function latency(value: unknown) {
 
 function decode(value: unknown) {
   const data = playerRecord(value)
-  if (!data || data.schemaVersion !== 1 || data.status !== 'available' || !Array.isArray(data.evidence) ||
+  if (data?.schemaVersion !== 1 || data.status !== 'available' || !Array.isArray(data.evidence) ||
     data.evidence.length > METRIC_LIMIT || typeof data.from !== 'string' || typeof data.to !== 'string' ||
     !Number.isFinite(Date.parse(data.from)) || !Number.isFinite(Date.parse(data.to))) throw new Error('Service observations unavailable.')
   return { rows: data.evidence.map(metric), from: new Date(data.from).toLocaleString(), to: new Date(data.to).toLocaleString() }
