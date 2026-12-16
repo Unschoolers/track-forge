@@ -5,6 +5,7 @@ import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createUiSurface, element } from '@/ui/dom'
 import './playerGarage.css'
+import { playerRecord as record } from './playerData'
 
 type PlayerPaint = { owned: readonly PaintColor[]; equipped: string }
 
@@ -116,7 +117,7 @@ function appendSkin(root: HTMLElement, value: unknown): void {
   root.append(skin)
 }
 
-function readCarPaint(value: unknown): PlayerPaint | undefined {
+export function readCarPaint(value: unknown): PlayerPaint | undefined {
   const data = record(value)
   if (!data || !Array.isArray(data.owned) || !data.owned.every(color => typeof color === 'string' && PAINT_IDS.includes(color as PaintColor)) || typeof data.equipped !== 'string') return undefined
   return { owned: data.owned as PaintColor[], equipped: data.equipped }
@@ -132,6 +133,3 @@ function paintName(value: string): string {
   return PAINT_IDS.includes(value as PaintColor) ? PAINT_COLORS[value as PaintColor].label : value
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-}

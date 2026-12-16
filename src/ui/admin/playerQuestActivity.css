@@ -1,0 +1,16 @@
+.admin-player-quest-activity { min-width: 0; }
+.admin-player-quest-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+.admin-player-quest-period { min-width: 0; }
+.admin-quest-period-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.admin-quest-period-heading > div { min-width: 0; }
+.admin-quest-period-heading h4 { margin: 0; font-size: 1rem; }
+.admin-quest-period-heading p { font-size: .76rem; }
+.admin-quest-score { color: var(--tf-accent); font-size: 1.45rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.admin-quest-objectives { display: grid; gap: .65rem; }
+.admin-player-quest-row { display: grid; gap: .24rem; }
+.admin-quest-objective-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .85rem; }
+.admin-quest-objective-heading strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin-player-quest-row progress { width: 100%; accent-color: var(--tf-accent); height: .4rem; }
+.admin-player-quest-row .admin-badge { font-size: .73rem; }
+.admin-quest-claims { padding-top: .55rem; border-top: 1px solid var(--color-line); font-size: .76rem; }
+.admin-technical-empty { color: var(--color-muted); font-size: .82rem; }

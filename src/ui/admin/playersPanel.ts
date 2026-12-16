@@ -1,5 +1,6 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { playerProfile } from './playerProfile'
+import { playerTechnicalDetails } from './playerTechnicalDetails'
 
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
@@ -34,6 +35,8 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   lookup.append(form, element('p', 'admin-muted', 'Exact matches only · Read-only player data'))
   const change = button('Find another player', 'admin-player-change', () => {
     lookup.hidden = false
+    details.hidden = true
+    details.replaceChildren()
     change.hidden = true
     status.classList.remove('admin-sr-only')
     status.textContent = ''
@@ -62,7 +65,7 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
       const progress = data.progress as Record<string, unknown>
       const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
       const id = mode.value === 'id' && typeof data.id === 'string' ? data.id : undefined
-      details.append(playerProfile(name, id, progress, technicalDetails(progress)))
+      details.append(playerProfile(name, id, progress, playerTechnicalDetails(progress)))
       details.hidden = false
       lookup.hidden = true
       change.hidden = false
@@ -77,85 +80,4 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     }
   }
   return root
-}
-
-function technicalDetails(progress: Record<string, unknown>) {
-  const record = element('details', 'admin-record')
-  record.append(element('summary', '', 'Technical details'))
-  for (const [key, label] of [
-    ['quests', 'Quest progress'], ['paintGarage', 'Paint garage'], ['ownedOutfits', 'Owned outfits'],
-    ['equippedOutfits', 'Equipped outfits'], ['vintageSkin', 'Vintage skin'], ['seasonalProgress', 'Seasonal progress'],
-    ['racerCards', 'Racer cards'], ['driverProgress', 'Driver progress'],
-  ] as const) appendSection(record, label, progress[key])
-  return record
-}
-
-function appendSection(parent: HTMLElement, label: string, value: unknown): void {
-  if (value === undefined || value === null) return
-  const section = createUiSurface('section', 'admin-case', 'dense')
-  section.append(element('h3', '', label))
-  appendStructuredValue(section, value, 0)
-  parent.append(section)
-}
-
-function appendStructuredValue(parent: HTMLElement, value: unknown, depth: number): void {
-  if (depth >= 4 && value !== null && typeof value === 'object') {
-    const expand = button('Show nested details', 'admin-player-expand-nested', () => {
-      parent.replaceChildren()
-      appendStructuredValue(parent, value, 0)
-    }, 'tf-menu-action')
-    expand.setAttribute('aria-label', 'Show additional nested player details')
-    parent.append(expand)
-    return
-  }
-  if (Array.isArray(value)) {
-    const list = element('ul', 'admin-player-list')
-    parent.append(list)
-    appendProgressivePage(parent, list, value, 'entries', item => {
-      const row = element('li')
-      appendStructuredValue(row, item, depth + 1)
-      return [row]
-    })
-    if (!value.length) list.append(element('li', 'admin-muted', 'None'))
-    return
-  }
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-    if (!entries.length) { parent.append(element('p', 'admin-muted', 'None')); return }
-    const list = element('dl', 'admin-player-fields')
-    parent.append(list)
-    appendProgressivePage(parent, list, entries, 'fields', ([key, child]) => {
-      const term = element('dt', '', key)
-      const item = element('dd')
-      appendStructuredValue(item, child, depth + 1)
-      return [term, item]
-    })
-    return
-  }
-  parent.append(element('span', '', typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Unavailable'))
-}
-
-function appendProgressivePage<T>(
-  parent: HTMLElement,
-  list: HTMLElement,
-  values: readonly T[],
-  label: 'entries' | 'fields',
-  render: (value: T) => HTMLElement[],
-): void {
-  let shown = 0
-  let continuation: HTMLButtonElement | undefined
-  const showNextPage = () => {
-    const end = Math.min(shown + 100, values.length)
-    for (const value of values.slice(shown, end)) list.append(...render(value))
-    shown = end
-    continuation?.remove()
-    continuation = undefined
-    if (shown < values.length) {
-      const next = button(`Show next ${label} (${values.length - shown} remaining)`, `admin-player-more-${label}`, showNextPage, 'tf-menu-action')
-      next.setAttribute('aria-label', `Show next ${label}, ${values.length - shown} remaining`)
-      continuation = next
-      parent.append(next)
-    }
-  }
-  showNextPage()
 }

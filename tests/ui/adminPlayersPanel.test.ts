@@ -46,7 +46,16 @@ describe('admin player lookup', () => {
     panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
     await vi.waitFor(() => expect(panel.textContent).toContain('Player progress loaded.'))
 
-    expect(panel.textContent).toContain('Show nested details')
+    const technical = panel.querySelector<HTMLElement>('.admin-technical')
+    if (!technical) throw new Error('Missing technical details')
+    expect(technical.hidden).toBe(true)
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-profile-diagnostics"]')?.click()
+    expect(technical.hidden).toBe(false)
+    expect(panel.querySelector<HTMLElement>('.admin-player-garage')?.hidden).toBe(true)
+    const seasonal = technical.querySelector<HTMLDetailsElement>('[data-detail="Seasonal progress"]')
+    if (!seasonal) throw new Error('Missing seasonal details')
+    seasonal.open = true
+    await vi.waitFor(() => expect(panel.textContent).toContain('Show nested details'))
     expect(panel.textContent).not.toContain('nested value')
     panel.querySelector<HTMLButtonElement>('[data-action="admin-player-expand-nested"]')?.click()
     expect(panel.textContent).toContain('nested value')
@@ -83,4 +92,5 @@ it('keeps name results private, exposes optional history failures and resets the
   click('player-change')
   expect(panel.querySelector<HTMLElement>('.admin-player-lookup')?.hidden).toBe(false)
   expect(request).toHaveBeenCalledOnce()
+  expect(panel.querySelector('.admin-technical')).toBeNull()
 })
