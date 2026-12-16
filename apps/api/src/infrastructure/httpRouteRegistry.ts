@@ -18,3 +18,11 @@ export function recordHttpRoute(name: string, route?: string): void {
 export function registeredHttpRoutes(): readonly string[] {
   return [...routes].sort()
 }
+
+const timers = new Set<string>()
+export function recordTimer(name: string): void {
+  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(name)) throw new Error('Unsupported monitored timer name.')
+  timers.add(name)
+}
+
+export function registeredTimerNames(): readonly string[] { return [...timers].sort() }

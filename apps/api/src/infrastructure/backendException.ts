@@ -1,3 +1,4 @@
+import { registeredTimerNames } from './httpRouteRegistry.js'
 import { BUILD_COMMIT, validatedCommit } from './buildIdentity.js'
 import { exceptionFingerprint } from './exceptionFingerprint.js'
 import type { InvocationContext } from '@azure/functions'
@@ -124,5 +125,6 @@ export function backendExceptionRecord<T extends ReturnType<typeof backendExcept
 }
 
 export function logBackendException(context: InvocationContext, operation: string, error: unknown, action?: string): void {
-  context.error(operation, backendExceptionRecord({ ...backendExceptionDetails(error), ...(action ? { action } : {}) }))
+  const timer = registeredTimerNames().includes(context.functionName) ? context.functionName : undefined
+  context.error(operation, backendExceptionRecord({ ...backendExceptionDetails(error), ...(action ? { action } : {}), timer }))
 }
