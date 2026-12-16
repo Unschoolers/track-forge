@@ -5,7 +5,9 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/httpError.js'
 import { cupWeekPartition, type HistoricalCupManifest } from './historicalCupManifest.js'
-import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
+import { commitCupFinalization, decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
+
+import { sameCupClosingIdentity, type CupClosingIdentity } from '../../../../src/domain/race/cupProofReservation.js'
 
 const ID = 'lifecycle-v1'
 const KIND = 'weekly-cup-lifecycle'
@@ -43,7 +45,7 @@ export async function readCupLifecycle(config: ApiConfig, week: number, consiste
   return { state, etag: raw._etag }
 }
 
-type Change = (state: CupLifecycle) => CupLifecycle | undefined
+type Change = (state: CupLifecycle) => CupLifecycle | undefined | Promise<CupLifecycle | undefined>
 
 /** CAS the single lifecycle record. All participating callers must share the
  * same nominal-week partition and hold reservations until writes are resolved.
@@ -56,12 +58,12 @@ async function writeLifecycle(container: ReturnType<typeof cosmosContainer>, wee
   } else await withCosmosRetry(() => container.items.create(document))
 }
 
-export async function changeCupLifecycle(config: ApiConfig, week: number, change: Change): Promise<CupLifecycle> {
+export async function changeCupLifecycle(config: ApiConfig, week: number, change: Change, consistencyLevel?: 'Strong'): Promise<CupLifecycle> {
   const container = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 5; attempt++) {
-    const previous = await readCupLifecycle(config, week)
+    const previous = await readCupLifecycle(config, week, consistencyLevel)
     const current = previous?.state ?? newCupLifecycle(week)
-    const next = change(current)
+    const next = await change(current)
     if (!next) throw new HttpError(HTTP_STATUS.conflict, 'Cup lifecycle changed or a write is in progress. Refresh and retry.')
     if (next.week !== week || !decodeCupLifecycle(next)) throw new Error('Invalid Cup lifecycle change.')
     if (next === current) return current
@@ -110,4 +112,22 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
   const saved = await readCupLifecycle(config, state.week, 'Strong')
   if (saved?.state.committed?.token === state.committed.token) return
   throw new HttpError(HTTP_STATUS.conflict, 'Cup changed while closing. Refresh and confirm again.')
+}
+
+/** Only an observed, closed admission gate may publish a final distribution.
+ * Never recompute on an ETag conflict using the earlier standings query. */
+export async function commitCupFinalizationSnapshot(config: ApiConfig, observed: StoredCupLifecycle,
+  identity: CupClosingIdentity, frozenTimes: readonly number[]): Promise<readonly number[]> {
+  const next = commitCupFinalization(observed.state, identity, frozenTimes)
+  if (!next || !decodeCupLifecycle(next)) throw new HttpError(HTTP_STATUS.conflict, 'Cup proofs or writes are still pending.')
+  if (next === observed.state && next.finalization?.frozenTimes !== undefined) return next.finalization.frozenTimes
+  try {
+    await writeLifecycle(cosmosContainer(config, 'inbox'), identity.week, next, observed)
+    return frozenTimes
+  } catch (error) {
+    const saved = (await readCupLifecycle(config, identity.week, 'Strong'))?.state.finalization
+    if (saved && sameCupClosingIdentity(saved, identity) && saved.frozenTimes !== undefined) return saved.frozenTimes
+    if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup changed while finalizing. Retry with fresh standings.')
+  }
 }
