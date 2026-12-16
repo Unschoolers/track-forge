@@ -405,6 +405,20 @@ function appendCupRules(context: CupDetailContext): void {
   }
 }
 
+function cupTrackActions(actions: CupDetailContext['actions'], trackName: string, index: number, count: number) {
+  const controls = element('div', 'cup-track-actions')
+  const up = button('↑', `cup-up-${index}`, () => actions.moveTrack(index, -1), 'track-mini-button')
+  up.setAttribute('aria-label', `Move ${trackName} up`)
+  up.disabled = index === 0
+  const down = button('↓', `cup-down-${index}`, () => actions.moveTrack(index, 1), 'track-mini-button')
+  down.setAttribute('aria-label', `Move ${trackName} down`)
+  down.disabled = index === count - 1
+  const remove = button('×', `cup-remove-${index}`, () => actions.removeTrack(index), 'track-mini-button')
+  remove.setAttribute('aria-label', `Remove ${trackName}`)
+  controls.append(up, down, remove)
+  return controls
+}
+
 function appendTrackLineup(context: CupDetailContext): void {
   const { frame, view, editable, lineup, findTrack, preview, actions, connected, state, menu } = context
   const heading = element('h3', 'cup-lineup-heading', 'Track lineup')
@@ -424,19 +438,7 @@ function appendTrackLineup(context: CupDetailContext): void {
     row.append(name)
     const settings = view === 'weekly' && menu?.status === 'ready' ? menu.configuration.snapshot.roundSettings?.[index] : undefined
     if (settings) row.append(element('small', 'cup-format-note', `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
-    if (editable) {
-      const controls = element('div', 'cup-track-actions')
-      const up = button('↑', `cup-up-${index}`, () => actions.moveTrack(index, -1), 'track-mini-button')
-      up.setAttribute('aria-label', `Move ${track?.name ?? 'track'} up`)
-      up.disabled = index === 0
-      const down = button('↓', `cup-down-${index}`, () => actions.moveTrack(index, 1), 'track-mini-button')
-      down.setAttribute('aria-label', `Move ${track?.name ?? 'track'} down`)
-      down.disabled = index === lineup.length - 1
-      const remove = button('×', `cup-remove-${index}`, () => actions.removeTrack(index), 'track-mini-button')
-      remove.setAttribute('aria-label', `Remove ${track?.name ?? 'track'}`)
-      controls.append(up, down, remove)
-      row.append(controls)
-    }
+    if (editable) row.append(cupTrackActions(actions, track?.name ?? 'track', index, lineup.length))
     list.append(row)
   })
   frame.body.append(heading)

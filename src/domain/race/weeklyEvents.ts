@@ -41,6 +41,18 @@ export const WEEKLY_EVENTS = WEEKLY_EVENT_FEATURES.map(feature => feature.defini
 const FIRST_STANDARD_CYCLE: readonly CarId[] = WEEKLY_ROTATION_FEATURE.definition.firstCycle
 const STANDARD_CYCLE = WEEKLY_ROTATION_FEATURE.definition.cycle
 
+function validateEventRules(event: WeeklyEventDefinition): void {
+  if (!validWeeklyCupLineup(event.trackIds, event.roundSettings))
+    throw new Error(event.roundSettings === undefined ? `Cup needs three distinct immutable tracks: ${event.id}` : `Invalid configured Cup rounds: ${event.id}`)
+  if ((event.kind !== 'special' && event.kind !== 'standard') ||
+      ((event.kind === 'special' || event.car !== undefined) && !isCarId(event.car))) {
+    throw new Error(`Invalid featured car: ${event.id}`)
+  }
+  if (event.extraReward && !validCupReward(event.extraReward, event.car)) {
+    throw new Error(`Invalid extra podium reward: ${event.id}`)
+  }
+}
+
 export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[]) {
   const entries = new Map<number, WeeklyEventDefinition>()
   const ids = new Set<string>()
@@ -51,15 +63,7 @@ export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[
         week < WEEKLY_CUP_START || (week - WEEKLY_CUP_START) % 7 !== 0) throw new Error(`Cup date must be a Monday UTC: ${event.date}`)
     if (!/^[a-z0-9-]+$/.test(event.id) || ids.has(event.id) || entries.has(week) || !event.title.trim())
       throw new Error(`Invalid or duplicate weekly event: ${event.id}`)
-    if (!validWeeklyCupLineup(event.trackIds, event.roundSettings))
-      throw new Error(event.roundSettings === undefined ? `Cup needs three distinct immutable tracks: ${event.id}` : `Invalid configured Cup rounds: ${event.id}`)
-    if ((event.kind !== 'special' && event.kind !== 'standard') ||
-        ((event.kind === 'special' || event.car !== undefined) && !isCarId(event.car))) {
-      throw new Error(`Invalid featured car: ${event.id}`)
-    }
-    if (event.extraReward && !validCupReward(event.extraReward, event.car)) {
-      throw new Error(`Invalid extra podium reward: ${event.id}`)
-    }
+    validateEventRules(event)
     ids.add(event.id)
     entries.set(week, event)
   }

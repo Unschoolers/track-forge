@@ -130,7 +130,7 @@ export function createCupRoundEditor(changed: () => void) {
     update()
   }
   function loadFrozen(exports: readonly string[], names: readonly string[], settings?: readonly CupRoundSettings[]) {
-    rounds = exports.map((content, index) => ({ ...createRound(changed, settings?.[index]), frozen: content, name: names[index] }))
+    rounds = exports.map((content, index) => ({ ...createRound(changed, settings?.[index]), frozen: content, name: names[index] ?? 'Frozen track' }))
     status.textContent = `Reusing frozen rounds: ${names.join(' · ')}${settings ? '' : '. Review race conditions: legacy rounds used their original track lighting.'}`
     update()
   }
