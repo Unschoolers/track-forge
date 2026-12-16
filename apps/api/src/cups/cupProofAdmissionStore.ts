@@ -113,9 +113,9 @@ function authorizeSession({ attempt, session, receivedAt }: StageProof): void {
   const authorization = cupRoundAuthorization(attempt, { userId: session.userId, roundIndex: context.roundIndex,
     activeWeek: attempt.week, activeRevision: attempt.revision, physicsVersion: session.physicsVersion, now: receivedAt })
   const expected = authorization.race
-  if (session.trackId !== authorization.trackId || session.revision !== authorization.revision ||
+  if (!expected.cup || session.trackId !== authorization.trackId || session.revision !== authorization.revision ||
       session.setup.car !== expected.car || session.setup.laps !== expected.laps ||
-      context.attemptId !== expected.cup?.attemptId || context.revision !== expected.cup.revision ||
+      context.attemptId !== expected.cup.attemptId || context.revision !== expected.cup.revision ||
       context.lighting !== expected.cup.lighting || context.weather !== expected.cup.weather)
     throw new Error('Session differs from the official Cup attempt.')
 }
