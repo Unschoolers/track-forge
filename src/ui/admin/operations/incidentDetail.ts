@@ -4,7 +4,7 @@ import { playerRecord, validCount } from '../playerData'
 export type DetailRequest = (body: Record<string, unknown>) => Promise<unknown>
 const MAX_OCCURRENCES = 50
 const OPERATION_ID = /^[0-9a-f]{16,32}$/i
-const VERSION = /^[0-9]+(?:\.[0-9]+){0,3}(?:-[a-zA-Z0-9.-]{1,24})?$/
+const VERSION = /^[0-9]{1,8}(?:\.[0-9]{1,8}){0,3}(?:-[a-zA-Z0-9.-]{1,24})?$/
 
 function occurrence(value: unknown) {
   const row = playerRecord(value)
@@ -20,7 +20,7 @@ function occurrence(value: unknown) {
 
 function decodeDetail(value: unknown, reference: string) {
   const data = playerRecord(value)
-  if (!data || data.schemaVersion !== 1 || data.reference !== reference) throw new Error('Invalid incident detail.')
+  if (data?.schemaVersion !== 1 || data.reference !== reference) throw new Error('Invalid incident detail.')
   if (data.status === 'unavailable') return undefined
   const evidence = playerRecord(data.evidence)
   if (data.status !== 'available' || !evidence || !Array.isArray(evidence.occurrences) ||
