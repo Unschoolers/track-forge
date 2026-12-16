@@ -114,3 +114,40 @@ it('does not turn missing telemetry into zero failed requests', async () => {
   expect(status?.textContent).toContain('No current estimate')
   expect(panel.textContent).toContain('Connect production monitoring')
 })
+
+it('filters incident groups without changing the overall production estimate and loads sanitized detail on demand', async () => {
+  const reference = '12345678-1234-1234-1234-123456789abc'
+  const operationId = 'ab'.repeat(16)
+  const group = { operation: 'Reward reconciliation', code: 503, observed: 2, estimated: 5, reference,
+    stage: 'entitlements', reason: 'service-error', classification: 'degraded',
+    firstSeen: from, lastSeen: to, severity: 'attention' }
+  const request = vi.fn(async (body: Record<string, unknown>) => ({
+    schemaVersion: 1, window: '24h', status: 'available', from, to,
+    evidence: { truncated: false, groups: body.service === 'career' ? [] : [group],
+      matchingGroups: body.service === 'career' ? 0 : 1, summary: { groups: 1, estimated: 5 } },
+  }))
+  const detail = vi.fn().mockResolvedValue({ schemaVersion: 1, reference, status: 'available',
+    evidence: { truncated: false, occurrences: [{ time: to, samples: 2, operationId, version: '2.1.0', durationMs: 12 }] } })
+  const summary = vi.fn()
+  const panel = createIncidentFeed(request, () => true, summary, detail)
+  document.body.append(panel)
+  try {
+    await vi.waitFor(() => expect(panel.textContent).toContain('Reward processing'))
+    expect(detail).not.toHaveBeenCalled()
+    const disclosure = panel.querySelector<HTMLDetailsElement>('details')
+    if (!disclosure) throw new Error('Missing investigation disclosure.')
+    disclosure.open = true
+    disclosure.querySelector<HTMLButtonElement>('[data-action="admin-incident-occurrences"]')?.click()
+    await vi.waitFor(() => expect(panel.textContent).toContain(operationId))
+    expect(detail).toHaveBeenCalledWith({ reference })
+    expect(panel.textContent).toContain('Build: 2.1.0')
+    expect(panel.textContent).toContain('No player or race association is established.')
+    const filter = panel.querySelector<HTMLSelectElement>('select')
+    if (!filter) throw new Error('Missing service filter.')
+    filter.value = 'career'
+    filter.dispatchEvent(new Event('change'))
+    await vi.waitFor(() => expect(panel.textContent).toContain('No matching failures observed'))
+    expect(summary).toHaveBeenLastCalledWith(expect.objectContaining({ groups: 1, estimated: 5 }))
+    expect(panel.textContent).not.toContain(operationId)
+  } finally { panel.remove() }
+})
