@@ -37,7 +37,7 @@ export class CompiledReplayTracks {
 
   async get(content: string, laps: number, profile: ReplayTrackProfile = 'ranked'): Promise<CompiledResult> {
     // Profile separation prevents a warm Cup entry bypassing ranked limits.
-    const key = profile + ':' + content
+    const key = `${profile}:${content}`
     const cached = this.entries.get(key)
     if (cached) {
       if (cached.routeKind === 'point-to-point' && laps !== 1) return { ok: false, reason: 'Stage requires one run.' }
