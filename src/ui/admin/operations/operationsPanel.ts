@@ -1,0 +1,15 @@
+import { createHealthPanel } from '../healthPanel'
+import { element } from '@/ui/dom'
+import { createDependencyHealth } from './dependencyHealth'
+import { createIncidentFeed } from './incidentFeed'
+
+type Request = (body?: Record<string, unknown>) => Promise<unknown>
+type OperationsRequest = (route: 'operations/health' | 'incidents/list', body: Record<string, unknown>) => Promise<unknown>
+
+export function createOperationsPanel(request: Request, isCurrent: () => boolean, operationsRequest: OperationsRequest) {
+  const panel = element('div', 'admin-operations-page')
+  panel.append(createHealthPanel(request, isCurrent),
+    createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent),
+    createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent))
+  return panel
+}
