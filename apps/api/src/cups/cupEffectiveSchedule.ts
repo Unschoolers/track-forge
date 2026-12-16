@@ -21,6 +21,10 @@ export async function activeCupWeek(config: ApiConfig, now: number): Promise<num
   return plan && now >= plan.next.startsAt ? plan.next.week : nominal
 }
 
+export class CupFinalizingError extends HttpError {
+  constructor() { super(HTTP_STATUS.conflict, 'Weekly standings are being finalized. Try again shortly.') }
+}
+
 /** Settlement never uses a changed ruleset or an unresolved result mutation. */
 export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<readonly number[] | undefined> {
   const { week, endsAt } = selection.snapshot
@@ -33,7 +37,7 @@ export async function requireCupSettlementReady(config: ApiConfig, selection: We
   const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)
   if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
       now < (closed?.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
-    throw new HttpError(HTTP_STATUS.conflict, 'Weekly standings are being finalized. Try again shortly.')
+    throw new CupFinalizingError()
   return state?.committed?.frozenTimes
 }
 

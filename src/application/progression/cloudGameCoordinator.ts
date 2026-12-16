@@ -49,6 +49,7 @@ export class CloudGameCoordinator {
       canRunAutomaticSync: () => this.canRunAutomaticSync(),
       isActiveSignal: signal => this.automatic.isActiveSignal(signal),
       deferLibraryRetry: (error, owner) => this.automatic.deferAutomaticRetry(error, true, owner),
+      deferCupFinalization: owner => this.automatic.deferCupFinalization(owner),
       queueWeeklyReward: cup => this.queueWeeklyReward(cup),
       setNotice: notice => { this.personalSyncNotice = notice },
     })

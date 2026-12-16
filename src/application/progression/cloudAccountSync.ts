@@ -4,7 +4,7 @@ import type { CloudActivityQueue } from './cloudActivityQueue'
 import type { CloudRewardQueue } from './cloudRewardQueue'
 import type { PersonalSync } from './personalSync'
 import type { CircuitCup } from '@/application/race/circuitCup'
-import type { RewardIntegrity } from '@/domain/progression/rewards'
+import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
 import { CloudHttpError } from './cloudHttp'
 import { AutomaticSyncPause } from './automaticCloudSync'
 
@@ -24,6 +24,7 @@ interface CloudAccountSyncDependencies {
   readonly canRunAutomaticSync: () => boolean
   readonly isActiveSignal: (signal: AbortSignal) => boolean
   readonly deferLibraryRetry: (error: unknown, owner: string | undefined) => void
+  readonly deferCupFinalization: (owner: string) => void
   readonly queueWeeklyReward: (cup: CircuitCup) => void
   readonly setNotice: (notice: string) => void
 }
@@ -208,6 +209,7 @@ export class CloudAccountSync {
       checkAccount()
     }
     if (integrity.pendingMore || integrity.pending > 0) throw new Error('Earned rewards are still pending; synchronization will retry.', { cause: new CloudHttpError('server') })
+    if (hasPendingCupFinalization(integrity.cupFinalization)) this.dependencies.deferCupFinalization(account.userId)
     this.clearPhaseError(history, 'rewards')
     return recoveredRewards
   }
