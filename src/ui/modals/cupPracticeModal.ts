@@ -26,21 +26,38 @@ export function createCupPracticeEntry(state: AppSnapshot, start: (id: string, c
   return panel
 }
 
+type PracticePresentation = NonNullable<AppSnapshot['cupPractice']>
+function practiceTime(practice: PracticePresentation, result: RaceResult): string {
+  if (practice.verifiedTimeMicros !== undefined) return formatRaceTime(practice.verifiedTimeMicros / 1_000_000)
+  return result.playerTime === null ? 'Round not completed' : formatRaceTime(result.playerTime)
+}
+
+function practiceStatus(practice: PracticePresentation, notice: AppSnapshot['notice']): string {
+  if (notice !== null && notice !== undefined) return notice
+  if (practice.status === 'complete') return practice.certifying ? 'Server verified.' : 'Practice receipt saved.'
+  if (practice.status === 'saving') return practice.certifying ? 'Verifying race…' : 'Saving practice receipt…'
+  return ''
+}
+
+function practiceNextLabel(practice: PracticePresentation): string {
+  if (practice.certifying) return 'Verify / retry proof'
+  return practice.round === (practice.totalRounds ?? 3) ? 'Save practice receipt' : 'Next round'
+}
+
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
   const frame = createModalFrame(practice.title, practice.certifying ? 'PRIVATE CERTIFICATION · Round 1' : `PRIVATE PRACTICE · Round ${practice.round} of ${practice.totalRounds ?? 3}`, undefined, 'results-modal')
   frame.body.append(element('p', 'cup-format-note', result.trackName),
-    element('h3', '', practice.verifiedTimeMicros !== undefined ? formatRaceTime(practice.verifiedTimeMicros / 1_000_000) : result.playerTime === null ? 'Round not completed' : formatRaceTime(result.playerTime)),
+    element('h3', '', practiceTime(practice, result)),
     element('p', 'cup-format-note', 'No ranked result, XP, record or reward saved.'))
-  const status = element('p', '', state.notice ?? (practice.status === 'complete' ? 'Practice receipt saved.' :
-    practice.status === 'saving' ? (practice.certifying ? 'Verifying race…' : 'Saving practice receipt…') : ''))
+  const status = element('p', '', practiceStatus(practice, state.notice))
   status.setAttribute('role', 'status')
   frame.body.append(status)
   frame.footer.append(button(practice.status === 'complete' ? 'Done' : 'Exit practice', 'exit-cup-practice', actions.exit, 'tf-menu-action'))
   if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready'))
     frame.footer.append(button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action'))
-  if (practice.status === 'ready') frame.footer.append(button(practice.certifying ? 'Verify / retry proof' : practice.round === (practice.totalRounds ?? 3) ? 'Save practice receipt' : 'Next round',
+  if (practice.status === 'ready') frame.footer.append(button(practiceNextLabel(practice),
     'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
   return frame.overlay
 }

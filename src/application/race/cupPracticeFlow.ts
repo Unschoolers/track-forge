@@ -103,23 +103,28 @@ export class CupPracticeFlow {
     this.session = session
     this.update({ ...this.state, cupPractice: { title: 'Private Cup practice', round: 1, status: 'loading' }, notice: null })
     try {
-      if (certify && await this.resumeCertification(draftId, session)) return
-      const definition = decodeCupPracticeDefinition(await this.request({ action: 'prepare', id: draftId }, session), draftId)
-      if (certify && (!this.dependencies.race.startProofCapture || !this.dependencies.race.proofCaptureResult))
-        throw new Error('Practice certification is unavailable on this device.')
-      const tracks = await this.loadCourses(definition, session)
-      if (!this.current(session)) throw new Error('Practice owner changed.')
-      const run: PracticeRun = { ...session, definition, tracks, index: 0, rounds: [] }
-      this.session = this.run = run
-      if (certify) await this.beginCertification(run)
-      else this.launch(run)
+      await this.prepareRun(draftId, session)
     } catch (error) {
-      if (this.session === session) {
+      if (this.session?.abort === session.abort) {
         this.destroy()
         this.update({ ...this.state, cupPractice: undefined, notice: error instanceof Error ? error.message : 'Practice unavailable.' })
       }
     }
   }
+
+  private async prepareRun(draftId: string, session: Session): Promise<void> {
+    if (session.certify && await this.resumeCertification(draftId, session)) return
+    const definition = decodeCupPracticeDefinition(await this.request({ action: 'prepare', id: draftId }, session), draftId)
+    if (session.certify && (!this.dependencies.race.startProofCapture || !this.dependencies.race.proofCaptureResult))
+      throw new Error('Practice certification is unavailable on this device.')
+    const tracks = await this.loadCourses(definition, session)
+    if (!this.current(session)) throw new Error('Practice owner changed.')
+    const run: PracticeRun = { ...session, definition, tracks, index: 0, rounds: [] }
+    this.session = this.run = run
+    if (session.certify) await this.beginCertification(run)
+    else this.launch(run)
+  }
+
   private async resumeCertification(draftId: string, session: Session): Promise<boolean> {
     const value = await this.request({ action: 'certification-resume', id: draftId }, session)
     if (value === null) return false
