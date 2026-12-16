@@ -1,6 +1,7 @@
 import { adminStatus } from '../adminComponents'
 import { createUiSurface, element } from '@/ui/dom'
 import './operations.css'
+import type { CheckState } from './productionStatus'
 
 type ObjectRecord = Record<string, unknown>
 
@@ -26,7 +27,7 @@ function decodeDependencies(value: unknown) {
   return { metadataAvailable: cosmos.status === 'healthy', checked: checkedAt(cosmos.checkedAt), updated: checkedAt(data.checkedAt) }
 }
 
-function serviceRow(title: string, status: string, explanation: string, tone: 'neutral' | 'attention' | 'healthy') {
+export function serviceRow(title: string, status: string, explanation: string, tone: 'neutral' | 'attention' | 'healthy') {
   const row = createUiSurface('div', 'admin-operations-service', 'dense')
   const heading = element('div', 'admin-operations-service-heading')
   heading.append(element('strong', '', title), adminStatus(status, tone))
@@ -42,26 +43,34 @@ function unavailableServices() {
   ]
 }
 
-export function createDependencyHealth(request: () => Promise<unknown>, isCurrent: () => boolean) {
+export function createDependencyHealth(request: () => Promise<unknown>, isCurrent: () => boolean, onCheck?: (state: CheckState) => void, apiRow?: HTMLElement) {
   const section = createUiSurface('section', 'admin-case admin-operations-health', 'dense')
   const state = element('p', 'admin-muted', 'Checking dependencies…')
   state.setAttribute('role', 'status')
   const grid = element('div', 'admin-operations-grid')
-  grid.append(serviceRow('Cosmos DB', 'Checking', 'Read-only players container metadata.', 'neutral'), ...unavailableServices())
-  section.append(element('p', 'admin-kicker', 'SYSTEM CHECKS'), element('h2', '', 'Dependency health'), state, grid)
+  if (apiRow) grid.append(apiRow)
+  const dependencies = element('div', 'admin-operations-grid')
+  dependencies.append(serviceRow('Database', 'Checking', 'Read-only players container metadata.', 'neutral'), ...unavailableServices())
+  section.append(element('p', 'admin-kicker', 'SYSTEM CHECKS'), element('h2', '', 'Dependency health'), grid)
+  grid.append(dependencies)
+  const diagnostics = element('details', 'admin-system-details')
+  diagnostics.append(element('summary', '', 'Check timestamps'), state)
+  section.append(diagnostics)
   async function load() {
     try {
       const data = decodeDependencies(await request())
       if (!isCurrent()) return
+      onCheck?.(data.metadataAvailable ? 'reachable' : 'unavailable')
       state.textContent = `Checked ${data.updated}`
       const metadata = data.metadataAvailable ? 'Metadata reachable' : 'Probe unavailable'
-      grid.replaceChildren(serviceRow('Cosmos DB', metadata,
-        `Players container metadata checked ${data.checked}. Item reads, writes and other containers are not verified.`,
+      dependencies.replaceChildren(serviceRow('Database', metadata,
+        `Cosmos DB players container metadata checked ${data.checked}. Item reads, writes and other containers are not verified.`,
         data.metadataAvailable ? 'healthy' : 'attention'), ...unavailableServices())
     } catch {
       if (!isCurrent()) return
+      onCheck?.('unavailable')
       state.textContent = 'Dependency health unavailable. The API may still be reachable.'
-      grid.replaceChildren(serviceRow('Cosmos DB', 'Unknown', 'No current metadata observation.', 'neutral'), ...unavailableServices())
+      dependencies.replaceChildren(serviceRow('Database', 'Unknown', 'No current metadata observation.', 'neutral'), ...unavailableServices())
     }
   }
   void load()
