@@ -1,3 +1,5 @@
+import { decodeCupPracticeDrafts, type CupPracticeDraft } from '@/application/race/cupPracticeTransport'
+import { createRaceIcon } from '@/ui/components/raceIcon'
 import type { AppSnapshot } from '@/application/appState'
 import type { RaceResult } from '@/application/race/raceSession'
 import { button, createUiSurface, element } from '@/ui/dom'
