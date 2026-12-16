@@ -1,6 +1,6 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
-import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -10,6 +10,8 @@ import { MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup } from '../verification/re
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { decodeCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
 import { cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
+
+import { validCupProofVerification, type CupProofVerification } from './cupProofVerification.js'
 
 const MAX_JOB_BYTES = 1_200_000
 const KIND = 'official-cup-proof' as const
@@ -37,6 +39,7 @@ export interface CupProofAdmissionJob {
   readonly receivedAt: number
   readonly raw: string
   readonly fingerprint: string
+  readonly verification?: CupProofVerification
   readonly resolution?: CupProofResolution
 }
 
@@ -76,18 +79,32 @@ function assertJob(job: CupProofAdmissionJob, ref: CupProofJobRef): void {
       digest(job.raw) !== job.fingerprint || !isDigest(job.fingerprint))
     throw new Error('Invalid stored Cup proof tape.')
   cupProofReservation(job)
+  if (!validCupProofVerification(job.verification)) throw new Error('Invalid Cup proof verification state.')
+  if (job.resolution?.kind === 'projected' &&
+      (job.verification?.kind !== 'verified' || job.resolution.proofHash !== job.verification.receipt.proofHash))
+    throw new Error('Projection does not match the verified Cup receipt.')
+  if (job.resolution?.kind === 'rejected' && job.verification)
+    throw new Error('Rejected proof retains an active verification state.')
 }
 
+type StoredProofJob = { readonly job: CupProofAdmissionJob; readonly etag: string }
+
 export async function readCupProofAdmission(config: ApiConfig, ref: CupProofJobRef): Promise<CupProofAdmissionJob | undefined> {
+  return (await readStoredProof(config, ref))?.job
+}
+
+async function readStoredProof(config: ApiConfig, ref: CupProofJobRef): Promise<StoredProofJob | undefined> {
   if (!/^[0-9]{1,128}$/.test(ref.userId) || !isDigest(ref.jobId)) throw new Error('Invalid Cup proof job address.')
   try {
     const response = await withCosmosRetry(() => cosmosContainer(config, 'players').item(ref.jobId, ref.userId)
-      .read<CupProofAdmissionJob>({ consistencyLevel: 'Strong' }))
+      .read<CupProofAdmissionJob & { _etag: string }>({ consistencyLevel: 'Strong' }))
     if (response.statusCode === 404 && response.resource === undefined) return
     const job = response.resource
-    if (!job) throw new Error('Missing Cup proof job resource.')
+    if (!job || !job._etag) throw new Error('Missing Cup proof job resource or ETag.')
     assertJob(job, ref)
-    return job
+    const { id, kind, schemaVersion, ttl, userId, week, session, receivedAt, raw, fingerprint, verification, resolution } = job
+    return { etag: job._etag, job: { id, kind, schemaVersion, ttl, userId, week, session, receivedAt, raw, fingerprint,
+      ...(verification ? { verification } : {}), ...(resolution ? { resolution } : {}) } }
   } catch (error) {
     if (isNotFoundError(error)) return
     throw error
@@ -152,4 +169,31 @@ export async function stageCupProofAdmission(config: ApiConfig, input: StageProo
     if (saved) return requireSameIntent(saved, input, raw)
     throw error
   }
+}
+
+/** The mutation can replace processing state, never immutable admission facts.
+ * Each retry reads the current ETag. A terminal job cannot be reopened. */
+type VerificationChange = Pick<CupProofAdmissionJob, 'verification' | 'resolution'>
+export async function changeCupProofVerification(config: ApiConfig, ref: CupProofJobRef,
+  change: (job: CupProofAdmissionJob) => VerificationChange | undefined): Promise<CupProofAdmissionJob> {
+  const container = cosmosContainer(config, 'players')
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const stored = await readStoredProof(config, ref)
+    if (!stored) throw new Error('Durable Cup proof job is missing.')
+    if (stored.job.resolution) return stored.job
+    const update = change(stored.job)
+    if (!update) return stored.job
+    const { verification: _verification, resolution: _resolution, ...immutable } = stored.job
+    const next = { ...immutable, ...update }
+    assertJob(next, ref)
+    if (Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_JOB_BYTES) throw new Error('Cup proof item exceeds storage budget.')
+    try {
+      await withCosmosRetry(() => container.item(ref.jobId, ref.userId).replace(next,
+        { accessCondition: { type: 'IfMatch', condition: stored.etag } }))
+      return next
+    } catch (error) {
+      if (!isPreconditionFailedError(error)) throw error
+    }
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Cup proof changed. Retry.')
 }
