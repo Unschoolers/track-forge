@@ -1,7 +1,8 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { isDifficultyId, isGhostOrigin } from '../../../../src/domain/race/ghostRaceConditions.js'
 import { isDriverXpCourseLengthEligible } from '../../../../src/domain/progression/driverXp.js'
@@ -94,7 +95,7 @@ export function driverRaceHandler(action: Action) {
 }
 
 for (const action of ['start', 'finish', 'receipt'] as const) {
-  app.http(`trackForgeDriver${action}`, {
+  registerHttp(`trackForgeDriver${action}`, {
     methods: [action === 'receipt' ? 'GET' : 'POST', 'OPTIONS'], authLevel: 'anonymous',
     route: `trackforge/driver-${action}`, handler: driverRaceHandler(action),
   })

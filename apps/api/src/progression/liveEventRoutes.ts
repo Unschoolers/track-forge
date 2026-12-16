@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { CLAIM_GRACE_MS, eventEndsAt } from '../../../../src/domain/progression/liveChallenge.js'
 import { announcementId } from '../../../../src/domain/progression/inbox.js'
 import { gameUser } from '../auth/auth.js'
@@ -52,7 +53,7 @@ export async function liveEventClaimHandler(request: HttpRequest, context: Invoc
   }
 }
 
-app.http('trackForgeLiveEventClaim', {
+registerHttp('trackForgeLiveEventClaim', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/events/{eventId}/claim', handler: liveEventClaimHandler,
 })

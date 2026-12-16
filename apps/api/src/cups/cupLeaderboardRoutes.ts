@@ -1,8 +1,9 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { matchesRemoteCupGhostRevisions } from '../../../../src/domain/race/cupPractice.js'
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
 import { admitConfiguredCupResult, cupConfigurationResolver, resolveCupConfiguration } from './weeklyCupResolution.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -328,6 +329,6 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup leaderboard unavailable.' }, origin)
   }
 }
-app.http('trackForgeCupLeaderboard', {
+registerHttp('trackForgeCupLeaderboard', {
   methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/cup-leaderboard', handler: cupLeaderboardHandler,
 })

@@ -1,7 +1,8 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createSyncStore, currentSyncDocument, projection, metadata, kinds, type Kind, type SyncStore, type SyncRow, type SyncDocument } from './personalSyncStore.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
@@ -280,5 +281,5 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Private synchronization unavailable.' }, origin)
   }
 }
-app.http('trackForgePersonalSync', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgePersonalSync', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/personal-sync', handler: personalSyncHandler })

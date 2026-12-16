@@ -1,8 +1,9 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -66,7 +67,7 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
   }
 }
 for (const action of ['exchange', 'refresh', 'logout'] as const) {
-  app.http(`trackForgeDeviceSession${action}`, {
+  registerHttp(`trackForgeDeviceSession${action}`, {
     methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
     route: `trackforge/auth/${action}`, handler: deviceSessionHandler(action),
   })

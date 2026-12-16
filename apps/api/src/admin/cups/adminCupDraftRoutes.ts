@@ -1,6 +1,7 @@
+import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
 import { getConfig } from '../../infrastructure/config.js'
 import { HttpError, readBody, response } from '../../http/http.js'
@@ -75,4 +76,4 @@ export async function adminCupDraftHandler(request: HttpRequest, context: Invoca
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup drafts temporarily unavailable. Retry.' }, origin)
   }
 }
-app.http('trackForgeAdminCupDrafts', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/cup-drafts', handler: adminCupDraftHandler })
+registerHttp('trackForgeAdminCupDrafts', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/cup-drafts', handler: adminCupDraftHandler })

@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type InvocationContext } from '@azure/functions'
+import { type InvocationContext } from '@azure/functions'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from '../infrastructure/config.js'
 import { HttpError, readBody, response } from '../http/http.js'
@@ -81,4 +82,4 @@ export const adminPlayersHandler = createAdminRouteHandler({
   },
 })
 
-app.http('trackForgeAdminPlayers', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/players', handler: adminPlayersHandler })
+registerHttp('trackForgeAdminPlayers', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/players', handler: adminPlayersHandler })

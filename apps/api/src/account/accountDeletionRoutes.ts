@@ -1,7 +1,8 @@
+import { registerHttp, registerTimer } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomBytes } from 'node:crypto'
-import { app, type HttpRequest, type InvocationContext, type Timer } from '@azure/functions'
+import { type HttpRequest, type InvocationContext, type Timer } from '@azure/functions'
 import { gameUser, verifyGoogleUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
@@ -72,5 +73,5 @@ export async function processAccountDeletions(_timer: Timer, context: Invocation
     }
   }
 }
-app.http('trackForgeAccountDeletion', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/account-deletion', handler: accountDeletionHandler })
-app.timer('trackForgeAccountDeletionSweep', { schedule: '0 */5 * * * *', handler: processAccountDeletions })
+registerHttp('trackForgeAccountDeletion', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/account-deletion', handler: accountDeletionHandler })
+registerTimer('trackForgeAccountDeletionSweep', { schedule: '0 */5 * * * *', handler: processAccountDeletions })

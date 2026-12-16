@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isRemoteCupCourseId } from '../../../../src/domain/race/remoteCupCourse.js'
 import { gameUser } from '../auth/auth.js'
@@ -45,5 +46,5 @@ export async function weeklyCupCourseHandler(request: HttpRequest, context: Invo
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Weekly Cup course unavailable.' }, origin)
   }
 }
-app.http('trackForgeWeeklyCupCourse', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeWeeklyCupCourse', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/weekly-cup/course', handler: weeklyCupCourseHandler })

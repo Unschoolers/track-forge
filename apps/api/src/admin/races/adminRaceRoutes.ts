@@ -1,4 +1,4 @@
-import { app } from '@azure/functions'
+import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { validDriverCourse } from '../../../../../src/domain/progression/driverXp.js'
 import { createAdminRouteHandler } from '../adminRoute.js'
 import { resolveChallengeRecipient, registeredPlayerName } from '../../auth/playerNames.js'
@@ -71,7 +71,7 @@ export function adminRaceHandler(action: Action) {
 }
 
 for (const action of ['list', 'detail'] as const) {
-  app.http(`trackForgeAdminRaces${action}`, {
+  registerHttp(`trackForgeAdminRaces${action}`, {
     methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: `trackforge/admin/races/${action}`, handler: adminRaceHandler(action),
   })
 }

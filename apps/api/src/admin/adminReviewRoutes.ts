@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { type HttpRequest, type InvocationContext } from '@azure/functions'
 import { getConfig } from '../infrastructure/config.js'
 import { HttpError, readBody, response } from '../http/http.js'
 import { cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
@@ -141,4 +142,4 @@ async function applyModerationDecision(config: ReturnType<typeof getConfig>, ite
   for (const report of item.members) await reviewCommunityReport(config, { action, reporter: report.userId, reportId: report.id })
   return response(HTTP_STATUS.noContent, undefined, origin)
 }
-app.http('trackForgeAdminReview', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/review', handler: adminReviewHandler })
+registerHttp('trackForgeAdminReview', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/review', handler: adminReviewHandler })
