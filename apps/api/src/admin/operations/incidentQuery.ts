@@ -134,7 +134,7 @@ export function decodeOccurrence(value: unknown) {
   if (!validTime(time) || !validCount(samples)) throw new Error('Invalid occurrence evidence.')
   return { time, samples,
     operationId: typeof operationId === 'string' && OPERATION_ID.test(operationId) ? operationId : undefined,
-    version: typeof version === 'string' && /^[0-9]+(?:\\.[0-9]+){0,3}(?:-[a-zA-Z0-9.-]{1,24})?$/.test(version) ? version : undefined,
+    version: typeof version === 'string' && /^[0-9]{1,8}(?:\.[0-9]{1,8}){0,3}(?:-[a-zA-Z0-9.-]{1,24})?$/.test(version) ? version : undefined,
     durationMs: typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? duration : undefined }
 }
 
