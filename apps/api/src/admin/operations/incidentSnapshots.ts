@@ -40,7 +40,7 @@ export function readReference(value: unknown): string {
 function serviceOf(group: IncidentGroup): Service {
   if (group.operation.startsWith('Reward')) return 'rewards'
   if (group.operation.startsWith('Career')) return 'career'
-  return group.operation === 'Authentication' ? 'authentication' : 'verification'
+  return group.operation.startsWith('Authentication') ? 'authentication' : 'verification'
 }
 
 export function classify(group: IncidentGroup): Group['classification'] {
