@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createSyncStore, currentSyncDocument, projection, metadata, kinds, type Kind, type SyncStore, type SyncRow, type SyncDocument } from './personalSyncStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
@@ -275,7 +276,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     return await saveItem(store, request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Private synchronization failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Private synchronization failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Private synchronization unavailable.' }, origin)
   }
 }

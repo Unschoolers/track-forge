@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -31,7 +32,7 @@ export async function weeklyCupConfigurationHandler(request: HttpRequest, contex
     return response(HTTP_STATUS.ok, await withEffectiveCupWindow(config, selection), origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Weekly Cup configuration unavailable', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Weekly Cup configuration unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Weekly Cup configuration unavailable.' }, origin)
   }
 }
