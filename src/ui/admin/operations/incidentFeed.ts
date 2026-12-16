@@ -98,7 +98,7 @@ function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest
     element('p', 'admin-muted', `Last observed ${row.lastSeen}`))
   const details = element('details', 'admin-incident-details')
   details.append(element('summary', '', 'Investigate'),
-    element('p', '', `${row.operation} · HTTP ${row.code}`),
+    element('p', '', `${row.operation} · HTTP ${row.code} · ${row.classification}`),
     element('p', 'admin-incident-count', `${row.observed} observed · ${row.estimated} estimated requests`),
     element('p', 'admin-muted', `First observed ${row.firstSeen}`),
     element('p', 'admin-muted', row.stage === 'unknown' ? 'HTTP symptom only. Failure stage, root cause and affected players are not established.' : `Recorded stage: ${row.stage} · Reason: ${row.reason}. Root cause and affected players are not established.`),
@@ -120,7 +120,7 @@ function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, row
   }
   const period = `${data.from} – ${data.to} (local time)`
   if (!data.groups.length) {
-    setFeedState(state, 'No matching failures observed', `${period}. This does not establish service health.`, 'neutral')
+    setFeedState(state, 'No matching failures observed', `${period}. ${data.truncated ? 'Snapshot capped; more groups may exist. ' : ''}This does not establish service health.`, 'neutral')
     return
   }
   const countLabel = data.matchingGroups === 1 ? 'failure group' : 'failure groups'

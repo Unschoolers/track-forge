@@ -40,7 +40,7 @@ export function createProductionStatus() {
     status.replaceChildren(element('strong', '', message.title), element('p', 'admin-muted', message.detail))
     const feed = evidence.incidents
     const value = feed.status === 'available' ? feed.estimated.toLocaleString() : '—'
-    const scope = feed.status === 'available' && feed.truncated ? 'Shown groups only (bounded snapshot)' : 'Monitored requests only'
+    const scope = feed.status === 'available' && feed.truncated ? 'Bounded snapshot only' : 'Monitored requests only'
     metrics.replaceChildren(metric('Failed requests', value, feed.status === 'available' ? `Estimated · ${feed.windowLabel} · ${scope}` : 'No current estimate'),
       metric('Affected players', '—', 'Not established'))
   }

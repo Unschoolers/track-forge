@@ -90,7 +90,7 @@ it('leads with operational impact and keeps raw evidence behind investigation', 
   expect(panel.firstElementChild).toBe(status)
   expect(status?.textContent).toContain('Failed requests')
   expect(status?.textContent).toContain('5')
-  expect(status?.textContent).toContain('Shown groups only')
+  expect(status?.textContent).toContain('Bounded snapshot only')
   expect(status?.textContent).toContain('Affected players')
   expect(status?.textContent).toContain('Not established')
   const incident = panel.querySelector('.admin-operations-group')

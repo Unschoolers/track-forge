@@ -31,7 +31,9 @@ function decodeDetail(value: unknown, reference: string) {
   const evidence = playerRecord(data.evidence)
   if (data.status !== 'available' || !evidence || !Array.isArray(evidence.occurrences) ||
     evidence.occurrences.length > MAX_OCCURRENCES || typeof evidence.truncated !== 'boolean') throw new Error('Invalid occurrence evidence.')
-  return { occurrences: evidence.occurrences.map(occurrence), truncated: evidence.truncated, azureView: azureView(data.azureView) }
+  return { occurrences: evidence.occurrences.map(occurrence), truncated: evidence.truncated, azureView: azureView(data.azureView),
+    from: typeof data.from === 'string' && Number.isFinite(Date.parse(data.from)) ? new Date(data.from).toISOString() : undefined,
+    to: typeof data.to === 'string' && Number.isFinite(Date.parse(data.to)) ? new Date(data.to).toISOString() : undefined }
 }
 
 function occurrenceRow(row: ReturnType<typeof occurrence>) {
@@ -75,7 +77,7 @@ function renderDetail(root: HTMLElement, data: NonNullable<ReturnType<typeof dec
     element('p', 'admin-muted', data.truncated ? 'Showing the most recent 50 observations, not the full history.' : 'Returned observations in the selected window. Sampling may omit requests.'),
     element('h4', '', 'Observation trend'), trend(data.occurrences), list,
     element('p', 'admin-muted', 'Operation IDs can be used in Azure for manual investigation. No player or race association is established.'),
-    button('Copy diagnostic summary', 'admin-incident-copy', () => { void copyReport({ ...summary, occurrences: data.occurrences, truncated: data.truncated }, state, current) }, 'tf-menu-action'), state)
+    button('Copy diagnostic summary', 'admin-incident-copy', () => { void copyReport({ ...summary, from: data.from, to: data.to, occurrences: data.occurrences, truncated: data.truncated }, state, current) }, 'tf-menu-action'), state)
   if (data.azureView) {
     const link = element('a', 'admin-azure-link', 'Open Azure monitoring')
     link.href = data.azureView
@@ -93,6 +95,7 @@ export function attachIncidentDetail(details: HTMLDetailsElement, reference: str
   const current = () => isCurrent() && details.isConnected
   const retry = button('Load observations', 'admin-incident-occurrences', () => { void load() }, 'tf-menu-action')
   details.append(retry, root)
+  details.addEventListener('toggle', () => { if (details.open) void load() })
   async function load() {
     if (pending || loaded || !current()) return
     pending = true
