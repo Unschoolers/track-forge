@@ -45,7 +45,8 @@ export async function readCupLifecycle(config: ApiConfig, week: number, consiste
   return { state, etag: raw._etag }
 }
 
-type Change = (state: CupLifecycle) => CupLifecycle | undefined | Promise<CupLifecycle | undefined>
+type Change = (state: CupLifecycle) => CupLifecycle | undefined
+type CheckedChange = (state: CupLifecycle) => Promise<CupLifecycle | undefined>
 
 /** CAS the single lifecycle record. All participating callers must share the
  * same nominal-week partition and hold reservations until writes are resolved.
@@ -58,7 +59,16 @@ async function writeLifecycle(container: ReturnType<typeof cosmosContainer>, wee
   } else await withCosmosRetry(() => container.items.create(document))
 }
 
-export async function changeCupLifecycle(config: ApiConfig, week: number, change: Change, consistencyLevel?: 'Strong'): Promise<CupLifecycle> {
+export function changeCupLifecycle(config: ApiConfig, week: number, change: Change): Promise<CupLifecycle> {
+  return changeLifecycle(config, week, change)
+}
+
+/** Read cross-partition evidence after observing the gate ETag on every CAS attempt. */
+export function changeCupLifecycleChecked(config: ApiConfig, week: number, change: CheckedChange): Promise<CupLifecycle> {
+  return changeLifecycle(config, week, change, 'Strong')
+}
+
+async function changeLifecycle(config: ApiConfig, week: number, change: Change | CheckedChange, consistencyLevel?: 'Strong'): Promise<CupLifecycle> {
   const container = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 5; attempt++) {
     const previous = await readCupLifecycle(config, week, consistencyLevel)
