@@ -1,3 +1,4 @@
+import { decodeRuntimeEvidence, runtimeEvidenceQuery } from './runtimeEvidence.js'
 import type { InvocationContext } from '@azure/functions'
 import { logBackendException } from '../../infrastructure/backendException.js'
 import { ManagedIdentityCredential } from '@azure/identity'
@@ -20,6 +21,7 @@ export type DetailReadResult = MonitoringResult<ReturnType<typeof decodeOccurren
 export type MetricsReadResult = MonitoringResult<ReturnType<typeof decodeServiceMetrics>>
 
 export interface IncidentReader {
+  runtime?(scope: IncidentScope, context?: InvocationContext): Promise<MonitoringResult<ReturnType<typeof decodeRuntimeEvidence>>>
   read(scope: IncidentScope, context?: InvocationContext): Promise<IncidentReadResult>
   detail?(scope: IncidentScope, group: IncidentGroup, context?: InvocationContext): Promise<DetailReadResult>
   metrics?(scope: IncidentScope, context?: InvocationContext): Promise<MetricsReadResult>
@@ -86,7 +88,9 @@ export function createAzureIncidentReader(): IncidentReader {
   const read = createQueryReader('Admin incident query failed')
   const detail = createQueryReader('Admin incident detail query failed')
   const metrics = createQueryReader('Admin service metrics query failed')
+  const runtime = createQueryReader('Admin runtime evidence query failed')
   return {
+    runtime: (scope, context) => runtime(runtimeEvidenceQuery(scope), decodeRuntimeEvidence, context),
     read: (scope, context) => read(incidentQuery(scope), decodeIncidentRows, context),
     detail: (scope, group, context) => detail(incidentDetailQuery(scope, group), decodeOccurrences, context),
     metrics: (scope, context) => metrics(serviceMetricsQuery(scope), decodeServiceMetrics, context),

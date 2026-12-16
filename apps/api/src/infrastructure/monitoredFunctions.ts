@@ -1,6 +1,6 @@
 import { app, type HttpFunctionOptions, type TimerFunctionOptions } from '@azure/functions'
 import { logBackendException } from './backendException.js'
-import { recordHttpRoute } from './httpRouteRegistry.js'
+import { recordHttpRoute, recordTimer } from './httpRouteRegistry.js'
 
 // All registered functions pass through this boundary. Errors that escape a
 // handler are logged safely, then rethrown unchanged for Azure's normal policy.
@@ -17,6 +17,7 @@ export function registerHttp(name: string, options: HttpFunctionOptions): void {
 }
 
 export function registerTimer(name: string, options: TimerFunctionOptions): void {
+  recordTimer(name)
   app.timer(name, { ...options, handler: async (timer, context) => {
     try { return await options.handler(timer, context) }
     catch (error) {

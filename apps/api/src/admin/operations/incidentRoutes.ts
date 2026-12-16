@@ -66,7 +66,18 @@ export function createIncidentHandlers(reader: IncidentReader) {
       return response(HTTP_STATUS.ok, payload, origin)
     },
   })
-  return { list, detail, metrics }
+  const runtime = createAdminRouteHandler({
+    methods: ['POST'],
+    errorMessage: 'Runtime observations unavailable.',
+    handle: async (request, context, origin) => {
+      const body = await readBody(request, MAX_FILTER_CHARS)
+      if (Object.keys(body).length) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid runtime evidence request.')
+      const scope = incidentScope('24h', Date.now())
+      const result = await reader.runtime?.(scope, context) ?? unavailable
+      return response(HTTP_STATUS.ok, { schemaVersion: 1, ...scope, ...result }, origin)
+    },
+  })
+  return { list, detail, metrics, runtime }
 }
 
 export function createIncidentListHandler(reader: IncidentReader) { return createIncidentHandlers(reader).list }
@@ -82,4 +93,8 @@ registerHttp('trackForgeAdminIncidentsDetail', {
 })
 registerHttp('trackForgeAdminOperationsMetrics', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/operations/metrics', handler: handlers.metrics,
+})
+
+registerHttp('trackForgeAdminRuntimeEvidence', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/runtime', handler: handlers.runtime,
 })
