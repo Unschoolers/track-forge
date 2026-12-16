@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { createIncidentListHandler } from '../../src/admin/operations/incidentRoutes.js'
-import { decodeIncidentRow, incidentQuery, incidentScope } from '../../src/admin/operations/incidentQuery.js'
+import { createIncidentHandlers, createIncidentListHandler } from '../../src/admin/operations/incidentRoutes.js'
+import { decodeIncidentRow, decodeOccurrences, incidentDetailQuery, incidentQuery, incidentScope } from '../../src/admin/operations/incidentQuery.js'
 import { decodeAzureIncidentResponse } from '../../src/admin/operations/azureIncidentReader.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
@@ -15,8 +15,8 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 const context = { error: vi.fn(), warn: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, origin = ADMIN_ORIGIN) => ({
-  method: 'POST', headers: new Headers({ origin, authorization: 'Bearer valid' }),
+const request = (body: unknown, origin = ADMIN_ORIGIN, authorization = 'Bearer valid') => ({
+  method: 'POST', headers: new Headers({ origin, authorization }),
   text: async () => JSON.stringify(body),
 }) as HttpRequest
 
@@ -41,7 +41,7 @@ it('uses fixed path filters and a server-owned time range, excludes normal valid
   const query = incidentQuery(scope)
   expect(query).toContain('/api/trackforge/rewards/reconcile')
   expect(query).toContain('code == 429 or code between (500 .. 599)')
-  expect(query).toContain('take 26')
+  expect(query).toContain('take 251')
 })
 
 it('keeps samples and estimates distinct and rejects private or invalid projection fields', () => {
@@ -50,4 +50,59 @@ it('keeps samples and estimates distinct and rejects private or invalid projecti
   expect(() => decodeIncidentRow(['private raw value', ...row.slice(1)])).toThrow()
   expect(() => decodeIncidentRow([row[0], 400, ...row.slice(2)])).toThrow()
   expect(() => decodeAzureIncidentResponse({ error: { code: 'PartialError' }, tables: [{ name: 'PrimaryResult', rows: [row] }] })).toThrow()
+})
+
+const first = '2026-12-14T21:00:00Z'
+const last = '2026-12-15T19:00:00Z'
+const group = (code: number, stage = 'entitlements') => decodeIncidentRow([
+  '/api/trackforge/rewards/reconcile', code, 2, 5, first, last, stage, 'service-error',
+])
+
+it('pages one bounded session snapshot, reuses it for filters and retains global totals', async () => {
+  const groups = Array.from({ length: 26 }, (_, i) => group(500 + i))
+  const read = vi.fn().mockResolvedValue({ status: 'available', evidence: { groups, truncated: false } })
+  const { list } = createIncidentHandlers({ read })
+  const response = await list(request({ window: '24h' }), context)
+  expect(response.status).toBe(200)
+  const evidence = (response.jsonBody as { evidence: { groups: unknown[]; nextCursor: string; summary: unknown } }).evidence
+  expect(evidence.groups).toHaveLength(25)
+  expect(evidence.summary).toEqual({ groups: 26, estimated: 130 })
+  const next = await list(request({ window: '24h', cursor: evidence.nextCursor }), context)
+  expect(next.jsonBody).toMatchObject({ evidence: { groups: [expect.objectContaining({ code: 525 })], summary: evidence.summary } })
+  const filtered = await list(request({ window: '24h', service: 'career' }), context)
+  expect(filtered.jsonBody).toMatchObject({ evidence: { groups: [], matchingGroups: 0, summary: evidence.summary } })
+  expect(read).toHaveBeenCalledTimes(1)
+  expect((await list(request({ window: '24h', service: 'career', cursor: evidence.nextCursor }), context)).status).toBe(409)
+  expect((await list(request({ window: '24h', cursor: evidence.nextCursor }, ADMIN_ORIGIN, 'Bearer other'), context)).status).toBe(409)
+})
+
+it('requires an authorized scoped group reference for detail and sanitizes occurrence projection', async () => {
+  const read = vi.fn().mockResolvedValue({ status: 'available', evidence: { groups: [group(503)], truncated: false } })
+  const operationId = 'ab'.repeat(16)
+  const detail = vi.fn().mockResolvedValue({ status: 'available',
+    evidence: decodeOccurrences([[last, operationId, 2, 42, '2.1.0'], [first, 'private player id', 1, 10, 'private build']]) })
+  const handlers = createIncidentHandlers({ read, detail })
+  const response = await handlers.list(request({ window: '24h' }), context)
+  const { reference } = (response.jsonBody as { evidence: { groups: { reference: string }[] } }).evidence.groups[0]
+  expect((await handlers.detail(request({ reference, query: 'AppTraces' }), context)).status).toBe(400)
+  expect((await handlers.detail(request({ reference }, ADMIN_ORIGIN, 'Bearer other'), context)).status).toBe(409)
+  expect(detail).not.toHaveBeenCalled()
+  const result = await handlers.detail(request({ reference }), context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ evidence: { occurrences: [{ operationId, version: '2.1.0' }, { samples: 1 }] } })
+  expect(JSON.stringify(result.jsonBody)).not.toContain('private')
+  expect(detail).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ stage: 'entitlements', reason: 'service-error' }))
+})
+
+it('groups distinct normalized stages without returning raw traces and bounds detail queries', () => {
+  const scope = incidentScope('24h', Date.parse(last))
+  expect(group(503, 'podium').stage).toBe('podium')
+  expect(group(503, 'entitlements').stage).toBe('entitlements')
+  expect(group(503, 'private message').stage).toBe('unknown')
+  expect(incidentQuery(scope)).toContain('join kind=leftouter markers on OperationId, requestId')
+  expect(incidentQuery(scope)).toContain('by route, code, stage, reason')
+  const query = incidentDetailQuery(scope, group(503))
+  expect(query).toContain("stage == 'entitlements'")
+  expect(query).toContain('take 51')
+  expect(query).not.toContain('project Message')
 })
