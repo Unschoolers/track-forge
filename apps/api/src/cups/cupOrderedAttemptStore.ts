@@ -118,6 +118,27 @@ function intermediateResolution(job: CupProofAdmissionJob, row: OrderedCupAttemp
     projectionId: digest(JSON.stringify(['official-cup-round-receipt', row.id, row.attempt.id, job.id])) } }
 }
 
+async function reconcileOrderedOutcome(config: ApiConfig, ref: CupProofJobRef,
+  attempt: StoredAttempt): Promise<OrderedCupAttempt | undefined> {
+  const { row, etag } = attempt
+  const stored = await readStoredProof(config, ref)
+  if (!stored) throw new Error('Admitted Cup proof disappeared.')
+  const job = stored.job
+  if (job.session.setup.cup?.attemptId !== row.attempt.id) conflict('Cup proof belongs to a different attempt.')
+  if (row.pendingJobId !== job.id) {
+    if (!job.resolution && !row.receipts.some(receipt => receipt.jobId === job.id)) conflict('Cup proof is not bound to this attempt.')
+    if (job.resolution) await releaseResolvedCupProof(config, ref)
+    return row
+  }
+  const next = applyOrderedCupOutcome(row, job)
+  const resolved = intermediateResolution(job, next)
+  const operations = [attemptOperation(next, etag)]
+  if (resolved) operations.push({ operationType: 'Replace', id: job.id, ifMatch: stored.etag, resourceBody: body(resolved) })
+  if (!await writeBatch(config, ref.userId, operations)) return undefined
+  if (resolved || job.resolution) await releaseResolvedCupProof(config, ref)
+  return next
+}
+
 /** Commit the ordered receipt and intermediate terminal evidence in one owner
  * transaction. The final round keeps its lifecycle reservation until official
  * leaderboard projection is durably acknowledged in the next checkpoint. */
@@ -125,23 +146,9 @@ export async function commitOrderedCupOutcome(config: ApiConfig, ref: CupProofJo
   const admitted = await requireAdmittedCupProof(config, ref)
   const attemptRef = { userId: ref.userId, week: admitted.week }
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
-    const { row, etag } = requireAttempt(await readOrderedCupAttempt(config, attemptRef))
-    const stored = await readStoredProof(config, ref)
-    if (!stored) throw new Error('Admitted Cup proof disappeared.')
-    const job = stored.job
-    if (job.session.setup.cup?.attemptId !== row.attempt.id) conflict('Cup proof belongs to a different attempt.')
-    if (row.pendingJobId !== job.id) {
-      if (!job.resolution && !row.receipts.some(receipt => receipt.jobId === job.id)) conflict('Cup proof is not bound to this attempt.')
-      if (job.resolution) await releaseResolvedCupProof(config, ref)
-      return row
-    }
-    const next = applyOrderedCupOutcome(row, job)
-    const resolved = intermediateResolution(job, next)
-    const operations = [attemptOperation(next, etag)]
-    if (resolved) operations.push({ operationType: 'Replace', id: job.id, ifMatch: stored.etag, resourceBody: body(resolved) })
-    if (!await writeBatch(config, ref.userId, operations)) continue
-    if (resolved || job.resolution) await releaseResolvedCupProof(config, ref)
-    return next
+    const attempt = requireAttempt(await readOrderedCupAttempt(config, attemptRef))
+    const next = await reconcileOrderedOutcome(config, ref, attempt)
+    if (next) return next
   }
   return conflict('Cup outcome changed. Retry.')
 }
