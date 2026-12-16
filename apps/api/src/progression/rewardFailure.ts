@@ -1,3 +1,5 @@
+import type { InvocationContext } from '@azure/functions'
+import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
 import { serviceErrorDetails } from '../infrastructure/serviceErrorDetails.js'
 import type { RewardFailureStage } from '../../../../src/domain/progression/rewardFailure.js'
 import { HttpError } from '../http/httpError.js'
@@ -31,4 +33,10 @@ export function rewardFailureDetails(error: unknown) {
   const frames = cause.stack?.slice(cause.name.length + 2 + cause.message.length).replaceAll('\\', '/')
   const source = frames?.match(/\n\s+at [^\n]*?\/((?:apps\/api\/src|src\/domain)\/[a-zA-Z0-9_/-]+\.[jt]s:\d+:\d+)\)?(?:\n|$)/)?.[1]
   return { stage, ...details, source, reason: knownReasons.has(cause.message) ? cause.message : undefined }
+}
+
+export function logRewardFailure(context: InvocationContext, error: unknown): void {
+  context.error('Reward synchronization failed', rewardFailureDetails(error))
+  if (error instanceof RewardFailure) logOperationFailure(context, error.stage, error.cause)
+  else logOperationFailure(context, 'request', error)
 }
