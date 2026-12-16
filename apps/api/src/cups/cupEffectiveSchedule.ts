@@ -3,7 +3,7 @@ import { adjustedCupWeekAt, adjustedCupWindow } from '../../../../src/domain/rac
 import { isWeeklyCupId, weeklyCupId, WEEKLY_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
 import type { CupEffectiveWindow, WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-import { reapUnstartedCupWriters } from '../../../../src/domain/race/cupLifecycle.js'
+import { reapUnstartedCupWriters, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
 import { HttpError } from '../http/httpError.js'
 
@@ -25,23 +25,32 @@ export class CupFinalizingError extends HttpError {
   constructor() { super(HTTP_STATUS.conflict, 'Weekly standings are being finalized. Try again shortly.') }
 }
 
+async function settlementLifecycle(config: ApiConfig, week: number, now: number): Promise<CupLifecycle | undefined> {
+  const observed = (await readCupLifecycle(config, week))?.state
+  if (!observed || reapUnstartedCupWriters(observed, now) === observed) return observed
+  return changeCupLifecycle(config, week, current => reapUnstartedCupWriters(current, now))
+}
+
+function settlementClosure(state: CupLifecycle | undefined, revision: string) {
+  const closed = state?.committed?.plan.previous
+  const finalization = state?.finalization
+  if (finalization && finalization.revision !== revision) throw new Error('Finalized Cup revision differs from selected manifest.')
+  if (closed && closed.revision !== revision) throw new Error('Closed Cup revision differs from selected manifest.')
+  if (finalization && finalization.frozenTimes === undefined) throw new CupFinalizingError()
+  return { endsAt: finalization?.endsAt ?? closed?.endsAt,
+    frozenTimes: finalization?.frozenTimes ?? state?.committed?.frozenTimes }
+}
+
 /** Settlement never uses a changed ruleset or an unresolved result mutation. */
 export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<readonly number[] | undefined> {
   const { week, endsAt } = selection.snapshot
-  const observed = (await readCupLifecycle(config, week))?.state
-  const state = observed && reapUnstartedCupWriters(observed, now) !== observed
-    ? await changeCupLifecycle(config, week, current => reapUnstartedCupWriters(current, now))
-    : observed
-  const closed = state?.committed?.plan.previous
-  const finalization = state?.finalization
-  if (finalization && finalization.revision !== selection.revision) throw new Error('Finalized Cup revision differs from selected manifest.')
-  if (closed && closed.revision !== selection.revision) throw new Error('Closed Cup revision differs from selected manifest.')
+  const state = await settlementLifecycle(config, week, now)
+  const closure = settlementClosure(state, selection.revision)
   const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)
-  if ((finalization && finalization.frozenTimes === undefined) ||
-      state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
-      now < (finalization?.endsAt ?? closed?.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
+  if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
+      now < (closure.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
     throw new CupFinalizingError()
-  return finalization?.frozenTimes ?? state?.committed?.frozenTimes
+  return closure.frozenTimes
 }
 
 export async function closedCupCandidateWeek(config: ApiConfig, now: number): Promise<number> {
