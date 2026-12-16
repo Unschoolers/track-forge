@@ -77,7 +77,7 @@ it('binds official Cup settings and attempt identity while preserving the legacy
   const { createRaceProofSession, raceProofHash, verifyRaceProof } = await import(compiled)
   const { simulateReplay } = await import(engine) as { simulateReplay(c: string, s: ReplaySetup, inputs: unknown): Promise<ReplayOutcome> }
   const source = JSON.parse(track).track
-  const content = JSON.stringify({ ...source, id: 'official-event-' + 'a'.repeat(64), origin: 'seeded', lighting: 'day' })
+  const content = JSON.stringify({ ...source, id: `official-event-${'a'.repeat(64)}`, origin: 'seeded', lighting: 'day' })
   const cup = { attemptId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', revision: digest('cup'), roundIndex: 0, lighting: 'night' as const, weather: 'snowstorm' as const }
   const session = await createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 1, cup }, now)
   const result = await simulateReplay(content, session.setup, [[3600, 0, 1, 0, 0]])
