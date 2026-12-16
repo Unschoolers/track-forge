@@ -131,7 +131,7 @@ function confirmed(race: ConfirmedRace) {
   function show(index: number) {
     const view = views[index]
     if (!view) return
-    controls.forEach((control, i) => control.setAttribute('aria-pressed', String(index === i)))
+    for (const [i, control] of controls.entries()) control.setAttribute('aria-pressed', String(index === i))
     content.replaceChildren(view[1]())
   }
   tabs.append(...controls)
