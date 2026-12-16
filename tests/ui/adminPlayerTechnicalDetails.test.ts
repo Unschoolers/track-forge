@@ -23,6 +23,23 @@ describe('technical player details', () => {
     expect(panel.querySelector('.admin-technical-counters')?.textContent).not.toContain('Win races0')
   })
 
+  it('reports successful and rejected clipboard operations', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    try {
+      const progress = { userId: 'private-account', quests: { daily: empty } }
+      const panel = playerTechnicalDetails(progress)
+      const copy = panel.querySelector<HTMLButtonElement>('[data-action="admin-player-copy-technical"]')
+      if (!copy) throw new Error('Missing copy action')
+      copy.click()
+      await vi.waitFor(() => expect(panel.textContent).toContain('Diagnostic data copied.'))
+      expect(writeText).toHaveBeenCalledWith(createTechnicalExport(progress))
+      writeText.mockRejectedValueOnce(new Error('Clipboard denied'))
+      copy.click()
+      await vi.waitFor(() => expect(panel.textContent).toContain('Could not copy diagnostic data.'))
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('allows only the documented export projection and materializes raw data on demand', async () => {
     const progress = { quests: { daily: { ...empty, builtTracks: ['private-track'], claimed: ['finish', 'private-claim'] } },
       userId: 'private-account', driverProgress: { totalXp: 0, mastery: {}, active: { token: 'private-ticket' } },

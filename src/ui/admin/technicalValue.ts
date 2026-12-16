@@ -31,8 +31,12 @@ export function appendStructuredValue(parent: HTMLElement, value: unknown, depth
     return
   }
   if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).filter(([key]) => !privateField(key))
-    if (!entries.length) { parent.append(element('p', 'admin-muted', 'None')); return }
+    const fields = Object.entries(value as Record<string, unknown>)
+    const entries = fields.filter(([key]) => !privateField(key))
+    if (!entries.length) {
+      parent.append(element('p', 'admin-muted', fields.length ? 'Private fields omitted' : 'None'))
+      return
+    }
     const list = element('dl', 'admin-player-fields')
     parent.append(list)
     appendProgressivePage(parent, list, entries, 'fields', ([key, child]) => {
@@ -43,7 +47,7 @@ export function appendStructuredValue(parent: HTMLElement, value: unknown, depth
     })
     return
   }
-  parent.append(element('span', '', typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Unavailable'))
+  parent.append(element('span', '', typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Not recorded'))
 }
 
 function appendProgressivePage<T>(

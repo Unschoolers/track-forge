@@ -25,11 +25,12 @@ function quest(value: unknown) {
   const data = technicalRecord(value)
   if (!data) return null
   const counts = technicalRecord(data.counts)
+  const claimed = data.claimed
   return {
     id: count(data.id),
     counts: Object.fromEntries(QUEST_KINDS.map(kind => [kind, count(counts?.[kind])])),
     builtTrackCount: Array.isArray(data.builtTracks) ? data.builtTracks.length : null,
-    claimed: Array.isArray(data.claimed) ? QUEST_REWARDS.filter(reward => (data.claimed as unknown[]).includes(reward)) : null,
+    claimed: Array.isArray(claimed) ? QUEST_REWARDS.filter(reward => claimed.includes(reward)) : null,
   }
 }
 

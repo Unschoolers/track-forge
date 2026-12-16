@@ -46,9 +46,11 @@ describe('admin player lookup', () => {
     panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
     await vi.waitFor(() => expect(panel.textContent).toContain('Player progress loaded.'))
 
-    const technical = panel.querySelector<HTMLDetailsElement>('.admin-technical')!
+    const technical = panel.querySelector<HTMLDetailsElement>('.admin-technical')
+    if (!technical) throw new Error('Missing technical details')
     technical.open = true
-    const seasonal = Array.from(technical.querySelectorAll('details')).find(item => item.querySelector('summary')?.textContent === 'Seasonal progress')!
+    const seasonal = Array.from(technical.querySelectorAll('details')).find(item => item.querySelector('summary')?.textContent === 'Seasonal progress')
+    if (!seasonal) throw new Error('Missing seasonal details')
     seasonal.open = true
     await vi.waitFor(() => expect(panel.textContent).toContain('Show nested details'))
     expect(panel.textContent).not.toContain('nested value')
@@ -87,4 +89,5 @@ it('keeps name results private, exposes optional history failures and resets the
   click('player-change')
   expect(panel.querySelector<HTMLElement>('.admin-player-lookup')?.hidden).toBe(false)
   expect(request).toHaveBeenCalledOnce()
+  expect(panel.querySelector('.admin-technical')).toBeNull()
 })

@@ -76,12 +76,16 @@ function group(title: string, entries: readonly (readonly [string, string])[], p
   const section = element('section', 'admin-technical-group')
   section.append(element('h3', '', title))
   const rows = element('div', 'admin-technical-collection')
+  const missing: string[] = []
+  let empty = 0
   for (const [key, label] of entries) {
     const value = progress[key]
-    if (emptyCollection(value) && !showEmpty) continue
+    if (!showEmpty && (value === undefined || value === null)) { missing.push(label); continue }
+    if (!showEmpty && emptyCollection(value)) { empty++; continue }
     rows.append(storedFields(label, value))
   }
-  if (!rows.childElementCount) rows.append(element('p', 'admin-technical-empty', 'No additional data'))
+  if (empty > 0) rows.append(element('p', 'admin-muted', `${empty} empty collections hidden`))
+  if (missing.length) rows.append(element('p', 'admin-muted', `Not recorded: ${missing.join(', ')}`))
   section.append(rows)
   return section
 }
