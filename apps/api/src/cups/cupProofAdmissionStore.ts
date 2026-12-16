@@ -79,6 +79,10 @@ function assertJob(job: CupProofAdmissionJob, ref: CupProofJobRef): void {
       digest(job.raw) !== job.fingerprint || !isDigest(job.fingerprint))
     throw new Error('Invalid stored Cup proof tape.')
   cupProofReservation(job)
+  assertVerification(job)
+}
+
+function assertVerification(job: CupProofAdmissionJob): void {
   if (!validCupProofVerification(job.verification)) throw new Error('Invalid Cup proof verification state.')
   if (job.resolution?.kind === 'projected' &&
       (job.verification?.kind !== 'verified' || job.resolution.proofHash !== job.verification.receipt.proofHash))
