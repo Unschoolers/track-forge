@@ -133,6 +133,17 @@ function createGradeSampler(
   }
 }
 
+/** Terrain depends on exact planar position, not the selected deck or road arm. */
+function createTerrainSampler(terrain: TerrainSurface) {
+  let cached: { x: number; y: number; terrainHeight: number; material: TerrainMaterial } | undefined
+  return (position: Vector2) => {
+    if (!cached || !Object.is(cached.x, position.x) || !Object.is(cached.y, position.y)) {
+      cached = { x: position.x, y: position.y, terrainHeight: terrain.heightAt(position), material: terrain.materialAt(position) }
+    }
+    return cached
+  }
+}
+
 export function buildRoadSurfaceProfile(
   path: RoadStructurePath,
   terrainSurface: TerrainSurface,
@@ -156,6 +167,7 @@ export function buildRoadSurfaceProfile(
     (sample, index) => ({ ...sample, grade: calculateGrade(index) }),
   )
   const gradeAt = (pathIndex: number): number => samples[sampleIndex(path, pathIndex)]?.grade ?? 0
+  const sampleTerrain = createTerrainSampler(terrainSurface)
   return {
     jumpLips,
     atSegmentEnd(pathIndex: number, position?: Vector2): RoadSurfaceSample {
@@ -186,7 +198,7 @@ export function buildRoadSurfaceProfile(
         ? nearestRoadSegment(path, index, position)
         : { index, ratio: 0 }
       const relative = structure.at(segment.index, segment.ratio)
-      const terrainHeight = terrainSurface.heightAt(position)
+      const { terrainHeight, material } = sampleTerrain(position)
       const startGrade = samples[segment.index]?.grade ?? 0
       const endGrade = relative.runId && jumpRuns.has(relative.runId)
         ? startGrade : samples[sampleIndex(path, segment.index + 1)]?.grade ?? startGrade
@@ -195,7 +207,7 @@ export function buildRoadSurfaceProfile(
         structureHeight: relative.height,
         height: terrainHeight + relative.height,
         grade: startGrade + (endGrade - startGrade) * segment.ratio,
-        material: terrainSurface.materialAt(position),
+        material,
         structureRunId: relative.runId,
       }
     },
