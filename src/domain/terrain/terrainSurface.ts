@@ -1,3 +1,4 @@
+import { createBucketDistanceLookup, type DistanceSample, type RoadSegment, type SegmentBuckets } from './terrainDistanceLookup'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type {
@@ -45,11 +46,6 @@ interface BoundaryEdge {
   readonly component: number
 }
 
-interface RoadSegment {
-  readonly start: Vector2
-  readonly end: Vector2
-}
-
 export interface RoadInfluenceRegion {
   readonly key: string
   readonly signature: string
@@ -62,11 +58,6 @@ interface RoadDistanceLookup {
 
 interface BoundaryDistanceLookup {
   sampleAt(position: Vector2, maximumDistance: number): DistanceSample
-}
-
-interface DistanceSample {
-  readonly distance: number
-  readonly gradient: Vector2
 }
 
 interface RoundedTerrainCorner {
@@ -419,8 +410,6 @@ function smoothstepDerivative(value: number): number {
   return 6 * value * (1 - value)
 }
 
-type SegmentBuckets<T extends RoadSegment> = ReadonlyMap<string, readonly T[]>
-
 function addSegment<T extends RoadSegment>(buckets: Map<string, T[]>, key: string, segment: T): void {
   const contents = buckets.get(key)
   if (contents) contents.push(segment)
@@ -442,45 +431,6 @@ function indexSegment<T extends RoadSegment>(buckets: Map<string, T[]>, segment:
   }
 }
 
-interface NearestSegment {
-  squared: number
-  offsetX: number
-  offsetY: number
-}
-
-function considerSegment(position: Vector2, segment: RoadSegment, nearest: NearestSegment): void {
-  const segmentX = segment.end.x - segment.start.x
-  const segmentY = segment.end.y - segment.start.y
-  const lengthSquared = segmentX * segmentX + segmentY * segmentY
-  const ratio = lengthSquared <= 0.000_001
-    ? 0
-    : clamp(((position.x - segment.start.x) * segmentX + (position.y - segment.start.y) * segmentY) / lengthSquared, 0, 1)
-  const offsetX = position.x - (segment.start.x + segmentX * ratio)
-  const offsetY = position.y - (segment.start.y + segmentY * ratio)
-  const distanceSquared = offsetX * offsetX + offsetY * offsetY
-  if (distanceSquared >= nearest.squared) return
-  nearest.squared = distanceSquared
-  nearest.offsetX = offsetX
-  nearest.offsetY = offsetY
-}
-
-function nearestBucketDistance(buckets: SegmentBuckets<RoadSegment>, position: Vector2,
-  coordinate: { column: number; row: number }, radius: number): DistanceSample {
-  const nearest = { squared: Number.POSITIVE_INFINITY, offsetX: 0, offsetY: 0 }
-  for (let column = coordinate.column - radius; column <= coordinate.column + radius; column += 1) {
-    for (let row = coordinate.row - radius; row <= coordinate.row + radius; row += 1) {
-      for (const segment of buckets.get(`${column}:${row}`) ?? []) {
-        considerSegment(position, segment, nearest)
-      }
-    }
-  }
-  const distance = Math.sqrt(nearest.squared)
-  const gradient = Number.isFinite(distance) && distance > 0.000_001
-    ? { x: nearest.offsetX / distance, y: nearest.offsetY / distance }
-    : { x: 0, y: 0 }
-  return { distance, gradient }
-}
-
 function boundaryBucketBounds(edge: BoundaryEdge, cellSize: number): BucketBounds {
   const maximumX = Math.max(edge.start.x, edge.end.x)
   const maximumY = Math.max(edge.start.y, edge.end.y)
@@ -495,11 +445,12 @@ function boundaryBucketBounds(edge: BoundaryEdge, cellSize: number): BucketBound
 function compileBoundaryDistance(edges: readonly BoundaryEdge[], mask: ReadonlySet<string>, cellSize: number): BoundaryDistanceLookup {
   const buckets = new Map<string, BoundaryEdge[]>()
   for (const edge of edges) indexSegment(buckets, edge, boundaryBucketBounds(edge, cellSize))
+  const nearestBucketDistance = createBucketDistanceLookup(buckets)
   return {
     sampleAt(position, maximumDistance) {
       const coordinate = cellAt(position, cellSize)
       const inside = mask.has(terrainCellKey(coordinate))
-      const sample = nearestBucketDistance(buckets, position, coordinate, Math.ceil(maximumDistance / cellSize))
+      const sample = nearestBucketDistance(position, coordinate, Math.ceil(maximumDistance / cellSize))
       if (inside) return sample
       return { distance: -sample.distance, gradient: { x: -sample.gradient.x, y: -sample.gradient.y } }
     },
@@ -570,11 +521,12 @@ function compileRoadDistance(centerPath: readonly Vector2[], closed: boolean): R
       maximumRow: Math.floor(Math.max(segment.start.y, segment.end.y) / bucketSize),
     })
   }
+  const nearestBucketDistance = createBucketDistanceLookup(buckets)
   return {
     regionAt: createRoadRegionLookup(buckets, bucketSize, bucketRadius),
     sampleAt(position) {
       if (segments.length === 0) return { distance: Number.POSITIVE_INFINITY, gradient: { x: 0, y: 0 } }
-      return nearestBucketDistance(buckets, position, cellAt(position, bucketSize), bucketRadius)
+      return nearestBucketDistance(position, cellAt(position, bucketSize), bucketRadius)
     },
   }
 }
