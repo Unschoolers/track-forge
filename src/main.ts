@@ -160,6 +160,7 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
 const controller = new AppController({
   nearby,
   cupStore,
+  weeklyCupMenuStorage: storage,
   isOnline: () => navigator.onLine,
   ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage), careerDiagnosticStorage: storage } : {}),
   ...(personalSync ? { personalSync } : {}),
@@ -339,7 +340,7 @@ export function hasStartupCloudSync(): boolean {
 }
 
 export function syncStartupCloud(signal: AbortSignal, report: (fraction: number, phase: string) => void): Promise<void> {
-  return controller.syncStartupCloud(signal, report)
+  return controller.syncStartupCloud(signal, report).then(() => { controller.preloadWeeklyCup() })
 }
 export function startupRacerArtwork(): string | undefined {
   return menuRacer(cloudProgress?.snapshot()?.progress)?.artwork
@@ -456,6 +457,7 @@ const unlockAudio = (): void => {
 let gameEntered = false
 function requestStartupFollowupWhenOnline(initialEntry = false): void {
   if (!gameEntered || document.hidden || nativePaused || !navigator.onLine || (!cloudProgress?.snapshot() && !cloudProgress?.canRestore?.())) return
+  controller.preloadWeeklyCup()
   if (initialEntry) controller.requestStartupFollowup()
   else controller.requestLifecycleFollowup()
 }
@@ -496,7 +498,10 @@ window.addEventListener('pagehide', () => {
   music.setForeground(false)
 })
 window.addEventListener('pageshow', syncForeground)
-const onConnectivityChanged = () => { controller.connectivityChanged(gameEntered) }
+const onConnectivityChanged = () => {
+  controller.connectivityChanged(gameEntered)
+  if (gameEntered && navigator.onLine && !document.hidden && !nativePaused) controller.preloadWeeklyCup()
+}
 window.addEventListener('online', onConnectivityChanged)
 window.addEventListener('offline', onConnectivityChanged)
 window.addEventListener('trackforge:pause', () => {
