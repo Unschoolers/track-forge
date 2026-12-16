@@ -46,7 +46,11 @@ describe('admin player lookup', () => {
     panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
     await vi.waitFor(() => expect(panel.textContent).toContain('Player progress loaded.'))
 
-    expect(panel.textContent).toContain('Show nested details')
+    const technical = panel.querySelector<HTMLDetailsElement>('.admin-technical')!
+    technical.open = true
+    const seasonal = Array.from(technical.querySelectorAll('details')).find(item => item.querySelector('summary')?.textContent === 'Seasonal progress')!
+    seasonal.open = true
+    await vi.waitFor(() => expect(panel.textContent).toContain('Show nested details'))
     expect(panel.textContent).not.toContain('nested value')
     panel.querySelector<HTMLButtonElement>('[data-action="admin-player-expand-nested"]')?.click()
     expect(panel.textContent).toContain('nested value')

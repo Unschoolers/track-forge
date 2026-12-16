@@ -1,0 +1,23 @@
+.admin-technical { min-width: 0; }
+.admin-technical-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.admin-technical-toggle { display: flex; align-items: center; gap: .5rem; min-height: 44px; cursor: pointer; }
+.admin-technical-toggle input { accent-color: var(--tf-accent); }
+.admin-technical-controls button { min-height: 44px; max-width: 100%; white-space: normal; }
+.admin-technical-content { display: grid; gap: 1rem; margin-block: .75rem; }
+.admin-technical-group { min-width: 0; }
+.admin-technical-quest-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .6rem; }
+.admin-technical-quest h4 { margin: 0; font-size: 1rem; }
+.admin-technical-quest .admin-muted { font-size: .8rem; }
+.admin-technical-empty { color: var(--color-muted); }
+.admin-technical-collection { border-top: 1px solid var(--color-line); }
+.admin-technical-nested { min-width: 0; border-bottom: 1px solid var(--color-line); }
+.admin-technical-nested > summary { overflow-wrap: anywhere; font-size: .88rem; }
+.admin-technical-nested-body { min-width: 0; padding: 0 .25rem .5rem; overflow-wrap: anywhere; }
+.admin-technical .admin-player-fields {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: baseline;
+  gap: .35rem .75rem; margin: .4rem 0;
+}
+.admin-technical .admin-player-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.admin-technical .admin-player-fields dt { min-width: 0; overflow-wrap: anywhere; }
+.admin-technical .admin-player-fields dd:has(> :is(dl, ul, button)) { grid-column: 1 / -1; padding-inline-start: .6rem; border-inline-start: 1px solid var(--color-line); }
+.admin-technical-raw { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; }
