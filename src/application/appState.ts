@@ -115,7 +115,7 @@ export interface AppSnapshot {
   readonly cupPractice?: { readonly title: string; readonly round: number; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
   readonly weeklyCupLoading?: boolean
   readonly weeklyCupMenu?: { readonly week: number; readonly status: 'loading' | 'unavailable' } |
-    { readonly week: number; readonly status: 'ready'; readonly configuration: WeeklyCupConfiguration; readonly courses: readonly Track[] } | undefined
+    { readonly week: number; readonly status: 'ready'; readonly configuration: WeeklyCupConfiguration; readonly courses: readonly Track[]; readonly courseStatus?: 'loading' | 'unavailable' | undefined; readonly rank?: number | null | 'loading' | 'unavailable' | undefined } | undefined
   readonly newTimeMedal?: TimeMedal | null
   readonly mode: AppMode
   readonly paused: boolean
