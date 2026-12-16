@@ -72,5 +72,45 @@ it('uses plain language for throttling and leaves evidence in a native disclosur
   expect(panel.textContent).toContain('HTTP 429')
   expect(panel.textContent).toContain('more results exist')
   expect(panel.querySelector('details')?.open).toBe(false)
-  expect(panel.querySelector('summary')?.textContent).toBe('Inspect evidence')
+  expect(panel.querySelector('summary')?.textContent).toBe('Investigate')
+})
+
+it('leads with operational impact and keeps raw evidence behind investigation', async () => {
+  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
+  const operations = vi.fn(async (route: string) => route === 'operations/health'
+    ? { schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
+        cosmos: { status: 'healthy', checkedAt: now, source: 'players-container-metadata' },
+        telemetry: { status: 'unavailable' } }
+    : { schemaVersion: 1, window: '24h', status: 'available', from, to,
+        evidence: { truncated: true, groups: [{ operation: 'Reward reconciliation', code: 503,
+          observed: 2, estimated: 5, firstSeen: from, lastSeen: to, severity: 'attention' }] } })
+  const panel = createOperationsPanel(request, () => true, operations)
+  const status = panel.querySelector('.admin-production-status')
+  await vi.waitFor(() => expect(status?.textContent).toContain('Needs attention'))
+  expect(panel.firstElementChild).toBe(status)
+  expect(status?.textContent).toContain('Failed requests')
+  expect(status?.textContent).toContain('5')
+  expect(status?.textContent).toContain('Shown groups only')
+  expect(status?.textContent).toContain('Affected players')
+  expect(status?.textContent).toContain('Not established')
+  const incident = panel.querySelector('.admin-operations-group')
+  expect(incident?.querySelector('h3')?.textContent).toBe('Reward processing')
+  expect(incident?.querySelector('details')?.open).toBe(false)
+  expect(incident?.querySelector('details')?.textContent).toContain('HTTP 503')
+  expect(incident?.querySelector('summary')?.textContent).toBe('Investigate')
+  expect(panel.querySelector<HTMLDetailsElement>('.admin-operations-diagnostics')?.open).toBe(false)
+})
+
+it('does not turn missing telemetry into zero failed requests', async () => {
+  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
+  const operations = vi.fn(async (route: string) => route === 'operations/health'
+    ? { schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
+        cosmos: { status: 'healthy', checkedAt: now, source: 'players-container-metadata' },
+        telemetry: { status: 'unavailable' } }
+    : { schemaVersion: 1, window: '24h', status: 'unavailable', reason: 'monitoring-not-configured' })
+  const panel = createOperationsPanel(request, () => true, operations)
+  const status = panel.querySelector('.admin-production-status')
+  await vi.waitFor(() => expect(status?.textContent).toContain('Limited visibility'))
+  expect(status?.textContent).toContain('No current estimate')
+  expect(panel.textContent).toContain('Connect production monitoring')
 })
