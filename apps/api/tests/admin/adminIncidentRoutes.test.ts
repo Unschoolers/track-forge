@@ -110,7 +110,7 @@ it('requires an authorized scoped group reference for detail and sanitizes occur
   expect(result.status).toBe(200)
   expect(result.jsonBody).toMatchObject({ evidence: { occurrences: [{ operationId, version: '2.1.0' }, { samples: 1 }] } })
   expect(JSON.stringify(result.jsonBody)).not.toContain('private')
-  expect(detail).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ stage: 'entitlements', reason: 'service-error' }))
+  expect(detail).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ stage: 'entitlements', reason: 'service-error' }), context)
 })
 
 it('groups distinct normalized stages without returning raw traces and bounds detail queries', () => {

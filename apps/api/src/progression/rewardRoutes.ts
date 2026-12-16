@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { RewardFailure, rewardStep, rewardFailureDetails, logRewardFailure } from './rewardFailure.js'
 import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../../src/domain/progression/rewardFailure.js'
@@ -26,7 +27,7 @@ async function reconcileUserRewards(config: ReturnType<typeof getConfig>, userId
     const preservePodium = podium.error instanceof HttpError || !(entitlements.error instanceof HttpError)
     const secondary = preservePodium ? entitlements : podium
     if (!secondary.ok && !(secondary.error instanceof HttpError)) {
-      context.error('Secondary reward reconciliation failed', rewardFailureDetails(secondary.error))
+      context.error('Secondary reward reconciliation failed', JSON.stringify(rewardFailureDetails(secondary.error)))
     }
   }
   if (!podium.ok && podium.error instanceof HttpError) throw podium.error
@@ -95,7 +96,7 @@ export async function rewardAuditHandler(request: HttpRequest, context: Invocati
     return response(HTTP_STATUS.ok, await inspectRewardIntegrity(getConfig(), userId))
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message })
-    context.error('Reward integrity audit failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Reward integrity audit failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Reward audit unavailable.' })
   }
 }

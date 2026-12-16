@@ -1,3 +1,4 @@
+import { logBackendException, backendExceptionDetails } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
 import { HttpError, readBody, response } from '../http/http.js'
@@ -63,7 +64,7 @@ async function executeMigration(request: HttpRequest, context: InvocationContext
     return response(HTTP_STATUS.ok, { done: false, next: plan.next, ...applied }, origin)
   } catch (error) {
     const diagnostic = migrationFailure(error, phase, context.invocationId, Date.now() - started)
-    context.error('Database migration stopped', diagnostic)
+    context.error('Database migration stopped', JSON.stringify({ ...diagnostic, ...backendExceptionDetails(error) }))
     return response(error instanceof HttpError ? error.status : 503, { error: diagnostic.reason, diagnostic }, origin)
   }
 }
@@ -90,7 +91,7 @@ export async function adminMigrationHandler(request: HttpRequest, context: Invoc
     return await executeMigration(request, context, registry, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Admin migration authorization failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Admin migration authorization failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Migration console unavailable.' }, origin)
   }
 }

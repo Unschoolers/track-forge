@@ -1,3 +1,5 @@
+import type { InvocationContext } from '@azure/functions'
+import { logBackendException } from '../../infrastructure/backendException.js'
 import { ManagedIdentityCredential } from '@azure/identity'
 import { decodeIncidentRows, decodeOccurrences, incidentDetailQuery, incidentQuery, type IncidentGroup, type IncidentScope } from './incidentQuery.js'
 import { decodeServiceMetrics, serviceMetricsQuery } from './serviceMetrics.js'
@@ -18,9 +20,9 @@ export type DetailReadResult = MonitoringResult<ReturnType<typeof decodeOccurren
 export type MetricsReadResult = MonitoringResult<ReturnType<typeof decodeServiceMetrics>>
 
 export interface IncidentReader {
-  read(scope: IncidentScope): Promise<IncidentReadResult>
-  detail?(scope: IncidentScope, group: IncidentGroup): Promise<DetailReadResult>
-  metrics?(scope: IncidentScope): Promise<MetricsReadResult>
+  read(scope: IncidentScope, context?: InvocationContext): Promise<IncidentReadResult>
+  detail?(scope: IncidentScope, group: IncidentGroup, context?: InvocationContext): Promise<DetailReadResult>
+  metrics?(scope: IncidentScope, context?: InvocationContext): Promise<MetricsReadResult>
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -48,7 +50,7 @@ async function queryResource(resourceId: string, query: string, signal: AbortSig
     body: JSON.stringify({ query }),
     signal, redirect: 'error',
   })
-  if (!reply.ok) throw new Error('Monitoring request failed.')
+  if (!reply.ok) throw Object.assign(new Error('Monitoring request failed.'), { statusCode: reply.status })
   const raw = await reply.text()
   if (raw.length > MAX_RESPONSE_CHARS) throw new Error('Monitoring response too large.')
   const parsed: unknown = JSON.parse(raw)
@@ -56,9 +58,9 @@ async function queryResource(resourceId: string, query: string, signal: AbortSig
 }
 
 /** Each bounded reader allows one in-flight operation; no retries or raw logs. */
-function createQueryReader() {
+function createQueryReader(operation: string) {
   let pending = false
-  return async <T>(query: string, decode: (rows: unknown) => T): Promise<MonitoringResult<T>> => {
+  return async <T>(query: string, decode: (rows: unknown) => T, context?: InvocationContext): Promise<MonitoringResult<T>> => {
     const resourceId = process.env.TRACKFORGE_MONITOR_RESOURCE_ID?.trim()
     if (!resourceId || !RESOURCE_ID.test(resourceId)) return { status: 'unavailable', reason: 'monitoring-not-configured' }
     if (pending) return { status: 'unavailable', reason: 'monitoring-busy' }
@@ -66,7 +68,8 @@ function createQueryReader() {
     try {
       const rows = await queryResource(resourceId, query, AbortSignal.timeout(QUERY_DEADLINE_MS))
       return { status: 'available', evidence: decode(rows) }
-    } catch {
+    } catch (error) {
+      if (context) logBackendException(context, operation, error)
       return { status: 'unavailable', reason: 'monitoring-read-failed' }
     } finally {
       pending = false
@@ -80,12 +83,12 @@ export function configuredAzureView(): string | undefined {
 }
 
 export function createAzureIncidentReader(): IncidentReader {
-  const read = createQueryReader()
-  const detail = createQueryReader()
-  const metrics = createQueryReader()
+  const read = createQueryReader('Admin incident query failed')
+  const detail = createQueryReader('Admin incident detail query failed')
+  const metrics = createQueryReader('Admin service metrics query failed')
   return {
-    read: scope => read(incidentQuery(scope), decodeIncidentRows),
-    detail: (scope, group) => detail(incidentDetailQuery(scope, group), decodeOccurrences),
-    metrics: scope => metrics(serviceMetricsQuery(scope), decodeServiceMetrics),
+    read: (scope, context) => read(incidentQuery(scope), decodeIncidentRows, context),
+    detail: (scope, group, context) => detail(incidentDetailQuery(scope, group), decodeOccurrences, context),
+    metrics: (scope, context) => metrics(serviceMetricsQuery(scope), decodeServiceMetrics, context),
   }
 }
