@@ -9,11 +9,27 @@ describe('technical player details', () => {
   it('summarizes empty quests and restores zero counts without raw data', () => {
     const panel = playerTechnicalDetails({ quests: { daily: empty, weekly: empty }, ownedOutfits: [] })
     expect(panel.querySelectorAll('.admin-technical-empty')).toHaveLength(2)
+    const groups = Array.from(panel.querySelectorAll<HTMLElement>('.admin-technical-group'))
+    expect(groups).toHaveLength(3)
+    expect(groups.every(group => group.dataset.uiSurface === 'dense')).toBe(true)
     expect(panel.querySelector('.admin-technical-counters')).toBeNull()
     expect(panel.querySelector('pre')).toBeNull()
-    panel.querySelector<HTMLInputElement>('input')?.click()
-    expect(panel.querySelectorAll('.admin-technical-counters')).toHaveLength(2)
-    expect(panel.querySelector('.admin-technical-counters')?.textContent).toContain('Win races0')
+    const toggle = panel.querySelector<HTMLInputElement>('input')
+    if (!toggle) throw new Error('Missing empty fields toggle')
+    panel.setAttribute('open', '')
+    document.body.append(panel)
+    try {
+      toggle.click()
+      expect(toggle.checked).toBe(true)
+      expect(panel.querySelectorAll('.admin-technical-counters')).toHaveLength(2)
+      expect(panel.querySelector('.admin-technical-counters')?.textContent).toContain('Win races0')
+      toggle.click()
+      expect(toggle.checked).toBe(false)
+      expect(panel.querySelector('.admin-technical-counters')).toBeNull()
+      expect(panel.querySelectorAll('.admin-technical-empty')).toHaveLength(2)
+    } finally {
+      panel.remove()
+    }
   })
 
   it('distinguishes missing values from zero and keeps nonempty counters', () => {
