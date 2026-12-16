@@ -446,3 +446,11 @@
   #app .cup-event-overview { background: #111b24; }
   #app .cup-personal-rank { background: #111b24; }
 }
+
+#app .cup-modal .modal-footer.cup-practice-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+#app .cup-modal[data-cup-view="practice"] .cup-destination[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--cup-accent) 15%, transparent);
+}
