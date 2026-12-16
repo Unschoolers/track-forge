@@ -2570,11 +2570,13 @@ describe('cloud gameplay inventory', () => {
 
 describe('startup cloud lifecycle', () => {
   function startupFixture(consent = true, needsSync?: () => boolean, now?: () => number) {
+    let pendingCupWeek: number | undefined
     let remembered = 'player'
     const rewardResponse = () => Response.json({
       recovered: 0, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
       audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 1,
       currentQuestEntitlements: 0, completedSeasonal: 0, recent: [],
+      ...(pendingCupWeek === undefined ? {} : { cupFinalization: { weeks: [pendingCupWeek], more: false } }),
     })
     const transport = vi.fn<typeof fetch>(async (url, init) => {
       if (String(url).endsWith('/rewards/reconcile')) {
@@ -2597,7 +2599,7 @@ describe('startup cloud lifecycle', () => {
     })
     const personalSync = { enabled: () => consent, sync, ...(needsSync ? { needsSync } : {}) }
     const quests = new QuestService({ load: () => newQuestLedger(500), save: () => true })
-    return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync, undefined, now ? { now } : {}), transport, cloud, sync, google }
+    return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync, undefined, now ? { now } : {}), transport, cloud, sync, google, setPendingCupWeek: (week: number | undefined) => { pendingCupWeek = week } }
   }
 
   it('makes the inventory available at boot without listing personal files and syncs once after entry', async () => {
@@ -2662,6 +2664,36 @@ describe('startup cloud lifecycle', () => {
     expect(sync).not.toHaveBeenCalled()
     expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
     expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 })
+  })
+
+  it('automatically revisits finalizing Cup rewards and stops when the server clears them', async () => {
+    const { controller, transport, setPendingCupWeek } = startupFixture(false)
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      vi.useFakeTimers()
+      vi.setSystemTime(1000)
+      setPendingCupWeek(PODIUM_CUP_START)
+      controller.requestStartupFollowup()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(controller.cloudSyncInfo()).toMatchObject({
+        busy: false, lastError: null, startupFollowupPending: true, nextRetryAt: 61_000,
+        rewardIntegrity: { cupFinalization: { weeks: [PODIUM_CUP_START], more: false } },
+      })
+      const rewardCalls = () => transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile')).length
+      expect(rewardCalls()).toBe(1)
+      setPendingCupWeek(undefined)
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(rewardCalls()).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(rewardCalls()).toBe(2)
+      expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: null, startupFollowupPending: false, nextRetryAt: null })
+      expect(controller.cloudSyncInfo().rewardIntegrity?.cupFinalization).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(rewardCalls()).toBe(2)
+    } finally {
+      controller.destroy()
+      vi.useRealTimers()
+    }
   })
 
   it('uses account freshness on home entry and foreground when personal backups are disabled', async () => {
