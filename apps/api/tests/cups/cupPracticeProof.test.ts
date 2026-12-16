@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { assertPracticeRetry, describePracticeRecovery, retireObsoletePractice } from '../../src/cups/cupPracticeRecovery.js'
 import { CupPracticeProofService } from '../../src/cups/cupPracticeProof.js'
 import { CupPracticeProofProcessor, inlinePracticeProofDispatcher } from '../../src/cups/cupPracticeProofProcessor.js'
 import { practiceProofRef, type PracticeProofJob, type PracticeProofStore } from '../../src/cups/cupPracticeProofStore.js'
@@ -118,4 +119,49 @@ it('issues a new session if the physics digest changed', async () => {
   expect(await f.service.start(draftId, retry, content)).toMatchObject({ status: 'issued' })
   expect(f.row()?.issuedCount).toBe(2)
   expect(f.row()?.session.physicsVersion).toBe(retry.physicsVersion)
+})
+
+it('recovers an accepted proof with its original receipt time after an expired worker lease', async () => {
+  const f = fixture()
+  const deferred = new CupPracticeProofService(f.store, { dispatch: async () => {} })
+  await deferred.start(draftId, session, content)
+  await deferred.submit(ref, raw, now + 1000)
+  const current = await f.store.read(session.userId)
+  if (!current?.job.submission) throw new Error('Missing accepted proof.')
+  await f.store.write({ ...current.job, submission: { ...current.job.submission,
+    lease: { id: 'abandoned', until: now + 60_000 } } }, current.etag)
+  expect(describePracticeRecovery(f.row(), session.physicsVersion, now + 2000)).toMatchObject({ status: 'processing', canRetry: false })
+  f.setClock(now + 61_000)
+  const job = f.row()
+  if (!job) throw new Error('Missing accepted proof.')
+  assertPracticeRetry(job, session.physicsVersion, now + 61_000)
+  await f.processor.process(ref)
+  expect(f.verify).toHaveBeenCalledOnce()
+  expect(describePracticeRecovery(f.row(), session.physicsVersion, now + 61_000)).toMatchObject({ status: 'verified', receivedAt: now + 1000, timeMicros: 120_000 })
+})
+
+it('retires only obsolete private proofs, fences stale work and permits a new certification', async () => {
+  const f = fixture()
+  const deferred = new CupPracticeProofService(f.store, { dispatch: async () => {} })
+  await deferred.start(draftId, session, content)
+  await deferred.submit(ref, raw, now + 1000)
+  const newVersion = digest('new physics')
+  await expect(retireObsoletePractice(f.store, ref, session.physicsVersion, now + 2000)).rejects.toMatchObject({ status: 409 })
+  const current = await f.store.read(session.userId)
+  if (!current?.job.submission) throw new Error('Missing accepted proof.')
+  await f.store.write({ ...current.job, submission: { ...current.job.submission,
+    lease: { id: 'active', until: now + 60_000 } } }, current.etag)
+  await expect(retireObsoletePractice(f.store, ref, newVersion, now + 2000)).rejects.toMatchObject({ status: 409 })
+  const retired = await retireObsoletePractice(f.store, ref, newVersion, now + 61_000)
+  expect(retired.submission).toEqual({ raw, fingerprint: digest(raw), receivedAt: now + 1000, retiredAt: now + 61_000 })
+  expect(await retireObsoletePractice(f.store, ref, newVersion, now + 62_000)).toEqual(retired)
+  expect(describePracticeRecovery(retired, newVersion, now + 62_000)).toMatchObject({ status: 'retired', canRetry: false, canRetire: false })
+  await f.processor.process(ref)
+  expect(f.verify).not.toHaveBeenCalled()
+  expect(await f.service.resume(session.userId, draftId)).toBeNull()
+  await expect(f.service.submit(ref, raw, now + 2000)).rejects.toMatchObject({ status: 409 })
+  const replacement = { ...session, physicsVersion: newVersion, sessionId: '33333333-3333-4333-8333-333333333333' }
+  expect(await f.service.start(draftId, replacement, content)).toMatchObject({ status: 'issued' })
+  expect(f.row()?.session.sessionId).toBe(replacement.sessionId)
+  await expect(retireObsoletePractice(f.store, ref, newVersion, now + 63_000)).rejects.toMatchObject({ status: 409 })
 })
