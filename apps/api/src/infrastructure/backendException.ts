@@ -1,3 +1,5 @@
+import { BUILD_COMMIT, validatedCommit } from './buildIdentity.js'
+import { exceptionFingerprint } from './exceptionFingerprint.js'
 import type { InvocationContext } from '@azure/functions'
 import { serviceErrorDetails } from './serviceErrorDetails.js'
 
@@ -104,11 +106,21 @@ export function decodeBackendExceptionEvidence(value: unknown) {
   const details = decodeDiagnostic(row)
   if (!row || !details) return undefined
   const causes = Array.isArray(row.causes) ? row.causes.slice(0, MAX_CAUSES).map(decodeDiagnostic).filter(cause => cause !== undefined) : []
-  return { ...details, ...(causes.length ? { causes } : {}) }
+  return { ...details, ...(causes.length ? { causes } : {}), commit: validatedCommit(row.commit), fingerprint: exceptionFingerprint(causes.find(cause => cause.stack.length > 0) ?? details) }
 }
 
 export function backendExceptionRecord<T extends ReturnType<typeof backendExceptionDetails>>(details: T): string {
-  return BACKEND_EXCEPTION_MARKER + JSON.stringify(details)
+  const fingerprint = exceptionFingerprint(details.causes?.find(cause => cause.stack.length > 0) ?? details)
+  const evidence = { ...details, commit: BUILD_COMMIT, fingerprint }
+  const payload = JSON.stringify(evidence)
+  if (payload.length <= MAX_DIAGNOSTIC_CHARS) return BACKEND_EXCEPTION_MARKER + payload
+  // Retain the top frames and nested causes rather than discard large incidents.
+  const compact = { ...evidence, stack: evidence.stack.slice(0, 3),
+    causes: evidence.causes?.map(cause => ({ ...cause, stack: cause.stack.slice(0, 1) })) }
+  const reduced = JSON.stringify(compact)
+  if (reduced.length <= MAX_DIAGNOSTIC_CHARS) return BACKEND_EXCEPTION_MARKER + reduced
+  return BACKEND_EXCEPTION_MARKER + JSON.stringify({ errorType: evidence.errorType, message: evidence.message,
+    stack: evidence.stack.slice(0, 1), commit: BUILD_COMMIT, fingerprint })
 }
 
 export function logBackendException(context: InvocationContext, operation: string, error: unknown, action?: string): void {
