@@ -6,12 +6,12 @@ import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from './adminCupPublication.js'
 import { renamePublishedCup } from '../../cups/weeklyCupManifestStore.js'
 import { cupDisplayTitle } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { cupPublicationReleasePolicy, requireCupPublicationRelease } from '../../cups/cupPublicationRelease.js'
+import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupRoundRulesReleasePolicy } from '../../cups/cupPublicationRelease.js'
 
 export async function adminPublicationReadiness(config: ApiConfig, draft: CupDraft, now: number) {
   const preview = await previewCupPublication(config, draft, now)
   const receipt = await readCupPracticeReceipt(config, draft)
-  const releasePolicy = cupPublicationReleasePolicy()
+  const releasePolicy = preview.configuration.snapshot.roundSettings ? cupRoundRulesReleasePolicy() : cupPublicationReleasePolicy()
   const practiceRecorded = receipt?.revision === preview.configuration.revision && receipt.draftId === draft.id &&
     preview.rounds.every((round, index) => round.contentDigest === receipt.courseDigests[index])
   const eligible = preview.target.status === 'future' || preview.target.status === 'replaceable'

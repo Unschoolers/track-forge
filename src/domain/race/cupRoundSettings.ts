@@ -3,6 +3,8 @@ import { isRaceLapCount, type RaceLapCount } from './raceLaps.js'
 import { isLightingMode, type LightingMode } from './ghostRaceConditions.js'
 import { DEFAULT_WEATHER, isWeatherId, type WeatherId } from './weather.js'
 
+export const CUP_ROUND_CLIENT_CONTRACT = 1
+
 export interface CupRoundSettings {
   readonly laps: RaceLapCount
   readonly lighting: LightingMode
