@@ -23,7 +23,11 @@ async function practiceAction(config: ApiConfig, body: Record<string, unknown>, 
   }
   const draft = await readCupDraft(config, body.id)
   switch (body.action) {
-    case 'certification-start': return startPracticeCertification(config, draft, userId, now)
+    case 'certification-start': {
+      const round = body.round ?? 0
+      if (typeof round !== 'number' || !Number.isSafeInteger(round)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice round.')
+      return startPracticeCertification(config, draft, userId, now, round)
+    }
     case 'prepare': return previewCupPublication(config, draft, now)
     case 'course': return privatePracticeCourse(draft, body.revision, body.round)
     case 'complete': return recordCupPracticeReceipt(config, draft, body, now)
