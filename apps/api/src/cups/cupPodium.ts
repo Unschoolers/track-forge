@@ -3,7 +3,7 @@ import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '../../../../src/domain/progr
 import { grantWeeklyCupXp } from './weeklyCupXp.js'
 import { placementRewardForCup } from '../../../../src/domain/progression/weeklyPlacementReward.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
-import { closedCupCandidateWeek, requireCupSettlementReady } from './cupEffectiveSchedule.js'
+import { closedCupCandidateWeek, CupFinalizingError, requireCupSettlementReady } from './cupEffectiveSchedule.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -99,21 +99,34 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   return reward.cardOutfitId
 }
 
-export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {
+const PODIUM_RECONCILE_LIMIT = 25
+
+export interface PodiumReconciliation {
+  readonly recovered: number
+  readonly finalizingWeeks: readonly number[]
+  readonly more: boolean
+}
+
+export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<PodiumReconciliation> {
   const players = cosmosContainer(config, 'players')
   const closedBefore = await closedCupCandidateWeek(config, now)
   await discoverFirstPodiumCandidate(config, userId, closedBefore, players)
   const pending = await withCosmosRetry(() => players.items.query<Candidate>({
-    query: 'SELECT TOP 25 * FROM c WHERE c.kind = @kind AND c.status = @status AND c.week <= @closed ORDER BY c.week ASC',
+    query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.status = @status AND c.week <= @closed ORDER BY c.week ASC',
     parameters: [{ name: '@kind', value: 'cup-podium-candidate' }, { name: '@status', value: 'pending' }, { name: '@closed', value: closedBefore }],
-  }, { partitionKey: userId, maxItemCount: 25 }).fetchAll())
+  }, { partitionKey: userId, maxItemCount: PODIUM_RECONCILE_LIMIT + 1 }).fetchAll())
   let recovered = 0
-  for (const row of pending.resources) {
+  const finalizingWeeks: number[] = []
+  for (const row of pending.resources.slice(0, PODIUM_RECONCILE_LIMIT)) {
     if (row.userId !== userId || row.kind !== 'cup-podium-candidate' || row.status !== 'pending' || !row._etag ||
       !isWeeklyCupId(row.week) || row.week < PODIUM_CUP_START || row.difficulty !== SOLO_CUP_DIFFICULTY ||
       row.id !== candidateId(row.week, row.difficulty)) throw new Error('Invalid podium candidate.')
-    const reward = await settlePodium(config, userId, row.week, row.difficulty, now)
-    if (reward) recovered++
+    const outcome = await reconcileCandidateReward(config, userId, row, now)
+    if (outcome === 'finalizing') {
+      finalizingWeeks.push(row.week)
+      continue
+    }
+    if (outcome === 'rewarded') recovered++
     const { _etag, ...document } = row
     try {
       await rewardStep('settlement', () => withCosmosRetry(() => players.item(row.id, userId).replace({ ...document, status: 'settled' },
@@ -121,7 +134,16 @@ export async function reconcilePodiumCandidates(config: ApiConfig, userId: strin
     }
     catch (error) { if (!isPreconditionFailedError(error)) throw error }
   }
-  return recovered
+  return { recovered, finalizingWeeks, more: pending.resources.length > PODIUM_RECONCILE_LIMIT }
+}
+
+async function reconcileCandidateReward(config: ApiConfig, userId: string, row: Candidate, now: number) {
+  try {
+    return await settlePodium(config, userId, row.week, row.difficulty, now) ? 'rewarded' : 'no-result'
+  } catch (error) {
+    if (error instanceof CupFinalizingError) return 'finalizing'
+    throw error
+  }
 }
 
 async function discoverFirstPodiumCandidate(config: ApiConfig, userId: string, closedBefore: number, players: ReturnType<typeof cosmosContainer>): Promise<void> {
