@@ -198,13 +198,15 @@ it('keeps infrastructure failures retryable and recovers the exact proof after c
   expect(verify).toHaveBeenCalledTimes(2)
 })
 
-it('releases only a durable definitive rejection and never verifies it twice', async () => {
+it('retains a rejected proof until its ordered outcome is reconciled, without verifying twice', async () => {
   const { ref, processor, verify } = await processorFixture()
   verify.mockRejectedValueOnce(new ReplayProofRejected('Incomplete race'))
   expect(await processor.process(ref)).toMatchObject({ resolution: { kind: 'rejected' } })
-  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
   await processor.process(ref)
   expect(verify).toHaveBeenCalledOnce()
+  await releaseResolvedCupProof(config, ref)
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
 })
 
 it('recovers a lost receipt acknowledgement without re-verifying or dropping the gate', async () => {
@@ -344,4 +346,28 @@ it('enforces a persistent weekly session quota and forbids skipping the next ord
     return issueOrderedCupSession(current, first, first.issuedAt)
   })).rejects.toMatchObject({ status: 429 })
   expect((await readOrderedCupAttempt(config, ref))?.row.issuedCount).toBe(MAX_OFFICIAL_CUP_SESSIONS)
+})
+
+
+it('recovers a rejected ordered round after a crash without losing the discovery fence', async () => {
+  const { attempt, ref, first, rawFor } = orderedFixture()
+  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
+  await changeOrderedCupAttempt(config, ref, async () => initial)
+  const job = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  const jobRef = { userId, jobId: job.id }
+  const verify = vi.fn(async () => { throw new ReplayProofRejected('Incomplete race') })
+  const processor = new CupVerifiedProofProcessor({ config, course: async () => content, verify, now: () => receivedAt })
+  await processor.process(jobRef)
+  expect((await readOrderedCupAttempt(config, ref))?.row.pendingJobId).toBe(job.id)
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  loseBatch = true
+  await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).rejects.toThrow('recoveries failed')
+  const after = (await readOrderedCupAttempt(config, ref))?.row
+  expect(after?.pendingJobId).toBeUndefined()
+  expect(after?.receipts).toEqual([])
+  expect(after?.issuedCount).toBe(1)
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(1)
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  expect(verify).toHaveBeenCalledOnce()
 })
