@@ -4,6 +4,8 @@ import { createIncidentHandlers, createIncidentListHandler } from '../../src/adm
 import { decodeIncidentRow, decodeOccurrences, incidentDetailQuery, incidentQuery, incidentScope } from '../../src/admin/operations/incidentQuery.js'
 import { decodeAzureIncidentResponse } from '../../src/admin/operations/azureIncidentReader.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
+import { decodeServiceMetrics } from '../../src/admin/operations/serviceMetrics.js'
+import { operationFailureMarker } from '../../src/infrastructure/operationFailureTelemetry.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -105,4 +107,25 @@ it('groups distinct normalized stages without returning raw traces and bounds de
   expect(query).toContain("stage == 'entitlements'")
   expect(query).toContain('take 51')
   expect(query).not.toContain('project Message')
+})
+
+it('keeps service metrics independent, cached per authorization context and counts sampled requests explicitly', async () => {
+  const evidence = decodeServiceMetrics([['/api/trackforge/rewards/reconcile', 4, 8, 1, 2, 4, 12, 40, last]])
+  const metrics = vi.fn().mockResolvedValue({ status: 'available', evidence })
+  const read = vi.fn().mockResolvedValue({ status: 'unavailable', reason: 'monitoring-read-failed' })
+  const handlers = createIncidentHandlers({ read, metrics })
+  expect((await handlers.list(request({ window: '24h' }), context)).jsonBody).toMatchObject({ status: 'unavailable' })
+  expect((await handlers.metrics(request({}), context)).jsonBody).toMatchObject({ status: 'available',
+    evidence: [{ observed: 4, estimated: 8, failures: 1, estimatedFailures: 2, latencySamples: 4, p95: 40 }] })
+  await handlers.metrics(request({}), context)
+  expect(metrics).toHaveBeenCalledTimes(1)
+  await handlers.metrics(request({}, ADMIN_ORIGIN, 'Bearer other'), context)
+  expect(metrics).toHaveBeenCalledTimes(2)
+  expect((await handlers.metrics(request({ query: 'AppRequests' }), context)).status).toBe(400)
+})
+
+it('only emits fixed failure markers, never arbitrary error messages', () => {
+  const error = Object.assign(new Error('private player and token'), { statusCode: 429 })
+  expect(operationFailureMarker('entitlements', error)).toBe('TF_OPERATION_FAILURE_V1 entitlements upstream-throttled')
+  expect(operationFailureMarker('finish', new Error('private data'))).toBe('TF_OPERATION_FAILURE_V1 finish service-error')
 })
