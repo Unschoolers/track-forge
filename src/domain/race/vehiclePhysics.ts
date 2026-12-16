@@ -230,15 +230,14 @@ function dynamicsSpeedParameters(
   const { car } = motion
   return {
     maxSpeed: motion.maxSpeed,
-    ...(speedAssist ? { steeringReferenceSpeed: motion.stockMaxSpeed } : {}),
+    steeringReferenceSpeed: speedAssist ? motion.stockMaxSpeed : undefined,
     // On flat road, an AI must not carry forward velocity above its current
     // engine allowance after catch-up shrinks or expires. Preserve the shared
     // gravity and airborne model elsewhere; player physics is unchanged.
-    ...(boost || (!vehicle.player && vehicle.grounded && context.onRoad && Math.abs(context.grade) < 0.025)
-      ? { absoluteSpeedLimit: motion.maxSpeed } : {}),
-    ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
-      accelerationMultiplier: (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1),
-    } : {}),
+    absoluteSpeedLimit: boost || (!vehicle.player && vehicle.grounded && context.onRoad && Math.abs(context.grade) < 0.025)
+      ? motion.maxSpeed : undefined,
+    accelerationMultiplier: boost?.active || speedAssist?.accelerationMultiplier !== undefined
+      ? (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1) : undefined,
     safetySpeed: Math.min(motion.physicsSpeedLimit, context.surface === 'street' ? car.max : car.looseSafetySpeed ?? car.max),
   }
 }
@@ -252,23 +251,29 @@ function buildDynamicsParameters(
   const { car, terrain, surface } = motion
   const driftTuning = BRAKE_TAP_DRIFT_TUNING
   const assist = drift.assisting
+  const speed = dynamicsSpeedParameters(vehicle, context, prepared)
+  // Stable property layout avoids allocating and spreading temporary option objects on every tick.
   return {
     mass: car.mass, wheelbase: car.wheelbase, centerOfMassHeight: car.centerOfMassHeight,
     yawInertia: car.yawInertia, frontWeightBias: car.frontWeightBias, cornerStiffness: car.cornerStiffness,
     brakeForce: car.brakeForce, brakingTractionScale: brakingTractionForSurface(car, context.surface),
-    ...(car.brakeStabilityScale === undefined ? {} : { brakeStabilityScale: car.brakeStabilityScale }),
+    brakeStabilityScale: car.brakeStabilityScale,
     lowSpeedBrakeCornerReserve: terrain.lowSpeedBrakeCornerReserve ?? 0,
-    ...(context.surface === 'grass' ? {} : { brakeCornerResponse: BRAKE_CORNER_RESPONSE[vehicle.car][context.surface] }),
+    brakeCornerResponse: context.surface === 'grass' ? undefined : BRAKE_CORNER_RESPONSE[vehicle.car][context.surface],
     recovery: car.recovery,
     lateralStability: (1 + (car.lateralStability - 1) * Math.min(1, surfaceGrip * surfaceGrip)) *
       (assist ? driftTuning.lateralStabilityScale : 1),
-    ...(assist ? { driftAssist: { rearGripScale: driftTuning.rearGripScale,
+    driftAssist: assist ? { rearGripScale: driftTuning.rearGripScale,
       yawRate: -drift.slip * drift.steeringDirection < driftTuning.targetSlipRadians
-        ? drift.steeringDirection * driftTuning.yawRate : 0 } } : {}),
-    ...dynamicsSpeedParameters(vehicle, context, prepared),
+        ? drift.steeringDirection * driftTuning.yawRate : 0 } : undefined,
+    maxSpeed: speed.maxSpeed,
+    steeringReferenceSpeed: speed.steeringReferenceSpeed,
+    absoluteSpeedLimit: speed.absoluteSpeedLimit,
+    accelerationMultiplier: speed.accelerationMultiplier,
+    safetySpeed: speed.safetySpeed,
     engineAcceleration: car.accel * surface.accel * terrain.accel,
     maxSteerAngle: car.steer * tuning.steering.maximumAngleScale,
-    ...(car.lowSpeedSteerAngle === undefined ? {} : { lowSpeedSteerAngle: car.lowSpeedSteerAngle }),
+    lowSpeedSteerAngle: car.lowSpeedSteerAngle,
     grip: car.grip * surfaceGrip, brakeGrip: car.brake * surface.brake * terrain.brake,
     rollingResistance: (context.onRoad ? tuning.resistance.roadRolling : tuning.resistance.offroadRolling) * terrain.drag,
     aerodynamicResistance: (tuning.resistance.aerodynamicBase + Math.abs(input.steering) * car.steerLoss *
