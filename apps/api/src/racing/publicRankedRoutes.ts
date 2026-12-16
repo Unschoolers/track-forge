@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
@@ -85,7 +86,7 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
       })
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Ranked submission unavailable', error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Ranked submission unavailable', error)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Ranked racing temporarily unavailable.' }, origin)
     }
   }

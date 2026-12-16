@@ -1,3 +1,4 @@
+import { logBackendException } from './infrastructure/backendException.js'
 import { HTTP_STATUS } from './http/httpStatus.js'
 import './admin/adminPlayersRoutes.js'
 import './admin/races/adminRaceRoutes.js'
@@ -135,7 +136,7 @@ export function handler(action: Action) {
       return response(HTTP_STATUS.ok, progressionResponse(userId, progress, transaction, now, featured), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Track Forge progression failed', error)
       return response(HTTP_STATUS.internalServerError, { error: 'Track Forge progression unavailable.' }, origin)
     }
   }
@@ -161,7 +162,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
       inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Track Forge authentication failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Track Forge authentication failed', error)
     return response(HTTP_STATUS.internalServerError, { error: 'Track Forge authentication unavailable.' }, origin)
   }
 }

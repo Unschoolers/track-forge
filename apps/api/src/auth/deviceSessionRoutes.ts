@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
@@ -58,7 +59,7 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
       return response(HTTP_STATUS.noContent, undefined, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Device session operation failed', action, error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Device session operation failed', error, action)
       logOperationFailure(context, 'request', error)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Device session temporarily unavailable.' }, origin)
     }

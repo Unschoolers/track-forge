@@ -101,7 +101,8 @@ it('preserves explicit retry and rejection statuses without logging proof conten
   expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 429 })
   submit.mockRejectedValueOnce(new Error(proof))
   expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 503, jsonBody: { error: 'Ranked racing temporarily unavailable.' } })
-  expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable', 'Error')
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable', expect.stringContaining('"errorType":"Error"'))
+  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain(sessionId)
 })
 
 it('sheds excess ranked traffic before authentication and releases capacity on failure', async () => {

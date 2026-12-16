@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { getConfig } from '../infrastructure/config.js'
@@ -61,7 +62,7 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
     return await (body ? reviewModerationCase(config, safety, body, origin) : listModerationCases(config, safety, origin))
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Admin moderation operation failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Admin moderation operation failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Moderation unavailable. Refresh before retrying.' }, origin)
   }
 }

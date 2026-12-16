@@ -29,5 +29,6 @@ it('returns authorization errors and logs unexpected handler failures as service
   vi.mocked(authorizeModerator).mockResolvedValueOnce()
   const failing = createAdminRouteHandler({ methods: ['GET'], errorMessage: 'Health check unavailable.', handle: () => { throw new Error('private detail') } })
   expect(await failing(request(), context)).toMatchObject({ status: 503, jsonBody: { error: 'Health check unavailable.' } })
-  expect(context.error).toHaveBeenCalledWith('Health check unavailable.', 'Error')
+  expect(context.error).toHaveBeenCalledWith('Health check unavailable.', expect.stringContaining('"errorType":"Error"'))
+  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain('private detail')
 })

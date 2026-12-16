@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
@@ -22,7 +23,7 @@ export function createAdminRouteHandler(options: AdminRouteOptions) {
       return await options.handle(request, context, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error(options.errorMessage, error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, options.errorMessage, error)
       return response(HTTP_STATUS.serviceUnavailable, { error: options.errorMessage }, origin)
     }
   }
