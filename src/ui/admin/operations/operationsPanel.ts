@@ -7,7 +7,7 @@ import { createProductionStatus } from './productionStatus'
 import { createServiceObservations } from './serviceObservations'
 
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
-type OperationsRequest = (route: 'operations/health' | 'incidents/list' | 'incidents/detail' | 'operations/metrics' | 'incidents/runtime', body: Record<string, unknown>) => Promise<unknown>
+type OperationsRequest = (route: 'operations/health' | 'incidents/list' | 'incidents/detail' | 'operations/metrics' | 'incidents/runtime' | 'incidents/tracking', body: Record<string, unknown>) => Promise<unknown>
 
 export function createOperationsPanel(request: Request, isCurrent: () => boolean, operationsRequest: OperationsRequest) {
   const panel = element('div', 'admin-operations-page')
@@ -28,7 +28,7 @@ export function createOperationsPanel(request: Request, isCurrent: () => boolean
   checks.append(createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent, production.setStorage, apiRow),
     createServiceObservations(body => operationsRequest('operations/metrics', body), isCurrent))
   workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents,
-    body => operationsRequest('incidents/detail', body)), checks)
+    body => operationsRequest('incidents/detail', body), body => operationsRequest('incidents/tracking', body)), checks)
   panel.append(production.element, workspace, createRuntimeEvidence(body => operationsRequest('incidents/runtime', body), isCurrent), diagnostics)
   return panel
 }
