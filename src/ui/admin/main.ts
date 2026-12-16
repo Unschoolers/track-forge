@@ -7,6 +7,8 @@ import type { MarketPanelElement } from './marketPanel'
 import { createAnalyticsPanel } from './analyticsPanel'
 import { createHealthPanel } from './healthPanel'
 import { createPlayersPanel } from './playersPanel'
+import { createRaceInspector } from './races/raceInspector'
+import type { RaceLookup } from './races/raceEvidence'
 import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
 import './admin.css'
@@ -61,6 +63,7 @@ const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring
 const destinations = [
   { id: 'overview', label: 'Overview', action: 'admin-overview' },
   { id: 'players', label: 'Players', action: 'admin-players' },
+  { id: 'races', label: 'Race Inspector', action: 'admin-races' },
   { id: 'health', label: 'Health', action: 'admin-health' },
   { id: 'migrations', label: 'Migrations', action: 'admin-migrations' },
   { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
@@ -98,6 +101,7 @@ let tab: typeof destinations[number]['id'] = 'overview'
 const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
 }, players: createPlayersPanel, health: createHealthPanel, analytics: createAnalyticsPanel, market: createMarketPanel }
+let raceLookup: RaceLookup | undefined
 const panelCache = new AdminPanelCache<'players' | 'lab', HTMLElement>()
 const decisionFeedback = new AdminDecisionFeedback()
 let marketPanel: MarketPanelElement | undefined
@@ -109,10 +113,16 @@ function mountTool(id: keyof typeof tools): void {
     marketPanel ??= createMarketPanel(send, validSession, (content, target) => renderEvidence({ content }, session, target))
     list.replaceChildren(marketPanel)
   } else if (id === 'players') {
-    list.replaceChildren(panelCache.get('players', () => tools.players(send, validSession)))
+    list.replaceChildren(panelCache.get('players', () => tools.players(send, validSession, lookup => { raceLookup = lookup; void switchTab('races') })))
   } else {
     list.replaceChildren(tools[id](send, () => validSession() && tab === id))
   }
+}
+function mountRaceInspector(): void {
+  const session = epoch
+  list.replaceChildren(createRaceInspector((action, body) => request(body, `races/${action}`),
+    () => authenticated && !authBusy && session === epoch && tab === 'races', raceLookup))
+  raceLookup = undefined
 }
 function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn(tools, id) }
 
@@ -145,7 +155,7 @@ function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
   signout.disabled = authBusy
-  refresh.hidden = tab === 'players'
+  refresh.hidden = tab === 'players' || tab === 'races'
   layout.actions.hidden = !authenticated
   toolbar.hidden = !authenticated || tab !== 'moderation'
   heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
@@ -160,6 +170,7 @@ function render(): void {
 function renderActiveTab(): void {
   list.replaceChildren()
   if (!authenticated) return
+  if (tab === 'races') { mountRaceInspector(); return }
   if (isTool(tab)) { mountTool(tab); return }
   const panel = activePanel()
   if (panel) list.append(panel)
@@ -200,6 +211,7 @@ function resetDashboard(message: string): void {
   announcementPanel = undefined
   cupPanel = undefined
   marketPanel = undefined
+  raceLookup = undefined
   panelCache.clear()
   decisionFeedback.clear()
   tab = 'overview'
@@ -292,11 +304,11 @@ async function switchTab(next: typeof tab): Promise<void> {
     announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
   }
   render()
-  if (!isTool(tab)) await refreshTab()
+  if (!isTool(tab) && tab !== 'races') await refreshTab()
 }
 function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
-  if (!authenticated || authBusy) return Promise.resolve()
+  if (!authenticated || authBusy || tab === 'races') return Promise.resolve()
   if (tab === 'overview' && (explicitRefresh || Date.now() - overviewLoadedAt >= 60_000)) {
     overviewPanel = undefined
     renderActiveTab()

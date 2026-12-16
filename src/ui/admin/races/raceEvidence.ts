@@ -51,7 +51,8 @@ function targets(data: Data) {
 function authorization(value: unknown) {
   const data = record(value)
   if (data.status !== 'authorization-active' && data.status !== 'authorization-expired') invalid()
-  return { status: data.status, issuedAt: count(data.issuedAt), expiresAt: count(data.expiresAt), ...setup(data), ...targets(data) }
+  const status: 'authorization-active' | 'authorization-expired' = data.status
+  return { status, issuedAt: count(data.issuedAt), expiresAt: count(data.expiresAt), ...setup(data), ...targets(data) }
 }
 function objectives(value: unknown) {
   const data = record(value)

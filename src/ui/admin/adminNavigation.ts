@@ -8,7 +8,7 @@ export interface AdminNavigationDestination {
 }
 
 const groups = [
-  { label: 'Operations', ids: ['overview', 'players', 'health', 'analytics', 'migrations'] },
+  { label: 'Operations', ids: ['overview', 'players', 'races', 'health', 'analytics', 'migrations'] },
   { label: 'Community', ids: ['moderation', 'market', 'announcements'] },
   { label: 'Studio', ids: ['lab', 'cups'] },
 ] as const
@@ -17,6 +17,7 @@ const dockIds = ['overview', 'players', 'moderation'] as const
 const iconPaths: Record<string, string> = {
   overview: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
   players: '<circle cx="9" cy="8" r="3.25"/><path d="M3.5 20c.5-3.1 2.3-4.7 5.5-4.7s5 1.6 5.5 4.7M16 5.2a3.2 3.2 0 0 1 0 6.1M17 15.5c2.1.6 3.3 2 3.6 4.5"/>',
+  races: '<path d="M5 20V4m0 1h14v10H5M5 10h14M12 5v10"/><path d="M5 5h7v5H5zm7 5h7v5h-7z" fill="currentColor" stroke="none"/>',
   migrations: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
   health: '<path d="M3 12h4l2-5 4 10 2.3-5H21"/>',
   analytics: '<path d="M4 19V5M4 19h17M7 15l4-4 3 2 6-7"/><circle cx="20" cy="6" r="1"/>',

@@ -97,6 +97,4 @@ raw progress, wallet, replay and credentials are excluded.
 Ranked and owned-track verification store best records/certificates, not a
 complete Career-correlated history. Cup reconciliation is a separate pipeline.
 A client diagnostic journal is local to its device and cannot be inferred from
-these endpoints. The UI, local import, production telemetry correlation,
-deployed smoke and remaining test matrix are pending; the endpoints alone do
-not complete Phase 2.
+these endpoints. Race Inspector is under Operations (More on mobile); Players can open it with the exact original lookup. It shows the retained list, exact race lookup, recorded reward components, objective transitions, verification limits, observed timestamps and a sanitized disclosure/copy. The browser runtime-decodes the versioned allowlist; stale responses are ignored after navigation or logout. No lookup is stored in the URL. Local import, production telemetry correlation, deployed smoke and remaining test matrix are pending.
