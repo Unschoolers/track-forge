@@ -90,15 +90,29 @@ export function findRoadWaterExposure(
   return undefined
 }
 
+// Recovery eligibility at an authored road sample depends only on the immutable
+// compiled path. A new terrain or road snapshot receives a new cache.
+const recoverySafety = new WeakMap<RoadPath, Uint8Array>()
+const SAFE_SAMPLE = 1
+const UNSAFE_SAMPLE = 2
+
 export function isSafeRoadRecoverySample(
   path: RoadPath,
   pathIndex: number,
 ): boolean {
   const point = path.points[pathIndex]
   if (!point || point.structure === 'jump') return false
+  let samples = recoverySafety.get(path)
+  if (!samples) {
+    samples = new Uint8Array(path.points.length)
+    recoverySafety.set(path, samples)
+  }
+  const cached = samples[pathIndex]
+  if (cached) return cached === SAFE_SAMPLE
+  // Keep the exact position-aware projection used by the original check,
+  // rather than substituting the precomputed centerline surface sample.
   const surface = path.roadSurface.at(pathIndex, point)
-  return (
-    surface.material !== 'water' ||
-    hasSafeOverpassSupport(point, surface)
-  )
+  const safe = surface.material !== 'water' || hasSafeOverpassSupport(point, surface)
+  samples[pathIndex] = safe ? SAFE_SAMPLE : UNSAFE_SAMPLE
+  return safe
 }
