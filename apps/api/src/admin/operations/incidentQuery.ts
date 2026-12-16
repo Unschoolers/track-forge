@@ -1,3 +1,4 @@
+import { validatedFingerprint } from '../../infrastructure/exceptionFingerprint.js'
 import { registeredHttpRoutes } from '../../infrastructure/httpRouteRegistry.js'
 import { decodeBackendExceptionEvidence, MAX_DIAGNOSTIC_CHARS, BACKEND_EXCEPTION_MARKER } from '../../infrastructure/backendException.js'
 import { HttpError } from '../../http/http.js'
@@ -155,12 +156,28 @@ ${applicationInsightsRequests(scope)}
 | extend stage = iff(isempty(stage), "unknown", stage), reason = iff(isempty(reason), "unknown", reason)`
 }
 
+function diagnosticSource(scope: IncidentScope) {
+  return `let diagnostics = traces
+| where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
+| where message contains "${BACKEND_EXCEPTION_MARKER}"
+| extend diagnostic = extract(@"${BACKEND_EXCEPTION_MARKER}(.+)$", 1, message)
+| where isnotempty(diagnostic) and strlen(diagnostic) <= ${MAX_DIAGNOSTIC_CHARS}
+| where isnotempty(operation_Id) and isnotempty(operation_ParentId)
+| summarize arg_max(timestamp, diagnostic) by operation_Id, operation_ParentId
+| extend fingerprint = tostring(parse_json(diagnostic).fingerprint)
+| extend fingerprint = iff(fingerprint matches regex @"^[0-9a-f]{64}$", fingerprint, "")
+| project OperationId = operation_Id, requestId = operation_ParentId, diagnostic, fingerprint;`
+}
+
 export function incidentQuery(scope: IncidentScope) {
-  return `${requests(scope)}
-| summarize observed = count(), estimated = sum(coalesce(ItemCount, 1)), firstSeen = min(TimeGenerated), lastSeen = max(TimeGenerated) by route, code, stage, reason
-| order by lastSeen desc, route asc, code asc, stage asc, reason asc
+  return `${diagnosticSource(scope)}
+${requests(scope)}
+| join kind=leftouter diagnostics on OperationId, requestId
+| extend fingerprint = coalesce(fingerprint, "")
+| summarize observed = count(), estimated = sum(coalesce(ItemCount, 1)), firstSeen = min(TimeGenerated), lastSeen = max(TimeGenerated) by route, code, stage, reason, fingerprint
+| order by lastSeen desc, route asc, code asc, stage asc, reason asc, fingerprint asc
 | take ${SNAPSHOT_LIMIT + 1}
-| project route, code, observed, estimated, firstSeen, lastSeen, stage, reason`
+| project route, code, observed, estimated, firstSeen, lastSeen, stage, reason, fingerprint`
 }
 
 function validCount(value: unknown): value is number {
@@ -185,15 +202,15 @@ function reasonOf(value: unknown): Reason {
 }
 
 export function decodeIncidentRow(value: unknown) {
-  if (!Array.isArray(value) || (value.length !== 6 && value.length !== 8)) throw new Error('Invalid incident row.')
-  const [route, code, observed, estimated, firstSeen, lastSeen, stage, reason]: unknown[] = value
+  if (!Array.isArray(value) || (value.length !== 6 && value.length !== 8 && value.length !== 9)) throw new Error('Invalid incident row.')
+  const [route, code, observed, estimated, firstSeen, lastSeen, stage, reason, fingerprint]: unknown[] = value
   const operation = incidentOperationLabel(route)
   if (typeof route !== 'string' || !operation || !validCode(code) || !validCount(observed) || !validCount(estimated) ||
     estimated < observed || !validTime(firstSeen) || !validTime(lastSeen) || Date.parse(firstSeen) > Date.parse(lastSeen)) {
     throw new Error('Invalid incident evidence.')
   }
   return { route, operation, code, observed, estimated, firstSeen, lastSeen,
-    stage: stageOf(stage), reason: reasonOf(reason), severity: 'attention' as const }
+    stage: stageOf(stage), reason: reasonOf(reason), fingerprint: validatedFingerprint(fingerprint), severity: 'attention' as const }
 }
 
 export type IncidentGroup = ReturnType<typeof decodeIncidentRow>
@@ -205,20 +222,13 @@ export function decodeIncidentRows(rows: unknown) {
 
 export function incidentDetailQuery(scope: IncidentScope, group: IncidentGroup) {
   if (!incidentOperationLabel(group.route) || !validCode(group.code)) throw new Error('Invalid group reference.')
-  return `let diagnostics = traces
-| where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
-| where message contains "${BACKEND_EXCEPTION_MARKER}"
-| extend diagnostic = extract(@"${BACKEND_EXCEPTION_MARKER}(.+)$", 1, message)
-| where isnotempty(diagnostic) and strlen(diagnostic) <= ${MAX_DIAGNOSTIC_CHARS}
-| where isnotempty(operation_Id) and isnotempty(operation_ParentId)
-| summarize arg_max(timestamp, diagnostic) by operation_Id, operation_ParentId
-| project OperationId = operation_Id, requestId = operation_ParentId, diagnostic;
+  return `${diagnosticSource(scope)}
 ${requests(scope)}
 | where route == '${group.route}' and code == ${group.code} and stage == '${stageOf(group.stage)}' and reason == '${reasonOf(group.reason)}'
+| join kind=leftouter diagnostics on OperationId, requestId
+| where coalesce(fingerprint, "") == '${validatedFingerprint(group.fingerprint) ?? ''}'
 | order by TimeGenerated desc
 | take ${DETAIL_LIMIT + 1}
-| join kind=leftouter diagnostics on OperationId, requestId
-| order by TimeGenerated desc
 | project TimeGenerated, OperationId, coalesce(ItemCount, 1), DurationMs, AppVersion, diagnostic`
 }
 

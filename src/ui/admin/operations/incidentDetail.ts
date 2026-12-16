@@ -46,6 +46,13 @@ function occurrenceRow(row: ReturnType<typeof occurrence>) {
   item.append(element('strong', '', text[0]), element('p', 'admin-muted', text.slice(1).join(' · ')),
     element('p', 'admin-muted', `Build: ${row.version ?? 'Unknown'}`),
     element('code', '', row.operationId ?? 'Operation ID unavailable'))
+  if (row.exception?.commit) {
+    const source = element('a', 'admin-azure-link', `Deployed commit ${row.exception.commit.slice(0, 12)}`)
+    source.href = `https://github.com/Unschoolers/track-forge/commit/${row.exception.commit}`
+    source.target = '_blank'
+    source.rel = 'noopener noreferrer'
+    item.append(source)
+  }
   if (row.exception) {
     const disclosure = element('details', 'admin-exception-details')
     disclosure.append(element('summary', '', 'Exception and stack trace'),

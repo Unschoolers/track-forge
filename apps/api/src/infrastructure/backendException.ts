@@ -119,8 +119,8 @@ export function backendExceptionRecord<T extends ReturnType<typeof backendExcept
     causes: evidence.causes?.map(cause => ({ ...cause, stack: cause.stack.slice(0, 1) })) }
   const reduced = JSON.stringify(compact)
   if (reduced.length <= MAX_DIAGNOSTIC_CHARS) return BACKEND_EXCEPTION_MARKER + reduced
-  return BACKEND_EXCEPTION_MARKER + JSON.stringify({ errorType: evidence.errorType, message: evidence.message,
-    stack: evidence.stack.slice(0, 1), commit: BUILD_COMMIT, fingerprint })
+  const minimal = { errorType: evidence.errorType, message: evidence.message, stack: evidence.stack.slice(0, 1) }
+  return BACKEND_EXCEPTION_MARKER + JSON.stringify({ ...minimal, commit: BUILD_COMMIT, fingerprint: exceptionFingerprint(minimal) })
 }
 
 export function logBackendException(context: InvocationContext, operation: string, error: unknown, action?: string): void {

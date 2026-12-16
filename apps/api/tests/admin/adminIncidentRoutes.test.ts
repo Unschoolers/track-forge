@@ -119,7 +119,7 @@ it('groups distinct normalized stages without returning raw traces and bounds de
   expect(group(503, 'entitlements').stage).toBe('entitlements')
   expect(group(503, 'private message').stage).toBe('unknown')
   expect(incidentQuery(scope)).toContain('join kind=leftouter markers on OperationId, requestId')
-  expect(incidentQuery(scope)).toContain('by route, code, stage, reason')
+  expect(incidentQuery(scope)).toContain('by route, code, stage, reason, fingerprint')
   const query = incidentDetailQuery(scope, group(503))
   expect(query).toContain("stage == 'entitlements'")
   expect(query).toContain('take 51')
@@ -171,4 +171,13 @@ it('includes production moderation, storage, Cup and community routes without ex
   const row = ['/api/trackforge/ranked/sessions/{id}/proof', 500, 1, 1, first, last]
   expect(decodeIncidentRow(row).operation).toBe('Ranked race submission')
   expect(() => decodeIncidentRow(['/api/trackforge/ranked/sessions/private-player-id/proof', ...row.slice(1)])).toThrow()
+})
+
+it('separates stack fingerprints within an HTTP failure group and scopes detail to the selected fingerprint', () => {
+  const fingerprint = 'ab'.repeat(32)
+  const row = ['/api/trackforge/rewards/reconcile', 503, 1, 1, first, last, 'entitlements', 'service-error']
+  const selected = decodeIncidentRow([...row, fingerprint])
+  expect(selected.fingerprint).toBe(fingerprint)
+  expect(decodeIncidentRow([...row, 'private data']).fingerprint).toBeUndefined()
+  expect(incidentDetailQuery(incidentScope('24h', Date.parse(last)), selected)).toContain(`coalesce(fingerprint, "") == '${fingerprint}'`)
 })
