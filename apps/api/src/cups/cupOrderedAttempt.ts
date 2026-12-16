@@ -64,6 +64,10 @@ function validReceipts(row: OrderedCupAttempt): boolean {
     receipts.length <= row.issuedCount && receipts.every(entry => !!entry && isDigest(entry.jobId) &&
       validCupRoundReceipt(entry.receipt)) && new Set(receipts.map(entry => entry.jobId)).size === receipts.length
 }
+function validSessionClock(session: RaceProofSession, attempt: CupAttempt): boolean {
+  return Number.isSafeInteger(session.issuedAt) && session.issuedAt >= attempt.issuedAt &&
+    session.issuedAt < attempt.endsAt && session.expiresAt === session.issuedAt + 900_000
+}
 function validSession(row: OrderedCupAttempt): boolean {
   const s = row.session
   if (!s) return row.pendingJobId === undefined
@@ -71,8 +75,11 @@ function validSession(row: OrderedCupAttempt): boolean {
   const round = row.attempt.rounds[row.receipts.length]
   if (!cup || !round || !validSetup(s.setup) || !uuidPattern.test(s.sessionId) ||
       s.userId !== row.userId || s.physicsVersion !== row.attempt.physicsVersion ||
-      !Number.isSafeInteger(s.issuedAt) || s.issuedAt < row.attempt.issuedAt ||
-      s.issuedAt >= row.attempt.endsAt || s.expiresAt !== s.issuedAt + 900_000) return false
+      !validSessionClock(s, row.attempt)) return false
+  return validRoundSession(row, s, cup, round)
+}
+function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
+  cup: NonNullable<RaceProofSession['setup']['cup']>, round: CupAttempt['rounds'][number]): boolean {
   return cup.attemptId === row.attempt.id && cup.revision === row.attempt.revision &&
     cup.roundIndex === row.receipts.length && cup.lighting === round.settings.lighting &&
     cup.weather === round.settings.weather && s.setup.car === row.attempt.car &&
@@ -95,6 +102,7 @@ function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conf
 export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProofSession, now: number): OrderedCupAttempt {
   if (row.pendingJobId) conflict('Recover the pending Cup round first.')
   if (row.receipts.length === row.attempt.rounds.length) conflict('Cup attempt is complete.')
+  if (now < row.attempt.issuedAt || now >= row.attempt.endsAt) conflict('Cup attempt is no longer active.')
   if (row.session && row.session.expiresAt > now) return row
   if (row.issuedCount >= MAX_OFFICIAL_CUP_SESSIONS)
     throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
