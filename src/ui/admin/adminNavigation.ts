@@ -1,5 +1,6 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import './adminNavigation.css'
+import { adminIcon } from './adminIcons'
 
 export interface AdminNavigationDestination {
   readonly id: string
@@ -8,39 +9,12 @@ export interface AdminNavigationDestination {
 }
 
 const groups = [
-  { label: 'Operations', ids: ['overview', 'players', 'health', 'analytics', 'migrations'] },
+  { label: 'Operations', ids: ['overview', 'players', 'races', 'health', 'analytics', 'migrations'] },
   { label: 'Community', ids: ['moderation', 'market', 'announcements'] },
   { label: 'Studio', ids: ['lab', 'cups'] },
 ] as const
 
 const dockIds = ['overview', 'players', 'moderation'] as const
-const iconPaths: Record<string, string> = {
-  overview: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
-  players: '<circle cx="9" cy="8" r="3.25"/><path d="M3.5 20c.5-3.1 2.3-4.7 5.5-4.7s5 1.6 5.5 4.7M16 5.2a3.2 3.2 0 0 1 0 6.1M17 15.5c2.1.6 3.3 2 3.6 4.5"/>',
-  migrations: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
-  health: '<path d="M3 12h4l2-5 4 10 2.3-5H21"/>',
-  analytics: '<path d="M4 19V5M4 19h17M7 15l4-4 3 2 6-7"/><circle cx="20" cy="6" r="1"/>',
-  moderation: '<path d="M12 3 20 6v5c0 5-3.3 8.3-8 10-4.7-1.7-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/>',
-  market: '<path d="M4 8h16l-1.5 12h-13L4 8Z"/><path d="M8 8a4 4 0 0 1 8 0M8 12v.1M16 12v.1"/>',
-  announcements: '<path d="M4 10v4h3l9 4V6l-9 4H4Z"/><path d="m7 14 1.5 5h3L10 15M19 9a4 4 0 0 1 0 6"/>',
-  lab: '<path d="M9 3h6M10 3v6l-5.5 9.2A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.8L14 9V3M8 15h8"/><path d="m13 11 1 2 2 .3-1.5 1.5.4 2.2-1.9-1-1.9 1 .4-2.2L10 13.3l2-.3 1-2Z"/>',
-  cups: '<path d="M7 4h10v4a5 5 0 0 1-10 0V4ZM7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4M12 13v5M8 21h8M9 18h6"/>',
-  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-}
-
-function icon(id: string): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('focusable', 'false')
-  const markup = iconPaths[id] ?? '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>'
-  const wrapper = document.createElementNS('http://www.w3.org/2000/svg', 'g')
-  const parser = new DOMParser()
-  const parsed = parser.parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml')
-  for (const child of Array.from(parsed.documentElement.children)) wrapper.append(document.importNode(child, true))
-  svg.append(wrapper)
-  return svg
-}
 
 function createNavigationGroup(
   label: string,
@@ -70,7 +44,7 @@ export function createAdminNavigation(
   const mobile = element('div', 'admin-nav-mobile')
   const mobilePanel = createUiSurface('div', 'admin-nav-mobile-panel', 'dense')
   const more = button('More', 'admin-nav-more', () => setExpanded(mobilePanel.hidden === true), 'tf-menu-action admin-nav-more')
-  more.prepend(icon('more'))
+  more.prepend(adminIcon('more'))
   more.setAttribute('aria-expanded', 'false')
   more.setAttribute('aria-controls', 'admin-nav-more-panel')
   mobilePanel.id = 'admin-nav-more-panel'
@@ -80,7 +54,7 @@ export function createAdminNavigation(
 
   function addDestination(parent: HTMLElement, destination: AdminNavigationDestination, compact = false): HTMLButtonElement {
     const control = button(destination.label, destination.action, () => openDestination(destination.id), `tf-menu-action admin-nav-link${compact ? ' admin-nav-dock-link' : ''}`)
-    control.prepend(icon(destination.id))
+    control.prepend(adminIcon(destination.id))
     control.dataset.destinationId = destination.id
     const matches = controls.get(destination.id) ?? []
     matches.push(control)

@@ -64,6 +64,36 @@ Cup Studio reads the current week and seven upcoming weeks from the owner-only `
 An unlocked server-managed current Cup now offers Prepare replacement draft, which selects the current Monday UTC. The draft route checks current manifest admission again on preview and save. Legacy, locked and historical Cups cannot be edited this way. Preparing a replacement does not alter the live event; the exact-revision practice and publication checks remain mandatory.
 
 
-### Players technical details
+### Players diagnostics
 
-The collapsed technical record now groups Daily/Weekly quest counters, cosmetics and driver/seasonal data. Known-empty quest counters are summarized, with a local Show empty fields control. Missing optional values remain distinct from zero. Nested fields load on disclosure, retain bounded depth and progressive pages, and are reset when selecting another player. Copy diagnostic data and Raw technical payload use the same explicitly allowlisted, bounded diagnostic projection: numeric summaries and known quest claims, never account identifiers, raw tracks, mastery keys, authorization tickets or arbitrary strings. The copy is not a complete storage document. No API contract, grant rules or persistence changes.
+The Players profile includes a dedicated Diagnostics destination alongside Garage, Progress and History. A read-only metric strip uses decoded Career progress, UTC quest periods show canonical targets and recorded claims, and compact collection rows expand on demand. Progress and Diagnostics share quest rendering. Earned/unclaimed describes stored completion, not current eligibility to claim an expired period. The inactive-objective control hides only known zero, unclaimed counters in place; missing values remain unknown and expanded collection data is preserved. Advanced diagnostics exposes stored quest and driver fields with bounded depth and progressive pages. Selecting another player resets the previous profile. Copy diagnostic report and the JSON disclosure use the same allowlisted, bounded diagnostic summary, never account identifiers, raw tracks, mastery keys, authorization tickets or arbitrary strings. The export is not a complete storage document. No API contract, grant rules or persistence changes. Review narrow mobile and desktop layouts before merging.
+
+### Race Inspector — Career evidence (Phase 2, implementation in progress)
+
+The owner-only read endpoints `POST /trackforge/admin/races/list` and
+`POST /trackforge/admin/races/detail` resolve an exact registered name or
+numeric account ID through the existing player registry and point-read that
+account's progress. Responses are non-cacheable; neither route creates a wallet,
+issues a ticket, changes progress nor reconciles rewards. Name lookups never
+return an account ID. No new container, index, schema, or feature flag.
+
+| Evidence | Authoritative source | Limit |
+| --- | --- | --- |
+| XP, stars, total and breakdown | Committed Career receipt | Last 32; older receipts may lack details |
+| Course identity, car, mode, difficulty | Stored authorized setup in receipt | Canonical course key, not track name/revision |
+| Finish time, ghost targets and outcome facts | Receipt details | Client-reported finish facts subject to server sanity checks; not replay verified |
+| Ghost mastery reason and objective states | Recorded award decision | No recomputation |
+| Active/expired authorization | Single current ticket, projected without ID | Superseded tickets are not retained |
+| Receipt timestamp | Receipt commit observation | No fabricated start/finish timeline |
+
+List is newest committed first, at most 25 per page; filter by exact course key
+or Career race mode. A cursor is scoped to the selected account, filters and
+retained receipt IDs; changed history requires refresh. Unknown race ID
+returns `not-recorded`, never an assertion of failure or zero award. Legacy
+receipt values remain distinct from absent breakdown/details. Active ticket ID,
+raw progress, wallet, replay and credentials are excluded.
+
+Ranked and owned-track verification store best records/certificates, not a
+complete Career-correlated history. Cup reconciliation is a separate pipeline.
+A client diagnostic journal is local to its device and cannot be inferred from
+these endpoints. Race Inspector is under Operations (More on mobile); Players can open it with the exact original lookup. It shows the retained list, exact race lookup, recorded reward components, objective transitions, verification limits, observed timestamps and a sanitized disclosure/copy. The browser runtime-decodes the versioned allowlist; stale responses are ignored after navigation or logout. No lookup is stored in the URL. Local import, production telemetry correlation, deployed smoke and remaining test matrix are pending.

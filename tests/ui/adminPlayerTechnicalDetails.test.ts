@@ -6,21 +6,56 @@ import { createTechnicalExport } from '@/ui/admin/playerTechnicalExport'
 const empty = { id: 20802, counts: { build: 0, finish: 0, win: 0, multiplayer: 0, ghost: 0 }, builtTracks: [], claimed: [] }
 
 describe('technical player details', () => {
-  it('summarizes empty quests and restores zero counts without raw data', () => {
-    const panel = playerTechnicalDetails({ quests: { daily: empty, weekly: empty }, ownedOutfits: [] })
-    expect(panel.querySelectorAll('.admin-technical-empty')).toHaveLength(2)
-    expect(panel.querySelector('.admin-technical-counters')).toBeNull()
-    expect(panel.querySelector('pre')).toBeNull()
-    panel.querySelector<HTMLInputElement>('input')?.click()
-    expect(panel.querySelectorAll('.admin-technical-counters')).toHaveLength(2)
-    expect(panel.querySelector('.admin-technical-counters')?.textContent).toContain('Win races0')
+  it('shows readable dates and preserves expanded details when revealing inactive objectives', async () => {
+    const panel = playerTechnicalDetails({ quests: { daily: empty, weekly: empty }, seasonalProgress: [{ id: 'season-one' }] })
+    document.body.append(panel)
+    try {
+      const toggle = panel.querySelector<HTMLInputElement>('input')
+      const seasonal = panel.querySelector<HTMLDetailsElement>('[data-detail="Seasonal progress"]')
+      if (!toggle || !seasonal) throw new Error('Missing diagnostic controls')
+      expect(panel.querySelectorAll('.admin-technical-empty:not([hidden])')).toHaveLength(2)
+      expect(panel.querySelectorAll('[data-inactive]:not([hidden])')).toHaveLength(0)
+      expect(panel.textContent).toContain('UTC')
+      expect(panel.textContent).not.toContain('Period ID')
+      expect(panel.querySelector('pre')).toBeNull()
+      seasonal.open = true
+      await vi.waitFor(() => expect(seasonal.textContent).toContain('season-one'))
+      toggle.click()
+      expect(toggle.checked).toBe(true)
+      expect(panel.querySelectorAll('[data-inactive]:not([hidden])')).toHaveLength(10)
+      expect(panel.querySelector('[data-detail="Seasonal progress"]')).toBe(seasonal)
+      expect(seasonal.open).toBe(true)
+      toggle.click()
+      expect(panel.querySelectorAll('[data-inactive]:not([hidden])')).toHaveLength(0)
+      expect(seasonal.open).toBe(true)
+    } finally { panel.remove() }
   })
 
-  it('distinguishes missing values from zero and keeps nonempty counters', () => {
-    const panel = playerTechnicalDetails({ quests: { daily: { ...empty, counts: { finish: 2, win: 0 } } } })
-    expect(panel.querySelector('.admin-technical-counters')?.textContent).toContain('Finish races2')
-    expect(panel.textContent).toContain('Not recorded')
-    expect(panel.querySelector('.admin-technical-counters')?.textContent).not.toContain('Win races0')
+  it('shows targets and truthful reward status without treating unknown counts as zero', () => {
+    const panel = playerTechnicalDetails({ quests: { daily: { ...empty, counts: { finish: 3, win: 1, ghost: 2 }, claimed: ['finish'] } } })
+    const daily = panel.querySelector('.admin-player-quest-period')
+    expect(daily?.querySelector('[data-objective="finish"]')?.textContent).toContain('Claimed')
+    expect(daily?.querySelector('[data-objective="win"]')?.textContent).toContain('Earned · unclaimed')
+    expect(daily?.querySelector('[data-objective="ghost"]')?.textContent).toContain('Check stored count')
+    expect(daily?.querySelector('[data-objective="build"]')?.textContent).toContain('Count not recorded')
+    expect(daily?.querySelector<HTMLProgressElement>('[data-objective="finish"] progress')?.max).toBe(3)
+    expect(daily?.querySelector('[data-objective="build"] progress')).toBeNull()
+    expect(panel.querySelector('.admin-diagnostics-metrics')?.textContent).toContain('—')
+  })
+
+  it('presents meaningful mastery metrics and distinguishes empty and unavailable collections', () => {
+    const panel = playerTechnicalDetails({ driverProgress: { totalXp: 1250, mastery: {
+      'v3:0123456789abcdef': { winningCars: ['red'], hardWin: true, cleanFinish: false, beatPersonalGhost: false },
+    } }, paintGarage: { red: { owned: ['blue', 'red'], equipped: 'blue' } }, ownedOutfits: [], vintageSkin: null })
+    const metrics = panel.querySelector('.admin-diagnostics-metrics')
+    expect(metrics?.textContent).toContain('Lifetime XP')
+    expect(metrics?.textContent).toContain((1250).toLocaleString())
+    expect([...metrics?.querySelectorAll('strong') ?? []].map(item => item.textContent)).toEqual([(1250).toLocaleString(), '2', '1'])
+    expect(panel.querySelector('[data-detail="Paint garage"] summary')?.textContent).toContain('2 finishes')
+    expect(panel.querySelector('[data-detail="Vintage skin"] summary')?.textContent).toContain('None')
+    expect(panel.querySelector('[data-detail="Owned outfits"] summary')?.textContent).toContain('None')
+    expect(panel.querySelector('[data-detail="Racer cards"] summary')?.textContent).toContain('Not recorded')
+    expect(panel.querySelector('.admin-technical-group')?.getAttribute('data-ui-surface')).toBe('dense')
   })
 
   it('reports successful and rejected clipboard operations', async () => {
@@ -48,7 +83,7 @@ describe('technical player details', () => {
     expect(raw).not.toContain('private-')
     expect(raw).toContain('"builtTrackCount": 1')
     const panel = playerTechnicalDetails(progress)
-    const disclosure = Array.from(panel.querySelectorAll('details')).find(item => item.querySelector('summary')?.textContent === 'Raw technical payload (sanitized)')
+    const disclosure = Array.from(panel.querySelectorAll('details')).find(item => item.querySelector('summary')?.textContent === 'Sanitized diagnostic report (JSON)')
     expect(panel.querySelector('pre')).toBeNull()
     if (!disclosure) throw new Error('Missing raw disclosure')
     disclosure.open = true

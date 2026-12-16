@@ -9,14 +9,7 @@
 .admin-player-driver-metric > span { text-align: right; font-variant-numeric: tabular-nums; }
 .admin-player-xp { grid-column: 1 / -1; width: 100%; accent-color: var(--tf-accent); }
 .admin-player-driver-metric > .admin-muted { grid-column: 1 / -1; font-size: .78rem; }
-.admin-player-quest-period > p { margin-top: .55rem; font-size: .78rem; }
 .admin-player-progression-block > p:last-child { margin-bottom: 0; font-size: .8rem; }
-.admin-player-quest-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .8rem; }
-.admin-player-quest-period { min-width: 0; }
-.admin-player-quest-period h4 { margin: .15rem 0 .55rem; }
-.admin-player-quest-row { display: grid; gap: .18rem; margin-block: .45rem; }
-.admin-player-quest-row > div { display: flex; justify-content: space-between; gap: .5rem; font-size: .8rem; }
-.admin-player-quest-row progress { width: 100%; accent-color: var(--tf-accent); }
 .admin-player-collection-count { margin-block: .6rem .35rem; font-size: .8rem; }
 .admin-player-card-grid, .admin-player-outfit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .55rem; }
 .admin-player-card, .admin-player-outfit { display: grid; align-content: start; gap: .2rem; min-width: 0; overflow: hidden; }

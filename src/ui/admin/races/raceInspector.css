@@ -1,0 +1,39 @@
+.admin-race-search, .admin-race-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .6rem;
+}
+.admin-race-search > *, .admin-race-tabs > *, .admin-race-row > * { min-width: 0; }
+.admin-race-search .tf-menu-action { min-height: 48px; }
+.admin-race-filters { grid-column: 1 / -1; padding-block: .5rem; }
+.admin-race-filters summary { min-height: 44px; align-content: center; color: var(--tf-muted); }
+.admin-race-tabs { display: flex; flex-wrap: wrap; gap: .35rem; padding: .25rem; }
+.admin-race-tabs .tf-menu-action { min-height: 44px; flex: 1 1 auto; font-size: .86rem; }
+#app .admin .admin-race-tabs [aria-pressed='true'] { color: var(--tf-accent); background: #ff925c1a; }
+.admin-race-hero { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem; border-block-end: 1px solid var(--color-line); }
+.admin-race-hero h2 { font-size: clamp(1.5rem, 4vw, 2.5rem); letter-spacing: -.04em; }
+.admin-race-identity { min-width: 0; overflow-wrap: anywhere; }
+.admin-race-identity p, .admin-race-identity time { font-size: .85rem; }
+.admin-race-art { flex: 0 0 auto; width: clamp(3rem, 12vw, 6rem); height: 4rem; display: grid; place-items: center; }
+.admin-race-art img { width: 100%; height: 100%; object-fit: contain; }
+.admin-race-hero .admin-race-art { width: clamp(5rem, 20vw, 10rem); height: 7rem; }
+.admin-race-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .6rem; }
+.admin-race-row-result { display: grid; gap: .15rem; text-align: right; font-variant-numeric: tabular-nums; }
+.admin-race-row-result strong { font-size: 1.15rem; }
+.admin-race-row .tf-menu-action { grid-column: 1 / -1; justify-self: end; min-height: 44px; }
+.admin-race-timings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.admin-race-timings .admin-metric { min-width: 0; overflow-wrap: anywhere; }
+.admin-race-timings .admin-metric strong { font-size: clamp(.95rem, 2.8vw, 1.45rem); letter-spacing: -.035em; }
+.admin-race-awards { padding: .7rem; }
+.admin-race-awards .admin-metric strong { font-size: clamp(1.2rem, 3vw, 2rem); }
+.admin-race-decision { padding: 1rem; border-inline-start: 3px solid var(--tf-accent); background: var(--color-panel-raised); border-radius: var(--radius-md); display: grid; gap: .6rem; }
+.admin-race-decision h3 { font-size: 1.2rem; letter-spacing: -.02em; }
+.admin-race-id, .admin-race-fields dd { overflow-wrap: anywhere; min-width: 0; }
+.admin-race-section { min-width: 0; }
+@media (max-width: 480px) {
+  .admin-race-row { grid-template-columns: auto minmax(0, 1fr); }
+  .admin-race-row-result { grid-column: 1 / -1; grid-auto-flow: column; justify-content: start; align-items: baseline; text-align: left; gap: .6rem; }
+  .admin-race-row .tf-menu-action { justify-self: stretch; }
+  .admin-race-timings { gap: .4rem; }
+  .admin-race-hero .admin-race-art { height: 5rem; }
+}
