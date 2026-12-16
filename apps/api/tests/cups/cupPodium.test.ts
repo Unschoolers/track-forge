@@ -28,6 +28,7 @@ const players = new Map<string, Row>()
 const grants = new Set<string>()
 const awards = new Map<string, Parameters<typeof grantRacerCard>[1]>()
 const standingsQueries = vi.fn()
+const candidateWrite = vi.fn<(row: Row) => void>()
 const key = (partition: string, id: string) => `${partition}:${id}`
 function addResult(owner: string, timeMs: number, car = weeklyCup(week).car) {
   const id = digest(JSON.stringify(['casual-cup-best', board, owner]))
@@ -45,7 +46,13 @@ beforeEach(() => {
           const resource = rows.get(key(partition, id))
           return { resource, statusCode: resource ? 200 : 404 }
         },
-        replace: async (row: Row) => { rows.set(key(partition, id), { ...row, _etag: 'updated' }) },
+        replace: async (row: Row, options?: { accessCondition?: { condition: string } }) => {
+          const k = key(partition, id)
+          const current = rows.get(k)
+          if (options?.accessCondition && current?._etag !== options.accessCondition.condition) throw { statusCode: 412 }
+          if (name === 'players') candidateWrite(row)
+          rows.set(k, { ...row, _etag: `${current?._etag ?? ''}-updated` })
+        },
       }),
       items: {
         create: async (row: Row) => {
@@ -63,9 +70,13 @@ beforeEach(() => {
               const time = Number(spec.parameters.find(param => param.name === '@time')?.value)
               return { resources: [{ entrants: rankingRows.length, faster: rankingRows.filter(row => Number(row.timeMs) < time).length }] }
             }
+            const checked = spec.query.includes('ORDER BY c.lastCheckedAt')
+            const limit = Number(/SELECT TOP (\d+)/.exec(spec.query)?.[1] ?? 26)
+            const order = checked ? 'lastCheckedAt' : 'week'
             return { resources: name === 'records' ? []
               : candidates.filter(row => row.kind === 'cup-podium-candidate' && row.status === 'pending' &&
-                Number(row.week) <= Number(spec.parameters.find(param => param.name === '@closed')?.value)).sort((a, b) => Number(a.week) - Number(b.week)).slice(0, 26) }
+                Number(row.week) <= Number(spec.parameters.find(param => param.name === '@closed')?.value) &&
+                (row.lastCheckedAt !== undefined) === checked).sort((a, b) => Number(a[order]) - Number(b[order])).slice(0, limit) }
           },
         }),
       },
@@ -269,4 +280,63 @@ it('bounds settlement work to 25 candidates and explicitly reports remaining wor
   expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: true })
   expect([...players.values()].filter(row => row.status === 'pending')).toHaveLength(1)
   expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
+})
+
+
+it('rotates 25 blocked candidates so a newer eligible reward is not starved', async () => {
+  const owner = 'returning-player'
+  const newest = week + 25 * 7
+  for (let offset = 0; offset <= 25; offset++) await registerPodiumCandidate(config, owner, week + offset * 7, 'normal')
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id < newest
+    ? { state: { ...newCupLifecycle(id), writers: [{ token: 'a'.repeat(32), week: id, purpose: 'score' as const }] }, etag: '1' }
+    : undefined)
+  const boardId = weeklyBoardPartition(newest, 'normal')
+  const id = digest(JSON.stringify(['casual-cup-best', boardId, owner]))
+  records.set(key(boardId, id), { id, kind: 'casual-cup-best', leaderboardId: boardId, timeMs: 200, car: weeklyCup(newest).car })
+  const now = weeklyCup(newest).endsAt + 300000
+  const first = await reconcilePodiumCandidates(config, owner, now)
+  expect(first.recovered).toBe(0)
+  expect(first.finalizingWeeks).toHaveLength(25)
+  expect(first.more).toBe(true)
+  const second = await reconcilePodiumCandidates(config, owner, now + 60_000)
+  expect(second.recovered).toBe(1)
+  expect(awards.get(owner)).toMatchObject({ week: newest })
+  expect(second.finalizingWeeks).toHaveLength(24)
+  expect(second.more).toBe(true)
+  expect(players.get(key(owner, `cup-podium:${newest}:normal`))?.status).toBe('settled')
+})
+
+it('confirms durable settlement after a lost write acknowledgement and stale ETag', async () => {
+  const owner = 'concurrent-winner'
+  addResult(owner, 100)
+  await registerPodiumCandidate(config, owner, week, 'normal')
+  candidateWrite.mockImplementationOnce(row => {
+    players.set(key(owner, row.id), { ...row, _etag: 'committed' })
+    throw { statusCode: 503, retryAfterInMs: 0 }
+  })
+  expect(await reconcilePodiumCandidates(config, owner, close)).toEqual({ recovered: 1, finalizingWeeks: [], more: false })
+  expect(players.get(key(owner, `cup-podium:${week}:normal`))?.status).toBe('settled')
+  expect(await reconcilePodiumCandidates(config, owner, close)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
+})
+
+it('retries a stale candidate write when the newer durable candidate is still pending', async () => {
+  const owner = 'pending-race'
+  addResult(owner, 100)
+  await registerPodiumCandidate(config, owner, week, 'normal')
+  candidateWrite.mockImplementationOnce(row => {
+    players.set(key(owner, row.id), { ...row, status: 'pending', lastCheckedAt: close, _etag: 'concurrent' })
+    throw { statusCode: 412 }
+  })
+  expect(await reconcilePodiumCandidates(config, owner, close)).toEqual({ recovered: 1, finalizingWeeks: [], more: false })
+  expect(candidateWrite).toHaveBeenCalledTimes(2)
+  expect(players.get(key(owner, `cup-podium:${week}:normal`))?.status).toBe('settled')
+})
+
+it('does not swallow a real candidate storage failure', async () => {
+  const owner = 'unavailable'
+  addResult(owner, 100)
+  await registerPodiumCandidate(config, owner, week, 'normal')
+  candidateWrite.mockImplementationOnce(() => { throw { statusCode: 400 } })
+  await expect(reconcilePodiumCandidates(config, owner, close)).rejects.toMatchObject({ stage: 'settlement' })
+  expect(players.get(key(owner, `cup-podium:${week}:normal`))?.status).toBe('pending')
 })
