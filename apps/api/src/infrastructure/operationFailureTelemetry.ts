@@ -7,7 +7,7 @@ type FailureStage = RewardFailureStage | 'request' | 'authorization' | 'finish' 
 
 export function operationFailureMarker(stage: FailureStage, error: unknown): string {
   const details = serviceErrorDetails(error)
-  const reason = details.status === HTTP_STATUS.tooManyRequests ? 'storage-throttled'
+  const reason = details.status === HTTP_STATUS.tooManyRequests ? 'upstream-throttled'
     : details.errorType === 'TimeoutError' || details.errorType === 'AbortError' ? 'timeout' : 'service-error'
   return `TF_OPERATION_FAILURE_V1 ${stage} ${reason}`
 }
