@@ -5,10 +5,10 @@ import { isDigest, object, personalHash } from '@/application/progression/cloudP
 import type { RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import type { CupPracticeDefinition } from './cupPracticeTransport'
 
-export type PracticeCertification =
-  | { readonly status: 'issued'; readonly session: RankedRaceSession }
+export type PracticeCertificationStatus =
   | { readonly status: 'pending' | 'rejected' }
   | { readonly status: 'verified'; readonly timeMicros: number }
+export type PracticeCertification = PracticeCertificationStatus | { readonly status: 'issued'; readonly session: RankedRaceSession }
 
 function decodeIssued(value: unknown, definition: CupPracticeDefinition, track: Track, trackId: string): RankedRaceSession {
   if (!object(value) || typeof value.sessionId !== 'string' ||
@@ -28,16 +28,21 @@ function decodeIssued(value: unknown, definition: CupPracticeDefinition, track: 
     issuedAt: value.issuedAt, expiresAt: value.expiresAt, setup }
 }
 
+export function decodePracticeStatus(value: unknown): PracticeCertificationStatus | undefined {
+  if (!object(value)) return undefined
+  if (value.status === 'pending' || value.status === 'rejected') return { status: value.status }
+  if (value.status === 'verified' && typeof value.timeMicros === 'number' && Number.isSafeInteger(value.timeMicros) &&
+      value.timeMicros > 0 && value.timeMicros <= 300_000_000 && isDigest(value.proofHash) && isDigest(value.physicsVersion))
+    return { status: 'verified', timeMicros: value.timeMicros }
+  return undefined
+}
+
 export async function decodePracticeCertification(value: unknown, definition: CupPracticeDefinition, track: Track): Promise<PracticeCertification> {
-  if (object(value)) {
-    if (value.status === 'pending' || value.status === 'rejected') return { status: value.status }
-    if (value.status === 'verified' && typeof value.timeMicros === 'number' && Number.isSafeInteger(value.timeMicros) &&
-        value.timeMicros > 0 && value.timeMicros <= 300_000_000 && isDigest(value.proofHash) && isDigest(value.physicsVersion))
-      return { status: 'verified', timeMicros: value.timeMicros }
-    if (value.status === 'issued') {
-      const trackId = await personalHash(JSON.stringify(['cup-private-practice', definition.draftId, track.id]))
-      return { status: 'issued', session: decodeIssued(value.session, definition, track, trackId) }
-    }
+  const status = decodePracticeStatus(value)
+  if (status) return status
+  if (object(value) && value.status === 'issued') {
+    const trackId = await personalHash(JSON.stringify(['cup-private-practice', definition.draftId, track.id]))
+    return { status: 'issued', session: decodeIssued(value.session, definition, track, trackId) }
   }
   throw new Error('Invalid practice certification response.')
 }

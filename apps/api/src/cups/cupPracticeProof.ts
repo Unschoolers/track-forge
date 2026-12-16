@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-import { readCupDraft, type CupDraft } from '../admin/cups/adminCupDrafts.js'
+import type { CupDraft } from '../admin/cups/adminCupDrafts.js'
 import { privatePracticeCourse, snapshotFromDraft } from '../admin/cups/adminCupPublicationPreview.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { frozenCupAttemptRound } from './cupAttempt.js'
@@ -11,7 +11,7 @@ import { REPLAY_VERSION } from '../verification/replayContract.js'
 import { digest } from '../tracks/trackBackup.js'
 import { remoteVerifier } from '../verification/remoteVerifier.js'
 import { changePracticeProof, cosmosPracticeProofStore, MAX_PRACTICE_ISSUES_PER_DAY, newPracticeProofJob,
-  practiceProofRef, requirePracticeProof, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofStore.js'
+  practiceProofRef, readPracticeProofCourse, requirePracticeProof, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofStore.js'
 import { CupPracticeProofProcessor, inlinePracticeProofDispatcher, type PracticeProofDispatcher } from './cupPracticeProofProcessor.js'
 
 const DAY_MS = 86_400_000
@@ -29,7 +29,7 @@ function view(job: PracticeProofJob) {
 export class CupPracticeProofService {
   constructor(private readonly store: PracticeProofStore, private readonly dispatcher: PracticeProofDispatcher) {}
 
-  async start(draftId: string, session: RaceProofSession) {
+  async start(draftId: string, session: RaceProofSession, content: string) {
     const day = Math.floor(session.issuedAt / DAY_MS)
     const job = await changePracticeProof(this.store, session.userId, current => {
       if (current && current.day > day) throw new Error('Practice proof clock moved backwards.')
@@ -43,9 +43,16 @@ export class CupPracticeProofService {
       const count = current?.day === day ? current.issuedCount + 1 : 1
       if (count > MAX_PRACTICE_ISSUES_PER_DAY) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Practice certification quota reached.')
       const next = newPracticeProofJob(draftId, session, day, count)
-      return { next, result: next }
+      return { next, result: next, content }
     })
     return this.dispatch(job)
+  }
+
+  async resume(userId: string, draftId: string) {
+    const current = (await this.store.read(userId))?.job
+    if (!current || current.draftId !== draftId || !current.submission || current.submission.rejected) return null
+    if (current.submission.receipt && current.session.physicsVersion !== await physicsVersion()) return null
+    return this.dispatch(current)
   }
 
   async submit(ref: PracticeProofRef, raw: string, now: number) {
@@ -85,9 +92,10 @@ async function sessionForDraft(draft: CupDraft, userId: string, now: number) {
   const revision = cupSnapshotRevision(snapshot)
   const course = await privatePracticeCourse(draft, revision, 0)
   const round = frozenCupAttemptRound(course, snapshot, 0)
-  return createRaceProofSession(userId, digest(JSON.stringify(['cup-private-practice', draft.id, course.trackId])),
+  const session = await createRaceProofSession(userId, digest(JSON.stringify(['cup-private-practice', draft.id, course.trackId])),
     round.contentDigest, { car: snapshot.car, laps: round.settings.laps, cup: { attemptId: randomUUID(), revision,
       roundIndex: 0, lighting: round.settings.lighting, weather: round.settings.weather } }, now)
+  return { session, content: course.content }
 }
 function service(config: ApiConfig) {
   const store = cosmosPracticeProofStore(config)
@@ -95,15 +103,17 @@ function service(config: ApiConfig) {
     course: async ref => {
       const row = requirePracticeProof((await store.read(ref.userId))?.job, ref)
       if (row.session.physicsVersion !== await physicsVersion()) throw new Error('Pending practice requires its original verifier build.')
-      const draft = await readCupDraft(config, ref.draftId)
-      const revision = row.session.setup.cup?.revision
-      return (await privatePracticeCourse(draft, revision, 0)).content
+      return readPracticeProofCourse(config, ref, row.session.revision)
     },
     verify: request => remoteVerifier.verify(request) })
   return new CupPracticeProofService(store, inlinePracticeProofDispatcher(processor))
 }
 export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number) {
-  return service(config).start(draft.id, await sessionForDraft(draft, userId, now))
+  const { session, content } = await sessionForDraft(draft, userId, now)
+  return service(config).start(draft.id, session, content)
+}
+export async function resumePracticeCertification(config: ApiConfig, userId: string, draftId: string) {
+  return service(config).resume(userId, draftId)
 }
 export async function submitPracticeCertification(config: ApiConfig, ref: PracticeProofRef, raw: unknown, now: number) {
   if (typeof raw !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice proof.')

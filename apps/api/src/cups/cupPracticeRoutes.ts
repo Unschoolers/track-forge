@@ -9,18 +9,21 @@ import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { readCupDraft } from '../admin/cups/adminCupDrafts.js'
 import { previewCupPublication, privatePracticeCourse } from '../admin/cups/adminCupPublicationPreview.js'
+import { isDigest } from '../tracks/trackBackup.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
-import { startPracticeCertification, submitPracticeCertification } from './cupPracticeProof.js'
+import { resumePracticeCertification, startPracticeCertification, submitPracticeCertification } from './cupPracticeProof.js'
 import { recordCupPracticeReceipt, readCupPracticeReceipt } from '../admin/cups/adminCupPracticeReceipt.js'
 
 async function practiceAction(config: ApiConfig, body: Record<string, unknown>, userId: string, now: number) {
+  if (body.action === 'certification-resume' || body.action === 'certification-submit') {
+    if (!isDigest(body.id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice draft.')
+    if (body.action === 'certification-resume') return resumePracticeCertification(config, userId, body.id)
+    if (typeof body.sessionId !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice session.')
+    return submitPracticeCertification(config, { userId, draftId: body.id, sessionId: body.sessionId }, body.raw, now)
+  }
   const draft = await readCupDraft(config, body.id)
   switch (body.action) {
     case 'certification-start': return startPracticeCertification(config, draft, userId, now)
-    case 'certification-submit': {
-      if (typeof body.sessionId !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice session.')
-      return submitPracticeCertification(config, { userId, draftId: draft.id, sessionId: body.sessionId }, body.raw, now)
-    }
     case 'prepare': return previewCupPublication(config, draft, now)
     case 'course': return privatePracticeCourse(draft, body.revision, body.round)
     case 'complete': return recordCupPracticeReceipt(config, draft, body, now)

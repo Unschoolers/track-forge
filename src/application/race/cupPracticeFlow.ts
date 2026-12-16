@@ -7,7 +7,7 @@ import { decodeRemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeWeeklyRoundGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { matchesRemoteCupGhostRevisions } from '@/domain/race/cupPractice'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
-import { decodePracticeCertification, type PracticeCertification } from './cupPracticeCertification'
+import { decodePracticeCertification, decodePracticeStatus, type PracticeCertificationStatus } from './cupPracticeCertification'
 import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import { isDigest } from '@/application/progression/cloudProgressWire'
 import { validatedCourse } from './remoteCupCourseCache'
@@ -33,9 +33,10 @@ interface PracticeRun extends Session {
   rounds: WeeklyRoundGhost[]
   ticket?: RankedRaceSession
   proof?: string
+  captureRunId?: number
 }
 
-/** Owns a memory-only test run. It never calls Cup persistence, score publication,
+/** Owns private practice and owner-only certification. It never calls competitive Cup persistence, score publication,
  * career, quests or reward services. Navigation restores the original track. */
 export class CupPracticeFlow {
   private session: Session | undefined
@@ -102,6 +103,7 @@ export class CupPracticeFlow {
     this.session = session
     this.update({ ...this.state, cupPractice: { title: 'Private Cup practice', round: 1, status: 'loading' }, notice: null })
     try {
+      if (certify && await this.resumeCertification(draftId, session)) return
       const definition = decodeCupPracticeDefinition(await this.request({ action: 'prepare', id: draftId }, session), draftId)
       if (certify && (!this.dependencies.race.startProofCapture || !this.dependencies.race.proofCaptureResult))
         throw new Error('Practice certification is unavailable on this device.')
@@ -118,6 +120,16 @@ export class CupPracticeFlow {
       }
     }
   }
+  private async resumeCertification(draftId: string, session: Session): Promise<boolean> {
+    const value = await this.request({ action: 'certification-resume', id: draftId }, session)
+    if (value === null) return false
+    const status = decodePracticeStatus(value)
+    if (!status) throw new Error('Invalid recovered practice certification.')
+    this.leave()
+    this.update({ ...this.state, notice: this.certificationMessage(status) })
+    return true
+  }
+
   private async loadCourses(definition: CupPracticeDefinition, session: Session): Promise<Track[]> {
     const tracks: Track[] = []
     const ids = session.certify ? definition.configuration.snapshot.trackIds.slice(0, 1) : definition.configuration.snapshot.trackIds
@@ -156,12 +168,15 @@ export class CupPracticeFlow {
     delete run.proof
     const race = this.dependencies.race
     race.startProofCapture?.(track, session.setup)
-    if (race.proofCaptureResult?.()?.status !== 'recording') throw new Error('Practice input capture could not start.')
+    const snapshot = race.snapshot()
+    if (race.proofCaptureResult?.()?.status !== 'recording' || snapshot.runId === undefined ||
+        snapshot.track !== track || !snapshot.setup?.cupPractice) throw new Error('Practice input capture could not start.')
+    run.captureRunId = snapshot.runId
     this.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },
       cupPractice: { title: run.definition.configuration.snapshot.title, round: 1, totalRounds: 1, certifying: true, status: 'racing' }, notice: null })
   }
 
-  private certificationMessage(result: PracticeCertification): string {
+  private certificationMessage(result: PracticeCertificationStatus): string {
     if (result.status === 'verified') return `Server verified: ${(result.timeMicros / 1_000_000).toFixed(3)} s.`
     if (result.status === 'pending') return 'Proof accepted. Open the same draft to retry verification.'
     return 'Proof rejected. Start a new certification race.'
@@ -170,7 +185,8 @@ export class CupPracticeFlow {
   private observeCertification(run: PracticeRun, snapshot: RaceSessionSnapshot): void {
     const capture = this.dependencies.race.proofCaptureResult?.()
     let notice = 'Complete the round with a valid input tape.'
-    if (run.ticket && snapshot.result?.outcome === 'finished' && capture?.status === 'complete') {
+    if (run.ticket && snapshot.runId === run.captureRunId && snapshot.track === run.tracks[0] &&
+        snapshot.result?.outcome === 'finished' && capture?.status === 'complete') {
       try {
         run.proof = encodeRankedProof(run.ticket, capture.controls)
         notice = 'Race captured. Verify this round with the server.'
