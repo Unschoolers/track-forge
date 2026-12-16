@@ -40,7 +40,7 @@ it('lists only draft metadata for the authenticated owner', async () => {
   vi.mocked(isFeatureLabOwner).mockReturnValue(true)
   const id = 'a'.repeat(64)
   vi.mocked(listCupDrafts).mockResolvedValue([{
-    id, state: 'draft', definition: { id: 'winter', title: 'Winter', date: '2027-01-04', car: 'blue' },
+    id, state: 'draft', definition: { id: 'winter', title: 'Winter', date: '2027-01-04', kind: 'standard', car: 'blue', trackIds: ['circuit'] },
     createdAt: 0, tracks: [{ name: 'Circuit', revision: id }],
   }])
   const result = await cupPracticeHandler(request('POST', 'list'), context)
