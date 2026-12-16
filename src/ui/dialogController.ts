@@ -87,7 +87,7 @@ export class DialogController {
       document.addEventListener('keydown', this.onKeyDown)
       const controls = focusable(dialog)
       const safe = controls.filter(automaticFocusTarget)
-      const control = safe.find(item => item.dataset.action === this.dialogAction) ?? safe[0]
+      const control = (this.dialogAction ? safe.find(item => item.dataset.action === this.dialogAction) : undefined) ?? safe[0]
       if (control) control.focus({ preventScroll: true })
       else {
         dialog.tabIndex = -1
@@ -121,6 +121,12 @@ export class DialogController {
     if (controls.length === 0) return
     const first = controls[0]
     const last = controls.at(-1)
+    if (document.activeElement === dialog) {
+      event.preventDefault()
+      if (event.shiftKey) last?.focus()
+      else first?.focus()
+      return
+    }
     if (
       event.shiftKey &&
       document.activeElement === first &&
