@@ -14,7 +14,13 @@ export function decodeWeeklyRewardSubmission(value: unknown): WeeklyRewardSubmis
   if (raw.completedAt < week.startsAt || raw.completedAt >= week.endsAt) return undefined
   return { run, completedAt: raw.completedAt }
 }
+export interface CupFinalization {
+  readonly weeks: readonly number[]
+  readonly more: boolean
+}
+
 export interface RewardIntegrity {
+  readonly cupFinalization?: CupFinalization
   readonly recovered: number
   readonly failed: number
   readonly sampled: number
@@ -65,6 +71,13 @@ function decodeRewardIntegrityEntry(entry: unknown): RewardIntegrity['recent'][n
     grantedAt: entry.grantedAt as number | null, attempts: entry.attempts, lastFailure: entry.lastFailure, label: entry.label }
 }
 
+function decodeCupFinalization(value: unknown): CupFinalization | undefined {
+  if (!object(value) || !Array.isArray(value.weeks) || value.weeks.length > 25 ||
+      !value.weeks.every(isWeeklyCupId) || new Set(value.weeks).size !== value.weeks.length ||
+      typeof value.more !== 'boolean') return undefined
+  return { weeks: value.weeks, more: value.more }
+}
+
 export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefined {
   if (!object(value) || !count(value.recovered) || !count(value.failed) || !count(value.sampled, 25) ||
       !count(value.pending, 25) || typeof value.audited !== 'boolean' ||
@@ -73,6 +86,8 @@ export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefin
       typeof value.complete !== 'boolean' || typeof value.pendingMore !== 'boolean' ||
       !Array.isArray(value.recent) || value.recent.length !== value.sampled) return undefined
   const audit = decodeAuditCounts(value.audited, value.missingReceipts, value.missingOutfits)
+  const cupFinalization = decodeCupFinalization(value.cupFinalization)
+  if (value.cupFinalization !== undefined && !cupFinalization) return undefined
   if (!audit) return undefined
   const recent: RewardIntegrity['recent'][number][] = []
   for (const raw of value.recent as unknown[]) {
@@ -82,5 +97,6 @@ export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefin
   }
   return { recovered: value.recovered, failed: value.failed, sampled: value.sampled, complete: value.complete, pending: value.pending,
     pendingMore: value.pendingMore, ...audit, inventoryRevision: value.inventoryRevision,
-    currentQuestEntitlements: value.currentQuestEntitlements, completedSeasonal: value.completedSeasonal, recent }
+    currentQuestEntitlements: value.currentQuestEntitlements, completedSeasonal: value.completedSeasonal, recent,
+    ...(cupFinalization ? { cupFinalization } : {}) }
 }
