@@ -46,60 +46,78 @@ function decodeFeed(value: unknown, window: Window) {
     from: date(data.from), to: date(data.to) }
 }
 
+const WINDOW_LABELS: Record<Window, string> = { '24h': '24 hours', '7d': '7 days', '30d': '30 days' }
+
 function incidentRow(row: ReturnType<typeof decodeGroup>) {
   const item = createUiSurface('article', 'admin-operations-group', 'dense')
-  item.append(element('strong', '', row.operation), adminStatus(`HTTP ${row.code} · Observed failure`, 'attention'),
-    element('p', '', `${row.observed} observed · ${row.estimated} estimated requests`),
+  const heading = element('div', 'admin-incident-heading')
+  const title = element('div', 'admin-incident-title')
+  const symptom = row.code === 429 ? 'Request throttled' : 'Server request failed'
+  title.append(element('h3', '', row.operation), element('p', 'admin-muted', symptom))
+  heading.append(title, adminStatus(`HTTP ${row.code}`, 'attention'))
+  const evidence = element('div', 'admin-incident-evidence')
+  evidence.append(element('p', 'admin-incident-count', `${row.observed} observed · ${row.estimated} estimated requests`),
     element('p', 'admin-muted', `Last observed ${row.lastSeen}`))
-  const details = element('details')
-  details.append(element('summary', '', 'Observation details'), element('p', 'admin-muted', `First observed ${row.firstSeen}`),
+  const details = element('details', 'admin-incident-details')
+  details.append(element('summary', '', 'Inspect evidence'), element('p', 'admin-muted', `First observed ${row.firstSeen}`),
     element('p', 'admin-muted', 'HTTP symptom only. Failure stage, root cause and affected players are not established.'))
-  item.append(details)
+  item.append(heading, evidence, details)
   return item
+}
+
+function setFeedState(state: HTMLElement, headline: string, detail: string, tone: 'neutral' | 'attention') {
+  state.dataset.tone = tone
+  state.replaceChildren(element('strong', 'admin-incident-state-title', headline), element('p', 'admin-muted', detail))
+}
+
+function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, rows: HTMLElement) {
+  if (data.status === 'unavailable') {
+    setFeedState(state, 'Monitoring unavailable', 'No incident conclusion can be drawn. Check the monitoring connection and refresh.', 'attention')
+    return
+  }
+  const period = `${data.from} – ${data.to} (local time)`
+  if (!data.groups.length) {
+    setFeedState(state, 'No matching failures observed', `${period}. This does not establish service health.`, 'neutral')
+    return
+  }
+  const countLabel = data.groups.length === 1 ? 'failure group' : 'failure groups'
+  const shown = data.truncated ? 'Most recent groups only; more results exist.' : 'All matching groups shown.'
+  setFeedState(state, `${data.groups.length} ${countLabel} observed`, `${period}. ${shown}`, 'attention')
+  rows.replaceChildren(...data.groups.map(incidentRow))
 }
 
 export function createIncidentFeed(request: (body: Record<string, unknown>) => Promise<unknown>, isCurrent: () => boolean) {
   const panel = createUiSurface('section', 'admin-case admin-operations-incidents', 'dense')
-  const filter = element('div', 'admin-operations-filters')
-  const label = element('label', '', 'Observation window')
-  const select = element('select')
-  for (const window of WINDOWS) select.append(element('option', '', window))
-  label.append(select)
-  const state = element('p', 'admin-muted', 'Loading observations…')
+  const filter = createUiSurface('div', 'admin-category admin-operations-windows')
+  filter.setAttribute('role', 'group')
+  filter.setAttribute('aria-label', 'Observation window')
+  const state = element('div', 'admin-incident-state')
   state.setAttribute('role', 'status')
-  const rows = element('div')
+  const rows = element('div', 'admin-incident-list')
   let pending = false
-  const apply = button('Apply', 'admin-incidents-apply', () => { void load() }, 'tf-menu-action')
-  filter.append(label, apply)
-  panel.append(element('h2', '', 'Incident feed'), filter, state, rows)
-  async function load() {
+  const controls = WINDOWS.map(window => button(WINDOW_LABELS[window], `admin-incidents-${window}`,
+    () => { void load(window) }, 'tf-menu-action'))
+  filter.append(...controls)
+  panel.append(element('p', 'admin-kicker', 'INCIDENT LOG'), element('h2', '', 'Observed failures'), filter, state, rows)
+  async function load(window: Window) {
     if (pending || !isCurrent()) return
-    const window = WINDOWS.find(value => value === select.value)
-    if (!window) return
     pending = true
-    apply.disabled = true
-    select.disabled = true
-    state.textContent = 'Loading observations…'
+    controls.forEach((control, index) => {
+      control.disabled = true
+      control.setAttribute('aria-pressed', String(WINDOWS[index] === window))
+    })
+    setFeedState(state, 'Loading observations…', 'Reading production monitoring.', 'neutral')
     rows.replaceChildren()
     try {
       const data = decodeFeed(await request({ window }), window)
-      if (!isCurrent()) return
-      if (data.status === 'unavailable') {
-        state.textContent = 'Monitoring unavailable. No incident conclusion can be drawn.'
-        return
-      }
-      state.textContent = data.groups.length
-        ? `Observed ${data.from} – ${data.to}. ${data.truncated ? 'Showing the 25 most recent groups.' : 'All matching groups shown.'}`
-        : `No matching failures observed ${data.from} – ${data.to}. This does not establish service health.`
-      rows.replaceChildren(...data.groups.map(incidentRow))
+      if (isCurrent()) renderFeed(data, state, rows)
     } catch {
-      if (isCurrent()) state.textContent = 'Incident observations unavailable. No incident conclusion can be drawn.'
+      if (isCurrent()) setFeedState(state, 'Incident observations unavailable', 'No incident conclusion can be drawn. Refresh to retry.', 'attention')
     } finally {
       pending = false
-      apply.disabled = false
-      select.disabled = false
+      for (const control of controls) control.disabled = false
     }
   }
-  void load()
+  void load('24h')
   return panel
 }
