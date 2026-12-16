@@ -1,3 +1,4 @@
+import { MAX_CUP_ROUNDS } from './cupLineup.js'
 import { isCarId, type CarId } from '../carId.js'
 import { weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
 export { WEEKLY_CUP_START } from './weeklyEvents.js'
@@ -36,6 +37,7 @@ export function resolveWeeklyCupFromCalendar(week: number, calendar: typeof week
   const car = calendar.featuredCar(week)
   return { week, trackIds, car, special: event?.kind === 'special' ? event.id : null,
     title: event?.title ?? 'Weekly World Cup', extraReward: event?.extraReward,
+    ...(event?.roundSettings ? { roundSettings: event.roundSettings } : {}),
     reward: `${car}:world-cup-racer`, podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
 export function weeklyCup(week: number) { return resolveWeeklyCupFromCalendar(week, weeklyCalendar) }
@@ -151,7 +153,8 @@ export function cupScore(submission: CupSubmission) {
   const points = submission.rounds.reduce((sum, round) => sum + round.points, 0)
   const timeMs = submission.rounds.reduce((sum, round) => sum + round.timeMs, 0)
   // Keep the historic key for rollback compatibility; never use it for the new ranking.
-  return { points, timeMs, rankKey: (40 - points) * (4 * MAX_ROUND_MS + 1) + timeMs }
+  const rankRounds = Math.max(4, submission.rounds.length)
+  return { points, timeMs, rankKey: (rankRounds * 10 - points) * (rankRounds * MAX_ROUND_MS + 1) + timeMs }
 }
 export function validCupName(value: unknown): value is string {
   return typeof value === 'string' && value === value.trim() && value.length > 0 && value.length <= 32 &&
@@ -162,7 +165,7 @@ function isDigest(value: unknown): value is string {
 }
 
 function decodeEntry(value: unknown): CupBoardEntry | undefined {
-  if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || !boundedInteger(value.points, 0, 40) || !boundedInteger(value.timeMs, 1, 4 * MAX_ROUND_MS) || typeof value.mine !== 'boolean') return undefined
+  if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || !boundedInteger(value.points, 0, MAX_CUP_ROUNDS * 10) || !boundedInteger(value.timeMs, 1, MAX_CUP_ROUNDS * MAX_ROUND_MS) || typeof value.mine !== 'boolean') return undefined
   const target = value.moderation
   const moderation = !value.mine && object(target) && isDigest(target.entryId) && isDigest(target.revision)
     ? { entryId: target.entryId, revision: target.revision } : undefined

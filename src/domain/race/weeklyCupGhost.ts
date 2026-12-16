@@ -21,9 +21,12 @@ export function decodeWeeklyRoundGhost(value: unknown, week: number, index: numb
   const event = resolve(week)
   const trackId = event.trackIds[index]
   const replay = decodeCreatorGhostChallenge(value.replay)
+  const settings = event.roundSettings?.[index]
   if (!trackId || value.trackId !== trackId || typeof value.revision !== 'number' ||
       !Number.isSafeInteger(value.revision) || value.revision < 0 || !replay ||
-      replay.car !== event.car || replay.laps !== 1 ||
+      replay.car !== event.car || replay.laps !== (settings?.laps ?? 1) ||
+      (settings !== undefined && (replay.conditions?.difficulty !== 'normal' ||
+        replay.conditions.lighting !== settings.lighting || replay.conditions.weather !== settings.weather)) ||
       (timeMs !== undefined && Math.round(replay.time * 1000) !== timeMs)) return undefined
   return { trackId, revision: value.revision, replay }
 }

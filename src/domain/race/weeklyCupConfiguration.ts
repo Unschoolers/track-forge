@@ -1,3 +1,4 @@
+import { decodeCupRoundSettings, validWeeklyCupLineup } from './cupRoundSettings.js'
 import { isCarId } from '../carId.js'
 import { podiumOutfit } from '../progression/outfits.js'
 import { isWeeklyCupId, type weeklyCup } from './cupLeaderboard.js'
@@ -32,11 +33,6 @@ export function cupDisplayTitle(configuration: Pick<WeeklyCupConfiguration, 'sna
   return configuration.displayTitle ?? configuration.snapshot.title
 }
 
-function validTrackIds(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length === 3 && new Set(value).size === 3 &&
-    value.every(id => typeof id === 'string' && id.length <= 120 && /^official-[a-z0-9-]+$/.test(id))
-}
-
 function validSpecial(value: unknown): value is string | null {
   return value === null || (typeof value === 'string' && value.length <= 64 && /^[a-z0-9-]+$/.test(value))
 }
@@ -46,14 +42,16 @@ function validSpecial(value: unknown): value is string | null {
 export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
   if (!object(value)) return undefined
   const { week, trackIds, car, special, title, extraReward, startsAt, endsAt } = value
-  if (!isWeeklyCupId(week) || !validTrackIds(trackIds) || !isCarId(car) || !validSpecial(special) ||
+  if (!isWeeklyCupId(week) || !validWeeklyCupLineup(trackIds, value.roundSettings) || !isCarId(car) || !validSpecial(special) ||
       typeof title !== 'string' || !title.trim() || title.length > 80 ||
       startsAt !== week * DAY_MS || endsAt !== (week + 7) * DAY_MS) return undefined
   if (extraReward !== undefined && !validCupReward(extraReward, car)) return undefined
   const reward = `${car}:world-cup-racer`
   const podiumReward = podiumOutfit(car)
   if (value.reward !== reward || value.podiumReward !== podiumReward) return undefined
+  const roundSettings = decodeCupRoundSettings(value.roundSettings, trackIds.length)
   return { week, trackIds: [...trackIds], car, special, title,
+    ...(roundSettings ? { roundSettings } : {}),
     extraReward: extraReward === undefined ? undefined : { skinId: extraReward.skinId, topRank: extraReward.topRank },
     startsAt, endsAt, reward, podiumReward }
 }
@@ -89,6 +87,7 @@ export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfigura
  * Preserve field order and the null representation of absent rewards. */
 export function cupSnapshotRevisionPayload(cup: CupSnapshot): string {
   const extra = cup.extraReward
-  return JSON.stringify([CUP_SNAPSHOT_VERSION, cup.week, cup.trackIds, cup.car, cup.special, cup.title,
-    extra ? [extra.skinId, extra.topRank] : null, cup.reward, cup.podiumReward, cup.startsAt, cup.endsAt])
+  const legacy = [CUP_SNAPSHOT_VERSION, cup.week, cup.trackIds, cup.car, cup.special, cup.title,
+    extra ? [extra.skinId, extra.topRank] : null, cup.reward, cup.podiumReward, cup.startsAt, cup.endsAt]
+  return JSON.stringify(cup.roundSettings ? [...legacy, cup.roundSettings.map(round => [round.laps, round.lighting, round.weather])] : legacy)
 }

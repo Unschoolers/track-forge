@@ -1,3 +1,4 @@
+import { validWeeklyCupLineup } from './cupRoundSettings.js'
 import type { SeasonalFeature } from '../progression/seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
@@ -50,8 +51,8 @@ export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[
         week < WEEKLY_CUP_START || (week - WEEKLY_CUP_START) % 7 !== 0) throw new Error(`Cup date must be a Monday UTC: ${event.date}`)
     if (!/^[a-z0-9-]+$/.test(event.id) || ids.has(event.id) || entries.has(week) || !event.title.trim())
       throw new Error(`Invalid or duplicate weekly event: ${event.id}`)
-    if (event.trackIds.length !== 3 || new Set(event.trackIds).size !== 3 || event.trackIds.some(id => !/^official-[a-z0-9-]+$/.test(id)))
-      throw new Error(`Cup needs three distinct immutable tracks: ${event.id}`)
+    if (!validWeeklyCupLineup(event.trackIds, event.roundSettings))
+      throw new Error(event.roundSettings === undefined ? `Cup needs three distinct immutable tracks: ${event.id}` : `Invalid configured Cup rounds: ${event.id}`)
     if ((event.kind !== 'special' && event.kind !== 'standard') ||
         ((event.kind === 'special' || event.car !== undefined) && !isCarId(event.car))) {
       throw new Error(`Invalid featured car: ${event.id}`)
