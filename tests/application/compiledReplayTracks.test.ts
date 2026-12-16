@@ -47,14 +47,14 @@ it('produces identical complete replay results after intervening invalid and dif
 it('accepts the larger frozen Cup course only in the Cup profile, retaining point-to-point and ranked bounds', async () => {
   const cache = new CompiledReplayTracks()
   const track = JSON.parse(stage('Long Cup', 2200)).track
-  const content = JSON.stringify({ ...track, id: 'official-event-' + 'a'.repeat(64), origin: 'seeded', lighting: 'day',
+  const content = JSON.stringify({ ...track, id: `official-event-${'a'.repeat(64)}`, origin: 'seeded', lighting: 'day',
     terrain: { cellSize: 32, cells: Array.from({ length: 3815 }, (_, index) => ({ column: index % 100, row: 500 + Math.floor(index / 100), kind: 'hill', level: 1 })) } })
   const compiled = await cache.get(content, 1, 'cup')
   expect(compiled.ok).toBe(true)
   expect((await cache.get(content, 1)).ok).toBe(false)
   expect((await cache.get(stage('Long ranked', 2200), 1)).ok).toBe(false)
   expect(await cache.get(content, 2, 'cup')).toEqual({ ok: false, reason: 'Stage requires one run.' })
-  const overLimit = JSON.stringify({ ...track, id: 'official-event-' + 'b'.repeat(64), origin: 'seeded', lighting: 'day',
+  const overLimit = JSON.stringify({ ...track, id: `official-event-${'b'.repeat(64)}`, origin: 'seeded', lighting: 'day',
     points: track.points.map((point: { x: number }) => ({ ...point, x: point.x * 2 })) })
   expect((await cache.get(overLimit, 1, 'cup')).ok).toBe(false)
 })
