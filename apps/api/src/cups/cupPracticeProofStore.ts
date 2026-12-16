@@ -37,6 +37,7 @@ export interface PracticeProofJob {
   readonly id: typeof JOB_ID
   readonly kind: 'cup-practice-proof'
   readonly schemaVersion: 1
+  readonly ttl: -1
   readonly userId: string
   readonly draftId: string
   readonly session: RaceProofSession
@@ -68,7 +69,7 @@ function assertSession(job: PracticeProofJob, owner: string): void {
     throw new Error('Invalid stored practice proof session.')
 }
 function assertJob(job: PracticeProofJob, owner: string): void {
-  if (job.id !== JOB_ID || job.kind !== 'cup-practice-proof' || job.schemaVersion !== 1 || job.userId !== owner ||
+  if (job.id !== JOB_ID || job.kind !== 'cup-practice-proof' || job.schemaVersion !== 1 || job.ttl !== -1 || job.userId !== owner ||
       !isDigest(job.draftId) ||
       !Number.isSafeInteger(job.day) || !Number.isSafeInteger(job.issuedCount) ||
       job.issuedCount < 1 || job.issuedCount > MAX_PRACTICE_ISSUES_PER_DAY)
@@ -78,12 +79,13 @@ function assertJob(job: PracticeProofJob, owner: string): void {
 }
 
 export function newPracticeProofJob(draftId: string, session: RaceProofSession, day: number, issuedCount: number): PracticeProofJob {
-  return { id: JOB_ID, kind: 'cup-practice-proof', schemaVersion: 1, userId: session.userId, draftId, session, day, issuedCount }
+  return { id: JOB_ID, kind: 'cup-practice-proof', schemaVersion: 1, ttl: -1, userId: session.userId, draftId, session, day, issuedCount }
 }
 
 interface PracticeCourseRow {
   readonly id: typeof COURSE_ID
   readonly kind: 'cup-practice-course'
+  readonly ttl: -1
   readonly userId: string
   readonly sessionId: string
   readonly content: string
@@ -97,7 +99,7 @@ async function writeIssuedJob(container: ReturnType<typeof cosmosContainer>, job
   content: string, etag?: string): Promise<boolean> {
   if (Buffer.byteLength(content, 'utf8') > MAX_CUP_COURSE_BYTES || digest(content) !== job.session.revision)
     throw new Error('Invalid frozen practice course.')
-  const course: PracticeCourseRow = { id: COURSE_ID, kind: 'cup-practice-course', userId: job.userId,
+  const course: PracticeCourseRow = { id: COURSE_ID, kind: 'cup-practice-course', ttl: -1, userId: job.userId,
     sessionId: job.session.sessionId, content }
   // The issuance batch contains no input tape. Bound the serialized payload,
   // including JSON escaping, independently of the frozen-course byte limit.
@@ -114,7 +116,7 @@ async function writeIssuedJob(container: ReturnType<typeof cosmosContainer>, job
 export async function readPracticeProofCourse(config: ApiConfig, ref: PracticeProofRef, revision: string): Promise<string> {
   await requireAccountNotDeleting(config, ref.userId)
   const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players').item(COURSE_ID, ref.userId).read<PracticeCourseRow>())
-  if (!resource || resource.id !== COURSE_ID || resource.kind !== 'cup-practice-course' ||
+  if (resource?.id !== COURSE_ID || resource.kind !== 'cup-practice-course' || resource.ttl !== -1 ||
       resource.userId !== ref.userId || resource.sessionId !== ref.sessionId ||
       typeof resource.content !== 'string' || Buffer.byteLength(resource.content, 'utf8') > MAX_CUP_COURSE_BYTES ||
       digest(resource.content) !== revision) throw new Error('Frozen practice course unavailable or changed.')
@@ -169,7 +171,7 @@ export async function changePracticeProof(store: PracticeProofStore, userId: str
   throw new HttpError(HTTP_STATUS.conflict, 'Practice proof changed. Retry.')
 }
 export function requirePracticeProof(job: PracticeProofJob | undefined, ref: PracticeProofRef): PracticeProofJob {
-  if (!job || job.userId !== ref.userId || job.draftId !== ref.draftId || job.session.sessionId !== ref.sessionId)
+  if (job?.userId !== ref.userId || job.draftId !== ref.draftId || job.session.sessionId !== ref.sessionId)
     throw new HttpError(HTTP_STATUS.conflict, 'Practice proof session changed.')
   return job
 }

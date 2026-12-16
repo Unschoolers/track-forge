@@ -38,6 +38,7 @@ export class CupPracticeProofService {
         return { result: current }
       }
       if (current?.draftId === draftId && current.session.physicsVersion === session.physicsVersion &&
+          current.session.revision === session.revision &&
           (current.submission?.receipt || (!current.submission && current.session.expiresAt > session.issuedAt)))
         return { result: current }
       const count = current?.day === day ? current.issuedCount + 1 : 1
@@ -50,7 +51,7 @@ export class CupPracticeProofService {
 
   async resume(userId: string, draftId: string) {
     const current = (await this.store.read(userId))?.job
-    if (!current || current.draftId !== draftId || !current.submission || current.submission.rejected) return null
+    if (current?.draftId !== draftId || !current.submission || current.submission.rejected) return null
     if (current.submission.receipt && current.session.physicsVersion !== await physicsVersion()) return null
     return this.dispatch(current)
   }

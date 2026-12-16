@@ -7,6 +7,8 @@ import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import type { ProofCaptureResult } from '@/application/race/proofCapture'
+import type { ReplaySetup } from '@/domain/race/replayContract'
 import { personalHash } from '@/application/progression/cloudProgressWire'
 
 const draftId = 'a'.repeat(64)
@@ -23,7 +25,16 @@ async function fixture(owner = true) {
   }))
   const receipt = { draftId, revision, courseDigests: courses.map(course => course.contentDigest),
     roundTimesMs: [12000, 12000, 12000], replayDigest: 'c'.repeat(64) }
+  const sessionId = '11111111-1111-4111-8111-111111111111'
+  const ticket = { sessionId, trackId: await personalHash(JSON.stringify(['cup-private-practice', draftId, ids[0]])),
+    revision: courses[0]?.contentDigest, physicsVersion: 'd'.repeat(64), issuedAt: 1, expiresAt: 900001,
+    setup: { car: snapshot.car, laps: 1, seed: 1, cup: { attemptId: sessionId, revision, roundIndex: 0,
+      lighting: original.lighting, weather: 'clear' } } }
+  let resumed: unknown = null
   const request = vi.fn(async (body: Record<string, unknown>) => {
+    if (body.action === 'certification-resume') return resumed
+    if (body.action === 'certification-start') return { status: 'issued', session: ticket }
+    if (body.action === 'certification-submit') return { status: 'verified', timeMicros: 12345000, proofHash: 'c'.repeat(64), physicsVersion: ticket.physicsVersion }
     if (body.action === 'prepare') return { draftId, configuration: { schemaVersion: 1, source: 'published', revision, snapshot }, rounds: courses }
     if (body.action === 'course') return courses[Number(body.round)]
     if (body.action === 'complete') return receipt
@@ -32,7 +43,13 @@ async function fixture(owner = true) {
   const account = { userId: '111', featureLab: owner }
   const cloud = { snapshot: () => account, cupPractice: request } as unknown as CloudProgressPort
   const start = vi.fn()
-  const race = { start, creatorGhostChallenge: () => ({ car: snapshot.car, laps: 1, time: 12, frames: [
+  let capture: ProofCaptureResult | null = null
+  let capturedRace: RaceSessionSnapshot
+  const startProofCapture = vi.fn((track: Track, setup: ReplaySetup) => {
+    capture = { status: 'recording' }
+    capturedRace = { track, runId: 1, setup: { ...setup, difficulty: 'normal', mode: 'time-trial', cupPractice: true } } as unknown as RaceSessionSnapshot
+  })
+  const race = { start, startProofCapture, snapshot: () => capturedRace, proofCaptureResult: () => capture, creatorGhostChallenge: () => ({ car: snapshot.car, laps: 1, time: 12, frames: [
     { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
     { t: 12, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
   ] }) } as unknown as RaceSessionPort
@@ -42,7 +59,12 @@ async function fixture(owner = true) {
     const setup = { car: snapshot.car, difficulty: 'normal', laps: 1, mode: 'time-trial', cupPractice: true }
     expect(flow.observe({ track, setup, result: { outcome: 'finished', playerTime: 12 } } as unknown as RaceSessionSnapshot)).toBe(true)
   }
-  return { flow, request, start, finish, state: () => state, account }
+  function finishCertified() {
+    capture = { status: 'complete', controls: [[1, 0, 1, 0, 0]] }
+    expect(flow.observe({ ...capturedRace, result: { outcome: 'finished', playerTime: 12 } } as unknown as RaceSessionSnapshot)).toBe(true)
+  }
+  return { flow, request, start, startProofCapture, finish, finishCertified, state: () => state, account,
+    setResumed: (value: unknown) => { resumed = value } }
 }
 
 it('runs all three ordered private rounds and saves only the practice receipt', async () => {
@@ -74,4 +96,26 @@ it('never accesses private drafts for non-owners and blocks stale account comple
   f.finish(tracks[0] as Track)
   expect(f.state().cupPractice).toBeUndefined()
   expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)
+})
+
+it('certifies the first private round using server seed and stock capture, never legacy publication', async () => {
+  const f = await fixture()
+  f.flow.dispatch({ type: 'start-cup-practice', draftId, certify: true })
+  await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('racing'))
+  expect(f.start).not.toHaveBeenCalled()
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
+  f.finishCertified()
+  expect(f.state().cupPractice?.status).toBe('ready')
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice?.verifiedTimeMicros).toBe(12345000))
+  expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)
+})
+
+it('recovers a durable certification before fetching or starting the original draft', async () => {
+  const f = await fixture()
+  f.setResumed({ status: 'verified', timeMicros: 12345000, proofHash: 'c'.repeat(64), physicsVersion: 'd'.repeat(64) })
+  f.flow.dispatch({ type: 'start-cup-practice', draftId, certify: true })
+  await vi.waitFor(() => expect(f.state().notice).toContain('Server verified'))
+  expect(f.request).toHaveBeenCalledTimes(1)
+  expect(f.startProofCapture).not.toHaveBeenCalled()
 })
