@@ -7,7 +7,7 @@ import type { DifficultyId, GhostOrigin } from '../../../../src/domain/race/ghos
 import { HttpError } from '../http/httpError.js'
 
 export const DRIVER_SESSION_MS = 30 * 60_000
-const MAX_RECENT_RECEIPTS = 32
+export const MAX_RECENT_RECEIPTS = 32
 export const DRIVER_XP_HOURLY_LIMIT = 2000
 const HOUR_MS = 3600_000
 

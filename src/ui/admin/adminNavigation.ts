@@ -9,7 +9,7 @@ export interface AdminNavigationDestination {
 }
 
 const groups = [
-  { label: 'Operations', ids: ['overview', 'players', 'health', 'analytics', 'migrations'] },
+  { label: 'Operations', ids: ['overview', 'players', 'races', 'health', 'analytics', 'migrations'] },
   { label: 'Community', ids: ['moderation', 'market', 'announcements'] },
   { label: 'Studio', ids: ['lab', 'cups'] },
 ] as const

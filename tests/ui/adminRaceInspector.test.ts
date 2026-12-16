@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { createRaceInspector } from '@/ui/admin/races/raceInspector'
+import { decodeRaceDetail } from '@/ui/admin/races/raceEvidence'
+import { createPlayersPanel } from '@/ui/admin/playersPanel'
+
+const raceId = '01234567-0123-0123-0123-0123456789ab'
+const lookup = { mode: 'name', value: 'Driver Name' } as const
+const receipt = { status: 'confirmed', raceId, xp: 120, newStars: 0, car: 'red', mode: 'ghost', difficulty: 'hard',
+  course: 'v3:0123456789abcdef', at: 1_800_000_000_000 }
+const list = { version: 1, source: 'career-receipts', displayName: 'Driver Name', retentionLimit: 32,
+  retainedCount: 1, matchingCount: 1, receipts: [receipt], nextCursor: null, authorization: null }
+const objectives = { win: true, hard: true, clean: true, ghost: true, allCars: false }
+const detail = { ...receipt, version: 1, source: 'career-receipt', verification: 'authorization-and-sanity-check', totalXp: 2000,
+  breakdown: { finish: 25, win: 0, hardWin: 0, cleanFinish: 15, beatPersonalGhost: 80, masteryStars: 0, fullMastery: 0, hourlyWithheld: 20 },
+  finish: { playerTime: 20, elapsedMs: 20_000, competitiveWin: false, recoveryFree: true, ghostBeaten: true, personalGhost: false,
+    ghostOrigin: 'creator', ghostTime: 30, personalGhostTime: 25, ghostMastery: 'already-mastered', masteryBefore: objectives, masteryAfter: objectives } }
+
+function click(panel: HTMLElement, action: string) {
+  const target = panel.querySelector<HTMLButtonElement>(`[data-action="admin-${action}"]`)
+  if (!target) throw new Error(`Missing ${action}`)
+  target.click()
+}
+afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals() })
+
+it('shows retained receipt and actual reward decision, not a replay verification claim', async () => {
+  const request = vi.fn().mockResolvedValueOnce(list).mockResolvedValueOnce(detail)
+  const panel = createRaceInspector(request, () => true, lookup)
+  document.body.append(panel)
+  await vi.waitFor(() => expect(panel.textContent).toContain('+120 XP'))
+  expect(request).toHaveBeenCalledWith('list', lookup)
+  click(panel, 'race-inspect')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Confirmed receipt'))
+  expect(request).toHaveBeenLastCalledWith('detail', { ...lookup, raceId })
+  click(panel, 'race-tab-1')
+  expect(panel.textContent).toContain('Already mastered')
+  expect(panel.textContent).toContain('25.000 s')
+  expect(panel.textContent).toContain('Hourly XP withheld')
+  click(panel, 'race-tab-2')
+  expect(panel.textContent).toContain('not replay verified')
+  click(panel, 'race-back')
+  expect(panel.textContent).toContain('+120 XP')
+})
+
+it('keeps missing and legacy evidence distinct and strips unlisted private fields', () => {
+  expect(decodeRaceDetail({ version: 1, source: 'career-receipts', status: 'not-recorded' }, raceId)).toEqual({
+    status: 'not-recorded', source: 'career-receipts',
+  })
+  const decoded = decodeRaceDetail({ ...detail, finish: null, breakdown: null, userId: 'private', token: 'secret' }, raceId)
+  expect(decoded).toMatchObject({ xp: 120, newStars: 0, finish: null, breakdown: null })
+  expect(JSON.stringify(decoded)).not.toContain('secret')
+  expect(() => decodeRaceDetail({ ...detail, xp: -1 }, raceId)).toThrow()
+  expect(() => decodeRaceDetail(detail, 'wrong')).toThrow()
+  expect(() => decodeRaceDetail({ ...detail, totalXp: 10 }, raceId)).toThrow()
+  expect(() => decodeRaceDetail({ ...detail, newStars: 6 }, raceId)).toThrow()
+})
+
+it('passes original lookup context without exposing the returned account ID', async () => {
+  const inspect = vi.fn()
+  const request = vi.fn().mockResolvedValue({ displayName: 'Driver Name', id: '12345', progress: {} })
+  const panel = createPlayersPanel(request, () => true, inspect)
+  const input = panel.querySelector('input')
+  if (!input) throw new Error('Missing lookup')
+  input.value = lookup.value
+  click(panel, 'player-lookup')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Inspect races'))
+  click(panel, 'player-inspect-races')
+  expect(inspect).toHaveBeenCalledWith(lookup)
+  expect(panel.textContent).not.toContain('12345')
+})

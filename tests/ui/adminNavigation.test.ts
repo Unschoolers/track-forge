@@ -5,6 +5,7 @@ import { createAdminNavigation } from '@/ui/admin/adminNavigation'
 const destinations = [
   { id: 'overview', label: 'Overview', action: 'admin-overview' },
   { id: 'players', label: 'Players', action: 'admin-players' },
+  { id: 'races', label: 'Race Inspector', action: 'admin-races' },
   { id: 'health', label: 'Health', action: 'admin-health' },
   { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
