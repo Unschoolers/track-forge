@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeGoogleOwner, configuredAdminOwner } from './adminIdentity.js'
@@ -22,7 +23,7 @@ export function adminSessionHandler(action: 'exchange' | 'refresh' | 'logout') {
       return action === 'logout' ? response(HTTP_STATUS.noContent, undefined, origin) : response(HTTP_STATUS.ok, result, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Admin session operation failed', action, error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Admin session operation failed', error, action)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Admin session temporarily unavailable.' }, origin)
     }
   }

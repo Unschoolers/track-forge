@@ -4,13 +4,13 @@ import { playerRecord, validCount } from '../playerData'
 import type { DetailRequest } from './incidentDetail'
 
 const SERVICES = [
-  ['Race verification', ['Replay verification']],
+  ['Race verification', ['Replay verification', 'Ranked race authorization', 'Ranked race submission', 'Owned ghost authorization', 'Owned ghost verification', 'Ranked leaderboard', 'Ranked ghost retrieval']],
   ['Rewards & Cup reconciliation', ['Reward acceptance', 'Reward reconciliation']],
-  ['Career / cloud progress', ['Career authorization', 'Career finish', 'Career receipt']],
-  ['Authentication', ['Authentication', 'Authentication exchange', 'Authentication refresh']],
+  ['Career / cloud progress', ['Career authorization', 'Career finish', 'Career receipt', 'Career reward claim']],
+  ['Authentication', ['Authentication', 'Authentication exchange', 'Authentication refresh', 'Authentication logout']],
 ] as const
 
-const METRIC_LIMIT = 9
+const METRIC_LIMIT = 80
 
 function metric(value: unknown) {
   const row = playerRecord(value)
@@ -62,7 +62,9 @@ function service(name: string, rows: ReturnType<typeof metric>[], available: boo
 }
 
 function renderServices(root: HTMLElement, rows: ReturnType<typeof metric>[], available: boolean) {
-  root.replaceChildren(...SERVICES.map(([name, operations]) => service(name, rows.filter(row => operations.some(id => id === row.operation)), available)))
+  const other = rows.filter(row => !SERVICES.some(([, operations]) => operations.some(id => id === row.operation)))
+  root.replaceChildren(...SERVICES.map(([name, operations]) => service(name, rows.filter(row => operations.some(id => id === row.operation)), available)),
+    service('Other API operations', other, available))
 }
 
 export function createServiceObservations(request: DetailRequest, isCurrent: () => boolean) {

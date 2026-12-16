@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
@@ -19,7 +20,7 @@ export async function playerNameHandler(request: HttpRequest, context: Invocatio
     return response(HTTP_STATUS.ok, { name }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Player name unavailable', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Player name unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Player name unavailable.' }, origin)
   }
 }

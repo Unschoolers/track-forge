@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type InvocationContext } from '@azure/functions'
 import { createAdminRouteHandler } from './adminRoute.js'
@@ -43,11 +44,11 @@ async function playerDetails(config: ReturnType<typeof getConfig>, id: string,
     recentPaint = historyResult.value.items.map(transaction => ({ type: transaction.type, at: transaction.timestamp,
       delta: Object.values(transaction.delta).reduce((total, amount) => total + (amount ?? 0), 0) }))
   } else {
-    context.error('Player lookup paint history enrichment unavailable.', historyResult.reason instanceof Error ? historyResult.reason.name : 'Unknown error')
+    logBackendException(context, 'Player lookup paint history enrichment unavailable.', historyResult.reason)
   }
   const presenceStatus = presenceResult.status === 'fulfilled' ? 'available' : 'unavailable'
   if (presenceResult.status === 'rejected')
-    context.error('Player lookup presence enrichment unavailable.', presenceResult.reason instanceof Error ? presenceResult.reason.name : 'Unknown error')
+    logBackendException(context, 'Player lookup presence enrichment unavailable.', presenceResult.reason)
   const enrichedProgress = { ...progress, lastConnectedAt: presenceResult.status === 'fulfilled' ? presenceResult.value : null,
     recentPaint, optionalData: { presence: presenceStatus, paintHistory: historyResult.status === 'fulfilled' ? 'available' : 'unavailable' } }
   return { displayName: nameResult.value, progress: enrichedProgress }

@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
@@ -32,7 +33,7 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
       : { ...response(HTTP_STATUS.ok, undefined, origin), body: content }
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Track backup failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Track backup failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Track backup unavailable.' }, origin)
   }
   }

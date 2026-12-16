@@ -110,7 +110,7 @@ it('requires an authorized scoped group reference for detail and sanitizes occur
   expect(result.status).toBe(200)
   expect(result.jsonBody).toMatchObject({ evidence: { occurrences: [{ operationId, version: '2.1.0' }, { samples: 1 }] } })
   expect(JSON.stringify(result.jsonBody)).not.toContain('private')
-  expect(detail).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ stage: 'entitlements', reason: 'service-error' }))
+  expect(detail).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ stage: 'entitlements', reason: 'service-error' }), context)
 })
 
 it('groups distinct normalized stages without returning raw traces and bounds detail queries', () => {
@@ -124,6 +124,8 @@ it('groups distinct normalized stages without returning raw traces and bounds de
   expect(query).toContain("stage == 'entitlements'")
   expect(query).toContain('take 51')
   expect(query).not.toContain('project Message')
+  expect(query).toContain('join kind=leftouter diagnostics on OperationId, requestId')
+  expect(query).toContain('TF_BACKEND_EXCEPTION_V1 ')
 })
 
 it('keeps service metrics independent, cached per authorization context and counts sampled requests explicitly', async () => {
@@ -145,4 +147,28 @@ it('only emits fixed failure markers, never arbitrary error messages', () => {
   const error = Object.assign(new Error('private player and token'), { statusCode: 429 })
   expect(operationFailureMarker('entitlements', error)).toBe('TF_OPERATION_FAILURE_V1 entitlements upstream-throttled')
   expect(operationFailureMarker('finish', new Error('private data'))).toBe('TF_OPERATION_FAILURE_V1 finish service-error')
+})
+
+it('returns only revalidated diagnostic evidence correlated to a request', () => {
+  const diagnostic = JSON.stringify({ errorType: 'TypeError', message: 'page.resources is not iterable',
+    stack: ['apps/api/src/moderation/publicContentSafety.js:44:7', 'https://secret.example/private:5:6'],
+    requestBody: 'private player data', causes: [{ errorType: 'Error', message: 'private token', stack: [] }] })
+  const evidence = decodeOccurrences([[last, 'ab'.repeat(16), 1, 42, '2.1.0', diagnostic],
+    [first, 'cd'.repeat(16), 1, 12, '2.1.0', 'not-json']])
+  expect(evidence.occurrences[0]).toMatchObject({ exception: { errorType: 'TypeError', message: 'page.resources is not iterable',
+    stack: ['apps/api/src/moderation/publicContentSafety.js:44:7'], causes: [{ message: 'Unrecognized exception message omitted.' }] } })
+  expect(evidence.occurrences[1]).not.toHaveProperty('exception')
+  expect(JSON.stringify(evidence)).not.toContain('private')
+})
+
+it('includes production moderation, storage, Cup and community routes without exposing parameter values', () => {
+  const query = incidentQuery(incidentScope('24h', Date.parse(last)))
+  expect(query).toContain('/api/trackforge/admin/review')
+  expect(query).toContain('/api/trackforge/personal-sync')
+  expect(query).toContain('/api/trackforge/weekly-cup')
+  expect(query).toContain('/api/trackforge/inbox')
+  expect(query).toContain('^/api/trackforge/ranked/sessions/[^/]+/proof$')
+  const row = ['/api/trackforge/ranked/sessions/{id}/proof', 500, 1, 1, first, last]
+  expect(decodeIncidentRow(row).operation).toBe('Ranked race submission')
+  expect(() => decodeIncidentRow(['/api/trackforge/ranked/sessions/private-player-id/proof', ...row.slice(1)])).toThrow()
 })

@@ -1,0 +1,116 @@
+import type { InvocationContext } from '@azure/functions'
+import { serviceErrorDetails } from './serviceErrorDetails.js'
+
+export const BACKEND_EXCEPTION_MARKER = 'TF_BACKEND_EXCEPTION_V1 '
+const MAX_STACK_CHARS = 24_000
+const MAX_FRAMES = 12
+const MAX_CAUSES = 3
+const MAX_MESSAGE_CHARS = 500
+export const MAX_DIAGNOSTIC_CHARS = 3000
+
+// Only reviewed, constant messages may be emitted verbatim. SDK messages can contain
+// credentials, request URLs, account IDs, document contents, or arbitrary input.
+const safeMessages = new Set([
+  'Invalid Cup result.', 'Invalid Cup standings counts.', 'Invalid podium candidate.',
+  'Invalid Cup placement.', 'Invalid collectible outfit ID.', 'Invalid racer card collection.',
+  'Invalid vehicle skin state.', 'Invalid reward entitlement.', 'Invalid Track Forge progress document.',
+  'Invalid driver progression.', 'Invalid Cup XP receipts.', 'Invalid race authorization time.',
+  'Driver race authorization not stored.', 'Driver XP receipt not stored.', 'Driver reward receipt unavailable.',
+  'Invalid Cosmos moderation page.', 'Moderation case has no members.',
+  'Marketplace review metadata is unavailable.', 'Community report transaction failed.',
+  'Invalid monitoring response.', 'Incomplete monitoring response.', 'Unexpected monitoring table.',
+  'Monitoring request failed.', 'Monitoring response too large.', 'Invalid incident row.',
+  'Invalid incident evidence.', 'Invalid incident response.', 'Invalid service metric.',
+  'Invalid service evidence.', 'Inconsistent service evidence.',
+  'Invalid opening paint inventory.', 'Opening balance not available after commit.',
+  'Progress initialization returned no resource.', 'Invalid materialized paint balance.',
+  'Cannot read properties of undefined (reading \'resources\')',
+  'Cannot read properties of undefined (reading \'length\')',
+  'Cannot read properties of undefined (reading \'map\')',
+  'Cannot read properties of null (reading \'length\')',
+  'page.resources is not iterable', 'undefined is not iterable', 'object is not iterable',
+  'Unexpected non-iterable value or non-callable function.',
+  'Unexpected access to an undefined or null value.', 'Required module or package could not be loaded.',
+  'Module runtime or format mismatch.', 'Unrecognized exception message omitted.', 'Non-Error rejection; value omitted.',
+])
+
+function safeMessage(value: string): string {
+  const message = value.slice(0, MAX_MESSAGE_CHARS)
+  if (safeMessages.has(value)) return value
+  if (/is not iterable|is not a function/i.test(message)) return 'Unexpected non-iterable value or non-callable function.'
+  if (/Cannot read properties of (?:undefined|null)/i.test(message)) return 'Unexpected access to an undefined or null value.'
+  if (/Cannot find (?:module|package)|ERR_MODULE_NOT_FOUND/i.test(message)) return 'Required module or package could not be loaded.'
+  if (/import\.meta|ERR_REQUIRE_ESM/i.test(message)) return 'Module runtime or format mismatch.'
+  return 'Unrecognized exception message omitted.'
+}
+
+// Strip the complete message header before inspecting V8 frames. Never emit raw
+// stack lines, function names, arbitrary paths, query strings, or absolute paths.
+const SOURCE_FRAME = /^(?:(?:apps\/api\/src|src\/domain|src\/application)\/[a-zA-Z0-9_/-]{1,180}\.[jt]s:\d{1,7}:\d{1,7}|apps\/api\/track-validator\.mjs:\d{1,7}:\d{1,7})$/
+
+function stackFrames(error: Error): string[] {
+  const header = error.message ? `${error.name}: ${error.message}` : error.name
+  const stack = error.stack
+  if (!stack?.startsWith(`${header}\n`)) return []
+  const frames = stack.slice(header.length, header.length + MAX_STACK_CHARS).replaceAll('\\', '/').split('\n')
+  const result: string[] = []
+  for (const line of frames) {
+    if (result.length >= MAX_FRAMES) break
+    const match = line.match(/^\s+at\s+.*?\/((?:apps\/api\/src|src\/domain|src\/application)\/[a-zA-Z0-9_/-]{1,180}\.[jt]s:\d{1,7}:\d{1,7}|apps\/api\/track-validator\.mjs:\d{1,7}:\d{1,7})\)?$/)
+    if (match?.[1] && SOURCE_FRAME.test(match[1])) result.push(match[1])
+  }
+  return result
+}
+
+function oneException(error: unknown) {
+  const details = serviceErrorDetails(error)
+  if (!(error instanceof Error)) return { ...details, message: 'Non-Error rejection; value omitted.', stack: [] as string[] }
+  const stack = stackFrames(error)
+  return { ...details, message: safeMessage(error.message), stack, source: stack[0] }
+}
+
+/** Bounded, allowlisted telemetry only; never serialize the exception or request. */
+export function backendExceptionDetails(error: unknown) {
+  const details = oneException(error)
+  const causes: ReturnType<typeof oneException>[] = []
+  const seen = new Set<unknown>([error])
+  let cause = error instanceof Error ? error.cause : undefined
+  while (cause !== undefined && !seen.has(cause) && causes.length < MAX_CAUSES) {
+    seen.add(cause)
+    causes.push(oneException(cause))
+    cause = cause instanceof Error ? cause.cause : undefined
+  }
+  return { ...details, ...(causes.length ? { causes } : {}) }
+}
+
+function readRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function decodeDiagnostic(value: unknown) {
+  const row = readRecord(value)
+  if (!row || typeof row.message !== 'string' || !Array.isArray(row.stack)) return undefined
+  const details = serviceErrorDetails({ name: row.errorType, status: row.status, substatus: row.substatus, activityId: row.activityId })
+  const stack: string[] = row.stack.slice(0, MAX_FRAMES).filter((frame): frame is string => typeof frame === 'string' && SOURCE_FRAME.test(frame))
+  return { ...details, message: safeMessage(row.message), stack, source: stack[0] }
+}
+
+/** Telemetry is untrusted input: re-project only normalized fields, not the original log. */
+export function decodeBackendExceptionEvidence(value: unknown) {
+  if (typeof value !== 'string' || !value || value.length > MAX_DIAGNOSTIC_CHARS) return undefined
+  let parsed: unknown
+  try { parsed = JSON.parse(value) } catch { return undefined }
+  const row = readRecord(parsed)
+  const details = decodeDiagnostic(row)
+  if (!row || !details) return undefined
+  const causes = Array.isArray(row.causes) ? row.causes.slice(0, MAX_CAUSES).map(decodeDiagnostic).filter(cause => cause !== undefined) : []
+  return { ...details, ...(causes.length ? { causes } : {}) }
+}
+
+export function backendExceptionRecord<T extends ReturnType<typeof backendExceptionDetails>>(details: T): string {
+  return BACKEND_EXCEPTION_MARKER + JSON.stringify(details)
+}
+
+export function logBackendException(context: InvocationContext, operation: string, error: unknown, action?: string): void {
+  context.error(operation, backendExceptionRecord({ ...backendExceptionDetails(error), ...(action ? { action } : {}) }))
+}

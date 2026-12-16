@@ -151,3 +151,38 @@ it('filters incident groups without changing the overall production estimate and
     expect(panel.textContent).not.toContain(operationId)
   } finally { panel.remove() }
 })
+
+it('includes correlated exception frames and causes in the copyable bug report', async () => {
+  const reference = '12345678-1234-1234-1234-123456789abc'
+  const operationId = 'ab'.repeat(16)
+  const group = { operation: 'Career authorization', code: 500, observed: 1, estimated: 1, reference,
+    firstSeen: from, lastSeen: to, severity: 'attention' }
+  const exception = { errorType: 'TypeError', message: 'page.resources is not iterable',
+    stack: ['apps/api/src/progression/driverRaceRoutes.js:42:5'], status: 400,
+    causes: [{ errorType: 'Error', message: 'Unrecognized exception message omitted.', stack: [] }],
+    requestBody: 'private request' }
+  const feed = vi.fn().mockResolvedValue({ schemaVersion: 1, window: '24h', status: 'available', from, to,
+    evidence: { truncated: false, groups: [group] } })
+  const detail = vi.fn().mockResolvedValue({ schemaVersion: 1, reference, status: 'available', from, to,
+    evidence: { truncated: false, occurrences: [{ time: to, samples: 1, operationId, exception }] } })
+  const panel = createIncidentFeed(feed, () => true, undefined, detail)
+  document.body.append(panel)
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  try {
+    await vi.waitFor(() => expect(panel.textContent).toContain('Career authorization'))
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-incident-occurrences"]')?.click()
+    await vi.waitFor(() => expect(panel.textContent).toContain('driverRaceRoutes.js:42:5'))
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-incident-copy"]')?.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const payload = JSON.parse(String(writeText.mock.calls[0]?.[0]))
+    expect(payload.occurrences[0]).toMatchObject({ operationId, exception: { errorType: 'TypeError',
+      stack: ['apps/api/src/progression/driverRaceRoutes.js:42:5'], causes: [{ errorType: 'Error' }] } })
+    expect(JSON.stringify(payload)).not.toContain('private request')
+  } finally {
+    panel.remove()
+    if (previous) Object.defineProperty(navigator, 'clipboard', previous)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})

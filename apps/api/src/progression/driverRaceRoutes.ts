@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
@@ -85,7 +86,7 @@ export function driverRaceHandler(action: Action) {
       return response(HTTP_STATUS.ok, result, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Career race request failed', error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Career race request failed', error)
       logOperationFailure(context, action === 'start' ? 'authorization' : action, error)
       return response(HTTP_STATUS.internalServerError, { error: 'Career race unavailable.' }, origin)
     }

@@ -1,3 +1,4 @@
+import { logBackendException } from './infrastructure/backendException.js'
 import { HTTP_STATUS } from './http/httpStatus.js'
 import './admin/adminPlayersRoutes.js'
 import './admin/races/adminRaceRoutes.js'
@@ -135,7 +136,7 @@ export function handler(action: Action) {
       return response(HTTP_STATUS.ok, progressionResponse(userId, progress, transaction, now, featured), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
+      logBackendException(context, 'Track Forge progression failed', error)
       return response(HTTP_STATUS.internalServerError, { error: 'Track Forge progression unavailable.' }, origin)
     }
   }
@@ -161,7 +162,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
       inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Track Forge authentication failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Track Forge authentication failed', error)
     return response(HTTP_STATUS.internalServerError, { error: 'Track Forge authentication unavailable.' }, origin)
   }
 }
@@ -175,8 +176,7 @@ export async function connectivityHandler(_request: HttpRequest, context: Invoca
     await checkPlayersConnectivity(getConfig())
     return response(HTTP_STATUS.ok, { cosmos: 'ok' })
   } catch (error) {
-    context.error('Track Forge Cosmos metadata probe failed', error instanceof Error ? error.name : 'Unknown error',
-      typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '')
+    logBackendException(context, 'Track Forge Cosmos metadata probe failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable' })
   }
 }
@@ -192,7 +192,7 @@ export async function itemConnectivityHandler(request: HttpRequest, context: Inv
     await checkItemConnectivity(getConfig())
     return response(HTTP_STATUS.ok, { cosmos: 'ok', itemLifecycle: 'ok', containers: itemConnectivityContainers() })
   } catch (error) {
-    context.error('Track Forge synthetic item probe failed', error instanceof Error ? error.message : 'Unknown error')
+    logBackendException(context, 'Track Forge synthetic item probe failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
   }
 }

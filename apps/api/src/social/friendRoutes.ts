@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { friendAction, relationshipId } from '../../../../src/domain/progression/friends.js'
@@ -21,7 +22,7 @@ export async function friendsHandler(request: HttpRequest, context: InvocationCo
     return await dispatchFriendAction(config, owner, body, now, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Friends unavailable', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Friends unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Friends unavailable.' }, origin)
   }
 }

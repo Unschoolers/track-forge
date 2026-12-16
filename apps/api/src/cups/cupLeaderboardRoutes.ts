@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { matchesRemoteCupGhostRevisions } from '../../../../src/domain/race/cupPractice.js'
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
@@ -323,7 +324,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     return await serveCupRequest(store, request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Cup leaderboard unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup leaderboard unavailable.' }, origin)
   }
 }

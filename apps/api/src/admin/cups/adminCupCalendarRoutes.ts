@@ -1,3 +1,4 @@
+import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
@@ -48,7 +49,7 @@ export async function adminCupCalendarHandler(request: HttpRequest, context: Inv
     return response(HTTP_STATUS.ok, await readAdminCupCalendar(getConfig(), Date.now()), origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Cup calendar unavailable', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Cup calendar unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup calendar unavailable. Retry.' }, origin)
   }
 }

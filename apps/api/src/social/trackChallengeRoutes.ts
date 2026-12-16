@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS } from '../../../../src/domain/community/publicContentPolicy.js'
@@ -69,7 +70,7 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
     return response(HTTP_STATUS.ok, { accepted: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Track challenge failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Track challenge failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Track challenge unavailable.' }, origin)
   }
 }

@@ -1,3 +1,4 @@
+import { backendExceptionDetails, backendExceptionRecord, logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
@@ -40,15 +41,9 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
 }
 
 function logMarketplaceFailure(context: InvocationContext, action: MarketplaceAction, request: HttpRequest, error: unknown): void {
-  const detail = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
-  // Do not log request bodies, credentials, search text or document IDs.
-  context.error('Public track marketplace request failed', {
-    action, sort: action === 'list' && request.query.get('sort') === 'top' ? 'top' : undefined,
-    name: error instanceof Error ? error.name : 'Unknown error',
-    status: typeof detail.statusCode === 'number' ? detail.statusCode : typeof detail.code === 'number' ? detail.code : undefined,
-    substatus: typeof detail.substatus === 'number' ? detail.substatus : undefined,
-    activityId: typeof detail.activityId === 'string' && /^[a-f0-9-]{36}$/i.test(detail.activityId) ? detail.activityId : undefined,
-  })
+  // Only fixed actions and the reviewed sort value; no request content.
+  const sort = action === 'list' && request.query.get('sort') === 'top' ? 'top' : undefined
+  context.error('Public track marketplace request failed', backendExceptionRecord({ ...backendExceptionDetails(error), ...{ action, sort } }))
 }
 
 type MarketplaceSafety = ReturnType<typeof cosmosPublicContentSafety>
@@ -193,7 +188,7 @@ export async function communityReviewHandler(request: HttpRequest, context: Invo
     return await reviewCommunityReport(config, body)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message })
-    context.error('Community moderation operation failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Community moderation operation failed', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Community moderation is unavailable.' })
   }
 }

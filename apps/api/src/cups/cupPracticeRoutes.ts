@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { MAX_WEEKLY_GHOST_JSON } from '../../../../src/domain/race/weeklyCupGhost.js'
@@ -36,7 +37,7 @@ export async function cupPracticeHandler(request: HttpRequest, context: Invocati
     return response(HTTP_STATUS.ok, await practiceAction(config, body, Date.now()), origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Private Cup practice unavailable', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Private Cup practice unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Private Cup practice unavailable.' }, origin)
   }
 }

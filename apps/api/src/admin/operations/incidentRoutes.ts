@@ -24,7 +24,7 @@ export function createIncidentHandlers(reader: IncidentReader) {
       const cached = body.cursor === undefined ? snapshots.cached(owner, filters) : snapshots.next(owner, filters, body.cursor)
       if (cached) return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...cached.scope, status: 'available', evidence: cached.evidence }, origin)
       const scope = incidentScope(filters.window, Date.now())
-      const result = await reader.read(scope)
+      const result = await reader.read(scope, context)
       if (result.status === 'unavailable') {
         context.warn('Admin incident observations unavailable', result.reason)
         return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...scope, ...result }, origin)
@@ -41,7 +41,7 @@ export function createIncidentHandlers(reader: IncidentReader) {
       if (Object.keys(body).length !== 1) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid incident detail request.')
       const reference = readReference(body.reference)
       const { scope, group } = snapshots.detail(monitoringOwner(request.headers.get('authorization')), reference)
-      const result = await reader.detail?.(scope, group) ?? unavailable
+      const result = await reader.detail?.(scope, group, context) ?? unavailable
       if (result.status === 'unavailable') context.warn('Admin incident detail unavailable', result.reason)
       return response(HTTP_STATUS.ok, { schemaVersion: 1, reference, ...scope, ...result, azureView: configuredAzureView() }, origin)
     },
@@ -57,7 +57,7 @@ export function createIncidentHandlers(reader: IncidentReader) {
       const cached = metricsCache.get(owner)
       if (cached && now - cached.checkedAt < METRICS_CACHE_MS) return response(HTTP_STATUS.ok, cached.result, origin)
       const scope = incidentScope('24h', now)
-      const result = await reader.metrics?.(scope) ?? unavailable
+      const result = await reader.metrics?.(scope, context) ?? unavailable
       const payload = { schemaVersion: 1, ...scope, ...result }
       if (result.status === 'available') {
         if (metricsCache.size >= MAX_METRICS_CONTEXTS) metricsCache.clear()

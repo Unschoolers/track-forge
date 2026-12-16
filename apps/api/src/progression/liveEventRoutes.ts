@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { CLAIM_GRACE_MS, eventEndsAt } from '../../../../src/domain/progression/liveChallenge.js'
@@ -46,7 +47,7 @@ export async function liveEventClaimHandler(request: HttpRequest, context: Invoc
     return await claimEvent(request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-    context.error('Track Forge live event claim failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Track Forge live event claim failed', error)
     return response(HTTP_STATUS.internalServerError, { error: 'Track Forge live event claim unavailable.' }, origin)
   }
 }

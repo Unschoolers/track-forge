@@ -1,3 +1,4 @@
+import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { getConfig } from '../infrastructure/config.js'
@@ -16,7 +17,7 @@ export async function paintWalletAuditHandler(request: HttpRequest, context: Inv
     return audit ? response(HTTP_STATUS.ok, audit) : response(HTTP_STATUS.notFound, { error: 'No migrated paint wallet.' })
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message })
-    context.error('Paint wallet audit failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Paint wallet audit failed', error)
     return response(HTTP_STATUS.internalServerError, { error: 'Paint wallet audit unavailable.' })
   }
 }
@@ -37,7 +38,7 @@ export async function paintEconomyHandler(request: HttpRequest, context: Invocat
     return response(HTTP_STATUS.ok, { from, to, ...(await paintEconomyPage(getConfig(), from, to, cursor)) })
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message })
-    context.error('Paint economy analytics failed', error instanceof Error ? error.name : 'Unknown error')
+    logBackendException(context, 'Paint economy analytics failed', error)
     return response(HTTP_STATUS.internalServerError, { error: 'Paint economy analytics unavailable.' })
   }
 }

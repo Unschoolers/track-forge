@@ -45,7 +45,9 @@ it('separates definitive proof rejection from infrastructure failure', async () 
   expect(await handler(request(JSON.stringify(input)), ctx)).toMatchObject({
     status: 503, jsonBody: { error: 'Race verification temporarily unavailable.' },
   })
-  expect(ctx.error).toHaveBeenCalledWith('Isolated replay verification failed', 'Error')
+  expect(ctx.error).toHaveBeenCalledWith('Isolated replay verification failed', expect.stringMatching(/^TF_BACKEND_EXCEPTION_V1 .*"errorType":"Error"/))
+  expect(ctx.error).toHaveBeenCalledWith('TF_OPERATION_FAILURE_V1 request service-error')
+  expect(JSON.stringify(vi.mocked(ctx.error).mock.calls)).not.toContain('secret track data')
   expect(verify).toHaveBeenCalledWith(input)
 })
 
