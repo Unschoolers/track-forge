@@ -1,23 +1,37 @@
-.admin-technical { min-width: 0; }
-.admin-technical-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
-.admin-technical-toggle { display: flex; align-items: center; gap: .5rem; min-height: 44px; cursor: pointer; }
+.admin-technical { display: grid; min-width: 0; gap: 1rem; }
+.admin-diagnostic-heading { min-width: 0; }
+.admin-diagnostic-heading h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); letter-spacing: -.04em; }
+.admin-diagnostic-heading .admin-muted { font-size: .8rem; }
+.admin-diagnostics-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.admin-diagnostics-metrics .admin-metric { background: var(--color-panel); border-radius: var(--radius-md); padding: .65rem .5rem; min-width: 0; overflow-wrap: anywhere; }
+.admin-diagnostics-metrics strong { font-size: clamp(1.05rem, 4vw, 1.65rem); letter-spacing: -.035em; }
+.admin-diagnostics-metrics span { font-size: .74rem; }
+.admin-technical-toggle { display: inline-flex; align-items: center; gap: .55rem; min-height: 44px; justify-self: start; cursor: pointer; font-size: .85rem; margin-bottom: .3rem; }
 .admin-technical-toggle input { accent-color: var(--tf-accent); }
-.admin-technical-controls button { min-height: 44px; max-width: 100%; white-space: normal; }
-.admin-technical-content { display: grid; gap: 1rem; margin-block: .75rem; }
 .admin-technical-group { min-width: 0; }
-.admin-technical-quest-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .6rem; }
-.admin-technical-quest h4 { margin: 0; font-size: 1rem; }
-.admin-technical-quest .admin-muted { font-size: .8rem; }
-.admin-technical-empty { color: var(--color-muted); }
-.admin-technical-collection { border-top: 1px solid var(--color-line); }
+.admin .admin-technical-collection { padding: .2rem .7rem; }
 .admin-technical-nested { min-width: 0; border-bottom: 1px solid var(--color-line); }
+.admin-technical-nested:last-child { border-bottom: 0; }
 .admin-technical-nested > summary { overflow-wrap: anywhere; font-size: .88rem; }
-.admin-technical-nested-body { min-width: 0; padding: 0 .25rem .5rem; overflow-wrap: anywhere; }
-.admin-technical .admin-player-fields {
-  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: baseline;
-  gap: .35rem .75rem; margin: .4rem 0;
-}
+.admin-diagnostic-row { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) minmax(0, max-content) .65rem; align-items: center; gap: .55rem; list-style: none; }
+.admin-diagnostic-row::-webkit-details-marker { display: none; }
+.admin-diagnostic-row::after { content: ''; width: .4rem; height: .4rem; border-top: 1px solid currentColor; border-right: 1px solid currentColor; transform: rotate(45deg); }
+.admin-technical-nested[open] > .admin-diagnostic-row::after { transform: rotate(135deg); }
+.admin-diagnostic-label { font-weight: 600; }
+.admin-diagnostic-value { color: var(--color-muted); font-size: .78rem; text-align: right; max-width: 8rem; }
+.admin-diagnostic-icon { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: var(--radius-md); background: var(--color-panel-raised); color: var(--tf-muted); }
+.admin-diagnostic-icon svg, .admin-technical-actions svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.admin-technical-nested-body { min-width: 0; padding: 0 .25rem .65rem; overflow-wrap: anywhere; }
+.admin-technical .admin-player-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: baseline; gap: .35rem .75rem; margin: .4rem 0; }
 .admin-technical .admin-player-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .admin-technical .admin-player-fields dt { min-width: 0; overflow-wrap: anywhere; }
 .admin-technical .admin-player-fields dd:has(> :is(dl, ul, button)) { grid-column: 1 / -1; padding-inline-start: .6rem; border-inline-start: 1px solid var(--color-line); }
+.admin-technical-advanced { min-width: 0; border-top: 1px solid var(--color-line); border-bottom: 1px solid var(--color-line); }
+.admin-technical-advanced > summary { font-weight: 600; }
 .admin-technical-raw { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; }
+.admin-technical-actions { display: grid; gap: .35rem; }
+.admin-technical-actions button { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; white-space: normal; }
+@media (max-width: 380px) {
+  .admin-diagnostic-row { grid-template-columns: 1.6rem minmax(0, 1fr) minmax(0, max-content) .5rem; gap: .35rem; }
+  .admin-diagnostic-value { max-width: 5.5rem; }
+}
