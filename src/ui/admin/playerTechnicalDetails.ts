@@ -8,22 +8,22 @@ import { readCarPaint } from './playerGarage'
 import { playerQuestActivity, setInactiveQuestsVisible } from './playerQuestActivity'
 import { appendStructuredValue } from './technicalValue'
 import { createTechnicalExport } from './playerTechnicalExport'
-import { playerRecord, validCount, type AdminPlayerData as Data } from './playerData'
+import { playerRecord, type AdminPlayerData as Data } from './playerData'
 import './playerTechnicalDetails.css'
 
 function metricStrip(progress: Data): HTMLElement {
   const driver = decodeDriverProgress(progress.driverProgress)
   const mastery = driver ? Object.values(driver.mastery) : undefined
-  const strip = createUiSurface('div', 'admin-diagnostics-metrics', 'dense')
+  const strip = createUiSurface('section', 'admin-diagnostics-metrics', 'dense')
   strip.append(adminMetric('Lifetime XP', driver?.totalXp.toLocaleString() ?? '—'),
     adminMetric('Mastery stars', mastery?.reduce((sum, track) => sum + masteryStars(track), 0) ?? '—'),
     adminMetric('Tracks with mastery', mastery?.length ?? '—'))
-  if (!driver) strip.setAttribute('aria-label', 'Driver progression not recorded or invalid')
+  strip.setAttribute('aria-label', driver ? 'Driver progression summary' : 'Driver progression not recorded or invalid')
   return strip
 }
 
-function quantity(count: number, noun: string): string {
-  return count === 0 ? 'None' : `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`
+function quantity(count: number, singular: string, plural = `${singular}s`): string {
+  return count === 0 ? 'None' : `${count.toLocaleString()} ${count === 1 ? singular : plural}`
 }
 
 function paintSummary(value: unknown): string {
@@ -32,7 +32,7 @@ function paintSummary(value: unknown): string {
   const cars = CAR_IDS.filter(car => Object.hasOwn(garage, car))
   const paints = cars.map(car => readCarPaint(garage[car]))
   if (paints.some(paint => !paint)) return 'Check stored data'
-  return quantity(paints.reduce((sum, paint) => sum + (paint?.owned.length ?? 0), 0), 'finish')
+  return quantity(paints.reduce((sum, paint) => sum + (paint?.owned.length ?? 0), 0), 'finish', 'finishes')
 }
 
 function outfitSummary(value: unknown): string {
@@ -70,6 +70,13 @@ function storedFields(row: CollectionRow): HTMLDetailsElement {
   return disclosure
 }
 
+function skinDescription(value: unknown): string {
+  if (value === 'owned') return 'Owned'
+  if (value === 'equipped') return 'Equipped'
+  if (value === null) return 'None'
+  return value === undefined ? 'Not recorded' : 'Check stored data'
+}
+
 function collectionRows(progress: Data): CollectionRow[] {
   const equipped = playerRecord(progress.equippedOutfits)
   const vintage = progress.vintageSkin
@@ -78,7 +85,7 @@ function collectionRows(progress: Data): CollectionRow[] {
     { label: 'Owned outfits', icon: 'outfits', value: progress.ownedOutfits, description: outfitSummary(progress.ownedOutfits) },
     { label: 'Equipped outfits', icon: 'outfits', value: equipped, description: equipped ? quantity(Object.keys(equipped).length, 'selection') : 'Not recorded' },
     { label: 'Racer cards', icon: 'cards', value: progress.racerCards, description: arraySummary(progress.racerCards, 'card') },
-    { label: 'Vintage skin', icon: 'skin', value: vintage, description: vintage === 'owned' ? 'Owned' : vintage === 'equipped' ? 'Equipped' : vintage == null ? 'Not recorded' : 'Check stored data' },
+    { label: 'Vintage skin', icon: 'skin', value: vintage, description: skinDescription(vintage) },
     { label: 'Seasonal progress', icon: 'cups', value: progress.seasonalProgress, description: arraySummary(progress.seasonalProgress, 'event') },
   ]
 }
@@ -142,10 +149,11 @@ export function playerTechnicalDetails(progress: Data): HTMLElement {
   const root = createUiSurface('section', 'admin-technical', 'dense')
   root.setAttribute('aria-label', 'Player diagnostics')
   const heading = element('div', 'admin-diagnostic-heading')
-  heading.append(element('p', 'admin-kicker', 'DRIVER TELEMETRY'), element('h2', '', 'Diagnostics'),
+  heading.append(element('p', 'admin-kicker', 'DRIVER RECORD'), element('h2', '', 'Diagnostics'),
     element('p', 'admin-muted', 'Recorded player progress · Read only'))
   const quests = playerQuestActivity(progress.quests, true)
-  root.append(heading, metricStrip(progress), questFilter(quests), quests, collection(progress), advanced(progress), copyAction(progress))
+  quests.querySelector('h3')?.after(questFilter(quests))
+  root.append(heading, metricStrip(progress), quests, collection(progress), advanced(progress), copyAction(progress))
   return root
 }
 

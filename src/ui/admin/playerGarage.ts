@@ -5,6 +5,7 @@ import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createUiSurface, element } from '@/ui/dom'
 import './playerGarage.css'
+import { playerRecord as record } from './playerData'
 
 type PlayerPaint = { owned: readonly PaintColor[]; equipped: string }
 
@@ -132,6 +133,3 @@ function paintName(value: string): string {
   return PAINT_IDS.includes(value as PaintColor) ? PAINT_COLORS[value as PaintColor].label : value
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-}

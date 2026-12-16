@@ -14,7 +14,7 @@ function periodDate(value: unknown, period: QuestPeriod): string {
   const end = new Date((value + (period === 'weekly' ? WEEK_DAYS - 1 : 0)) * DAY_MS)
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return 'Invalid period date'
   const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
-  const label = period === 'daily' ? formatter.format(start) : formatter.formatRange(start, end)
+  const label = period === 'daily' ? formatter.format(start) : `${formatter.format(start)} – ${formatter.format(end)}`
   return `${label} · UTC`
 }
 
@@ -47,6 +47,14 @@ function objectiveRow(kind: QuestKind, period: QuestPeriod, count: unknown, clai
   return row
 }
 
+function claimsSummary(claimed: readonly unknown[] | undefined, complete: number, known: boolean): string {
+  if (!claimed) return 'Reward claims not recorded'
+  const rewards = QUEST_REWARDS.filter(reward => claimed.includes(reward)).length
+  const bonus = claimed.includes('bonus') ? 'claimed' : 'not claimed'
+  if (known && complete === QUEST_KINDS.length && !claimed.includes('bonus')) return `${rewards} rewards claimed · Bonus earned, unclaimed`
+  return `${rewards} rewards claimed · Bonus ${bonus}`
+}
+
 function questPeriod(value: unknown, period: QuestPeriod): HTMLElement {
   const card = createUiSurface('article', 'admin-player-quest-period admin-case', 'dense')
   const heading = element('div', 'admin-quest-period-heading')
@@ -64,7 +72,8 @@ function questPeriod(value: unknown, period: QuestPeriod): HTMLElement {
   const claimed = Array.isArray(data?.claimed) ? data.claimed : undefined
   const complete = QUEST_KINDS.filter(kind => counts[kind] === QUEST_RULES[kind][period].target).length
   const known = QUEST_KINDS.every(kind => validCount(counts[kind]) && counts[kind] <= QUEST_RULES[kind][period].target)
-  const score = element('strong', 'admin-quest-score', known ? `${complete}/${QUEST_KINDS.length}` : `${complete} confirmed`)
+  const score = element('strong', 'admin-quest-score', known ? `${complete}/${QUEST_KINDS.length}` : `${complete}/?`)
+  score.setAttribute('aria-label', known ? `${complete} of ${QUEST_KINDS.length} objectives complete` : `${complete} confirmed; some counts unavailable or invalid`)
   heading.append(score)
   const rows = element('div', 'admin-quest-objectives')
   for (const kind of QUEST_KINDS) rows.append(objectiveRow(kind, period, counts[kind], claimed?.includes(kind)))
@@ -72,9 +81,7 @@ function questPeriod(value: unknown, period: QuestPeriod): HTMLElement {
   const empty = element('p', 'admin-technical-empty', inactive === QUEST_KINDS.length ? 'No activity recorded' : `${inactive} inactive objectives hidden`)
   empty.dataset.inactiveSummary = 'true'
   empty.hidden = inactive === 0
-  const footer = element('p', 'admin-muted admin-quest-claims', claimed
-    ? `${QUEST_REWARDS.filter(reward => claimed.includes(reward)).length} rewards claimed · Bonus ${claimed.includes('bonus') ? 'claimed' : known && complete === QUEST_KINDS.length ? 'earned, unclaimed' : 'not claimed'}`
-    : 'Reward claims not recorded')
+  const footer = element('p', 'admin-muted admin-quest-claims', claimsSummary(claimed, complete, known))
   card.append(rows, empty, footer)
   return card
 }
