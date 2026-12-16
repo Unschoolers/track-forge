@@ -2,6 +2,7 @@ import type { ApiConfig } from '../../infrastructure/config.js'
 import type { CupDraft } from './adminCupDrafts.js'
 import { readCupDraft } from './adminCupDrafts.js'
 import { previewCupPublication } from './adminCupPublicationPreview.js'
+import { readDraftCertification } from './adminCupCertification.js'
 import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from './adminCupPublication.js'
 import { renamePublishedCup } from '../../cups/weeklyCupManifestStore.js'
@@ -14,8 +15,9 @@ export async function adminPublicationReadiness(config: ApiConfig, draft: CupDra
   const releasePolicy = preview.configuration.snapshot.roundSettings ? cupRoundRulesReleasePolicy() : cupPublicationReleasePolicy()
   const practiceRecorded = receipt?.revision === preview.configuration.revision && receipt.draftId === draft.id &&
     preview.rounds.every((round, index) => round.contentDigest === receipt.courseDigests[index])
+  const certification = await readDraftCertification(config, draft, { revision: preview.configuration.revision, rounds: preview.rounds })
   const eligible = preview.target.status === 'future' || preview.target.status === 'replaceable'
-  return { ...preview, releasePolicy, practiceRecorded, publicationAvailable: Boolean(releasePolicy && practiceRecorded && eligible) }
+  return { ...preview, releasePolicy, practiceRecorded, certification, publicationAvailable: Boolean(releasePolicy && certification.complete && eligible) }
 }
 
 export async function mutateCupPublication(config: ApiConfig, body: Record<string, unknown>) {

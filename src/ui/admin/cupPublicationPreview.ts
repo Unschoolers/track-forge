@@ -1,5 +1,7 @@
 import { decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
+import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
+import { formatRaceTime } from '@/ui/format'
 import { button, element, createUiSurface } from '@/ui/dom'
 
 const targetLabels = {
@@ -35,6 +37,48 @@ function decodeTarget(value: unknown) {
   return { status, expectedRevision, eligible: status === 'future' || status === 'replaceable' }
 }
 
+interface RoundCertificate {
+  readonly timeMicros: number
+  readonly verificationMs: number
+  readonly ticks: number
+  readonly proofBytes: number
+}
+function boundedInteger(value: unknown, minimum: number, maximum: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
+}
+function decodeRoundCertificate(value: unknown): RoundCertificate | null {
+  if (value === null) return null
+  if (!record(value) || !boundedInteger(value.timeMicros, 1, 300_000_000) ||
+      !boundedInteger(value.verificationMs, 0, Number.MAX_SAFE_INTEGER) ||
+      !boundedInteger(value.ticks, 1, MAX_REPLAY_TICKS) || !boundedInteger(value.proofBytes, 1, MAX_REPLAY_BYTES))
+    throw new Error('Invalid round certificate.')
+  return { timeMicros: value.timeMicros, verificationMs: value.verificationMs, ticks: value.ticks, proofBytes: value.proofBytes }
+}
+function decodeCertification(value: unknown, count: number) {
+  if (value === undefined) return { complete: false, rounds: Array<RoundCertificate | null>(count).fill(null) }
+  if (!record(value) || !Array.isArray(value.rounds) || value.rounds.length !== count ||
+      typeof value.physicsVersion !== 'string' || !/^[a-f0-9]{64}$/.test(value.physicsVersion))
+    throw new Error('Invalid Cup certification.')
+  const rounds = (value.rounds as unknown[]).map(decodeRoundCertificate)
+  const complete = rounds.length > 0 && rounds.every(Boolean)
+  if (value.complete !== complete) throw new Error('Inconsistent Cup certification.')
+  return { complete, rounds, physicsVersion: value.physicsVersion }
+}
+function appendCertification(panel: HTMLElement, certification: ReturnType<typeof decodeCertification>): void {
+  const count = certification.rounds.filter(Boolean).length
+  panel.append(element('h3', '', `Server certification · ${count}/${certification.rounds.length}`))
+  for (const [index, round] of certification.rounds.entries()) {
+    const title = `Round ${index + 1}`
+    if (!round) {
+      panel.append(element('p', 'admin-muted', `${title} · Not certified`))
+      continue
+    }
+    panel.append(element('p', '', `${title} · Verified · ${formatRaceTime(round.timeMicros / 1_000_000)}`),
+      element('p', 'admin-muted', `Verifier response ${round.verificationMs} ms · ${round.ticks}/${MAX_REPLAY_TICKS} ticks · ${Math.ceil(round.proofBytes / 1024)} KiB proof`))
+  }
+  if (certification.physicsVersion) panel.append(element('p', 'admin-muted', `Physics ${certification.physicsVersion.slice(0, 12)}`))
+}
+
 function decodePreview(value: unknown, draftId: string) {
   if (!record(value) || value.draftId !== draftId || value.practiceRequired !== true || typeof value.publicationAvailable !== 'boolean')
     throw new Error('Invalid publication preview.')
@@ -43,18 +87,20 @@ function decodePreview(value: unknown, draftId: string) {
   const target = decodeTarget(value.target)
   const policy = decodeCupPublicationPolicy(value.releasePolicy)
   const practice = value.practiceRecorded === true
-  if (value.publicationAvailable && (!policy || !practice || !target.eligible))
+  const certification = decodeCertification(value.certification, configuration.snapshot.trackIds.length)
+  if (value.publicationAvailable && (!policy || !certification.complete || !target.eligible))
     throw new Error('Invalid publication preview.')
-  return { configuration, ...target, policy, practice, available: value.publicationAvailable }
+  return { configuration, ...target, policy, practice, certification, available: value.publicationAvailable }
 }
 
 export function publicationPreview(value: unknown, draftId: string, publish?: Publish): HTMLElement {
-  const { configuration, status, expectedRevision, policy, practice, available } = decodePreview(value, draftId)
+  const { configuration, status, expectedRevision, policy, practice, certification, available } = decodePreview(value, draftId)
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   panel.append(element('h3', '', 'Publication preflight'),
     element('p', '', targetLabels[status]),
     element('p', 'admin-muted', `Validated configuration revision: ${configuration.revision.slice(0, 12)}`),
-    element('p', 'admin-muted', practice ? 'Exact-revision practice recorded.' : 'Exact-revision practice completion required.'))
+    element('p', 'admin-muted', practice ? 'Legacy practice recorded (not server-certified).' : 'Legacy practice not recorded.'))
+  appendCertification(panel, certification)
   panel.append(element('p', 'admin-muted', policy ? `Enforced release policy: ${releasePolicyLabel(policy)}` :
     'Publishing is not available until compatible minimum versions are enforced for released clients.'))
   if (available && policy && publish) {
