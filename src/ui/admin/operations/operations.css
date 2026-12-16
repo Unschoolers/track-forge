@@ -1,11 +1,148 @@
-.admin-operations-page { display: grid; gap: .75rem; min-width: 0; }
-.admin-operations-health, .admin-operations-incidents { display: grid; gap: .75rem; min-width: 0; }
-.admin-operations-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
-.admin-operations-service { display: grid; align-content: start; gap: .35rem; min-width: 0; padding-block: .65rem; border-top: 1px solid var(--color-line); overflow-wrap: anywhere; }
-.admin-operations-service .admin-muted { font-size: .85rem; line-height: 1.5; }
-.admin-operations-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
-.admin-operations-filters label { display: grid; gap: .25rem; min-width: 0; flex: 1 1 9rem; }
-.admin-operations-filters select { min-height: 44px; max-width: 100%; padding: .5rem; color: inherit; background: var(--color-bg); border: 1px solid var(--color-line); border-radius: var(--radius-md); font: inherit; }
-.admin-operations-group { display: grid; gap: .4rem; padding-block: .8rem; border-top: 1px solid var(--color-line); min-width: 0; overflow-wrap: anywhere; }
-.admin-operations-group .admin-actions { padding: 0; }
-.admin-operations-group p { font-variant-numeric: tabular-nums; }
+/* Race Control: one readable instrument, then the triage log and evidence rail.
+ * Shared Liquid Glass controls remain optical; operational evidence stays dense. */
+.admin-operations-page, .admin-operations-workspace {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  align-items: start;
+}
+.admin-operations-health, .admin-operations-incidents {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+}
+.admin-operations-page .admin-health-panel {
+  grid-template-columns: minmax(0, 1fr);
+  border-inline-start: 3px solid var(--tf-accent);
+}
+.admin-operations-page .admin-health-state {
+  min-width: 0;
+}
+.admin-operations-page .admin-health-metrics {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.admin-operations-page .admin-health-metrics strong {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.admin-operations-page .admin-health-metrics .admin-metric:last-child strong {
+  font-size: .95rem;
+  line-height: 1.35;
+}
+.admin-operations-health > .admin-kicker, .admin-operations-incidents > .admin-kicker {
+  margin: 0;
+  font-size: .7rem;
+  letter-spacing: .14em;
+}
+.admin-operations-grid {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+.admin-operations-service {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+  padding-block: .8rem;
+  border-top: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}
+.admin-operations-service-heading, .admin-incident-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .3rem .75rem;
+  min-width: 0;
+}
+.admin-operations-service-heading > strong {
+  font-size: .95rem;
+}
+.admin-operations-service .admin-muted, .admin-incident-state .admin-muted, .admin-incident-details .admin-muted {
+  font-size: .85rem;
+  line-height: 1.5;
+}
+.admin-operations-windows {
+  min-width: 0;
+  width: 100%;
+  max-width: 27rem;
+  box-sizing: border-box;
+}
+.admin-operations-windows .tf-menu-action {
+  min-height: 44px;
+  white-space: normal;
+}
+.admin-incident-state {
+  padding-block: .75rem;
+  min-width: 0;
+  border-block-start: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}
+.admin-incident-state-title {
+  display: block;
+  font-size: clamp(1.3rem, 2.5vw, 1.75rem);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+.admin-incident-state[data-tone='attention'] .admin-incident-state-title {
+  color: var(--tf-accent);
+}
+.admin-incident-list {
+  min-width: 0;
+}
+.admin-incident-list:empty {
+  display: none;
+}
+.admin-operations-group {
+  display: grid;
+  gap: .5rem;
+  padding-block: 1rem;
+  border-top: 1px solid var(--color-line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-incident-title {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.admin-incident-title h3 {
+  margin-block: 0;
+  line-height: 1.3;
+  letter-spacing: -.015em;
+}
+.admin-incident-title .admin-muted, .admin-incident-evidence .admin-muted {
+  font-size: .82rem;
+}
+.admin-incident-heading > .admin-badge {
+  flex: 0 0 auto;
+}
+.admin-incident-evidence {
+  font-variant-numeric: tabular-nums;
+}
+.admin-incident-count {
+  font-weight: 650;
+  line-height: 1.35;
+}
+.admin-incident-details {
+  border-block-start: 1px solid var(--color-line);
+}
+.admin-incident-details > summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  color: var(--color-text);
+  font-weight: 600;
+}
+@media (min-width: 1050px) {
+  .admin-operations-workspace {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  }
+  .admin-operations-page .admin-health-panel {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+  }
+  .admin-operations-page .admin-health-panel > h2 { grid-column: 1; grid-row: 1; }
+  .admin-operations-page .admin-health-state { grid-column: 1; grid-row: 2; }
+  .admin-operations-page .admin-health-metrics { grid-column: 2; grid-row: 1 / span 2; }
+  .admin-operations-page .admin-health-panel > p:last-child { grid-column: 1 / -1; }
+}
