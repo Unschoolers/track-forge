@@ -192,6 +192,16 @@
   font-size: .78rem;
   user-select: text;
 }
+.admin-exception-details {
+  margin-block-start: .5rem;
+  min-width: 0;
+}
+.admin-exception-evidence {
+  font-size: .78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .admin-azure-link {
   display: flex;
   align-items: center;
