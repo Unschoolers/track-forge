@@ -37,7 +37,7 @@ async function reconcileUserRewards(config: ReturnType<typeof getConfig>, userId
   if (!entitlements.ok) throw entitlements.error
   return {
     integrity: entitlements.value,
-    recovered: podium.value,
+    podium: podium.value,
     podiumMs: podiumDone - podiumStarted,
     entitlementsMs: finished - podiumDone,
   }
@@ -59,8 +59,12 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
         const authenticated = performance.now()
         const reconciliation = await reconcileUserRewards(config, userId, now, context)
         const finished = performance.now()
+        const { podium } = reconciliation
+        const cupFinalization = podium.finalizingWeeks.length || podium.more
+          ? { weeks: podium.finalizingWeeks, more: podium.more } : undefined
         const reply = response(HTTP_STATUS.ok, { ...reconciliation.integrity,
-          recovered: reconciliation.integrity.recovered + reconciliation.recovered }, origin)
+          recovered: reconciliation.integrity.recovered + podium.recovered,
+          ...(cupFinalization ? { cupFinalization } : {}) }, origin)
         const timing = [
           ['reward-auth', authenticated - started],
           ['reward-podium', reconciliation.podiumMs],
