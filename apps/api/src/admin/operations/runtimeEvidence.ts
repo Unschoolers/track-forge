@@ -34,6 +34,7 @@ let platformErrors = exceptions
 | project time = timestamp, category = "platform", route = "", timer = "", code = int(null), operationId = operation_Id,
     samples = tolong(coalesce(itemCount, 1)), diagnostic = "", hostType;
 union applicationErrors, platformErrors
+| project time, category, route, timer, code, operationId, samples, diagnostic, hostType
 | order by time desc
 | take ${LIMIT + 1}`
 }
