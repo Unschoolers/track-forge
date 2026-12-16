@@ -5,9 +5,10 @@ import { createDependencyHealth, serviceRow } from './dependencyHealth'
 import { createIncidentFeed } from './incidentFeed'
 import { createProductionStatus } from './productionStatus'
 import { createServiceObservations } from './serviceObservations'
+import { createCupVerificationRecovery } from './cupVerificationRecovery'
 
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
-type OperationsRequest = (route: 'operations/health' | 'incidents/list' | 'incidents/detail' | 'operations/metrics' | 'incidents/runtime' | 'incidents/tracking', body: Record<string, unknown>) => Promise<unknown>
+type OperationsRequest = (route: 'operations/cup-verification' | 'operations/health' | 'incidents/list' | 'incidents/detail' | 'operations/metrics' | 'incidents/runtime' | 'incidents/tracking', body: Record<string, unknown>) => Promise<unknown>
 
 export function createOperationsPanel(request: Request, isCurrent: () => boolean, operationsRequest: OperationsRequest) {
   const panel = element('div', 'admin-operations-page')
@@ -26,7 +27,8 @@ export function createOperationsPanel(request: Request, isCurrent: () => boolean
   const workspace = element('div', 'admin-operations-workspace')
   const checks = element('div', 'admin-operations-checks')
   checks.append(createDependencyHealth(() => operationsRequest('operations/health', {}), isCurrent, production.setStorage, apiRow),
-    createServiceObservations(body => operationsRequest('operations/metrics', body), isCurrent))
+    createServiceObservations(body => operationsRequest('operations/metrics', body), isCurrent),
+    createCupVerificationRecovery(body => operationsRequest('operations/cup-verification', body), isCurrent))
   workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents,
     body => operationsRequest('incidents/detail', body), body => operationsRequest('incidents/tracking', body)), checks)
   panel.append(production.element, workspace, createRuntimeEvidence(body => operationsRequest('incidents/runtime', body), isCurrent), diagnostics)
