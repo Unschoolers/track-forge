@@ -34,9 +34,9 @@ function serviceRow(title: string, status: string, explanation: string, tone: 'n
 
 function unavailableServices() {
   return [
-    serviceRow('Race verification', 'Unknown', 'No verified monitoring source.', 'neutral'),
-    serviceRow('Rewards & Cup reconciliation', 'Unknown', 'No verified monitoring source.', 'neutral'),
-    serviceRow('Authentication & cloud sync', 'Unknown', 'No verified monitoring source.', 'neutral'),
+    serviceRow('Race verification', 'Unknown', 'No dependency-specific health observation.', 'neutral'),
+    serviceRow('Rewards & Cup reconciliation', 'Unknown', 'No dependency-specific health observation.', 'neutral'),
+    serviceRow('Authentication & cloud sync', 'Unknown', 'No dependency-specific health observation.', 'neutral'),
   ]
 }
 
@@ -51,7 +51,7 @@ export function createDependencyHealth(request: () => Promise<unknown>, isCurren
     try {
       const data = decodeDependencies(await request())
       if (!isCurrent()) return
-      state.textContent = `Updated ${data.updated} · Monitoring unavailable`
+      state.textContent = `Updated ${data.updated} · Dependency observations only`
       const metadata = data.metadataAvailable ? 'Metadata reachable' : 'Probe unavailable'
       grid.replaceChildren(serviceRow('Cosmos DB', metadata,
         `Players container metadata · ${data.checked}. Does not verify item operations or other containers.`,
