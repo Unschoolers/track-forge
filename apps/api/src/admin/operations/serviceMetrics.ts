@@ -1,10 +1,8 @@
-import { INCIDENT_OPERATIONS, type IncidentScope } from './incidentQuery.js'
+import { applicationInsightsRequests, INCIDENT_OPERATIONS, type IncidentScope } from './incidentQuery.js'
 
 export function serviceMetricsQuery(scope: IncidentScope) {
   const routes = Object.keys(INCIDENT_OPERATIONS).map(route => `'${route}'`).join(', ')
-  return `AppRequests
-| where TimeGenerated >= datetime(${scope.from}) and TimeGenerated < datetime(${scope.to})
-| extend route = tolower(tostring(parse_url(Url).Path)), code = toint(ResultCode)
+  return `${applicationInsightsRequests(scope)}
 | where route in (${routes}) and isnotnull(code)
 | summarize observed = count(), estimated = sum(coalesce(ItemCount, 1)),
     failures = countif(code == 429 or code between (500 .. 599)),
