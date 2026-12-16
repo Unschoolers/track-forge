@@ -1,7 +1,7 @@
-import { applicationInsightsRequests, INCIDENT_OPERATIONS, type IncidentScope } from './incidentQuery.js'
+import { applicationInsightsRequests, incidentOperations, incidentOperationLabel, type IncidentScope } from './incidentQuery.js'
 
 export function serviceMetricsQuery(scope: IncidentScope) {
-  const routes = Object.keys(INCIDENT_OPERATIONS).map(route => `'${route}'`).join(', ')
+  const routes = Object.keys(incidentOperations()).map(route => `'${route}'`).join(', ')
   return `${applicationInsightsRequests(scope)}
 | where route in (${routes}) and isnotnull(code)
 | summarize observed = count(), estimated = sum(coalesce(ItemCount, 1)),
@@ -23,18 +23,19 @@ function duration(value: unknown): number | undefined {
 function decodeMetric(row: unknown) {
   if (!Array.isArray(row) || row.length !== 9) throw new Error('Invalid service metric.')
   const [route, observed, estimated, failures, estimatedFailures, latencySamples, p50, p95, lastSeen]: unknown[] = row
-  if (typeof route !== 'string' || !Object.hasOwn(INCIDENT_OPERATIONS, route) ||
+  const operation = incidentOperationLabel(route)
+  if (!operation ||
     !integer(observed) || !integer(estimated) || !integer(failures) || !integer(estimatedFailures) ||
     !integer(latencySamples) || typeof lastSeen !== 'string' || !Number.isFinite(Date.parse(lastSeen))) {
     throw new Error('Invalid service evidence.')
   }
   if (!observed || estimated < observed || failures > observed || estimatedFailures > estimated ||
     estimatedFailures < failures || latencySamples > observed) throw new Error('Inconsistent service evidence.')
-  return { operation: INCIDENT_OPERATIONS[route as keyof typeof INCIDENT_OPERATIONS], observed, estimated, failures, estimatedFailures,
+  return { operation, observed, estimated, failures, estimatedFailures,
     latencySamples, p50: duration(p50), p95: duration(p95), lastSeen }
 }
 
 export function decodeServiceMetrics(rows: unknown) {
-  if (!Array.isArray(rows) || rows.length > Object.keys(INCIDENT_OPERATIONS).length) throw new Error('Invalid metrics response.')
+  if (!Array.isArray(rows) || rows.length > Object.keys(incidentOperations()).length) throw new Error('Invalid metrics response.')
   return rows.map(decodeMetric)
 }

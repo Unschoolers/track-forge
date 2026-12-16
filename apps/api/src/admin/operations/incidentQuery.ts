@@ -1,9 +1,11 @@
+import { registeredHttpRoutes } from '../../infrastructure/httpRouteRegistry.js'
 import { decodeBackendExceptionEvidence, MAX_DIAGNOSTIC_CHARS, BACKEND_EXCEPTION_MARKER } from '../../infrastructure/backendException.js'
 import { HttpError } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 
 export const INCIDENT_WINDOWS = { '24h': 24, '7d': 168, '30d': 720 } as const
-export const INCIDENT_OPERATIONS = {
+// Friendly historical labels are optional; registration is the source of coverage.
+const HISTORICAL_OPERATION_LABELS = {
   '/api/trackforge/rewards/reconcile': 'Reward reconciliation',
   '/api/trackforge/rewards': 'Reward acceptance',
   '/api/trackforge/driver-start': 'Career authorization',
@@ -74,7 +76,14 @@ export const INCIDENT_OPERATIONS = {
   '/api/trackforge/migrations/{id}': 'Database migration batch',
 } as const
 export type IncidentWindow = keyof typeof INCIDENT_WINDOWS
-export type IncidentOperation = keyof typeof INCIDENT_OPERATIONS
+export function incidentOperations(): Readonly<Record<string, string>> {
+  return { ...Object.fromEntries(registeredHttpRoutes().map(route => [route, route])), ...HISTORICAL_OPERATION_LABELS }
+}
+
+export function incidentOperationLabel(route: unknown): string | undefined {
+  const operations = incidentOperations()
+  return typeof route === 'string' && Object.hasOwn(operations, route) ? operations[route] : undefined
+}
 export const PAGE_LIMIT = 25
 export const SNAPSHOT_LIMIT = 250
 export const DETAIL_LIMIT = 50
@@ -104,9 +113,13 @@ export type IncidentScope = ReturnType<typeof incidentScope>
 function literals(values: readonly string[]) { return values.map(value => `'${value}'`).join(', ') }
 
 function routeNormalization(): string {
-  const templates = Object.keys(INCIDENT_OPERATIONS).filter(route => route.includes('{id}'))
-  const branches = templates.map(route => `route matches regex @"^${route.replace('{id}', '[^/]+')}$", '${route}'`)
-  return `case(${branches.join(', ')}, route)`
+  const routes = Object.keys(incidentOperations())
+  const exact = routes.filter(route => !route.includes('{id}'))
+  const templates = routes.filter(route => route.includes('{id}'))
+    .sort((a, b) => b.replaceAll('{id}', '').length - a.replaceAll('{id}', '').length)
+  const branches = templates.map(route => `route matches regex @"^${route.replaceAll('{id}', '[^/]+')}$", '${route}'`)
+  // A registered literal path must win over a parameterized path.
+  return `case(route in (${literals(exact)}), route, ${branches.join(', ')}, route)`
 }
 
 /** Application Insights component-scoped queries use the app schema, not workspace tables.
@@ -135,7 +148,7 @@ function requests(scope: IncidentScope) {
 | project OperationId, requestId = ParentId, stage = iff(array_length(stages) == 1, tostring(stages[0]), "unknown"),
     reason = iff(array_length(reasons) == 1, tostring(reasons[0]), "unknown");
 ${applicationInsightsRequests(scope)}
-| where route in (${literals(Object.keys(INCIDENT_OPERATIONS))})
+| where route in (${literals(Object.keys(incidentOperations()))})
 | where code == ${HTTP_THROTTLED} or code between (${HTTP_SERVER_ERROR_MIN} .. ${HTTP_SERVER_ERROR_MAX})
 | extend requestId = Id
 | join kind=leftouter markers on OperationId, requestId
@@ -158,10 +171,6 @@ export function validTime(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
 }
 
-function incidentOperation(value: unknown): value is IncidentOperation {
-  return typeof value === 'string' && Object.hasOwn(INCIDENT_OPERATIONS, value)
-}
-
 function validCode(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) &&
     (value === HTTP_THROTTLED || (value >= HTTP_SERVER_ERROR_MIN && value <= HTTP_SERVER_ERROR_MAX))
@@ -178,11 +187,12 @@ function reasonOf(value: unknown): Reason {
 export function decodeIncidentRow(value: unknown) {
   if (!Array.isArray(value) || (value.length !== 6 && value.length !== 8)) throw new Error('Invalid incident row.')
   const [route, code, observed, estimated, firstSeen, lastSeen, stage, reason]: unknown[] = value
-  if (!incidentOperation(route) || !validCode(code) || !validCount(observed) || !validCount(estimated) ||
+  const operation = incidentOperationLabel(route)
+  if (typeof route !== 'string' || !operation || !validCode(code) || !validCount(observed) || !validCount(estimated) ||
     estimated < observed || !validTime(firstSeen) || !validTime(lastSeen) || Date.parse(firstSeen) > Date.parse(lastSeen)) {
     throw new Error('Invalid incident evidence.')
   }
-  return { route, operation: INCIDENT_OPERATIONS[route], code, observed, estimated, firstSeen, lastSeen,
+  return { route, operation, code, observed, estimated, firstSeen, lastSeen,
     stage: stageOf(stage), reason: reasonOf(reason), severity: 'attention' as const }
 }
 
@@ -194,7 +204,7 @@ export function decodeIncidentRows(rows: unknown) {
 }
 
 export function incidentDetailQuery(scope: IncidentScope, group: IncidentGroup) {
-  if (!incidentOperation(group.route) || !validCode(group.code)) throw new Error('Invalid group reference.')
+  if (!incidentOperationLabel(group.route) || !validCode(group.code)) throw new Error('Invalid group reference.')
   return `let diagnostics = traces
 | where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
 | where message contains "${BACKEND_EXCEPTION_MARKER}"

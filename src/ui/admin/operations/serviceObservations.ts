@@ -10,7 +10,7 @@ const SERVICES = [
   ['Authentication', ['Authentication', 'Authentication exchange', 'Authentication refresh', 'Authentication logout']],
 ] as const
 
-const METRIC_LIMIT = 80
+const METRIC_LIMIT = 250
 
 function metric(value: unknown) {
   const row = playerRecord(value)
