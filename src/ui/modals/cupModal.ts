@@ -425,18 +425,21 @@ function appendTrackLineup(context: CupDetailContext): void {
   heading.append(element('span', 'cup-lineup-count', editable ? `${lineup.length} of ${MAX_CUP_ROUNDS} rounds` : `${lineup.length} rounds`))
   const list = element('ol', 'cup-track-list')
   list.setAttribute('aria-label', 'Cup track order')
-  if (view === 'weekly') list.classList.add('cup-weekly-lineup')
+  const weeklyLineup = view === 'weekly'
+  const readyMenu = weeklyLineup && menu?.status === 'ready' ? menu : undefined
+  const pending = readyMenu?.courseStatus === 'loading'
+  const roundSettings = readyMenu?.configuration.snapshot.roundSettings
+  if (weeklyLineup) list.classList.add('cup-weekly-lineup')
   lineup.forEach((id, index) => {
     const track = findTrack(id)
     const row = element('li', 'cup-track-row')
     const route = preview(id)
     if (route) row.append(route)
-    if (view === 'weekly') row.prepend(element('span', 'cup-round-label', `Round ${index + 1}`))
-    const pending = view === 'weekly' && menu?.status === 'ready' && menu.courseStatus === 'loading'
-    const name = element('span', 'cup-track-name', (view === 'weekly' ? '' : `${index + 1}. `) + (track?.name ?? (pending ? 'Loading course…' : 'Missing track')))
+    if (weeklyLineup) row.prepend(element('span', 'cup-round-label', `Round ${index + 1}`))
+    const name = element('span', 'cup-track-name', (weeklyLineup ? '' : `${index + 1}. `) + (track?.name ?? (pending ? 'Loading course…' : 'Missing track')))
     if (!track && !pending) name.classList.add('cup-track-missing')
     row.append(name)
-    const settings = view === 'weekly' && menu?.status === 'ready' ? menu.configuration.snapshot.roundSettings?.[index] : undefined
+    const settings = roundSettings?.[index]
     if (settings) row.append(element('small', 'cup-format-note', `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
     if (editable) row.append(cupTrackActions(actions, track?.name ?? 'track', index, lineup.length))
     list.append(row)
