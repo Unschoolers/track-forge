@@ -155,8 +155,7 @@ export class CupPracticeFlow {
         run.index++
       }
       if (!this.current(run)) return
-      this.leave()
-      this.update({ ...this.state, notice: 'All Cup rounds server-certified. Refresh Cup Studio.' })
+      this.finishCertification()
     } catch (error) {
       if (!this.current(run)) return
       this.leave()
@@ -198,8 +197,8 @@ export class CupPracticeFlow {
       cupPractice: this.certificationPresentation(run, 'racing'), notice: null })
   }
 
-  private certificationMessage(result: PracticeCertificationStatus): string {
-    if (result.status === 'verified') return `Server verified: ${(result.timeMicros / 1_000_000).toFixed(3)} s.`
+  private certificationMessage(result: PracticeCertificationStatus, finalRound = false): string {
+    if (result.status === 'verified') return finalRound ? 'All Cup rounds server-certified. Refresh Cup Studio.' : `Server verified: ${(result.timeMicros / 1_000_000).toFixed(3)} s.`
     if (result.status === 'pending') return 'Proof accepted. Open the same draft to retry verification.'
     return 'Proof rejected. Start a new certification race.'
   }
@@ -232,7 +231,7 @@ export class CupPracticeFlow {
       const verified = result.status === 'verified'
       this.update({ ...this.state, cupPractice: { ...presentation,
         status: verified ? 'complete' : result.status === 'pending' ? 'ready' : 'retry',
-        ...(verified ? { verifiedTimeMicros: result.timeMicros } : {}) }, notice: this.certificationMessage(result) })
+        ...(verified ? { verifiedTimeMicros: result.timeMicros } : {}) }, notice: this.certificationMessage(result, run.index === run.tracks.length - 1) })
     } catch (error) {
       if (this.current(run)) this.update({ ...this.state, cupPractice: presentation,
         notice: error instanceof Error ? error.message : 'Verification unavailable. Retry the same proof.' })
@@ -310,9 +309,18 @@ export class CupPracticeFlow {
       await this.submitCertification(run)
       return
     }
-    if (status !== 'complete' || run.index >= run.tracks.length - 1) return
+    if (status !== 'complete') return
+    if (run.index >= run.tracks.length - 1) {
+      this.finishCertification()
+      return
+    }
     run.index++
     await this.beginCertification(run)
+  }
+
+  private finishCertification(): void {
+    this.leave()
+    this.update({ ...this.state, notice: 'All Cup rounds server-certified. Refresh Cup Studio.' })
   }
 
   private leave(): void {

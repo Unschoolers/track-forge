@@ -55,7 +55,9 @@ export function createCupPracticeResults(state: AppSnapshot, result: RaceResult,
   status.setAttribute('role', 'status')
   frame.body.append(status)
   const nextCertifiedRound = practice.certifying && practice.status === 'complete' && practice.round < (practice.totalRounds ?? 1)
-  frame.footer.append(button(practice.status === 'complete' && !nextCertifiedRound ? 'Done' : 'Exit practice', 'exit-cup-practice', actions.exit, 'tf-menu-action'))
+  const done = practice.status === 'complete' && !nextCertifiedRound
+  const finish = done && practice.certifying ? actions.next : actions.exit
+  frame.footer.append(button(done ? 'Done' : 'Exit practice', 'exit-cup-practice', finish, 'tf-menu-action'))
   if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready'))
     frame.footer.append(button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action'))
   if (practice.status === 'ready') frame.footer.append(button(practiceNextLabel(practice),

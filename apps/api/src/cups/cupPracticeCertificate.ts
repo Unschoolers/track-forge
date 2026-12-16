@@ -42,9 +42,11 @@ export function certificateDocument(job: PracticeProofJob): PracticeCertificateD
   const receipt = submission?.receipt
   if (!submission || !receipt || receipt.verificationMs === undefined) throw new Error('Missing complete practice receipt.')
   const identity = certificateIdentity(job.draftId, job.session)
-  return { ...identity, id: certificateId(identity), kind: 'cup-practice-certificate', schemaVersion: 1, ttl: -1,
+  const certificate: PracticeCertificateDocument = { ...identity, id: certificateId(identity), kind: 'cup-practice-certificate', schemaVersion: 1, ttl: -1,
     timeMicros: receipt.timeMicros, proofHash: receipt.proofHash, verificationMs: receipt.verificationMs,
     ticks: decodeRaceProof(job.session.sessionId, submission.raw).ticks, proofBytes: Buffer.byteLength(submission.raw, 'utf8') }
+  if (!validMetrics(certificate)) throw new Error('Invalid practice certificate metrics.')
+  return certificate
 }
 function validMetrics(row: PracticeCertificate): boolean {
   return isDigest(row.proofHash) && Number.isSafeInteger(row.timeMicros) && row.timeMicros > 0 && row.timeMicros <= 300_000_000 &&

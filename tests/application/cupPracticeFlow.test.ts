@@ -121,6 +121,12 @@ it('certifies every private round using server seed and stock capture, never leg
   }
   expect(f.startProofCapture).toHaveBeenCalledTimes(tracks.length)
   expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)
+  expect(f.state().notice).toContain('All Cup rounds server-certified')
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice).toBeUndefined())
+  expect(f.state().currentTrack).toBe(original)
+  expect(f.state().overlay).toEqual({ type: 'cup' })
+  expect(f.state().notice).toContain('All Cup rounds server-certified')
 })
 
 it('recovers a durable certification before fetching or starting the original draft', async () => {

@@ -22,9 +22,16 @@ function pending(job: PracticeProofJob): boolean {
 function matchesPracticeRound(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
   return job.draftId === draftId && job.session.setup.cup?.roundIndex === session.setup.cup?.roundIndex
 }
-function reusableSession(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
+function matchesCertificateIdentity(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
   return matchesPracticeRound(job, draftId, session) && job.session.physicsVersion === session.physicsVersion &&
-    job.session.revision === session.revision && !job.submission && job.session.expiresAt > session.issuedAt
+    job.session.revision === session.revision && job.session.setup.cup?.revision === session.setup.cup?.revision
+}
+function reusableSession(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
+  if (!matchesCertificateIdentity(job, draftId, session)) return false
+  // A terminal receipt with metrics was committed atomically with its certificate.
+  // Legacy receipts without metrics still require one new certified run.
+  if (job.submission?.receipt?.verificationMs !== undefined) return true
+  return !job.submission && job.session.expiresAt > session.issuedAt
 }
 function view(job: PracticeProofJob) {
   const s = job.submission

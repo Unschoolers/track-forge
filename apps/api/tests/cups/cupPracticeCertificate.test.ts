@@ -26,3 +26,17 @@ it('retains only verified bounded evidence and rejects stale revision, physics o
   expect(() => matchPracticeCertificate(certificate, { ...identity, userId: '222' })).toThrow()
   expect(() => certificateDocument(job)).toThrow()
 })
+
+it.each([0, 300_000_001, Number.NaN])('refuses to create an unreadable certificate with time %s', timeMicros => {
+  expect(() => certificateDocument({ ...certified, submission: { ...certified.submission,
+    receipt: { ...certified.submission.receipt, timeMicros } } })).toThrow('Invalid practice certificate metrics.')
+})
+
+it('accepts the exact time ceiling and refuses invalid latency before writing', () => {
+  const identity = certificateIdentity(draftId, session)
+  const maximum = certificateDocument({ ...certified, submission: { ...certified.submission,
+    receipt: { ...certified.submission.receipt, timeMicros: 300_000_000 } } })
+  expect(matchPracticeCertificate(maximum, identity)?.timeMicros).toBe(300_000_000)
+  expect(() => certificateDocument({ ...certified, submission: { ...certified.submission,
+    receipt: { ...certified.submission.receipt, verificationMs: -1 } } })).toThrow('Invalid practice certificate metrics.')
+})
