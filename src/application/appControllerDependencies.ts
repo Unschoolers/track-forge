@@ -12,6 +12,7 @@ import type { TrackId } from '@/domain/model'
 export interface AppControllerDependencies {
   readonly nearby?: NearbyRace | undefined
   readonly lastRaceStore?: LastRaceStore
+  readonly weeklyCupMenuStorage?: KeyValueStore
   readonly cupStore?: CupStore
   readonly cloudProgress?: CloudProgressPort
   readonly careerDiagnosticStorage?: KeyValueStore
