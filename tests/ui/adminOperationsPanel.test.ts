@@ -43,3 +43,34 @@ it('does not claim health when the incident query finds nothing', async () => {
   await vi.waitFor(() => expect(panel.textContent).toContain('No matching failures observed'))
   expect(panel.textContent).toContain('does not establish service health')
 })
+
+it('switches observation windows in one tap without showing stale results', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce({ schemaVersion: 1, window: '24h', status: 'available', from, to,
+      evidence: { truncated: false, groups: [{ operation: 'Reward reconciliation', code: 503,
+        observed: 2, estimated: 2, firstSeen: from, lastSeen: to, severity: 'attention' }] } })
+    .mockResolvedValueOnce({ schemaVersion: 1, window: '7d', status: 'unavailable' })
+  const panel = createIncidentFeed(request, () => true)
+  await vi.waitFor(() => expect(panel.textContent).toContain('1 failure group observed'))
+  const control = panel.querySelector<HTMLButtonElement>('[data-action="admin-incidents-7d"]')
+  expect(control?.textContent).toBe('7 days')
+  expect(control?.getAttribute('aria-pressed')).toBe('false')
+  control?.click()
+  await vi.waitFor(() => expect(panel.textContent).toContain('Monitoring unavailable'))
+  expect(control?.getAttribute('aria-pressed')).toBe('true')
+  expect(request).toHaveBeenLastCalledWith({ window: '7d' })
+  expect(panel.textContent).not.toContain('Reward reconciliation')
+})
+
+it('uses plain language for throttling and leaves evidence in a native disclosure', async () => {
+  const panel = createIncidentFeed(vi.fn().mockResolvedValue({
+    schemaVersion: 1, window: '24h', status: 'available', from, to,
+    evidence: { truncated: true, groups: [{ operation: 'Career finish', code: 429, observed: 1,
+      estimated: 1, firstSeen: from, lastSeen: to, severity: 'attention' }] },
+  }), () => true)
+  await vi.waitFor(() => expect(panel.textContent).toContain('Request throttled'))
+  expect(panel.textContent).toContain('HTTP 429')
+  expect(panel.textContent).toContain('more results exist')
+  expect(panel.querySelector('details')?.open).toBe(false)
+  expect(panel.querySelector('summary')?.textContent).toBe('Inspect evidence')
+})
