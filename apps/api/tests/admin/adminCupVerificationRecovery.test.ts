@@ -4,14 +4,18 @@ import { adminCupVerificationRecoveryHandler } from '../../src/admin/operations/
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
 import { getConfig } from '../../src/infrastructure/config.js'
-import { cosmosPracticeProofStore } from '../../src/cups/cupPracticeProofStore.js'
+import { cosmosPracticeProofStore, newPracticeProofJob } from '../../src/cups/cupPracticeProofStore.js'
+import { createPracticeProofProcessor } from '../../src/cups/cupPracticeProof.js'
+import type { RaceProofSession } from '../../src/verification/replayVerification.js'
 import { physicsVersion } from '../../src/verification/replayVerification.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ verifyGoogleUser: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('../../src/cups/cupPracticeProof.js', () => ({ createPracticeProofProcessor: vi.fn() }))
-vi.mock('../../src/cups/cupPracticeProofStore.js', () => ({ cosmosPracticeProofStore: vi.fn() }))
+vi.mock('../../src/cups/cupPracticeProofStore.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/cupPracticeProofStore.js')>(), cosmosPracticeProofStore: vi.fn(),
+}))
 vi.mock('../../src/verification/replayVerification.js', () => ({ physicsVersion: vi.fn() }))
 
 const read = vi.fn().mockResolvedValue(null)
@@ -48,4 +52,38 @@ it('rejects arbitrary player selection and actions rather than exposing the proo
     sessionId: '11111111-1111-4111-8111-111111111111', userId: '456' }), context)).toMatchObject({ status: 400 })
   expect(await adminCupVerificationRecoveryHandler(request({ action: 'force-verify' }), context)).toMatchObject({ status: 400 })
   expect(read).not.toHaveBeenCalled()
+})
+
+it('retries only the exact accepted job through the shared processor and returns sanitized status', async () => {
+  const now = Date.now()
+  const draftId = 'b'.repeat(64)
+  const session: RaceProofSession = {
+    userId: '123', sessionId: '11111111-1111-4111-8111-111111111111',
+    trackId: 'c'.repeat(64), revision: 'd'.repeat(64), physicsVersion: 'a'.repeat(64),
+    issuedAt: now - 1000, expiresAt: now + 899_000,
+    setup: { car: 'blue', laps: 1, seed: 1, cup: {
+      attemptId: '22222222-2222-4222-8222-222222222222', revision: 'e'.repeat(64),
+      roundIndex: 0, lighting: 'day', weather: 'clear',
+    } },
+  }
+  const submission = { raw: 'private input tape', fingerprint: 'f'.repeat(64), receivedAt: now - 500 }
+  const job = { ...newPracticeProofJob(draftId, session, 0, 1), submission }
+  const process = vi.fn().mockResolvedValue(undefined)
+  vi.mocked(createPracticeProofProcessor).mockReturnValue({ process } as ReturnType<typeof createPracticeProofProcessor>)
+  read.mockResolvedValueOnce({ job, etag: '1' })
+  expect(await adminCupVerificationRecoveryHandler(request({
+    action: 'retry', draftId, sessionId: '33333333-3333-4333-8333-333333333333',
+  }), context)).toMatchObject({ status: 409 })
+  expect(process).not.toHaveBeenCalled()
+  read.mockResolvedValueOnce({ job, etag: '1' }).mockResolvedValueOnce({
+    job: { ...job, submission: { ...submission, receipt: {
+      timeMicros: 120_000, proofHash: '0'.repeat(64), verificationMs: 12,
+    } } }, etag: '2',
+  })
+  const result = await adminCupVerificationRecoveryHandler(request({
+    action: 'retry', draftId, sessionId: session.sessionId,
+  }), context)
+  expect(process).toHaveBeenCalledExactlyOnceWith({ userId: '123', draftId, sessionId: session.sessionId })
+  expect(result).toMatchObject({ status: 200, jsonBody: { job: { status: 'verified', timeMicros: 120_000, verificationMs: 12 } } })
+  expect(JSON.stringify(result.jsonBody)).not.toContain(submission.raw)
 })

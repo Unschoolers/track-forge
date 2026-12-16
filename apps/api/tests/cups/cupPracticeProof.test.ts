@@ -165,3 +165,28 @@ it('retires only obsolete private proofs, fences stale work and permits a new ce
   expect(f.row()?.session.sessionId).toBe(replacement.sessionId)
   await expect(retireObsoletePractice(f.store, ref, newVersion, now + 63_000)).rejects.toMatchObject({ status: 409 })
 })
+
+it('issues a new same-round session after retirement even when the original physics build is restored', async () => {
+  const f = fixture()
+  const deferred = new CupPracticeProofService(f.store, { dispatch: async () => {} })
+  await deferred.start(draftId, session, content)
+  await deferred.submit(ref, raw, now + 1000)
+  await retireObsoletePractice(f.store, ref, digest('new physics'), now + 2000)
+  const restored = { ...session, sessionId: '33333333-3333-4333-8333-333333333333',
+    issuedAt: now + 3000, expiresAt: session.expiresAt + 3000 }
+  expect(await f.service.start(draftId, restored, content)).toMatchObject({
+    status: 'issued', session: { sessionId: restored.sessionId },
+  })
+  expect(f.row()?.issuedCount).toBe(2)
+  expect(f.row()?.submission).toBeUndefined()
+  expect(f.verify).not.toHaveBeenCalled()
+})
+
+it('never retires a verified receipt, even after a physics upgrade', async () => {
+  const f = fixture()
+  await f.service.start(draftId, session, content)
+  await f.service.submit(ref, raw, now + 1000)
+  await expect(retireObsoletePractice(f.store, ref, digest('new physics'), now + 2000)).rejects.toMatchObject({ status: 409 })
+  expect(f.row()?.submission?.receipt?.timeMicros).toBe(120_000)
+  expect(f.row()?.submission?.retiredAt).toBeUndefined()
+})

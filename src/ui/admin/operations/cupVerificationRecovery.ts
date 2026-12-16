@@ -41,7 +41,7 @@ function decode(value: unknown) {
 function dateLabel(value: number | null): string {
   return value === null ? '—' : new Date(value).toLocaleString()
 }
-function describe(job: Job) {
+function renderJobDetails(job: Job) {
   const detail = element('div', 'admin-service-operation')
   const attention = job.status === 'version-mismatch' || job.status === 'rejected' || job.status === 'cooldown'
   detail.append(element('strong', '', `Private Cup · Round ${job.round}`),
@@ -69,7 +69,7 @@ export function createCupVerificationRecovery(request: DetailRequest, isCurrent:
     const job = data.job
     content.replaceChildren(element('p', 'admin-muted', `Current physics ${data.physicsVersion.slice(0, 12)}`))
     if (!job) { content.append(element('p', '', 'No private practice verification job.')); return }
-    content.append(describe(job))
+    content.append(renderJobDetails(job))
     const reference = { draftId: job.draftId, sessionId: job.sessionId }
     if (job.status === 'pending') content.append(button('Retry verification', 'admin-cup-verification-retry',
       () => { void load({ action: 'retry', ...reference }) }, 'tf-menu-action tf-menu-action--primary'))
