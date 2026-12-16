@@ -8,7 +8,7 @@ import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
-import type { RewardIntegrity } from '@/domain/progression/rewards'
+import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
 import { cupDisplayTitle, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
 import type { CarId, DifficultyId, Track } from '@/domain/model'
@@ -254,14 +254,13 @@ function createCupDestination(actions: CupMenuActions, preview: CupModalContext[
 }
 
 function appendPendingCupSettlement(body: HTMLElement, integrity: RewardIntegrity | null | undefined): boolean {
-  const pending = integrity?.cupFinalization
-  if (!pending || (!pending.weeks.length && !pending.more)) return false
+  if (!hasPendingCupFinalization(integrity?.cupFinalization)) return false
   const notice = createUiSurface('section', 'cup-progress-card cup-settlement-notice')
   notice.setAttribute('role', 'status')
   const copy = element('div', 'cup-settlement-copy')
   copy.append(element('span', 'cup-eyebrow', 'Previous Cups'),
     element('h3', 'cup-progress-title', 'Cup rewards pending'),
-    element('p', 'cup-format-note', 'Standings are being finalized or more rewards remain to be checked. You can enter the current Cup now.'))
+    element('p', 'cup-format-note', 'Standings are being finalized or more rewards remain to be checked. This does not block entry into the current Cup.'))
   notice.append(copy)
   body.append(notice)
   return true
