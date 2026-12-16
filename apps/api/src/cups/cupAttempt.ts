@@ -55,7 +55,7 @@ function frozenRound(course: RemoteCupCourse, configuration: WeeklyCupConfigurat
 export function createCupAttempt(source: AttemptSource): CupAttempt {
   const { userId, now, courses, physicsVersion } = source
   const configuration = decodeWeeklyCupConfiguration(source.configuration)
-  if (!configuration || configuration.source !== 'published' ||
+  if (configuration?.source !== 'published' ||
       cupSnapshotRevision(configuration.snapshot) !== configuration.revision ||
       courses.length !== configuration.snapshot.trackIds.length ||
       !/^[0-9]{1,128}$/.test(userId) || !Number.isSafeInteger(now) || !isDigest(physicsVersion))
