@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { readSavedTracks } from './saved-tracks.mjs'
 import { enterTrackForge } from '../enter-game.mjs'
-import { selectRaceLaps, selectRaceMode } from './race-choice.mjs'
+import { selectRaceLaps } from './race-choice.mjs'
 import { seedOwnedTrack, OWNED_TRACK_NAME } from './owned-track.mjs'
 
 // Real file sharing, import and race setup are independent of physical pixel density.
@@ -58,7 +58,11 @@ test('shares a saved creator ghost and opens the imported challenge with its lap
     buffer: Buffer.from(challengeContent),
   })
   await expect(page.getByRole('dialog', { name: 'Race setup' })).toBeVisible()
-  await expect(page.getByText(/Creator challenge:.*Blue.*1 lap/)).toBeVisible()
+  const creator = page.getByRole('button', { name: /Beat Creator/ })
+  await expect(creator).toBeVisible()
+  await expect(creator).toContainText('Blue · 1 lap')
+  await expect(creator).toContainText('00:31.500')
+  await expect(creator).toHaveAttribute('aria-pressed', 'false')
   await page.reload()
   await enterTrackForge(page)
   await page.getByRole('button', { name: 'Race', exact: true }).click()
@@ -67,11 +71,14 @@ test('shares a saved creator ghost and opens the imported challenge with its lap
   await selectRaceLaps(page, 2)
   await expect(setup.locator('[data-race-laps]')).toHaveAttribute('data-race-laps', '2')
   await setup.locator('[data-car="red"]').click()
-  await expect(setup.getByText(/Creator (challenge|target):.*Blue.*1 lap/)).toBeVisible()
-  await selectRaceMode(page, 'ghost')
-  await setup.getByRole('button', { name: 'Start Ghost Race', exact: true }).click()
+  await expect(creator).toContainText('Blue · 1 lap')
+  await expect(creator).toHaveAttribute('aria-pressed', 'false')
+  await creator.click()
+  await expect(creator).toHaveAttribute('aria-pressed', 'true')
+  await expect(setup.locator('[data-race-laps]')).toHaveAttribute('data-race-laps', '1')
+  await setup.getByRole('button', { name: 'Race Creator', exact: true }).click()
   await expect(page.getByText('GHOST TARGET', { exact: true })).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup))
-    .toMatchObject({ mode: 'ghost', car: 'red', laps: 1 })
+    .toMatchObject({ mode: 'ghost', car: 'red', laps: 1, ghostOpponent: 'creator' })
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.ghostVisible)).toBe(true)
 })
