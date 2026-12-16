@@ -117,7 +117,9 @@ function setFeedState(state: HTMLElement, headline: string, detail: string, tone
   state.replaceChildren(element('strong', 'admin-incident-state-title', headline), element('p', 'admin-muted', detail))
 }
 
-function renderFeed(data: ReturnType<typeof decodeFeed>, state: HTMLElement, rows: HTMLElement, request: DetailRequest | undefined, current: () => boolean, tracking?: DetailRequest) {
+interface FeedRenderTargets { state: HTMLElement; rows: HTMLElement }
+
+function renderFeed(data: ReturnType<typeof decodeFeed>, { state, rows }: FeedRenderTargets, request: DetailRequest | undefined, current: () => boolean, tracking?: DetailRequest) {
   if (data.status === 'unavailable') {
     setFeedState(state, 'Monitoring unavailable', monitoringAdvice(data.reason), 'attention')
     return
@@ -204,7 +206,7 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
       const data = decodeFeed(await request(query(window, cursor)), window)
       if (!isCurrent()) return
       onSummary?.(summarizeFeed(data, window))
-      renderFeed(data, state, rows, detailRequest, isCurrent, trackingRequest)
+      renderFeed(data, { state, rows }, detailRequest, isCurrent, trackingRequest)
       showPages(data, cursor)
     } catch {
       if (isCurrent()) {
