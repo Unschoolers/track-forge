@@ -37,6 +37,7 @@ export class PublicRankedRace {
     const claim = await sessions.claim(userId, sessionId, raw, now())
     if (claim.status === 'complete') return claim.receipt
     const session = claim.session
+    if (session.setup.cup) throw new Error('Cup sessions cannot publish ranked race records.')
     const { content } = await authorize(userId, session.trackId, session.revision)
     let result: VerifiedProof
     try {

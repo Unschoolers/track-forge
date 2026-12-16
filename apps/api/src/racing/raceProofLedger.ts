@@ -46,7 +46,7 @@ function validateOwner(userId: string, now: number): void {
 function validSession(session: RaceProofSession, userId: string): boolean {
   return session.userId === userId && sessionIdPattern.test(session.sessionId) && isDigest(session.trackId) &&
     isDigest(session.revision) && isDigest(session.physicsVersion) && Number.isSafeInteger(session.issuedAt) &&
-    session.issuedAt >= 0 && session.expiresAt === session.issuedAt + SESSION_MS && validSetup(session.setup)
+    session.issuedAt >= 0 && session.expiresAt === session.issuedAt + SESSION_MS && session.setup.cup === undefined && validSetup(session.setup)
 }
 function fingerprint(sessionId: string, raw: string): string {
   if (!sessionIdPattern.test(sessionId) || Buffer.byteLength(raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race proof.')

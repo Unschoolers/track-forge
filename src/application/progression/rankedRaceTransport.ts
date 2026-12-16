@@ -44,7 +44,7 @@ export function rankedRequest(value: RankedRaceRequest): RankedRaceRequest {
 export function decodeRankedSession(value: unknown, request: RankedRaceRequest): RankedRaceSession {
   if (!object(value) || !sessionId(value.sessionId) || value.trackId !== request.trackId ||
       value.revision !== request.revision || !digest(value.physicsVersion) || !object(value.setup) ||
-      value.setup.car !== request.car || value.setup.laps !== 1 || typeof value.setup.seed !== 'number' ||
+      Object.hasOwn(value.setup, 'cup') || value.setup.car !== request.car || value.setup.laps !== 1 || typeof value.setup.seed !== 'number' ||
       typeof value.issuedAt !== 'number' || !Number.isSafeInteger(value.issuedAt) || value.issuedAt < 0 ||
       typeof value.expiresAt !== 'number' || !Number.isSafeInteger(value.expiresAt) || value.expiresAt !== value.issuedAt + 900_000) {
     throw new Error('Invalid ranked race session.')

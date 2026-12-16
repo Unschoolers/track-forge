@@ -35,9 +35,11 @@ function applyReplayRecovery(state: ReturnType<typeof createRace>, ghost: GhostR
 export async function simulateReplay(content: string, setup: ReplaySetup, rawControls: unknown): Promise<ReplayOutcome> {
   if (!validSetup(setup)) throw new Error('Invalid replay setup.')
   const { controls } = decodeControls(rawControls)
-  const compiled = await compiledTracks.get(content, setup.laps)
+  const compiled = await compiledTracks.get(content, setup.laps, setup.cup ? 'cup' : 'ranked')
   if (!compiled.ok) return { finished: false, reason: compiled.reason }
   const { path, routeKind, reversed, startRatio, recoveryCheckpoints } = compiled.geometry
+  // Cup lighting and weather are presentation-only in the current physics
+  // contract; they are bound to the proof hash, not a separate simulation.
   const created = createRace({ path, routeKind, playerCar: setup.car, difficulty: 'normal', laps: setup.laps,
     startRatio, reversed, recoveryCheckpoints })
   let state = { ...created, phase: 'running' as const, countdown: 0, vehicles: created.vehicles.filter(vehicle => vehicle.player) } as typeof created
