@@ -65,7 +65,7 @@ beforeEach(() => {
             }
             return { resources: name === 'records' ? []
               : candidates.filter(row => row.kind === 'cup-podium-candidate' && row.status === 'pending' &&
-                Number(row.week) <= Number(spec.parameters.find(param => param.name === '@closed')?.value)).slice(0, 25) }
+                Number(row.week) <= Number(spec.parameters.find(param => param.name === '@closed')?.value)).sort((a, b) => Number(a.week) - Number(b.week)).slice(0, 26) }
           },
         }),
       },
@@ -119,19 +119,19 @@ it('reconciles a registered candidate once, and never grants for completion with
   await registerPodiumCandidate(config, 'winner', week, 'normal')
   await registerPodiumCandidate(config, 'missing', week, 'normal')
   addResult('winner', 100)
-  expect(await reconcilePodiumCandidates(config, 'winner', close - 1)).toBe(0)
-  expect(await reconcilePodiumCandidates(config, 'winner', close)).toBe(1)
-  expect(await reconcilePodiumCandidates(config, 'winner', close)).toBe(0)
-  expect(await reconcilePodiumCandidates(config, 'missing', close)).toBe(0)
+  expect(await reconcilePodiumCandidates(config, 'winner', close - 1)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
+  expect(await reconcilePodiumCandidates(config, 'winner', close)).toEqual({ recovered: 1, finalizingWeeks: [], more: false })
+  expect(await reconcilePodiumCandidates(config, 'winner', close)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
+  expect(await reconcilePodiumCandidates(config, 'missing', close)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
   expect(grants.size).toBe(1)
 })
 
 it('discovers an already-published first Blue Cup result without requiring a new race', async () => {
   addResult('returning-player', 100)
-  expect(await reconcilePodiumCandidates(config, 'returning-player', close - 1)).toBe(0)
-  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(1)
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close - 1)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toEqual({ recovered: 1, finalizingWeeks: [], more: false })
   expect(awards.get('returning-player')).toMatchObject({ week, car: 'blue', rank: 1, revealed: false })
-  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(0)
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
 })
 
 it('grants the skin only for the Vintage podium, not the regular Yellow Cup', async () => {
@@ -151,7 +151,7 @@ it('grants the skin only for the Vintage podium, not the regular Yellow Cup', as
 })
 
 it('does not create a candidate for players without a published Blue Cup result', async () => {
-  expect(await reconcilePodiumCandidates(config, 'no-result', close)).toBe(0)
+  expect(await reconcilePodiumCandidates(config, 'no-result', close)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
   expect(players.size).toBe(0)
 })
 
@@ -197,8 +197,8 @@ it('recovers a lost Vintage grant acknowledgement without duplicating the podium
     await registerPodiumCandidate(config, owner, event.week, 'normal')
   }
   for (const [index, owner] of owners.entries()) {
-    expect(await reconcilePodiumCandidates(config, owner, now)).toBe(1)
-    expect(await reconcilePodiumCandidates(config, owner, now)).toBe(0)
+    expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 1, finalizingWeeks: [], more: false })
+    expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
     const inventory = inventories.get(owner)
     expect(inventory?.racerCards).toEqual([{ week: event.week, car: 'yellow', rank: index + 1, entrants: 4, revealed: false }])
     expect(inventory?.ownedOutfits).toEqual(index < 3 ? ['yellow:s1-legendary'] : ['yellow:s1-common'])
@@ -216,9 +216,9 @@ it('discovers and settles early-closed candidates before Monday after the existi
   addResult('first', 100)
   await registerPodiumCandidate(config, 'first', week, 'normal')
   await expect(settlePodium(config, 'first', week, 'normal', cutoff + 299999)).rejects.toThrow('finalized')
-  expect(await reconcilePodiumCandidates(config, 'first', cutoff + 300000)).toBe(1)
+  expect(await reconcilePodiumCandidates(config, 'first', cutoff + 300000)).toEqual({ recovered: 1, finalizingWeeks: [], more: false })
   expect(awards.get('first')).toMatchObject({ rank: 1, entrants: 1 })
-  expect(await reconcilePodiumCandidates(config, 'first', cutoff + 300000)).toBe(0)
+  expect(await reconcilePodiumCandidates(config, 'first', cutoff + 300000)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
 })
 
 it('does not grant podium rewards while a durable score reservation is unresolved', async () => {
@@ -234,4 +234,39 @@ it('keeps tied ranks and the original entrant count from the anonymous closure s
   expect(frozenCupCounts(times, 200)).toEqual({ entrants: 4, faster: 1 })
   expect(frozenCupCounts(times, 400)).toEqual({ entrants: 4, faster: 3 })
   expect(() => frozenCupCounts(times, 300)).toThrow('missing from frozen')
+})
+
+it('settles a newer closed Cup while an older score mutation is still unresolved', async () => {
+  const owner = 'returning-winner'
+  const next = weeklyCup(week + 7)
+  const blocked = { state: { ...newCupLifecycle(week), writers: [
+    { token: 'a'.repeat(32), week, purpose: 'score' as const },
+  ] }, etag: '1' }
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === week ? blocked : undefined)
+  addResult(owner, 100)
+  const newerBoard = weeklyBoardPartition(next.week, 'normal')
+  const newerId = digest(JSON.stringify(['casual-cup-best', newerBoard, owner]))
+  records.set(key(newerBoard, newerId), { id: newerId, kind: 'casual-cup-best', leaderboardId: newerBoard, timeMs: 200, car: next.car })
+  await registerPodiumCandidate(config, owner, week, 'normal')
+  await registerPodiumCandidate(config, owner, next.week, 'normal')
+  const now = next.endsAt + 300000
+  expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 1, finalizingWeeks: [week], more: false })
+  expect(awards.get(owner)).toMatchObject({ week: next.week })
+  expect(players.get(key(owner, `cup-podium:${week}:normal`))?.status).toBe('pending')
+  expect(players.get(key(owner, `cup-podium:${next.week}:normal`))?.status).toBe('settled')
+  vi.mocked(readCupLifecycle).mockResolvedValue(undefined)
+  expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 1, finalizingWeeks: [], more: false })
+  expect(awards.get(owner)).toMatchObject({ week })
+  expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
+})
+
+it('bounds settlement work to 25 candidates and explicitly reports remaining work', async () => {
+  const owner = 'many-cups'
+  for (let index = 0; index < 26; index++) {
+    await registerPodiumCandidate(config, owner, week + index * 7, 'normal')
+  }
+  const now = weeklyCup(week + 25 * 7).endsAt + 300000
+  expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: true })
+  expect([...players.values()].filter(row => row.status === 'pending')).toHaveLength(1)
+  expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
 })
