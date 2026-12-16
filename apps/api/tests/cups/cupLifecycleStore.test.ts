@@ -2,8 +2,8 @@ import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
-import { commitCupAdvance, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
-import { changeCupLifecycle, readCupLifecycle, commitCupLifecycleSnapshot } from '../../src/cups/cupLifecycleStore.js'
+import { beginCupFinalization, commitCupAdvance, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
+import { changeCupLifecycle, readCupLifecycle, commitCupFinalizationSnapshot, commitCupLifecycleSnapshot } from '../../src/cups/cupLifecycleStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
@@ -84,4 +84,18 @@ it('commits a frozen closure with an optimistic batch, and rejects a completed i
   await commitCupLifecycleSnapshot(config, fresh, closed)
   expect((await readCupLifecycle(config, week))?.state.committed?.frozenTimes).toEqual([100, 100, 200])
   await expect(commitCupLifecycleSnapshot(config, fresh, closed)).resolves.toBeUndefined()
+})
+
+
+it('rejects a stale natural closure snapshot and returns only the first durable distribution', async () => {
+  const identity = { week, revision: plan.previous.revision, endsAt: weeklyCup(week).endsAt }
+  await changeCupLifecycle(config, week, state => beginCupFinalization(state, identity, identity.endsAt))
+  const observed = requireFixture(await readCupLifecycle(config, week))
+  const successor = { ...writer, week: week + 7, purpose: 'schedule' as const }
+  await changeCupLifecycle(config, week, state => reserveCupWriter(state, successor))
+  await expect(commitCupFinalizationSnapshot(config, observed, identity, [100, 200])).rejects.toMatchObject({ status: 409 })
+  const fresh = requireFixture(await readCupLifecycle(config, week))
+  await expect(commitCupFinalizationSnapshot(config, fresh, identity, [100, 200])).resolves.toEqual([100, 200])
+  await expect(commitCupFinalizationSnapshot(config, fresh, identity, [999])).resolves.toEqual([100, 200])
+  expect((await readCupLifecycle(config, week))?.state.finalization?.frozenTimes).toEqual([100, 200])
 })
