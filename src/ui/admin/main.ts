@@ -5,7 +5,7 @@ import { adminMetric } from './adminComponents'
 import { createMarketPanel } from './marketPanel'
 import type { MarketPanelElement } from './marketPanel'
 import { createAnalyticsPanel } from './analyticsPanel'
-import { createHealthPanel } from './healthPanel'
+import { createOperationsPanel } from './operations/operationsPanel'
 import { createPlayersPanel } from './playersPanel'
 import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
@@ -61,7 +61,7 @@ const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring
 const destinations = [
   { id: 'overview', label: 'Overview', action: 'admin-overview' },
   { id: 'players', label: 'Players', action: 'admin-players' },
-  { id: 'health', label: 'Health', action: 'admin-health' },
+  { id: 'health', label: 'Incidents & Health', action: 'admin-health' },
   { id: 'migrations', label: 'Migrations', action: 'admin-migrations' },
   { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
@@ -97,7 +97,7 @@ let showMonitoring = false
 let tab: typeof destinations[number]['id'] = 'overview'
 const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
-}, players: createPlayersPanel, health: createHealthPanel, analytics: createAnalyticsPanel, market: createMarketPanel }
+}, players: createPlayersPanel, health: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => createOperationsPanel(send, valid, (route, body) => request(body, route)), analytics: createAnalyticsPanel, market: createMarketPanel }
 const panelCache = new AdminPanelCache<'players' | 'lab', HTMLElement>()
 const decisionFeedback = new AdminDecisionFeedback()
 let marketPanel: MarketPanelElement | undefined
