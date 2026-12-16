@@ -18,6 +18,12 @@ function occurrence(value: unknown) {
   }
 }
 
+function azureView(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 512) return undefined
+  const pattern = /^https:\/\/portal\.azure\.com\/#resource\/subscriptions\/[0-9a-f-]{36}\/resourceGroups\/[a-z0-9_.()-]+\/providers\/Microsoft\.Insights\/components\/[a-z0-9_.()-]+\/overview$/i
+  return pattern.test(value) ? value : undefined
+}
+
 function decodeDetail(value: unknown, reference: string) {
   const data = playerRecord(value)
   if (data?.schemaVersion !== 1 || data.reference !== reference) throw new Error('Invalid incident detail.')
@@ -25,7 +31,7 @@ function decodeDetail(value: unknown, reference: string) {
   const evidence = playerRecord(data.evidence)
   if (data.status !== 'available' || !evidence || !Array.isArray(evidence.occurrences) ||
     evidence.occurrences.length > MAX_OCCURRENCES || typeof evidence.truncated !== 'boolean') throw new Error('Invalid occurrence evidence.')
-  return { occurrences: evidence.occurrences.map(occurrence), truncated: evidence.truncated }
+  return { occurrences: evidence.occurrences.map(occurrence), truncated: evidence.truncated, azureView: azureView(data.azureView) }
 }
 
 function occurrenceRow(row: ReturnType<typeof occurrence>) {
@@ -69,7 +75,14 @@ function renderDetail(root: HTMLElement, data: NonNullable<ReturnType<typeof dec
     element('p', 'admin-muted', data.truncated ? 'Showing the most recent 50 observations, not the full history.' : 'Returned observations in the selected window. Sampling may omit requests.'),
     element('h4', '', 'Observation trend'), trend(data.occurrences), list,
     element('p', 'admin-muted', 'Operation IDs can be used in Azure for manual investigation. No player or race association is established.'),
-    button('Copy diagnostic summary', 'admin-incident-copy', () => { void copyReport({ ...summary, ...data }, state, current) }, 'tf-menu-action'), state)
+    button('Copy diagnostic summary', 'admin-incident-copy', () => { void copyReport({ ...summary, occurrences: data.occurrences, truncated: data.truncated }, state, current) }, 'tf-menu-action'), state)
+  if (data.azureView) {
+    const link = element('a', 'admin-azure-link', 'Open Azure monitoring')
+    link.href = data.azureView
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    root.append(link)
+  }
 }
 
 export function attachIncidentDetail(details: HTMLDetailsElement, reference: string, request: DetailRequest,
