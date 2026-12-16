@@ -1,5 +1,5 @@
 import { registerTimer } from '../infrastructure/monitoredFunctions.js'
-import { type InvocationContext, type Timer } from '@azure/functions'
+import type { InvocationContext, Timer } from '@azure/functions'
 import { getConfig } from '../infrastructure/config.js'
 import { cupPublicationReleasePolicy } from './cupPublicationRelease.js'
 import { maintainAutomaticCups } from './automaticCupSchedule.js'

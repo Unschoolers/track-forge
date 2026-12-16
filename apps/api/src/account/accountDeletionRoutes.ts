@@ -2,7 +2,7 @@ import { registerHttp, registerTimer } from '../infrastructure/monitoredFunction
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomBytes } from 'node:crypto'
-import { type HttpRequest, type InvocationContext, type Timer } from '@azure/functions'
+import type { HttpRequest, InvocationContext, Timer } from '@azure/functions'
 import { gameUser, verifyGoogleUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
