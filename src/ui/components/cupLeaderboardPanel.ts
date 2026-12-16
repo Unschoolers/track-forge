@@ -57,29 +57,43 @@ async function readHeroRank({ cloud, owner, epoch, week, signal }: HeroRankReque
   }
 }
 
+type HeroRankDisplay = (value: string, detail: string) => void
+
+function resolveHeroRank(cloud: CloudProgressPort | undefined, menu: AppSnapshot['weeklyCupMenu'],
+  week: number, signal: AbortSignal, show: HeroRankDisplay): void {
+  const owner = cloud?.snapshot()?.userId
+  if (!cloud || !owner || cloud.requiresReconnect?.()) {
+    show('—', 'Connect to rank')
+    return
+  }
+  if (menu?.status === 'ready' && menu.week === week && menu.rank !== undefined) {
+    showPreloadedRank(menu.rank, show)
+    return
+  }
+  if (!cloud.cupRank && !cloud.cupLeaderboard) {
+    showPreloadedRank('unavailable', show)
+    return
+  }
+  showPreloadedRank('loading', show)
+  void readHeroRank({ cloud, owner, epoch: cloud.accountEpoch?.(), week, signal }, show)
+}
+
 /** The hub reads only the active solo board; the host owns request cancellation. */
 export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgressPort | undefined, menu?: AppSnapshot['weeklyCupMenu']): () => void {
   const hero = modal.querySelector<HTMLElement>('.cup-featured, .cup-event-overview')
-  const number = hero?.querySelector<HTMLElement>('.cup-featured-rank')
-  const label = hero?.querySelector<HTMLElement>('.cup-featured-rank-label')
-  const week = Number(hero?.dataset.week)
+  if (!hero) return () => {}
+  const number = hero.querySelector<HTMLElement>('.cup-featured-rank')
+  const label = hero.querySelector<HTMLElement>('.cup-featured-rank-label')
+  const week = Number(hero.dataset.week)
   if (!number || !label || !isWeeklyCupId(week)) return () => {}
   const controller = new AbortController()
-  const show = (value: string, detail: string) => {
+  const show: HeroRankDisplay = (value, detail) => {
     if (controller.signal.aborted) return
     number.textContent = value
     label.textContent = detail
     number.classList.toggle('is-ranked', value.startsWith('#'))
   }
-  const owner = cloud?.snapshot()?.userId
-  const ownerEpoch = cloud?.accountEpoch?.()
-  if (!owner || cloud?.requiresReconnect?.()) show('—', 'Connect to rank')
-  else if (menu?.status === 'ready' && menu.week === week && menu.rank !== undefined) showPreloadedRank(menu.rank, show)
-  else if (!cloud?.cupRank && !cloud?.cupLeaderboard) show('—', 'Rank unavailable')
-  else {
-    show('—', 'Loading rank…')
-    void readHeroRank({ cloud, owner, epoch: ownerEpoch, week, signal: controller.signal }, show)
-  }
+  resolveHeroRank(cloud, menu, week, controller.signal, show)
   return () => controller.abort()
 }
 
