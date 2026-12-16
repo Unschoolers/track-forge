@@ -427,3 +427,26 @@ it('shows a retry after an unavailable draft list and leaves actions disabled fo
     expect(picker.element.querySelector<HTMLButtonElement>('[data-action="start-cup-practice"]')?.disabled).toBe(true)
   } finally { picker.cleanup() }
 })
+
+it('keeps server-reported pending Cup rewards visible beyond the grace window without blocking entry', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.UTC(2026, 11, 16))
+    const callbacks = actions()
+    const account = { userId: '123', progress: null }
+    const integrity = {
+      recovered: 0, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
+      audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 4,
+      currentQuestEntitlements: 0, completedSeasonal: 0, recent: [],
+      cupFinalization: { weeks: [PODIUM_CUP_START], more: false },
+    }
+    const hub = createCupModal(state([]), callbacks, undefined, { account, integrity })
+    expect(hub.querySelector('.cup-settlement-notice')?.textContent).toContain('Cup rewards pending')
+    const enter = hub.querySelector<HTMLButtonElement>('[data-action="cup-select-weekly"]')
+    expect(enter?.disabled).toBe(false)
+    enter?.click()
+    expect(callbacks.navigate).toHaveBeenCalledWith('weekly')
+    const clear = createCupModal(state([]), callbacks, undefined, { account, integrity: { ...integrity, cupFinalization: { weeks: [], more: false } } })
+    expect(clear.querySelector('.cup-settlement-notice')).toBeNull()
+  } finally { vi.useRealTimers() }
+})
