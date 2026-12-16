@@ -1,0 +1,64 @@
+import type { ApiConfig } from '../infrastructure/config.js'
+import { sameCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
+import { cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
+import { cupVerificationAvailable } from './cupProofVerification.js'
+import { commitOrderedCupOutcome, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
+import { createCupVerifiedProofProcessor, type CupVerifiedProofProcessor } from './cupVerifiedProofProcessor.js'
+
+// Inline recovery must stay within the existing isolated verifier capacity.
+const MAX_RECOVERY_JOBS = 2
+
+function readyAt(job: CupProofAdmissionJob): number {
+  if (job.resolution) return 0
+  if (job.verification?.kind === 'retry') return job.verification.retryAt
+  if (job.verification?.kind === 'leased') return job.verification.until
+  return job.receivedAt
+}
+
+async function recoverableJob(config: ApiConfig, week: number, proof: CupProofReservation, now: number) {
+  const job = await readCupProofAdmission(config, { userId: proof.userId, jobId: proof.jobId })
+  if (!job || job.week !== week || !sameCupProofReservation(cupProofReservation(job), proof))
+    throw new Error('Admitted Cup proof recovery identity is missing or changed.')
+  if (job.resolution || cupVerificationAvailable(job.verification, now)) return job
+  if (job.verification?.kind !== 'verified') return
+  const attempt = (await readOrderedCupAttempt(config, { userId: job.userId, week }))?.row
+  if (!attempt || attempt.attempt.id !== job.session.setup.cup?.attemptId)
+    throw new Error('Verified Cup attempt is missing or changed.')
+  if (attempt.pendingJobId === job.id) return job
+  if (!attempt.receipts.some(receipt => receipt.jobId === job.id))
+    throw new Error('Verified Cup receipt is not bound to its attempt.')
+  // The final receipt awaits official score projection, not another verification.
+  return undefined
+}
+
+/** Bounded exact discovery, not a cross-partition zero-count query. Verified
+ * round receipts are reconciled even after a crash; a completed final round
+ * remains reserved for the official score projection checkpoint.
+ * The caller receives failures after other eligible work has been attempted. */
+export async function recoverCupProofs(config: ApiConfig, week: number,
+  processor: Pick<CupVerifiedProofProcessor, 'process'> = createCupVerifiedProofProcessor(config), now = Date.now()): Promise<number> {
+  const state = (await readCupLifecycle(config, week, 'Strong'))?.state
+  if (!state) return 0
+  const pending: CupProofAdmissionJob[] = []
+  const failures: unknown[] = []
+  for (const writer of state.writers) {
+    if (writer.week !== week || !writer.proof) continue
+    try {
+      const job = await recoverableJob(config, week, writer.proof, now)
+      if (job) pending.push(job)
+    } catch (error) { failures.push(error) }
+  }
+  pending.sort((left, right) => readyAt(left) - readyAt(right))
+  let attempted = 0
+  for (const job of pending.slice(0, MAX_RECOVERY_JOBS)) {
+    try {
+      const ref = { userId: job.userId, jobId: job.id }
+      const outcome = await processor.process(ref)
+      if (outcome.resolution || outcome.verification?.kind === 'verified') await commitOrderedCupOutcome(config, ref)
+      attempted++
+    } catch (error) { failures.push(error) }
+  }
+  if (failures.length) throw new AggregateError(failures, 'One or more admitted Cup proof recoveries failed.')
+  return attempted
+}

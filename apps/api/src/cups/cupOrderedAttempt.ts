@@ -1,0 +1,137 @@
+import { HTTP_STATUS } from '../http/httpStatus.js'
+import { HttpError } from '../http/httpError.js'
+import { digest, isDigest } from '../tracks/trackBackup.js'
+import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { isCarId } from '../../../../src/domain/carId.js'
+import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
+import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } from '../../../../src/domain/race/cupRoundSettings.js'
+import { isRemoteCupCourseId } from '../../../../src/domain/race/remoteCupCourse.js'
+import { validSetup } from '../verification/replayContract.js'
+import type { RaceProofSession } from '../verification/replayVerification.js'
+import { cupProofJobId, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
+import { cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
+import { validCupRoundReceipt, type CupRoundReceipt } from './cupProofVerification.js'
+
+// Conservative weekly bound; tune against measured verification demand before release.
+export const MAX_OFFICIAL_CUP_SESSIONS = 48
+const KIND = 'official-cup-attempt' as const
+const uuidPattern = /^[a-f0-9-]{36}$/
+
+export interface OrderedCupReceipt {
+  readonly jobId: string
+  readonly receipt: CupRoundReceipt
+}
+export interface OrderedCupAttempt {
+  readonly id: string
+  readonly kind: typeof KIND
+  readonly schemaVersion: 1
+  readonly ttl: -1
+  readonly userId: string
+  readonly attempt: CupAttempt
+  readonly issuedCount: number
+  readonly receipts: readonly OrderedCupReceipt[]
+  readonly session?: RaceProofSession
+  readonly pendingJobId?: string
+}
+export interface OrderedAttemptRef { readonly userId: string; readonly week: number }
+
+export function orderedCupAttemptId(week: number): string {
+  if (!isWeeklyCupId(week)) throw new Error('Invalid official Cup week.')
+  return `official-cup-attempt:${week}`
+}
+export function newOrderedCupAttempt(attempt: CupAttempt): OrderedCupAttempt {
+  const row: OrderedCupAttempt = { id: orderedCupAttemptId(attempt.week), kind: KIND, schemaVersion: 1,
+    ttl: -1, userId: attempt.userId, attempt, issuedCount: 0, receipts: [] }
+  assertOrderedCupAttempt(row, { userId: attempt.userId, week: attempt.week })
+  return row
+}
+
+function validAttemptIdentity(attempt: CupAttempt, ref: OrderedAttemptRef): boolean {
+  return !!attempt && attempt.userId === ref.userId && /^[0-9]{1,128}$/.test(ref.userId) &&
+    attempt.week === ref.week && uuidPattern.test(attempt.id) && isDigest(attempt.revision) &&
+    isDigest(attempt.physicsVersion) && isCarId(attempt.car) && Number.isSafeInteger(attempt.issuedAt) &&
+    Number.isSafeInteger(attempt.endsAt) && attempt.issuedAt >= 0 && attempt.issuedAt < attempt.endsAt
+}
+function validRounds(attempt: CupAttempt): boolean {
+  const rounds = attempt.rounds
+  return Array.isArray(rounds) && rounds.length > 0 && rounds.length <= MAX_CUP_ROUNDS &&
+    rounds.every(round => !!round && isRemoteCupCourseId(round.courseId) && isDigest(round.contentDigest) &&
+      !!decodeCupRoundSettings([round.settings], 1) && round.settings.laps <= MAX_CUP_ROUND_LAPS)
+}
+function validReceipts(row: OrderedCupAttempt): boolean {
+  const receipts = row.receipts
+  return Array.isArray(receipts) && receipts.length <= row.attempt.rounds.length &&
+    receipts.length <= row.issuedCount && receipts.every(entry => !!entry && isDigest(entry.jobId) &&
+      validCupRoundReceipt(entry.receipt)) && new Set(receipts.map(entry => entry.jobId)).size === receipts.length
+}
+function validSessionClock(session: RaceProofSession, attempt: CupAttempt): boolean {
+  return Number.isSafeInteger(session.issuedAt) && session.issuedAt >= attempt.issuedAt &&
+    session.issuedAt < attempt.endsAt && session.expiresAt === session.issuedAt + 900_000
+}
+function validSession(row: OrderedCupAttempt): boolean {
+  const s = row.session
+  if (!s) return row.pendingJobId === undefined
+  const cup = s.setup?.cup
+  const round = row.attempt.rounds[row.receipts.length]
+  if (!cup || !round || !validSetup(s.setup) || !uuidPattern.test(s.sessionId) ||
+      s.userId !== row.userId || s.physicsVersion !== row.attempt.physicsVersion ||
+      !validSessionClock(s, row.attempt)) return false
+  return validRoundSession(row, s, cup, round)
+}
+function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
+  cup: NonNullable<RaceProofSession['setup']['cup']>, round: CupAttempt['rounds'][number]): boolean {
+  return cup.attemptId === row.attempt.id && cup.revision === row.attempt.revision &&
+    cup.roundIndex === row.receipts.length && cup.lighting === round.settings.lighting &&
+    cup.weather === round.settings.weather && s.setup.car === row.attempt.car &&
+    s.setup.laps === round.settings.laps && s.revision === round.contentDigest &&
+    s.trackId === digest(JSON.stringify(['weekly-cup-course', round.courseId])) &&
+    (row.pendingJobId === undefined || row.pendingJobId === cupProofJobId(row.userId, s.sessionId))
+}
+export function assertOrderedCupAttempt(row: OrderedCupAttempt, ref: OrderedAttemptRef): void {
+  if (row.id !== orderedCupAttemptId(ref.week) || row.kind !== KIND || row.schemaVersion !== 1 ||
+      row.ttl !== -1 || row.userId !== ref.userId || !validAttemptIdentity(row.attempt, ref) ||
+      !validRounds(row.attempt) || !Number.isSafeInteger(row.issuedCount) ||
+      row.issuedCount < 0 || row.issuedCount > MAX_OFFICIAL_CUP_SESSIONS ||
+      !validReceipts(row) || !validSession(row)) throw new Error('Invalid stored official Cup attempt.')
+}
+
+function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conflict, message) }
+
+/** Only the next ordered round may issue a session. Expired unsubmitted
+ * sessions can be replaced but every fresh issue consumes the same quota. */
+export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProofSession, now: number): OrderedCupAttempt {
+  if (row.pendingJobId) conflict('Recover the pending Cup round first.')
+  if (row.receipts.length === row.attempt.rounds.length) conflict('Cup attempt is complete.')
+  if (now < row.attempt.issuedAt || now >= row.attempt.endsAt) conflict('Cup attempt is no longer active.')
+  if (row.session && row.session.expiresAt > now) return row
+  if (row.issuedCount >= MAX_OFFICIAL_CUP_SESSIONS)
+    throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
+  cupRoundAuthorization(row.attempt, { userId: row.userId, roundIndex: row.receipts.length,
+    activeWeek: row.attempt.week, activeRevision: row.attempt.revision, physicsVersion: session.physicsVersion, now })
+  if (session.issuedAt !== now) conflict('Cup session clock changed.')
+  const next = { ...row, session, issuedCount: row.issuedCount + 1 }
+  assertOrderedCupAttempt(next, { userId: row.userId, week: row.attempt.week })
+  return next
+}
+
+export function bindOrderedCupProof(row: OrderedCupAttempt, job: CupProofAdmissionJob): OrderedCupAttempt {
+  if (row.session?.sessionId !== job.session.sessionId || row.userId !== job.userId ||
+      row.attempt.week !== job.week || job.session.setup.cup?.attemptId !== row.attempt.id)
+    conflict('Cup round session changed.')
+  if (row.pendingJobId === job.id) return row
+  if (row.pendingJobId) conflict('Recover the pending Cup round first.')
+  const next = { ...row, pendingJobId: job.id }
+  assertOrderedCupAttempt(next, { userId: row.userId, week: row.attempt.week })
+  return next
+}
+
+export function applyOrderedCupOutcome(row: OrderedCupAttempt, job: CupProofAdmissionJob): OrderedCupAttempt {
+  if (row.pendingJobId !== job.id || row.session?.sessionId !== job.session.sessionId)
+    conflict('Cup round proof changed.')
+  const { session: _session, pendingJobId: _pending, ...rest } = row
+  if (job.resolution?.kind === 'rejected') return rest
+  if (job.verification?.kind !== 'verified') conflict('Cup round verification is pending.')
+  const next = { ...rest, receipts: [...row.receipts, { jobId: job.id, receipt: job.verification.receipt }] }
+  assertOrderedCupAttempt(next, { userId: row.userId, week: row.attempt.week })
+  return next
+}
