@@ -1,3 +1,4 @@
+import type { AppSnapshot } from '@/application/appState'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 import type { DifficultyId } from '@/domain/model'
 import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupBoard, type FixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
@@ -19,8 +20,15 @@ function personalRank(result: CupLeaderboard, entries = rankedEntries(result)): 
   return result.personalRank ?? entries.find(({ entry }) => entry.mine)?.rank
 }
 
+function showPreloadedRank(rank: number | null | 'loading' | 'unavailable', show: (value: string, detail: string) => void): void {
+  if (rank === 'loading') show('—', 'Loading rank…')
+  else if (rank === 'unavailable') show('—', 'Rank unavailable')
+  else if (rank === null) show('Unranked', 'World rank')
+  else show(`#${rank.toLocaleString('en-US')}`, 'World rank')
+}
+
 /** The hub reads only the active solo board; the host owns request cancellation. */
-export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgressPort | undefined): () => void {
+export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgressPort | undefined, menu?: AppSnapshot['weeklyCupMenu']): () => void {
   const hero = modal.querySelector<HTMLElement>('.cup-featured, .cup-event-overview')
   const number = hero?.querySelector<HTMLElement>('.cup-featured-rank')
   const label = hero?.querySelector<HTMLElement>('.cup-featured-rank-label')
@@ -36,6 +44,7 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
   const owner = cloud?.snapshot()?.userId
   const ownerEpoch = cloud?.accountEpoch?.()
   if (!owner || cloud?.requiresReconnect?.()) show('—', 'Connect to rank')
+  else if (menu?.status === 'ready' && menu.week === week && menu.rank !== undefined) showPreloadedRank(menu.rank, show)
   else if (!cloud?.cupRank && !cloud?.cupLeaderboard) show('—', 'Rank unavailable')
   else {
     show('—', 'Loading rank…')
