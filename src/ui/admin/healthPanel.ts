@@ -19,7 +19,7 @@ export function createHealthPanel(request: (body?: Record<string, unknown>) => P
   const metrics = element('div', 'admin-health-metrics')
   metrics.append(adminMetric('Round trip', '—'), adminMetric('Last checked', '—'))
   panel.setAttribute('aria-label', 'API health')
-  panel.append(element('h2', '', 'Service health'), state, metrics,
+  panel.append(element('h2', '', 'API connection'), state, metrics,
     element('p', 'admin-muted', 'Authenticated API round trip only. Storage dependencies are not checked.'))
 
   async function check(): Promise<void> {
