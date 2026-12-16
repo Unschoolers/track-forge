@@ -1,6 +1,7 @@
 import { decodeCalendarAdjustments, type CupCalendarAdjustment } from './cupCalendarAdjustment.js'
 import { isWeeklyCupId, WEEKLY_CUP_START } from './cupLeaderboard.js'
 import type { EarlyCupAdvance, CupScheduleSlot } from './cupEarlyAdvance.js'
+import { decodeCupClosingIdentity, decodeCupProofReservation, sameCupClosingIdentity, sameCupProofReservation, type CupClosingIdentity, type CupProofReservation } from './cupProofReservation.js'
 
 const DAY = 86_400_000
 const MAX_WRITERS = 32
@@ -14,11 +15,16 @@ export interface CupWriter {
   /** Missing metadata identifies a legacy, unreclaimable reservation. */
   readonly reservedAt?: number
   readonly writing?: true
+  readonly proof?: CupProofReservation
+}
+export interface CupFinalization extends CupClosingIdentity {
+  readonly frozenTimes?: readonly number[]
 }
 export interface CupLifecycle {
   readonly week: number
   readonly writers: readonly CupWriter[]
   readonly advanceToken: string | null
+  readonly finalization?: CupFinalization
   /** Calendar authority, stored only on the fixed inaugural-week lifecycle row. */
   readonly calendarAdjustments?: readonly CupCalendarAdjustment[]
   readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance; readonly frozenTimes?: readonly number[] } | null
@@ -44,15 +50,21 @@ export function decodeEarlyAdvance(value: unknown, week: number): EarlyCupAdvanc
       next.startsAt >= (week + 7) * DAY || next.endsAt !== (week + 14) * DAY) return
   return { schemaVersion: 1, previous, next }
 }
+function validProofWriter(value: Record<string, unknown>, week: number, proof: CupProofReservation | undefined): boolean {
+  return !!proof && value.week === week && value.purpose === 'score' &&
+    value.writing === true && value.reservedAt === proof.receivedAt
+}
 function decodeWriter(value: unknown, week: number): CupWriter | undefined {
   if (!object(value) || !validToken(value.token) || (value.week !== week && value.week !== week + 7) ||
       (value.purpose !== 'score' && value.purpose !== 'schedule')) return
   if (value.reservedAt !== undefined && (typeof value.reservedAt !== 'number' ||
       !Number.isSafeInteger(value.reservedAt) || value.reservedAt <= 0)) return
   if (value.writing !== undefined && (value.writing !== true || value.reservedAt === undefined)) return
+  const proof = decodeCupProofReservation(value.proof)
+  if (value.proof !== undefined && !validProofWriter(value, week, proof)) return
   return { token: value.token, week: value.week, purpose: value.purpose,
     ...(value.reservedAt === undefined ? {} : { reservedAt: value.reservedAt }),
-    ...(value.writing === true ? { writing: true } : {}) }
+    ...(value.writing === true ? { writing: true } : {}), ...(proof ? { proof } : {}) }
 }
 export const MAX_FROZEN_CUP_TIMES = 50_000
 
@@ -82,6 +94,23 @@ function decodeWriters(values: readonly unknown[], week: number): CupWriter[] | 
   return writers
 }
 
+function decodeFinalization(value: unknown, week: number): CupFinalization | undefined {
+  const identity = decodeCupClosingIdentity(value)
+  if (!identity || identity.week !== week || !object(value)) return
+  if (value.frozenTimes === undefined) return identity
+  return validFrozenCupTimes(value.frozenTimes) ? { ...identity, frozenTimes: value.frozenTimes } : undefined
+}
+
+function validFinalization(state: CupLifecycle): boolean {
+  const finalization = state.finalization
+  if (!finalization) return true
+  if (state.committed || state.advanceToken !== null) return false
+  const ownWriters = state.writers.filter(writer => writer.week === state.week)
+  if (finalization.frozenTimes !== undefined && ownWriters.length) return false
+  return ownWriters.every(writer => !writer.proof || writer.proof.revision === finalization.revision &&
+    writer.proof.receivedAt < finalization.endsAt)
+}
+
 export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
   if (!object(value) || !isWeeklyCupId(value.week) || !Array.isArray(value.writers) ||
       value.writers.length > MAX_WRITERS || (value.advanceToken !== null && !validToken(value.advanceToken))) return
@@ -93,8 +122,11 @@ export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
   if (committed && writers.some(writer => writer.week !== committed.plan.next.week || writer.purpose !== 'score' || writer.token === committed.token)) return
   const calendarAdjustments = value.calendarAdjustments === undefined ? undefined : decodeCalendarAdjustments(value.calendarAdjustments)
   if (value.calendarAdjustments !== undefined && (week !== WEEKLY_CUP_START || !calendarAdjustments)) return
-  return { week, writers, advanceToken: value.advanceToken, committed,
-    ...(calendarAdjustments === undefined ? {} : { calendarAdjustments }) }
+  const finalization = decodeFinalization(value.finalization, week)
+  if (value.finalization !== undefined && !finalization) return
+  const state: CupLifecycle = { week, writers, advanceToken: value.advanceToken, committed,
+    ...(calendarAdjustments === undefined ? {} : { calendarAdjustments }), ...(finalization ? { finalization } : {}) }
+  return validFinalization(state) ? state : undefined
 }
 /** Only reservations that have never crossed the durable mutation boundary can
  * be reclaimed. A paused caller must CAS its token into writing before I/O. */
@@ -115,20 +147,75 @@ export function beginCupWriter(state: CupLifecycle, token: string): CupLifecycle
 
 /** A started remote mutation cannot expire, including across retries. */
 export function reserveCupWriter(state: CupLifecycle, writer: CupWriter): CupLifecycle | undefined {
+  if (writer.proof) return
+  return reserveWriter(state, writer)
+}
+
+function sameWriter(left: CupWriter, right: CupWriter): boolean {
+  if (left.week !== right.week || left.purpose !== right.purpose) return false
+  if (left.proof && right.proof) return sameCupProofReservation(left.proof, right.proof)
+  return !left.proof && !right.proof
+}
+
+function reserveWriter(state: CupLifecycle, writer: CupWriter): CupLifecycle | undefined {
   if (!decodeWriter(writer, state.week) || state.advanceToken !== null) return
   const existing = state.writers.find(value => value.token === writer.token)
-  if (existing) return existing.week === writer.week && existing.purpose === writer.purpose ? state : undefined
+  if (existing) return sameWriter(existing, writer) ? state : undefined
+  if (state.finalization && writer.week === state.week) return
   if (state.committed && (writer.week !== state.committed.plan.next.week || writer.purpose !== 'score' ||
       writer.token === state.committed.token)) return
   if (state.writers.length >= MAX_WRITERS) return
   return { ...state, writers: [...state.writers, writer] }
 }
+
+/** An accepted proof starts as a durable, non-expiring writer. Only its exact
+ * reservation can authorize recovery after the effective competition deadline. */
+export function reserveCupProofWriter(state: CupLifecycle, token: string, proof: CupProofReservation,
+  identity: CupClosingIdentity, now: number): CupLifecycle | undefined {
+  if (!decodeCupProofReservation(proof) || !decodeCupClosingIdentity(identity) ||
+      state.week !== identity.week || proof.revision !== identity.revision || proof.receivedAt >= identity.endsAt ||
+      !Number.isSafeInteger(now) || now < proof.receivedAt) return
+  const writer: CupWriter = { token, week: state.week, purpose: 'score', reservedAt: proof.receivedAt, writing: true, proof }
+  if (state.writers.some(item => item.token === token)) return reserveWriter(state, writer)
+  if (now >= identity.endsAt || state.writers.some(item => item.proof?.userId === proof.userId && item.proof.jobId === proof.jobId)) return
+  return reserveWriter(state, writer)
+}
+
+/** The persistence adapter must prove a durable terminal outcome before calling
+ * this exact-identity release. Ordinary score-writer cleanup cannot release proofs. */
+export function resolveCupProofWriter(state: CupLifecycle, token: string, proof: CupProofReservation): CupLifecycle | undefined {
+  const existing = state.writers.find(writer => writer.token === token)
+  if (!existing) return state
+  if (!existing.proof || !sameCupProofReservation(existing.proof, proof)) return
+  return removeWriter(state, token)
+}
+
+export function beginCupFinalization(state: CupLifecycle, identity: CupClosingIdentity, now: number): CupLifecycle | undefined {
+  if (!decodeCupClosingIdentity(identity) || identity.week !== state.week || !Number.isSafeInteger(now) ||
+      now < identity.endsAt || state.committed || state.advanceToken !== null) return
+  if (state.finalization) return sameCupClosingIdentity(state.finalization, identity) ? state : undefined
+  const next: CupLifecycle = { ...state, finalization: identity }
+  return validFinalization(next) ? next : undefined
+}
+
+export function commitCupFinalization(state: CupLifecycle, identity: CupClosingIdentity, frozenTimes: readonly number[]): CupLifecycle | undefined {
+  const current = state.finalization
+  if (!current || !sameCupClosingIdentity(current, identity) || !validFrozenCupTimes(frozenTimes)) return
+  if (current.frozenTimes !== undefined) return state
+  if (state.writers.some(writer => writer.week === state.week)) return
+  return { ...state, finalization: { ...current, frozenTimes: [...frozenTimes] } }
+}
 export function releaseCupWriter(state: CupLifecycle, token: string): CupLifecycle {
+  if (state.writers.some(writer => writer.token === token && writer.proof))
+    throw new Error('Proof writers require durable terminal resolution.')
+  return removeWriter(state, token)
+}
+function removeWriter(state: CupLifecycle, token: string): CupLifecycle {
   const writers = state.writers.filter(writer => writer.token !== token)
   return writers.length === state.writers.length ? state : { ...state, writers }
 }
 export function reserveCupAdvance(state: CupLifecycle, token: string): CupLifecycle | undefined {
-  if (!validToken(token) || state.writers.length || state.committed) return
+  if (!validToken(token) || state.writers.length || state.committed || state.finalization) return
   if (state.advanceToken !== null) return state.advanceToken === token ? state : undefined
   return { ...state, advanceToken: token }
 }
