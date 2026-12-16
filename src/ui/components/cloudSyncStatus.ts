@@ -1,4 +1,5 @@
 import type { CloudConnectionDiagnostics, CloudSyncInfo } from '@/application/progression/cloudProgress'
+import { hasPendingCupFinalization } from '@/domain/progression/rewards'
 
 // Direct account requests can fail outside the sync coordinator.
 export function hasCloudSyncFailure(info: CloudSyncInfo | undefined,
@@ -7,6 +8,6 @@ export function hasCloudSyncFailure(info: CloudSyncInfo | undefined,
 }
 
 export function hasPendingCloudSync(info: CloudSyncInfo | undefined): boolean {
-  return Boolean(info?.pendingActivities || info?.pendingRewards || info?.rewardIntegrity?.pending || info?.rewardIntegrity?.cupFinalization?.weeks.length ||
-    info?.rewardIntegrity?.cupFinalization?.more || info?.startupFollowupPending)
+  return Boolean(info?.pendingActivities || info?.pendingRewards || info?.rewardIntegrity?.pending ||
+    hasPendingCupFinalization(info?.rewardIntegrity?.cupFinalization) || info?.startupFollowupPending)
 }
