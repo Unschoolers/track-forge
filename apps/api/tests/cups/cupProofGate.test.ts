@@ -17,6 +17,10 @@ import { CupVerifiedProofProcessor } from '../../src/cups/cupVerifiedProofProces
 import { recoverCupProofs } from '../../src/cups/cupVerifiedProofRecovery.js'
 import { readVerifiedCupRoundGhost } from '../../src/cups/cupVerifiedRoundStore.js'
 import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS } from '../../src/cups/cupProofVerification.js'
+import { issueOrderedCupSession, newOrderedCupAttempt, MAX_OFFICIAL_CUP_SESSIONS } from '../../src/cups/cupOrderedAttempt.js'
+import { changeOrderedCupAttempt, readOrderedCupAttempt, submitOrderedCupProof, commitOrderedCupOutcome } from '../../src/cups/cupOrderedAttemptStore.js'
+import { resumeOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
+import { cupProofJobId } from '../../src/cups/cupProofAdmissionStore.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
@@ -39,6 +43,7 @@ let version = 0
 let loseAdmission = false
 let loseStage = false
 let loseReceipt = false
+let loseBatch = false
 const standings = vi.fn(async () => ({ resources: [100, 200] }))
 function save(container: string, row: Row) {
   rows.set(address(container, row.userId, row.id), structuredClone({ ...row, _etag: String(++version) }))
@@ -49,6 +54,7 @@ beforeEach(() => {
   loseAdmission = false
   loseStage = false
   loseReceipt = false
+  loseBatch = false
   vi.resetAllMocks()
   standings.mockResolvedValue({ resources: [100, 200] })
   vi.mocked(readCupManifest).mockResolvedValue(manifest)
@@ -62,6 +68,17 @@ beforeEach(() => {
           loseStage = false; loseAdmission = false
           throw new Error('Lost acknowledgement')
         }
+      },
+      batch: async (operations: { operationType: 'Create' | 'Replace'; id?: string; ifMatch?: string; resourceBody: Row }[], owner: string) => {
+        for (const op of operations) {
+          const previous = rows.get(address(name, owner, op.resourceBody.id))
+          if (op.resourceBody.userId !== owner) throw new Error('Cross-partition batch.')
+          if (op.operationType === 'Create' && previous) return { result: [{ statusCode: 409 }] }
+          if (op.operationType === 'Replace' && previous?._etag !== op.ifMatch) return { result: [{ statusCode: 412 }] }
+        }
+        for (const op of operations) save(name, op.resourceBody)
+        if (loseBatch) { loseBatch = false; throw new Error('Lost batch acknowledgement') }
+        return { result: operations.map(() => ({ statusCode: 200 })) }
       },
       query: () => ({ fetchAll: standings }),
     },
@@ -233,4 +250,90 @@ it('reports a missing admitted job rather than silently releasing its reservatio
   rows.delete(address('players', ref.userId, ref.jobId))
   await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).rejects.toThrow('recoveries failed')
   expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+})
+
+
+function orderedFixture() {
+  const secondId = `official-event-${digest('second course')}`
+  const secondContent = JSON.stringify({ id: secondId, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
+  const lineup = [...courses, { trackId: secondId, content: secondContent, contentDigest: digest(secondContent) }]
+  const selected = { ...snapshot, trackIds: lineup.map(course => course.trackId),
+    roundSettings: [snapshot.roundSettings[0], snapshot.roundSettings[0]] as const }
+  const selectedRevision = cupSnapshotRevision(selected)
+  vi.mocked(readCupManifest).mockResolvedValue({ ...manifest, snapshot: selected, revision: selectedRevision })
+  const attempt = createCupAttempt({ userId, courses: lineup, now: receivedAt - 5000, physicsVersion: digest('physics'),
+    configuration: { schemaVersion: 1, source: 'published', snapshot: selected, revision: selectedRevision } })
+  const ref = { userId, week }
+  function sessionFor(index: number, issuedAt: number): RaceProofSession {
+    const auth = cupRoundAuthorization(attempt, { userId, roundIndex: index, activeWeek: week,
+      activeRevision: selectedRevision, physicsVersion: attempt.physicsVersion, now: issuedAt })
+    return { sessionId: index === 0 ? '11111111-1111-4111-8111-111111111111' : '22222222-2222-4222-8222-222222222222',
+      userId, trackId: auth.trackId, revision: auth.revision, physicsVersion: attempt.physicsVersion,
+      issuedAt, expiresAt: issuedAt + 900_000, setup: { ...auth.race, seed: 1 } }
+  }
+  const first = sessionFor(0, attempt.issuedAt)
+  const second = sessionFor(1, receivedAt)
+  const rawFor = (session: RaceProofSession) => JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const processor = new CupVerifiedProofProcessor({ config, course: async job => job.session.trackId === first.trackId ? content : secondContent,
+    now: () => snapshot.endsAt + 1000, verify: async request => {
+      const { session } = request
+      return { userId, sessionId: session.sessionId, finishedAt: request.receivedAt, timeMicros: 100_000,
+        proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
+        category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
+          car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
+          build: 'stock', direction: 'forward', routeKind: 'circuit' },
+        frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
+          { t: 0.1, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+    } })
+  return { attempt, ref, first, second, rawFor, processor, selectedRevision }
+}
+
+it('atomically binds a staged tape, resumes an intermediate receipt and preserves the final score fence', async () => {
+  const { attempt, ref, first, second, rawFor, processor, selectedRevision } = orderedFixture()
+  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
+  await changeOrderedCupAttempt(config, ref, async () => initial)
+  const input = { ...ref, sessionId: first.sessionId, raw: rawFor(first) }
+  loseBatch = true
+  await expect(submitOrderedCupProof(config, input, () => receivedAt)).rejects.toThrow('Lost batch acknowledgement')
+  const jobId = cupProofJobId(userId, first.sessionId)
+  expect((await readOrderedCupAttempt(config, ref))?.row.pendingJobId).toBe(jobId)
+  expect(await readCupProofAdmission(config, { userId, jobId })).toMatchObject({ receivedAt })
+  const job = await submitOrderedCupProof(config, input, () => receivedAt)
+  expect(job.id).toBe(jobId)
+  await expect(changeOrderedCupAttempt(config, ref, async current => {
+    if (!current) throw new Error('Missing attempt.')
+    return issueOrderedCupSession(current, second, receivedAt)
+  })).rejects.toMatchObject({ status: 409 })
+  const resumed = await resumeOfficialCupRound(config, ref, processor, () => receivedAt)
+  expect(resumed?.receipts.map(receipt => receipt.jobId)).toEqual([jobId])
+  expect((await readCupProofAdmission(config, { userId, jobId }))?.resolution).toMatchObject({ kind: 'projected' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  await changeOrderedCupAttempt(config, ref, async current => {
+    if (!current) throw new Error('Missing attempt.')
+    return issueOrderedCupSession(current, second, receivedAt)
+  })
+  const finalJob = await submitOrderedCupProof(config, { ...ref, sessionId: second.sessionId, raw: rawFor(second) }, () => receivedAt)
+  await processor.process({ userId, jobId: finalJob.id })
+  loseBatch = true
+  await expect(commitOrderedCupOutcome(config, { userId, jobId: finalJob.id })).rejects.toThrow('Lost batch acknowledgement')
+  const completed = await commitOrderedCupOutcome(config, { userId, jobId: finalJob.id })
+  expect(completed.receipts.map(receipt => receipt.jobId)).toEqual([jobId, finalJob.id])
+  expect(completed.issuedCount).toBe(2)
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  expect((await readCupProofAdmission(config, { userId, jobId: finalJob.id }))?.resolution).toBeUndefined()
+  await expect(finalizeVerifiedCup(config, week, selectedRevision, () => snapshot.endsAt)).rejects.toMatchObject({ status: 409 })
+})
+
+it('enforces a persistent weekly session quota and forbids skipping the next ordered round', async () => {
+  const { attempt, ref, first, second } = orderedFixture()
+  const initial = newOrderedCupAttempt(attempt)
+  expect(() => issueOrderedCupSession(initial, second, second.issuedAt)).toThrow('Invalid stored official Cup attempt')
+  const issued = issueOrderedCupSession(initial, first, first.issuedAt)
+  expect(issueOrderedCupSession(issued, first, first.issuedAt)).toBe(issued)
+  await changeOrderedCupAttempt(config, ref, async () => ({ ...initial, issuedCount: MAX_OFFICIAL_CUP_SESSIONS }))
+  await expect(changeOrderedCupAttempt(config, ref, async current => {
+    if (!current) throw new Error('Missing attempt.')
+    return issueOrderedCupSession(current, first, first.issuedAt)
+  })).rejects.toMatchObject({ status: 429 })
+  expect((await readOrderedCupAttempt(config, ref))?.row.issuedCount).toBe(MAX_OFFICIAL_CUP_SESSIONS)
 })
