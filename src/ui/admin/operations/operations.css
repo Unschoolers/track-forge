@@ -154,6 +154,44 @@
 .admin-production-status[data-tone='attention'] .admin-production-headline > strong {
   color: var(--tf-accent);
 }
+
+.admin-operations-checks, .admin-incident-occurrences {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+.admin-incident-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.admin-incident-filter {
+  display: grid;
+  gap: .3rem;
+  font-size: .82rem;
+  color: var(--color-muted);
+  min-width: 0;
+}
+.admin-incident-filter select {
+  min-height: 44px;
+  min-width: 0;
+}
+.admin-occurrence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .6rem;
+}
+.admin-occurrence, .admin-service-operation {
+  border-block-start: 1px solid var(--color-line);
+  padding-block: .6rem;
+  overflow-wrap: anywhere;
+}
+.admin-occurrence code {
+  font-size: .78rem;
+  user-select: text;
+}
 @media (min-width: 1050px) {
   .admin-operations-workspace {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
