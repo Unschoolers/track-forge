@@ -1,6 +1,5 @@
-import { logOperationFailure } from '../infrastructure/operationFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { RewardFailure, rewardStep, rewardFailureDetails } from './rewardFailure.js'
+import { RewardFailure, rewardStep, rewardFailureDetails, logRewardFailure } from './rewardFailure.js'
 import { REWARD_FAILURE_HEADER, type RewardFailureStage } from '../../../../src/domain/progression/rewardFailure.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
@@ -79,8 +78,7 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       const reply = response(HTTP_STATUS.serviceUnavailable, { error: 'Reward synchronization unavailable.' }, origin)
-      context.error('Reward synchronization failed', rewardFailureDetails(error))
-      logOperationFailure(context, error instanceof RewardFailure ? error.stage : 'request', error instanceof RewardFailure ? error.cause : error)
+      logRewardFailure(context, error)
       if (error instanceof RewardFailure) {
         return { ...reply, headers: { ...reply.headers, [REWARD_FAILURE_HEADER]: error.stage,
           ...(origin ? { 'Access-Control-Expose-Headers': REWARD_FAILURE_HEADER } : {}) } }
