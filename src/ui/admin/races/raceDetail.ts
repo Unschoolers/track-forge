@@ -1,4 +1,5 @@
 import { button, createUiSurface, element } from '@/ui/dom'
+import { receiptHeader } from './racePresentation'
 import { adminMetric } from '../adminComponents'
 import { appendStructuredValue } from '../technicalValue'
 import type { ConfirmedRace, RaceDetail } from './raceEvidence'
@@ -15,22 +16,22 @@ export function raceDate(value: number | undefined): string {
   const date = new Date(value)
   return Number.isFinite(date.getTime()) ? date.toISOString() : 'Not recorded'
 }
-function seconds(value: number | undefined) { return value === undefined ? undefined : `${value.toFixed(3)} s` }
+const TIME_DECIMALS = 3
+function seconds(value: number | undefined) { return value === undefined ? undefined : `${value.toFixed(TIME_DECIMALS)} s` }
 function fields(rows: readonly Field[]): HTMLElement {
   const list = element('dl', 'admin-player-fields admin-race-fields')
   for (const [label, value] of rows) list.append(element('dt', '', label),
     element('dd', '', value === undefined || value === null ? 'Not recorded' : String(value)))
   return list
 }
-function heading(text: string) { return element('h3', '', text) }
 function section(title: string, rows: readonly Field[]) {
   const root = createUiSurface('section', 'admin-case admin-race-section', 'dense')
-  root.append(heading(title), fields(rows))
+  root.append(element('h3', '', title), fields(rows))
   return root
 }
 function setupFields(race: ConfirmedRace) {
   return section('Race setup', [['Course key', race.course], ['Car', race.car], ['Mode', race.mode], ['Difficulty', race.difficulty],
-    ['Receipt recorded (UTC)', raceDate(race.at)], ['Track name / revision / build', 'Not recorded']])
+    ['Receipt recorded (UTC)', raceDate(race.at)], ['Track name / revision / build', 'Not recorded'], ['Race ID', race.raceId]])
 }
 
 function summary(race: ConfirmedRace) {
@@ -74,9 +75,12 @@ function rawEvidence(race: RaceDetail) {
   const root = createUiSurface('section', 'admin-case admin-race-section', 'dense')
   const disclosure = element('details')
   disclosure.append(element('summary', '', 'Sanitized evidence'))
-  const content = element('div')
-  appendStructuredValue(content, race, 0)
-  disclosure.append(content)
+  disclosure.addEventListener('toggle', () => {
+    if (!disclosure.open || disclosure.childElementCount > 1) return
+    const content = element('div')
+    appendStructuredValue(content, race, 0)
+    disclosure.append(content)
+  })
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
   const copy = button('Copy evidence', 'admin-race-copy', () => { void copyEvidence() }, 'tf-menu-action')
@@ -91,9 +95,26 @@ function rawEvidence(race: RaceDetail) {
   root.append(copy, status, disclosure)
   return root
 }
+function decision(race: ConfirmedRace): HTMLElement {
+  const root = createUiSurface('section', 'admin-race-decision', 'dense')
+  const reason = race.finish?.ghostMastery
+  root.append(element('p', 'admin-kicker', 'REWARD DECISION'),
+    element('h3', '', reason && reason !== 'not-ghost-race' ? REASONS[reason] : 'Career rewards recorded'),
+    element('p', 'admin-muted', `${race.xp} XP granted · ${race.newStars} new mastery stars. ${race.newStars === 0 ? 'No new star does not mean no XP.' : 'Recorded by the server.'}`))
+  if (!race.finish) root.append(element('p', 'admin-muted', 'Older receipt: detailed reward reason not recorded.'))
+  else if (race.mode === 'ghost') {
+    const timing = element('div', 'admin-race-timings')
+    timing.append(adminMetric('Player time', seconds(race.finish.playerTime) ?? 'Not recorded'),
+      adminMetric('Ghost target', seconds(race.finish.ghostTime) ?? 'Not recorded'),
+      adminMetric('Personal target', seconds(race.finish.personalGhostTime) ?? 'Not recorded'))
+    root.append(timing)
+  }
+  return root
+}
+
 function confirmed(race: ConfirmedRace) {
   const root = element('div', 'admin-list')
-  const metrics = element('div', 'admin-stats')
+  const metrics = element('div', 'admin-race-timings admin-race-awards')
   metrics.append(adminMetric('XP granted', race.xp), adminMetric('Stars granted', race.newStars),
     adminMetric('Personal ghost', race.finish ? (race.finish.ghostBeaten ? 'Beaten' : 'Not beaten') : 'Not recorded'))
   const tabs = createUiSurface('nav', 'admin-race-tabs')
@@ -114,7 +135,7 @@ function confirmed(race: ConfirmedRace) {
     content.replaceChildren(view[1]())
   }
   tabs.append(...controls)
-  root.append(element('p', 'admin-kicker', 'CONFIRMED RECEIPT'), element('p', 'admin-race-id', race.raceId), metrics, tabs, content)
+  root.append(receiptHeader(race), metrics, decision(race), tabs, content)
   show(0)
   return root
 }

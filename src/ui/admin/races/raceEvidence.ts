@@ -1,7 +1,7 @@
 import { isCarId } from '@/domain/carId'
 import { isDifficultyId, isGhostOrigin } from '@/domain/race/ghostRaceConditions'
 import { isGhostMasteryReason, validDriverCourse } from '@/domain/progression/driverXp'
-import { decodeCareerRaceId, decodeCareerXpBreakdown } from '@/application/progression/driverRaceTransport'
+import { decodeCareerRaceId, decodeCareerReceipt, decodeCareerXpBreakdown } from '@/application/progression/driverRaceTransport'
 import { isCount, technicalRecord } from '../playerTechnicalExport'
 
 export interface RaceLookup { readonly mode: 'name' | 'id'; readonly value: string }
@@ -93,10 +93,10 @@ export function decodeRaceDetail(value: unknown, expectedId: string) {
   if (data.source === 'career-authorization') return { source: 'career-authorization' as const, ...authorization(data) }
   if (data.source !== 'career-receipt' || data.verification !== 'authorization-and-sanity-check') invalid()
   const receipt = summary(data)
-  if (receipt.raceId !== expectedId) invalid()
+  const totals = decodeCareerReceipt({ raceId: receipt.raceId, xp: receipt.xp, newStars: receipt.newStars, totalXp: data.totalXp }, expectedId)
   return { ...receipt, source: 'career-receipt' as const, verification: 'authorization-and-sanity-check' as const,
-    totalXp: count(data.totalXp), breakdown: data.breakdown === null ? null : decodeCareerXpBreakdown(data.breakdown) ?? invalid(),
-    finish: data.finish === null ? null : finish(data.finish) }
+    totalXp: totals.totalXp, breakdown: data.breakdown === null || data.breakdown === undefined ? null : decodeCareerXpBreakdown(data.breakdown) ?? invalid(),
+    finish: data.finish === null || data.finish === undefined ? null : finish(data.finish) }
 }
 export type RaceList = ReturnType<typeof decodeRaceList>
 export type RaceDetail = ReturnType<typeof decodeRaceDetail>

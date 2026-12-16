@@ -22,6 +22,8 @@ function select(label: string, options: readonly (readonly [string, string])[]) 
 }
 export function raceSearch(initial: RaceLookup | undefined, load: () => void) {
   const root = createUiSurface('section', 'admin-case', 'dense')
+  root.append(element('p', 'admin-kicker', 'CAREER EVIDENCE'), element('h2', '', 'Find a race'),
+    element('p', 'admin-muted', 'Look up a driver to see the latest recorded XP and mastery decisions.'))
   const form = element('form', 'admin-race-search')
   const mode = select('Player lookup by', [['name', 'Exact display name'], ['id', 'Numeric account ID']])
   const value = input('Player display name or ID', 'Player display name or ID', 128)
@@ -31,8 +33,13 @@ export function raceSearch(initial: RaceLookup | undefined, load: () => void) {
   if (initial) { mode.value = initial.mode; value.value = initial.value }
   const search = button('Inspect races', 'admin-race-search', load, 'tf-menu-action tf-menu-action--primary')
   form.addEventListener('submit', event => { event.preventDefault(); load() })
-  form.append(mode, value, course, raceMode, raceId, search)
-  root.append(form, element('p', 'admin-muted', 'Read-only · exact player lookup · canonical course key, not track name'))
+  const advanced = element('details', 'admin-race-filters')
+  advanced.append(element('summary', '', 'Filters and exact race ID'))
+  const filters = element('div', 'admin-race-filter-grid')
+  filters.append(course, raceMode, raceId)
+  advanced.append(filters)
+  form.append(mode, value, search, advanced)
+  root.append(form, element('p', 'admin-muted', 'Read-only · latest 32 receipts per player. Course filters use the canonical key, not the track name.'))
   function query() {
     const lookup = { mode: mode.value, value: value.value.trim() }
     const id = raceId.value.trim()

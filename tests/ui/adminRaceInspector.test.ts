@@ -27,10 +27,10 @@ it('shows retained receipt and actual reward decision, not a replay verification
   const request = vi.fn().mockResolvedValueOnce(list).mockResolvedValueOnce(detail)
   const panel = createRaceInspector(request, () => true, lookup)
   document.body.append(panel)
-  await vi.waitFor(() => expect(panel.textContent).toContain('120 XP · 0 stars'))
+  await vi.waitFor(() => expect(panel.textContent).toContain('+120 XP'))
   expect(request).toHaveBeenCalledWith('list', lookup)
   click(panel, 'race-inspect')
-  await vi.waitFor(() => expect(panel.textContent).toContain('CONFIRMED RECEIPT'))
+  await vi.waitFor(() => expect(panel.textContent).toContain('Confirmed receipt'))
   expect(request).toHaveBeenLastCalledWith('detail', { ...lookup, raceId })
   click(panel, 'race-tab-1')
   expect(panel.textContent).toContain('Already mastered')
@@ -39,7 +39,7 @@ it('shows retained receipt and actual reward decision, not a replay verification
   click(panel, 'race-tab-2')
   expect(panel.textContent).toContain('not replay verified')
   click(panel, 'race-back')
-  expect(panel.textContent).toContain('120 XP · 0 stars')
+  expect(panel.textContent).toContain('+120 XP')
 })
 
 it('keeps missing and legacy evidence distinct and strips unlisted private fields', () => {
@@ -51,6 +51,8 @@ it('keeps missing and legacy evidence distinct and strips unlisted private field
   expect(JSON.stringify(decoded)).not.toContain('secret')
   expect(() => decodeRaceDetail({ ...detail, xp: -1 }, raceId)).toThrow()
   expect(() => decodeRaceDetail(detail, 'wrong')).toThrow()
+  expect(() => decodeRaceDetail({ ...detail, totalXp: 10 }, raceId)).toThrow()
+  expect(() => decodeRaceDetail({ ...detail, newStars: 6 }, raceId)).toThrow()
 })
 
 it('passes original lookup context without exposing the returned account ID', async () => {

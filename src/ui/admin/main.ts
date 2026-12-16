@@ -113,10 +113,14 @@ function mountTool(id: keyof typeof tools): void {
     marketPanel ??= createMarketPanel(send, validSession, (content, target) => renderEvidence({ content }, session, target))
     list.replaceChildren(marketPanel)
   } else if (id === 'players') {
-    list.replaceChildren(panelCache.get('players', () => tools.players(send, validSession, lookup => { raceLookup = lookup; void switchTab('races') })))
+    list.replaceChildren(panelCache.get('players', () => tools.players(send, validSession, openPlayerRaces)))
   } else {
     list.replaceChildren(tools[id](send, () => validSession() && tab === id))
   }
+}
+function openPlayerRaces(lookup: RaceLookup): void {
+  raceLookup = lookup
+  void switchTab('races')
 }
 function mountRaceInspector(): void {
   const session = epoch
