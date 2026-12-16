@@ -8,7 +8,8 @@ import { CloudProgressClient, personalHash, type CloudProgressPort, type CupMuta
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
-import { weeklyCup } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
@@ -16,6 +17,7 @@ import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCu
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type {
   CupStore,
+  KeyValueStore,
   Persistence,
   Preferences,
   PreferencesStore,
@@ -62,6 +64,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   createTrackId?: () => TrackId
   displayName?: string
   now?: () => number
+  weeklyCupMenuStorage?: KeyValueStore
 } = {}) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
@@ -99,6 +102,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   }) : raceSession
   const controller = new AppController({
     ...(cupStore ? { cupStore } : {}),
+    ...(options.weeklyCupMenuStorage ? { weeklyCupMenuStorage: options.weeklyCupMenuStorage } : {}),
     ...(isOnline ? { isOnline } : {}),
     ...(cloudProgress ? { cloudProgress } : {}),
     ...(personalSync ? { personalSync } : {}),
@@ -2959,15 +2963,28 @@ it('prepares the published car and starts a downloaded Cup course without import
   const configuration: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'b'.repeat(64), source: 'published',
     snapshot: { ...weeklyCup(week), car: 'green', title: 'Remote Cup', reward: 'green:world-cup-racer',
       podiumReward: 'green:podium-racer', trackIds: ids } }
+  let releaseDownloads: () => void = () => undefined
+  const downloadsReady = new Promise<void>(resolve => { releaseDownloads = resolve })
   const download = vi.fn(async (_week: number, _revision: string, trackId: string) => {
+    await downloadsReady
     const content = JSON.stringify(freezeCupCourse(first, trackId))
     return { trackId, content, contentDigest: await personalHash(content) }
   })
+  const resolveConfiguration = vi.fn(async () => configuration)
   const cloud = { snapshot: () => ({ userId: '123', progress: null }),
-    weeklyCupConfiguration: async () => configuration, weeklyCupCourse: download, weeklyLeaderGhost: async () => null } as unknown as CloudProgressPort
+    weeklyCupConfiguration: resolveConfiguration, weeklyCupCourse: download, weeklyLeaderGhost: async () => null,
+    cupRank: async () => ({ ranking: CUP_RANKING, rank: 1 }) } as unknown as CloudProgressPort
   const { controller, raceSession, trackStore } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
   try {
+    controller.preloadWeeklyCup()
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
+      status: 'ready', configuration, courses: [], courseStatus: 'loading', rank: 1,
+    }))
+    expect(download).toHaveBeenCalledTimes(3)
     controller.dispatch({ type: 'open-cup' })
+    expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', rank: 1 })
+    expect(resolveConfiguration).toHaveBeenCalledOnce()
+    releaseDownloads()
     await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({
       status: 'ready', courses: ids.map(trackId => expect.objectContaining({ id: trackId })),
     }))
@@ -3004,5 +3021,54 @@ it('requires the player to prepare again if the Cup changes while the garage is 
     await vi.waitFor(() => expect(controller.snapshot().notice).toContain('Weekly Cup changed'))
     expect(raceSession.start).not.toHaveBeenCalled()
     expect(leader).not.toHaveBeenCalled()
+  } finally { controller.destroy(); vi.useRealTimers() }
+})
+
+it('invalidates cached Cup data on revision change and cancels an old rank read at rollover', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.UTC(2026, 11, 14))
+  const week = Date.now() / 86400000
+  const configuration: WeeklyCupConfiguration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: weeklyCup(week) }
+  const revised = { ...configuration, revision: 'b'.repeat(64) }
+  const next = { ...configuration, revision: 'c'.repeat(64), snapshot: weeklyCup(week + 7) }
+  const values = new Map<string, string>()
+  const storage = {
+    get: (key: string) => values.get(key) ?? null,
+    set: (key: string, value: string) => { values.set(key, value); return true },
+    remove: vi.fn((key: string) => { values.delete(key); return true }),
+  }
+  const cache = new WeeklyCupMenuCache(storage)
+  cache.write('123', configuration)
+  const resolveConfiguration = vi.fn(async () => configuration)
+  let finishOldRank: (rank: { ranking: typeof CUP_RANKING; rank: number }) => void = () => undefined
+  const oldRank = new Promise<{ ranking: typeof CUP_RANKING; rank: number }>(resolve => { finishOldRank = resolve })
+  const cupRank = vi.fn(async (_board: string, _difficulty: string, _signal: AbortSignal, _week: number) => ({ ranking: CUP_RANKING, rank: 1 }))
+    .mockResolvedValueOnce({ ranking: CUP_RANKING, rank: 1 })
+    .mockReturnValueOnce(oldRank)
+    .mockResolvedValueOnce({ ranking: CUP_RANKING, rank: 3 })
+  const cloud = { snapshot: () => ({ userId: '123', progress: null }), currentWeeklyCupConfiguration: resolveConfiguration,
+    weeklyCupConfiguration: resolveConfiguration, cupRank } as unknown as CloudProgressPort
+  const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined, { weeklyCupMenuStorage: storage })
+  try {
+    controller.preloadWeeklyCup()
+    expect(controller.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', configuration })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ rank: 1 }))
+    controller.dispatch({ type: 'open-cup' })
+    resolveConfiguration.mockResolvedValue(revised)
+    controller.dispatch({ type: 'cup-refresh-weekly' })
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: revised, rank: 'loading' }))
+    expect(cache.read('123', Date.now())).toEqual(revised)
+    expect(storage.remove).toHaveBeenCalledOnce()
+    const pendingSignal = requireFixture(cupRank.mock.calls[1]?.[2])
+    resolveConfiguration.mockResolvedValue(next)
+    vi.setSystemTime(next.snapshot.startsAt)
+    controller.dispatch({ type: 'cup-refresh-weekly' })
+    expect(pendingSignal.aborted).toBe(true)
+    await vi.waitFor(() => expect(controller.snapshot().weeklyCupMenu).toMatchObject({ configuration: next, rank: 3 }))
+    expect(cache.read('123', Date.now())).toEqual(next)
+    expect(storage.remove).toHaveBeenCalledTimes(2)
+    finishOldRank({ ranking: CUP_RANKING, rank: 99 })
+    await Promise.resolve()
+    expect(controller.snapshot().weeklyCupMenu).toMatchObject({ week: week + 7, rank: 3 })
   } finally { controller.destroy(); vi.useRealTimers() }
 })

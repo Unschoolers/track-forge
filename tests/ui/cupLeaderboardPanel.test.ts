@@ -157,6 +157,19 @@ describe('Weekly Cup hero rank', () => {
     } finally { cleanup() }
   })
 
+  it('displays the preloaded rank without a duplicate network request', () => {
+    const modal = hero()
+    const cupRank = vi.fn()
+    const cloud = { snapshot: () => ({ userId: '123' }), cupRank } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud, { week, status: 'ready',
+      configuration: { schemaVersion: 1, source: 'published', revision: 'a'.repeat(64), snapshot: weeklyCup(week) },
+      courses: [], rank: 1 })
+    try {
+      expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe('#1')
+      expect(cupRank).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
   it('does not treat a failed leaderboard read as unranked', async () => {
     const modal = hero()
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn().mockRejectedValue(new Error('Offline')) } as unknown as CloudProgressPort

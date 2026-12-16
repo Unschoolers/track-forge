@@ -358,12 +358,12 @@ function appendWeeklyReward(context: CupDetailContext): void {
 function appendWeeklyStatus(context: CupDetailContext): void {
   const { frame, view, menu, actions } = context
   if (view !== 'weekly') return
-  if (menu?.status === 'loading') {
+  if (menu?.status === 'loading' || (menu?.status === 'ready' && menu.courseStatus === 'loading')) {
     const loading = element('p', 'cup-format-note', 'Loading official Cup courses…')
     loading.setAttribute('role', 'status')
     frame.body.append(loading)
   }
-  if (menu?.status === 'unavailable') {
+  if (menu?.status === 'unavailable' || (menu?.status === 'ready' && menu.courseStatus === 'unavailable')) {
     frame.body.append(element('p', 'cup-format-note', 'Weekly Cup unavailable. Retry the download.'),
       button('Retry Cup download', 'retry-weekly-cup', () => actions.navigate('weekly'), 'button'))
   }
@@ -405,7 +405,7 @@ function appendCupRules(context: CupDetailContext): void {
 }
 
 function appendTrackLineup(context: CupDetailContext): void {
-  const { frame, view, editable, lineup, findTrack, preview, actions, connected, state } = context
+  const { frame, view, editable, lineup, findTrack, preview, actions, connected, state, menu } = context
   const heading = element('h3', 'cup-lineup-heading', 'Track lineup')
   heading.append(element('span', 'cup-lineup-count', editable ? `${lineup.length} of ${MAX_CUP_ROUNDS} rounds` : `${lineup.length} rounds`))
   const list = element('ol', 'cup-track-list')
@@ -417,8 +417,9 @@ function appendTrackLineup(context: CupDetailContext): void {
     const route = preview(id)
     if (route) row.append(route)
     if (view === 'weekly') row.prepend(element('span', 'cup-round-label', `Round ${index + 1}`))
-    const name = element('span', 'cup-track-name', (view === 'weekly' ? '' : `${index + 1}. `) + (track?.name ?? 'Missing track'))
-    if (!track) name.classList.add('cup-track-missing')
+    const pending = view === 'weekly' && menu?.status === 'ready' && menu.courseStatus === 'loading'
+    const name = element('span', 'cup-track-name', (view === 'weekly' ? '' : `${index + 1}. `) + (track?.name ?? (pending ? 'Loading course…' : 'Missing track')))
+    if (!track && !pending) name.classList.add('cup-track-missing')
     row.append(name)
     if (editable) {
       const controls = element('div', 'cup-track-actions')
