@@ -203,7 +203,10 @@ export class CupResultsPresenter {
     const configuration = menu?.status === 'ready' ? menu.configuration : undefined
     const boundary = nextCupPresentationBoundary(now, configuration)
     const timer = boundary === undefined ? undefined : setTimeout(() => {
-      if (this.ports.isMounted() && modal.isConnected) this.ports.rerender(this.controller.snapshot())
+      if (this.ports.isMounted() && modal.isConnected) {
+        this.controller.dispatch({ type: 'cup-refresh-weekly' })
+        if (modal.isConnected) this.ports.rerender(this.controller.snapshot())
+      }
     }, Math.max(0, boundary - now))
     const poll = this.runtime.cloudProgress?.currentWeeklyCupConfiguration ? setInterval(() => {
       if (this.ports.isMounted() && modal.isConnected && this.runtime.cloudProgress?.snapshot()?.userId)
