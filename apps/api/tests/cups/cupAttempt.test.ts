@@ -13,7 +13,7 @@ function course(name: string, routeKind = 'circuit') {
 const courses = [course('first'), course('second', 'point-to-point')]
 const snapshot = { ...weeklyCup(WEEKLY_CUP_START + 14), trackIds: courses.map(item => item.trackId),
   roundSettings: [{ laps: 5, lighting: 'night', weather: 'snowstorm' }, { laps: 1, lighting: 'day', weather: 'clear' }] as const }
-function configuration(value = snapshot): WeeklyCupConfiguration {
+function configuration(value: WeeklyCupConfiguration['snapshot'] = snapshot): WeeklyCupConfiguration {
   return { schemaVersion: 1, source: 'published', revision: cupSnapshotRevision(value), snapshot: value }
 }
 const now = snapshot.startsAt + 1000
