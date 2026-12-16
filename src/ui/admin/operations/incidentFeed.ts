@@ -45,7 +45,8 @@ function decodeGroup(value: unknown) {
   return { operation: row.operation, code, observed, estimated, firstSeen: date(row.firstSeen), lastSeen: date(row.lastSeen),
     reference: typeof row.reference === 'string' && UUID.test(row.reference) ? row.reference : undefined,
     classification: row.classification === 'degraded' ? 'degraded' : 'informational',
-    stage: STAGES.find(stage => stage === row.stage) ?? 'unknown', reason: REASONS.find(reason => reason === row.reason) ?? 'unknown' }
+    stage: STAGES.find(stage => stage === row.stage) ?? 'unknown', reason: REASONS.find(reason => reason === row.reason) ?? 'unknown',
+    fingerprint: typeof row.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(row.fingerprint) ? row.fingerprint : undefined }
 }
 
 function decodeFeed(value: unknown, window: Window) {
@@ -103,7 +104,8 @@ function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest
     element('p', 'admin-muted', `First observed ${row.firstSeen}`),
     element('p', 'admin-muted', row.stage === 'unknown' ? 'HTTP symptom only. Failure stage, root cause and affected players are not established.' : `Recorded stage: ${row.stage} · Reason: ${row.reason}. Root cause and affected players are not established.`),
     element('p', '', 'Next step: compare the operation and observation time with production logs before retrying or changing rewards.'))
-  if (request && row.reference) attachIncidentDetail(details, row.reference, request, { operation: row.operation, code: row.code, observed: row.observed, estimated: row.estimated, firstSeen: row.firstSeen, lastSeen: row.lastSeen, stage: row.stage, reason: row.reason }, current)
+  if (row.fingerprint) details.append(element('p', 'admin-muted', `Stack fingerprint: ${row.fingerprint.slice(0, 12)}`))
+  if (request && row.reference) attachIncidentDetail(details, row.reference, request, { operation: row.operation, code: row.code, observed: row.observed, estimated: row.estimated, firstSeen: row.firstSeen, lastSeen: row.lastSeen, stage: row.stage, reason: row.reason, fingerprint: row.fingerprint }, current)
   item.append(details)
   return item
 }

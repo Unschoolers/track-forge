@@ -26,5 +26,7 @@ export function incidentException(value: unknown) {
   const row = playerRecord(value)
   if (!row || !details) return undefined
   const causes = Array.isArray(row.causes) ? row.causes.slice(0, MAX_CAUSES).map(diagnostic).filter(cause => cause !== undefined) : []
-  return { ...details, ...(causes.length ? { causes } : {}) }
+  return { ...details, ...(causes.length ? { causes } : {}),
+    commit: typeof row.commit === 'string' && /^[0-9a-f]{40}$/.test(row.commit) ? row.commit : undefined,
+    fingerprint: typeof row.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(row.fingerprint) ? row.fingerprint : undefined }
 }

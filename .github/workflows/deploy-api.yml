@@ -76,6 +76,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trackforge-api"
           cp host.json package.json package-lock.json "$RUNNER_TEMP/trackforge-api/"
           cp -r dist "$RUNNER_TEMP/trackforge-api/"
+          commit=$(git rev-parse HEAD)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ && "$commit" == "$GITHUB_SHA" ]]
+          printf '%s\n' "$commit" > "$RUNNER_TEMP/trackforge-api/dist/apps/api/src/infrastructure/build-identity.txt"
           cd "$RUNNER_TEMP/trackforge-api"
           npm ci --omit=dev
           test -f dist/apps/api/src/index.js

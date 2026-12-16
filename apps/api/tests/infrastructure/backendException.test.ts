@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { InvocationContext } from '@azure/functions'
-import { backendExceptionDetails, decodeBackendExceptionEvidence, logBackendException } from '../../src/infrastructure/backendException.js'
+import { backendExceptionDetails, backendExceptionRecord, decodeBackendExceptionEvidence, logBackendException } from '../../src/infrastructure/backendException.js'
 
 it('captures recognized messages, relative application frames and Cosmos metadata', () => {
   const error = Object.assign(new TypeError('page.resources is not iterable'), { code: 400, substatus: 1004 })
@@ -41,4 +41,18 @@ it('rejects oversized, malformed and unrecognized telemetry payloads', () => {
   expect(decodeBackendExceptionEvidence('not json')).toBeUndefined()
   expect(decodeBackendExceptionEvidence(JSON.stringify({ message: 'private data', stack: ['https://private.example/a.js:1:2'] })))
     .toMatchObject({ message: 'Unrecognized exception message omitted.', stack: [] })
+})
+
+it('returns bounded diagnostic records and preserves only validated build metadata', () => {
+  const commit = 'ab'.repeat(20)
+  const input = { errorType: 'TypeError', message: 'page.resources is not iterable',
+    stack: ['apps/api/src/moderation/publicContentSafety.js:44:7'], commit }
+  const decoded = decodeBackendExceptionEvidence(JSON.stringify(input))
+  expect(decoded?.commit).toBe(commit)
+  expect(decoded?.fingerprint).toMatch(/^[0-9a-f]{64}$/)
+  expect(decodeBackendExceptionEvidence(JSON.stringify({ ...input, commit: 'private data' }))?.commit).toBeUndefined()
+  const details = backendExceptionDetails(new Error('private data'))
+  const record = backendExceptionRecord(details)
+  expect(record.length).toBeLessThanOrEqual(3024)
+  expect(record).not.toContain('private data')
 })
