@@ -20,6 +20,8 @@ export class AutomaticSyncPause extends Error {
   }
 }
 
+const CUP_FINALIZATION_RETRY_MS = 60_000
+
 /** Owns one account-scoped trailing request, retry timer and active cancellation. */
 export class AutomaticCloudSync {
   private startupFollowupPending = false
@@ -27,6 +29,7 @@ export class AutomaticCloudSync {
   private followupReuseFresh = true
   private followupAttempts = 0
   private followupRetryAt: number | null = null
+  private failureRetryAt: number | null = null
   private followupTimer: ReturnType<typeof setTimeout> | undefined
   private automaticSync: AbortController | undefined
   private cloudForeground = true
@@ -49,7 +52,7 @@ export class AutomaticCloudSync {
   }
 
   isWaiting(): boolean {
-    return (this.retryAtFor(this.dependencies.owner()) ?? 0) > Date.now()
+    return this.followupOwner === this.dependencies.owner() && (this.failureRetryAt ?? 0) > Date.now()
   }
 
   isActiveSignal(signal: AbortSignal): boolean {
@@ -63,6 +66,7 @@ export class AutomaticCloudSync {
     if (owner && at !== null && at > Date.now() + 1000) {
       this.followupOwner = owner
       this.followupRetryAt = at
+      this.failureRetryAt = at
     }
   }
 
@@ -85,6 +89,7 @@ export class AutomaticCloudSync {
     this.followupOwner = undefined
     this.followupAttempts = 0
     this.followupRetryAt = null
+    this.failureRetryAt = null
     this.followupReuseFresh = true
   }
 
@@ -112,6 +117,7 @@ export class AutomaticCloudSync {
     if (at === null) return
     this.followupAttempts++
     this.followupRetryAt = at
+    this.failureRetryAt = at
     this.followupReuseFresh = library
     this.startupFollowupPending = true
     this.dependencies.publish()
@@ -122,7 +128,7 @@ export class AutomaticCloudSync {
     if (this.dependencies.isDestroyed() || owner !== this.dependencies.owner()) return
     if (this.followupOwner !== owner) this.clearFollowup()
     this.followupOwner = owner
-    this.followupRetryAt = Math.max(this.followupRetryAt ?? 0, Date.now() + 60_000)
+    this.followupRetryAt = Math.max(this.followupRetryAt ?? 0, Date.now() + CUP_FINALIZATION_RETRY_MS)
     this.startupFollowupPending = true
     this.dependencies.publish()
     this.drainStartupFollowup()
@@ -165,6 +171,7 @@ export class AutomaticCloudSync {
     this.followupTimer = undefined
     this.startupFollowupPending = false
     this.followupRetryAt = null
+    this.failureRetryAt = null
     const reuseFresh = this.followupReuseFresh
     const owner = this.followupOwner
     const active = new AbortController()
