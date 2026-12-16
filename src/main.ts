@@ -366,9 +366,20 @@ export async function prepareStartupRace(
 }
 
 // Render the controls before a scene uses their bounds to fit the camera.
+let cupPrefetchOwner: string | undefined
+let cupPrefetchEpoch: number | undefined
+function preloadCupAfterAccountChange(): void {
+  const owner = cloudProgress?.snapshot()?.userId
+  const epoch = cloudProgress?.accountEpoch?.()
+  if (owner === cupPrefetchOwner && epoch === cupPrefetchEpoch) return
+  cupPrefetchOwner = owner
+  cupPrefetchEpoch = epoch
+  if (owner) queueMicrotask(() => controller.preloadWeeklyCup())
+}
 const stopSceneSync = controller.subscribe((snapshot) => {
   sceneHost.start(snapshot.mode)
   syncAudio(snapshot)
+  if (snapshot.mode === 'home') preloadCupAfterAccountChange()
 })
 
 // The QA bridge exists only on the Vite dev server with ?qa.
