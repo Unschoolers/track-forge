@@ -31,26 +31,26 @@ export interface VehicleDynamicsParameters {
   readonly cornerStiffness: number
   readonly brakeForce: number
   readonly brakingTractionScale?: number
-  readonly brakeStabilityScale?: number
+  readonly brakeStabilityScale?: number | undefined
   readonly lowSpeedBrakeCornerReserve?: number
-  readonly brakeCornerResponse?: BrakeCornerResponse
+  readonly brakeCornerResponse?: BrakeCornerResponse | undefined
   /** Chassis-specific lateral stability, supplied with surface traction blending. */
   readonly lateralStability?: number
   readonly recovery: number
   /** Temporary arcade handbrake assist; omitted for ordinary driving. */
-  readonly driftAssist?: { readonly rearGripScale: number; readonly yawRate: number }
+  readonly driftAssist?: { readonly rearGripScale: number; readonly yawRate: number } | undefined
   /** Speed target for drive and drag, which can change at terrain boundaries. */
   readonly maxSpeed: number
   /** Stock steering reference when engine power is temporarily assisted. */
-  readonly steeringReferenceSpeed?: number
+  readonly steeringReferenceSpeed?: number | undefined
   /** Separate numerical limit before the integration headroom is applied. */
-  readonly safetySpeed?: number
+  readonly safetySpeed?: number | undefined
   /** Absolute longitudinal cap, overriding normal integration headroom when set. */
-  readonly absoluteSpeedLimit?: number
-  readonly accelerationMultiplier?: number
+  readonly absoluteSpeedLimit?: number | undefined
+  readonly accelerationMultiplier?: number | undefined
   readonly engineAcceleration: number
   readonly maxSteerAngle: number
-  readonly lowSpeedSteerAngle?: number
+  readonly lowSpeedSteerAngle?: number | undefined
   readonly grip: number
   readonly brakeGrip: number
   readonly rollingResistance: number

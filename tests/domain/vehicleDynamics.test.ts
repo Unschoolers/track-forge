@@ -415,3 +415,16 @@ describe('dynamic bicycle vehicle model', () => {
     expect(Math.min(...grades)).toBeLessThan(-0.02)
   })
 })
+
+// Optional dynamics inputs intentionally treat absence and explicit undefined alike.
+it('preserves exact dynamics with a stable explicit-undefined parameter layout', () => {
+  const stable: VehicleDynamicsParameters = { ...PARAMETERS, brakeStabilityScale: undefined,
+    brakeCornerResponse: undefined, driftAssist: undefined, steeringReferenceSpeed: undefined,
+    absoluteSpeedLimit: undefined, accelerationMultiplier: undefined, lowSpeedSteerAngle: undefined, safetySpeed: undefined }
+  const initial = { angle: 0.15, vx: 130, vy: 8, yawRate: 0.25 }
+  const controls = [{ steering: 0.65, throttle: 1, braking: false },
+    { steering: -0.4, throttle: 0, braking: true }, { steering: 0, throttle: 0, braking: false }]
+  for (const control of controls) {
+    expect(run(initial, control, 90, stable)).toEqual(run(initial, control, 90, PARAMETERS))
+  }
+})
