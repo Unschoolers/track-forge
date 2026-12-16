@@ -2,7 +2,7 @@ import { app } from '@azure/functions'
 import { createAdminRouteHandler } from '../adminRoute.js'
 import { HttpError, readBody, response } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
-import { createAzureIncidentReader, type IncidentReader } from './azureIncidentReader.js'
+import { configuredAzureView, createAzureIncidentReader, type IncidentReader } from './azureIncidentReader.js'
 import { incidentScope } from './incidentQuery.js'
 import { createIncidentSnapshots, monitoringOwner, parseFilters, readReference } from './incidentSnapshots.js'
 
@@ -43,7 +43,7 @@ export function createIncidentHandlers(reader: IncidentReader) {
       const { scope, group } = snapshots.detail(monitoringOwner(request.headers.get('authorization')), reference)
       const result = await reader.detail?.(scope, group) ?? unavailable
       if (result.status === 'unavailable') context.warn('Admin incident detail unavailable', result.reason)
-      return response(HTTP_STATUS.ok, { schemaVersion: 1, reference, ...scope, ...result }, origin)
+      return response(HTTP_STATUS.ok, { schemaVersion: 1, reference, ...scope, ...result, azureView: configuredAzureView() }, origin)
     },
   })
   const metrics = createAdminRouteHandler({
