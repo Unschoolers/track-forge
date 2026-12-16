@@ -5,6 +5,7 @@ import './operations.css'
 const WINDOWS = ['24h', '7d', '30d'] as const
 type Window = typeof WINDOWS[number]
 const MAX_GROUPS = 25
+const HTTP_THROTTLED = 429
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid incident response.')
@@ -52,7 +53,7 @@ function incidentRow(row: ReturnType<typeof decodeGroup>) {
   const item = createUiSurface('article', 'admin-operations-group', 'dense')
   const heading = element('div', 'admin-incident-heading')
   const title = element('div', 'admin-incident-title')
-  const symptom = row.code === 429 ? 'Request throttled' : 'Server request failed'
+  const symptom = row.code === HTTP_THROTTLED ? 'Request throttled' : 'Server request failed'
   title.append(element('h3', '', row.operation), element('p', 'admin-muted', symptom))
   heading.append(title, adminStatus(`HTTP ${row.code}`, 'attention'))
   const evidence = element('div', 'admin-incident-evidence')
