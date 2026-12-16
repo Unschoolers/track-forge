@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -50,6 +51,6 @@ async function listPrivateTracks(request: HttpRequest, metadata: ReturnType<type
 
 export const trackBackupHandler = trackHandler('backup')
 for (const action of ['backup', 'library', 'validate'] as const) {
-  app.http(`trackForgeTrack${action}`, { methods: action === 'backup' ? ['GET', 'POST', 'OPTIONS'] : ['GET', 'OPTIONS'], authLevel: 'anonymous',
+  registerHttp(`trackForgeTrack${action}`, { methods: action === 'backup' ? ['GET', 'POST', 'OPTIONS'] : ['GET', 'OPTIONS'], authLevel: 'anonymous',
     route: `trackforge/tracks/${action}`, handler: trackHandler(action) })
 }

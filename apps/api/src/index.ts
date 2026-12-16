@@ -1,3 +1,4 @@
+import { registerHttp } from './infrastructure/monitoredFunctions.js'
 import { logBackendException } from './infrastructure/backendException.js'
 import { HTTP_STATUS } from './http/httpStatus.js'
 import './admin/adminPlayersRoutes.js'
@@ -40,7 +41,7 @@ import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import { isFeatureLabOwner } from './admin/adminIdentity.js'
 import { registerPaintEconomyRoutes } from './progression/paintEconomyRoutes.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http/http.js'
 import { gameUser } from './auth/auth.js'
 import { getConfig, type ApiConfig } from './infrastructure/config.js'
@@ -143,7 +144,7 @@ export function handler(action: Action) {
 }
 
 for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
-  app.http(`trackForge${action}`, {
+  registerHttp(`trackForge${action}`, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),
   })
@@ -166,7 +167,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     return response(HTTP_STATUS.internalServerError, { error: 'Track Forge authentication unavailable.' }, origin)
   }
 }
-app.http('trackForgeSession', {
+registerHttp('trackForgeSession', {
   methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/session', handler: sessionHandler,
 })
 
@@ -180,7 +181,7 @@ export async function connectivityHandler(_request: HttpRequest, context: Invoca
     return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable' })
   }
 }
-app.http('trackForgeConnectivity', {
+registerHttp('trackForgeConnectivity', {
   methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/cosmos', handler: connectivityHandler,
 })
 
@@ -196,7 +197,7 @@ export async function itemConnectivityHandler(request: HttpRequest, context: Inv
     return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
   }
 }
-app.http('trackForgeItemConnectivity', {
+registerHttp('trackForgeItemConnectivity', {
   methods: ['POST'], authLevel: 'function', route: 'trackforge/diagnostics/cosmos-item', handler: itemConnectivityHandler,
 })
 

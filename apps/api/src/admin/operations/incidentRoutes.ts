@@ -1,4 +1,4 @@
-import { app } from '@azure/functions'
+import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { createAdminRouteHandler } from '../adminRoute.js'
 import { HttpError, readBody, response } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -74,12 +74,12 @@ export function createIncidentListHandler(reader: IncidentReader) { return creat
 const handlers = createIncidentHandlers(createAzureIncidentReader())
 export const adminIncidentListHandler = handlers.list
 
-app.http('trackForgeAdminIncidentsList', {
+registerHttp('trackForgeAdminIncidentsList', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/list', handler: handlers.list,
 })
-app.http('trackForgeAdminIncidentsDetail', {
+registerHttp('trackForgeAdminIncidentsDetail', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/incidents/detail', handler: handlers.detail,
 })
-app.http('trackForgeAdminOperationsMetrics', {
+registerHttp('trackForgeAdminOperationsMetrics', {
   methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/operations/metrics', handler: handlers.metrics,
 })

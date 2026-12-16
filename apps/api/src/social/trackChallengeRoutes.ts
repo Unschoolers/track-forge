@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS } from '../../../../src/domain/community/publicContentPolicy.js'
 import { isRaceReaction } from '../../../../src/domain/progression/trackChallenge.js'
 import { gameUser } from '../auth/auth.js'
@@ -75,7 +76,7 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
   }
 }
 
-app.http('trackForgeSendChallenge', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeSendChallenge', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/inbox/challenges', handler: trackChallengeHandler })
-app.http('trackForgeOpenChallenge', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeOpenChallenge', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/inbox/challenges/{messageId}', handler: trackChallengeHandler })

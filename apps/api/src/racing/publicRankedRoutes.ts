@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
@@ -92,12 +93,12 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
   }
 }
 
-app.http('trackForgeRankedIssue', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeRankedIssue', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/ranked/sessions', handler: rankedSubmissionHandler('issue') })
-app.http('trackForgeRankedSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeRankedSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/ranked/sessions/{sessionId}/proof', handler: rankedSubmissionHandler('submit') })
 
-app.http('trackForgeOwnedGhostIssue', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeOwnedGhostIssue', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/ghost-verification/sessions', handler: rankedSubmissionHandler('issue', 'owned') })
-app.http('trackForgeOwnedGhostSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeOwnedGhostSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/ghost-verification/sessions/{sessionId}/proof', handler: rankedSubmissionHandler('submit', 'owned') })

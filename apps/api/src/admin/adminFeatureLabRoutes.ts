@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { HttpError, response } from '../http/http.js'
 import { readSeasonalCatalog } from '../progression/seasonal.js'
@@ -21,4 +22,4 @@ export async function adminFeatureLabHandler(request: HttpRequest, context: Invo
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Feature Lab unavailable.' }, origin)
   }
 }
-app.http('trackForgeAdminFeatureLab', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/feature-lab', handler: adminFeatureLabHandler })
+registerHttp('trackForgeAdminFeatureLab', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/feature-lab', handler: adminFeatureLabHandler })

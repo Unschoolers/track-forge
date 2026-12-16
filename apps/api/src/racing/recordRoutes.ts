@@ -1,7 +1,8 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import './publicRankedRoutes.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
@@ -33,7 +34,7 @@ export function recordHandler(action: 'leaderboard' | 'ghost') {
   }
 }
 for (const action of ['leaderboard', 'ghost'] as const) {
-  app.http(`trackForgeRecord${action}`, {
+  registerHttp(`trackForgeRecord${action}`, {
     methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: `trackforge/records/${action}`, handler: recordHandler(action),
   })
 }

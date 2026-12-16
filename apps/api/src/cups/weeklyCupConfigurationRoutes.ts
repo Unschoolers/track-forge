@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -37,5 +38,5 @@ export async function weeklyCupConfigurationHandler(request: HttpRequest, contex
   }
 }
 
-app.http('trackForgeWeeklyCupConfiguration', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeWeeklyCupConfiguration', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/weekly-cup', handler: weeklyCupConfigurationHandler })

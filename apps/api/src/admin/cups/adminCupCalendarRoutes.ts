@@ -1,6 +1,7 @@
+import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { CUP_SNAPSHOT_VERSION } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -53,5 +54,5 @@ export async function adminCupCalendarHandler(request: HttpRequest, context: Inv
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Cup calendar unavailable. Retry.' }, origin)
   }
 }
-app.http('trackForgeAdminCupCalendar', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
+registerHttp('trackForgeAdminCupCalendar', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/admin/cup-calendar', handler: adminCupCalendarHandler })

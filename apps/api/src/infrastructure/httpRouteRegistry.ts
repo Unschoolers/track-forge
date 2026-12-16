@@ -1,0 +1,20 @@
+// Registration-time metadata only. Never derive a route identity from a request.
+const ROUTE_TEMPLATE = /^[a-z0-9_-]+(?:\/(?:[a-z0-9_-]+|\{[a-z0-9_]+\}))*$/
+const MAX_ROUTE_CHARS = 160
+const routes = new Set<string>()
+
+export function canonicalHttpRoute(name: string, route?: string): string {
+  const template = (route ?? name).toLowerCase()
+  if (template.length > MAX_ROUTE_CHARS || !ROUTE_TEMPLATE.test(template)) {
+    throw new Error('Unsupported monitored HTTP route template.')
+  }
+  return `/api/${template.replace(/\{[a-z0-9_]+\}/g, '{id}')}`
+}
+
+export function recordHttpRoute(name: string, route?: string): void {
+  routes.add(canonicalHttpRoute(name, route))
+}
+
+export function registeredHttpRoutes(): readonly string[] {
+  return [...routes].sort()
+}

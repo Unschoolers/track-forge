@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { backendExceptionDetails, backendExceptionRecord, logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
@@ -155,15 +156,15 @@ async function publishMarketplaceTrack(request: HttpRequest, origin: string | un
   return response(HTTP_STATUS.ok, published, origin)
 }
 
-app.http('trackForgePublicTracks', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public', handler: (request, context) => marketplaceHandler(request.method === 'POST' ? 'publish' : 'list')(request, context) })
-app.http('trackForgePublicTrack', { methods: ['GET', 'DELETE', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}', handler: (request, context) => marketplaceHandler(request.method === 'DELETE' ? 'unpublish' : 'download')(request, context) })
+registerHttp('trackForgePublicTracks', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public', handler: (request, context) => marketplaceHandler(request.method === 'POST' ? 'publish' : 'list')(request, context) })
+registerHttp('trackForgePublicTrack', { methods: ['GET', 'DELETE', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}', handler: (request, context) => marketplaceHandler(request.method === 'DELETE' ? 'unpublish' : 'download')(request, context) })
 
-app.http('trackForgePublicTrackVote', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}/vote', handler: marketplaceHandler('vote') })
+registerHttp('trackForgePublicTrackVote', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}/vote', handler: marketplaceHandler('vote') })
 
-app.http('trackForgePublicTrackReport', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}/report', handler: marketplaceHandler('report') })
-app.http('trackForgePublicTrackBlockCreator', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}/block-creator', handler: marketplaceHandler('block') })
-app.http('trackForgeBlockedPublicCreators', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/community/blocked', handler: marketplaceHandler('blocked') })
-app.http('trackForgeUnblockPublicCreator', { methods: ['DELETE', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/community/blocked/{creatorKey}', handler: marketplaceHandler('blocked') })
+registerHttp('trackForgePublicTrackReport', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}/report', handler: marketplaceHandler('report') })
+registerHttp('trackForgePublicTrackBlockCreator', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}/block-creator', handler: marketplaceHandler('block') })
+registerHttp('trackForgeBlockedPublicCreators', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/community/blocked', handler: marketplaceHandler('blocked') })
+registerHttp('trackForgeUnblockPublicCreator', { methods: ['DELETE', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/community/blocked/{creatorKey}', handler: marketplaceHandler('blocked') })
 
 /** Azure Functions enforces the function key; the app never receives it. No CORS for operator routes. */
 export async function communityReviewHandler(request: HttpRequest, context: InvocationContext) {
@@ -192,7 +193,7 @@ export async function communityReviewHandler(request: HttpRequest, context: Invo
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Community moderation is unavailable.' })
   }
 }
-app.http('trackForgeCommunityReview', { methods: ['GET', 'POST'], authLevel: 'function', route: 'trackforge/community/review', handler: communityReviewHandler })
+registerHttp('trackForgeCommunityReview', { methods: ['GET', 'POST'], authLevel: 'function', route: 'trackforge/community/review', handler: communityReviewHandler })
 
 /** Shared operator decision path; callers must authenticate before invoking it. */
 export async function reviewCommunityReport(config: ApiConfig, body: Record<string, unknown>) {

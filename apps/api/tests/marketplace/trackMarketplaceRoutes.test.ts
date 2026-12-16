@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { HttpError } from '../../src/http/http.js'
-import { communityReviewHandler, marketplaceHandler } from '../../src/marketplace/trackMarketplaceRoutes.js'
+import { marketplaceHandler } from '../../src/marketplace/trackMarketplaceRoutes.js'
 import { getConfig } from '../../src/infrastructure/config.js'
 import { gameUser } from '../../src/auth/auth.js'
 import { cosmosTrackMarketplace } from '../../src/marketplace/trackMarketplace.js'
@@ -117,7 +117,7 @@ it('accepts absolute vote values only from the authenticated account', async () 
 
 it('registers an operator-only review route and reports a server-owned author', async () => {
   expect(operatorRoute)
-    .toMatchObject({ authLevel: 'function', handler: communityReviewHandler })
+    .toMatchObject({ authLevel: 'function', methods: ['GET', 'POST'], route: 'trackforge/community/review' })
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue(config)
   vi.mocked(gameUser).mockResolvedValue('123')
@@ -152,7 +152,8 @@ it('reserves a moderation decision before attempting a takedown, and releases it
     throw new HttpError(409, 'Publication changed.')
   })
   vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish: vi.fn(), list: vi.fn(), read: vi.fn(), readVote: vi.fn(), unpublish: vi.fn(), vote: vi.fn(), hide })
-  const result = await communityReviewHandler(request('POST', JSON.stringify({ reporter: '123', reportId, action: 'track-hidden' })), context)
+  if (!operatorRoute) throw new Error('Missing registered community review handler.')
+  const result = await operatorRoute.handler(request('POST', JSON.stringify({ reporter: '123', reportId, action: 'track-hidden' })), context)
   expect(result.status).toBe(409)
   expect(hide).toHaveBeenCalledWith(trackId, revision)
   expect(row.requestedReview).toBeUndefined()

@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
@@ -24,6 +25,6 @@ export async function playerNameHandler(request: HttpRequest, context: Invocatio
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Player name unavailable.' }, origin)
   }
 }
-app.http('trackForgePlayerName', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/profile/name', handler: playerNameHandler })
+registerHttp('trackForgePlayerName', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/profile/name', handler: playerNameHandler })
 
-app.http('trackForgeEnsurePlayerName', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/profile/name/ensure', handler: (request, context) => playerNameHandler(request, context, true) })
+registerHttp('trackForgeEnsurePlayerName', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/profile/name/ensure', handler: (request, context) => playerNameHandler(request, context, true) })

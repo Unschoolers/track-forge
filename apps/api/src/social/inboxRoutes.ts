@@ -1,6 +1,7 @@
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { inboxId } from '../../../../src/domain/progression/inbox.js'
 import { gameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -52,4 +53,4 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
   }
 }
 
-app.http('trackForgeInbox', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/inbox', handler: inboxHandler })
+registerHttp('trackForgeInbox', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/inbox', handler: inboxHandler })

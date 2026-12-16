@@ -35,7 +35,7 @@ function nonnegative(value: unknown) {
 
 function decodeGroup(value: unknown) {
   const row = record(value)
-  if (typeof row.operation !== 'string' || !row.operation || row.operation.length > 80 || row.severity !== 'attention') {
+  if (typeof row.operation !== 'string' || !row.operation || row.operation.length > 165 || row.severity !== 'attention') {
     throw new Error('Invalid incident group.')
   }
   const code = count(row.code)

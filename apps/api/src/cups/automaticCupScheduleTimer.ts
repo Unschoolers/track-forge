@@ -1,4 +1,5 @@
-import { app, type InvocationContext, type Timer } from '@azure/functions'
+import { registerTimer } from '../infrastructure/monitoredFunctions.js'
+import type { InvocationContext, Timer } from '@azure/functions'
 import { getConfig } from '../infrastructure/config.js'
 import { cupPublicationReleasePolicy } from './cupPublicationRelease.js'
 import { maintainAutomaticCups } from './automaticCupSchedule.js'
@@ -13,4 +14,4 @@ export async function automaticCupScheduleTimer(_timer: Timer, context: Invocati
 }
 
 // Check daily at midnight UTC; two future weeks are materialized in advance.
-app.timer('trackForgeAutomaticCupSchedule', { schedule: '0 0 0 * * *', handler: automaticCupScheduleTimer })
+registerTimer('trackForgeAutomaticCupSchedule', { schedule: '0 0 0 * * *', handler: automaticCupScheduleTimer })
