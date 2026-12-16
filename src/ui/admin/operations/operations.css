@@ -192,6 +192,13 @@
   font-size: .78rem;
   user-select: text;
 }
+.admin-azure-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--tf-accent);
+  text-decoration: underline;
+}
 @media (min-width: 1050px) {
   .admin-operations-workspace {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
