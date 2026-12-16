@@ -63,3 +63,8 @@ it('freezes arbitrary supported round counts and race settings while rejecting i
   }
   await expect(prepareCupDraft({ ...input, tracks: ['one', 'two'], roundSettings: settings }, now, pointToPoint)).rejects.toThrow('point-to-point tracks require one lap')
 })
+
+
+it('rejects new Cup rounds above five laps', async () => {
+  await expect(prepareCupDraft({ ...input, tracks: ['one'], roundSettings: [{ laps: 6, lighting: 'day', weather: 'clear' }] }, now, validate)).rejects.toThrow('at most five laps')
+})

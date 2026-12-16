@@ -1,5 +1,5 @@
 import { MAX_CUP_ROUNDS, moveCupTrack, removeCupTrack } from '@/domain/race/cupLineup'
-import { type CupRoundSettings, decodeCupRoundSettings } from '@/domain/race/cupRoundSettings'
+import { type CupRoundSettings, decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoundSettings'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { LIGHTING_MODES } from '@/domain/race/ghostRaceConditions'
 import { WEATHER_IDS, WEATHER_DEFINITIONS } from '@/domain/race/weather'
@@ -34,7 +34,7 @@ function createRound(changed: () => void, settings?: CupRoundSettings): Round {
   file.type = 'file'
   file.accept = '.json,.trackforge'
   file.addEventListener('change', changed)
-  const laps = select('Laps', RACE_LAP_COUNTS.map(count => [String(count), String(count)] as const), changed)
+  const laps = select('Laps', RACE_LAP_COUNTS.filter(count => count <= MAX_CUP_ROUND_LAPS).map(count => [String(count), String(count)] as const), changed)
   const lighting = select('Lighting', LIGHTING_MODES.map(mode => [mode, mode === 'day' ? 'Day' : 'Night'] as const), changed)
   const weather = select('Weather', WEATHER_IDS.map(id => [id, WEATHER_DEFINITIONS[id].label] as const), changed)
   laps.value = String(settings?.laps ?? 1)
@@ -70,6 +70,7 @@ function renderRound(round: Round, index: number, { busy, count, move, remove }:
 }
 
 function validateRounds(rounds: readonly Round[]): string | undefined {
+  if (rounds.some(round => !round.laps.value || Number(round.laps.value) > MAX_CUP_ROUND_LAPS)) return 'Select 1–5 laps for every round.'
   return rounds.some(round => round.frozen === undefined && !round.file.files?.[0]) ? 'Choose a track export for each round.' : undefined
 }
 async function readRounds(rounds: readonly Round[]) {

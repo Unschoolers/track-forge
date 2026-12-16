@@ -71,3 +71,28 @@ it('records only accepted manual recovery cuts at the pre-step time', async () =
   const resetIndex = single.frames.findIndex(frame => frame.cut)
   expect(single.frames[resetIndex - 1]?.t).toBeCloseTo(1 - 0.000001, 9)
 })
+
+
+it('binds official Cup settings and attempt identity while preserving the legacy proof hash', async () => {
+  const { createRaceProofSession, raceProofHash, verifyRaceProof } = await import(compiled)
+  const { simulateReplay } = await import(engine) as { simulateReplay(c: string, s: ReplaySetup, inputs: unknown): Promise<ReplayOutcome> }
+  const source = JSON.parse(track).track
+  const content = JSON.stringify({ ...source, id: 'official-event-' + 'a'.repeat(64), origin: 'seeded', lighting: 'day' })
+  const cup = { attemptId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', revision: digest('cup'), roundIndex: 0, lighting: 'night' as const, weather: 'snowstorm' as const }
+  const session = await createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 1, cup }, now)
+  const result = await simulateReplay(content, session.setup, [[3600, 0, 1, 0, 0]])
+  expect(result.finished).toBe(true)
+  if (!result.finished) throw new Error(result.reason)
+  const controls = [[result.ticks, 0, 1, 0, 0]] as const
+  const raw = JSON.stringify({ version: 1, sessionId: session.sessionId, controls })
+  const verified = await verifyRaceProof(session, '111', content, raw, now + 60_000)
+  expect(verified.frames).toEqual(result.frames)
+  expect(verified.proofHash).toBe(raceProofHash(session, controls))
+  for (const change of [{ roundIndex: 1 }, { lighting: 'day' as const }, { weather: 'clear' as const }, { revision: digest('other cup') }, { attemptId: 'a21e4d60-4cb9-4da5-9dcb-2bd776086e55' }]) {
+    expect(raceProofHash({ ...session, setup: { ...session.setup, cup: { ...cup, ...change } } }, controls)).not.toBe(verified.proofHash)
+  }
+  const legacy = { ...session, setup: { car: session.setup.car, laps: 1, seed: session.setup.seed } }
+  expect(raceProofHash(legacy, controls)).toBe(digest(JSON.stringify([1, legacy.sessionId, legacy.userId, legacy.trackId,
+    legacy.physicsVersion, legacy.revision, legacy.setup.car, legacy.setup.laps, legacy.setup.seed, controls])))
+  await expect(createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 6, cup }, now)).rejects.toThrow('Invalid race session')
+})

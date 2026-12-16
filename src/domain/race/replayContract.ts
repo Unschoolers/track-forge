@@ -1,10 +1,12 @@
 import { isCarId, type CarId } from '../carId.js'
 import { MAX_CUP_ROUNDS } from './cupLineup.js'
+import { MAX_CUP_ROUND_LAPS } from './cupRoundSettings.js'
 import { isLightingMode, type LightingMode } from './ghostRaceConditions.js'
 import { isRaceLapCount } from './raceLaps.js'
 import { isWeatherId, type WeatherId } from './weather.js'
 
 export const MAX_REPLAY_TICKS = 18_000
+export const CUP_REPLAY_TRACK_LIMITS = { length: 40_000, cells: 8_000 } as const
 export const MAX_REPLAY_BYTES = 1_000_000
 export const REPLAY_VERSION = 1
 export type ReplayControl = readonly [ticks: number, steering: number, throttle: number, braking: 0 | 1, recover: 0 | 1]
@@ -52,14 +54,14 @@ export function decodeCupReplayContext(value: unknown): CupReplayContext | undef
 }
 
 /** The legacy ranked setup stays limited to five laps. Cup setup uses the
- * shared lap registry, with the same total tick and proof-size budgets. */
+ * shared authoring lap limit and the same tick and proof-size budgets. */
 export function decodeReplaySetup(value: unknown): ReplaySetup | undefined {
   if (!object(value) || !isCarId(value.car) || !isRaceLapCount(value.laps) ||
       typeof value.seed !== 'number' || !Number.isInteger(value.seed) || value.seed < 0 || value.seed > 0xffffffff) return undefined
   const setup = { car: value.car, laps: value.laps, seed: value.seed }
   if (!Object.hasOwn(value, 'cup')) return Object.keys(value).length === 3 && value.laps <= 5 ? setup : undefined
   const cup = decodeCupReplayContext(value.cup)
-  return Object.keys(value).length === 4 && cup ? { ...setup, cup } : undefined
+  return Object.keys(value).length === 4 && cup && value.laps <= MAX_CUP_ROUND_LAPS ? { ...setup, cup } : undefined
 }
 
 export function validSetup(value: ReplaySetup): boolean {
