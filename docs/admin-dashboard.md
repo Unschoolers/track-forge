@@ -67,3 +67,36 @@ An unlocked server-managed current Cup now offers Prepare replacement draft, whi
 ### Players technical details
 
 The collapsed technical record now groups Daily/Weekly quest counters, cosmetics and driver/seasonal data. Known-empty quest counters are summarized, with a local Show empty fields control. Missing optional values remain distinct from zero. Nested fields load on disclosure, retain bounded depth and progressive pages, and are reset when selecting another player. Copy diagnostic data and Raw technical payload use the same explicitly allowlisted, bounded diagnostic projection: numeric summaries and known quest claims, never account identifiers, raw tracks, mastery keys, authorization tickets or arbitrary strings. The copy is not a complete storage document. No API contract, grant rules or persistence changes.
+
+
+### Race Inspector — Career evidence (Phase 2, implementation in progress)
+
+The owner-only read endpoints `POST /trackforge/admin/races/list` and
+`POST /trackforge/admin/races/detail` resolve an exact registered name or
+numeric account ID through the existing player registry and point-read that
+account's progress. Responses are non-cacheable; neither route creates a wallet,
+issues a ticket, changes progress nor reconciles rewards. Name lookups never
+return an account ID. No new container, index, schema, or feature flag.
+
+| Evidence | Authoritative source | Limit |
+| --- | --- | --- |
+| XP, stars, total and breakdown | Committed Career receipt | Last 32; older receipts may lack details |
+| Course identity, car, mode, difficulty | Stored authorized setup in receipt | Canonical course key, not track name/revision |
+| Finish time, ghost targets and outcome facts | Receipt details | Client-reported finish facts subject to server sanity checks; not replay verified |
+| Ghost mastery reason and objective states | Recorded award decision | No recomputation |
+| Active/expired authorization | Single current ticket, projected without ID | Superseded tickets are not retained |
+| Receipt timestamp | Receipt commit observation | No fabricated start/finish timeline |
+
+List is newest committed first, at most 25 per page; filter by exact course key
+or Career race mode. A cursor is scoped to the selected account, filters and
+retained receipt IDs; changed history requires refresh. Unknown race ID
+returns `not-recorded`, never an assertion of failure or zero award. Legacy
+receipt values remain distinct from absent breakdown/details. Active ticket ID,
+raw progress, wallet, replay and credentials are excluded.
+
+Ranked and owned-track verification store best records/certificates, not a
+complete Career-correlated history. Cup reconciliation is a separate pipeline.
+A client diagnostic journal is local to its device and cannot be inferred from
+these endpoints. The UI, local import, production telemetry correlation,
+deployed smoke and remaining test matrix are pending; the endpoints alone do
+not complete Phase 2.

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { emptyDriverProgress, issueDriverRace, finishDriverRace, type DriverRaceSetup, type DriverReceipt } from '../../src/progression/driverProgress.js'
 import { listRaceEvidence, raceEvidence } from '../../src/admin/races/raceEvidence.js'
 
@@ -13,7 +14,7 @@ it('projects the actual ghost reward and mastery decision without re-awarding XP
   const raceId = issued.active?.id ?? ''
   const progress = finishDriverRace(issued, raceId, { elapsedMs: 20_000, playerTime: 20,
     competitiveWin: false, recoveryFree: true, ghostBeaten: true }, now + 25_000)
-  const receipt = progress.receipts[0]
+  const receipt = requireFixture(progress.receipts[0])
   const before = structuredClone(progress)
   const evidence = raceEvidence(progress, raceId, now + 26_000)
   expect(evidence).toMatchObject({ status: 'confirmed', verification: 'authorization-and-sanity-check',
