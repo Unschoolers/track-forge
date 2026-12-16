@@ -186,8 +186,11 @@ export class RaceSession implements RaceSessionPort {
   }
 
   startProofCapture(track: Track, setup: ReplaySetup): void {
-    if (!validSetup(setup) || setup.laps !== 1) throw new Error('Invalid proof capture setup.')
-    this.startRun(track, { car: setup.car, laps: 1, difficulty: 'normal', mode: 'time-trial' }, undefined, new ProofCapture(setup))
+    if (!validSetup(setup) || (!setup.cup && setup.laps !== 1) ||
+        (normalizeRouteKind(track.routeKind) === 'point-to-point' && setup.laps !== 1)) throw new Error('Invalid proof capture setup.')
+    const race: RaceSetup = { car: setup.car, laps: setup.laps, difficulty: 'normal', mode: 'time-trial',
+      ...(setup.cup ? { cupPractice: true, lighting: setup.cup.lighting, weather: setup.cup.weather } : {}) }
+    this.startRun(track, race, undefined, new ProofCapture(setup))
   }
 
   proofCaptureResult(): ProofCaptureResult | null { return this.proofCapture?.snapshot() ?? null }
