@@ -8,7 +8,7 @@ import { digest } from '../tracks/trackBackup.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { changeCupProofVerification, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
-import { requireAdmittedCupProof, releaseResolvedCupProof } from './cupProofGate.js'
+import { requireAdmittedCupProof } from './cupProofGate.js'
 import { persistVerifiedCupRound } from './cupVerifiedRoundStore.js'
 import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS, cupVerificationAvailable, ownsCupVerificationLease, type CupProofVerification } from './cupProofVerification.js'
 
@@ -22,8 +22,8 @@ interface Dependencies {
 type Outcome = { readonly verification: CupProofVerification } | { readonly resolution: { readonly kind: 'rejected' } }
 
 /** The same processor is used for initial dispatch and recovery. The lifecycle
- * reservation survives verification and is released only after rejection or
- * the later durable score/receipt projection. */
+ * reservation survives verification (including rejection). The ordered
+ * attempt reconciler releases it only after the outcome is durable there. */
 export class CupVerifiedProofProcessor {
   constructor(private readonly dependencies: Dependencies) {}
 
@@ -32,25 +32,17 @@ export class CupVerifiedProofProcessor {
   async process(ref: CupProofJobRef): Promise<CupProofAdmissionJob> {
     const config = this.dependencies.config
     const admitted = await requireAdmittedCupProof(config, ref)
-    if (admitted.resolution) {
-      await releaseResolvedCupProof(config, ref)
-      return admitted
-    }
+    if (admitted.resolution) return admitted
     const leaseId = randomUUID()
     const job = await changeCupProofVerification(config, ref, current => {
       const now = this.now()
       if (!cupVerificationAvailable(current.verification, now)) return
       return { verification: { kind: 'leased', leaseId, until: now + CUP_PROOF_LEASE_MS } }
     })
-    if (job.resolution) {
-      await releaseResolvedCupProof(config, ref)
-      return job
-    }
+    if (job.resolution) return job
     if (!ownsCupVerificationLease(job.verification, leaseId, this.now())) return job
     const outcome = await this.verify(job, ref, leaseId)
-    const saved = await this.finish(ref, leaseId, outcome)
-    if (saved.resolution) await releaseResolvedCupProof(config, ref)
-    return saved
+    return this.finish(ref, leaseId, outcome)
   }
 
   private async verify(job: CupProofAdmissionJob, ref: CupProofJobRef, leaseId: string): Promise<Outcome> {
