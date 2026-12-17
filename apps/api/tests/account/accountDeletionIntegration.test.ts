@@ -449,10 +449,10 @@ it('retires an admitted official Cup before deleting owner proofs and ghosts', a
   seed('players', { ...proof })
   seed('players', { id: digest('old ghost'), kind: 'official-cup-round-ghost', userId: owner })
   seed('players', { id: digest('unrelated ghost'), kind: 'official-cup-round-ghost', userId: other })
-  let now = snapshot.endsAt + 1000
+  let now = Date.now()
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   expect((await accountDeletionHandler(request(googleToken(owner), { confirm: true }, origin), context)).status).toBe(202)
-  now += DELETION_GRACE_MS
+  now = Math.max(now + DELETION_GRACE_MS, snapshot.endsAt + 1000)
   await timer()
   await advanceDeletionUntil(timer, () => { now += timerInterval }, () => marker()?.releaseAfter != null, 10)
   expect(marker()?.releaseAfter).not.toBeNull()
