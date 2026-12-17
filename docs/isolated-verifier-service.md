@@ -1,5 +1,7 @@
 # Isolated verifier service — first deployment slice
 
+**Historical design / optional future deployment:** the main API now runs the existing bounded local worker pool. No separate Function App is required, and routine CI no longer packages a separate verifier zip. The entrypoint and authenticated remote adapter are retained for future extraction; the provisioning instructions below apply only if that architecture is explicitly chosen later.
+
 The separate artifact uses verifierServiceEntry.js as its only Azure Functions entrypoint. It exposes POST /api/internal/replay/verify with platform function authentication, accepts only the trusted API's persisted session plus track export and proof, and calls the existing bounded worker pool. It performs no Cosmos operations, player auth, record writes or rewards. It is not imported into the main API. A 200 result is authoritative only within the authenticated service boundary; a 422 is a definitive proof rejection; overload (429) and infrastructure failure (503) never produce a verified result. Bad internal envelopes fail explicitly.
 
 The service has a separate two-request application admission limit before body reading, bounded UTF-8 input, the original worker memory/deadline/recycling limits, and its own host configuration. The transport maximum is 18,004,096 bytes, accommodating JSON escaping of existing track/proof caps. Provision a matching host body-size limit and validate it before exposure.
