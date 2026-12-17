@@ -1,15 +1,61 @@
 .admin-calendar-grid {
   display: grid;
-  gap: .65rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .75rem;
+  grid-template-columns: 1fr;
 }
 .admin-calendar-slot {
   display: grid;
   min-width: 0;
-  gap: .35rem;
-  padding: .85rem;
+  gap: .4rem;
+  padding: .9rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+}
+.admin-calendar-slot[data-current='true'] {
+  border-inline-start: 4px solid var(--color-good);
+  grid-column: 1 / -1;
 }
 .admin-calendar-slot h3, .admin-calendar-slot p { margin: 0; overflow-wrap: anywhere; }
 .admin-calendar-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.admin-calendar-dates {
+  display: grid;
+  gap: .2rem;
+  font-size: .85rem;
+  color: var(--color-muted);
+}
 .admin-calendar-warning { color: var(--color-text); border-inline-start: 2px solid var(--tf-accent); padding-inline-start: .5rem; }
 .admin-calendar-slot .tf-menu-action { margin-block-start: .4rem; }
+.admin-calendar-operations {
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  padding: .75rem;
+  min-width: 0;
+}
+.admin-calendar-operations summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+  color: var(--color-danger);
+  font-weight: 700;
+}
+.admin-calendar-operation-list, .admin-calendar-rotation { display: grid; gap: .65rem; }
+.admin-calendar-rotation h3, .admin-calendar-rotation p { margin: 0; }
+.admin-calendar-rotation { padding-block: .5rem; }
+.admin-calendar-confirm {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  background: var(--color-panel);
+}
+.admin-calendar-confirm::backdrop { background: rgb(0 0 0 / 70%); }
+.admin-calendar-confirm[open] { display: grid; gap: .75rem; }
+.admin-calendar-confirm-actions { display: grid; gap: .5rem; }
+@media (min-width: 720px) {
+  .admin-calendar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
