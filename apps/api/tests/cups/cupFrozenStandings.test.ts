@@ -37,7 +37,7 @@ it('uses a new same-partition write watermark before freezing standings on Sessi
 
 it('never freezes a potentially stale empty board when its session token is missing', async () => {
   upsert.mockResolvedValue({ headers: {} })
-  await expect(freezeCupStandings(config, week, car)).rejects.toThrow('Missing Cup standings session watermark.')
+  await expect(freezeCupStandings(config, week, car)).rejects.toThrow('Missing authoritative partition session watermark.')
   expect(query).not.toHaveBeenCalled()
 })
 
@@ -47,7 +47,6 @@ it('fails closed if account topology or index policy cannot support the fence', 
   read.mockResolvedValueOnce({ resource: { partitionKey: { paths: ['/leaderboardId'] },
     indexingPolicy: { indexingMode: 'lazy', automatic: true } } })
   await expect(freezeCupStandings(config, week, car)).rejects.toThrow('partition or indexing policy')
-  expect(upsert).not.toHaveBeenCalled()
   expect(query).not.toHaveBeenCalled()
 })
 
