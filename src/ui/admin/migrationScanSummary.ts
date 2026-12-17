@@ -43,11 +43,18 @@ export function createMigrationScanSummary() {
     const result = snapshot()
     root.hidden = !result.complete && !result.batches && !result.applied
     const counts = element('dl', 'admin-migration-counts')
-    showMigrationCounts(counts, { batches: result.batches, remainingOperations: result.remainingOperations, applied: result.applied, ...result.remaining })
+    showMigrationCounts(counts, result.remaining)
+    const totals = element('dl', 'admin-migration-counts')
+    showMigrationCounts(totals, { batches: result.batches, remainingOperations: result.remainingOperations, applied: result.applied })
     root.replaceChildren(element('h3', undefined, result.complete ? 'Completed scan — totals' : 'Scan totals so far'),
       element('p', 'admin-muted', result.complete ? 'All batches inspected. Totals reflect the last observed state of each batch.' : 'Partial results — continue scanning to confirm totals.'),
-      counts, migrationJsonCopy('Copy scan summary JSON', 'migration-copy-summary', JSON.stringify(result, null, 2)))
-    if (result.blockers.length) root.append(element('pre', 'admin-migration-json', JSON.stringify({ blockers: result.blockers }, null, 2)))
+      totals, element('h4', undefined, 'Remaining counts'), counts, migrationJsonCopy('Copy scan summary JSON', 'migration-copy-summary', JSON.stringify(result, null, 2)))
+    if (result.applied) {
+      const changes = element('dl', 'admin-migration-counts')
+      showMigrationCounts(changes, result.changes)
+      root.append(element('h4', undefined, 'Applied changes'), changes)
+    }
+    if (result.complete && result.blockers.length) root.append(element('pre', 'admin-migration-json', JSON.stringify({ blockers: result.blockers }, null, 2)))
   }
   render()
   return {
