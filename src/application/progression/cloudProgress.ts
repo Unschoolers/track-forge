@@ -497,6 +497,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) { return this.cup.cupLeaderboard(board, difficulty, signal, week) }
   cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> { return this.cup.cupRank(board, difficulty, signal, week) }
+  officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> { return this.cup.officialCupAttempt(body, signal) }
   cupPractice(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> { return this.cup.cupPractice(body, signal) }
   weeklyCupConfiguration(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration> { return this.cup.weeklyCupConfiguration(week, signal) }
   currentWeeklyCupConfiguration(signal?: AbortSignal): Promise<WeeklyCupConfiguration> { return this.cup.currentWeeklyCupConfiguration(signal) }
