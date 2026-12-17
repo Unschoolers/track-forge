@@ -482,7 +482,7 @@ it('retires an admitted official Cup before deleting owner proofs and ghosts', a
   expect(context.error).not.toHaveBeenCalled()
   expect(marker()?.releaseAfter).not.toBeNull()
   expect(marker()?.failures).toBe(0)
-  expect((await readCupLifecycle(getConfig(), week, 'Strong'))?.state.writers).toEqual([])
+  expect((await readCupLifecycle(getConfig(), week, 'current'))?.state.writers).toEqual([])
   const score = verifiedCupScoreAddress(owner, week)
   expect(rows.records.get(`${score.leaderboardId}:${score.id}`)).toMatchObject({ kind: 'official-cup-retired' })
   expect([...rows.players.values()].filter(row => row.userId === owner).map(row => row.id)).toEqual([deletionJobId])

@@ -195,15 +195,10 @@ it('prevents the legacy manifest writer from activating or downgrading verified 
   expect(await readCupManifest(config, week)).toMatchObject(verified)
 })
 
-it('blocks verified publication when Cosmos rejects Strong but propagates unrelated failures', async () => {
-  const unsupported = Object.assign(new Error('ConsistencyLevel Strong specified in the request is invalid when service is configured with consistency level Session.'), { code: 400 })
-  read.mockRejectedValueOnce(unsupported)
+it('retires new verified legacy publication without issuing any unsupported consistency request', async () => {
   await expect(verifiedCupStorageReady(config, week)).resolves.toBe(false)
-  read.mockRejectedValueOnce(unsupported)
   await expect(requireVerifiedCupStorage(config, week)).rejects.toMatchObject({ status: 409 })
-  read.mockRejectedValueOnce({ code: 400, message: 'Unrelated malformed request.' })
-  await expect(verifiedCupStorageReady(config, week)).rejects.toMatchObject({ code: 400 })
-  await expect(verifiedCupStorageReady(config, week)).resolves.toBe(true)
+  expect(read).not.toHaveBeenCalled()
   expect(create).not.toHaveBeenCalled()
 })
 

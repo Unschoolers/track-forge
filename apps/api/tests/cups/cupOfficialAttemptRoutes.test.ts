@@ -92,7 +92,7 @@ it('binds a submitted tape to the authenticated owner and reports durable pendin
   expect(result.status).toBe(202)
   expect(result.jsonBody).toEqual({ protocol: 1, attempt: null, submission: { sessionId, status: 'pending' } })
   expect(submitOfficialCupRound).toHaveBeenCalledWith(expect.anything(), { userId: '111', week, sessionId, raw: '{}' })
-  expect(readCupManifest).toHaveBeenCalledWith(expect.anything(), week, 'Strong')
+  expect(readCupManifest).toHaveBeenCalledWith(expect.anything(), week, 'current')
 })
 
 it('binds a round restart to the exact previous session and checks suspension', async () => {

@@ -868,7 +868,7 @@ it('returns one pinned verified leader round without exposing owner proof identi
   if (!stored) throw new Error('Missing verified leader fixture.')
   const { moderated: _moderated, ...publicRecord } = stored
   save('records', { ...publicRecord, name: 'Public racer' })
-  const selected = await readCupManifest(config, week, 'Strong')
+  const selected = await readCupManifest(config, week, 'current')
   if (!selected) throw new Error('Missing verified Cup manifest.')
   const configuration = { source: 'published' as const, schemaVersion: 1 as const, snapshot: selected.snapshot, revision: selected.revision }
   const input = { viewer: '222', configuration, roundIndex: 0, expectedProjectionId: published.projectionId }
