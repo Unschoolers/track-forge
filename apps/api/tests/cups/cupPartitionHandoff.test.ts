@@ -1,0 +1,138 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { ApiConfig } from '../../src/infrastructure/config.js'
+import { createCupRepository, type CupRepository, type CupWrite } from '../../src/cups/cupPartitionRepository.js'
+import { readPartitionedCupGate, commitPartitionedCupMutation, type ObservedCupGate } from '../../src/cups/cupPartitionSchedule.js'
+import { requireOpenGate } from '../../src/cups/cupPartitionParticipant.js'
+import { preparePartitionedHandoff, recoverPartitionedHandoff } from '../../src/cups/cupPartitionHandoff.js'
+import { naturalPartitionedWindow, partitionedNaturalWeekAt } from '../../src/cups/cupPartitionCalendar.js'
+import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
+import { openManifest } from '../../src/cups/cupManifestRecord.js'
+import { newCupLifecycle, reserveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
+import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
+
+vi.mock('../../src/cups/cupPartitionRepository.js', () => ({ createCupRepository: vi.fn() }))
+
+const config = {} as ApiConfig
+const week = FIRST_PARTITIONED_CUP_WEEK
+const nextWeek = week + 7
+const currentWindow = naturalPartitionedWindow(week)
+const successorWindow = naturalPartitionedWindow(nextWeek)
+const cutoff = currentWindow.endsAt - 86_400_000
+const now = cutoff - 600_000
+type Row = { id: string; kind: string; _etag: string }
+const partitions = new Map<number, Map<string, Row>>()
+let version = 0
+let fault: { week: number; afterCommit: boolean } | undefined
+
+function partition(week: number) {
+  return requireFixture(partitions.get(week))
+}
+
+function repository(week: number): CupRepository {
+  return {
+    async read<T extends { id: string; kind: string }>(id: string) {
+      const row = partition(week).get(id)
+      return row ? { document: structuredClone(row) as unknown as T, etag: row._etag, sessionToken: String(version) } : undefined
+    },
+    query: vi.fn(),
+    async commit(writes: readonly CupWrite[]) {
+      const rows = partition(week)
+      if (writes.some(write => write.kind !== 'replace' || rows.get(write.document.id)?._etag !== write.etag)) return false
+      const failure = fault?.week === week ? fault : undefined
+      if (failure) {
+        fault = undefined
+        if (!failure.afterCommit) throw new Error('Synthetic transport failure')
+      }
+      for (const write of writes) {
+        if (write.kind !== 'replace') throw new Error('Unexpected handoff write')
+        rows.set(write.document.id, { ...structuredClone(write.document), _etag: String(++version) })
+      }
+      if (failure) throw new Error('Synthetic lost acknowledgement')
+      return true
+    },
+  }
+}
+
+function seed(week: number) {
+  const manifest = openManifest({ ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }, true)
+  const document: ObservedCupGate['document'] = {
+    id: 'lifecycle-v1', kind: 'weekly-cup-lifecycle', schemaVersion: 1, ttl: -1, cupId: cupPartitionId(week),
+    revision: manifest.revision, effectiveWindow: naturalPartitionedWindow(week), state: newCupLifecycle(week),
+  }
+  partitions.set(week, new Map([
+    ['manifest', { ...manifest, _etag: String(++version) }],
+    [document.id, { ...document, _etag: String(++version) }],
+  ]))
+  return manifest.revision
+}
+
+let command: Parameters<typeof preparePartitionedHandoff>[1]
+beforeEach(() => {
+  vi.resetAllMocks()
+  partitions.clear()
+  version = 0
+  fault = undefined
+  const revision = seed(week), nextRevision = seed(nextWeek)
+  command = { week, revision, nextRevision, cutoff, originalEnd: currentWindow.endsAt }
+  vi.mocked(createCupRepository).mockImplementation((_config, id) => repository(id))
+})
+
+async function gate(week: number) {
+  return requireFixture(await readPartitionedCupGate(repository(week), week))
+}
+
+it('shortens only the predecessor and preserves accepted reservations and the successor end', async () => {
+  const before = await gate(week)
+  const proof = { userId: '111', jobId: 'a'.repeat(64), revision: command.revision, fingerprint: 'b'.repeat(64), receivedAt: now - 1 }
+  const state = requireFixture(reserveCupProofWriter(before.document.state, 'c'.repeat(32), proof,
+    { week, revision: command.revision, endsAt: currentWindow.endsAt }, now - 1))
+  await expect(commitPartitionedCupMutation(repository(week), before, state, [])).resolves.toBe(true)
+  const stale = await gate(week)
+  await expect(preparePartitionedHandoff(config, command, () => now)).resolves.toEqual(command)
+  const previous = await gate(week), successor = await gate(nextWeek)
+  expect(previous.document).toMatchObject({ outgoingHandoff: command, handoffAcknowledged: true,
+    effectiveWindow: { ...currentWindow, endsAt: cutoff }, state })
+  expect(successor.document).toMatchObject({ incomingHandoff: command, effectiveWindow: { ...successorWindow, startsAt: cutoff } })
+  expect(() => requireOpenGate(previous, cutoff - 1)).not.toThrow()
+  expect(() => requireOpenGate(previous, cutoff)).toThrow('not active')
+  expect(() => requireOpenGate(successor, cutoff - 1)).toThrow('not active')
+  expect(() => requireOpenGate(successor, cutoff)).not.toThrow()
+  await expect(commitPartitionedCupMutation(repository(week), stale, stale.document.state, [])).resolves.toBe(false)
+  await expect(partitionedNaturalWeekAt(config, cutoff - 1)).resolves.toBe(week)
+  await expect(partitionedNaturalWeekAt(config, cutoff)).resolves.toBe(nextWeek)
+  await expect(partitionedNaturalWeekAt(config, currentWindow.endsAt)).resolves.toBe(nextWeek)
+})
+
+it('recovers a lost predecessor acknowledgement without opening overlapping admissions', async () => {
+  fault = { week, afterCommit: true }
+  await expect(preparePartitionedHandoff(config, command, () => now)).rejects.toThrow('lost acknowledgement')
+  const previous = await gate(week), successor = await gate(nextWeek)
+  expect(previous.document.outgoingHandoff).toEqual(command)
+  expect(previous.document.handoffAcknowledged).toBeUndefined()
+  expect(successor.document.effectiveWindow).toEqual(successorWindow)
+  expect(() => requireOpenGate(previous, cutoff)).toThrow('not active')
+  expect(() => requireOpenGate(successor, cutoff)).toThrow('not active')
+  await recoverPartitionedHandoff(config, week)
+  expect((await gate(nextWeek)).document.incomingHandoff).toEqual(command)
+  expect((await gate(week)).document.handoffAcknowledged).toBe(true)
+  await expect(preparePartitionedHandoff(config, command, () => cutoff + 1000)).resolves.toEqual(command)
+})
+
+it('recovers a lost successor acknowledgement and rejects a different cutoff', async () => {
+  fault = { week: nextWeek, afterCommit: true }
+  await expect(preparePartitionedHandoff(config, command, () => now)).rejects.toThrow('lost acknowledgement')
+  expect((await gate(nextWeek)).document.incomingHandoff).toEqual(command)
+  expect((await gate(week)).document.handoffAcknowledged).toBeUndefined()
+  await expect(preparePartitionedHandoff(config, { ...command, cutoff: cutoff - 86_400_000 }, () => now)).rejects.toMatchObject({ status: 409 })
+  await recoverPartitionedHandoff(config, week)
+  expect((await gate(week)).document.handoffAcknowledged).toBe(true)
+})
+
+it('does not change either gate on a stale revision or insufficient cutoff buffer', async () => {
+  await expect(preparePartitionedHandoff(config, { ...command, nextRevision: 'd'.repeat(64) }, () => now)).rejects.toMatchObject({ status: 409 })
+  await expect(preparePartitionedHandoff(config, command, () => cutoff - 300_000)).rejects.toMatchObject({ status: 409 })
+  expect((await gate(week)).document.effectiveWindow).toEqual(currentWindow)
+  expect((await gate(nextWeek)).document.effectiveWindow).toEqual(successorWindow)
+})
