@@ -1,0 +1,88 @@
+import type { ApiConfig } from '../infrastructure/config.js'
+import { cupScore, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
+import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { digest } from '../tracks/trackBackup.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+import { cupRoundAuthorization } from './cupAttempt.js'
+import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
+import type { OrderedCupAttempt, OrderedCupReceipt } from './cupOrderedAttempt.js'
+import { readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
+import { readVerifiedCupRoundGhost } from './cupVerifiedRoundStore.js'
+import { cupRoundProjectionId } from './cupRoundProjectionIdentity.js'
+import type { CupRoundReceipt } from './cupProofVerification.js'
+
+const MICROS_PER_MS = 1000
+
+export interface VerifiedCupScore {
+  readonly attemptId: string
+  readonly revision: string
+  readonly physicsVersion: string
+  readonly projectionId: string
+  readonly rounds: readonly OrderedCupReceipt[]
+  readonly car: OrderedCupAttempt['attempt']['car']
+  readonly points: number
+  readonly timeMs: number
+  readonly rankKey: number
+}
+
+function sameReceipt(left: CupRoundReceipt, right: CupRoundReceipt): boolean {
+  return left.timeMicros === right.timeMicros && left.proofHash === right.proofHash &&
+    left.ghostId === right.ghostId && left.ghostDigest === right.ghostDigest &&
+    left.verificationMs === right.verificationMs
+}
+
+function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissionJob, index: number): void {
+  const attempt = row.attempt
+  const session = job.session
+  const context = session.setup.cup
+  const auth = cupRoundAuthorization(attempt, { userId: job.userId, roundIndex: index,
+    activeWeek: job.week, activeRevision: context?.revision ?? '', physicsVersion: session.physicsVersion, now: job.receivedAt })
+  if (!context || context.attemptId !== attempt.id || context.roundIndex !== index ||
+      session.trackId !== auth.trackId || session.revision !== auth.revision ||
+      session.setup.car !== auth.race.car || session.setup.laps !== auth.race.laps ||
+      context.lighting !== auth.race.cup?.lighting || context.weather !== auth.race.cup?.weather)
+    throw new Error('Verified Cup receipt belongs to a different round.')
+}
+
+async function validateRound(config: ApiConfig, row: OrderedCupAttempt, entry: OrderedCupReceipt, index: number): Promise<void> {
+  const job = await readCupProofAdmission(config, { userId: row.userId, jobId: entry.jobId })
+  if (job?.verification?.kind !== 'verified' || !sameReceipt(job.verification.receipt, entry.receipt))
+    throw new Error('Ordered Cup receipt is missing or changed.')
+  assertRoundIdentity(row, job, index)
+  if (index < row.receipts.length - 1 &&
+      (job.resolution?.kind !== 'projected' || job.resolution.projectionId !== cupRoundProjectionId(row, job.id)))
+    throw new Error('Intermediate Cup receipt was not durably projected.')
+  await readVerifiedCupRoundGhost(config, job, entry.receipt)
+}
+
+export function finalCupProjectionId(row: OrderedCupAttempt): string {
+  return digest(JSON.stringify(['official-cup-score-v1', row.userId, row.attempt.week, row.attempt.revision,
+    row.attempt.id, row.receipts.map(entry => [entry.jobId, entry.receipt.proofHash, entry.receipt.timeMicros, entry.receipt.ghostDigest])]))
+}
+
+/** The admitted final job is the only authority for this completed attempt.
+ * Read every durable round in order; client times, ghosts and points are never inputs. */
+export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofAdmissionJob): Promise<VerifiedCupScore> {
+  const stored = await readOrderedCupAttempt(config, { userId: final.userId, week: final.week })
+  const row = stored?.row
+  if (!row || row.pendingJobId || row.session || row.receipts.length !== row.attempt.rounds.length ||
+      row.receipts.at(-1)?.jobId !== final.id) throw new Error('Verified Cup attempt is not complete.')
+  const attempt = row.attempt
+  const manifest = await readCupManifest(config, final.week, 'Strong')
+  if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== attempt.revision ||
+      manifest.snapshot.car !== attempt.car || manifest.snapshot.trackIds.length !== attempt.rounds.length ||
+      attempt.rounds.some((round, index) => round.courseId !== manifest.snapshot.trackIds[index]))
+    throw new Error('Verified Cup scoring revision differs from its manifest.')
+  for (const [index, entry] of row.receipts.entries()) await validateRound(config, row, entry, index)
+  const score = cupScore({ board: SOLO_WEEKLY_BOARD, week: final.week, difficulty: SOLO_CUP_DIFFICULTY,
+    car: attempt.car, rounds: row.receipts.map(({ receipt }) => ({
+      points: 10, timeMs: Math.max(1, Math.round(receipt.timeMicros / MICROS_PER_MS)),
+    })) })
+  return { ...score, attemptId: attempt.id, revision: attempt.revision, physicsVersion: attempt.physicsVersion,
+    projectionId: finalCupProjectionId(row), rounds: row.receipts, car: attempt.car }
+}
+
+export function finalCupProofRef(row: OrderedCupAttempt): CupProofJobRef | undefined {
+  const last = row.receipts.at(-1)
+  return row.receipts.length === row.attempt.rounds.length && last ? { userId: row.userId, jobId: last.jobId } : undefined
+}
