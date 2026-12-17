@@ -2,6 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { sameCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
+import { hasVerifiedScoring, projectCompletedVerifiedAttempt } from './cupVerifiedScoreProjection.js'
 import { cupVerificationAvailable } from './cupProofVerification.js'
 import { commitOrderedCupOutcome, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { createCupVerifiedProofProcessor, type CupVerifiedProofProcessor } from './cupVerifiedProofProcessor.js'
@@ -28,13 +29,14 @@ async function recoverableJob(config: ApiConfig, week: number, proof: CupProofRe
   if (attempt.pendingJobId === job.id) return job
   if (!attempt.receipts.some(receipt => receipt.jobId === job.id))
     throw new Error('Verified Cup receipt is not bound to its attempt.')
-  // The final receipt awaits official score projection, not another verification.
-  return undefined
+  // A completed final round is recoverable without invoking the verifier again.
+  return attempt.receipts.at(-1)?.jobId === job.id && attempt.receipts.length === attempt.attempt.rounds.length &&
+    await hasVerifiedScoring(config, attempt) ? job : undefined
 }
 
 /** Bounded exact discovery, not a cross-partition zero-count query. Verified
  * round receipts are reconciled even after a crash; a completed final round
- * remains reserved for the official score projection checkpoint.
+ * is projected from the ordered receipts before releasing its reservation.
  * The caller receives failures after other eligible work has been attempted. */
 export async function recoverCupProofs(config: ApiConfig, week: number,
   processor: Pick<CupVerifiedProofProcessor, 'process'> = createCupVerifiedProofProcessor(config), now = Date.now()): Promise<number> {
@@ -55,7 +57,10 @@ export async function recoverCupProofs(config: ApiConfig, week: number,
     try {
       const ref = { userId: job.userId, jobId: job.id }
       const outcome = await processor.process(ref)
-      if (outcome.resolution || outcome.verification?.kind === 'verified') await commitOrderedCupOutcome(config, ref)
+      if (outcome.resolution || outcome.verification?.kind === 'verified') {
+        const updated = await commitOrderedCupOutcome(config, ref)
+        await projectCompletedVerifiedAttempt(config, updated)
+      }
       attempted++
     } catch (error) { failures.push(error) }
   }
