@@ -23,7 +23,7 @@ async function olderPage(config: ApiConfig, active: number, checked: boolean, li
     query: `SELECT TOP ${limit} VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.snapshot.week < @active AND NOT IS_DEFINED(c.verifiedClosureComplete) AND ${order}`,
     parameters: [{ name: '@kind', value: 'weekly-cup-manifest' }, { name: '@scoring', value: VERIFIED_CUP_SCORING },
       { name: '@active', value: active }],
-  }, { maxItemCount: limit, consistencyLevel: 'Strong' }).fetchAll())
+  }, { maxItemCount: limit }).fetchAll())
   if (result.resources.some(week => !isWeeklyCupId(week) || week >= active)) throw new Error('Invalid verified Cup recovery discovery.')
   return result.resources
 }
@@ -77,7 +77,8 @@ async function maintainWeek(config: ApiConfig, week: number, active: number, clo
   let manifest: Manifest | undefined
   let complete = false
   try {
-    manifest = await readCupManifest(config, week, 'Strong')
+    // Discovery may lag; recovery and finalization recheck their own authority.
+    manifest = await readCupManifest(config, week)
     if (!manifest || !isVerifiedCup(manifest.snapshot)) return
     complete = await recoverManifest(config, manifest, clock)
   } catch (error) { report(week, error) }
