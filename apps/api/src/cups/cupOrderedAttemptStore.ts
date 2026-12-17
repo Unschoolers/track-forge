@@ -162,7 +162,8 @@ async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, cloc
   const ref = { userId: input.userId, jobId: cupProofJobId(input.userId, input.sessionId) }
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
     const { row, etag } = requireAttempt(await readOrderedCupAttempt(config, input))
-    if (row.retired || row.abandoning) conflict('This Cup attempt is no longer accepting rounds.')
+    if (row.retired) conflict('This Cup attempt was withdrawn.')
+    if (row.abandoning) conflict('This Cup attempt is being abandoned.')
     const saved = (await readStoredProof(config, ref))?.job
     if (saved) {
       requireExistingStagedProof(row, saved, input)
