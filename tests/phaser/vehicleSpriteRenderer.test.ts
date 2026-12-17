@@ -332,6 +332,7 @@ it('uses the monster truck texture and Legendary effects only for the preview pl
   expect(images[0]?.originX).toBe(0.5)
   const stock = vehicleBitmapBounds('green')
   expect(images[1]?.setDisplaySize).toHaveBeenCalledWith(stock.width, stock.height)
-  expect(effects.drawLegendarySkin).toHaveBeenCalledExactlyOnceWith(expect.any(Object), true, 'green:monster-truck')
+  expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(1)
+  expect(effects.drawLegendarySkin).toHaveBeenCalledWith(expect.any(Object), true, 'green:monster-truck')
   renderer.destroy()
 })
