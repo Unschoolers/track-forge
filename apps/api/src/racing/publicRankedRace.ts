@@ -6,12 +6,12 @@ import { leaderboardIdentity } from './rankedIdentity.js'
 import { createRaceProofSession, decodeRaceProof, raceProofHash, type RaceProofSession } from '../verification/replayVerification.js'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
 import type { RaceProofSessions, RaceProofReceipt } from './raceProofLedger.js'
-import type { VerifiedProof, ReplayWorkerPool } from '../verification/replayWorker.js'
+import type { VerifiedProof, ReplayVerifier } from '../verification/replayVerifier.js'
 
 interface PublicRankedDependencies {
   readonly sessions: Pick<RaceProofSessions, 'issue' | 'claim' | 'requireActive' | 'finish'>
   readonly authorize: (userId: string, trackId: string, revision: string) => Promise<{ content: string }>
-  readonly workers: Pick<ReplayWorkerPool, 'verify'>
+  readonly workers: ReplayVerifier
   readonly commit: (result: VerifiedProof, now: number) => Promise<unknown>
   readonly now: () => number
   readonly createSession?: typeof createRaceProofSession

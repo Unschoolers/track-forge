@@ -54,24 +54,20 @@ it('verifies the same backend dependencies on PRs and main, but deploys only on 
   expect(workflow).toContain('cancel-in-progress: false')
 })
 
-it('packages both service entry points from a single clean runtime installation', () => {
+it('packages the local worker and production verifier in the single API artifact', () => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
   const packaging = workflow.split('      - name: Package compiled API and runtime dependencies\n')[1]?.split('      - uses: actions/upload-artifact@')[0] ?? ''
-  const [api, verifier] = packaging.split('      - name: Package isolated verifier (no deployment)\n')
   expect(packaging.match(/npm ci --omit=dev/g)).toHaveLength(1)
-  expect(api).toContain('npm ci --omit=dev')
-  expect(api).toContain('test -f dist/apps/api/src/index.js')
-  expect(api).toContain('commit=$(git rev-parse HEAD)')
-  expect(api).toContain('"$commit" == "$GITHUB_SHA"')
-  expect(api).toContain('dist/apps/api/src/infrastructure/build-identity.txt')
-  expect(api).toContain('zip -qr "$RUNNER_TEMP/trackforge-api.zip" .')
-  expect(verifier).toContain('test -f "$RUNNER_TEMP/trackforge-api.zip"')
-  expect(verifier).toContain('cp verifier-host.json "$RUNNER_TEMP/trackforge-api/host.json"')
-  expect(verifier).toContain('cd "$RUNNER_TEMP/trackforge-api"')
-  expect(verifier).toContain('p.main = "dist/apps/api/src/verifierServiceEntry.js"')
-  expect(verifier).toContain('test -f dist/apps/api/src/replayWorkerEntry.js')
-  expect(verifier).toContain('zip -qr "$RUNNER_TEMP/trackforge-verifier.zip" .')
-  expect(verifier).not.toContain('npm ci')
+  expect(packaging).toContain('test -f dist/apps/api/src/index.js')
+  expect(packaging).toContain('test -f dist/apps/api/src/replayWorkerEntry.js')
+  expect(packaging).toContain('test -f dist/apps/api/src/race-verifier.mjs')
+  expect(packaging).toContain('test -f dist/apps/api/src/verification/raceVerifier.js')
+  expect(packaging).toContain('commit=$(git rev-parse HEAD)')
+  expect(packaging).toContain('"$commit" == "$GITHUB_SHA"')
+  expect(packaging).toContain('dist/apps/api/src/infrastructure/build-identity.txt')
+  expect(packaging).toContain('zip -qr "$RUNNER_TEMP/trackforge-api.zip" .')
+  expect(workflow).not.toContain('trackforge-verifier.zip')
+  expect(workflow).not.toContain('TRACKFORGE_VERIFIER_KEY')
 })
 
 it('runs migrations only from main using the existing deployment identity and a runtime-scoped key', () => {

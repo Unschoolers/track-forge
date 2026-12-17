@@ -1,10 +1,10 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
-import { describeVerifiedRace, MAX_GHOST_BYTES } from '../racing/raceRecords.js'
+import { MAX_GHOST_BYTES } from '../racing/raceRecords.js'
 import { RankedAdmission } from '../racing/rankedAdmission.js'
 import { ReplayProofRejected } from './replayErrors.js'
-import { decodeRaceProof, raceProofHash } from './replayVerification.js'
-import type { ReplayWorkerRequest, VerifiedProof } from './replayWorker.js'
+import type { ReplayVerifier, ReplayWorkerRequest, VerifiedProof } from './replayVerifier.js'
+import { validatedReplayResult } from './verifiedReplayResult.js'
 import { MAX_VERIFIER_REQUEST_BYTES } from './verifierServiceContract.js'
 import { VerifierCircuit } from './verifierCircuit.js'
 import { VerifierUnavailable } from './verifierFailure.js'
@@ -58,20 +58,7 @@ function object(value: unknown): value is Record<string, unknown> {
 
 function decodeVerifiedResult(value: unknown, input: ReplayWorkerRequest): VerifiedProof {
   if (!object(value) || Object.keys(value).length !== 2 || value.kind !== 'verified' || !object(value.result)) throw new VerifierUnavailable('validation')
-  const r = value.result
-  const s = input.session
-  const c = r.category
-  if (!object(c) || r.sessionId !== s.sessionId || r.userId !== s.userId ||
-      r.finishedAt !== input.receivedAt || typeof r.timeMicros !== 'number' ||
-      r.timeMicros > 300_000_000 || r.proofHash !== raceProofHash(s, decodeRaceProof(s.sessionId, input.raw).controls) ||
-      c.trackId !== s.trackId || c.revision !== s.revision || c.physicsVersion !== s.physicsVersion ||
-      c.car !== s.setup.car || c.laps !== s.setup.laps || c.mode !== 'time-trial' ||
-      c.difficulty !== 'normal' || c.build !== 'stock') throw new VerifierUnavailable('validation')
-  // The existing record validator bounds and validates every frame and category.
-  // Its whitelist also strips arbitrary transport properties before commit.
-  const result = r as unknown as VerifiedProof
-  describeVerifiedRace(result, input.receivedAt)
-  return result
+  return validatedReplayResult(value.result, input)
 }
 
 function transportFailure(error: unknown): VerifierUnavailable {
@@ -121,9 +108,9 @@ function configured(config: () => RemoteConfig): RemoteConfig {
   catch { throw new VerifierUnavailable('configuration') }
 }
 
-/** Main API transport only: no local worker or automatic retry. Keep a single
+/** Optional future remote transport: no local fallback or automatic retry. Keep a single
  * instance per process so admission and circuit state survive request objects. */
-export class RemoteVerifier {
+export class RemoteVerifier implements ReplayVerifier {
   private readonly admission = new RankedAdmission(2)
   private readonly circuit: VerifierCircuit
 
@@ -146,5 +133,3 @@ export class RemoteVerifier {
     }))
   }
 }
-
-export const remoteVerifier = new RemoteVerifier()

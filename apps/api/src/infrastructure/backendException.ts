@@ -17,7 +17,7 @@ const safeMessages = new Set([
   'Race verification temporarily unavailable.', 'Verifier configuration invalid.',
   'Verifier request exceeds size limit.', 'Verifier transport timed out.', 'Verifier transport failed.',
   'Verifier upstream HTTP failure.', 'Verifier response malformed.', 'Verifier response validation failed.',
-  'Verifier circuit open.',
+  'Verifier circuit open.', 'Local replay worker failed.', 'Local replay worker timed out.',
   'Invalid Cup result.', 'Invalid Cup standings counts.', 'Invalid podium candidate.',
   'Invalid Cup placement.', 'Invalid collectible outfit ID.', 'Invalid racer card collection.',
   'Invalid vehicle skin state.', 'Invalid reward entitlement.', 'Invalid Track Forge progress document.',

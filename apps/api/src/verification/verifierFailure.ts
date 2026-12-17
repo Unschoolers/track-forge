@@ -6,6 +6,8 @@ export const VERIFIER_FAILURE_MESSAGES = {
   requestSize: 'Verifier request exceeds size limit.',
   timeout: 'Verifier transport timed out.',
   network: 'Verifier transport failed.',
+  worker: 'Local replay worker failed.',
+  workerTimeout: 'Local replay worker timed out.',
   upstream: 'Verifier upstream HTTP failure.',
   response: 'Verifier response malformed.',
   validation: 'Verifier response validation failed.',
