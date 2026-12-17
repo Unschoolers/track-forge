@@ -1,4 +1,5 @@
-import { requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
+import { isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
@@ -7,7 +8,7 @@ import type { CupDraft } from './adminCupDrafts.js'
 import { snapshotFromDraft } from './adminCupPublicationPreview.js'
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
-import { createFutureCupManifest, readCupManifest, replaceOpenCupManifest } from '../../cups/weeklyCupManifestStore.js'
+import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { isDigest } from '../../tracks/trackBackup.js'
 import { HttpError } from '../../http/http.js'
 
@@ -43,7 +44,8 @@ async function assertStoredCourses(config: ApiConfig, ids: readonly string[], di
  * cutover before exposing this mutation. The manifest is the only commit point. */
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
-  if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
+  if (isVerifiedCup(snapshot)) requireCupVerifiedRelease(body)
+  else if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
   const revision = cupSnapshotRevision(snapshot)
   const expected = expectedRevision(body.expectedRevision)
   if (body.confirmed !== draft.id || body.revision !== revision)
@@ -56,6 +58,7 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
   await assertStoredCourses(config, snapshot.trackIds, certification.courseDigests)
   const now = clock()
   await assertTarget(config, snapshot.week, expected, now)
+  if (isVerifiedCup(snapshot)) return publishCertifiedVerifiedManifest(config, snapshot, expected, now, body)
   return expected === null ? createFutureCupManifest(config, snapshot, now) :
     replaceOpenCupManifest(config, expected, snapshot, now)
 }
