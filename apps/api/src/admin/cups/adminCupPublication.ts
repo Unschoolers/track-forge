@@ -8,7 +8,7 @@ import type { CupDraft } from './adminCupDrafts.js'
 import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from './adminCupPublicationPreview.js'
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
-import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest } from '../../cups/weeklyCupManifestStore.js'
+import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
 import { isDigest } from '../../tracks/trackBackup.js'
 import { HttpError } from '../../http/http.js'
 
@@ -38,7 +38,10 @@ async function assertStoredCourses(config: ApiConfig, ids: readonly string[], di
  * cutover before exposing this mutation. The manifest is the only commit point. */
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
-  if (isVerifiedCup(snapshot)) requireCupVerifiedRelease(body)
+  if (isVerifiedCup(snapshot)) {
+    requireCupVerifiedRelease(body)
+    await requireVerifiedCupStorage(config, snapshot.week)
+  }
   else if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
   const revision = cupSnapshotRevision(snapshot)
   const expected = expectedRevision(body.expectedRevision)
