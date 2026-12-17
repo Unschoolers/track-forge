@@ -43,7 +43,8 @@ export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupCo
 
 export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession) {
   const attempt = decodeOfficialAttempt(value, configuration)
-  if (!attempt || attempt.attemptId !== ticket.setup.cup?.attemptId)
+  const cup = ticket.setup.cup
+  if (!attempt || !cup || attempt.attemptId !== cup.attemptId)
     throw new Error('Cup attempt changed on another device. Reopen the Cup.')
   const submission = object(value) ? value.submission : undefined
   if (!object(submission) || submission.sessionId !== ticket.sessionId)
@@ -52,7 +53,7 @@ export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCu
     case 'pending': case 'cancelled': case 'rejected':
       return { attempt, status: submission.status }
     case 'verified': {
-      const index = ticket.setup.cup.roundIndex
+      const index = cup.roundIndex
       const timeMs = attempt.roundTimesMs[index]
       if (timeMs === undefined || submission.timeMs !== timeMs)
         throw new Error('Verified Cup submission time differs from the attempt.')

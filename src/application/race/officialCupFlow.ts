@@ -215,8 +215,10 @@ export class OfficialCupFlow {
   }
   private leave(notice: string | null = null): void {
     const previousTrack = this.run?.previousTrack ?? null
+    const wasRacing = this.state.mode === 'race'
     this.destroy()
+    if (wasRacing) this.dependencies.race.stop()
     this.dependencies.update({ ...this.state, currentTrack: previousTrack, mode: 'home', paused: false,
-      cupPractice: undefined, weeklyCupLoading: false, overlay: { type: 'cup' }, notice })
+      cupPractice: undefined, weeklyCupLoading: false, overlay: { type: 'cup', view: 'weekly' }, notice })
   }
 }

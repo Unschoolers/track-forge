@@ -48,7 +48,7 @@ it('captures only controls, retries the identical pending tape and displays the 
     capture = { status: 'recording' }
     captured = { track: course, runId: 1, setup: { ...setup, cupPractice: true } } as unknown as RaceSessionSnapshot
   })
-  const race = { startProofCapture, snapshot: () => captured, proofCaptureResult: () => capture } as unknown as RaceSessionPort
+  const race = { startProofCapture, stop: vi.fn(), snapshot: () => captured, proofCaptureResult: () => capture } as unknown as RaceSessionPort
   let state = { mode: 'home', overlay: { type: 'cup' }, currentTrack: original, cup: null,
     weeklyCupMenu: { week, status: 'ready', configuration, courses: [track] }, preferences: {}, notice: null } as unknown as AppSnapshot
   const flow = new OfficialCupFlow({ cloud, race, snapshot: () => state, update: next => { state = next } })

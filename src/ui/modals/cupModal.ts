@@ -18,6 +18,8 @@ import { CUP_DIFFICULTIES, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, isWeekl
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createTrackPreview } from './trackPreview'
+import { appendVerifiedCupActions } from './verifiedCupActions'
+import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
 export interface CupMenuActions {
   readonly close: () => void
@@ -30,6 +32,7 @@ export interface CupMenuActions {
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
   readonly startWeekly?: (week: number) => void
+  readonly readVerified?: (configuration: WeeklyCupConfiguration) => Promise<OfficialAttempt | null>
   readonly restartVerified?: (week: number) => void
   readonly abandonVerified?: (week: number) => void
   readonly racerCards?: () => void
@@ -483,13 +486,18 @@ function appendTrackLineup(context: CupDetailContext): void {
 }
 
 function appendStartControls(context: CupDetailContext): void {
-  const { frame, checkpoint, hosting, lineup, findTrack, actions, view, weekly, state, connected } = context
+  const { frame, checkpoint, hosting, view, state } = context
   if (checkpoint && !hosting) frame.body.append(element('p', 'cup-checkpoint-note', 'Starting a new Cup replaces your unfinished championship.'))
-  const official = state.weeklyCupMenu?.status === 'ready' && isVerifiedCup(state.weeklyCupMenu.configuration.snapshot)
-  if (view === 'weekly' && weekly && official) {
-    appendVerifiedControls(context, weekly.week)
+  const menu = state.weeklyCupMenu
+  if (view === 'weekly' && menu?.status === 'ready' && isVerifiedCup(menu.configuration.snapshot)) {
+    appendVerifiedControls(context, menu.configuration)
     return
   }
+  appendLegacyStartControls(context)
+}
+
+function appendLegacyStartControls(context: CupDetailContext): void {
+  const { frame, hosting, lineup, findTrack, actions, view, weekly, state, connected } = context
   const ready = lineup.length > 0 && lineup.every(id => Boolean(findTrack(id)))
   const start = hosting && actions.hostNearby
     ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
@@ -500,23 +508,16 @@ function appendStartControls(context: CupDetailContext): void {
   frame.footer.append(start)
 }
 
-
-function appendVerifiedControls(context: CupDetailContext, week: number): void {
+function appendVerifiedControls(context: CupDetailContext, configuration: WeeklyCupConfiguration): void {
   const { frame, actions, connected, state } = context
-  const disabled = !connected || Boolean(state.weeklyCupLoading)
+  const week = configuration.snapshot.week
   frame.body.append(element('p', 'cup-format-note', 'Verified Cup · Stock car · Only server-verified times count.'))
-  const resume = button(state.weeklyCupLoading ? 'Loading Cup…' : 'Race / continue', 'prepare-weekly-cup',
-    () => actions.startWeekly?.(week), 'button button-primary')
-  resume.disabled = disabled || !actions.startWeekly
-  frame.footer.append(resume)
-  if (actions.restartVerified) {
-    const restart = button('Race again', 'restart-verified-cup', () => actions.restartVerified?.(week), 'tf-menu-action')
-    restart.disabled = disabled
-    frame.footer.append(restart)
-  }
-  if (actions.abandonVerified) {
-    const abandon = button('Abandon attempt', 'abandon-verified-cup', () => actions.abandonVerified?.(week), 'tf-menu-action')
-    abandon.disabled = disabled
-    frame.footer.append(abandon)
-  }
+  appendVerifiedCupActions(frame, {
+    enabled: connected && !state.weeklyCupLoading,
+    rounds: configuration.snapshot.trackIds.length,
+    read: actions.readVerified ? () => actions.readVerified?.(configuration) ?? Promise.reject(new Error('Verified Cup unavailable.')) : undefined,
+    continue: () => actions.startWeekly?.(week),
+    restart: () => actions.restartVerified?.(week),
+    abandon: () => actions.abandonVerified?.(week),
+  })
 }

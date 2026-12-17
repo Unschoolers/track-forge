@@ -1,3 +1,5 @@
+import { decodeOfficialAttempt } from '@/application/race/officialCupTransport'
+import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
@@ -179,11 +181,9 @@ export class CupResultsPresenter {
       start: () => this.controller.dispatch({ type: 'start-cup' }),
       racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
       startWeekly: week => this.controller.dispatch({ type: 'prepare-weekly-cup', week }),
+      readVerified: configuration => this.readVerifiedAttempt(configuration),
       restartVerified: week => this.controller.dispatch({ type: 'restart-verified-cup', week }),
-      abandonVerified: week => {
-        if (window.confirm('Abandon the unfinished attempt? Your published personal best will be kept.'))
-          this.controller.dispatch({ type: 'abandon-verified-cup', week })
-      },
+      abandonVerified: week => this.controller.dispatch({ type: 'abandon-verified-cup', week }),
       resume: () => this.controller.dispatch({ type: 'resume-cup' }),
       ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
     }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
@@ -197,6 +197,17 @@ export class CupResultsPresenter {
       this.ports.setCleanup(this.attachCupClock(modal))
     }
     return modal
+  }
+  private async readVerifiedAttempt(configuration: WeeklyCupConfiguration) {
+    const cloud = this.runtime.cloudProgress
+    const owner = cloud?.snapshot()?.userId
+    const epoch = cloud?.accountEpoch?.()
+    if (!owner || !cloud?.officialCupAttempt) throw new Error('Sign in to race the verified Cup.')
+    const response = await cloud.officialCupAttempt({ protocol: 1, action: 'read', week: configuration.snapshot.week,
+      revision: configuration.revision })
+    if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch)
+      throw new Error('Verified Cup account changed.')
+    return decodeOfficialAttempt(response, configuration)
   }
   private appendPracticeEntry(modal: HTMLElement, state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>): void {
     if (!overlay.view && !overlay.returnTo && state.featureLab && this.runtime.cloudProgress?.cupPractice)

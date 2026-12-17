@@ -1,0 +1,74 @@
+import type { OfficialAttempt } from '@/application/race/officialCupTransport'
+import { button, element } from '@/ui/dom'
+
+interface Actions {
+  readonly enabled: boolean
+  readonly rounds: number
+  readonly read: (() => Promise<OfficialAttempt | null>) | undefined
+  readonly continue: () => void
+  readonly restart: () => void
+  readonly abandon: () => void
+}
+type Frame = { readonly body: HTMLElement; readonly footer: HTMLElement }
+
+function canAbandon(attempt: OfficialAttempt): boolean {
+  return ['issued', 'staged', 'pending'].includes(attempt.status) ||
+    (attempt.status === 'ready' && attempt.roundTimesMs.length > 0)
+}
+
+function continueLabel(attempt: OfficialAttempt): string | undefined {
+  switch (attempt.status) {
+    case 'ready': case 'issued': return 'Continue Cup'
+    case 'pending': case 'staged': case 'finalizing': return 'Check verification'
+    default: return undefined
+  }
+}
+
+function renderActions(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt | null): void {
+  frame.footer.replaceChildren()
+  const primary = (label: string, action: string, run: () => void) =>
+    button(label, action, run, 'button button-primary')
+  if (!attempt) {
+    status.textContent = 'Ready to race.'
+    frame.footer.append(primary('Race Cup', 'prepare-weekly-cup', actions.continue))
+    return
+  }
+  status.textContent = `${attempt.roundTimesMs.length}/${actions.rounds} rounds verified · ${attempt.remainingSessions} sessions remaining`
+  const label = continueLabel(attempt)
+  if (label) frame.footer.append(primary(label, 'prepare-weekly-cup', actions.continue))
+  if (attempt.status === 'complete' || attempt.status === 'abandoning') {
+    if (attempt.remainingSessions >= actions.rounds) frame.footer.append(primary('Race again', 'restart-verified-cup', actions.restart))
+    else status.textContent += ' · Session quota reached.'
+  }
+  if (canAbandon(attempt)) {
+    frame.footer.append(button('Abandon attempt', 'abandon-verified-cup', () => confirmAbandon(frame, status, actions, attempt), 'tf-menu-action'))
+  }
+  if (attempt.status === 'closed' || attempt.status === 'withdrawn') status.textContent += ' · Attempt closed.'
+}
+
+function confirmAbandon(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt): void {
+  status.textContent = 'Abandon the unfinished attempt? Your published personal best will be kept.'
+  frame.footer.replaceChildren(
+    button('Keep attempt', 'cancel-abandon-verified-cup', () => renderActions(frame, status, actions, attempt), 'button button-primary'),
+    button('Abandon attempt', 'confirm-abandon-verified-cup', actions.abandon, 'button button-danger'),
+  )
+}
+
+export function appendVerifiedCupActions(frame: Frame, actions: Actions): void {
+  const status = element('p', 'cup-format-note', actions.enabled ? 'Loading attempt…' : 'Sign in to race the verified Cup.')
+  status.setAttribute('role', 'status')
+  frame.body.append(status)
+  if (!actions.enabled || !actions.read) return
+  const read = actions.read
+  async function load(): Promise<void> {
+    frame.footer.replaceChildren()
+    status.textContent = 'Loading attempt…'
+    try {
+      renderActions(frame, status, actions, await read())
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : 'Verified Cup unavailable.'
+      frame.footer.append(button('Retry', 'retry-verified-cup-status', () => { void load() }, 'tf-menu-action'))
+    }
+  }
+  void load()
+}
