@@ -5,6 +5,7 @@ import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { readProgress } from '../progression/repository.js'
+import { candidateId } from './cupBoardIdentity.js'
 import { SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
@@ -67,7 +68,7 @@ export async function registerCupOwner(config: ApiConfig, ref: OrderedAttemptRef
       condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',
       operations: [{ op: 'set', path: '/revision', value: progress.revision }],
     } }
-    const candidate = { id: `cup-podium:${ref.week}:${SOLO_CUP_DIFFICULTY}`, userId: ref.userId,
+    const candidate = { id: candidateId(ref.week, SOLO_CUP_DIFFICULTY), userId: ref.userId,
       kind: 'cup-podium-candidate', week: ref.week, difficulty: SOLO_CUP_DIFFICULTY, status: 'pending' }
     if (await writePlayerOwnerBatch(config, ref.userId, [guard,
       { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(document)) },
