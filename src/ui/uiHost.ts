@@ -650,6 +650,7 @@ export class DomUiHost implements UiHost {
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(history ? { history } : {}),
       ...(progressionHistory ? { progressionHistory } : {}),
+      historyRevision: () => cloud?.snapshot()?.progress?.revision,
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
     }, { notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
   }
