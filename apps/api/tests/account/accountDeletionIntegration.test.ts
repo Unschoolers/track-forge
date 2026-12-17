@@ -11,6 +11,17 @@ import { issueSession, sessionStore } from '../../src/auth/deviceSessions.js'
 import { deviceSessionHandler } from '../../src/auth/deviceSessionRoutes.js'
 import { personalSyncHandler } from '../../src/tracks/personalSync.js'
 import { digest } from '../../src/tracks/trackBackup.js'
+import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { newCupLifecycle, reserveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
+import { cupWeekPartition, cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
+import { cupProofReservation, newCupProofAdmission } from '../../src/cups/cupProofAdmissionStore.js'
+import { cupProofWriterToken } from '../../src/cups/cupProofGate.js'
+import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
+import { newOrderedCupAttempt, issueOrderedCupSession, bindOrderedCupProof } from '../../src/cups/cupOrderedAttempt.js'
+import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
+import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
+import type { RaceProofSession } from '../../src/verification/replayVerification.js'
 import { publicTrackVoteId } from '../../src/marketplace/trackMarketplace.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
@@ -82,10 +93,11 @@ function setup() {
         else if (spec.query.includes('c.kind = "track-challenge" AND c.owner = @user')) items = items.filter(row => row.kind === 'track-challenge' && row.owner === params['@user'])
         else if (spec.query.includes('c.nextAttempt')) items = items.filter(row => row.kind === params['@kind'] && Number(row.nextAttempt) <= Number(params['@now']))
           .sort((a, b) => Number(a.nextAttempt) - Number(b.nextAttempt)).slice(0, 4)
-        else if (spec.query.includes('NOT IS_DEFINED')) items = items.filter(row => row.kind === params['@kind'] && (row.userId === undefined || row.userId === params['@user']))
+        else if (spec.query.includes('NOT IS_DEFINED(c.userId)')) items = items.filter(row => row.kind === params['@kind'] && (row.userId === undefined || row.userId === params['@user']))
         else if (params['@registry']) items = items.filter(row => row.userId === params['@registry'] && row.owner === params['@user'])
         else if (params['@id']) items = items.filter(row => row.ghostId === params['@id'] && row.kind === params['@kind'])
         else items = items.filter(row => row.userId === params['@user'] && (params['@kind'] === undefined || row.kind === params['@kind']))
+        if (spec.query.includes('NOT IS_DEFINED(c.retirementComplete)')) items = items.filter(row => row.retirementComplete === undefined)
         const excludedId = spec.query.match(/c\.id\s*(?:!=|<>)\s*(@\w+)/)?.[1]
         if (excludedId) items = items.filter(row => row.id !== params[excludedId])
         const after = params['@after']
@@ -403,4 +415,50 @@ it('exposes bounded refresh timings to allowed origins without changing rotation
   expect(replay.status).toBe(200)
   expect(replay.jsonBody).toEqual(result.jsonBody)
   expect(new Headers(replay.headers).get('Server-Timing')).not.toContain('session-replace')
+})
+
+
+it('retires an admitted official Cup before deleting owner proofs and ghosts', async () => {
+  const { rows, seed, timer, marker } = setup()
+  const week = WEEKLY_CUP_START + 14
+  const courseId = `official-event-${digest('deletion course')}`
+  const content = JSON.stringify({ id: courseId, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
+  const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: [courseId],
+    roundSettings: [{ laps: 1, lighting: 'day', weather: 'clear' }] as const }
+  const revision = cupSnapshotRevision(snapshot)
+  const receivedAt = snapshot.endsAt - 1000
+  const version = digest('physics')
+  const attempt = createCupAttempt({ userId: owner, courses: [{ trackId: courseId, content, contentDigest: digest(content) }],
+    now: receivedAt - 5000, physicsVersion: version,
+    configuration: { schemaVersion: 1, source: 'published', snapshot, revision } })
+  const auth = cupRoundAuthorization(attempt, { userId: owner, roundIndex: 0, activeWeek: week,
+    activeRevision: revision, physicsVersion: version, now: attempt.issuedAt })
+  const session: RaceProofSession = { userId: owner, sessionId: '11111111-1111-4111-8111-111111111111',
+    trackId: auth.trackId, revision: auth.revision, physicsVersion: version,
+    issuedAt: attempt.issuedAt, expiresAt: attempt.issuedAt + 900_000, setup: { ...auth.race, seed: 1 } }
+  const raw = JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const proof = newCupProofAdmission({ attempt, session, raw, receivedAt })
+  const ordered = bindOrderedCupProof(issueOrderedCupSession(newOrderedCupAttempt(attempt), session, session.issuedAt), proof)
+  const state = reserveCupProofWriter(newCupLifecycle(week), cupProofWriterToken(proof), cupProofReservation(proof),
+    { week, revision, endsAt: snapshot.endsAt }, receivedAt)
+  if (!state) throw new Error('Fixture proof admission failed.')
+  seed('inbox', { ...historicalCupManifest(week), snapshot, revision, admission: 'locked' })
+  seed('inbox', { id: 'lifecycle-v1', userId: cupWeekPartition(week), kind: 'weekly-cup-lifecycle', schemaVersion: 1, ttl: -1, state })
+  seed('players', { ...ordered })
+  seed('players', { ...proof })
+  seed('players', { id: digest('old ghost'), kind: 'official-cup-round-ghost', userId: owner })
+  seed('players', { id: digest('unrelated ghost'), kind: 'official-cup-round-ghost', userId: other })
+  let now = snapshot.endsAt + 1000
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  expect((await accountDeletionHandler(request(googleToken(owner), { confirm: true }, origin), context)).status).toBe(202)
+  now += DELETION_GRACE_MS
+  await timer()
+  await advanceDeletionUntil(timer, () => { now += timerInterval }, () => marker()?.releaseAfter != null, 10)
+  expect(marker()?.releaseAfter).not.toBeNull()
+  expect(marker()?.failures).toBe(0)
+  expect((await readCupLifecycle(getConfig(), week, 'Strong'))?.state.writers).toEqual([])
+  const score = verifiedCupScoreAddress(owner, week)
+  expect(rows.records.get(`${score.leaderboardId}:${score.id}`)).toMatchObject({ kind: 'official-cup-retired' })
+  expect([...rows.players.values()].filter(row => row.userId === owner).map(row => row.id)).toEqual([deletionJobId])
+  expect(rows.players.has(`${other}:${digest('unrelated ghost')}`)).toBe(true)
 })
