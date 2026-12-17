@@ -4,7 +4,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { DELETION_FENCE_MS, DELETION_GRACE_MS, deletionJobId } from './accountDeletionContract.js'
 import { HttpError } from '../http/http.js'
-import { type DeletionCheckpoint, validDeletionCheckpoint } from './accountPurge.js'
+import { type DeletionCheckpoint, validDeletionCheckpoint } from './accountDeletionCheckpoint.js'
 
 export const accountDeletionEnabled = () => process.env.TRACKFORGE_ACCOUNT_DELETION_ENABLED === 'true'
 
