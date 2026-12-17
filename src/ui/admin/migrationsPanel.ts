@@ -62,7 +62,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   const next = button('Next batch (read-only)', 'migration-next', () => {
     if (!plan || plan.next === after) return
     after = plan.next
-    void inspect()
+    void run(loadPlan)
   }, 'tf-menu-action')
   const apply = button('Review apply', 'migration-apply', () => {
     if (!plan?.operations || busy) return
