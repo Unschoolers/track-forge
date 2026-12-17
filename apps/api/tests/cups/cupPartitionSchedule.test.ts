@@ -34,7 +34,7 @@ import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/c
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { createCupRepository } from '../../src/cups/cupPartitionRepository.js'
 import { commitPartitionedCupMutation, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
-import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
+import { readCupManifest, renamePublishedCup } from '../../src/cups/weeklyCupManifestStore.js'
 import { changeCupLifecycle, readCupLifecycle, readLegacyCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
@@ -474,4 +474,16 @@ it('prunes only mature frozen replay artifacts and retains terminal retries and 
   await expect(erasePartitionedCupStep(config, proofRef)).resolves.toBe(true)
   expect(rows.has(proofRef.jobId)).toBe(false)
   expect(rows.get('lifecycle-v1')).toMatchObject({ artifactRetentionComplete: true })
+})
+
+it('corrects a dedicated Cup display title without changing the certified selection or active window', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const revisionRow = structuredClone(rows.get(`revision:${manifest.revision}`))
+  const command = { week, revision: manifest.revision, expectedTitle: manifest.snapshot.title, title: 'Corrected Cup' }
+  await expect(renamePublishedCup(config, command, effectiveWindow.startsAt)).rejects.toMatchObject({ status: 409 })
+  await expect(renamePublishedCup(config, command, now)).resolves.toMatchObject({ revision: manifest.revision, snapshot: manifest.snapshot, displayTitle: 'Corrected Cup' })
+  expect(rows.get(`revision:${manifest.revision}`)).toEqual(revisionRow)
+  expect(rows.get('lifecycle-v1')).toMatchObject({ revision: manifest.revision, effectiveWindow })
+  await expect(renamePublishedCup(config, command, now)).rejects.toMatchObject({ status: 409 })
+  await expect(readCupManifest(config, week)).resolves.toMatchObject({ displayTitle: 'Corrected Cup' })
 })

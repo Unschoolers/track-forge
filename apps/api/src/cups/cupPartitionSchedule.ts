@@ -1,7 +1,7 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { decodeWeeklyCupConfiguration, isVerifiedCup, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeWeeklyCupConfiguration, isVerifiedCup, cupDisplayTitle, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { cupPartitionId } from './cupStorageLocation.js'
 import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
@@ -95,6 +95,40 @@ export async function readPartitionedCupManifest(config: ApiConfig, week: number
   if (!gate || gate.document.revision !== manifest.revision || !selectionWindow(manifest, gate.document.effectiveWindow))
     throw new Error('Partitioned Cup selection and gate disagree.')
   return manifest
+}
+
+interface CupTitleCorrection {
+  readonly week: number
+  readonly revision: string
+  readonly expectedTitle: string
+  readonly title: string
+}
+
+/** A title is presentation metadata, never part of the certified revision. */
+export async function renamePartitionedCup(config: ApiConfig, correction: CupTitleCorrection, now: number): Promise<CupManifest> {
+  const { week, revision, expectedTitle, title } = correction
+  const repository = createCupRepository(config, week)
+  const gate = await readPartitionedCupGate(repository, week)
+  if (!gate || gate.document.revision !== revision)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
+  const { startsAt, endsAt } = gate.document.effectiveWindow
+  if (now >= startsAt && now < endsAt)
+    throw new HttpError(HTTP_STATUS.conflict, 'The active Cup cannot be renamed.')
+  const observed = await repository.read<CupManifest>('manifest', gate.sessionToken)
+  if (!observed) throw new Error('Missing partitioned Cup selection.')
+  const previous = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
+  if (previous.revision !== revision || !selectionWindow(previous, gate.document.effectiveWindow))
+    throw new Error('Partitioned Cup selection and gate disagree.')
+  if (cupDisplayTitle(previous) !== expectedTitle)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup title changed. Refresh the calendar.')
+  if (title === expectedTitle) return previous
+  const { _etag: _, ...manifest } = previous
+  const next = { ...manifest, displayTitle: title }
+  if (!await repository.commit([
+    { kind: 'replace', document: gate.document, etag: gate.etag },
+    { kind: 'replace', document: next, etag: observed.etag },
+  ])) throw new HttpError(HTTP_STATUS.conflict, 'Cup changed concurrently. Refresh and retry.')
+  return next
 }
 
 /** Internal create-only primitive. The future publication service must certify

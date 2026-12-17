@@ -10,7 +10,7 @@ import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
 import { requireCupVerifiedRelease } from './cupPublicationRelease.js'
 import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
 import { withCupScheduleWriter } from './cupScoreWriter.js'
-import { readPartitionedCupManifest } from './cupPartitionSchedule.js'
+import { readPartitionedCupManifest, renamePartitionedCup } from './cupPartitionSchedule.js'
 
 import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest, type RevisionRecord } from './cupManifestRecord.js'
 export type { CupManifest } from './cupManifestRecord.js'
@@ -161,12 +161,12 @@ export async function lockCupForResult(config: ApiConfig, week: number, revision
 
 /** A display-only correction is permitted even after results lock. CAS protects
  * a concurrent replacement or score admission without rewriting the revision. */
-export async function renamePublishedCup(config: ApiConfig, body: Record<string, unknown>): Promise<CupManifest> {
+export async function renamePublishedCup(config: ApiConfig, body: Record<string, unknown>, now = Date.now()): Promise<CupManifest> {
   const { week, revision, expectedTitle, title } = body
   if (!isWeeklyCupId(week) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
       typeof expectedTitle !== 'string' || !validCupDisplayTitle(title))
     throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the existing title, exact Cup revision and new title (1–80 characters).')
-  requireLegacyCupCompetition(week)
+  if (usesCupPartition(week)) return renamePartitionedCup(config, { week, revision, expectedTitle, title }, now)
   const previous = await requireRevision(config, week, revision)
   if (cupDisplayTitle(previous) !== expectedTitle) throw new HttpError(HTTP_STATUS.conflict, 'Cup title changed. Refresh the calendar.')
   if (title === expectedTitle) return previous
