@@ -64,7 +64,8 @@ it('labels the competitive local time as provisional until an official receipt i
   const result = { trackName: 'Track', playerTime: 11 } as unknown as RaceResult
   const actions = { retry: vi.fn(), next: vi.fn(), exit: vi.fn() }
   expect(createCupPracticeResults(state, result, actions).textContent).toContain('Provisional')
-  const verified = { ...state, cupPractice: { ...state.cupPractice!, status: 'complete' as const, verifiedTimeMicros: 10_000_000 } }
+  if (!state.cupPractice) throw new Error('Missing fixture presentation.')
+  const verified = { ...state, cupPractice: { ...state.cupPractice, status: 'complete' as const, verifiedTimeMicros: 10_000_000 } }
   const modal = createCupPracticeResults(verified, result, actions)
   expect(modal.textContent).not.toContain('Provisional')
   expect(modal.textContent).toContain('2 restarts remaining')
