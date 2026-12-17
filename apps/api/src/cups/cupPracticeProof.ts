@@ -10,7 +10,7 @@ import { frozenCupAttemptRound } from './cupAttempt.js'
 import { createRaceProofSession, decodeRaceProof, physicsVersion, type RaceProofSession } from '../verification/replayVerification.js'
 import { REPLAY_VERSION } from '../verification/replayContract.js'
 import { digest } from '../tracks/trackBackup.js'
-import { remoteVerifier } from '../verification/remoteVerifier.js'
+import { raceVerifier } from '../verification/raceVerifier.js'
 import { changePracticeProof, cosmosPracticeProofStore, MAX_PRACTICE_ISSUES_PER_DAY, newPracticeProofJob,
   practiceProofRef, readPracticeProofCourse, requirePracticeProof, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofStore.js'
 import { CupPracticeProofProcessor, inlinePracticeProofDispatcher, type PracticeProofDispatcher } from './cupPracticeProofProcessor.js'
@@ -120,7 +120,7 @@ export function createPracticeProofProcessor(config: ApiConfig, store: PracticeP
       if (row.session.physicsVersion !== await physicsVersion()) throw new Error('Pending practice requires its original verifier build.')
       return readPracticeProofCourse(config, ref, row.session.revision)
     },
-    verify: request => remoteVerifier.verify(request) })
+    verify: request => raceVerifier.verify(request) })
 }
 function service(config: ApiConfig) {
   const store = cosmosPracticeProofStore(config)
