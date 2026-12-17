@@ -60,14 +60,14 @@ export async function retireOfficialCupAttempt(config: ApiConfig, ref: OrderedAt
 
 /** A rejected round can have cleared its attempt slot before a lost release
  * acknowledgement. Discover every bounded owner proof, not only receipts. */
-async function drainRetiredProofs(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
+export async function drainCupAttemptProofs(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
   const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<string>({
     query: `SELECT TOP ${MAX_OFFICIAL_CUP_SESSIONS + 1} VALUE c.id FROM c WHERE c.userId = @user AND c.kind = @kind AND c.week = @week`,
     parameters: [{ name: '@user', value: row.userId }, { name: '@kind', value: 'official-cup-proof' },
       { name: '@week', value: row.attempt.week }],
   }, { partitionKey: row.userId, consistencyLevel: 'Strong' }).fetchAll())
   if (result.resources.length > MAX_OFFICIAL_CUP_SESSIONS || result.resources.some(id => !isDigest(id)))
-    throw new Error('Invalid official Cup proof inventory during account erasure.')
+    throw new Error('Invalid official Cup proof inventory during attempt drain.')
   for (const jobId of result.resources) await cancelAttemptProof(config, row, { userId: row.userId, jobId })
 }
 
@@ -84,7 +84,7 @@ export async function eraseOfficialCupAttempt(config: ApiConfig, ref: OrderedAtt
   const retired = await retireOfficialCupAttempt(config, ref)
   if (!retired?.retirementComplete || !retired.erasing) throw new Error('Cup erasure retirement is incomplete.')
   await retireVerifiedCupScore(config, retired.userId, retired.attempt.week, retired.attempt.revision, true)
-  await drainRetiredProofs(config, retired)
+  await drainCupAttemptProofs(config, retired)
   return changeOrderedCupAttempt(config, ref, async current => {
     if (!current?.erasing || !current.retirementComplete || current.attempt.id !== retired.attempt.id)
       throw new Error('Cup erasure changed before completion.')
