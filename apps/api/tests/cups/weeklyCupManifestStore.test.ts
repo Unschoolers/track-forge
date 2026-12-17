@@ -1,7 +1,7 @@
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
-import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
+import { cosmosAccountTopology, cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { resolveCupConfiguration } from '../../src/cups/weeklyCupResolution.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -11,7 +11,7 @@ import { reserveCupAdvance, commitCupAdvance } from '../../../../src/domain/race
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
 import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, renamePublishedCup, replaceOpenCupManifest, requireVerifiedCupStorage, verifiedCupStorageReady, type CupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 
-vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn(), cosmosAccountTopology: vi.fn() }))
 const config = {} as ApiConfig
 const week = WEEKLY_CUP_START + 14
 const cup = weeklyCup(week)
@@ -26,6 +26,8 @@ let version = 0
 const replace = vi.fn()
 const create = vi.fn()
 const read = vi.fn()
+const query = vi.fn()
+const fetchAll = vi.fn()
 
 function save(row: Row) {
   rows.set(key(row.id, row.userId), structuredClone({ ...row, _etag: String(++version) }))
@@ -35,6 +37,9 @@ beforeEach(() => {
   rows.clear()
   version = 0
   vi.clearAllMocks()
+  vi.mocked(cosmosAccountTopology).mockResolvedValue({ consistency: 'Strong', singleRegion: true })
+  fetchAll.mockReset().mockResolvedValue({ resources: [] })
+  query.mockReturnValue({ fetchAll })
   create.mockImplementation(async (row: Row) => {
     if (rows.has(key(row.id, row.userId))) throw { code: 409 }
     save(row)
@@ -50,7 +55,7 @@ beforeEach(() => {
     return resource ? { statusCode: 200, resource: structuredClone(resource) } : { statusCode: 404, resource: undefined }
   })
   vi.mocked(cosmosContainer).mockReturnValue({
-    items: { create },
+    items: { create, query },
     item: (id: string, partition: string) => ({
       read: () => read(id, partition),
       replace,
@@ -194,14 +199,17 @@ it('prevents the legacy manifest writer from activating or downgrading verified 
   expect(await readCupManifest(config, week)).toMatchObject(verified)
 })
 
-it('blocks verified publication when Cosmos rejects Strong but propagates unrelated failures', async () => {
-  const unsupported = Object.assign(new Error('ConsistencyLevel Strong specified in the request is invalid when service is configured with consistency level Session.'), { code: 400 })
-  read.mockRejectedValueOnce(unsupported)
+it('blocks Session even if a point-read override would succeed; probes the actual Strong query path', async () => {
+  vi.mocked(cosmosAccountTopology).mockResolvedValueOnce({ consistency: 'Session', singleRegion: true })
   await expect(verifiedCupStorageReady(config, week)).resolves.toBe(false)
-  read.mockRejectedValueOnce(unsupported)
+  expect(read).not.toHaveBeenCalled()
+  expect(query).not.toHaveBeenCalled()
+  const unsupported = Object.assign(new Error('ConsistencyLevel Strong specified in the request is invalid when service is configured with consistency level Session.'), { code: 400 })
+  fetchAll.mockRejectedValueOnce(unsupported)
   await expect(requireVerifiedCupStorage(config, week)).rejects.toMatchObject({ status: 409 })
-  read.mockRejectedValueOnce({ code: 400, message: 'Unrelated malformed request.' })
+  fetchAll.mockRejectedValueOnce({ code: 400, message: 'Unrelated malformed request.' })
   await expect(verifiedCupStorageReady(config, week)).rejects.toMatchObject({ code: 400 })
   await expect(verifiedCupStorageReady(config, week)).resolves.toBe(true)
+  expect(query).toHaveBeenCalledWith(expect.anything(), { consistencyLevel: 'Strong', forceQueryPlan: true })
   expect(create).not.toHaveBeenCalled()
 })
