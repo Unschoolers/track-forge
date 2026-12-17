@@ -39,6 +39,11 @@ export class CloudCupClient {
     }, signal)
   }
 
+  officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return this.request('weekly-cup/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) }, response => response.json(), signal)
+  }
+
   cupPractice(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
     return this.request('weekly-cup/practice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body) }, response => response.json(), signal)
