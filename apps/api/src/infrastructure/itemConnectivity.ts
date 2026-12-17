@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isNotFoundError } from './cosmosErrors.js'
+import { checkSessionAuthority } from './sessionAuthorityProbe.js'
 
 interface ProbeDocument {
   readonly id: string
@@ -85,4 +86,5 @@ export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
       })
     } catch (error) { throw new Error(`Cosmos item lifecycle failed for ${name}: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error }) }
   }
+  await checkSessionAuthority(config)
 }
