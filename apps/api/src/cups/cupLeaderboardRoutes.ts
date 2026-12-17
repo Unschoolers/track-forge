@@ -6,7 +6,7 @@ import { matchesRemoteCupGhostRevisions } from '../../../../src/domain/race/cupP
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../auth/auth.js'
-import { admitConfiguredCupResult, cupConfigurationResolver, resolveCupConfiguration } from './weeklyCupResolution.js'
+import { admitConfiguredCupResult, cupConfigurationResolver, requireLegacyCupPublication, resolveCupConfiguration } from './weeklyCupResolution.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -218,6 +218,7 @@ function readPublicationRun(store: CupStore, body: Record<string, unknown>) {
 
 async function publishCup(store: CupStore, body: Record<string, unknown>) {
   const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, now, configuration } = store
+  requireLegacyCupPublication(configuration)
   const { run, name } = readPublicationRun(store, body)
   const creatorKey = creatorSafetyKey(userId)
   if (await safety.suspended(creatorKey)) throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
