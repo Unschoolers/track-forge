@@ -24,6 +24,36 @@ function body(value: OrderedCupAttempt | CupProofAdmissionJob): BatchBody {
   return JSON.parse(JSON.stringify(value)) as BatchBody
 }
 
+function roundFields(row: OrderedCupAttempt): Partial<OrderedCupAttempt> {
+  const { restartsUsed, roundIssued, replacedSessionId, session, pendingJobId } = row
+  return {
+    ...(restartsUsed === undefined ? {} : { restartsUsed }),
+    ...(roundIssued ? { roundIssued } : {}),
+    ...(replacedSessionId ? { replacedSessionId } : {}),
+    ...(session ? { session } : {}),
+    ...(pendingJobId === undefined ? {} : { pendingJobId }),
+  }
+}
+
+function lifecycleFields(row: OrderedCupAttempt): Partial<OrderedCupAttempt> {
+  const { retired, retirementComplete, erasing, erasureComplete, completedAttemptIds, abandonedAttemptIds, abandoning } = row
+  return {
+    ...(retired ? { retired } : {}),
+    ...(retirementComplete ? { retirementComplete } : {}),
+    ...(erasing ? { erasing } : {}),
+    ...(erasureComplete ? { erasureComplete } : {}),
+    ...(completedAttemptIds ? { completedAttemptIds } : {}),
+    ...(abandonedAttemptIds ? { abandonedAttemptIds } : {}),
+    ...(abandoning ? { abandoning } : {}),
+  }
+}
+
+function storedAttemptRow(row: OrderedCupAttempt): OrderedCupAttempt {
+  const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts } = row
+  return { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
+    ...roundFields(row), ...lifecycleFields(row) }
+}
+
 export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<StoredAttempt | undefined> {
   const item = cosmosContainer(config, 'players').item(orderedCupAttemptId(ref.week), ref.userId)
   try {
@@ -32,10 +62,7 @@ export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttem
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
     assertOrderedCupAttempt(resource, ref)
-    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, restartsUsed, roundIssued, replacedSessionId, receipts, session, pendingJobId, retired, retirementComplete, erasing, erasureComplete, completedAttemptIds, abandonedAttemptIds, abandoning } = resource
-    return { etag: resource._etag, row: { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
-      ...(restartsUsed === undefined ? {} : { restartsUsed }), ...(roundIssued ? { roundIssued } : {}), ...(replacedSessionId ? { replacedSessionId } : {}),
-      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}), ...(retirementComplete ? { retirementComplete } : {}), ...(erasing ? { erasing } : {}), ...(erasureComplete ? { erasureComplete } : {}), ...(completedAttemptIds ? { completedAttemptIds } : {}), ...(abandonedAttemptIds ? { abandonedAttemptIds } : {}), ...(abandoning ? { abandoning } : {}) } }
+    return { etag: resource._etag, row: storedAttemptRow(resource) }
   } catch (error) {
     if (isNotFoundError(error)) return
     throw error
