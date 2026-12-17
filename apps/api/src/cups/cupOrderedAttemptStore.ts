@@ -1,10 +1,11 @@
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
-import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
-import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
+import { HTTP_STATUS } from '../http/httpStatus.js'
+import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { cupRoundProjectionId } from './cupRoundProjectionIdentity.js'
 import { assertOrderedCupAttempt, orderedCupAttemptId, bindOrderedCupProof, applyOrderedCupOutcome,
   type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
@@ -15,7 +16,6 @@ import { admitStagedCupProof, requireAdmittedCupProof, releaseResolvedCupProof }
 type StoredAttempt = { readonly row: OrderedCupAttempt; readonly etag: string }
 type BatchBody = Extract<OperationInput, { operationType: 'Create' }>['resourceBody']
 const MAX_ATTEMPT_BYTES = 64_000
-const MAX_BATCH_BYTES = 1_800_000
 const MAX_CAS_ATTEMPTS = 5
 
 function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conflict, message) }
@@ -31,9 +31,9 @@ export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttem
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
     assertOrderedCupAttempt(resource, ref)
-    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired } = resource
+    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired, retirementComplete, erasing, erasureComplete } = resource
     return { etag: resource._etag, row: { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
-      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}) } }
+      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}), ...(retirementComplete ? { retirementComplete } : {}), ...(erasing ? { erasing } : {}), ...(erasureComplete ? { erasureComplete } : {}) } }
   } catch (error) {
     if (isNotFoundError(error)) return
     throw error
@@ -47,29 +47,17 @@ function attemptOperation(row: OrderedCupAttempt, etag?: string): OperationInput
     : { operationType: 'Create', resourceBody: body(row) }
 }
 
-async function writeBatch(config: ApiConfig, owner: string, operations: OperationInput[]): Promise<boolean> {
-  if (Buffer.byteLength(JSON.stringify(operations), 'utf8') > MAX_BATCH_BYTES)
-    throw new Error('Cup attempt transaction exceeds storage budget.')
-  try {
-    const response = await withCosmosRetry(() => cosmosContainer(config, 'players').items.batch(operations, owner))
-    const statuses = response.result?.map(item => item.statusCode) ?? []
-    if (statuses.length === operations.length && statuses.every(isHttpSuccess)) return true
-    if (statuses.some(status => status === HTTP_STATUS.conflict || status === HTTP_STATUS.preconditionFailed)) return false
-    throw new Error('Cup attempt transaction failed.')
-  } catch (error) {
-    if (isConflictError(error) || isPreconditionFailedError(error)) return false
-    throw error
-  }
-}
 
 export async function changeOrderedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef,
-  change: (current: OrderedCupAttempt | undefined) => Promise<OrderedCupAttempt>): Promise<OrderedCupAttempt> {
+  change: (current: OrderedCupAttempt | undefined) => Promise<OrderedCupAttempt>, createFence?: OperationInput): Promise<OrderedCupAttempt> {
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
     const previous = await readOrderedCupAttempt(config, ref)
     const next = await change(previous?.row)
     assertOrderedCupAttempt(next, ref)
     if (next === previous?.row) return next
-    if (await writeBatch(config, ref.userId, [attemptOperation(next, previous?.etag)])) return next
+    const operations = [attemptOperation(next, previous?.etag)]
+    if (!previous && createFence) operations.unshift(createFence)
+    if (await writePlayerOwnerBatch(config, ref.userId, operations)) return next
   }
   return conflict('Cup attempt changed. Retry.')
 }
@@ -99,7 +87,7 @@ async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, cloc
     if (!session || session.sessionId !== input.sessionId) conflict('Cup round session changed.')
     const job = newCupProofAdmission({ attempt: row.attempt, session, raw: input.raw, receivedAt: clock() })
     const next = bindOrderedCupProof(row, job)
-    if (await writeBatch(config, input.userId, [attemptOperation(next, etag), { operationType: 'Create', resourceBody: body(job) }]))
+    if (await writePlayerOwnerBatch(config, input.userId, [attemptOperation(next, etag), { operationType: 'Create', resourceBody: body(job) }]))
       return ref
   }
   return conflict('Cup round changed. Retry.')
@@ -137,7 +125,7 @@ async function reconcileOrderedOutcome(config: ApiConfig, ref: CupProofJobRef,
   const resolved = intermediateResolution(job, next)
   const operations = [attemptOperation(next, etag)]
   if (resolved) operations.push({ operationType: 'Replace', id: job.id, ifMatch: stored.etag, resourceBody: body(resolved) })
-  if (!await writeBatch(config, ref.userId, operations)) return undefined
+  if (!await writePlayerOwnerBatch(config, ref.userId, operations)) return undefined
   if (resolved || job.resolution) await releaseResolvedCupProof(config, ref)
   return next
 }

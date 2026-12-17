@@ -41,11 +41,10 @@ export class CupVerifiedProofProcessor {
     })
     if (job.resolution) return job
     if (!ownsCupVerificationLease(job.verification, leaseId, this.now())) return job
-    const outcome = await this.verify(job, ref, leaseId)
-    return this.finish(ref, leaseId, outcome)
+    return this.verify(job, ref, leaseId)
   }
 
-  private async verify(job: CupProofAdmissionJob, ref: CupProofJobRef, leaseId: string): Promise<Outcome> {
+  private async verify(job: CupProofAdmissionJob, ref: CupProofJobRef, leaseId: string): Promise<CupProofAdmissionJob> {
     let proof: VerifiedProof
     const started = performance.now()
     try {
@@ -54,11 +53,10 @@ export class CupVerifiedProofProcessor {
         proof = await this.dependencies.verify({ session: job.session, userId: job.userId,
           content, raw: job.raw, receivedAt: job.receivedAt })
       } catch (error) {
-        if (error instanceof ReplayProofRejected) return { resolution: { kind: 'rejected' } }
+        if (error instanceof ReplayProofRejected) return this.finish(ref, leaseId, { resolution: { kind: 'rejected' } })
         throw error
       }
-      const receipt = await persistVerifiedCupRound(this.dependencies.config, job, proof, Math.round(performance.now() - started))
-      return { verification: { kind: 'verified', receipt } }
+      return await persistVerifiedCupRound(this.dependencies.config, job, proof, Math.round(performance.now() - started), () => this.now())
     } catch (error) {
       await this.finish(ref, leaseId, { verification: { kind: 'retry', retryAt: this.now() + CUP_PROOF_RETRY_MS } })
       throw error

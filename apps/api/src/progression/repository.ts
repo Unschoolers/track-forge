@@ -1,3 +1,5 @@
+import type { OperationInput } from '@azure/cosmos'
+import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
 import { validWeeklyCupXpReceipts } from '../cups/weeklyCupXp.js';
@@ -209,6 +211,27 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
 
 export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<PlayerProgress> {
   return (await changeProgressWithReceipt(config, userId, change, economy, now)).progress;
+}
+
+
+/** Server-owned non-paint reward projection. The authority and progress are in
+ * the same owner partition; never initialize a deleted account or create a
+ * paint/quest receipt while recovering a pending Cup proof. */
+export async function changeFencedProgress(config: ApiConfig, userId: string,
+  change: (current: PlayerProgress) => PlayerProgress, fence: () => Promise<OperationInput>): Promise<PlayerProgress> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const guard = await fence()
+    const current = await readProgress(config, userId)
+    if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
+    const next = change(current)
+    if (next.id !== current.id || next.userId !== userId || next.ledger !== current.ledger)
+      throw new Error('Fenced progression must not change paint or account identity.')
+    if (next === current) return current
+    const document = nextDocument(current, next)
+    if (await writePlayerOwnerBatch(config, userId, [guard, { operationType: 'Replace', id: current.id,
+      ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) }])) return document
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Fenced progression changed; retry.')
 }
 
 function classifyInventoryChange(current: PlayerProgress, next: PlayerProgress, delta: PaintTransaction['delta'], economy?: EconomyCommand): EconomyCommand {

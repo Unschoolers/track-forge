@@ -1,3 +1,4 @@
+import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -210,4 +211,17 @@ export async function changeCupProofVerification(config: ApiConfig, ref: CupProo
     }
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Cup proof changed. Retry.')
+}
+
+
+/** A pending final verified proof is a same-partition write authority. The
+ * conditional patch fails when cancellation, resolution or erasure wins. */
+export async function pendingCupProofFence(config: ApiConfig, ref: CupProofJobRef, week: number): Promise<OperationInput> {
+  const stored = await readStoredProof(config, ref)
+  if (!stored || stored.job.week !== week || stored.job.resolution || stored.job.verification?.kind !== 'verified')
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup proof no longer authorizes projection.')
+  return { operationType: 'Patch', id: ref.jobId, ifMatch: stored.etag, resourceBody: {
+    condition: `FROM c WHERE c._etag = ${JSON.stringify(stored.etag)} AND NOT IS_DEFINED(c.resolution) AND c.verification.kind = "verified"`,
+    operations: [{ op: 'set', path: '/verification', value: JSON.parse(JSON.stringify(stored.job.verification)) }],
+  } }
 }

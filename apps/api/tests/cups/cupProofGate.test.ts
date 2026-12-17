@@ -1,8 +1,8 @@
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { projectVerifiedCupScore } from '../../src/cups/cupVerifiedScoreProjection.js'
-import { retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
+import { eraseOfficialCupAttempt, retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
 import { UNRANKED_CUP_RETIREMENT, verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
-import { awardWeeklyCupCompletion, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
+import { awardWeeklyCupCompletion, registerPodiumCandidate, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -10,7 +10,7 @@ import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
 import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
-import { stageCupProofAdmission, readCupProofAdmission, cupProofJobId } from '../../src/cups/cupProofAdmissionStore.js'
+import { stageCupProofAdmission, readCupProofAdmission, cupProofJobId, pendingCupProofFence } from '../../src/cups/cupProofAdmissionStore.js'
 import { admitStagedCupProof, releaseResolvedCupProof, requireAdmittedCupProof } from '../../src/cups/cupProofGate.js'
 import { finalizeVerifiedCup } from '../../src/cups/cupFinalization.js'
 import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
@@ -24,6 +24,9 @@ import { readVerifiedCupRoundGhost } from '../../src/cups/cupVerifiedRoundStore.
 import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS } from '../../src/cups/cupProofVerification.js'
 import { issueOrderedCupSession, newOrderedCupAttempt, MAX_OFFICIAL_CUP_SESSIONS } from '../../src/cups/cupOrderedAttempt.js'
 import { changeOrderedCupAttempt, readOrderedCupAttempt, submitOrderedCupProof, commitOrderedCupOutcome } from '../../src/cups/cupOrderedAttemptStore.js'
+import { changeFencedProgress } from '../../src/progression/repository.js'
+import { createProgress } from '../../src/progression/progress.js'
+import { grantWeeklyCupXp } from '../../src/cups/weeklyCupXp.js'
 import { resumeOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
 
 vi.mock('../../src/cups/cupPodium.js', { spy: true })
@@ -42,6 +45,9 @@ const manifest = { ...historicalCupManifest(week), snapshot, revision, admission
 const receivedAt = snapshot.endsAt - 1000
 const userId = '111'
 type Row = Record<string, unknown> & { id: string; userId: string }
+type BatchOperation = { operationType: 'Create'; resourceBody: Row } |
+  { operationType: 'Replace'; id: string; ifMatch: string; resourceBody: Row } |
+  { operationType: 'Patch'; id: string; ifMatch: string; resourceBody: { condition?: string; operations: { op: string; path: string; value: unknown }[] } }
 const rows = new Map<string, Row & { _etag: string }>()
 const address = (container: string, partition: string, id: string) => `${container}:${partition}:${id}`
 let version = 0
@@ -50,10 +56,39 @@ let loseStage = false
 let loseReceipt = false
 let loseBatch = false
 let loseScore = false
+let beforeBatch: (() => void) | undefined
 const standings = vi.fn(async () => ({ resources: [100, 200] }))
 function save(container: string, row: Row) {
   rows.set(address(container, container === 'records' ? String(row.leaderboardId) : row.userId, row.id), structuredClone({ ...row, _etag: String(++version) }))
 }
+type BatchResult = { statusCode: number } | { row: Row; verifiesReceipt: boolean }
+function preparePatch(previous: Row, op: Extract<BatchOperation, { operationType: 'Patch' }>): BatchResult {
+  const patch = op.resourceBody.operations[0]
+  if (patch?.op !== 'set') throw new Error('Unexpected owner patch.')
+  const field = patch.path.slice(1)
+  let verifiesReceipt = false
+  if (field === 'verification') {
+    const kind = (previous.verification as { kind?: string } | undefined)?.kind
+    const expectedKind = op.resourceBody.condition?.includes('kind = "leased"') ? 'leased' : 'verified'
+    if (previous.resolution || kind !== expectedKind) return { statusCode: 412 }
+    verifiesReceipt = expectedKind === 'leased'
+  } else if (field !== 'revision' && field !== 'issuedCount') throw new Error('Unexpected owner patch field.')
+  return { row: { ...previous, [field]: patch.value }, verifiesReceipt }
+}
+
+function prepareBatchOperation(name: string, owner: string, op: BatchOperation): BatchResult {
+  const id = op.operationType === 'Create' ? op.resourceBody.id : op.id
+  const previous = rows.get(address(name, owner, id))
+  if (op.operationType === 'Create') {
+    if (previous) return { statusCode: 409 }
+  } else {
+    if (!previous || previous._etag !== op.ifMatch) return { statusCode: 412 }
+    if (op.operationType === 'Patch') return preparePatch(previous, op)
+  }
+  if (op.resourceBody.userId !== owner) throw new Error('Cross-partition batch.')
+  return { row: op.resourceBody, verifiesReceipt: false }
+}
+
 beforeEach(() => {
   rows.clear()
   version = 0
@@ -62,6 +97,7 @@ beforeEach(() => {
   loseReceipt = false
   loseBatch = false
   loseScore = false
+  beforeBatch = undefined
   vi.resetAllMocks()
   vi.mocked(awardWeeklyCupCompletion).mockResolvedValue(100)
   standings.mockResolvedValue({ resources: [100, 200] })
@@ -78,18 +114,34 @@ beforeEach(() => {
           throw new Error('Lost acknowledgement')
         }
       },
-      batch: async (operations: { operationType: 'Create' | 'Replace'; id?: string; ifMatch?: string; resourceBody: Row }[], owner: string) => {
+      batch: async (operations: BatchOperation[], owner: string) => {
+        const interrupt = beforeBatch
+        beforeBatch = undefined
+        interrupt?.()
+        const replacements: Row[] = []
+        let verifiesReceipt = false
         for (const op of operations) {
-          const previous = rows.get(address(name, owner, op.resourceBody.id))
-          if (op.resourceBody.userId !== owner) throw new Error('Cross-partition batch.')
-          if (op.operationType === 'Create' && previous) return { result: [{ statusCode: 409 }] }
-          if (op.operationType === 'Replace' && previous?._etag !== op.ifMatch) return { result: [{ statusCode: 412 }] }
+          const result = prepareBatchOperation(name, owner, op)
+          if ('statusCode' in result) return { result: [result] }
+          replacements.push(result.row)
+          verifiesReceipt ||= result.verifiesReceipt
         }
-        for (const op of operations) save(name, op.resourceBody)
+        for (const row of replacements) save(name, row)
         if (loseBatch) { loseBatch = false; throw new Error('Lost batch acknowledgement') }
+        if (loseReceipt && verifiesReceipt) {
+          loseReceipt = false
+          throw new Error('Lost receipt acknowledgement')
+        }
         return { result: operations.map(() => ({ statusCode: 200 })) }
       },
-      query: () => ({ fetchAll: standings }),
+      query: (spec: { parameters: { name: string; value: unknown }[] }) => ({
+        fetchAll: async () => {
+          const params = Object.fromEntries(spec.parameters.map(param => [param.name, param.value]))
+          if (params['@kind'] === 'official-cup-proof') return { resources: [...rows.values()].filter(row =>
+            row.kind === 'official-cup-proof' && row.userId === params['@user'] && row.week === params['@week']).map(row => row.id) }
+          return standings()
+        },
+      }),
     },
     item: (id: string, partition: string) => ({
       read: async () => {
@@ -526,4 +578,104 @@ it('invalidates an in-flight admission CAS even when retirement observed no rese
   expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
   await expect(submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt))
     .rejects.toThrow('withdrawn')
+})
+
+
+it('never writes a ghost when a verifier finishes after its proof has been cancelled and erased', async () => {
+  const { attempt, ref, first, rawFor } = orderedFixture(true)
+  await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt))
+  const job = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  const jobRef = { userId, jobId: job.id }
+  let entered!: () => void
+  let release!: () => void
+  const started = new Promise<void>(resolve => { entered = resolve })
+  const paused = new Promise<void>(resolve => { release = resolve })
+  const processor = new CupVerifiedProofProcessor({ config, course: async () => content, now: () => receivedAt,
+    verify: async request => {
+      entered()
+      await paused
+      const session = request.session
+      return { userId, sessionId: session.sessionId, finishedAt: request.receivedAt, timeMicros: 100_000,
+        proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
+        category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
+          car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
+          build: 'stock', direction: 'forward', routeKind: 'circuit' },
+        frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
+          { t: 0.1, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+    } })
+  const work = processor.process(jobRef)
+  await started
+  try {
+    await retireOfficialCupAttempt(config, ref)
+    rows.delete(address('players', userId, job.id))
+  } finally { release() }
+  await expect(work).rejects.toThrow('Durable Cup proof job is missing.')
+  expect([...rows.values()].some(row => row.kind === 'official-cup-round-ghost')).toBe(false)
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+})
+
+
+it('does not recreate a podium candidate if the proof is erased during the owner transaction', async () => {
+  const { final } = await completedVerifiedAttempt()
+  beforeBatch = () => { rows.delete(address('players', userId, final.jobId)) }
+  await expect(registerPodiumCandidate(config, userId, week, 'normal', final)).rejects.toMatchObject({ status: 409 })
+  expect(rows.has(address('players', userId, `cup-podium:${week}:normal`))).toBe(false)
+})
+
+it('does not grant XP to a re-created progress document after its proof was erased', async () => {
+  const { final } = await completedVerifiedAttempt()
+  save('players', { ...createProgress(userId, receivedAt) })
+  beforeBatch = () => {
+    rows.delete(address('players', userId, final.jobId))
+    save('players', { ...createProgress(userId, receivedAt + 1000) })
+  }
+  await expect(changeFencedProgress(config, userId, current => grantWeeklyCupXp(current, week),
+    () => pendingCupProofFence(config, final, week))).rejects.toMatchObject({ status: 409 })
+  expect(rows.get(address('players', userId, 'progress'))?.weeklyCupXp).toBeUndefined()
+})
+
+it('erases a previously withdrawn rank entitlement without changing the published time', async () => {
+  const { final, ref, completed } = await completedVerifiedAttempt()
+  await projectVerifiedCupScore(config, final)
+  await retireOfficialCupAttempt(config, ref)
+  expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
+  const score = verifiedCupScoreAddress(userId, week)
+  expect(rows.get(address('records', score.leaderboardId, score.id))).toEqual({
+    ...score, kind: 'casual-cup-withdrawn-rank', car: completed.attempt.car, timeMs: 200, erased: true, _etag: expect.any(String),
+  })
+  expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
+})
+
+
+it('erasure drains an earlier rejected round whose release acknowledgement was interrupted', async () => {
+  const { attempt, ref, first, rawFor } = orderedFixture(true)
+  await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt))
+  const job = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  const processor = new CupVerifiedProofProcessor({ config, course: async () => content, now: () => receivedAt,
+    verify: async () => { throw new ReplayProofRejected('Incomplete race') } })
+  await processor.process({ userId, jobId: job.id })
+  loseBatch = true
+  await expect(commitOrderedCupOutcome(config, { userId, jobId: job.id })).rejects.toThrow('Lost batch acknowledgement')
+  expect((await readOrderedCupAttempt(config, ref))?.row.pendingJobId).toBeUndefined()
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+})
+
+
+it('cannot create a first attempt from a progress ETag invalidated by account deletion', async () => {
+  const { attempt, ref, first } = orderedFixture(true)
+  const progress = createProgress(userId, receivedAt)
+  save('players', { ...progress })
+  const original = rows.get(address('players', userId, 'progress'))
+  if (!original) throw new Error('Missing progress fixture.')
+  const guard = { operationType: 'Patch' as const, id: 'progress', ifMatch: original._etag,
+    resourceBody: { condition: `FROM c WHERE c._etag = ${JSON.stringify(original._etag)}`,
+      operations: [{ op: 'set' as const, path: '/revision', value: progress.revision }] } }
+  beforeBatch = () => {
+    save('players', { ...progress, accountDeletionRequestedAt: receivedAt })
+  }
+  await expect(changeOrderedCupAttempt(config, ref, async () =>
+    issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt), guard)).rejects.toMatchObject({ status: 409 })
+  expect(await readOrderedCupAttempt(config, ref)).toBeUndefined()
 })

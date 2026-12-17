@@ -1,3 +1,5 @@
+import type { OperationInput } from '@azure/cosmos'
+import { readProgress } from '../progression/repository.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
@@ -28,6 +30,11 @@ async function activeSelection(config: ApiConfig, week: number, now: number) {
 /** Internal issuance; never accept a client-created attempt, seed, setup or
  * round index. One slot per owner/week, including an unresolved older Cup. */
 export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttemptRef, clock = Date.now) {
+  const progress = await readProgress(config, ref.userId)
+  if (!progress?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
+  const createFence: OperationInput = { operationType: 'Patch', id: 'progress', ifMatch: progress._etag,
+    resourceBody: { condition: `FROM c WHERE c._etag = ${JSON.stringify(progress._etag)}`,
+      operations: [{ op: 'set', path: '/revision', value: progress.revision }] } }
   return changeOrderedCupAttempt(config, ref, async current => {
     await requireAccountNotDeleting(config, ref.userId)
     const selection = await activeSelection(config, ref.week, clock())
@@ -41,7 +48,7 @@ export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttem
       throw new HttpError(HTTP_STATUS.conflict, 'Official Cup has ended.')
     const session = await createRaceProofSession(ref.userId, authorization.trackId, authorization.revision, authorization.race, now)
     return issueOrderedCupSession(row, session, now)
-  })
+  }, createFence)
 }
 
 async function createAttempt(config: ApiConfig, ref: OrderedAttemptRef,
