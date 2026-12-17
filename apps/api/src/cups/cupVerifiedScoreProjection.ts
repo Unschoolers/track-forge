@@ -4,11 +4,14 @@ import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors
 import { registeredPlayerName } from '../auth/playerNames.js'
 import { creatorSafetyKey } from '../moderation/publicContentSafety.js'
 import { digest } from '../tracks/trackBackup.js'
+import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+import type { OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { SOLO_CUP_DIFFICULTY, validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
 import { awardWeeklyCupCompletion, registerPodiumCandidate, weeklyBoardPartition } from './cupPodium.js'
 import { changeCupProofVerification, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { requireAdmittedCupProof, releaseResolvedCupProof } from './cupProofGate.js'
-import { deriveVerifiedCupScore, sameCupRoundReceipt, type VerifiedCupScore } from './cupVerifiedScore.js'
+import { deriveVerifiedCupScore, finalCupProofRef, sameCupRoundReceipt, type VerifiedCupScore } from './cupVerifiedScore.js'
 
 interface VerifiedCupRecord extends VerifiedCupScore {
   readonly id: string
@@ -106,4 +109,18 @@ export async function projectVerifiedCupScore(config: ApiConfig, ref: CupProofJo
   await awardWeeklyCupCompletion(config, ref.userId, final.week)
   await acknowledgeScore(config, ref, score)
   return score
+}
+
+
+/** Legacy internal test/practice attempts are not competitive projections. */
+export async function hasVerifiedScoring(config: ApiConfig, row: OrderedCupAttempt): Promise<boolean> {
+  const manifest = await readCupManifest(config, row.attempt.week, 'Strong')
+  if (!manifest || manifest.revision !== row.attempt.revision)
+    throw new Error('Ordered Cup attempt revision differs from its manifest.')
+  return isVerifiedCup(manifest.snapshot)
+}
+
+export async function projectCompletedVerifiedAttempt(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
+  const final = finalCupProofRef(row)
+  if (final && await hasVerifiedScoring(config, row)) await projectVerifiedCupScore(config, final)
 }
