@@ -19,8 +19,8 @@ vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest:
 vi.mock('../../../src/cups/cupScoreWriter.js', () => ({ withVerifiedCalendarWriter: vi.fn() }))
 vi.mock('../../../src/cups/cupPublicationRelease.js', () => ({ requireCupCalendarRelease: vi.fn() }))
 const config = {} as ApiConfig
-const cutoff = Date.parse('2026-12-14T01:00:00Z')
-const end = Date.parse('2026-12-21T00:00:00Z')
+const cutoff = Date.parse('2026-11-30T01:00:00Z')
+const end = Date.parse('2026-12-07T00:00:00Z')
 const yellow = historicalCupManifest(weeklyCupId(cutoff))
 const green = { ...historicalCupManifest(yellow.snapshot.week + 7), admission: 'locked' as const, _etag: 'green' }
 const following = { ...historicalCupManifest(green.snapshot.week + 7), admission: 'open' as const, _etag: 'next' }
@@ -32,7 +32,7 @@ let authority: CupLifecycle
 
 beforeEach(() => {
   vi.resetAllMocks()
-  authority = newCupLifecycle(WEEKLY_CUP_START)
+  authority = { ...newCupLifecycle(WEEKLY_CUP_START), committed: { token: 'a'.repeat(32), plan, frozenTimes: [100] } }
   vi.mocked(readCupLifecycle).mockImplementation(async (_config, week) => {
     if (week === WEEKLY_CUP_START) return { state: authority, etag: 'calendar' }
     if (week === yellow.snapshot.week) return { state: { ...newCupLifecycle(week), committed: {
@@ -50,7 +50,7 @@ beforeEach(() => {
     week === green.snapshot.week ? green : week === following.snapshot.week ? following : undefined)
 })
 
-it('shortens the already active Cup to December 21 and advances subsequent identities and settlement at the new boundaries', async () => {
+it('shortens the already active Cup to December 7 and advances subsequent identities and settlement at the new boundaries', async () => {
   const result = await editActiveCupEnd(config, command, () => cutoff + 1000)
   expect(result).toEqual({ week: green.snapshot.week, revision: green.revision, startsAt: cutoff, endsAt: end })
   expect(lockCupForResult).toHaveBeenCalledWith(config, green.snapshot.week, green.revision, cutoff + 1000)
@@ -92,6 +92,7 @@ it('holds the verified admission gate across the calendar edit and recovers its 
   const verifiedSnapshot = { ...green.snapshot, scoring: VERIFIED_CUP_SCORING }
   const verified = { ...green, snapshot: verifiedSnapshot, revision: cupSnapshotRevision(verifiedSnapshot) }
   const verifiedPlan = requireFixture(planEarlyCupAdvance(yellow, verified, cutoff))
+  authority = { ...authority, committed: { token: 'a'.repeat(32), plan: verifiedPlan, frozenTimes: [100] } }
   vi.mocked(readCupLifecycle).mockImplementation(async (_config, week) => {
     if (week === WEEKLY_CUP_START) return { state: authority, etag: 'calendar' }
     if (week === yellow.snapshot.week) return { state: { ...newCupLifecycle(week), committed: {
