@@ -1,5 +1,6 @@
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
@@ -55,9 +56,10 @@ function storedAttemptRow(row: OrderedCupAttempt): OrderedCupAttempt {
 }
 
 export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<StoredAttempt | undefined> {
+  const options = await authorityReadOptions(config, 'players', ref.userId)
   const item = cosmosContainer(config, 'players').item(orderedCupAttemptId(ref.week), ref.userId)
   try {
-    const response = await withCosmosRetry(() => item.read<OrderedCupAttempt & { _etag: string }>({ consistencyLevel: 'Strong' }))
+    const response = await withCosmosRetry(() => item.read<OrderedCupAttempt & { _etag: string }>({ ...options }))
     if (response.statusCode === HTTP_STATUS.notFound && response.resource === undefined) return
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
@@ -106,9 +108,10 @@ interface ArchivedAttempt {
 
 export async function readArchivedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef, attemptId: string): Promise<OrderedCupAttempt | undefined> {
   const id = archiveId(ref, attemptId)
+  const options = await authorityReadOptions(config, 'players', ref.userId)
   try {
     const { resource, statusCode } = await withCosmosRetry(() => cosmosContainer(config, 'players')
-      .item(id, ref.userId).read<ArchivedAttempt>({ consistencyLevel: 'Strong' }))
+      .item(id, ref.userId).read<ArchivedAttempt>({ ...options }))
     if (!resource && statusCode === HTTP_STATUS.notFound) return
     if (!resource || resource.id !== id || resource.kind !== ARCHIVE_KIND || resource.userId !== ref.userId ||
         resource.row.attempt.id !== attemptId) throw new Error('Invalid archived Cup attempt.')
