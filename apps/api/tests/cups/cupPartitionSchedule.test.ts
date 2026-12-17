@@ -1,3 +1,15 @@
+import { randomUUID } from 'node:crypto'
+import { admitPartitionedCupProof } from '../../src/cups/cupPartitionAdmission.js'
+import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
+import { finalizePartitionedCup } from '../../src/cups/cupPartitionClosure.js'
+import { participantWrite, participantId } from '../../src/cups/cupPartitionParticipant.js'
+import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
+import { newOrderedCupAttempt, issueOrderedCupSession } from '../../src/cups/cupOrderedAttempt.js'
+import { cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
+import { digest } from '../../src/tracks/trackBackup.js'
+import { processPartitionedCupProof } from '../../src/cups/cupPartitionProof.js'
+import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
+import type { RaceProofSession } from '../../src/verification/replayVerification.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -12,17 +24,43 @@ import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn(async () => {}) }))
+vi.mock('../../src/moderation/publicContentSafety.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/moderation/publicContentSafety.js')>(),
+  cosmosPublicContentSafety: () => ({ suspended: async () => false }),
+}))
+vi.mock('../../src/progression/repository.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/progression/repository.js')>(),
+  readProgress: vi.fn(async () => ({ _etag: 'progress' })),
+}))
+vi.mock('../../src/auth/playerNames.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/auth/playerNames.js')>(),
+  registeredPlayerName: vi.fn(async () => 'Test racer'),
+}))
+vi.mock('../../src/verification/replayVerification.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/verification/replayVerification.js')>(),
+  physicsVersion: vi.fn(async () => 'a'.repeat(64)),
+}))
+vi.mock('../../src/cups/weeklyCupCourseStore.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/weeklyCupCourseStore.js')>(),
+  readRemoteCupCourse: vi.fn(async () => course),
+}))
 const config = {} as ApiConfig
 const week = FIRST_PARTITIONED_CUP_WEEK
 const cupId = cupPartitionId(week)
 const snapshot: CupSnapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
 const effectiveWindow = { startsAt: Date.parse('2026-12-21T00:00:00Z'), endsAt: Date.parse('2026-12-28T00:00:00Z') }
 const now = Date.parse('2026-12-17T16:00:00Z')
+const trackId = `official-event-${digest('partition-course')}`
+const courseContent = JSON.stringify({ id: trackId, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
+const course = { trackId, content: courseContent, contentDigest: digest(courseContent) }
+const competitive: CupSnapshot = { ...snapshot, trackIds: [trackId], roundSettings: [{ laps: 1, lighting: 'day', weather: 'clear' }] }
+const query = vi.fn()
 const read = vi.fn()
 const item = vi.fn()
 const batch = vi.fn()
 type Row = { id: string; cupId: string; _etag: string; [key: string]: unknown }
-type Operation = { operationType: 'Create' | 'Replace' | 'Delete'; id?: string; ifMatch?: string; resourceBody?: Row }
+type Operation = { operationType: 'Create' | 'Replace' | 'Delete' | 'Patch'; id?: string; ifMatch?: string; resourceBody?: Row; }
 const rows = new Map<string, Row>()
 let version = 0
 
@@ -44,14 +82,23 @@ beforeEach(() => {
     if (conflict) return { result: operations.map(op => ({ statusCode: op === conflict ? (op.operationType === 'Create' ? 409 : 412) : 424 })) }
     for (const op of operations) {
       if (op.operationType === 'Delete') rows.delete(requireFixture(op.id))
-      else {
+      else if (op.operationType === 'Patch') {
+        const document = { ...requireFixture(rows.get(requireFixture(op.id))) }
+        const body = op.resourceBody as unknown as { operations: { op: string; path: string; value?: unknown }[] }
+        for (const patch of body.operations) {
+          if (patch.op === 'remove') delete document[patch.path.slice(1)]
+          else document[patch.path.slice(1)] = patch.value
+        }
+        rows.set(document.id, { ...document, _etag: String(++version) })
+      } else {
         const document = requireFixture(op.resourceBody)
         rows.set(document.id, { ...document, _etag: String(++version) })
       }
     }
     return { result: operations.map(op => ({ statusCode: op.operationType === 'Create' ? 201 : 200 })) }
   })
-  vi.mocked(cosmosContainer).mockReturnValue({ item, items: { batch } } as unknown as ReturnType<typeof cosmosContainer>)
+  query.mockImplementation(() => ({ fetchAll: async () => ({ resources: [...rows.values()].filter(row => row.kind === 'casual-cup-best' || row.kind === 'casual-cup-withdrawn-rank').map(row => Number(row.timeMs)).sort((a, b) => a - b) }) }))
+  vi.mocked(cosmosContainer).mockReturnValue({ item, items: { batch, query } } as unknown as ReturnType<typeof cosmosContainer>)
 })
 
 it('initializes a verified selection, immutable revision and effective gate atomically in cups', async () => {
@@ -105,4 +152,49 @@ it('leaves legacy writes fenced, preserves explicit legacy migration reads and d
   await expect(readLegacyCupLifecycle(config, week)).resolves.toBeUndefined()
   expect(cosmosContainer).toHaveBeenCalledWith(config, 'inbox')
   expect(batch).not.toHaveBeenCalled()
+})
+
+async function seedParticipant(userId: string) {
+  const ref = { userId, week }
+  const receivedAt = effectiveWindow.endsAt - 1000
+  const configuration = { schemaVersion: 1 as const, source: 'published' as const, snapshot: competitive,
+    revision: cupSnapshotRevision(competitive), effectiveWindow, calendarAdjusted: true as const }
+  const attempt = createCupAttempt({ userId, configuration, courses: [course], physicsVersion: 'a'.repeat(64), now: receivedAt - 5000 })
+  const auth = cupRoundAuthorization(attempt, { userId, activeWeek: week, activeRevision: configuration.revision,
+    physicsVersion: attempt.physicsVersion, now: attempt.issuedAt, roundIndex: 0 })
+  const session: RaceProofSession = { userId, sessionId: randomUUID(), trackId: auth.trackId, revision: auth.revision,
+    physicsVersion: attempt.physicsVersion, issuedAt: attempt.issuedAt, expiresAt: attempt.issuedAt + 900_000,
+    setup: { ...auth.race, seed: 1 } }
+  const row = issueOrderedCupSession(newOrderedCupAttempt(attempt), session, attempt.issuedAt)
+  const repository = createCupRepository(config, week)
+  const gate = requireFixture(await readPartitionedCupGate(repository, week))
+  expect(await commitPartitionedCupMutation(repository, gate, gate.document.state, [participantWrite(row)])).toBe(true)
+  return { ...ref, sessionId: session.sessionId, raw: JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] }), receivedAt }
+}
+
+it('isolates two participants, replays an accepted tape after cutoff and freezes only after terminal reconciliation', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const first = await seedParticipant('111')
+  const second = await seedParticipant('222')
+  expect(participantId(first)).not.toBe(participantId(second))
+  const one = await admitPartitionedCupProof(config, first, () => first.receivedAt)
+  const two = await admitPartitionedCupProof(config, second, () => second.receivedAt)
+  await expect(admitPartitionedCupProof(config, first, () => effectiveWindow.endsAt)).resolves.toMatchObject({ id: one.id, receivedAt: first.receivedAt })
+  const altered = { ...first, raw: first.raw.replace('[[60,', '[[61,') }
+  await expect(admitPartitionedCupProof(config, altered, () => first.receivedAt)).rejects.toMatchObject({ status: 409 })
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).rejects.toMatchObject({ status: 409 })
+  expect(query).not.toHaveBeenCalled()
+  const reject = vi.fn(async () => { throw new ReplayProofRejected('Incomplete race') })
+  const firstRef = { ...first, jobId: one.id }
+  const secondRef = { ...second, jobId: two.id }
+  await expect(processPartitionedCupProof(config, firstRef, () => effectiveWindow.endsAt, reject)).resolves.toMatchObject({ resolution: { kind: 'rejected' } })
+  await commitPartitionedCupOutcome(config, firstRef)
+  await withdrawPartitionedCup(config, secondRef)
+  await expect(processPartitionedCupProof(config, secondRef, () => effectiveWindow.endsAt, reject)).resolves.toMatchObject({ resolution: { kind: 'cancelled' } })
+  expect(reject).toHaveBeenCalledOnce()
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([])
+  expect(query).toHaveBeenCalledOnce()
+  expect(query.mock.calls[0]?.[1]).toMatchObject({ partitionKey: cupId, sessionToken: expect.any(String) })
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt + 1)).resolves.toEqual([])
+  expect(query).toHaveBeenCalledOnce()
 })
