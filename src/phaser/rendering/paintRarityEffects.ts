@@ -2,6 +2,9 @@ import type Phaser from 'phaser'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import type { CarId } from '@/domain/model'
 import { PAINT_COLORS, paintRarity, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { MONSTER_TRUCK_SKIN_ID, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkinId'
+import { cloudOpacity } from './cloudParticleArt'
+import { particleTexture } from './nativeRaceParticles'
 import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
@@ -14,6 +17,9 @@ export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitt
 }
 
 const STAR_KEY = 'trackforge-paint-gold-star-v2'
+// Source artwork faces +X; outlets sit in the side gaps between the tires.
+const SMOKE_OUTLET = { longitudinal: -.04, lateral: .24, backSpeed: 18, sideSpeed: 14 } as const
+const SMOKE_STYLE = { tint: 0x595b60, lifespan: 680, startScale: .12, endScale: .34, opacity: .85 } as const
 const glowKey = (paint: PaintColor) => `trackforge-paint-neon-v1-${paint}`
 
 function neonTexture(scene: Phaser.Scene, paint: PaintColor): string {
@@ -78,10 +84,11 @@ export interface PaintEffectPose {
 }
 
 /** Scene-owned cosmetic effects. Cached soft light sprites avoid a per-car
- * post-processing pass; native world-space star particles share two height pools. */
+ * post-processing pass; native world-space cosmetic particles share a live budget across height layers. */
 export class PaintRarityEffects {
   private readonly glows: Phaser.GameObjects.Image[] = []
-  private readonly stars = new Map<boolean, Phaser.GameObjects.Particles.ParticleEmitter>()
+  private readonly particles = new Map<string, Phaser.GameObjects.Particles.ParticleEmitter>()
+  private nextSmokeSide = -1
   private readonly random = createRainRandom(0x75ab3241)
   private used = 0
   private carry = 0
@@ -96,7 +103,7 @@ export class PaintRarityEffects {
   beginFrame(deltaSeconds: number, running: boolean): void {
     this.used = 0
     const dt = Math.max(0, Math.min(.1, deltaSeconds))
-    for (const emitter of this.stars.values()) if (dt > 0) emitter.preUpdate(0, dt * 1000)
+    for (const emitter of this.particles.values()) if (dt > 0) emitter.preUpdate(0, dt * 1000)
     this.carry += running ? dt : 0
     const interval = this.budget === 32 ? .075 : this.budget === 16 ? .12 : .20
     this.emit = this.budget > 0 && running && dt > 0 && this.carry >= interval
@@ -126,14 +133,60 @@ export class PaintRarityEffects {
     if (tier === 'glitter' && moving && this.emit) this.emitStar(pose)
   }
 
-  /** Legendary skins get larger, paired stars without allocating another pool. */
-  drawLegendarySkin(pose: PaintEffectPose, moving: boolean): void {
-    if (moving && this.emit) this.emitStar(pose, true)
+  /** Each skin selects its cosmetic trail without affecting the simulation. */
+  drawLegendarySkin(pose: PaintEffectPose, moving: boolean, skin: VehiclePreviewSkinId): void {
+    if (!moving || !this.emit) return
+    if (skin === MONSTER_TRUCK_SKIN_ID) this.emitSmoke(pose)
+    else this.emitStar(pose, true)
+  }
+
+  private availableParticles(): number {
+    let alive = 0
+    for (const pool of this.particles.values()) alive += pool.getAliveParticleCount()
+    return Math.max(0, this.budget - alive)
+  }
+
+  private emitSmoke(pose: PaintEffectPose): void {
+    const count = Math.min(this.availableParticles(), this.budget >= 16 ? 2 : 1)
+    if (count === 0) return
+    const emitter = this.smokeEmitter(pose.depth === WORLD_RENDER_DEPTH.upperVehicle)
+    for (let i = 0; i < count; i++) {
+      this.emitSideSmoke(emitter, pose, this.nextSmokeSide)
+      this.nextSmokeSide *= -1
+    }
+  }
+
+  private smokeEmitter(upper: boolean): Phaser.GameObjects.Particles.ParticleEmitter {
+    const key = upper ? 'upper-smoke' : 'lower-smoke'
+    const existing = this.particles.get(key)
+    if (existing) return existing
+    const emitter = this.scene.add.particles(0, 0, particleTexture(this.scene, 'puff'), {
+      frame: '__BASE', emitting: false, radial: false,
+      maxAliveParticles: this.budget, reserve: this.budget,
+      speedX: 0, speedY: 0, lifespan: SMOKE_STYLE.lifespan, tint: SMOKE_STYLE.tint,
+      scale: { start: SMOKE_STYLE.startScale, end: SMOKE_STYLE.endScale, ease: 'Quad.Out' },
+      alpha: { onEmit: () => SMOKE_STYLE.opacity * cloudOpacity(0), onUpdate: (_particle, _key, t) => SMOKE_STYLE.opacity * cloudOpacity(t) },
+      rotate: () => this.random() * 360,
+    }).setDepth((upper ? WORLD_RENDER_DEPTH.upperRaceEffect : WORLD_RENDER_DEPTH.lowerRaceEffect) + .03).setActive(false)
+    this.particles.set(key, emitter)
+    return emitter
+  }
+
+  private emitSideSmoke(emitter: Phaser.GameObjects.Particles.ParticleEmitter, pose: PaintEffectPose, side: number): void {
+    const c = Math.cos(pose.angle), s = Math.sin(pose.angle)
+    const x = pose.width * SMOKE_OUTLET.longitudinal
+    const y = pose.height * SMOKE_OUTLET.lateral * side
+    const smoke = emitter.emitParticleAt(pose.x + c * x - s * y, pose.y + s * x + c * y, 1)
+    if (!smoke) return
+    const lateral = side * SMOKE_OUTLET.sideSpeed
+    smoke.velocityX = -c * SMOKE_OUTLET.backSpeed - s * lateral
+    smoke.velocityY = -s * SMOKE_OUTLET.backSpeed + c * lateral
   }
 
   private emitStar(pose: PaintEffectPose, legendary = false): void {
     const upper = pose.depth === WORLD_RENDER_DEPTH.upperVehicle
-    let emitter = this.stars.get(upper)
+    const key = upper ? 'upper-star' : 'lower-star'
+    let emitter = this.particles.get(key)
     if (!emitter) {
       emitter = this.scene.add.particles(0, 0, starTexture(this.scene), {
         frame: '__BASE', emitting: false, radial: false,
@@ -143,12 +196,10 @@ export class PaintRarityEffects {
         alpha: { onEmit: () => 1, onUpdate: (_particle, _key, t) => (1 - t) * (.78 + .22 * Math.cos(t * 12)) },
         rotate: () => this.random() * 360,
       }).setDepth((upper ? WORLD_RENDER_DEPTH.upperRaceEffect : WORLD_RENDER_DEPTH.lowerRaceEffect) + .03).setActive(false)
-      this.stars.set(upper, emitter)
+      this.particles.set(key, emitter)
     }
     // Share the budget across elevations; never grow pools with race duration.
-    let alive = 0
-    for (const pool of this.stars.values()) alive += pool.getAliveParticleCount()
-    const count = Math.min(this.budget - alive, legendary && this.budget >= 16 ? 2 : 1)
+    const count = Math.min(this.availableParticles(), legendary && this.budget >= 16 ? 2 : 1)
     // The emission callback reads this synchronously; existing particles retain their own scale.
     this.starScaleMultiplier = legendary ? Math.max(1, pose.height / 5) : 1
     for (let i = 0; i < count; i++) this.emitBehind(emitter, pose, count === 2 ? (i === 0 ? -.27 : .27) : undefined)
@@ -172,7 +223,7 @@ export class PaintRarityEffects {
 
   destroy(): void {
     for (const glow of this.glows.splice(0)) glow.destroy()
-    for (const emitter of this.stars.values()) emitter.destroy()
-    this.stars.clear()
+    for (const emitter of this.particles.values()) emitter.destroy()
+    this.particles.clear()
   }
 }
