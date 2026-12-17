@@ -8,7 +8,7 @@ import type { ApiConfig } from '../../../src/infrastructure/config.js'
 vi.mock('../../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
 const config = {} as ApiConfig
-const week = WEEKLY_CUP_START + 14
+const week = WEEKLY_CUP_START + 7
 const now = week * 86400000 + 86400000
 const snapshot = { ...weeklyCup(week + 7), title: 'Green Monster' }
 const next = { ...historicalCupManifest(week + 7), snapshot, revision: cupSnapshotRevision(snapshot), admission: 'open' as const, _etag: '1' }
