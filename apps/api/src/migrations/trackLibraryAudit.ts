@@ -46,12 +46,12 @@ export const trackLibraryAudit: DatabaseMigration = {
     try { await requireActiveAccount(cosmosContainer(config, 'players'), owner) }
     catch (error) {
       if (!(error instanceof HttpError) || error.status !== 410) throw error
-      return { next: owner, operations: 0, counts: { skippedAccounts: 1 }, payload: null }
+      return { next: owner, operations: 0, outcome: 'skipped', counts: { skippedAccounts: 1 }, payload: null, diagnostics: { reason: 'accountUnavailable' } }
     }
     phase('scan-private-tracks')
     const { latest, active, retired, inspected, physicalTrackRows } = await scanTrackLibrary(createSyncStore(tracks, owner, 'track'))
     const aliases = await resolvePrivateRetirements(Object.fromEntries(retired.map(row => [row.key, row.retirement])))
-    return { next: owner, operations: 0, payload: null, counts: {
+    return { next: owner, operations: 0, outcome: 'observed', payload: null, diagnostics: { reason: 'readOnlyAudit' }, counts: {
       accounts: 1, physicalTrackRows, activeTracks: active.length, retiredTrackIds: retired.length,
       missingRetirementTargets: Object.values(aliases).filter(proof => !latest.has(proof.canonicalId) || latest.get(proof.canonicalId)?.retirement).length,
       invalidTracks: active.length - inspected.length, ...summarizeTrackLibrary(inspected),
