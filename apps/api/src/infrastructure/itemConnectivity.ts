@@ -18,6 +18,18 @@ interface ProbeStore {
   conditionalRemove?(id: string, userId: string, etag: string): Promise<boolean>
 }
 
+async function verifyConditionalDeletion(store: ProbeStore, id: string, userId: string, previous: string, current: string): Promise<void> {
+  if (!store.conditionalRemove) return
+  if (await store.conditionalRemove(id, userId, previous))
+    throw new Error('Synthetic batch accepted a stale delete ETag.')
+  const row = await store.read(id, userId)
+  if (row?.id !== id || row.userId !== userId || row.kind !== 'diagnostic-item' || row.value !== 2 || row._etag !== current)
+    throw new Error('Synthetic diagnostic item mismatch.')
+  if (!await store.conditionalRemove(id, userId, current))
+    throw new Error('Synthetic batch rejected the current delete ETag.')
+  if (await store.read(id, userId)) throw new Error('Synthetic batch deletion was not confirmed.')
+}
+
 /** Never operates on a Google subject or a progress document. Generated
  * identities are reserved to this diagnostic and cannot be caller supplied. */
 export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
@@ -37,14 +49,8 @@ export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
     await store.replace({ ...original, value: 2 }, first._etag)
     const second = validate(await store.read(id, userId), 2)
     if (first._etag === second._etag) throw new Error('Synthetic diagnostic ETag did not change.')
-    if (store.conditionalRemove) {
-      if (await store.conditionalRemove(id, userId, first._etag))
-        throw new Error('Synthetic batch accepted a stale delete ETag.')
-      validate(await store.read(id, userId), 2)
-      if (!await store.conditionalRemove(id, userId, second._etag))
-        throw new Error('Synthetic batch rejected the current delete ETag.')
-      if (await store.read(id, userId)) throw new Error('Synthetic batch deletion was not confirmed.')
-    }
+    await verifyConditionalDeletion(store, id, userId, first._etag, second._etag)
+
   } catch (error) {
     failures.push(error)
   }
