@@ -81,7 +81,7 @@ export function resetRowDiagnostics(week: number, rows: readonly ResetRow[]) {
 
 /** Preserve exact user fields and the observed ETag; omit only Cosmos system metadata. */
 function rollbackRow(row: ResetRow): ResetRow {
-  const { _rid: _rid, _self: _self, _attachments: _attachments, _ts: _ts, ...document } = row
+  const { _rid, _self, _attachments, _ts, ...document } = row
   return document
 }
 
