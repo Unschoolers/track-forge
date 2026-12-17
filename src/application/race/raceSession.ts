@@ -292,8 +292,9 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private resolveBestGhost(track: Track, setup: RaceSetup, nearby: boolean, boostPractice: boolean): { run: GhostRun; origin: GhostOrigin } | null {
-    if (nearby || boostPractice || setup.previewSkin || setup.cupPractice) return null
+    if (nearby || boostPractice || setup.previewSkin) return null
     if (setup.weeklyGhost !== undefined) return setup.weeklyGhost ? { run: setup.weeklyGhost, origin: 'weekly' } : null
+    if (setup.cupPractice) return null
     if (setup.mode === 'ghost' && externalTarget(track, setup)) {
       const challenge = track.creatorChallenge
       return challenge?.laps === setup.laps

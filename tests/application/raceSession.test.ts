@@ -76,6 +76,27 @@ function runToFirstTick(session: RaceSession) {
 }
 
 describe('RaceSession', () => {
+  it('renders an explicit verified Cup ghost without loading a local ghost or changing proof capture', () => {
+    const { store } = createScoreStore()
+    const ghost = { car: 'blue' as const, time: 1, frames: [
+      { t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
+      { t: 1, x: 20, y: 0, z: 0, angle: 0, structureRunId: null },
+    ] }
+    const ghostStore = { load: vi.fn(() => ghost), record: vi.fn(() => true) }
+    const session = new RaceSession({ scoreStore: store, ghostStore, feedback: createFeedback(), random: { next: () => 0.5 } })
+    const proof = { car: 'blue' as const, laps: 1, seed: 123, cup: {
+      attemptId: '11111111-1111-4111-8111-111111111111', revision: 'a'.repeat(64),
+      roundIndex: 0, lighting: track.lighting, weather: 'clear' as const,
+    } }
+    session.startProofCapture(track, proof, { run: ghost, name: 'Leader' })
+    expect(session.snapshot().ghostOrigin).toBe('weekly')
+    expect(session.snapshot().ghostTime).toBe(1)
+    expect(session.proofCaptureResult()).toEqual({ status: 'recording' })
+    session.startProofCapture(track, proof)
+    expect(session.snapshot().ghostTime).toBeUndefined()
+    expect(ghostStore.load).not.toHaveBeenCalled()
+    session.destroy()
+  })
   it('freezes an abandoned race without saving a score or ghost or emitting finish feedback', () => {
     const { store } = createScoreStore()
     const feedback = createFeedback()
