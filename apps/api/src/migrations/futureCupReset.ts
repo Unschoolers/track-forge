@@ -3,6 +3,8 @@ import { adjustedCupWindow } from '../../../../src/domain/race/cupCalendarAdjust
 import { CUP_DIFFICULTIES, isWeeklyCupId, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { readLegacyCupLifecycle as readCupLifecycle } from '../cups/cupLifecycleStore.js'
 import { readDedicatedCupCutover } from '../cups/cupCutoverEvidence.js'
+import { createCupRepository } from '../cups/cupPartitionRepository.js'
+import { readPartitionedCupGate } from '../cups/cupPartitionSchedule.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../cups/cupStorageLocation.js'
 import { cupWeekPartition } from '../cups/historicalCupManifest.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -156,7 +158,8 @@ async function commitReset(config: ApiConfig, plan: MigrationPlan, clock: () => 
 }
 
 async function requireResetPending(config: ApiConfig): Promise<void> {
-  if (await readDedicatedCupCutover(config)) throw new HttpError(HTTP_STATUS.gone, 'Future Cup reset completed and retired.')
+  if (await readDedicatedCupCutover(config) || await readPartitionedCupGate(createCupRepository(config, FIRST_PARTITIONED_CUP_WEEK), FIRST_PARTITIONED_CUP_WEEK))
+    throw new HttpError(HTTP_STATUS.gone, 'Future Cup reset retired after dedicated selection.')
 }
 
 export function createFutureCupReset(config: () => ApiConfig = getConfig, clock = Date.now): DatabaseMigration {

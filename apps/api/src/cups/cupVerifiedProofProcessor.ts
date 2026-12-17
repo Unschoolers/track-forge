@@ -73,7 +73,7 @@ async function frozenCourse(config: ApiConfig, job: CupProofAdmissionJob): Promi
   const context = job.session.setup.cup
   if (!context || job.session.physicsVersion !== await physicsVersion())
     throw new Error('Pending Cup proof requires its original verifier build.')
-  const manifest = await readCupManifest(config, job.week, 'Strong')
+  const manifest = await readCupManifest(config, job.week, 'current')
   if (!manifest || manifest.revision !== context.revision) throw new Error('Admitted Cup manifest unavailable.')
   const courseId = manifest.snapshot.trackIds[context.roundIndex]
   if (!courseId || digest(JSON.stringify(['weekly-cup-course', courseId])) !== job.session.trackId)

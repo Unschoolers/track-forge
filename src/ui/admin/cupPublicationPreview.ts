@@ -109,7 +109,7 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
   appendCertification(panel, certification)
   panel.append(element('p', 'admin-muted', policy ? `Enforced release policy: ${releasePolicyLabel(policy)}` :
     'Publishing is not available until compatible minimum versions are enforced for released clients.'))
-  if (!storageReady) panel.append(element('p', 'admin-muted', `Publication blocked: ${storageBlocker ?? 'the database does not support the Strong consistency required by verified standings.'} Private certification is still available.`))
+  if (!storageReady) panel.append(element('p', 'admin-muted', `Publication blocked: ${storageBlocker ?? 'verified Cup publication is retired in legacy storage.'} Private certification is still available.`))
   if (available && policy && publish) {
     const label = status === 'replaceable' ? 'Replace Cup' : 'Publish scheduled Cup'
     panel.append(button(label, 'admin-cup-publish', () => {

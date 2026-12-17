@@ -78,7 +78,7 @@ export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofA
   if (!row || row.retired || row.pendingJobId || row.session || row.receipts.length !== row.attempt.rounds.length ||
       row.receipts.at(-1)?.jobId !== final.id) throw new Error('Verified Cup attempt is not complete.')
   const attempt = row.attempt
-  const manifest = await readCupManifest(config, final.week, 'Strong')
+  const manifest = await readCupManifest(config, final.week, 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== attempt.revision ||
       manifest.snapshot.car !== attempt.car || manifest.snapshot.trackIds.length !== attempt.rounds.length ||
       attempt.rounds.some((round, index) => round.courseId !== manifest.snapshot.trackIds[index]))
