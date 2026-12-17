@@ -104,10 +104,15 @@ function practiceNextLabel(practice: PracticePresentation): string {
   return practice.round === (practice.totalRounds ?? 3) ? 'Save practice receipt' : 'Next round'
 }
 
+function practiceSubtitle(practice: PracticePresentation): string {
+  const label = practice.competitive ? 'VERIFIED CUP' : practice.certifying ? 'PRIVATE CERTIFICATION' : 'PRIVATE PRACTICE'
+  return `${label} · Round ${practice.round} of ${practice.totalRounds ?? 3}`
+}
+
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
-  const frame = createModalFrame(practice.title, practice.competitive ? `VERIFIED CUP · Round ${practice.round} of ${practice.totalRounds ?? 3}` : practice.certifying ? `PRIVATE CERTIFICATION · Round ${practice.round} of ${practice.totalRounds ?? 3}` : `PRIVATE PRACTICE · Round ${practice.round} of ${practice.totalRounds ?? 3}`, undefined, 'results-modal')
+  const frame = createModalFrame(practice.title, practiceSubtitle(practice), undefined, 'results-modal')
   frame.body.append(element('p', 'cup-format-note', result.trackName),
     element('h3', '', practiceTime(practice, result)),
     element('p', 'cup-format-note', practice.competitive ? 'Only server-verified results count toward your Cup best and rewards.' : 'No ranked result, XP, record or reward saved.'))

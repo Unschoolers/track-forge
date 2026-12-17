@@ -15,7 +15,7 @@ import { personalHash } from '@/application/progression/cloudProgressWire'
 it('captures only controls, retries the identical pending tape and displays the verified time', async () => {
   const week = WEEKLY_CUP_START + 14
   const original = createStarterTrack(asTrackId('local'), 1)
-  const id = 'official-event-' + 'a'.repeat(64)
+  const id = `official-event-${'a'.repeat(64)}`
   const track = freezeCupCourse(original, id)
   const content = JSON.stringify(track)
   const contentDigest = await personalHash(content)
@@ -33,8 +33,10 @@ it('captures only controls, retries the identical pending tape and displays the 
     switch (body.action) {
       case 'read': return { protocol: 1, attempt: null }
       case 'issue': return { protocol: 1, attempt: { ...base, status: 'issued', session } }
-      case 'submit': return { protocol: 1, attempt: ++submissions === 1 ?
-        { ...base, status: 'pending' } : { ...base, status: 'complete', roundTimesMs: [1234] } }
+      case 'submit': return ++submissions === 1 ?
+        { protocol: 1, attempt: { ...base, status: 'pending' }, submission: { sessionId: session.sessionId, status: 'pending' } } :
+        { protocol: 1, attempt: { ...base, status: 'complete', roundTimesMs: [1234] },
+          submission: { sessionId: session.sessionId, status: 'verified', timeMs: 1234 } }
       default: throw new Error('Unexpected attempt request.')
     }
   })

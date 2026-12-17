@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { decodeOfficialAttempt, officialRoundTicket } from '@/application/race/officialCupTransport'
+import { decodeOfficialAttempt, decodeOfficialSubmission, officialRoundTicket } from '@/application/race/officialCupTransport'
 import { personalHash } from '@/application/progression/cloudProgressWire'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
@@ -9,7 +9,7 @@ const week = WEEKLY_CUP_START + 14
 const revision = 'a'.repeat(64)
 const version = 'b'.repeat(64)
 const attemptId = '11111111-1111-4111-8111-111111111111'
-const track = createStarterTrack(asTrackId('official-event-' + 'c'.repeat(64)), 1)
+const track = createStarterTrack(asTrackId(`official-event-${'c'.repeat(64)}`), 1)
 const configuration: WeeklyCupConfiguration = { schemaVersion: 1, source: 'published', revision,
   snapshot: { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: [track.id] } }
 const row = { week, revision, attemptId, physicsVersion: version, status: 'ready', roundCount: 1,
@@ -32,4 +32,22 @@ it('requires exact server-issued session setup and course digest before capture'
   await expect(officialRoundTicket(attempt, configuration, track, version)).rejects.toThrow()
   await expect(officialRoundTicket({ ...attempt, session: { ...session, setup: { ...session.setup, laps: 2 } } },
     configuration, track, contentDigest)).rejects.toThrow()
+})
+
+it('binds submission status and time to the exact attempt and issued session', async () => {
+  const session = { sessionId: attemptId, trackId: await personalHash(JSON.stringify(['weekly-cup-course', track.id])),
+    revision: version, physicsVersion: version, issuedAt: 1, expiresAt: 900001,
+    setup: { car: configuration.snapshot.car, laps: 1, seed: 1,
+      cup: { attemptId, revision, roundIndex: 0, lighting: track.lighting, weather: 'clear' } } }
+  const attempt = decodeOfficialAttempt({ protocol: 1, attempt: { ...row, status: 'issued', session } }, configuration)
+  if (!attempt) throw new Error('Missing fixture attempt.')
+  const ticket = await officialRoundTicket(attempt, configuration, track, version)
+  const complete = { ...row, status: 'complete', roundTimesMs: [1234] }
+  const submission = { sessionId: attemptId, status: 'verified', timeMs: 1234 }
+  const response = { protocol: 1, attempt: complete, submission }
+  expect(decodeOfficialSubmission(response, configuration, ticket)).toMatchObject({ status: 'verified', timeMs: 1234 })
+  expect(decodeOfficialSubmission({ ...response, submission: { ...submission, status: 'pending' } }, configuration, ticket).status).toBe('pending')
+  expect(() => decodeOfficialSubmission({ ...response, attempt: { ...complete, attemptId: '22222222-2222-4222-8222-222222222222' } }, configuration, ticket)).toThrow('attempt changed')
+  expect(() => decodeOfficialSubmission({ ...response, submission: { ...submission, sessionId: 'wrong' } }, configuration, ticket)).toThrow('identity')
+  expect(() => decodeOfficialSubmission({ ...response, submission: { ...submission, timeMs: 999 } }, configuration, ticket)).toThrow('time differs')
 })

@@ -5,7 +5,7 @@ import type { Track } from '@/domain/model'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { validatedCourse } from './remoteCupCourseCache'
-import { decodeOfficialAttempt, decodeOfficialLeader, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
+import { decodeOfficialAttempt, decodeOfficialLeader, decodeOfficialSubmission, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
 
 interface Dependencies {
   readonly cloud: CloudProgressPort | undefined
@@ -66,12 +66,15 @@ export class OfficialCupFlow {
     return !['pause-race', 'resume-race'].includes(command.type)
   }
   private async request(run: Run, action: string, fields: Record<string, unknown> = {}): Promise<OfficialAttempt | null> {
+    return decodeOfficialAttempt(await this.requestPayload(run, action, fields), run.configuration)
+  }
+  private async requestPayload(run: Run, action: string, fields: Record<string, unknown>): Promise<unknown> {
     const cloud = this.dependencies.cloud
     if (!cloud?.officialCupAttempt || !this.current(run)) throw new Error('Verified Cup account changed.')
     const result = await cloud.officialCupAttempt({ protocol: 1, action, week: run.configuration.snapshot.week,
       revision: run.configuration.revision, ...fields }, run.abort.signal)
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
-    return decodeOfficialAttempt(result, run.configuration)
+    return result
   }
   private async begin(configuration: WeeklyCupConfiguration, action: Begin): Promise<void> {
     const account = this.dependencies.cloud?.snapshot()
@@ -116,7 +119,7 @@ export class OfficialCupFlow {
       return
     }
     run.attempt = await this.request(run, 'issue') ?? undefined
-    if (!run.attempt || run.attempt.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
+    if (run.attempt?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
     await this.launch(run, run.attempt)
   }
   private async launch(run: Run, attempt: OfficialAttempt): Promise<void> {
@@ -176,7 +179,8 @@ export class OfficialCupFlow {
     return true
   }
   private async advance(run: Run, retry: boolean): Promise<void> {
-    if (run.busy || !this.current(run) || this.state.overlay.type !== 'results') return
+    if (!this.current(run)) { if (this.run === run) this.leave('Verified Cup account changed.'); return }
+    if (run.busy || this.state.overlay.type !== 'results') return
     run.busy = true
     try {
       if (retry && !run.raw) { await this.nextRound(run); return }
@@ -186,27 +190,28 @@ export class OfficialCupFlow {
     } catch (error) {
       if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry', (run.ticket?.setup.cup?.roundIndex ?? 0) + 1),
         notice: error instanceof Error ? error.message : 'Verification unavailable. Retry.' })
+      else if (this.run === run) this.leave('Verified Cup account changed.')
     } finally { run.busy = false }
   }
   private async submitRound(run: Run, ticket: RankedRaceSession, raw: string): Promise<void> {
     const round = (ticket.setup.cup?.roundIndex ?? 0) + 1
     this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'saving', round), notice: null })
-    const result = await this.request(run, 'submit', { sessionId: ticket.sessionId, raw })
-    if (!result) throw new Error('Missing verified Cup result.')
-    run.attempt = result
-    if (pending(result)) { this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'ready', round), notice: 'Verification pending. Retry the same proof or reopen the Cup.' }); return }
-    if (result.roundTimesMs.length < round) {
+    const response = await this.requestPayload(run, 'submit', { sessionId: ticket.sessionId, raw })
+    const result = decodeOfficialSubmission(response, run.configuration, ticket)
+    run.attempt = result.attempt
+    if (result.status === 'pending') { this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'ready', round), notice: 'Verification pending. Retry the same proof or reopen the Cup.' }); return }
+    if (result.status !== 'verified') {
       delete run.raw
       this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'Round not accepted. Retry the round.' })
       return
     }
-    const time = result.roundTimesMs[round - 1]
     delete run.raw
     this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'complete', round),
-      ...(time === undefined ? {} : { verifiedTimeMicros: time * 1000 }) }, notice: 'Server verified.' })
+      verifiedTimeMicros: result.timeMs * 1000 }, notice: 'Server verified.' })
   }
   private failed(run: Run, error: unknown): void {
     if (this.current(run)) this.leave(error instanceof Error ? error.message : 'Verified Cup unavailable.')
+    else if (this.run === run) this.leave('Verified Cup account changed.')
   }
   private leave(notice: string | null = null): void {
     const previousTrack = this.run?.previousTrack ?? null

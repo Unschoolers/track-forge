@@ -41,6 +41,27 @@ export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupCo
     roundTimesMs: row.roundTimesMs, remainingSessions: row.remainingSessions, session: row.session }
 }
 
+export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession) {
+  const attempt = decodeOfficialAttempt(value, configuration)
+  if (!attempt || attempt.attemptId !== ticket.setup.cup?.attemptId)
+    throw new Error('Cup attempt changed on another device. Reopen the Cup.')
+  const submission = object(value) ? value.submission : undefined
+  if (!object(submission) || submission.sessionId !== ticket.sessionId)
+    throw new Error('Invalid verified Cup submission identity.')
+  switch (submission.status) {
+    case 'pending': case 'cancelled': case 'rejected':
+      return { attempt, status: submission.status }
+    case 'verified': {
+      const index = ticket.setup.cup.roundIndex
+      const timeMs = attempt.roundTimesMs[index]
+      if (timeMs === undefined || submission.timeMs !== timeMs)
+        throw new Error('Verified Cup submission time differs from the attempt.')
+      return { attempt, status: 'verified' as const, timeMs }
+    }
+    default: throw new Error('Invalid verified Cup submission status.')
+  }
+}
+
 export async function officialRoundTicket(attempt: OfficialAttempt, configuration: WeeklyCupConfiguration,
   track: Track, contentDigest: string): Promise<RankedRaceSession> {
   const round = attempt.roundTimesMs.length
@@ -74,10 +95,14 @@ export function decodeOfficialLeader(value: unknown, configuration: WeeklyCupCon
       !isDigest(leader.projectionId) || (projection !== undefined && leader.projectionId !== projection) ||
       !validCupName(leader.name) || typeof leader.content !== 'string' || new TextEncoder().encode(leader.content).byteLength > 1_000_000)
     throw new Error('Verified leader changed or is invalid.')
-  const content: unknown = JSON.parse(leader.content)
+  return { run: decodeLeaderFrames(leader.content, ticket), name: leader.name, projectionId: leader.projectionId }
+}
+
+function decodeLeaderFrames(raw: string, ticket: RankedRaceSession) {
+  const content: unknown = JSON.parse(raw)
   if (!object(content) || content.version !== 1 || !isDigest(content.leaderboardId) || content.car !== ticket.setup.car)
     throw new Error('Invalid verified leader replay.')
   const run = decodeCreatorGhostChallenge({ ...content, laps: ticket.setup.laps })
   if (!run || run.time > 300) throw new Error('Invalid verified leader frames.')
-  return { run, name: leader.name, projectionId: leader.projectionId }
+  return run
 }
