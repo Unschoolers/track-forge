@@ -1,4 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -47,19 +48,22 @@ async function hidden(config: ApiConfig, viewer: string, row: Leader): Promise<b
 
 async function readLeader(config: ApiConfig, configuration: WeeklyCupConfiguration): Promise<Leader | undefined> {
   const cup = configuration.snapshot
+  const board = weeklyBoardPartition(cup.week, 'normal')
+  const options = await authorityReadOptions(config, 'records', board)
   const result = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<Leader>({
     query: 'SELECT TOP 1 * FROM c WHERE c.kind = @kind AND c.car = @car ORDER BY c.timeMs ASC',
     parameters: [{ name: '@kind', value: 'casual-cup-best' }, { name: '@car', value: cup.car }],
-  }, { partitionKey: weeklyBoardPartition(cup.week, 'normal'), consistencyLevel: 'Strong', maxItemCount: 1 }).fetchAll())
+  }, { ...options, partitionKey: board, maxItemCount: 1 }).fetchAll())
   const row = result.resources[0]
   if (row && !validLeader(row, configuration)) throw new Error('Invalid verified Cup leader.')
   return row
 }
 
 async function leaderStillPublic(config: ApiConfig, viewer: string, row: Leader): Promise<boolean> {
+  const options = await authorityReadOptions(config, 'records', row.leaderboardId)
   try {
     const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'records')
-      .item(row.id, row.leaderboardId).read<Leader>({ consistencyLevel: 'Strong' }))
+      .item(row.id, row.leaderboardId).read<Leader>({ ...options }))
     return !!resource && resource.kind === row.kind && resource._etag === row._etag &&
       resource.projectionId === row.projectionId && !await hidden(config, viewer, resource)
   } catch (error) { if (isNotFoundError(error)) return false; throw error }
