@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { projectVerifiedCupScore } from '../../src/cups/cupVerifiedScoreProjection.js'
 import { eraseOfficialCupAttempt, retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
@@ -23,7 +24,7 @@ import { recoverCupProofs } from '../../src/cups/cupVerifiedProofRecovery.js'
 import { readVerifiedCupRoundGhost } from '../../src/cups/cupVerifiedRoundStore.js'
 import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS } from '../../src/cups/cupProofVerification.js'
 import { issueOrderedCupSession, newOrderedCupAttempt, MAX_OFFICIAL_CUP_SESSIONS } from '../../src/cups/cupOrderedAttempt.js'
-import { changeOrderedCupAttempt, readOrderedCupAttempt, submitOrderedCupProof, commitOrderedCupOutcome } from '../../src/cups/cupOrderedAttemptStore.js'
+import { changeOrderedCupAttempt, readOrderedCupAttempt, submitOrderedCupProof, commitOrderedCupOutcome, restartCompletedCupAttempt, readArchivedCupAttempt } from '../../src/cups/cupOrderedAttemptStore.js'
 import { changeFencedProgress } from '../../src/progression/repository.js'
 import { createProgress } from '../../src/progression/progress.js'
 import { grantWeeklyCupXp } from '../../src/cups/weeklyCupXp.js'
@@ -151,6 +152,7 @@ beforeEach(() => {
       replace: async (row: Row, options: { accessCondition: { condition: string } }) => {
         if (rows.get(address(name, partition, id))?._etag !== options.accessCondition.condition) throw { code: 412 }
         save(name, row)
+        if (name === 'records' && loseScore) { loseScore = false; throw new Error('Lost score acknowledgement') }
         if (loseReceipt && (row.verification as { kind?: string } | undefined)?.kind === 'verified') {
           loseReceipt = false
           throw new Error('Lost receipt acknowledgement')
@@ -322,7 +324,7 @@ it('reports a missing admitted job rather than silently releasing its reservatio
 })
 
 
-function orderedFixture(verified = false) {
+function orderedFixture(verified = false, timeMicros = 100_000) {
   const secondId = `official-event-${digest('second course')}`
   const secondContent = JSON.stringify({ id: secondId, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
   const lineup = [...courses, { trackId: secondId, content: secondContent, contentDigest: digest(secondContent) }]
@@ -336,7 +338,7 @@ function orderedFixture(verified = false) {
   function sessionFor(index: number, issuedAt: number): RaceProofSession {
     const auth = cupRoundAuthorization(attempt, { userId, roundIndex: index, activeWeek: week,
       activeRevision: selectedRevision, physicsVersion: attempt.physicsVersion, now: issuedAt })
-    return { sessionId: index === 0 ? '11111111-1111-4111-8111-111111111111' : '22222222-2222-4222-8222-222222222222',
+    return { sessionId: randomUUID(),
       userId, trackId: auth.trackId, revision: auth.revision, physicsVersion: attempt.physicsVersion,
       issuedAt, expiresAt: issuedAt + 900_000, setup: { ...auth.race, seed: 1 } }
   }
@@ -347,13 +349,13 @@ function orderedFixture(verified = false) {
   const processor = new CupVerifiedProofProcessor({ config, course: async job => job.session.trackId === first.trackId ? content : secondContent,
     now: () => processingTime, verify: async request => {
       const { session } = request
-      return { userId, sessionId: session.sessionId, finishedAt: request.receivedAt, timeMicros: 100_000,
+      return { userId, sessionId: session.sessionId, finishedAt: request.receivedAt, timeMicros,
         proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
         category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
           car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
           build: 'stock', direction: 'forward', routeKind: 'circuit' },
         frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
-          { t: 0.1, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+          { t: timeMicros / 1_000_000, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
     } })
   return { attempt, ref, first, second, rawFor, processor, selectedRevision, afterCutoff: () => { processingTime = snapshot.endsAt + 1000 } }
 }
@@ -678,4 +680,68 @@ it('cannot create a first attempt from a progress ETag invalidated by account de
   await expect(changeOrderedCupAttempt(config, ref, async () =>
     issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt), guard)).rejects.toMatchObject({ status: 409 })
   expect(await readOrderedCupAttempt(config, ref)).toBeUndefined()
+})
+
+
+async function completeRestartedGeneration(previous: Awaited<ReturnType<typeof completedVerifiedAttempt>>, micros: number) {
+  const { attempt, ref, first, second, rawFor, processor } = orderedFixture(true, micros)
+  const next = await restartCompletedCupAttempt(config, ref, previous.completed.attempt.id,
+    async () => newOrderedCupAttempt(attempt), () => receivedAt)
+  expect(next.issuedCount).toBe(previous.completed.issuedCount)
+  await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(next, first, first.issuedAt))
+  await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  await resumeOfficialCupRound(config, ref, processor, () => receivedAt)
+  await changeOrderedCupAttempt(config, ref, async current => {
+    if (!current) throw new Error('Missing attempt.')
+    return issueOrderedCupSession(current, second, receivedAt)
+  })
+  const job = await submitOrderedCupProof(config, { ...ref, sessionId: second.sessionId, raw: rawFor(second) }, () => receivedAt)
+  const final = { userId, jobId: job.id }
+  await processor.process(final)
+  const completed = await commitOrderedCupOutcome(config, final)
+  return { final, completed, ref }
+}
+
+it('keeps the best of slower, equal and faster verified attempts and preserves the weekly quota', async () => {
+  const initial = await completedVerifiedAttempt()
+  await projectVerifiedCupScore(config, initial.final)
+  const addressOfBest = verifiedCupScoreAddress(userId, week)
+  const key = address('records', addressOfBest.leaderboardId, addressOfBest.id)
+  const firstBest = rows.get(key)
+  const slower = await completeRestartedGeneration(initial, 200_000)
+  await projectVerifiedCupScore(config, slower.final)
+  expect(rows.get(key)?.projectionId).toBe(firstBest?.projectionId)
+  const equal = await completeRestartedGeneration(slower, 100_000)
+  await projectVerifiedCupScore(config, equal.final)
+  expect(rows.get(key)?.projectionId).toBe(firstBest?.projectionId)
+  const faster = await completeRestartedGeneration(equal, 50_000)
+  if (!firstBest) throw new Error('Missing leaderboard fixture.')
+  save('records', { ...firstBest, name: 'Hidden racer', moderated: true })
+  loseScore = true
+  const improved = await projectVerifiedCupScore(config, faster.final)
+  expect(rows.get(key)).toMatchObject({ projectionId: improved.projectionId, timeMs: 100, moderated: true, name: 'Hidden racer' })
+  expect(faster.completed.issuedCount).toBe(8)
+  expect(faster.completed.completedAttemptIds).toHaveLength(3)
+  expect(await projectVerifiedCupScore(config, initial.final)).toMatchObject({ timeMs: 200 })
+  expect(rows.get(key)?.projectionId).toBe(improved.projectionId)
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  expect((await eraseOfficialCupAttempt(config, faster.ref))?.erasureComplete).toBe(true)
+  expect(rows.get(key)).toMatchObject({ kind: 'casual-cup-withdrawn-rank', timeMs: 100, erased: true })
+})
+
+it('rejects restart before final projection and recovers the same restart after a lost batch response', async () => {
+  const initial = await completedVerifiedAttempt()
+  const { attempt } = orderedFixture(true)
+  const create = vi.fn(async () => newOrderedCupAttempt(attempt))
+  const restart = () => restartCompletedCupAttempt(config, initial.ref, initial.completed.attempt.id, create, () => receivedAt)
+  await expect(restart()).rejects.toThrow('Finish publishing')
+  expect(create).not.toHaveBeenCalled()
+  await projectVerifiedCupScore(config, initial.final)
+  loseBatch = true
+  await expect(restart()).rejects.toThrow('Lost batch acknowledgement')
+  const next = await restart()
+  expect(next.attempt.id).toBe(attempt.id)
+  expect(next.issuedCount).toBe(2)
+  expect(create).toHaveBeenCalledOnce()
+  expect(await readArchivedCupAttempt(config, initial.ref, initial.completed.attempt.id)).toEqual(initial.completed)
 })
