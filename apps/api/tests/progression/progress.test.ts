@@ -135,7 +135,7 @@ it('consolidates old podium ownership into Legendary without inventing card hist
 })
 
 it('grants the Monster Truck once, independently of Vintage, and requires ownership to equip', () => {
-  const initial = createProgress('truck-owner', Date.now())
+  const initial = createProgress('truck-owner', now)
   const equip = { car: 'green', outfitId: 'green:monster-truck' }
   expect(() => equipOutfit(initial, equip)).toThrow()
   const owned = grantVehicleSkin(grantVintageSkin(initial), 'green:monster-truck')
