@@ -25,7 +25,7 @@ const createClient = () => new CosmosClient({ endpoint: endpoint.href, aadCreden
 const a = createClient(), b = createClient()
 const first = a.database(REHEARSAL_DB).container('cups')
 const second = b.database(REHEARSAL_DB).container('cups')
-const cupId = 'rehearsal:' + randomUUID()
+const cupId = `rehearsal:${randomUUID()}`
 const row = (id, fields = {}) => ({ id, cupId, kind: 'cutover-rehearsal', ttl: 3600, ...fields })
 const create = resourceBody => ({ operationType: 'Create', resourceBody })
 const replace = (id, ifMatch, resourceBody) => ({ operationType: 'Replace', id, ifMatch, resourceBody })

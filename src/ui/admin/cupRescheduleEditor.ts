@@ -25,7 +25,7 @@ export function createCupRescheduleEditor(slot: AdminCupCalendarSlot, previous: 
   const note = element('p', 'admin-muted', 'Shortens the preceding future Cup and shifts every following Cup. The current Cup and certifications stay unchanged.')
   details.append(element('summary', '', 'Edit schedule date'), label, note, submit)
   async function apply() {
-    const startsAt = Date.parse(input.value + 'T00:00:00Z')
+    const startsAt = Date.parse(`${input.value}T00:00:00Z`)
     if (!Number.isSafeInteger(startsAt) || startsAt <= priorStart || startsAt >= start || submit.disabled) return
     if (!confirmCupRelease(policy, `Move ${cupDisplayTitle(selected)} to ${utcDate(startsAt)} UTC? All following dates shift earlier.`)) return
     submit.disabled = true
