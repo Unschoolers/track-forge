@@ -1,3 +1,4 @@
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -66,5 +67,15 @@ it('rejects a stale bundled fallback when the strong admission read finds a veri
   vi.mocked(readCupManifest).mockResolvedValue({ ...manifest, snapshot, revision: cupSnapshotRevision(snapshot) })
   await expect(admitConfiguredCupResult(config, selected, undefined, bundled.startsAt)).rejects.toMatchObject({ status: 426 })
   expect(readCupManifest).toHaveBeenLastCalledWith(config, week, 'Strong')
+  expect(lockCupForResult).not.toHaveBeenCalled()
+})
+
+it('blocks new-epoch resolution and result admission without reading a legacy manifest', async () => {
+  const future = weeklyCup(FIRST_PARTITIONED_CUP_WEEK)
+  const configuration = { schemaVersion: 1 as const, source: 'bundled' as const,
+    revision: cupSnapshotRevision(future), snapshot: future }
+  await expect(resolveCupConfiguration(config, future.week)).rejects.toMatchObject({ status: 409 })
+  await expect(admitConfiguredCupResult(config, configuration, configuration.revision, future.startsAt)).rejects.toMatchObject({ status: 409 })
+  expect(readCupManifest).not.toHaveBeenCalled()
   expect(lockCupForResult).not.toHaveBeenCalled()
 })
