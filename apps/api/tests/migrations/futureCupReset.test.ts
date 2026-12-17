@@ -189,3 +189,30 @@ it('returns safe document, calendar and activity diagnostics for blocked weeks',
   expect(JSON.stringify(activity?.diagnostics)).not.toContain('private-player-identifier')
   expect(batch).not.toHaveBeenCalled()
 })
+
+it('preserves the early-advanced legacy Cup and resets the next nominal week only before its effective start', async () => {
+  const previousWeek = 20808
+  const previous = cupWeekPartition(previousWeek)
+  const active = { ...manifest(previousWeek), admission: 'locked' }
+  const adjustment = {
+    week: previousWeek, revision: String(active.revision),
+    startsAt: Date.parse('2026-12-14T04:59:42.366Z'), endsAt: Date.parse('2026-12-21T00:00:00Z'),
+  }
+  partitions.set(previous, [active, lifecycle(previousWeek)])
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, week) => week === WEEKLY_CUP_START
+    ? { etag: 'calendar', state: { ...newCupLifecycle(week), calendarAdjustments: [adjustment] } }
+    : week === previousWeek ? { etag: 'active', state: newCupLifecycle(week) } : undefined)
+  now = Date.parse('2026-12-17T16:00:00Z')
+  expect(first).toBe(20815)
+  const skipped = requireFixture(await migration.plan(undefined, phase))
+  expect(skipped).toMatchObject({ next: previous, operations: 0, counts: { blockedWeeks: 0 } })
+  const reset = requireFixture(await migration.plan(skipped.next, phase))
+  expect(reset).toMatchObject({ next: partition, operations: 3, counts: { blockedWeeks: 0 } })
+  now = adjustment.endsAt - 300_000
+  const blocked = requireFixture(await migration.plan(skipped.next, phase))
+  expect(blocked.diagnostics).toMatchObject({ reason: 'calendarUnsafe',
+    checks: { effectiveEpochStartUtc: '2026-12-21T00:00:00.000Z', activationTooClose: true } })
+  await expect(migration.apply(reset, phase)).rejects.toMatchObject({ status: 409 })
+  expect(partitions.get(previous)).toEqual([active, lifecycle(previousWeek)])
+  expect(batch).not.toHaveBeenCalled()
+})
