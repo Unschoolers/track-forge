@@ -33,7 +33,7 @@ if (sweep.length !== DELETION_STAGE_COUNT) throw new Error('Account deletion sta
 function query(container: Container, where: string, parameters: SqlQuerySpec['parameters'], options: FeedOptions = {}) {
   return container.items.query<Row>({ query: projection + where, parameters }, options)
 }
-function readOwner(container: Container, userId: string, scope: OwnerQueryScope) {
+function readOwner(container: Container, userId: string, scope: OwnerQueryScope = {}) {
   return query(container, `c.userId = @user${scope.excludeJob ? ' AND c.id != @job' : ''}`, [
     { name: '@user', value: userId }, ...(scope.excludeJob ? [{ name: '@job', value: deletionJobId }] : []),
   ], { ...(scope.partition ? { partitionKey: scope.partition } : {}), ...(scope.sessionToken ? { sessionToken: scope.sessionToken } : {}), maxItemCount: PAGE_SIZE })
