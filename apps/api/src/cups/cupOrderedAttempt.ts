@@ -30,6 +30,8 @@ export interface OrderedCupAttempt {
   readonly attempt: CupAttempt
   readonly issuedCount: number
   readonly completedAttemptIds?: readonly string[]
+  readonly abandonedAttemptIds?: readonly string[]
+  readonly abandoning?: true
   readonly receipts: readonly OrderedCupReceipt[]
   readonly session?: RaceProofSession
   readonly pendingJobId?: string
@@ -93,14 +95,24 @@ function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
     (row.pendingJobId === undefined || row.pendingJobId === cupProofJobId(row.userId, s.sessionId))
 }
 function validCompletedAttempts(row: OrderedCupAttempt): boolean {
-  const ids = row.completedAttemptIds
-  return ids === undefined || Array.isArray(ids) && ids.length <= row.issuedCount &&
-    ids.every(id => typeof id === 'string' && uuidPattern.test(id) && id !== row.attempt.id) &&
+  const completed = row.completedAttemptIds ?? []
+  const abandoned = row.abandonedAttemptIds ?? []
+  if (!Array.isArray(completed) || !Array.isArray(abandoned)) return false
+  const ids = [...completed, ...abandoned]
+  return ids.length <= row.issuedCount && ids.every(id => typeof id === 'string' && uuidPattern.test(id) && id !== row.attempt.id) &&
     new Set(ids).size === ids.length
 }
 
 export function completedAttemptIncludes(row: OrderedCupAttempt, attemptId: string | undefined): boolean {
   return attemptId !== undefined && (row.completedAttemptIds?.includes(attemptId) ?? false)
+}
+
+export function finishedAttemptIncludes(row: OrderedCupAttempt, attemptId: string | undefined): boolean {
+  return completedAttemptIncludes(row, attemptId) || attemptId !== undefined && (row.abandonedAttemptIds?.includes(attemptId) ?? false)
+}
+
+function validAbandonment(row: OrderedCupAttempt): boolean {
+  return row.abandoning === undefined || row.abandoning === true && row.receipts.length < row.attempt.rounds.length
 }
 
 function validRetirement(row: OrderedCupAttempt): boolean {
@@ -115,7 +127,7 @@ export function assertOrderedCupAttempt(row: OrderedCupAttempt, ref: OrderedAtte
       row.ttl !== -1 || row.userId !== ref.userId || !validAttemptIdentity(row.attempt, ref) ||
       !validRounds(row.attempt) || !Number.isSafeInteger(row.issuedCount) ||
       row.issuedCount < 0 || row.issuedCount > MAX_OFFICIAL_CUP_SESSIONS ||
-      !validCompletedAttempts(row) || !validRetirement(row) || !validReceipts(row) || !validSession(row)) throw new Error('Invalid stored official Cup attempt.')
+      !validCompletedAttempts(row) || !validAbandonment(row) || !validRetirement(row) || !validReceipts(row) || !validSession(row)) throw new Error('Invalid stored official Cup attempt.')
 }
 
 function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conflict, message) }
@@ -123,7 +135,7 @@ function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conf
 /** Only the next ordered round may issue a session. Expired unsubmitted
  * sessions can be replaced but every fresh issue consumes the same quota. */
 export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProofSession, now: number): OrderedCupAttempt {
-  if (row.retired) conflict('This Cup attempt was withdrawn.')
+  if (row.retired || row.abandoning) conflict('This Cup attempt is no longer accepting rounds.')
   if (row.pendingJobId) conflict('Recover the pending Cup round first.')
   if (row.receipts.length === row.attempt.rounds.length) conflict('Cup attempt is complete.')
   if (now < row.attempt.issuedAt || now >= row.attempt.endsAt) conflict('Cup attempt is no longer active.')
@@ -139,7 +151,7 @@ export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProo
 }
 
 export function bindOrderedCupProof(row: OrderedCupAttempt, job: CupProofAdmissionJob): OrderedCupAttempt {
-  if (row.retired) conflict('This Cup attempt was withdrawn.')
+  if (row.retired || row.abandoning) conflict('This Cup attempt is no longer accepting rounds.')
   if (row.session?.sessionId !== job.session.sessionId || row.userId !== job.userId ||
       row.attempt.week !== job.week || job.session.setup.cup?.attemptId !== row.attempt.id)
     conflict('Cup round session changed.')
