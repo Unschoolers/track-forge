@@ -1,6 +1,6 @@
-import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import { ReplayProofRejected } from './replayErrors.js'
+import { VerifierUnavailable } from './verifierFailure.js'
 
 /** Per-process fail-fast circuit. One probe after cooldown; late completions
  * from an earlier generation cannot close an opened circuit. */
@@ -12,7 +12,7 @@ export class VerifierCircuit {
 
   async run<T>(operation: () => Promise<T>): Promise<T> {
     if (this.retryAt !== undefined) {
-      if (this.now() < this.retryAt || this.probing) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Race verification temporarily unavailable.')
+      if (this.now() < this.retryAt || this.probing) throw new VerifierUnavailable('circuit')
       this.probing = true
     }
     const generation = this.generation
