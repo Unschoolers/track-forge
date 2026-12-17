@@ -79,3 +79,25 @@ it('rejects absent, disabled or non-consistent Cup indexing', () => {
   expect(validCupIndexing({ automatic: true, indexingMode: 'none' })).toBe(false)
   expect(validCupIndexing({ automatic: true, indexingMode: 'consistent' })).toBe(true)
 })
+
+it('verifies stale conditional batch deletes are rejected and current deletes succeed', async () => {
+  const { store, remaining } = fixture()
+  const conditionalRemove = vi.fn(async (id: string, userId: string, etag: string) => {
+    if (remaining()?._etag !== etag) return false
+    await store.remove(id, userId)
+    return true
+  })
+  await exerciseItemLifecycle({ ...store, conditionalRemove })
+  expect(conditionalRemove).toHaveBeenCalledTimes(2)
+  expect(remaining()).toBeNull()
+})
+
+it('fails the deployment probe when the service ignores the conditional delete ETag', async () => {
+  const { store, remaining } = fixture()
+  const conditionalRemove = vi.fn(async (id: string, userId: string) => {
+    await store.remove(id, userId)
+    return true
+  })
+  await expect(exerciseItemLifecycle({ ...store, conditionalRemove })).rejects.toThrow('stale delete ETag')
+  expect(remaining()).toBeNull()
+})
