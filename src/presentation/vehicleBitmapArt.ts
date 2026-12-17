@@ -29,34 +29,32 @@ let artwork: ReadonlyMap<CarId, HTMLImageElement> | undefined
 let loading: Promise<void> | undefined
 let vintageBitmap: HTMLImageElement | undefined
 export function getVintageBitmap(): HTMLImageElement | undefined { return vintageBitmap }
-function loadVintageBitmap(): Promise<void> {
+/** Shared image decoding contract for stock and seasonal artwork. */
+function decodeVehicleBitmap(url: string, pixels: readonly [number, number], label: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
+    const [width, height] = pixels
     image.onload = () => {
-      if (image.naturalWidth !== 256 || image.naturalHeight !== 116) { reject(new Error('Unexpected Vintage vehicle artwork dimensions')); return }
-      vintageBitmap = image
-      resolve()
+      if (image.naturalWidth !== width || image.naturalHeight !== height) {
+        reject(new Error(`Unexpected vehicle artwork dimensions for ${label}`))
+        return
+      }
+      resolve(image)
     }
-    image.onerror = () => reject(new Error('Could not load Vintage vehicle artwork'))
-    image.src = vintageUrl
+    image.onerror = () => reject(new Error(`Could not load vehicle artwork for ${label}`))
+    image.src = url
   })
+}
+
+async function loadVintageBitmap(): Promise<void> {
+  vintageBitmap = await decodeVehicleBitmap(vintageUrl, [256, 116], 'Vintage')
 }
 
 /** Decode and validate once at startup, before either presentation can paint. */
 export function loadVehicleBitmapArt(): Promise<void> {
-  loading ??= Promise.all(CAR_IDS.map(car => new Promise<readonly [CarId, HTMLImageElement]>((resolve, reject) => {
-    const image = new Image()
-    const [width, height] = ART[car].pixels
-    image.onload = () => {
-      if (image.naturalWidth !== width || image.naturalHeight !== height) {
-        reject(new Error(`Unexpected vehicle artwork dimensions for ${car}`))
-        return
-      }
-      resolve([car, image])
-    }
-    image.onerror = () => reject(new Error(`Could not load vehicle artwork for ${car}`))
-    image.src = vehicleBitmapUrl(car)
-  }))).then(async images => { await loadVintageBitmap(); artwork = new Map(images) })
+  loading ??= Promise.all(CAR_IDS.map(async (car): Promise<readonly [CarId, HTMLImageElement]> =>
+    [car, await decodeVehicleBitmap(ART[car].url, ART[car].pixels, car)],
+  )).then(async images => { await loadVintageBitmap(); artwork = new Map(images) })
   return loading
 }
 
