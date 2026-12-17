@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
-import { decodeCupSnapshot, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -45,6 +45,7 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
 function openManifest(value: CupSnapshot): CupManifest {
   const snapshot = decodeCupSnapshot(value)
   if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup configuration.')
+  if (isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup publication requires the completed scoring pipeline.')
   return { id: 'manifest', userId: cupWeekPartition(snapshot.week), kind: 'weekly-cup-manifest',
     schemaVersion: 1, revision: cupSnapshotRevision(snapshot), snapshot, admission: 'open', ttl: -1 }
 }
@@ -112,12 +113,12 @@ async function compareAndSet(config: ApiConfig, previous: StoredManifest, next: 
 export async function replaceOpenCupManifest(config: ApiConfig, revision: string, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
   const next = openManifest(snapshot)
   const previous = await requireRevision(config, next.snapshot.week, revision)
-  if (previous.admission !== 'open' || previous.snapshot.endsAt <= now)
+  if (isVerifiedCup(previous.snapshot) || previous.admission !== 'open' || previous.snapshot.endsAt <= now)
     throw new HttpError(HTTP_STATUS.conflict, 'This Cup is locked or completed.')
   return withCupScheduleWriter(config, next.snapshot.week, async write => {
     if (await isAdvancedSelection(config, next.snapshot.week)) throw new HttpError(HTTP_STATUS.conflict, 'An advanced Cup cannot be changed.')
     const selected = await requireRevision(config, next.snapshot.week, revision)
-    if (selected.admission !== 'open') throw new HttpError(HTTP_STATUS.conflict, 'This Cup is locked or completed.')
+    if (isVerifiedCup(selected.snapshot) || selected.admission !== 'open') throw new HttpError(HTTP_STATUS.conflict, 'This Cup is locked or completed.')
     await preserveRevision(config, selected)
     await preserveRevision(config, next)
     await write(() => compareAndSet(config, selected, next))
