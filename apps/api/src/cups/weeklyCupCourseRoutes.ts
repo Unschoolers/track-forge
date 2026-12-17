@@ -10,6 +10,7 @@ import { allowedOrigin, HttpError, response } from '../http/http.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
+import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import { activeCupWeek, effectiveCupWindow } from './cupEffectiveSchedule.js'
 
 function courseRequest(request: HttpRequest, current: number) {
@@ -33,6 +34,7 @@ export async function weeklyCupCourseHandler(request: HttpRequest, context: Invo
     const config = getConfig()
     await gameUser(request, config.googleClientId)
     const { week, revision, trackId } = courseRequest(request, await activeCupWeek(config, Date.now()))
+    requireLegacyCupCompetition(week)
     const manifest = await readCupManifest(config, week)
     if (!manifest || manifest.revision !== revision || !manifest.snapshot.trackIds.includes(trackId))
       throw new HttpError(HTTP_STATUS.notFound, 'Cup course unavailable.')
