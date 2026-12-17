@@ -80,7 +80,7 @@ AI and saved translucent ghosts do not gain these effects.
 The neon is a cached 64 × 64 color-specific soft-light texture and a pooled
 Phaser image, not a camera bloom/filter pass. The light follows the body
 transform and stays between contact shadows and the body on both world
-elevations. The day/night alpha is fixed. Two native star pools share a live
+elevations. The day/night alpha is fixed. Native cosmetic particle pools share a live
 limit of 8/16/32 (Low/Medium/High); stars emit at the rear using a visual-only
 random sequence and are advanced by the unpaused presentation clock. The
 local car must move before emitting. Reduced motion and Canvas retain the
@@ -107,9 +107,16 @@ factory paint before expanding the effect to a real-time bloom filter.
 
 The Green Monster Truck skin uses a 1.4× visual length multiplier (50.4 world
 units instead of the stock Green's 36), preserving its source aspect ratio
-and stock center. Only this skin's bitmap bounds and associated Legendary
-trail footprint grow; stock cars, Vintage, physics and preview isolation
-remain unchanged. Existing lamp and shadow geometry remains stock-based;
+and stock center. Only this skin's bitmap bounds grow; stock cars, Vintage, physics and
+preview isolation remain unchanged. The Monster Truck replaces Legendary
+stars with dark gray exhaust smoke at two side outlets between the wheels.
+Outlet coordinates follow the rendered body center, scale and rotation.
+Smoke expands and fades using the cached race cloud texture, with two outlets
+on Medium/High and alternating outlets on Low. Smoke and stars share the
+existing 8/16/32 live cap across both bridge layers; stationary, paused,
+reduced-motion and translucent ghost bodies emit no new particles. The artwork
+has no unambiguous exhaust tips; the side-gap locations are art direction
+and should be verified on-device. No additional shader or physics change. Existing lamp and shadow geometry remains stock-based;
 check alignment in day/night races on a device.
 
 ## Recorded ghost appearance
