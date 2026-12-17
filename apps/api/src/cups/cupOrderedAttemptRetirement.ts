@@ -5,7 +5,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { changeOrderedCupAttempt, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
-import { MAX_OFFICIAL_CUP_SESSIONS, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
+import { MAX_OFFICIAL_CUP_SESSIONS, completedAttemptIncludes, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { changeCupProofVerification, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { releaseResolvedCupProof } from './cupProofGate.js'
 import { retireVerifiedCupScore } from './cupVerifiedScoreRetirement.js'
@@ -23,9 +23,12 @@ async function cancelAttemptProof(config: ApiConfig, row: OrderedCupAttempt, ref
       throw new Error('Cup retirement proof belongs to another attempt.')
     return { resolution: { kind: 'cancelled' } }
   })
-  // changeCupProofVerification also returns existing terminal jobs unchanged.
-  if (saved.week !== row.attempt.week || saved.session.setup.cup?.attemptId !== row.attempt.id ||
-      saved.session.setup.cup.revision !== row.attempt.revision || !saved.resolution)
+  // Older generations were fully resolved before restart. Never cancel an
+  // unresolved job from an unrelated generation.
+  const context = saved.session.setup.cup
+  const knownAttempt = context?.attemptId === row.attempt.id || completedAttemptIncludes(row, context?.attemptId)
+  if (saved.week !== row.attempt.week || !knownAttempt ||
+      context?.revision !== row.attempt.revision || !saved.resolution)
     throw new Error('Cup retirement proof identity or resolution conflicts.')
   await releaseResolvedCupProof(config, ref)
 }
