@@ -51,21 +51,39 @@ export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
   if (failures.length === 1) throw failures[0]
 }
 
-export function itemConnectivityContainers() {
-  return ['players', 'tracks', 'records', 'ghosts', ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? ['sessions'] : []), 'inbox']
+function probeContainers() {
+  const sessions = process.env.TRACKFORGE_SESSIONS_ENABLED === 'true'
+  return [
+    ['players', 'userId'], ['tracks', 'trackId'], ['records', 'leaderboardId'], ['ghosts', 'ghostId'],
+    ...(sessions ? [['sessions', 'id']] as const : []), ['inbox', 'userId'], ['cups', 'cupId'],
+  ] as const
 }
+
+export function itemConnectivityContainers() {
+  return probeContainers().map(([name]) => name)
+}
+
+export function validCupIndexing(policy: { readonly automatic?: boolean; readonly indexingMode?: string } | undefined): boolean {
+  return policy?.automatic === true && policy.indexingMode?.toLowerCase() === 'consistent'
+}
+
+function requiresItemTtl(name: string): boolean {
+  return name === 'sessions' || name === 'inbox' || name === 'cups'
+}
+
 export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
-  const containers = [['players', 'userId'], ['tracks', 'trackId'], ['records', 'leaderboardId'], ['ghosts', 'ghostId'], ['inbox', 'userId']] as const
-  const enabled = process.env.TRACKFORGE_SESSIONS_ENABLED === 'true'
-  for (const [name, partitionKey] of [...containers, ...(enabled ? [['sessions', 'id']] as const : [])]) {
+  for (const [name, partitionKey] of probeContainers()) {
     const container = cosmosContainer(config, name)
     const { resource } = await container.read()
-    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== `/${partitionKey}` || ((name === 'sessions' || name === 'inbox') && resource.defaultTtl !== -1)) {
+    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== `/${partitionKey}` || (requiresItemTtl(name) && resource.defaultTtl !== -1)) {
       throw new Error(`Unexpected Cosmos container configuration: ${name}`)
+    }
+    if (name === 'cups' && !validCupIndexing(resource.indexingPolicy)) {
+      throw new Error('Unexpected Cosmos cups indexing policy: consistent automatic indexing required.')
     }
     const item = (id: string, userId: string) => container.item(partitionKey === 'id' ? userId : id, userId)
     const documentBody = (document: ProbeDocument) => ({ ...document, [partitionKey]: document.userId,
-      ...(name === 'sessions' || name === 'inbox' ? { ttl: 600 } : {}) })
+      ...(requiresItemTtl(name) ? { ttl: 600 } : {}) })
     try {
       await exerciseItemLifecycle({
     async create(document) { await container.items.create(documentBody(document)) },
