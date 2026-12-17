@@ -33,6 +33,12 @@ First reviewed slice: the new-epoch manifest reader and lifecycle reader use `cu
 
 Exit: real Session Cosmos tests with independent clients and transactional conflict/rollback checks; existing APIs and certified draft work; no future legacy writes; full CI green.
 
+### Certified natural scheduling slice
+
+The dedicated calendar now has an explicit first effective start (2026-12-21 00:00 UTC for nominal week 20815), validated against the owner-confirmed legacy adjustment history before the first publication. Once the first selected gate exists, natural weekly identity and closed-week discovery use its validated window instead of requiring historical Strong reads. Later create-only selections require a contiguous selected predecessor with the expected natural window; a five-minute buffer is checked again after immutable course certification. No automatic bundled selection or retroactive publication. The internal certified draft publication service reuses release confirmation, exact draft/revision checks and immutable course storage validation; the owner publication route and readiness remain blocked until Phase 3. Authenticated course downloads now honor the selected verified revision and effective start in dedicated storage. Admin forecasts remain read-only.
+
+This slice deliberately supports **natural** rollover only. The existing early-advance/end-edit actions remain fenced at the epoch. A shortening operation needs explicit durable cross-partition coordination, including a successor preparation/authorization state, exact revision and cutoff, recovery of an ambiguous commit, and no admission into overlapping windows. Do not implement that by changing the first gate's window in isolation or by mutating the legacy calendar. Independent-client Session validation, reward delivery and account deletion inventory remain prerequisites to owner activation.
+
 ## Phase 3 — rewards, retention, deletion, and production activation
 
 - Reuse progression grants and existing reward reconciliation; Cup partition owns deterministic reward intents, players owns exactly-once effect/receipt. Crash between grant and acknowledgment is retryable without duplicate XP/skin/card. Do not invent a second player ledger.
