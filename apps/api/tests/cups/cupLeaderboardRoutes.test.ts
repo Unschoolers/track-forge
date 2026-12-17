@@ -570,7 +570,8 @@ it('routes verified withdrawal to the durable attempt retirement instead of lega
     query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
     text: async () => JSON.stringify({ action: 'withdraw' }),
   } as unknown as HttpRequest, context)
-  expect(result.status).toBe(204)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ accepted: true, action: 'withdraw' })
   expect(retireOfficialCupAttempt).toHaveBeenCalledWith(expect.anything(), { userId: '111', week })
   expect(f.lifecycle.get(week)).toBeUndefined()
   expect(settlePodium).not.toHaveBeenCalled()
