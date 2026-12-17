@@ -73,8 +73,10 @@ function rowDiagnostic(row: ResetRow, week: number) {
 }
 
 export function resetRowDiagnostics(week: number, rows: readonly ResetRow[]) {
-  return { documentCount: rows.length, rowLimit: RESET_ROW_LIMIT, duplicateIds: new Set(rows.map(row => row.id)).size !== rows.length,
-    rows: rows.map(row => rowDiagnostic(row, week)) }
+  const rollbackBytes = Buffer.byteLength(JSON.stringify(resetReceipt(week, rows)), 'utf8')
+  return { documentCount: rows.length, rowLimit: RESET_ROW_LIMIT, rowLimitExceeded: rows.length > RESET_ROW_LIMIT,
+    rollbackBytes, rollbackByteLimit: MAX_RESET_BYTES, rollbackByteLimitExceeded: rollbackBytes > MAX_RESET_BYTES,
+    duplicateIds: new Set(rows.map(row => row.id)).size !== rows.length, rows: rows.map(row => rowDiagnostic(row, week)) }
 }
 
 /** Preserve exact user fields and the observed ETag; omit only Cosmos system metadata. */
