@@ -478,6 +478,22 @@ it('projects only ordered server receipts after cutoff and recovers lost score a
   expect([...rows.keys()].filter(key => key.startsWith('records:'))).toHaveLength(1)
 })
 
+it('replays a terminal score after exact frozen closure and ghost retention without granting rewards again', async () => {
+  const { final, completed } = await completedVerifiedAttempt()
+  const published = await projectVerifiedCupScore(config, final)
+  await finalizeVerifiedCup(config, week, completed.attempt.revision, () => snapshot.endsAt + 1000)
+  const selected = await readCupManifest(config, week)
+  if (!selected) throw new Error('Missing verified manifest.')
+  const closed = { ...selected, verifiedClosureComplete: true as const }
+  vi.mocked(readCupManifest).mockResolvedValue(closed)
+  for (const entry of completed.receipts) rows.delete(address('players', userId, entry.receipt.ghostId))
+  const now = vi.spyOn(Date, 'now').mockReturnValue(snapshot.endsAt + 30 * 86_400_000)
+  try {
+    expect(await projectVerifiedCupScore(config, final)).toMatchObject({ projectionId: published.projectionId, timeMs: published.timeMs })
+    expect(awardWeeklyCupCompletion).toHaveBeenCalledOnce()
+  } finally { now.mockRestore() }
+})
+
 it('retains the final fence if any ordered ghost is missing', async () => {
   const { final, completed } = await completedVerifiedAttempt()
   const first = completed.receipts[0]

@@ -33,5 +33,5 @@ it('requires an explicit in-menu confirmation before abandoning an attempt', asy
   find('cancel-abandon-verified-cup')?.click()
   find('abandon-verified-cup')?.click()
   find('confirm-abandon-verified-cup')?.click()
-  expect(actions.abandon).toHaveBeenCalledOnce()
+  expect(actions.abandon).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111')
 })

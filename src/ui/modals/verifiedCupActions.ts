@@ -6,8 +6,8 @@ interface Actions {
   readonly rounds: number
   readonly read: (() => Promise<OfficialAttempt | null>) | undefined
   readonly continue: () => void
-  readonly restart: () => void
-  readonly abandon: () => void
+  readonly restart: (attemptId: string) => void
+  readonly abandon: (attemptId: string) => void
 }
 type Frame = { readonly body: HTMLElement; readonly footer: HTMLElement }
 
@@ -37,7 +37,7 @@ function renderActions(frame: Frame, status: HTMLElement, actions: Actions, atte
   const label = continueLabel(attempt)
   if (label) frame.footer.append(primary(label, 'prepare-weekly-cup', actions.continue))
   if (attempt.status === 'complete' || attempt.status === 'abandoning') {
-    if (attempt.remainingSessions >= actions.rounds) frame.footer.append(primary('Race again', 'restart-verified-cup', actions.restart))
+    if (attempt.remainingSessions >= actions.rounds) frame.footer.append(primary('Race again', 'restart-verified-cup', () => actions.restart(attempt.attemptId)))
     else status.textContent += ' · Session quota reached.'
   }
   if (canAbandon(attempt)) {
@@ -50,7 +50,7 @@ function confirmAbandon(frame: Frame, status: HTMLElement, actions: Actions, att
   status.textContent = 'Abandon the unfinished attempt? Your published personal best will be kept.'
   frame.footer.replaceChildren(
     button('Keep attempt', 'cancel-abandon-verified-cup', () => renderActions(frame, status, actions, attempt), 'button button-primary'),
-    button('Abandon attempt', 'confirm-abandon-verified-cup', actions.abandon, 'button button-danger'),
+    button('Abandon attempt', 'confirm-abandon-verified-cup', () => actions.abandon(attempt.attemptId), 'button button-danger'),
   )
 }
 

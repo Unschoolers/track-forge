@@ -216,8 +216,8 @@ export type AppCommand =
   | { readonly type: 'race-again' }
   | { readonly type: 'start-cup-practice'; readonly draftId: string; readonly certify?: true }
   | { readonly type: 'next-cup-practice' }
-  | { readonly type: 'restart-verified-cup'; readonly week: number }
-  | { readonly type: 'abandon-verified-cup'; readonly week: number }
+  | { readonly type: 'restart-verified-cup'; readonly week: number; readonly attemptId: string }
+  | { readonly type: 'abandon-verified-cup'; readonly week: number; readonly attemptId: string }
   | { readonly type: 'open-cup' }
   | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
   | { readonly type: 'cup-refresh-weekly' }

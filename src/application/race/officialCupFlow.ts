@@ -51,7 +51,8 @@ export class OfficialCupFlow {
       const menu = this.state.weeklyCupMenu
       if (menu?.status !== 'ready' || menu.week !== command.week || !isVerifiedCup(menu.configuration.snapshot)) return false
       const action = command.type === 'restart-verified-cup' ? 'restart' : command.type === 'abandon-verified-cup' ? 'abandon' : 'continue'
-      if (!this.run) void this.begin(menu.configuration, action)
+      const expectedId = 'attemptId' in command ? command.attemptId : undefined
+      if (!this.run) void this.begin(menu.configuration, action, expectedId)
       return true
     }
     if (!this.run) return false
@@ -76,7 +77,7 @@ export class OfficialCupFlow {
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
     return result
   }
-  private async begin(configuration: WeeklyCupConfiguration, action: Begin): Promise<void> {
+  private async begin(configuration: WeeklyCupConfiguration, action: Begin, expectedId?: string): Promise<void> {
     const account = this.dependencies.cloud?.snapshot()
     if (!account || !this.dependencies.race.startProofCapture || !this.dependencies.race.proofCaptureResult) {
       this.dependencies.update({ ...this.state, notice: 'Sign in on a compatible device to race the verified Cup.' })
@@ -88,8 +89,11 @@ export class OfficialCupFlow {
     this.dependencies.update({ ...this.state, weeklyCupLoading: true, notice: null })
     try {
       const attempt = await this.request(run, 'read')
+      if (action !== 'continue' && attempt?.attemptId !== expectedId)
+        throw new Error('Cup attempt changed. Review the current attempt before continuing.')
       run.attempt = await this.prepareAttempt(run, attempt, action) ?? undefined
-      if (!this.current(run)) return
+      if (this.run !== run) return
+      if (!this.current(run)) throw new Error('Verified Cup account changed.')
       await this.nextRound(run)
     } catch (error) { this.failed(run, error) }
     finally { run.busy = false }
@@ -132,7 +136,8 @@ export class OfficialCupFlow {
     const track = await validatedCourse(course, id)
     const ticket = await officialRoundTicket(attempt, configuration, track, course.contentDigest)
     const ghost = await this.leaderGhost(run, ticket, index)
-    if (!this.current(run)) return
+    if (this.run !== run) return
+    if (!this.current(run)) throw new Error('Verified Cup account changed.')
     const race = this.dependencies.race
     run.track = track
     run.ticket = ticket

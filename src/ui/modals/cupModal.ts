@@ -33,8 +33,8 @@ export interface CupMenuActions {
   readonly start: () => void
   readonly startWeekly?: (week: number) => void
   readonly readVerified?: (configuration: WeeklyCupConfiguration) => Promise<OfficialAttempt | null>
-  readonly restartVerified?: (week: number) => void
-  readonly abandonVerified?: (week: number) => void
+  readonly restartVerified?: (week: number, attemptId: string) => void
+  readonly abandonVerified?: (week: number, attemptId: string) => void
   readonly racerCards?: () => void
   readonly resume: () => void
   readonly hostNearby?: () => void
@@ -511,13 +511,14 @@ function appendLegacyStartControls(context: CupDetailContext): void {
 function appendVerifiedControls(context: CupDetailContext, configuration: WeeklyCupConfiguration): void {
   const { frame, actions, connected, state } = context
   const week = configuration.snapshot.week
+  const read = actions.readVerified
   frame.body.append(element('p', 'cup-format-note', 'Verified Cup · Stock car · Only server-verified times count.'))
   appendVerifiedCupActions(frame, {
     enabled: connected && !state.weeklyCupLoading,
     rounds: configuration.snapshot.trackIds.length,
-    read: actions.readVerified ? () => actions.readVerified?.(configuration) ?? Promise.reject(new Error('Verified Cup unavailable.')) : undefined,
+    read: read ? () => read(configuration) : undefined,
     continue: () => actions.startWeekly?.(week),
-    restart: () => actions.restartVerified?.(week),
-    abandon: () => actions.abandonVerified?.(week),
+    restart: attemptId => actions.restartVerified?.(week, attemptId),
+    abandon: attemptId => actions.abandonVerified?.(week, attemptId),
   })
 }
