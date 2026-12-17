@@ -19,6 +19,8 @@ export interface CupOwnerInventory {
   readonly ttl: -1
   readonly erased?: true
   readonly erasureComplete?: true
+  readonly completionDelivered?: true
+  readonly completionCheckedAt?: number
   readonly _etag?: string
 }
 
@@ -30,6 +32,8 @@ export function cupOwnerInventoryId(week: number): string {
 function validate(row: CupOwnerInventory, ref: OrderedAttemptRef): CupOwnerInventory {
   if (row.id !== cupOwnerInventoryId(ref.week) || row.kind !== 'cup-owner-inventory' ||
       row.userId !== ref.userId || row.week !== ref.week || row.ttl !== -1 || !row._etag ||
+      (row.completionDelivered !== undefined && row.completionDelivered !== true) ||
+      (row.completionCheckedAt !== undefined && (!Number.isSafeInteger(row.completionCheckedAt) || row.completionCheckedAt < 0)) ||
       (row.erased !== undefined && row.erased !== true) ||
       (row.erasureComplete !== undefined && (row.erasureComplete !== true || !row.erased)))
     throw new Error('Invalid Cup owner inventory.')
@@ -94,4 +98,17 @@ export async function markCupOwnerErasure(config: ApiConfig, ref: OrderedAttempt
       ifMatch: _etag, resourceBody: JSON.parse(JSON.stringify(next)) }])) return
   }
   throw new Error('Cup owner erasure inventory changed repeatedly.')
+}
+
+export async function markCupCompletionChecked(config: ApiConfig, ref: OrderedAttemptRef, delivered: boolean, now: number) {
+  for (let retry = 0; retry < 5; retry++) {
+    const row = requireLive(await readCupOwnerInventory(config, ref))
+    if (row.completionDelivered) return
+    const { _etag, ...document } = row
+    const next = { ...document, completionCheckedAt: Math.max(now, (row.completionCheckedAt ?? 0) + 1),
+      ...(delivered ? { completionDelivered: true } : {}) }
+    if (await writePlayerOwnerBatch(config, ref.userId, [{ operationType: 'Replace', id: row.id,
+      ifMatch: _etag, resourceBody: JSON.parse(JSON.stringify(next)) }])) return
+  }
+  throw new Error('Cup completion inventory changed repeatedly.')
 }
