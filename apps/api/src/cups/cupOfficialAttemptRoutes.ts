@@ -79,7 +79,7 @@ async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command:
   switch (command.action) {
     case 'read': return
     case 'issue': await commands.issue(config, ref); return
-    case 'restart-round': await issueOfficialCupRound(config, ref, Date.now, command.sessionId); return
+    case 'restart-round': await commands.issue(config, ref, Date.now, command.sessionId); return
     case 'resume': await commands.resume(config, ref); return
     case 'restart': await commands.restart(config, ref, command.attemptId); return
     case 'abandon': await commands.abandon(config, ref, command.attemptId); return
