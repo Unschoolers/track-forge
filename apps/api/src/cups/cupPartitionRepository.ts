@@ -34,7 +34,11 @@ function encode(document: Document, cupId: string): Body {
   return JSON.parse(value) as Body
 }
 
-function operation(write: CupWrite, cupId: string): OperationInput {
+// Cosmos 4.10.2 forwards per-operation ifMatch, but its DeleteOperationInput
+// declaration omits it. Keep the condition in the wire payload.
+type ConditionalDelete = Extract<OperationInput, { operationType: 'Delete' }> & { readonly ifMatch: string }
+
+function operation(write: CupWrite, cupId: string): OperationInput | ConditionalDelete {
   if (write.kind === 'create') return { operationType: 'Create', resourceBody: encode(write.document, cupId) }
   if (!write.etag) throw new Error('Cup conditional mutation requires an ETag.')
   if (write.kind === 'delete') return { operationType: 'Delete', id: write.id, ifMatch: write.etag }
