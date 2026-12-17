@@ -6,11 +6,13 @@ import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createRaceProofSession, physicsVersion } from '../verification/replayVerification.js'
 import { createCupAttempt, cupRoundAuthorization } from './cupAttempt.js'
+import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { issueOrderedCupSession, newOrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
-import { changeOrderedCupAttempt, commitOrderedCupOutcome, readOrderedCupAttempt, restartCompletedCupAttempt } from './cupOrderedAttemptStore.js'
+import { changeOrderedCupAttempt, commitOrderedCupOutcome, readOrderedCupAttempt, restartCompletedCupAttempt, submitOrderedCupProof } from './cupOrderedAttemptStore.js'
 import { abandonOfficialCupAttempt, retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { projectCompletedVerifiedAttempt } from './cupVerifiedScoreProjection.js'
 import { admitStagedCupProof, cancelClosedStagedCupProof } from './cupProofGate.js'
@@ -18,7 +20,7 @@ import { createCupVerifiedProofProcessor, type CupVerifiedProofProcessor } from 
 
 async function activeSelection(config: ApiConfig, week: number, now: number) {
   const manifest = await readCupManifest(config, week, 'Strong')
-  if (!manifest || manifest.admission === 'closed' || await activeCupWeek(config, now) !== week)
+  if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.admission === 'closed' || await activeCupWeek(config, now) !== week)
     throw new HttpError(HTTP_STATUS.conflict, 'Official Cup is not active.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
     revision: manifest.revision, snapshot: manifest.snapshot })
@@ -97,4 +99,26 @@ export async function restartOfficialCup(config: ApiConfig, ref: OrderedAttemptR
     const version = await physicsVersion()
     return createAttempt(config, ref, selection, version, clock())
   }, clock)
+}
+
+
+/** Process the exact newly admitted job, never a different round inferred
+ * from a retrying client's current attempt. An accepted job survives a 503. */
+export async function submitOfficialCupRound(config: ApiConfig,
+  input: Parameters<typeof submitOrderedCupProof>[1],
+  processor: Pick<CupVerifiedProofProcessor, 'process'> = createCupVerifiedProofProcessor(config),
+  clock = Date.now): Promise<CupProofAdmissionJob> {
+  const admitted = await submitOrderedCupProof(config, input, clock)
+  const ref = { userId: admitted.userId, jobId: admitted.id }
+  const job = admitted.resolution ? admitted : await processor.process(ref)
+  if (job.resolution || job.verification?.kind === 'verified') {
+    const updated = await commitOrderedCupOutcome(config, ref)
+    if (updated.retired) await retireOfficialCupAttempt(config, input)
+    else if (updated.abandoning) await abandonOfficialCupAttempt(config, input, updated.attempt.id)
+    else if (updated.attempt.id === job.session.setup.cup?.attemptId)
+      await projectCompletedVerifiedAttempt(config, updated)
+  }
+  const saved = await readCupProofAdmission(config, ref)
+  if (!saved) throw new Error('Submitted Cup proof disappeared.')
+  return saved
 }
