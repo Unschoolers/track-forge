@@ -10,6 +10,10 @@ import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 import { withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
 import { issueOfficialCupRound, resumeOfficialCupRound, submitOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
 import { publicProofStatus, readOfficialAttemptView } from '../../src/cups/cupOfficialAttemptView.js'
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
+import { issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
+import { abandonPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
+import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { cupOfficialAttemptHandler } from '../../src/cups/cupOfficialAttemptRoutes.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -22,6 +26,10 @@ vi.mock('../../src/cups/cupOrderedAttemptService.js', () => ({ issueOfficialCupR
   restartOfficialCup: vi.fn(), submitOfficialCupRound: vi.fn() }))
 vi.mock('../../src/cups/cupOrderedAttemptRetirement.js', () => ({ abandonOfficialCupAttempt: vi.fn() }))
 vi.mock('../../src/cups/cupOfficialAttemptView.js', () => ({ publicProofStatus: vi.fn(), readOfficialAttemptView: vi.fn() }))
+
+vi.mock('../../src/cups/cupPartitionAdmission.js', () => ({ issuePartitionedCupRound: vi.fn(), restartPartitionedCup: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionOutcome.js', () => ({ abandonPartitionedCup: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionAttemptService.js', () => ({ resumePartitionedCupRound: vi.fn(), submitPartitionedCupRound: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
 const week = WEEKLY_CUP_START + 14
@@ -94,4 +102,49 @@ it('binds a round restart to the exact previous session and checks suspension', 
   suspended.mockResolvedValue(true)
   expect((await cupOfficialAttemptHandler(request({ ...base, action: 'restart-round', sessionId }), context)).status).toBe(403)
   expect(issueOfficialCupRound).toHaveBeenCalledOnce()
+})
+
+function partitionedCommand() {
+  const next = FIRST_PARTITIONED_CUP_WEEK
+  const snapshot = { ...weeklyCup(next), scoring: VERIFIED_CUP_SCORING }
+  const revision = cupSnapshotRevision(snapshot)
+  vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(next), snapshot, revision, _etag: 'new', admission: 'locked' })
+  return { protocol: 1, week: next, revision }
+}
+
+it('dispatches every new-epoch command exclusively to the dedicated storage adapter', async () => {
+  const command = partitionedCommand()
+  const ref = { userId: '111', week: command.week }
+  const cases = [
+    { action: 'read' }, { action: 'issue' }, { action: 'resume' },
+    { action: 'restart-round', sessionId }, { action: 'restart', attemptId: sessionId },
+    { action: 'abandon', attemptId: sessionId }, { action: 'submit', sessionId, raw: '{}' },
+  ]
+  vi.mocked(publicProofStatus).mockReturnValue({ sessionId, status: 'pending' })
+  for (const action of cases) {
+    const result = await cupOfficialAttemptHandler(request({ ...command, ...action }), context)
+    expect(result.status).toBe(action.action === 'submit' ? 202 : 200)
+  }
+  expect(issuePartitionedCupRound).toHaveBeenCalledWith(expect.anything(), ref)
+  expect(issuePartitionedCupRound).toHaveBeenCalledWith(expect.anything(), ref, expect.any(Function), sessionId)
+  expect(resumePartitionedCupRound).toHaveBeenCalledWith(expect.anything(), ref)
+  expect(restartPartitionedCup).toHaveBeenCalledWith(expect.anything(), ref, sessionId)
+  expect(abandonPartitionedCup).toHaveBeenCalledWith(expect.anything(), ref, sessionId)
+  expect(submitPartitionedCupRound).toHaveBeenCalledWith(expect.anything(), { ...ref, sessionId, raw: '{}' })
+  expect(readOfficialAttemptView).toHaveBeenCalledWith(expect.anything(), ref, expect.any(Number), expect.any(Number))
+  expect(vi.mocked(readCupManifest).mock.calls.every(([, id, consistency]) => id === command.week && consistency === undefined)).toBe(true)
+  expect(issueOfficialCupRound).not.toHaveBeenCalled()
+  expect(resumeOfficialCupRound).not.toHaveBeenCalled()
+  expect(submitOfficialCupRound).not.toHaveBeenCalled()
+})
+
+it('keeps unpublished new-epoch attempts unavailable and preserves suspended accepted recovery', async () => {
+  const command = partitionedCommand()
+  vi.mocked(readCupManifest).mockResolvedValueOnce(undefined)
+  expect((await cupOfficialAttemptHandler(request({ ...command, action: 'issue' }), context)).status).toBe(409)
+  suspended.mockResolvedValue(true)
+  expect((await cupOfficialAttemptHandler(request({ ...command, action: 'issue' }), context)).status).toBe(403)
+  expect(issuePartitionedCupRound).not.toHaveBeenCalled()
+  expect((await cupOfficialAttemptHandler(request({ ...command, action: 'resume' }), context)).status).toBe(200)
+  expect(resumePartitionedCupRound).toHaveBeenCalledWith(expect.anything(), { userId: '111', week: command.week })
 })
