@@ -1,4 +1,4 @@
-import { decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { decodeWeeklyCupConfiguration, isVerifiedCup } from '@/domain/race/weeklyCupConfiguration'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
 import { formatRaceTime } from '@/ui/format'
@@ -99,6 +99,7 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
   const { configuration, status, expectedRevision, policy, practice, certification, available } = decodePreview(value, draftId)
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   panel.append(element('h3', '', 'Publication preflight'),
+    element('p', 'admin-muted', isVerifiedCup(configuration.snapshot) ? 'Scoring: server-verified control tapes' : 'Scoring: legacy client result'),
     element('p', '', targetLabels[status]),
     element('p', 'admin-muted', `Validated configuration revision: ${configuration.revision.slice(0, 12)}`),
     element('p', 'admin-muted', practice ? 'Legacy practice recorded (not server-certified).' : 'Legacy practice not recorded.'))
