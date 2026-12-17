@@ -21,6 +21,7 @@ function manifestItem(config: ApiConfig, week: number) {
 }
 
 export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
+  if (!isWeeklyCupId(week)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup week.')
   if (usesCupPartition(week)) {
     if (consistencyLevel) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
     return readPartitionedCupManifest(config, week)
