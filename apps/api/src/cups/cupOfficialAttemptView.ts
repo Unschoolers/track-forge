@@ -2,7 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { hasCupProofReservation } from './cupProofGate.js'
-import { finalCupProofRef, verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
+import { finalCupProofRef, finalCupProjectionId, verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
 import { MAX_OFFICIAL_CUP_SESSIONS, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
 
@@ -36,8 +36,11 @@ async function attemptStatus(config: ApiConfig, row: OrderedCupAttempt, now: num
   const final = finalCupProofRef(row)
   if (final) {
     const job = await readCupProofAdmission(config, final)
-    if (!job) throw new Error('Official Cup final proof is missing.')
-    return job.resolution?.kind === 'projected' ? 'complete' : 'finalizing'
+    if (!job || job.week !== row.attempt.week || job.session.setup.cup?.attemptId !== row.attempt.id)
+      throw new Error('Official Cup final proof is missing or changed.')
+    if (job.resolution?.kind !== 'projected') return 'finalizing'
+    if (job.resolution.projectionId !== finalCupProjectionId(row)) throw new Error('Official Cup final projection identity changed.')
+    return 'complete'
   }
   if (now >= Math.min(endsAt, row.attempt.endsAt)) return 'closed'
   return row.session && row.session.expiresAt > now ? 'issued' : 'ready'
