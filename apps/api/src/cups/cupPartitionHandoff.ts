@@ -20,6 +20,8 @@ function validatePredecessor(current: Observation, handoff: CupHandoff, now: num
       now < effectiveWindow.startsAt || handoff.cutoff <= now + PARTITION_PUBLICATION_BUFFER_MS ||
       state.committed || state.finalization || state.advanceToken !== null)
     cupConflict('Cup schedule changed or the cutoff is too close.')
+  if (state.writers.some(writer => !writer.proof || writer.proof.receivedAt >= handoff.cutoff))
+    cupConflict('Cup has an incompatible admission reservation.')
 }
 
 async function requireVerifiedGate(observed: Observation) {
@@ -103,7 +105,6 @@ export async function preparePartitionedHandoff(config: ApiConfig, command: CupH
  * missing successor or conflicting selection is never treated as success. */
 export async function recoverPartitionedHandoff(config: ApiConfig, week: number) {
   const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
-  const handoff = gate?.document.outgoingHandoff
-  if (!handoff || gate.document.handoffAcknowledged) return
-  await finishHandoff(config, handoff)
+  if (!gate?.document.outgoingHandoff || gate.document.handoffAcknowledged) return
+  await finishHandoff(config, gate.document.outgoingHandoff)
 }
