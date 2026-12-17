@@ -4,7 +4,8 @@ import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLead
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { resolveCupConfiguration } from '../../src/cups/weeklyCupResolution.js'
-import { historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
 import { changeCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { reserveCupAdvance, commitCupAdvance } from '../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
@@ -176,4 +177,19 @@ it('renames a locked published Cup without changing its revision, admission, sna
   await expect(renamePublishedCup(config, { ...body, revision: 'a'.repeat(64) })).rejects.toMatchObject({ status: 409 })
   await lockCupForResult(config, week, original.revision, active)
   expect(await readCupManifest(config, week)).toMatchObject({ displayTitle: body.title })
+})
+
+
+it('prevents the legacy manifest writer from activating or downgrading verified scoring', async () => {
+  const snapshot = { ...cup, scoring: VERIFIED_CUP_SCORING }
+  await expect(createFutureCupManifest(config, snapshot, before)).rejects.toMatchObject({ status: 409 })
+  expect(create).not.toHaveBeenCalled()
+  const original = await createFutureCupManifest(config, cup, before)
+  await expect(replaceOpenCupManifest(config, original.revision, snapshot, active)).rejects.toMatchObject({ status: 409 })
+  const verified: CupManifest = { ...original, snapshot, revision: cupSnapshotRevision(snapshot) }
+  save(verified)
+  replace.mockClear()
+  await expect(replaceOpenCupManifest(config, verified.revision, cup, active)).rejects.toMatchObject({ status: 409 })
+  expect(replace).not.toHaveBeenCalled()
+  expect(await readCupManifest(config, week)).toMatchObject(verified)
 })
