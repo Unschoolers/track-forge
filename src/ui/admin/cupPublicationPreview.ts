@@ -90,6 +90,7 @@ function decodePreview(value: unknown, draftId: string) {
   const certification = decodeCertification(value.certification, configuration.snapshot.trackIds.length)
   // Verified practice supersedes the optional, client-reported legacy receipt.
   // A legacy receipt is neither necessary nor sufficient to authorize publication.
+  if (value.storageReady !== undefined && typeof value.storageReady !== 'boolean') throw new Error('Invalid storage readiness.')
   const storageReady = value.storageReady !== false
   if (value.publicationAvailable && (!policy || !certification.complete || !target.eligible || !storageReady))
     throw new Error('Invalid publication preview.')
