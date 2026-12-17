@@ -55,7 +55,10 @@ export async function prunePartitionedCupArtifactStep(config: ApiConfig, week: n
   if (document.artifactRetentionComplete) return true
   if (!partitionedCupArtifactsFrozen(document) || now < document.effectiveWindow.endsAt + CUP_REPLAY_RETENTION_MS) return false
   const rows = await artifactPage(repository, gate)
-  if (!rows.length) return repository.commit([{ kind: 'replace', etag, document: { ...document, artifactRetentionComplete: true } }])
+  if (!rows.length) {
+    const complete = { ...document, artifactRetentionComplete: true as const }
+    return repository.commit([{ kind: 'replace', etag, document: complete }])
+  }
   const writes: CupWrite[] = []
   for (const row of rows) {
     const write = await artifactWrite(repository, gate, row)
