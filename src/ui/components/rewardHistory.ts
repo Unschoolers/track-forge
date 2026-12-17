@@ -1,6 +1,6 @@
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
-import { MAX_HISTORY_RACES, type OutfitHistorySource, type ProgressionHistory } from '@/domain/progression/progressionHistory'
+import { MAX_HISTORY_RACES, type CollectibleHistoryMetadata, type ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import { collectibleHistoryRows, createHistoryGroup, progressionHistoryRows } from '@/ui/components/rewardHistoryRows'
 import { element } from '@/ui/dom'
@@ -15,7 +15,7 @@ interface HistorySources {
 type Filter = 'all' | 'paint' | 'collectibles' | 'progression'
 const FILTERS: Readonly<Record<Filter, string>> = { all: 'All', paint: 'Paint', collectibles: 'Collectibles', progression: 'XP & stars' }
 
-function createProgressionSection(load: HistorySources['progression'], onSources: (sources: readonly OutfitHistorySource[]) => void) {
+function createProgressionSection(load: HistorySources['progression'], onSources: (sources: CollectibleHistoryMetadata) => void) {
   const root = element('section', 'paint-history')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
@@ -36,7 +36,7 @@ function createProgressionSection(load: HistorySources['progression'], onSources
       if (disposed || controller.signal.aborted) return
       group.update(progressionHistoryRows(history))
       group.root.hidden = false
-      onSources(history.outfits ?? [])
+      onSources(history)
       status.textContent = ''
     } catch (error) {
       if (disposed || controller.signal.aborted) return
@@ -67,7 +67,7 @@ export function createRewardHistory(sources: HistorySources, close: () => void, 
   filterBar.setAttribute('aria-label', 'Reward type')
   const paint = createPaintHistory(sources.paint, close, backLabel, true)
   let snapshot = sources.snapshot
-  let metadata: readonly OutfitHistorySource[] = []
+  let metadata: CollectibleHistoryMetadata = {}
   const collection = createHistoryGroup(collectibleHistoryRows(snapshot), 'No collectible rewards yet.', 'reward-history-collectibles-more')
   const progression = createProgressionSection(sources.progression, next => {
     metadata = next
