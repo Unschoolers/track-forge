@@ -31,9 +31,9 @@ export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttem
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
     assertOrderedCupAttempt(resource, ref)
-    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired } = resource
+    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired, retirementComplete } = resource
     return { etag: resource._etag, row: { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
-      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}) } }
+      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}), ...(retirementComplete ? { retirementComplete } : {}) } }
   } catch (error) {
     if (isNotFoundError(error)) return
     throw error
