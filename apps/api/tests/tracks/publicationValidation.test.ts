@@ -102,3 +102,16 @@ it('resolves canonical Career course identity and compiled length from an actual
   expect(result).toMatchObject({ valid: true, course: courseIdentity(parsed.track), length })
   expect(isDriverXpCourseLengthEligible(length)).toBe(true)
 })
+
+
+it('converts only authored, race-ready personal sync content to the current export envelope', async () => {
+  const { prepareOwnedCupTrack, validatePublication } = await import(compiled)
+  const raw = JSON.parse(await readFile(source('desertSandAi.trackforge.json'), 'utf8'))
+  const track = { ...(raw.track ?? raw), id: 'my-cup-track', origin: 'local', creator: { id: 'local-creator', name: 'Driver' } }
+  const result = await prepareOwnedCupTrack(JSON.stringify(track), track.id)
+  expect(result).toMatchObject({ name: expect.any(String), preview: { points: expect.any(Array) } })
+  expect(await validatePublication(result?.content)).toMatchObject({ valid: true })
+  expect(await prepareOwnedCupTrack(JSON.stringify(track), 'other-key')).toBeUndefined()
+  expect(await prepareOwnedCupTrack(JSON.stringify({ ...track, origin: 'imported' }), track.id)).toBeUndefined()
+  expect(await prepareOwnedCupTrack(JSON.stringify({ ...track, points: [] }), track.id)).toBeUndefined()
+})

@@ -89,105 +89,148 @@ function showSelection(summary: HTMLElement, selected?: Selected) {
   summary.replaceChildren(...itemNodes(selected.item))
 }
 
+interface PickerContext {
+  fields: ReturnType<typeof pickerFields>
+  state: PickerState
+  request: CupTrackRequest
+  changed: () => void
+  selected: () => void
+  mine: HTMLButtonElement
+  community: HTMLButtonElement
+  prev: HTMLButtonElement
+  next: HTMLButtonElement
+}
+
+function syncControls({ fields, state, mine, community, prev, next }: PickerContext) {
+  const { sort, search, submit, results, summary } = fields
+  const disabled = state.busy || state.selecting
+  mine.setAttribute('aria-pressed', String(state.source === 'mine'))
+  community.setAttribute('aria-pressed', String(state.source === 'community'))
+  sort.hidden = state.source !== 'community'
+  for (const control of [mine, community, search, sort, submit]) control.disabled = disabled
+  prev.disabled = disabled || state.loading || !state.history.length
+  next.disabled = disabled || state.loading || !state.cursor
+  for (const control of results.querySelectorAll('button')) control.disabled = disabled || state.loading
+  summary.setAttribute('aria-disabled', String(state.busy))
+}
+
+function switchSource(context: PickerContext, source: Source) {
+  const { state, fields } = context
+  if (state.busy || state.selecting || state.source === source) return
+  state.source = source
+  fields.search.value = ''
+  void loadPage(context)
+}
+
+type PageDirection = 'reset' | 'next' | 'previous'
+
+function applyPage(context: PickerContext, page: ReturnType<typeof decodePage>, cursor: string | undefined, direction: PageDirection, query: string) {
+  const { state, fields: { results, status } } = context
+  if (direction === 'reset') state.history = []
+  if (direction === 'next') state.history.push(state.currentPage)
+  if (direction === 'previous') state.history.pop()
+  state.currentPage = cursor
+  state.cursor = page.cursor
+  state.query = query
+  results.replaceChildren(...page.items.map(item => trackButton(context, item)))
+  status.textContent = page.items.length ? `${page.items.length} tracks on this page` :
+    page.cursor ? 'No matching tracks on this page. Continue to the next page.' : 'No matching tracks on this page.'
+}
+
+async function loadPage(context: PickerContext, cursor?: string, direction: PageDirection = 'reset') {
+  const { state, fields: { search, sort, status, results }, request } = context
+  if (state.busy || state.selecting) return
+  const ticket = ++state.sequence
+  state.loading = true
+  const q = direction === 'reset' ? search.value.trim() : state.query
+  status.textContent = 'Loading tracks…'
+  syncControls(context)
+  try {
+    const page = decodePage(await request({ action: 'track-list', source: state.source, q,
+      ...(cursor ? { cursor } : {}), ...(state.source === 'community' ? { sort: sort.value } : {}) }))
+    if (ticket === state.sequence) applyPage(context, page, cursor, direction, q)
+  } catch (error) {
+    if (ticket !== state.sequence) return
+    results.replaceChildren()
+    state.cursor = undefined
+    state.history = []
+    status.textContent = error instanceof Error ? error.message : 'Track catalog unavailable. Search to retry.'
+  } finally {
+    if (ticket === state.sequence) { state.loading = false; syncControls(context) }
+  }
+}
+
+function trackButton(context: PickerContext, item: Item) {
+  const control = button('', 'admin-cup-track-select', () => { void chooseTrack(context, item) }, 'tf-menu-action admin-cup-track-option')
+  control.append(...itemNodes(item))
+  return control
+}
+
+async function chooseTrack(context: PickerContext, item: Item) {
+  const { state, fields: { root, summary, status }, request, changed, selected } = context
+  if (state.busy || state.selecting || state.loading) return
+  const ticket = ++state.sequence
+  state.selecting = true
+  changed()
+  status.textContent = 'Validating selected track…'
+  syncControls(context)
+  try {
+    const choice = selectionFrom(await request({ action: 'track-select', source: state.source, id: item.id, key: item.key }), item)
+    if (ticket !== state.sequence) return
+    state.selected = choice
+    showSelection(summary, choice)
+    selected()
+    changed()
+    root.open = false
+    status.textContent = 'Race-ready track selected.'
+  } catch (error) {
+    if (ticket === state.sequence) status.textContent = error instanceof Error ? error.message : 'Track selection failed.'
+  } finally {
+    if (ticket === state.sequence) { state.selecting = false; syncControls(context) }
+  }
+}
+
+function clearSelection(context: PickerContext) {
+  const { state, fields: { summary, results, status } } = context
+  state.sequence++
+  state.selected = undefined
+  state.selecting = false
+  state.loading = false
+  state.cursor = undefined
+  state.currentPage = undefined
+  state.history = []
+  results.replaceChildren()
+  status.textContent = ''
+  showSelection(summary)
+  syncControls(context)
+}
+
 export function createCupTrackPicker(request: CupTrackRequest, changed: () => void, selected: () => void) {
   const fields = pickerFields()
-  const { root, summary, tabs, form, search, sort, submit, status, results, pages } = fields
+  const { root, summary, tabs, form, sort, results, pages } = fields
   const state: PickerState = { source: 'mine', busy: false, selecting: false, loading: false, sequence: 0, history: [], query: '' }
-  const mine = button('My Tracks', 'admin-cup-track-mine', () => switchSource('mine'), 'tf-menu-action')
-  const community = button('Community', 'admin-cup-track-community', () => switchSource('community'), 'tf-menu-action')
-  tabs.append(mine, community)
+  const mine = button('My Tracks', 'admin-cup-track-mine', () => switchSource(context, 'mine'), 'tf-menu-action')
+  const community = button('Community', 'admin-cup-track-community', () => switchSource(context, 'community'), 'tf-menu-action')
   const prev = button('Previous', 'admin-cup-track-previous', () => {
-    if (state.history.length) void load(state.history.at(-1), 'previous')
+    if (state.history.length) void loadPage(context, state.history.at(-1), 'previous')
   }, 'tf-menu-action')
   const next = button('Next', 'admin-cup-track-next', () => {
-    if (state.cursor) void load(state.cursor, 'next')
+    if (state.cursor) void loadPage(context, state.cursor, 'next')
   }, 'tf-menu-action')
+  const context: PickerContext = { fields, state, request, changed, selected, mine, community, prev, next }
+  tabs.append(mine, community)
   pages.append(prev, next)
-  function syncControls() {
-    const disabled = state.busy || state.selecting
-    mine.setAttribute('aria-pressed', String(state.source === 'mine'))
-    community.setAttribute('aria-pressed', String(state.source === 'community'))
-    sort.hidden = state.source !== 'community'
-    for (const control of [mine, community, search, sort, submit]) control.disabled = disabled
-    prev.disabled = disabled || state.loading || !state.history.length
-    next.disabled = disabled || state.loading || !state.cursor
-    for (const control of results.querySelectorAll('button')) control.disabled = disabled || state.loading
-    summary.setAttribute('aria-disabled', String(state.busy))
-  }
-  function switchSource(source: Source) {
-    if (state.busy || state.selecting || state.source === source) return
-    state.source = source
-    search.value = ''
-    void load(undefined, 'reset')
-  }
-  async function load(cursor?: string, direction: 'reset' | 'next' | 'previous' = 'reset') {
-    if (state.busy || state.selecting) return
-    const ticket = ++state.sequence
-    state.loading = true
-    const q = direction === 'reset' ? search.value.trim() : state.query
-    status.textContent = 'Loading tracks…'
-    syncControls()
-    try {
-      const page = decodePage(await request({ action: 'track-list', source: state.source, q,
-        ...(cursor ? { cursor } : {}), ...(state.source === 'community' ? { sort: sort.value } : {}) }))
-      if (ticket !== state.sequence) return
-      if (direction === 'reset') state.history = []
-      if (direction === 'next') state.history.push(state.currentPage)
-      if (direction === 'previous') state.history.pop()
-      state.currentPage = cursor
-      state.cursor = page.cursor
-      state.query = q
-      results.replaceChildren(...page.items.map(item => trackButton(item)))
-      status.textContent = page.items.length ? `${page.items.length} tracks on this page` :
-        page.cursor ? 'No matching tracks on this page. Continue to the next page.' : 'No matching tracks on this page.'
-    } catch (error) {
-      if (ticket !== state.sequence) return
-      results.replaceChildren()
-      state.cursor = undefined
-      state.history = []
-      status.textContent = error instanceof Error ? error.message : 'Track catalog unavailable. Search to retry.'
-    } finally {
-      if (ticket === state.sequence) { state.loading = false; syncControls() }
-    }
-  }
-  function trackButton(item: Item) {
-    const control = button('', 'admin-cup-track-select', () => { void choose(item) }, 'tf-menu-action admin-cup-track-option')
-    control.append(...itemNodes(item))
-    return control
-  }
-  async function choose(item: Item) {
-    if (state.busy || state.selecting || state.loading) return
-    const ticket = ++state.sequence
-    state.selecting = true
-    changed()
-    status.textContent = 'Validating selected track…'
-    syncControls()
-    try {
-      const choice = selectionFrom(await request({ action: 'track-select', source: state.source, id: item.id, key: item.key }), item)
-      if (ticket !== state.sequence) return
-      state.selected = choice
-      showSelection(summary, choice)
-      selected()
-      changed()
-      root.open = false
-      status.textContent = 'Race-ready track selected.'
-    } catch (error) {
-      if (ticket === state.sequence) status.textContent = error instanceof Error ? error.message : 'Track selection failed.'
-    } finally {
-      if (ticket === state.sequence) { state.selecting = false; syncControls() }
-    }
-  }
-  form.addEventListener('submit', event => { event.preventDefault(); void load() })
-  sort.addEventListener('change', () => { void load() })
+  form.addEventListener('submit', event => { event.preventDefault(); void loadPage(context) })
+  sort.addEventListener('change', () => { void loadPage(context) })
   summary.addEventListener('click', event => { if (state.busy) event.preventDefault() })
   root.addEventListener('toggle', () => {
-    if (root.open && !state.loading && !state.selecting && !results.childElementCount) void load()
+    if (root.open && !state.loading && !state.selecting && !results.childElementCount) void loadPage(context)
   })
-  syncControls()
+  syncControls(context)
   return {
     root, content: () => state.selected?.content, pending: () => state.selecting,
-    clear() { state.sequence++; state.selected = undefined; state.selecting = false; state.loading = false; showSelection(summary); syncControls() },
+    clear: () => clearSelection(context),
     dispose() { state.sequence++ },
-    setBusy(value: boolean) { state.busy = value; if (value) root.open = false; syncControls() },
+    setBusy(value: boolean) { state.busy = value; if (value) root.open = false; syncControls(context) },
   }
 }

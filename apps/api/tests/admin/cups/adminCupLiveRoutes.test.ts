@@ -5,10 +5,12 @@ import { adminCupDraftHandler } from '../../../src/admin/cups/adminCupDraftRoute
 import { adminPublicationReadiness, mutateCupPublication } from '../../../src/admin/cups/adminCupPublicationActions.js'
 import { initializeAutomaticCup } from '../../../src/cups/automaticCupSchedule.js'
 import { HttpError } from '../../../src/http/http.js'
+import { cupTrackCatalog } from '../../../src/admin/cups/adminCupTrackCatalog.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://admin.example', authorizeModerator: vi.fn() }))
 vi.mock('../../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
+vi.mock('../../../src/admin/cups/adminCupTrackCatalog.js', () => ({ cupTrackCatalog: vi.fn() }))
 vi.mock('../../../src/cups/automaticCupSchedule.js', () => ({ initializeAutomaticCup: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublicationActions.js', () => ({ adminPublicationReadiness: vi.fn(), mutateCupPublication: vi.fn() }))
 
@@ -40,4 +42,17 @@ it('dispatches exact owner publish and cancel commands and propagates conditiona
   expect((await adminCupDraftHandler(request(cancellation), context)).status).toBe(409)
   expect(mutateCupPublication).toHaveBeenNthCalledWith(1, expect.anything(), publication)
   expect(mutateCupPublication).toHaveBeenNthCalledWith(2, expect.anything(), cancellation)
+})
+
+
+it('keeps both catalog actions inside the owner-only draft authorization boundary', async () => {
+  const list = { action: 'track-list', source: 'mine' }
+  const select = { action: 'track-select', source: 'community', id: 'a'.repeat(64), key: 'b'.repeat(64) }
+  vi.mocked(cupTrackCatalog).mockResolvedValue({ items: [] })
+  expect((await adminCupDraftHandler(request(list, 'https://other.example'), context)).status).toBe(403)
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Administrator access required.'))
+  expect((await adminCupDraftHandler(request(select), context)).status).toBe(403)
+  expect(cupTrackCatalog).not.toHaveBeenCalled()
+  expect((await adminCupDraftHandler(request(list), context)).status).toBe(200)
+  expect(cupTrackCatalog).toHaveBeenCalledWith(expect.anything(), list, context)
 })

@@ -95,12 +95,9 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   historySection.append(element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
     if (state.busy || !current()) return
-    if (lineup.hasFrozen()) {
-      lineup.reset()
-      delete composer.eventId.dataset.reused
-      composer.eventId.value = cupEventId(title.value, createCupEventIdSuffix())
-    }
+    if (lineup.hasFrozen()) lineup.reset()
     date.value = value
+    composer.resetEventId()
     resetReview()
     navigation.show(0)
     wizard.show(0, false)
@@ -209,11 +206,17 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   const save = button('Confirm & save private draft', 'admin-cup-save', () => { void actions.save() }, 'tf-menu-action tf-menu-action--primary')
   save.hidden = true
   for (const control of controls) control.addEventListener('change', resetReview)
-  const suffix = createCupEventIdSuffix()
-  title.addEventListener('input', () => {
-    if (eventId.dataset.reused !== 'true') eventId.value = cupEventId(title.value, suffix)
-    resetReview()
-  })
+  let suffix = createCupEventIdSuffix()
+  function syncEventId() {
+    if (eventId.dataset.reused !== 'true') eventId.value = cupEventId(title.value, date.value ? `${date.value}-${suffix}` : suffix)
+  }
+  function resetEventId() {
+    delete eventId.dataset.reused
+    suffix = createCupEventIdSuffix()
+    syncEventId()
+  }
+  title.addEventListener('input', () => { syncEventId(); resetReview() })
+  date.addEventListener('change', syncEventId)
   car.addEventListener('change', updateSkins)
   skin.addEventListener('change', () => { rank.disabled = !skin.value })
   updateSkins()
@@ -232,7 +235,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
       content: [preview, review, save] },
   ])
   form.append(wizard.root)
-  return { ...fields, controls, preview, save, resetReview, lineup, wizard }
+  return { ...fields, controls, preview, save, resetReview, resetEventId, lineup, wizard }
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
