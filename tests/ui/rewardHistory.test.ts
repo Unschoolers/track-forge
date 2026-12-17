@@ -91,3 +91,29 @@ it('refreshes the same history view and selected filter with new authoritative s
   expect(progression).toHaveBeenCalledTimes(2)
   dispose()
 })
+
+
+it('keeps shared receipt failure and retry visible when filtering collectibles', async () => {
+  const paint = vi.fn(async (): Promise<PaintHistoryPage> => ({ items: [] }))
+  const progression = vi.fn<() => Promise<ProgressionHistory>>()
+    .mockRejectedValueOnce(new Error('Reward receipts temporarily unavailable'))
+    .mockResolvedValueOnce({ races: [], cups: [], legacyCupGrants: [
+      { week: PODIUM_CUP_START, outfitId: weeklyCup(PODIUM_CUP_START).reward, at: 500 },
+    ] })
+  const { root, dispose } = createRewardHistory({ paint, progression, snapshot }, vi.fn(), 'Back')
+  const filter = (id: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="reward-history-filter-${id}"]`))
+  filter('collectibles').click()
+  const retry = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="reward-history-retry"]'))
+  await vi.waitFor(() => expect(retry.closest('[hidden]')).toBeNull())
+  expect(root.textContent).toContain('Reward receipts temporarily unavailable')
+  filter('paint').click()
+  expect(retry.closest('[hidden]')).not.toBeNull()
+  filter('collectibles').click()
+  retry.click()
+  await vi.waitFor(() => expect(root.querySelector('[data-reward-id^="legacy-cup:"]')).not.toBeNull())
+  expect(retry.hidden).toBe(true)
+  expect(filter('collectibles').getAttribute('aria-pressed')).toBe('true')
+  expect(progression).toHaveBeenCalledTimes(2)
+  expect(paint).toHaveBeenCalledOnce()
+  dispose()
+})
