@@ -81,6 +81,12 @@ export function cupDraftRevision(definition: CupDraft['definition'], tracks: rea
   return hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
 }
 
+function draftScoring(value: unknown) {
+  if (value === undefined) return {}
+  if (value !== VERIFIED_CUP_SCORING) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
+  return { scoring: VERIFIED_CUP_SCORING }
+}
+
 export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication, activeReplacement = false): Promise<CupDraft> {
   const body = object(input)
   enforceDraftByteLimit(body, 'Cup draft exceeds the combined 1.5 MB upload limit.')
@@ -95,12 +101,10 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   const extraReward = reward(body.extraReward, car)
   const { tracks: exports, settings } = draftRounds(body)
   // Reject occupied dates and IDs before expensive track validation.
-  if (body.scoring !== undefined && body.scoring !== VERIFIED_CUP_SCORING)
-    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
   const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
     trackIds: exports.map((_, index) => `official-draft-${index + 1}`),
     ...(settings ? { roundSettings: settings } : {}),
-    ...(body.scoring === VERIFIED_CUP_SCORING ? { scoring: VERIFIED_CUP_SCORING } : {}),
+    ...draftScoring(body.scoring),
     ...(extraReward ? { extraReward } : {}) }
   try { compileWeeklyEvents([...WEEKLY_EVENTS.filter(event => !replacingCurrent || event.date !== date), candidate]) }
   catch (error) { throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
