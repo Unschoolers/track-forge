@@ -13,6 +13,7 @@ import './cupCalendar.css'
 const labels = {
   legacy: 'Active · bundled',
   automatic: 'Automatic rotation',
+  unpublished: 'Awaiting publication',
   open: 'Scheduled · editable',
   locked: 'Results locked',
   closed: 'Closed',
@@ -42,13 +43,14 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   appendVerification(card, slot.verification)
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
-  if ((admission === 'open' && !slot.verification) || (!active && admission === 'automatic')) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
+  if (admission === 'unpublished') card.append(element('p', 'admin-muted', 'Forecast only. Competition is not published.'))
+  if ((admission === 'open' && !slot.verification) || (!active && (admission === 'automatic' || admission === 'unpublished'))) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
   if (cancel) card.append(button('Cancel scheduled Cup', 'admin-cup-cancel', cancel, 'tf-menu-action button-danger'))
   return card
 }
 
 function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, unknown>) => void) | undefined): HTMLElement | undefined {
-  if (!apply || slot.admission === 'legacy' || slot.admission === 'automatic') return
+  if (!apply || slot.admission === 'legacy' || slot.admission === 'automatic' || slot.admission === 'unpublished') return
   const configuration = slot.configuration
   const expectedTitle = cupDisplayTitle(configuration)
   const details = element('details')
