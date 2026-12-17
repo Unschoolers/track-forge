@@ -93,10 +93,17 @@ it('reports the dedicated cutover blocker without demanding historical Strong co
   expect(verifiedCupStorageReady).not.toHaveBeenCalled()
 })
 
-it('enables owner readiness only when dedicated rehearsal evidence exists', async () => {
+it('enables owner readiness only when both dedicated rehearsal evidence and verified release exist', async () => {
   const dedicated = { ...snapshot, week: WEEKLY_CUP_START + 28, scoring: VERIFIED_CUP_SCORING }
   vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, configuration: { ...preview.configuration, snapshot: dedicated } })
-  vi.mocked(readDedicatedCupCutover).mockResolvedValueOnce({} as NonNullable<Awaited<ReturnType<typeof readDedicatedCupCutover>>>)
-  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: true, publicationAvailable: true })
+  const evidence = {} as NonNullable<Awaited<ReturnType<typeof readDedicatedCupCutover>>>
+  vi.mocked(readDedicatedCupCutover).mockResolvedValue(evidence)
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: true, publicationAvailable: false, releasePolicy: null })
+  for (const contract of ['ADVANCE', 'CALENDAR', 'ROUND_RULES', 'VERIFIED']) {
+    vi.stubEnv(`TRACKFORGE_CUP_${contract}_GITHUB_BUILD`, policy.github)
+    vi.stubEnv(`TRACKFORGE_CUP_${contract}_PLAY_BUILD`, policy.play)
+  }
+  vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, configuration: { ...preview.configuration, snapshot: dedicated } })
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: true, publicationAvailable: true, releasePolicy: policy })
   expect(verifiedCupStorageReady).not.toHaveBeenCalled()
 })
