@@ -4,7 +4,7 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { isCarId, type CarId } from '../../../../src/domain/carId.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { isDigest } from '../tracks/trackBackup.js'
-import { type ScoreAddress } from './cupBoardIdentity.js'
+import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
 export { verifiedCupScoreAddress } from './cupBoardIdentity.js'
 import { isRetiredCupScore, UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
