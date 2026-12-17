@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { awardOutfit } from '@/domain/progression/racerCards'
 import { WEEKLY_CUP_XP_START } from '@/domain/progression/weeklyCupXp'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
@@ -20,7 +21,7 @@ it('shows a single card per earned Cup and does not duplicate its avatar entitle
     ownedOutfits: [outfit, `${card.car}:podium-racer`, 'blue:seasonal-foo'],
     avatarRewards: [{ outfitId: outfit, label: 'Cup avatar', rarity: 'Legendary' },
       { outfitId: 'blue:seasonal-foo', label: 'Seasonal racer', rarity: 'Rare' }], vintageSkin: 'owned' })
-  expect(rows.map(row => row.id)).toEqual([`card:${card.week}`, 'outfit:blue:seasonal-foo', 'skin:vintage-1920'])
+  expect(rows.map(row => row.id)).toEqual([`card:${card.week}`, 'outfit:blue:seasonal-foo', `skin:${VINTAGE_SKIN_ID}`])
   expect(rows[0]?.title).toContain('Legendary')
   expect(rows[0]?.detail).toContain('World #1')
   expect(rows[1]?.title).toContain('Rare avatar')
@@ -38,7 +39,7 @@ it('filters paint, collectibles and confirmed progression independently without 
     cups: [{ week: WEEKLY_CUP_XP_START, xp: 750, settled: true }],
   }))
   const { root, dispose } = createRewardHistory({ paint, progression, snapshot }, vi.fn(), 'Back to racers')
-  await vi.waitFor(() => expect(root.textContent).toContain('+120 XP · +1 stars'))
+  await vi.waitFor(() => expect(root.textContent).toContain('+120 XP · +1 star'))
   expect(root.textContent).toContain('Silver +1')
   expect(root.textContent).toContain('+750 XP')
   expect(root.textContent).toContain('Final total')
