@@ -23,7 +23,10 @@ function closeObservedGate(current: CupLifecycle, identity: CupClosingIdentity, 
       throw new Error('Invalid committed Cup closure.')
     return current
   }
-  return beginCupFinalization(reapUnstartedCupWriters(current, now), identity, now)
+  const fresh = reapUnstartedCupWriters(current, now)
+  if (fresh.writers.some(writer => writer.week === identity.week && writer.purpose === 'schedule'))
+    throw new CupFinalizingError()
+  return beginCupFinalization(fresh, identity, now)
 }
 
 function readyToFreeze(state: CupLifecycle, identity: CupClosingIdentity): boolean {
