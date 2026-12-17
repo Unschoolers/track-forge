@@ -22,7 +22,7 @@ describe('technical player details', () => {
       await vi.waitFor(() => expect(seasonal.textContent).toContain('season-one'))
       toggle.click()
       expect(toggle.checked).toBe(true)
-      expect(panel.querySelectorAll('[data-inactive]:not([hidden])')).toHaveLength(10)
+      expect(panel.querySelectorAll('[data-inactive]:not([hidden])')).toHaveLength(11)
       expect(panel.querySelector('[data-detail="Seasonal progress"]')).toBe(seasonal)
       expect(seasonal.open).toBe(true)
       toggle.click()
