@@ -13,7 +13,7 @@ import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
 import { readCupProofAdmission } from './cupProofAdmissionStore.js'
 import { readVerifiedCupRoundGhost } from './cupVerifiedRoundStore.js'
 import { validCupRoundReceipt } from './cupProofVerification.js'
-import { sameCupRoundReceipt, type VerifiedCupScore } from './cupVerifiedScore.js'
+import { sameCupRoundReceipt, verifiedCupRoundTimeMs, type VerifiedCupScore } from './cupVerifiedScore.js'
 
 type Leader = VerifiedCupScore & CupContent & { readonly leaderboardId: string; readonly userId: string }
 interface LeaderRequest {
@@ -23,7 +23,7 @@ interface LeaderRequest {
   readonly expectedProjectionId?: string
 }
 
-function validLeader(row: Leader, configuration: WeeklyCupConfiguration): boolean {
+function validLeaderIdentity(row: Leader, configuration: WeeklyCupConfiguration): boolean {
   const cup = configuration.snapshot
   if (row.kind !== 'casual-cup-best' || !row._etag || !isDigest(row.projectionId) ||
       row.revision !== configuration.revision || row.car !== cup.car ||
@@ -31,9 +31,12 @@ function validLeader(row: Leader, configuration: WeeklyCupConfiguration): boolea
       !validCupName(row.name) || row.points !== cup.trackIds.length * 10 ||
       !Array.isArray(row.rounds) || row.rounds.length !== cup.trackIds.length) return false
   const address = verifiedCupScoreAddress(row.userId, cup.week)
-  return address.id === row.id && address.leaderboardId === row.leaderboardId &&
-    row.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt)) &&
-    row.timeMs === row.rounds.reduce((sum, entry) => sum + Math.max(1, Math.round(entry.receipt.timeMicros / 1000)), 0)
+  return address.id === row.id && address.leaderboardId === row.leaderboardId
+}
+
+function validLeader(row: Leader, configuration: WeeklyCupConfiguration): boolean {
+  return validLeaderIdentity(row, configuration) && row.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt)) &&
+    row.timeMs === row.rounds.reduce((sum, entry) => sum + verifiedCupRoundTimeMs(entry.receipt.timeMicros), 0)
 }
 
 async function hidden(config: ApiConfig, viewer: string, row: Leader): Promise<boolean> {
