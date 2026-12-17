@@ -30,6 +30,7 @@ interface Run {
 }
 type Presentation = NonNullable<AppSnapshot['cupPractice']>
 type Begin = 'continue' | 'restart' | 'abandon'
+type EntryCommand = Extract<AppCommand, { type: 'prepare-weekly-cup' | 'start-weekly-cup' | 'restart-verified-cup' | 'abandon-verified-cup' }>
 const pending = (attempt: OfficialAttempt) => ['pending', 'staged', 'finalizing'].includes(attempt.status)
 
 export class OfficialCupFlow {
@@ -46,27 +47,42 @@ export class OfficialCupFlow {
     this.run = undefined
   }
   dispatch(command: AppCommand): boolean {
-    if (command.type === 'prepare-weekly-cup' || command.type === 'start-weekly-cup' ||
-        command.type === 'restart-verified-cup' || command.type === 'abandon-verified-cup') {
-      const menu = this.state.weeklyCupMenu
-      if (menu?.status !== 'ready' || menu.week !== command.week || !isVerifiedCup(menu.configuration.snapshot)) return false
-      const action = command.type === 'restart-verified-cup' ? 'restart' : command.type === 'abandon-verified-cup' ? 'abandon' : 'continue'
-      const expectedId = 'attemptId' in command ? command.attemptId : undefined
-      if (!this.run) void this.begin(menu.configuration, action, expectedId)
-      return true
+    switch (command.type) {
+      case 'prepare-weekly-cup':
+      case 'start-weekly-cup':
+      case 'restart-verified-cup':
+      case 'abandon-verified-cup':
+        return this.dispatchEntry(command)
+      default:
+        return this.run ? this.dispatchRun(this.run, command) : false
     }
-    if (!this.run) return false
-    if (command.type === 'go-home' || command.type === 'close-overlay' || command.type === 'abandon-race') {
-      this.leave()
-      return true
+  }
+  private dispatchEntry(command: EntryCommand): boolean {
+    const menu = this.state.weeklyCupMenu
+    if (menu?.status !== 'ready' || menu.week !== command.week || !isVerifiedCup(menu.configuration.snapshot)) return false
+    const action = command.type === 'restart-verified-cup' ? 'restart' : command.type === 'abandon-verified-cup' ? 'abandon' : 'continue'
+    const expectedId = 'attemptId' in command ? command.attemptId : undefined
+    if (!this.run) void this.begin(menu.configuration, action, expectedId)
+    return true
+  }
+  private dispatchRun(run: Run, command: AppCommand): boolean {
+    switch (command.type) {
+      case 'go-home':
+      case 'close-overlay':
+      case 'abandon-race':
+        this.leave()
+        return true
+      case 'restart-race':
+        if (this.state.overlay.type === 'pause') void this.restartPaused(run)
+        else void this.advance(run, true)
+        return true
+      case 'next-cup-practice':
+        void this.advance(run, false)
+        return true
+      case 'pause-race': return false
+      case 'resume-race': return run.busy
+      default: return true
     }
-    if (command.type === 'next-cup-practice' || command.type === 'restart-race') {
-      if (command.type === 'restart-race' && this.state.overlay.type === 'pause') void this.restartPaused(this.run)
-      else void this.advance(this.run, command.type === 'restart-race')
-      return true
-    }
-    if (this.run.busy && command.type === 'resume-race') return true
-    return !['pause-race', 'resume-race'].includes(command.type)
   }
   private async request(run: Run, action: string, fields: Record<string, unknown> = {}): Promise<OfficialAttempt | null> {
     return decodeOfficialAttempt(await this.requestPayload(run, action, fields), run.configuration)
@@ -229,7 +245,7 @@ export class OfficialCupFlow {
         const fresh = await this.request(run, 'read')
         notice = this.reconcileFailedTape(run, fresh, ticket) ?? notice
       } catch (readError) {
-        notice = message + ' · Could not confirm server state: ' + (readError instanceof Error ? readError.message : 'Unavailable')
+        notice = `${message} · Could not confirm server state: ${readError instanceof Error ? readError.message : 'Unavailable'}`
       }
     }
     if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry', round), notice })
@@ -239,16 +255,24 @@ export class OfficialCupFlow {
     if (!this.current(run)) { this.leave('Verified Cup account changed.'); return }
     if (run.busy || this.state.overlay.type !== 'results') return
     run.busy = true
-    try {
-      if (retry && !run.raw) { if (run.attempt?.remainingRestarts) await this.nextRound(run); return }
-      if (this.state.cupPractice?.status === 'complete') { await this.nextRound(run); return }
-      if (!run.raw || !run.ticket) return
-      await this.submitRound(run, run.ticket, run.raw)
-    } catch (error) {
-      if (this.current(run) && !run.raw) this.failed(run, error)
-      else if (this.current(run)) await this.recoverSubmissionFailure(run, error)
-      if (!this.current(run) && this.run === run) this.leave('Verified Cup account changed.')
-    } finally { run.busy = false }
+    try { await this.advanceRound(run, retry) }
+    catch (error) { await this.handleAdvanceFailure(run, error) }
+    finally { run.busy = false }
+  }
+  private async advanceRound(run: Run, retry: boolean): Promise<void> {
+    if (retry && !run.raw) {
+      if (run.attempt?.remainingRestarts) await this.nextRound(run)
+      return
+    }
+    if (this.state.cupPractice?.status === 'complete') { await this.nextRound(run); return }
+    if (run.raw && run.ticket) await this.submitRound(run, run.ticket, run.raw)
+  }
+  private async handleAdvanceFailure(run: Run, error: unknown): Promise<void> {
+    if (this.current(run)) {
+      if (run.raw) await this.recoverSubmissionFailure(run, error)
+      else this.failed(run, error)
+    }
+    if (!this.current(run) && this.run === run) this.leave('Verified Cup account changed.')
   }
   private async submitRound(run: Run, ticket: RankedRaceSession, raw: string): Promise<void> {
     const round = (ticket.setup.cup?.roundIndex ?? 0) + 1
