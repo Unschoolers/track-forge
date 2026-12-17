@@ -89,7 +89,9 @@ export function createCupPracticePicker(state: AppSnapshot, actions: PickerActio
 type PracticePresentation = NonNullable<AppSnapshot['cupPractice']>
 function practiceTime(practice: PracticePresentation, result: RaceResult): string {
   if (practice.verifiedTimeMicros !== undefined) return formatRaceTime(practice.verifiedTimeMicros / 1_000_000)
-  return result.playerTime === null ? 'Round not completed' : formatRaceTime(result.playerTime)
+  if (result.playerTime === null) return 'Round not completed'
+  const time = formatRaceTime(result.playerTime)
+  return practice.competitive ? `Provisional · ${time}` : time
 }
 
 function practiceStatus(practice: PracticePresentation, notice: AppSnapshot['notice']): string {
@@ -116,6 +118,7 @@ export function createCupPracticeResults(state: AppSnapshot, result: RaceResult,
   frame.body.append(element('p', 'cup-format-note', result.trackName),
     element('h3', '', practiceTime(practice, result)),
     element('p', 'cup-format-note', practice.competitive ? 'Only server-verified results count toward your Cup best and rewards.' : 'No ranked result, XP, record or reward saved.'))
+  if (practice.competitive) frame.body.append(element('p', 'cup-format-note', `${practice.remainingRestarts ?? 0} restarts remaining in this Cup`))
   const status = element('p', '', practiceStatus(practice, state.notice))
   status.setAttribute('role', 'status')
   frame.body.append(status)
@@ -123,8 +126,11 @@ export function createCupPracticeResults(state: AppSnapshot, result: RaceResult,
   const done = practice.status === 'complete' && !nextCertifiedRound
   const finish = done && practice.certifying ? actions.next : actions.exit
   frame.footer.append(button(done ? 'Done' : practice.competitive ? 'Back to Cup' : 'Exit practice', 'exit-cup-practice', finish, 'tf-menu-action'))
-  if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready'))
-    frame.footer.append(button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action'))
+  if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready')) {
+    const retry = button(practice.competitive ? 'Restart round' : 'Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action')
+    retry.disabled = Boolean(practice.competitive && !practice.remainingRestarts)
+    frame.footer.append(retry)
+  }
   if (practice.status === 'ready') frame.footer.append(button(practiceNextLabel(practice),
     'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
   if (nextCertifiedRound) frame.footer.append(button('Next round', 'next-cup-practice', actions.next, 'tf-menu-action tf-menu-action--primary'))
