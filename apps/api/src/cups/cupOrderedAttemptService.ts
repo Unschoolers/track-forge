@@ -10,7 +10,7 @@ import { readCupManifest } from './weeklyCupManifestStore.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { issueOrderedCupSession, newOrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
-import { changeOrderedCupAttempt, commitOrderedCupOutcome, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
+import { changeOrderedCupAttempt, commitOrderedCupOutcome, readOrderedCupAttempt, restartCompletedCupAttempt } from './cupOrderedAttemptStore.js'
 import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { projectCompletedVerifiedAttempt } from './cupVerifiedScoreProjection.js'
 import { admitStagedCupProof } from './cupProofGate.js'
@@ -84,4 +84,14 @@ export async function resumeOfficialCupRound(config: ApiConfig, ref: OrderedAtte
     return updated
   }
   return (await readOrderedCupAttempt(config, ref))?.row
+}
+
+
+/** Explicit restart of a completed generation, never a client-created attempt. */
+export async function restartOfficialCup(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string, clock = Date.now) {
+  return restartCompletedCupAttempt(config, ref, expectedId, async () => {
+    const selection = await activeSelection(config, ref.week, clock())
+    const version = await physicsVersion()
+    return createAttempt(config, ref, selection, version, clock())
+  }, clock)
 }
