@@ -50,3 +50,24 @@ export async function retireOfficialCupAttempt(config: ApiConfig, ref: OrderedAt
     return current.retirementComplete ? current : { ...current, retirementComplete: true }
   })
 }
+
+
+/** The deletion sweep must also process already-withdrawn attempts. The owner
+ * erasure flag fences reward writes before the board entitlement is removed. */
+export async function eraseOfficialCupAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<OrderedCupAttempt | undefined> {
+  const observed = (await readOrderedCupAttempt(config, ref))?.row
+  if (!observed || observed.erasureComplete) return observed
+  await requireRetirableManifest(config, observed)
+  await changeOrderedCupAttempt(config, ref, async current => {
+    if (!current || current.attempt.id !== observed.attempt.id) throw new Error('Cup attempt changed during erasure.')
+    return current.erasing ? current : { ...current, retired: true, erasing: true }
+  })
+  const retired = await retireOfficialCupAttempt(config, ref)
+  if (!retired?.retirementComplete || !retired.erasing) throw new Error('Cup erasure retirement is incomplete.')
+  await retireVerifiedCupScore(config, retired.userId, retired.attempt.week, retired.attempt.revision, true)
+  return changeOrderedCupAttempt(config, ref, async current => {
+    if (!current?.erasing || !current.retirementComplete || current.attempt.id !== retired.attempt.id)
+      throw new Error('Cup erasure changed before completion.')
+    return current.erasureComplete ? current : { ...current, erasureComplete: true }
+  })
+}
