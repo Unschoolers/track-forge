@@ -11,7 +11,7 @@ import { purgeFriendStep } from '../social/friendRepository.js'
 import { isWeeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
 import { weeklyBoardPartition } from '../cups/cupPodium.js'
 import { activeCupWeek } from '../cups/cupEffectiveSchedule.js'
-import { retireOfficialCupAttempt } from '../cups/cupOrderedAttemptRetirement.js'
+import { eraseOfficialCupAttempt } from '../cups/cupOrderedAttemptRetirement.js'
 import { orderedCupAttemptId } from '../cups/cupOrderedAttempt.js'
 import { withCupScoreWriter } from '../cups/cupScoreWriter.js'
 
@@ -104,15 +104,15 @@ async function purgeSessions(context: PurgeContext): Promise<boolean> {
  * preserve existing deletion checkpoint stage numbers. */
 async function purgeOfficialCupAttempts(context: PurgeContext): Promise<boolean> {
   const { config, players, userId, budget } = context
-  const read = () => query(players, 'c.userId = @user AND c.kind = @kind AND NOT IS_DEFINED(c.retirementComplete)', [
+  const read = () => query(players, 'c.userId = @user AND c.kind = @kind AND NOT IS_DEFINED(c.erasureComplete)', [
     { name: '@user', value: userId }, { name: '@kind', value: 'official-cup-attempt' },
   ], { partitionKey: userId, maxItemCount: PAGE_SIZE, consistencyLevel: 'Strong' })
   return drainPages(budget, read, async row => {
     const week = Number(row.id.split(':').at(-1))
     if (row.userId !== userId || row.kind !== 'official-cup-attempt' || !isWeeklyCupId(week) || row.id !== orderedCupAttemptId(week))
       throw new Error('Invalid account Cup attempt.')
-    const retired = await retireOfficialCupAttempt(config, { userId, week })
-    if (!retired?.retirementComplete) throw new Error('Cup attempt retirement is not complete.')
+    const retired = await eraseOfficialCupAttempt(config, { userId, week })
+    if (!retired?.erasureComplete) throw new Error('Cup attempt retirement is not complete.')
   })
 }
 
