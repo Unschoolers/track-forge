@@ -1,7 +1,7 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 
 type Send = (route: string, body?: Record<string, unknown>) => Promise<unknown>
-type Plan = { next: string; digest: string; operations: number; counts: Record<string, number> }
+type Plan = { next: string; digest: string; operations: number; counts: Record<string, number>; diagnostics?: Record<string, unknown> }
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -25,17 +25,19 @@ function decodePlan(value: unknown): Plan | undefined {
   if (value.done !== false || typeof value.next !== 'string' || !value.next || value.next.length > 512 ||
       typeof value.digest !== 'string' || !/^[a-f0-9]{64}$/.test(value.digest) ||
       typeof value.operations !== 'number' || !Number.isSafeInteger(value.operations) || value.operations < 0) throw new Error('Invalid migration plan.')
-  return { next: value.next, digest: value.digest, operations: value.operations, counts: counts(value.counts) }
+  if (value.diagnostics !== undefined && !object(value.diagnostics)) throw new Error('Invalid migration diagnostics.')
+  return { next: value.next, digest: value.digest, operations: value.operations, counts: counts(value.counts),
+    ...(value.diagnostics === undefined ? {} : { diagnostics: value.diagnostics }) }
 }
 
 export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTMLElement {
   const view = migrationView()
-  const { root, select, history, output, status, description, controls } = view
+  const { root, select, history, output, status, description, controls, diagnostics } = view
   let after: string | undefined
   let plan: Plan | undefined
   let busy = false
   let confirmed = false
-  function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); status.textContent = ''; update() }
+  function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); showDiagnostics(diagnostics); status.textContent = ''; update() }
   const dry = button('Dry run from start', 'migration-dry-run', () => { reset(); void inspect() }, 'tf-menu-action')
   const next = button('Next batch (read-only)', 'migration-next', () => {
     if (!plan || plan.next === after) return
@@ -82,6 +84,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
     plan = decodePlan(raw)
     if (plan && plan.next === after) throw new Error('Migration cursor did not advance.')
     showCounts(output, plan?.counts ?? {})
+    showDiagnostics(diagnostics, plan?.diagnostics)
     status.textContent = plan ? `${plan.operations} planned operations in this batch. No writes performed.` : 'Scan exhausted. Run from start to verify remaining operations.'
   }
   async function inspect() { await run(loadPlan) }
@@ -101,7 +104,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
     })
   }
   controls.append(dry, next, apply, cancel)
-  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, output,
+  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, output, diagnostics,
     element('h3', undefined, 'Completed and retired'), history)
   update()
   void run(() => loadCatalog(send, isCurrent, view))
@@ -118,7 +121,9 @@ function migrationView() {
   status.setAttribute('role', 'status')
   const description = element('p', 'admin-muted', 'Inspect a reviewed migration before applying a batch. A fresh dry run is required after every write.')
   const controls = element('div', 'admin-actions')
-  return { root, select, history, output, status, description, controls }
+  const diagnostics = createUiSurface('section', 'admin-migration-diagnostics', 'dense')
+  diagnostics.hidden = true
+  return { root, select, history, output, status, description, controls, diagnostics }
 }
 
 async function loadCatalog(send: Send, isCurrent: () => boolean, { select, history, status }: ReturnType<typeof migrationView>) {
@@ -132,6 +137,18 @@ async function loadCatalog(send: Send, isCurrent: () => boolean, { select, histo
   }
   for (const id of ids(data.completed)) history.append(element('li', undefined, id))
   status.textContent = select.value ? 'Select a migration and run a dry run.' : 'No migrations available.'
+}
+
+function showDiagnostics(output: HTMLElement, data?: Record<string, unknown>) {
+  output.replaceChildren()
+  output.hidden = !data
+  if (!data) return
+  const json = JSON.stringify(data, null, 2)
+  const pre = element('pre', 'admin-migration-json', json)
+  const copy = button('Copy blocker JSON', 'migration-copy-diagnostics', () => {
+    void navigator.clipboard.writeText(json).then(() => { copy.textContent = 'Copied' }, () => { copy.textContent = 'Copy failed — select JSON' })
+  }, 'tf-menu-action')
+  output.append(element('h3', undefined, 'Blocked batch details'), copy, pre)
 }
 
 function showCounts(output: HTMLElement, data: Record<string, number>) {

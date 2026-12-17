@@ -116,3 +116,11 @@ it('lists the historical Cup migration as retired and refuses owner writes', asy
   const retired = await adminMigrationHandler(request({ mode: 'apply', digest: 'b'.repeat(64) }, 'weekly-cup-history-v1', ADMIN_ORIGIN), context, undefined, allow)
   expect(retired.status).toBe(410)
 })
+
+it('returns reviewed operator diagnostics without leaking private plan payload', async () => {
+  const f = fixture()
+  f.migration.plan.mockResolvedValueOnce({ ...f.plan, operations: 0, diagnostics: { reason: 'calendarUnsafe', week: 20808 } })
+  const result = await f.invoke({ mode: 'dry-run' })
+  expect(result.jsonBody).toMatchObject({ operations: 0, diagnostics: { reason: 'calendarUnsafe', week: 20808 } })
+  expect(JSON.stringify(result.jsonBody)).not.toContain('private data')
+})

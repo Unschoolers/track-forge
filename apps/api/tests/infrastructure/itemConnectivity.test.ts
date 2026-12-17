@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { exerciseItemLifecycle, itemConnectivityContainers, validCupIndexing } from '../../src/infrastructure/itemConnectivity.js'
+import { exerciseItemLifecycle, itemConnectivityContainers, validCupIndexing, ItemConnectivityFailure } from '../../src/infrastructure/itemConnectivity.js'
 
 function fixture() {
   type Store = Parameters<typeof exerciseItemLifecycle>[0]
@@ -100,4 +100,10 @@ it('fails the deployment probe when the service ignores the conditional delete E
   })
   await expect(exerciseItemLifecycle({ ...store, conditionalRemove })).rejects.toThrow('stale delete ETag')
   expect(remaining()).toBeNull()
+})
+
+it('reports only safe deployment probe failure metadata', () => {
+  const failure = new ItemConnectivityFailure('cups', 'readMetadata', {}, Object.assign(new Error('secret'), { statusCode: 403 }))
+  expect(failure.diagnostics()).toMatchObject({ container: 'cups', stage: 'readMetadata', status: 403 })
+  expect(JSON.stringify(failure.diagnostics())).not.toContain('secret')
 })

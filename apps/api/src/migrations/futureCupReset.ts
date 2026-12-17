@@ -12,7 +12,7 @@ import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import { digest } from '../tracks/trackBackup.js'
 import type { DatabaseMigration, MigrationPlan } from './migrationContract.js'
-import { inspectResetRows, resetReceipt, RESET_ROW_LIMIT, type ResetRow } from './futureCupResetPolicy.js'
+import { inspectResetRows, resetReceipt, resetRowDiagnostics, RESET_ROW_LIMIT, type ResetRow } from './futureCupResetPolicy.js'
 
 const PREFIX = 'weekly-cup:'
 const SAFETY_BUFFER_MS = 5 * 60_000
@@ -45,6 +45,11 @@ async function partitionRows(config: ApiConfig, week: number): Promise<ResetRow[
   return result.resources
 }
 
+function gateBlockers(gate: Awaited<ReturnType<typeof readCupLifecycle>>, first: number) {
+  return { advancePending: !!gate && gate.state.advanceToken !== null, advanceCommitted: !!gate?.state.committed,
+    successorWriters: gate?.state.writers.filter(writer => writer.week >= first).length ?? 0 }
+}
+
 async function calendarEvidence(config: ApiConfig, week: number) {
   // Session is intentionally not promoted to Strong on a Session account.
   // The operator attests no activity; positive evidence below vetoes deletion.
@@ -57,10 +62,14 @@ async function calendarEvidence(config: ApiConfig, week: number) {
   ])
   const adjustments = calendar?.state.calendarAdjustments ?? []
   const startsAt = Math.min(adjustedCupWindow(adjustments, first)?.startsAt ?? first * DAY_MS, first * DAY_MS)
-  const unsafe = adjustments.some(item => item.week >= first) ||
-    [boundary, preceding].some(gate => gate && (gate.state.advanceToken !== null ||
-      gate.state.committed !== null || gate.state.writers.some(writer => writer.week >= first)))
-  return { startsAt, unsafe, calendarEtag: calendar?.etag ?? null, boundaryEtag: boundary?.etag ?? null,
+  const blockers = {
+    calendarAdjustedIntoEpoch: adjustments.some(item => item.week >= first),
+    boundary: gateBlockers(boundary, first),
+    preceding: gateBlockers(preceding, first),
+  }
+  const unsafe = blockers.calendarAdjustedIntoEpoch || Object.values(blockers.boundary).some(Boolean) ||
+    Object.values(blockers.preceding).some(Boolean)
+  return { startsAt, unsafe, blockers, calendarEtag: calendar?.etag ?? null, boundaryEtag: boundary?.etag ?? null,
     precedingEtag: preceding?.etag ?? null }
 }
 
@@ -85,8 +94,10 @@ async function hasScoreActivity(config: ApiConfig, week: number): Promise<boolea
   return hits.some(Boolean)
 }
 
-function blockedPlan(next: string): MigrationPlan {
-  return { next, operations: 0, counts: { eligibleDocuments: 0, blockedWeeks: 1 }, payload: null }
+function blockedPlan(next: string, reason: string, checks: Readonly<Record<string, unknown>>): MigrationPlan {
+  const week = partitionWeek(next)
+  return { next, operations: 0, counts: { eligibleDocuments: 0, blockedWeeks: 1 }, payload: null,
+    diagnostics: { week, nominalStartUtc: new Date(week * DAY_MS).toISOString(), reason, checks } }
 }
 
 async function planWeek(config: ApiConfig, next: string, clock: () => number, phase: (name: string) => void): Promise<MigrationPlan> {
@@ -94,15 +105,20 @@ async function planWeek(config: ApiConfig, next: string, clock: () => number, ph
   const empty = { next, operations: 0, counts: { eligibleDocuments: 0, blockedWeeks: 0 }, payload: null }
   if (week < FIRST_PARTITIONED_CUP_WEEK) return empty
   phase('inspect-future-partition')
-  const inspection = inspectResetRows(week, await partitionRows(config, week))
-  if (inspection.blocked) return blockedPlan(next)
+  const rows = await partitionRows(config, week)
+  const inspection = inspectResetRows(week, rows)
+  if (inspection.blocked) return blockedPlan(next, 'partitionIneligible', resetRowDiagnostics(week, rows))
   if (!inspection.deletions.length) return empty
   phase('check-effective-calendar')
   const calendar = await calendarEvidence(config, week)
-  if (calendar.unsafe || clock() + SAFETY_BUFFER_MS >= calendar.startsAt) return blockedPlan(next)
+  const activationTooClose = clock() + SAFETY_BUFFER_MS >= calendar.startsAt
+  if (calendar.unsafe || activationTooClose) return blockedPlan(next, 'calendarUnsafe', {
+    effectiveEpochStartUtc: new Date(calendar.startsAt).toISOString(), activationTooClose,
+    ...calendar.blockers,
+  })
   phase('check-competition-activity')
   const [players, scores] = await Promise.all([hasPlayerActivity(config, week), hasScoreActivity(config, week)])
-  if (players || scores) return blockedPlan(next)
+  if (players || scores) return blockedPlan(next, 'competitionActivity', { players, scores })
   const deletions = inspection.deletions
   return { next, operations: deletions.length, counts: { eligibleDocuments: deletions.length, blockedWeeks: 0 },
     payload: { calendar, deletions } }

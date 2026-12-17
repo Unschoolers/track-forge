@@ -50,7 +50,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http/http.js'
 import { gameUser } from './auth/auth.js'
 import { getConfig, type ApiConfig } from './infrastructure/config.js'
-import { checkItemConnectivity, itemConnectivityContainers } from './infrastructure/itemConnectivity.js'
+import { checkItemConnectivity, itemConnectivityContainers, ItemConnectivityFailure } from './infrastructure/itemConnectivity.js'
 import { paintConversionSourceId, type PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './progression/repository.js'
 import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progression/progress.js'
@@ -203,7 +203,8 @@ export async function itemConnectivityHandler(request: HttpRequest, context: Inv
     return response(HTTP_STATUS.ok, { cosmos: 'ok', itemLifecycle: 'ok', containers: itemConnectivityContainers() })
   } catch (error) {
     logBackendException(context, 'Track Forge synthetic item probe failed', error)
-    return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
+    return response(HTTP_STATUS.serviceUnavailable, { cosmos: 'unavailable', itemLifecycle: 'unavailable',
+      ...(error instanceof ItemConnectivityFailure ? { diagnostic: error.diagnostics() } : {}) })
   }
 }
 registerHttp('trackForgeItemConnectivity', {

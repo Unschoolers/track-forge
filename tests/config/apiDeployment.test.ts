@@ -15,6 +15,7 @@ it('keeps production available during routine deployment and checks readiness af
   expect(workflow.slice(probe, readiness)).toContain('["players","tracks","records","ghosts","inbox","cups"]')
   expect(workflow.slice(probe, readiness)).toContain('["players","tracks","records","ghosts","sessions","inbox","cups"]')
   expect(workflow.slice(probe, readiness)).toContain('exit 1')
+  expect(workflow.slice(probe, readiness)).toContain('.diagnostic //')
   expect(workflow.slice(probe)).not.toMatch(/^\s+if:|continue-on-error:/m)
   const smoke = workflow.slice(readiness)
   expect(smoke).toContain('GET session')

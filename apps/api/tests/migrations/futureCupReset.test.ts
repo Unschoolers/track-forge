@@ -168,3 +168,24 @@ it('replans safely after an ambiguous successful commit acknowledgement', async 
   expect(batch).toHaveBeenCalledTimes(1)
   expect(await migration.plan(undefined, phase)).toMatchObject({ operations: 0, counts: { blockedWeeks: 0 } })
 })
+
+it('returns safe document, calendar and activity diagnostics for blocked weeks', async () => {
+  put([{ ...manifest(), admission: 'locked' }])
+  const row = await migration.plan(undefined, phase)
+  expect(row?.diagnostics).toMatchObject({ week: first, reason: 'partitionIneligible',
+    checks: { rows: [{ kind: 'weekly-cup-manifest', reason: 'manifestNotOpen', admission: 'locked' }] } })
+  put([{ ...lifecycle(), state: { ...newCupLifecycle(first), writers: [{ token: 'a'.repeat(32), week: first, purpose: 'score' }] } }])
+  const writer = await migration.plan(undefined, phase)
+  expect(writer?.diagnostics).toMatchObject({ checks: { rows: [{ lifecycle: { writers: [{ week: first, purpose: 'score' }] } }] } })
+  expect(JSON.stringify(writer?.diagnostics)).not.toContain('a'.repeat(32))
+  expect(JSON.stringify(row?.diagnostics)).not.toContain('manifest-etag')
+  put(originalRows())
+  now = first * day
+  expect((await migration.plan(undefined, phase))?.diagnostics).toMatchObject({ reason: 'calendarUnsafe', checks: { activationTooClose: true } })
+  now = first * day - day
+  playerHits.mockResolvedValueOnce({ resources: ['private-player-identifier'] })
+  const activity = await migration.plan(undefined, phase)
+  expect(activity?.diagnostics).toMatchObject({ reason: 'competitionActivity', checks: { players: true, scores: false } })
+  expect(JSON.stringify(activity?.diagnostics)).not.toContain('private-player-identifier')
+  expect(batch).not.toHaveBeenCalled()
+})

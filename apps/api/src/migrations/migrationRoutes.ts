@@ -60,7 +60,7 @@ async function executeMigration(request: HttpRequest, context: InvocationContext
     advance('validate-plan')
     const approved = digest(JSON.stringify([id, input.after ?? null, plan]))
     if (input.mode === 'dry-run') return response(HTTP_STATUS.ok, { done: false, next: plan.next, digest: approved,
-      operations: plan.operations, counts: plan.counts }, origin)
+      operations: plan.operations, counts: plan.counts, ...(plan.diagnostics ? { diagnostics: plan.diagnostics } : {}) }, origin)
     if (approved !== input.digest || plan.operations === 0) throw new HttpError(HTTP_STATUS.conflict, 'Migration plan changed; rerun the dry run.')
     advance('apply-batch')
     const applied = await migration.apply(plan, advance)

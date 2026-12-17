@@ -32,25 +32,56 @@ function emptyLifecycle(row: ResetRow, week: number): boolean {
     state.advanceToken === null && state.committed === null && !state.finalization && !state.calendarAdjustments
 }
 
-function eligible(row: ResetRow, week: number): boolean {
-  if (!validIdentity(row, week)) return false
+function manifestBlocker(row: ResetRow, week: number): string | undefined {
+  if (row.id !== 'manifest') return 'invalidManifestId'
+  if (row.admission !== 'open') return 'manifestNotOpen'
+  if (!validRevision(row, week)) return 'invalidManifestRevision'
+  if (row.verifiedRecoveryCheckedAt !== undefined || row.verifiedClosureComplete !== undefined ||
+      row.verifiedGhostsPrunedAt !== undefined) return 'manifestRecoveryMetadata'
+}
+
+function rowBlocker(row: ResetRow, week: number): string | undefined {
+  if (!validIdentity(row, week)) return 'invalidDocumentIdentity'
   switch (row.kind) {
-    case 'weekly-cup-manifest':
-      return row.id === 'manifest' && row.admission === 'open' && validRevision(row, week) &&
-        row.verifiedRecoveryCheckedAt === undefined && row.verifiedClosureComplete === undefined &&
-        row.verifiedGhostsPrunedAt === undefined
+    case 'weekly-cup-manifest': return manifestBlocker(row, week)
     case 'weekly-cup-revision':
-      return row.id === `revision:${row.revision}` && validRevision(row, week)
-    case 'weekly-cup-lifecycle':
-      return emptyLifecycle(row, week)
-    default:
-      return false
+      return row.id === `revision:${row.revision}` && validRevision(row, week) ? undefined : 'invalidRevision'
+    case 'weekly-cup-lifecycle': return emptyLifecycle(row, week) ? undefined : 'nonEmptyOrInvalidLifecycle'
+    default: return 'unexpectedDocument'
   }
+}
+
+function eligible(row: ResetRow, week: number): boolean {
+  return rowBlocker(row, week) === undefined
+}
+
+function rowDiagnostic(row: ResetRow, week: number) {
+  const state = decodeCupLifecycle(row.state)
+  const knownKind = ['weekly-cup-manifest', 'weekly-cup-revision', 'weekly-cup-lifecycle', RESET_RECEIPT_ID].includes(row.kind)
+  return {
+    kind: knownKind ? row.kind : 'unknown',
+    reason: rowBlocker(row, week),
+    identity: { partitionMatches: row.userId === cupWeekPartition(week), hasEtag: !!row._etag,
+      schemaVersionMatches: row.schemaVersion === 1, permanentTtl: row.ttl === -1 },
+    ...(row.kind === 'weekly-cup-manifest' ? { admission: ['open', 'locked', 'closed'].includes(String(row.admission)) ? row.admission : 'invalid',
+      recoveryChecked: row.verifiedRecoveryCheckedAt !== undefined, closureComplete: row.verifiedClosureComplete !== undefined,
+      ghostsPruned: row.verifiedGhostsPrunedAt !== undefined } : {}),
+    ...(state ? { lifecycle: { week: state.week, writers: state.writers.map(writer => ({ week: writer.week, purpose: writer.purpose,
+      writing: writer.writing === true, hasProof: !!writer.proof })), advancing: state.advanceToken !== null,
+      committed: state.committed !== null, finalizing: !!state.finalization, calendarAdjustments: state.calendarAdjustments?.length ?? 0 } } : {}),
+  }
+}
+
+export function resetRowDiagnostics(week: number, rows: readonly ResetRow[]) {
+  const rollbackBytes = Buffer.byteLength(JSON.stringify(resetReceipt(week, rows)), 'utf8')
+  return { documentCount: rows.length, rowLimit: RESET_ROW_LIMIT, rowLimitExceeded: rows.length > RESET_ROW_LIMIT,
+    rollbackBytes, rollbackByteLimit: MAX_RESET_BYTES, rollbackByteLimitExceeded: rollbackBytes > MAX_RESET_BYTES,
+    duplicateIds: new Set(rows.map(row => row.id)).size !== rows.length, rows: rows.map(row => rowDiagnostic(row, week)) }
 }
 
 /** Preserve exact user fields and the observed ETag; omit only Cosmos system metadata. */
 function rollbackRow(row: ResetRow): ResetRow {
-  const { _rid: _rid, _self: _self, _attachments: _attachments, _ts: _ts, ...document } = row
+  const { _rid, _self, _attachments, _ts, ...document } = row
   return document
 }
 

@@ -202,10 +202,13 @@ jobs:
           expected='["players","tracks","records","ghosts","inbox","cups"]'
           if [[ "$session_flag" == true ]]; then expected='["players","tracks","records","ghosts","sessions","inbox","cups"]'; fi
           if [[ "$status" != 200 ]] || ! jq -e --argjson expected "$expected" '.cosmos == "ok" and .itemLifecycle == "ok" and .containers == $expected' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
+            if ! jq -c '.diagnostic // {stage:"unknown"}' "$RUNNER_TEMP/item-probe.json"; then
+              echo 'Protected diagnostic returned no readable JSON.'
+            fi
             echo "::error::Synthetic Cosmos item lifecycle failed (HTTP $status); inspect protected function logs for cleanup status."
             exit 1
           fi
-          echo "Synthetic create/read/replace/delete succeeded in players, tracks, records, ghosts and inbox; no actual player records accessed."
+          echo "Synthetic create/read/replace/delete succeeded in players, tracks, records, ghosts, inbox and cups; no actual player records accessed."
       - name: Verify device session rollout contract
         env:
           APP_URL: ${{ steps.publish.outputs.app-url }}
