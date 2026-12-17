@@ -1,3 +1,4 @@
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -204,4 +205,18 @@ it('blocks verified publication when Cosmos rejects Strong but propagates unrela
   await expect(verifiedCupStorageReady(config, week)).rejects.toMatchObject({ code: 400 })
   await expect(verifiedCupStorageReady(config, week)).resolves.toBe(true)
   expect(create).not.toHaveBeenCalled()
+})
+
+it('fences all legacy manifest creation, replacement, archival and admission at the immutable epoch', async () => {
+  const future = weeklyCup(FIRST_PARTITIONED_CUP_WEEK)
+  const revision = cupSnapshotRevision(future)
+  await expect(createFutureCupManifest(config, future, future.startsAt - 1000)).rejects.toMatchObject({ status: 409 })
+  await expect(replaceOpenCupManifest(config, revision, future, future.startsAt - 1000)).rejects.toMatchObject({ status: 409 })
+  await expect(lockCupForResult(config, future.week, revision, future.startsAt)).rejects.toMatchObject({ status: 409 })
+  await expect(archiveClosedLegacyCup(config, future.week, future.endsAt)).rejects.toMatchObject({ status: 409 })
+  await expect(renamePublishedCup(config, { week: future.week, revision, expectedTitle: future.title, title: 'New title' })).rejects.toMatchObject({ status: 409 })
+  await expect(verifiedCupStorageReady(config, future.week)).resolves.toBe(false)
+  expect(read).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
 })
