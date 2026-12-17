@@ -20,7 +20,7 @@ export function cupProofWriterToken(job: CupProofAdmissionJob): string {
   return digest(JSON.stringify(['official-cup-admission-v1', job.week, job.userId, job.id])).slice(0, 32)
 }
 
-function matchingWriter(state: CupLifecycle, job: CupProofAdmissionJob): boolean {
+export function matchingCupProofWriter(state: CupLifecycle, job: CupProofAdmissionJob): boolean {
   const writer = state.writers.find(item => item.token === cupProofWriterToken(job))
   if (!writer) return false
   if (!writer.proof || !sameCupProofReservation(writer.proof, cupProofReservation(job)))
@@ -61,7 +61,7 @@ async function reserveJob(config: ApiConfig, original: CupProofAdmissionJob, sta
   // Observe the lifecycle ETag first, then the durable job. A retry which raced
   // terminal projection and removal must not recreate the reservation.
   const job = await sameJob(config, original)
-  if (job.resolution || matchingWriter(state, job)) return state
+  if (job.resolution || matchingCupProofWriter(state, job)) return state
   requireLegacyCupCompetition(job.week)
   await requireAccountNotDeleting(config, job.userId)
   if (await cosmosPublicContentSafety(config).suspended(creatorSafetyKey(job.userId)))
@@ -84,7 +84,7 @@ export async function admitStagedCupProof(config: ApiConfig, ref: CupProofJobRef
     // Only the exact durable identity, or a terminal job, proves success.
     const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
     const saved = await sameJob(config, original)
-    if (saved.resolution || state && matchingWriter(state, saved)) return saved
+    if (saved.resolution || state && matchingCupProofWriter(state, saved)) return saved
     throw error
   }
   return sameJob(config, original)
@@ -97,7 +97,7 @@ export async function requireAdmittedCupProof(config: ApiConfig, ref: CupProofJo
   const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
   const job = await sameJob(config, original)
   if (job.resolution) return job
-  if (!state || !matchingWriter(state, job)) conflict('Cup proof was not admitted.')
+  if (!state || !matchingCupProofWriter(state, job)) conflict('Cup proof was not admitted.')
   return job
 }
 
@@ -124,7 +124,7 @@ export async function cancelClosedStagedCupProof(config: ApiConfig, ref: CupProo
   const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
   if (!state) return
   const closure = state.finalization ?? state.committed?.plan.previous
-  if (!closure || closure.revision !== cupProofReservation(original).revision || matchingWriter(state, original)) return
+  if (!closure || closure.revision !== cupProofReservation(original).revision || matchingCupProofWriter(state, original)) return
   const job = await changeCupProofVerification(config, ref, current => {
     if (current.verification) throw new Error('Unreserved closed Cup proof contains verification state.')
     return { resolution: { kind: 'cancelled' } }
@@ -138,5 +138,5 @@ export async function cancelClosedStagedCupProof(config: ApiConfig, ref: CupProo
 /** Read-only acceptance check: a staged owner row is not a reservation. */
 export async function hasCupProofReservation(config: ApiConfig, job: CupProofAdmissionJob): Promise<boolean> {
   const state = (await readCupLifecycle(config, job.week, 'Strong'))?.state
-  return !!state && matchingWriter(state, job)
+  return !!state && matchingCupProofWriter(state, job)
 }
