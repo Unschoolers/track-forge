@@ -23,7 +23,7 @@ it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
   expect(catalog.skins.map(skin => skin.id).sort()).toEqual(Object.keys(VEHICLE_SKIN_FEATURES).sort())
   expect(isFeatureLabSkin('fake')).toBe(false)
   expect(isFeatureLabSkin(MONSTER_TRUCK_SKIN_ID)).toBe(true)
-  expect(Object.hasOwn(VEHICLE_SKINS, MONSTER_TRUCK_SKIN_ID)).toBe(false)
+  expect(Object.hasOwn(VEHICLE_SKINS, MONSTER_TRUCK_SKIN_ID)).toBe(true)
   const panel = createFeatureLabPanel([])
   expect(panel.textContent).toContain('Monster Truck 1980')
   expect(panel.querySelectorAll('[data-action^="lab-reveal-"]')).toHaveLength(catalog.cards.length)
