@@ -96,11 +96,12 @@ async function requireRestartable(config: ApiConfig, row: OrderedCupAttempt): Pr
   const last = row.receipts.at(-1)
   if (row.retired || row.pendingJobId || row.session || !last || row.receipts.length !== row.attempt.rounds.length)
     conflict('Complete the current Cup attempt before restarting.')
-  if (row.issuedCount >= MAX_OFFICIAL_CUP_SESSIONS)
+  if (row.issuedCount + row.attempt.rounds.length > MAX_OFFICIAL_CUP_SESSIONS)
     throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
   const ref = { userId: row.userId, jobId: last.jobId }
   const final = (await readStoredProof(config, ref))?.job
-  if (final?.resolution?.kind !== 'projected' || final.resolution.projectionId !== finalCupProjectionId(row))
+  if (final?.resolution?.kind !== 'projected' || final.resolution.projectionId !== finalCupProjectionId(row) ||
+      final.week !== row.attempt.week || final.session.setup.cup?.attemptId !== row.attempt.id)
     conflict('Finish publishing the current Cup result before restarting.')
   await releaseResolvedCupProof(config, ref)
   const state = (await readCupLifecycle(config, row.attempt.week, 'Strong'))?.state
@@ -109,6 +110,8 @@ async function requireRestartable(config: ApiConfig, row: OrderedCupAttempt): Pr
 }
 
 function restartRow(previous: OrderedCupAttempt, next: OrderedCupAttempt, now: number): OrderedCupAttempt {
+  if (next.issuedCount !== 0 || next.receipts.length !== 0 || next.session || next.pendingJobId || next.retired)
+    throw new Error('Restart must begin with a fresh attempt.')
   if (next.attempt.revision !== previous.attempt.revision || next.attempt.physicsVersion !== previous.attempt.physicsVersion ||
       next.attempt.id === previous.attempt.id || completedAttemptIncludes(previous, next.attempt.id) ||
       now < next.attempt.issuedAt || now >= next.attempt.endsAt)
@@ -144,6 +147,16 @@ function requireAttempt(stored: StoredAttempt | undefined): StoredAttempt {
   return stored
 }
 
+function requireExistingStagedProof(row: OrderedCupAttempt, saved: CupProofAdmissionJob, input: RoundSubmission): void {
+  if (saved.week !== input.week || (saved.session.setup.cup?.attemptId !== row.attempt.id &&
+      !(saved.resolution && completedAttemptIncludes(row, saved.session.setup.cup?.attemptId))))
+    conflict('Cup proof belongs to a different attempt.')
+  requireSameIntent(saved, { attempt: row.attempt, session: saved.session, receivedAt: saved.receivedAt, raw: input.raw },
+    canonicalProof(saved.session, input.raw))
+  if (row.pendingJobId === saved.id || saved.resolution || row.receipts.some(receipt => receipt.jobId === saved.id)) return
+  conflict('Cup proof is not bound to this attempt.')
+}
+
 async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, clock: () => number): Promise<CupProofJobRef> {
   const ref = { userId: input.userId, jobId: cupProofJobId(input.userId, input.sessionId) }
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
@@ -151,13 +164,8 @@ async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, cloc
     if (row.retired) conflict('This Cup attempt was withdrawn.')
     const saved = (await readStoredProof(config, ref))?.job
     if (saved) {
-      if (saved.week !== input.week || (saved.session.setup.cup?.attemptId !== row.attempt.id &&
-          !(saved.resolution && completedAttemptIncludes(row, saved.session.setup.cup?.attemptId))))
-        conflict('Cup proof belongs to a different attempt.')
-      requireSameIntent(saved, { attempt: row.attempt, session: saved.session, receivedAt: saved.receivedAt, raw: input.raw },
-        canonicalProof(saved.session, input.raw))
-      if (row.pendingJobId === saved.id || saved.resolution || row.receipts.some(receipt => receipt.jobId === saved.id)) return ref
-      conflict('Cup proof is not bound to this attempt.')
+      requireExistingStagedProof(row, saved, input)
+      return ref
     }
     const session = row.session
     if (!session || session.sessionId !== input.sessionId) conflict('Cup round session changed.')
