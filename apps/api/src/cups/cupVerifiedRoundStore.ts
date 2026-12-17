@@ -6,7 +6,7 @@ import { digest } from '../tracks/trackBackup.js'
 import { decodeRaceProof, raceProofHash } from '../verification/replayVerification.js'
 import type { VerifiedProof } from '../verification/replayWorker.js'
 import { readStoredProof, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
-import { writeCupOwnerBatch } from './cupOwnerBatch.js'
+import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { ownsCupVerificationLease, validCupRoundReceipt, type CupRoundReceipt } from './cupProofVerification.js'
 
 const KIND = 'official-cup-round-ghost' as const
@@ -68,7 +68,7 @@ export async function persistVerifiedCupRound(config: ApiConfig, job: CupProofAd
     if (!current) throw new Error('Durable Cup proof job is missing.')
     const now = clock()
     if (!ownsCupVerificationLease(current.job.verification, leaseId, now)) return current.job
-    const committed = await writeCupOwnerBatch(config, ref.userId, [
+    const committed = await writePlayerOwnerBatch(config, ref.userId, [
       { operationType: 'Patch', id: ref.jobId, ifMatch: current.etag, resourceBody: {
         condition: `FROM c WHERE NOT IS_DEFINED(c.resolution) AND c.verification.kind = "leased" AND c.verification.leaseId = ${JSON.stringify(leaseId)} AND c.verification.until > ${now}`,
         operations: [{ op: 'set', path: '/verification', value: verification }],
