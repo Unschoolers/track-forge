@@ -8,7 +8,7 @@ import { FIRST_PARTITIONED_CUP_WEEK } from './cupStorageLocation.js'
 export const CUP_SCHEDULE_LOCK_ID = 'schedule-operation-v1'
 
 interface ScheduleOperation {
-  readonly action: 'publish' | 'end-edit' | 'recover'
+  readonly action: 'publish' | 'end-edit' | 'recover' | 'advance'
   readonly week: number
 }
 interface ScheduleLock extends ScheduleOperation {

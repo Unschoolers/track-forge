@@ -20,11 +20,15 @@ function validatePredecessor(current: Observation, handoff: CupHandoff, now: num
   const natural = naturalPartitionedWindow(handoff.week)
   if (revision !== handoff.revision || effectiveWindow.endsAt !== handoff.originalEnd ||
       (!handoff.cascade && (handoff.originalEnd !== natural.endsAt || now < natural.startsAt)) ||
-      now < effectiveWindow.startsAt || handoff.cutoff <= now + PARTITION_PUBLICATION_BUFFER_MS ||
+      now < effectiveWindow.startsAt || !validHandoffTime(handoff, now) ||
       state.committed || state.finalization || state.advanceToken !== null)
     cupConflict('Cup schedule changed or the cutoff is too close.')
   if (state.writers.some(writer => !writer.proof || writer.proof.receivedAt >= handoff.cutoff))
     cupConflict('Cup has an incompatible admission reservation.')
+}
+
+function validHandoffTime(handoff: CupHandoff, now: number): boolean {
+  return handoff.immediate ? now < handoff.originalEnd - PARTITION_PUBLICATION_BUFFER_MS : handoff.cutoff > now + PARTITION_PUBLICATION_BUFFER_MS
 }
 
 async function requireVerifiedGate(observed: Observation) {
@@ -110,22 +114,33 @@ export async function preparePartitionedHandoff(config: ApiConfig, command: CupH
     const { repository, gate } = current
     const existing = gate.document.outgoingHandoff
     if (existing) {
-      if (!sameCupHandoff(existing, handoff)) return cupConflict('Cup has a different committed handoff.')
+      if (!sameRootCommand(existing, handoff)) return cupConflict('Cup has a different committed handoff.')
       if (gate.document.handoffAcknowledged) return existing
       beforeWrite()
       return finishHandoff(config, existing, clock)
     }
     await requireCompletedIncomingCascade(config, gate)
-    validatePredecessor(current, handoff, clock())
-    await requireVerifiedGate(current)
-    await validateSuccessor(config, handoff)
-    validatePredecessor(current, handoff, clock())
+    const planned = await planHandoff(config, current, handoff, clock)
     beforeWrite()
     if (await commitPartitionedCalendarChange(repository, gate, {
-      effectiveWindow: { ...gate.document.effectiveWindow, endsAt: handoff.cutoff }, outgoingHandoff: handoff,
-    })) return finishHandoff(config, handoff, clock)
+      effectiveWindow: { ...gate.document.effectiveWindow, endsAt: planned.cutoff }, outgoingHandoff: planned,
+    })) return finishHandoff(config, planned, clock)
   }
   return cupConflict('Cup changed during handoff. Retry.')
+}
+
+function sameRootCommand(existing: CupHandoff, requested: CupHandoff): boolean {
+  return sameCupHandoff(existing, requested.immediate ? { ...requested, cutoff: existing.cutoff } : requested)
+}
+
+async function planHandoff(config: ApiConfig, current: Observation, command: CupHandoff, clock: () => number) {
+  await requireVerifiedGate(current)
+  await validateSuccessor(config, command)
+  const now = clock()
+  const planned = command.immediate ? { ...command, cutoff: now + 1 } : command
+  if (!decodeCupHandoff(planned)) return cupConflict('Invalid Cup cutoff.')
+  validatePredecessor(current, planned, now)
+  return planned
 }
 
 /** Recovery may resume an exact committed authorization after cutoff. A

@@ -20,6 +20,7 @@ export async function editPartitionedCupEnd(config: ApiConfig, command: EndEdit,
 
 async function applyEndEdit(config: ApiConfig, command: EndEdit, clock: () => number, beforeWrite: () => void) {
   const { week, revision, expectedEnd, endsAt } = command
+  if (endsAt % 86_400_000 !== 0) return cupConflict('Choose a UTC midnight end date.')
   const current = await requirePartitionGate(createCupRepository(config, week), week)
   const { effectiveWindow, outgoingHandoff } = current.document
   if (current.document.revision !== revision) return cupConflict('Cup revision changed. Refresh the calendar.')

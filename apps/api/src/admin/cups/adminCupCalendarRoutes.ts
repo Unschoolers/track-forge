@@ -11,7 +11,7 @@ import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
 import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError, response } from '../../http/http.js'
-import { cupCalendarReleasePolicy, cupPublicationReleasePolicy } from '../../cups/cupPublicationRelease.js'
+import { cupCalendarReleasePolicy, cupPublicationReleasePolicy, cupShiftedAdvanceReleasePolicy } from '../../cups/cupPublicationRelease.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { naturalPartitionedWindow, projectedPartitionedWindow } from '../../cups/cupPartitionCalendar.js'
@@ -72,7 +72,8 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
   const endEditAvailable = usesCupPartition(currentWeek) ? canEditDedicatedEnd(active, slots[1], now) :
     Boolean(!usesCupPartition(currentWeek + 7) && active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
       (active.configuration.calendarAdjusted || now < active.configuration.snapshot.startsAt))
-  return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy(),
+  const advanceAvailable = usesCupPartition(currentWeek) && canEditDedicatedEnd(active, slots[1], now) && !!cupShiftedAdvanceReleasePolicy()
+  return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy(), ...(advanceAvailable ? { advanceAvailable } : {}),
     ...(endEditAvailable ? { endEditAvailable, endEditPolicy: cupCalendarReleasePolicy() } : {}) }
 }
 

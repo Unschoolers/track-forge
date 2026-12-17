@@ -4,7 +4,7 @@ import { podiumOutfit } from '../progression/outfits.js'
 import { isWeeklyCupId, type weeklyCup } from './cupLeaderboard.js'
 import { validCupReward } from './weeklyEvents.js'
 
-export const CUP_VERIFIED_CLIENT_CONTRACT = 1
+export const CUP_VERIFIED_CLIENT_CONTRACT = 2
 export const MAX_VERIFIED_CUP_RESTARTS = 3
 export const VERIFIED_CUP_SCORING = 'verified-v1' as const
 /** Absence is the historical client-submitted scoring contract. */
@@ -71,7 +71,7 @@ function decodeEffectiveWindow(value: unknown, snapshot: CupSnapshot, adjusted: 
       value.endsAt <= value.startsAt) return
   if (adjusted) {
     if (value.startsAt <= 0 || value.startsAt > snapshot.startsAt || value.endsAt > snapshot.endsAt ||
-        value.endsAt - value.startsAt > 14 * DAY_MS || value.endsAt % DAY_MS !== 0) return
+        value.endsAt - value.startsAt > 14 * DAY_MS) return
   } else if (value.startsAt <= snapshot.startsAt - 7 * DAY_MS || value.startsAt > snapshot.startsAt ||
       value.endsAt <= snapshot.startsAt || value.endsAt > snapshot.endsAt) return
   return { startsAt: value.startsAt, endsAt: value.endsAt }

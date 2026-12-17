@@ -10,6 +10,7 @@ case "$channel" in
     calendar_setting=TRACKFORGE_CUP_CALENDAR_GITHUB_BUILD
     round_rules_setting=TRACKFORGE_CUP_ROUND_RULES_GITHUB_BUILD
     verified_setting=TRACKFORGE_CUP_VERIFIED_GITHUB_BUILD
+    shifted_setting=TRACKFORGE_CUP_SHIFTED_GITHUB_BUILD
     ;;
   play)
     [[ "$version" =~ ^[1-9][0-9]{0,9}$ ]]
@@ -19,6 +20,7 @@ case "$channel" in
     calendar_setting=TRACKFORGE_CUP_CALENDAR_PLAY_BUILD
     round_rules_setting=TRACKFORGE_CUP_ROUND_RULES_PLAY_BUILD
     verified_setting=TRACKFORGE_CUP_VERIFIED_PLAY_BUILD
+    shifted_setting=TRACKFORGE_CUP_SHIFTED_PLAY_BUILD
     ;;
   *) echo 'Invalid release channel.' >&2; exit 1 ;;
 esac
@@ -40,14 +42,15 @@ if ! grep -Eiq '^access-control-allow-headers: .*x-trackforge-client' <<< "$head
   exit 1
 fi
 current=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$setting'].value | [0]" -o tsv --only-show-errors)
-if [[ "${3:-}" != '' && "${3:-}" != 'cup-advance-v1' && "${3:-}" != 'cup-calendar-v2' && "${3:-}" != 'cup-round-rules-v1' && "${3:-}" != 'cup-verified-v1' ]]; then
+if [[ "${3:-}" != '' && "${3:-}" != 'cup-advance-v1' && "${3:-}" != 'cup-calendar-v2' && "${3:-}" != 'cup-round-rules-v1' && "${3:-}" != 'cup-verified-v1' && "${3:-}" != 'cup-verified-v2' ]]; then
   echo 'Invalid release compatibility contract.' >&2; exit 1
 fi
 settings=("$setting=$version")
-if [[ "${3:-}" == 'cup-advance-v1' || "${3:-}" == 'cup-calendar-v2' || "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' ]]; then settings+=("$advance_setting=$version"); fi
-if [[ "${3:-}" == 'cup-calendar-v2' || "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' ]]; then settings+=("$calendar_setting=$version"); fi
-if [[ "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' ]]; then settings+=("$round_rules_setting=$version"); fi
-if [[ "${3:-}" == 'cup-verified-v1' ]]; then settings+=("$verified_setting=$version"); fi
+if [[ "${3:-}" == 'cup-advance-v1' || "${3:-}" == 'cup-calendar-v2' || "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$advance_setting=$version"); fi
+if [[ "${3:-}" == 'cup-calendar-v2' || "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$calendar_setting=$version"); fi
+if [[ "${3:-}" == 'cup-round-rules-v1' || "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$round_rules_setting=$version"); fi
+if [[ "${3:-}" == 'cup-verified-v1' || "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$verified_setting=$version"); fi
+if [[ "${3:-}" == 'cup-verified-v2' ]]; then settings+=("$shifted_setting=$version"); fi
 if [[ "$current" == "$version" && "${3:-}" == '' ]]; then
   echo "Release policy already current."
 elif [[ -n "$current" && "$current" != null ]] && [[ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1)" != "$version" ]]; then

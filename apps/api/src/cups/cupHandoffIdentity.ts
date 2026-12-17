@@ -9,6 +9,7 @@ export interface CupHandoff {
   readonly cutoff: number
   readonly originalEnd: number
   readonly cascade?: true
+  readonly immediate?: true
   /** Origin of a propagated (not root) handoff. */
   readonly cascadeOrigin?: number
 }
@@ -17,26 +18,31 @@ export interface CupHandoff {
  * earlier only after this exact identity is durable in the previous gate. */
 export function decodeCupHandoff(value: unknown): CupHandoff | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return
-  const { week, revision, nextRevision, cutoff, originalEnd, cascade, cascadeOrigin } = value as Record<string, unknown>
+  const { week, revision, nextRevision, cutoff, originalEnd, cascade, cascadeOrigin, immediate } = value as Record<string, unknown>
   if (!isWeeklyCupId(week) || !isDigest(revision) || !isDigest(nextRevision) ||
       typeof cutoff !== 'number' || !Number.isSafeInteger(cutoff) || cutoff <= 0 ||
       typeof originalEnd !== 'number' || !Number.isSafeInteger(originalEnd) ||
-      !validCutoff(cutoff, originalEnd)) return
+      !validCutoff(cutoff, originalEnd, cascade === true)) return
   if (cascade !== undefined && cascade !== true) return
+  if (!validImmediate(immediate, cascade, cascadeOrigin)) return
   if (cascadeOrigin !== undefined && !validCascadeOrigin(cascadeOrigin, cascade, week)) return
   return { week, revision, nextRevision, cutoff, originalEnd, ...(cascade ? { cascade: true as const } : {}),
-    ...(cascadeOrigin === undefined ? {} : { cascadeOrigin }) }
+    ...(cascadeOrigin === undefined ? {} : { cascadeOrigin }), ...(immediate === true ? { immediate: true as const } : {}) }
 }
 
 function validCascadeOrigin(origin: unknown, cascade: unknown, week: number): origin is number {
   return cascade === true && isWeeklyCupId(origin) && origin < week
 }
 
-function validCutoff(cutoff: number, originalEnd: number): boolean {
-  return cutoff % DAY_MS === 0 && originalEnd % DAY_MS === 0 && cutoff < originalEnd && originalEnd - cutoff < 7 * DAY_MS
+function validImmediate(immediate: unknown, cascade: unknown, origin: unknown): boolean {
+  return immediate === undefined || (immediate === true && cascade === true && origin === undefined)
+}
+
+function validCutoff(cutoff: number, originalEnd: number, cascade: boolean): boolean {
+  return (cascade || (cutoff % DAY_MS === 0 && originalEnd % DAY_MS === 0)) && cutoff < originalEnd && originalEnd - cutoff < 7 * DAY_MS
 }
 
 export function sameCupHandoff(left: CupHandoff | undefined, right: CupHandoff): boolean {
   return left?.week === right.week && left.revision === right.revision && left.nextRevision === right.nextRevision &&
-    left.cutoff === right.cutoff && left.originalEnd === right.originalEnd && left.cascade === right.cascade && left.cascadeOrigin === right.cascadeOrigin
+    left.cutoff === right.cutoff && left.originalEnd === right.originalEnd && left.cascade === right.cascade && left.cascadeOrigin === right.cascadeOrigin && left.immediate === right.immediate
 }
