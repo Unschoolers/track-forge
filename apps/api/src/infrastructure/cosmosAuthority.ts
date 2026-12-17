@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Container, RequestOptions } from '@azure/cosmos'
+import type { Container, FeedOptions, RequestOptions } from '@azure/cosmos'
 import type { ApiConfig } from './config.js'
 import { cosmosAccountTopology, cosmosContainer } from './cloudCosmos.js'
 import { withCosmosRetry } from './cosmosErrors.js'
@@ -44,12 +44,29 @@ async function competitionWatermark(container: Container, name: 'inbox' | 'recor
  * callers still need their existing conditional writes and admission fences.
  * Session support must be validated against the real service before activation. */
 export async function authorityReadOptions(config: ApiConfig, name: AuthorityContainer, partition: string): Promise<RequestOptions> {
-  const account = await cosmosAccountTopology(config)
+  return partitionReadOptions(cosmosContainer(config, name), name, partition, await cosmosAccountTopology(config))
+}
+
+export async function partitionReadOptions(container: Container, name: AuthorityContainer, partition: string,
+  account: Awaited<ReturnType<typeof cosmosAccountTopology>>): Promise<RequestOptions> {
   if (account.consistency === 'Strong') return { consistencyLevel: 'Strong' }
   if (account.consistency !== 'Session' || !account.singleRegion)
     throw new HttpError(HTTP_STATUS.conflict, 'Authoritative reads require Strong or single-region Session consistency.')
-  const container = cosmosContainer(config, name)
   const sessionToken = name === 'players' ? await ownerWatermark(container, partition) :
     await competitionWatermark(container, name, partition)
   return { consistencyLevel: 'Session', sessionToken }
+}
+
+/** Query completeness also depends on the expected indexed partition. */
+export async function authorityQueryOptions(config: ApiConfig, name: AuthorityContainer, partition: string): Promise<FeedOptions> {
+  const account = await cosmosAccountTopology(config)
+  const container = cosmosContainer(config, name)
+  if (account.consistency === 'Session' && account.singleRegion) {
+    const { resource } = await container.read()
+    const expected = name === 'records' ? '/leaderboardId' : '/userId'
+    if (resource?.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== expected ||
+        resource.indexingPolicy?.indexingMode !== 'consistent' || resource.indexingPolicy.automatic !== true)
+      throw new Error('Authoritative query partition or indexing policy is incompatible.')
+  }
+  return { ...await partitionReadOptions(container, name, partition, account), partitionKey: partition }
 }
