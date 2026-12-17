@@ -69,7 +69,7 @@ it('binds verified scoring to a distinct immutable revision and rejects unknown 
   const settings = [{ laps: 2, lighting: 'day', weather: 'clear' }] as const
   const configured = { ...verified, trackIds: ['official-one'], roundSettings: settings }
   expect(decodeCupSnapshot(configured)).toEqual(configured)
-  expect(cupSnapshotRevisionPayload(configured)).not.toBe(cupSnapshotRevisionPayload({ ...configured, scoring: undefined }))
+  expect(cupSnapshotRevisionPayload(configured)).not.toBe(cupSnapshotRevisionPayload({ ...cup, trackIds: configured.trackIds, roundSettings: settings }))
   expect(cupSnapshotRevisionPayload(configured)).not.toBe(cupSnapshotRevisionPayload({ ...configured, roundSettings: [{ ...settings[0], laps: 3 }] }))
   for (const scoring of ['legacy-v1', 'verified-v2', null, true, 1]) {
     expect(decodeCupSnapshot({ ...cup, scoring })).toBeUndefined()
