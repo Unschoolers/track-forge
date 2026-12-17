@@ -1,6 +1,7 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition } from './cupStorageLocation.js'
 import { createCupRepository } from './cupPartitionRepository.js'
@@ -44,9 +45,10 @@ async function tryFinalize(config: ApiConfig, week: number, clock: () => number)
   }
 }
 
-async function recoverWeek(config: ApiConfig, week: number, clock: () => number) {
+async function recoverWeek(config: ApiConfig, week: number, clock: () => number, required: boolean) {
   const manifest = await readCupManifest(config, week)
-  if (!manifest) return
+  if (!manifest && !required) return
+  if (!manifest || !isVerifiedCup(manifest.snapshot)) throw new Error('Missing verified partitioned Cup manifest.')
   const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
   if (!gate || gate.document.revision !== manifest.revision) throw new Error('Partitioned Cup recovery selection changed.')
   const closed = clock() >= gate.document.effectiveWindow.endsAt
@@ -68,7 +70,7 @@ async function markChecked(config: ApiConfig, week: number, now: number) {
 }
 
 async function maintainWeek(config: ApiConfig, week: number, active: number, clock: () => number, report: FailureReporter) {
-  try { await recoverWeek(config, week, clock) }
+  try { await recoverWeek(config, week, clock, week !== active) }
   catch (error) { report(week, error) }
   if (week === active) return
   try { await markChecked(config, week, clock()) }
