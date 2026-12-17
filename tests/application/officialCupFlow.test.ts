@@ -12,63 +12,132 @@ import { asTrackId, type Track } from '@/domain/model'
 import type { ReplaySetup } from '@/domain/race/replayContract'
 import { personalHash } from '@/application/progression/cloudProgressWire'
 
-it('captures only controls, retries the identical pending tape and displays the verified time', async () => {
+async function fixture(count = 1) {
   const week = WEEKLY_CUP_START + 14
   const original = createStarterTrack(asTrackId('local'), 1)
-  const id = `official-event-${'a'.repeat(64)}`
-  const track = freezeCupCourse(original, id)
-  const content = JSON.stringify(track)
-  const contentDigest = await personalHash(content)
+  const ids = Array.from({ length: count }, (_, index) => `official-event-${String(index + 1).repeat(64)}`)
+  const tracks = ids.map(id => freezeCupCourse(original, id))
+  const courses = await Promise.all(tracks.map(async track => {
+    const content = JSON.stringify(track)
+    return { trackId: track.id, content, contentDigest: await personalHash(content) }
+  }))
   const configuration: WeeklyCupConfiguration = { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64),
-    snapshot: { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: [id] } }
+    snapshot: { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: ids } }
   const attemptId = '11111111-1111-4111-8111-111111111111'
-  const session = { sessionId: attemptId, trackId: await personalHash(JSON.stringify(['weekly-cup-course', id])),
-    revision: contentDigest, physicsVersion: 'c'.repeat(64), issuedAt: 1, expiresAt: 900001,
-    setup: { car: configuration.snapshot.car, laps: 1, seed: 1,
-      cup: { attemptId, revision: configuration.revision, roundIndex: 0, lighting: track.lighting, weather: 'clear' } } }
-  const base = { week, revision: configuration.revision, attemptId, roundCount: 1, physicsVersion: session.physicsVersion,
-    remainingSessions: 47, roundTimesMs: [] }
+  const physicsVersion = 'c'.repeat(64)
+  const sessions = await Promise.all(tracks.map(async (track, index) => {
+    const course = courses[index]
+    if (!course) throw new Error('Missing fixture course.')
+    return { sessionId: `11111111-1111-4111-8111-11111111111${index + 1}`,
+      trackId: await personalHash(JSON.stringify(['weekly-cup-course', track.id])),
+      revision: course.contentDigest, physicsVersion, issuedAt: 1, expiresAt: 900001,
+      setup: { car: configuration.snapshot.car, laps: 1, seed: 1,
+        cup: { attemptId, revision: configuration.revision, roundIndex: index, lighting: track.lighting, weather: 'clear' } } }
+  }))
+  const base = { week, revision: configuration.revision, attemptId, roundCount: count, physicsVersion,
+    remainingSessions: 47 }
+  const roundTimesMs: number[] = []
   let submissions = 0
-  const request = vi.fn(async (body: Record<string, unknown>) => {
+  let owner = '111'
+  const request = vi.fn(async (body: Record<string, unknown>): Promise<unknown> => {
+    const session = sessions[roundTimesMs.length]
     switch (body.action) {
       case 'read': return { protocol: 1, attempt: null }
-      case 'issue': return { protocol: 1, attempt: { ...base, status: 'issued', session } }
-      case 'submit': return ++submissions === 1 ?
-        { protocol: 1, attempt: { ...base, status: 'pending' }, submission: { sessionId: session.sessionId, status: 'pending' } } :
-        { protocol: 1, attempt: { ...base, status: 'complete', roundTimesMs: [1234] },
-          submission: { sessionId: session.sessionId, status: 'verified', timeMs: 1234 } }
+      case 'issue': return { protocol: 1, attempt: { ...base, roundTimesMs: [...roundTimesMs], status: 'issued', session } }
+      case 'submit': {
+        if (!session || body.sessionId !== session.sessionId) throw new Error('Unexpected session.')
+        if (++submissions % 2 === 1) return { protocol: 1, attempt: { ...base, roundTimesMs: [...roundTimesMs], status: 'pending' },
+          submission: { sessionId: session.sessionId, status: 'pending' } }
+        const timeMs = 1234 + roundTimesMs.length
+        roundTimesMs.push(timeMs)
+        return { protocol: 1, attempt: { ...base, roundTimesMs: [...roundTimesMs],
+          status: roundTimesMs.length === count ? 'complete' : 'ready' },
+          submission: { sessionId: session.sessionId, status: 'verified', timeMs } }
+      }
       default: throw new Error('Unexpected attempt request.')
     }
   })
-  const cloud = { snapshot: () => ({ userId: '111' }), officialCupAttempt: request,
-    weeklyCupCourse: async () => ({ trackId: id, content, contentDigest }) } as unknown as CloudProgressPort
+  const cloud = { snapshot: () => ({ userId: owner }), officialCupAttempt: request,
+    weeklyCupCourse: async (_week: number, _revision: string, id: string) => courses.find(course => course.trackId === id) } as unknown as CloudProgressPort
   let captured: RaceSessionSnapshot
   let capture: ProofCaptureResult | null = null
+  let runId = 0
   const startProofCapture = vi.fn((course: Track, setup: ReplaySetup) => {
     capture = { status: 'recording' }
-    captured = { track: course, runId: 1, setup: { ...setup, cupPractice: true } } as unknown as RaceSessionSnapshot
+    captured = { track: course, runId: ++runId, setup: { ...setup, cupPractice: true } } as unknown as RaceSessionSnapshot
   })
   const race = { startProofCapture, stop: vi.fn(), snapshot: () => captured, proofCaptureResult: () => capture } as unknown as RaceSessionPort
   let state = { mode: 'home', overlay: { type: 'cup' }, currentTrack: original, cup: null,
-    weeklyCupMenu: { week, status: 'ready', configuration, courses: [track] }, preferences: {}, notice: null } as unknown as AppSnapshot
+    weeklyCupMenu: { week, status: 'ready', configuration, courses: tracks }, preferences: {}, notice: null } as unknown as AppSnapshot
   const flow = new OfficialCupFlow({ cloud, race, snapshot: () => state, update: next => { state = next } })
-  expect(flow.dispatch({ type: 'prepare-weekly-cup', week })).toBe(true)
-  await vi.waitFor(() => expect(state.cupPractice?.status).toBe('racing'))
-  expect(startProofCapture).toHaveBeenCalledOnce()
-  capture = { status: 'complete', controls: [[1, 0, 1, 0, 0]] }
-  flow.observe({ ...race.snapshot(), result: { outcome: 'finished', playerTime: 99 } } as unknown as RaceSessionSnapshot)
-  expect(state.cupPractice?.status).toBe('ready')
-  flow.dispatch({ type: 'next-cup-practice' })
-  await vi.waitFor(() => expect(state.notice).toContain('pending'))
-  flow.dispatch({ type: 'next-cup-practice' })
-  await vi.waitFor(() => expect(state.cupPractice?.status).toBe('complete'))
-  expect(state.cupPractice?.verifiedTimeMicros).toBe(1234000)
-  const tapes = request.mock.calls.filter(([body]) => body.action === 'submit').map(([body]) => body)
-  expect(tapes).toHaveLength(2)
-  expect(tapes[0]).toEqual(tapes[1])
-  expect(tapes[0]).not.toHaveProperty('timeMs')
-  expect(state.cup).toBeNull()
-  flow.dispatch({ type: 'next-cup-practice' })
-  await vi.waitFor(() => expect(state.mode).toBe('home'))
-  expect(state.currentTrack).toBe(original)
+  async function start() {
+    expect(flow.dispatch({ type: 'prepare-weekly-cup', week })).toBe(true)
+    await vi.waitFor(() => expect(state.cupPractice?.status).toBe('racing'))
+  }
+  function finish() {
+    capture = { status: 'complete', controls: [[1, 0, 1, 0, 0]] }
+    flow.observe({ ...race.snapshot(), result: { outcome: 'finished', playerTime: 99 } } as unknown as RaceSessionSnapshot)
+    expect(state.cupPractice?.status).toBe('ready')
+  }
+  return { flow, week, original, base, sessions, request, startProofCapture, start, finish, state: () => state,
+    switchAccount: () => { owner = '222' } }
+}
+
+it.each([1, 2])('captures and retries the same tape for each of %s ordered rounds and displays only verified times', async count => {
+  const f = await fixture(count)
+  await f.start()
+  for (let index = 0; index < count; index++) {
+    expect(f.state().cupPractice?.round).toBe(index + 1)
+    f.finish()
+    f.flow.dispatch({ type: 'next-cup-practice' })
+    await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
+    f.flow.dispatch({ type: 'next-cup-practice' })
+    await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('complete'))
+    expect(f.state().cupPractice?.verifiedTimeMicros).toBe((1234 + index) * 1000)
+    const tapes = f.request.mock.calls.filter(([body]) => body.action === 'submit').map(([body]) => body)
+    expect(tapes).toHaveLength((index + 1) * 2)
+    expect(tapes[index * 2]).toEqual(tapes[index * 2 + 1])
+    expect(tapes[index * 2]).not.toHaveProperty('timeMs')
+    f.flow.dispatch({ type: 'next-cup-practice' })
+    if (index + 1 < count) await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('racing'))
+  }
+  await vi.waitFor(() => expect(f.state().mode).toBe('home'))
+  expect(f.state().currentTrack).toBe(f.original)
+  expect(f.state().cup).toBeNull()
+  expect(f.startProofCapture).toHaveBeenCalledTimes(count)
+})
+
+it('does not accept a late proof response after the signed-in account changes', async () => {
+  const f = await fixture()
+  await f.start()
+  f.finish()
+  let release = () => { throw new Error('Submission did not start.') }
+  const wait = new Promise<void>(resolve => { release = resolve })
+  f.request.mockImplementationOnce(async () => {
+    await wait
+    return { protocol: 1, attempt: { ...f.base, status: 'complete', roundTimesMs: [1234] },
+      submission: { sessionId: f.sessions[0]?.sessionId, status: 'verified', timeMs: 1234 } }
+  })
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('saving'))
+  f.switchAccount()
+  release()
+  await vi.waitFor(() => expect(f.state().mode).toBe('home'))
+  expect(f.state().notice).toContain('account changed')
+  expect(f.state().cupPractice).toBeUndefined()
+})
+
+it('never applies an old pending tape response to a generation restarted on another device', async () => {
+  const f = await fixture()
+  await f.start()
+  f.finish()
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
+  f.request.mockResolvedValueOnce({ protocol: 1,
+    attempt: { ...f.base, attemptId: '22222222-2222-4222-8222-222222222222', status: 'complete', roundTimesMs: [1234] },
+    submission: { sessionId: f.sessions[0]?.sessionId, status: 'verified', timeMs: 1234 } })
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().notice).toContain('attempt changed'))
+  expect(f.state().cupPractice?.verifiedTimeMicros).toBeUndefined()
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
 })

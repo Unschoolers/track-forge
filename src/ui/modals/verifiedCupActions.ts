@@ -55,7 +55,9 @@ function confirmAbandon(frame: Frame, status: HTMLElement, actions: Actions, att
 }
 
 export function appendVerifiedCupActions(frame: Frame, actions: Actions): void {
-  const status = element('p', 'cup-format-note', actions.enabled ? 'Loading attempt…' : 'Sign in to race the verified Cup.')
+  const status = element('p', 'cup-format-note', 'Loading attempt…')
+  if (!actions.enabled) status.textContent = 'Connect your account or wait for the current Cup operation.'
+  else if (!actions.read) status.textContent = 'Verified Cup unavailable on this client.'
   status.setAttribute('role', 'status')
   frame.body.append(status)
   if (!actions.enabled || !actions.read) return

@@ -486,9 +486,8 @@ function appendTrackLineup(context: CupDetailContext): void {
 }
 
 function appendStartControls(context: CupDetailContext): void {
-  const { frame, checkpoint, hosting, view, state } = context
+  const { frame, checkpoint, hosting, view, menu } = context
   if (checkpoint && !hosting) frame.body.append(element('p', 'cup-checkpoint-note', 'Starting a new Cup replaces your unfinished championship.'))
-  const menu = state.weeklyCupMenu
   if (view === 'weekly' && menu?.status === 'ready' && isVerifiedCup(menu.configuration.snapshot)) {
     appendVerifiedControls(context, menu.configuration)
     return
