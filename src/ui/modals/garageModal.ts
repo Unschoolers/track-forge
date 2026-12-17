@@ -53,7 +53,7 @@ function garageModePresentation(mode: GarageMode, car: CarId) {
   }
 }
 
-type GarageActions = { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
+type GarageActions = { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
 type GarageFrame = ReturnType<typeof createModalFrame>
 type GarageModeView = ReturnType<typeof garageModePresentation>
 
@@ -62,6 +62,7 @@ interface GarageState {
   neonColor: PaintColor | undefined
   activeTab: GarageTab
   history: ReturnType<typeof createRewardHistory> | undefined
+  historyRevision: number | undefined
   historyReturn: 'paint' | 'collection' | 'outfits'
   saved: PlayerBuilds
   draft: Record<CarId, PlayerBuilds[CarId]>
@@ -101,7 +102,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
   const state: GarageState = {
     paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: showCards && !mode.tuneOnly ? 'outfits' : 'performance',
-    history: undefined, historyReturn: 'collection', saved, draft: { ...saved }, selected: initialCar,
+    history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved, draft: { ...saved }, selected: initialCar,
     artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
   const clearHistory = () => { state.history?.dispose(); state.history = undefined }
@@ -444,6 +445,7 @@ function updateGarageCollection(context: GarageContext): void {
     collectionPanel.prepend(toolbar)
   } else if (state.activeTab === 'history' && actions.history && state.paintSnapshot && !state.history) {
     const backLabels = { paint: 'Back to appearance', collection: 'Back to collection', outfits: 'Back to racers' }
+    state.historyRevision = actions.historyRevision?.()
     state.history = createRewardHistory({ paint: actions.history, progression: actions.progressionHistory, snapshot: state.paintSnapshot },
       () => setTab(state.historyReturn), backLabels[state.historyReturn])
     collectionPanel.replaceChildren(state.history.root)
@@ -571,6 +573,20 @@ function updateGarage(context: GarageContext): void {
 }
 
 
+function refreshOpenHistory(context: GarageContext, snapshot: QuestSnapshot | undefined): void {
+  const { state, actions } = context
+  if (state.activeTab !== 'history') return
+  if (!snapshot || snapshot.unavailable) {
+    context.clearHistory()
+    state.activeTab = 'performance'
+    return
+  }
+  const revision = actions.historyRevision?.()
+  const changed = actions.historyRevision ? revision !== state.historyRevision : snapshot !== state.paintSnapshot
+  state.historyRevision = revision
+  if (changed) state.history?.refresh(snapshot)
+}
+
 function refreshGarage(context: GarageContext, snapshot: QuestSnapshot | undefined, nextNotice: string | null): void {
   const { state, update, view: { error, outfitPanel } } = context
   const newlyOwned = (id: string) => state.paintSnapshot !== undefined &&
@@ -578,11 +594,8 @@ function refreshGarage(context: GarageContext, snapshot: QuestSnapshot | undefin
   const newAvatar = state.activeTab === 'outfits' && snapshot?.avatarRewards?.find(reward =>
     reward.outfitId.startsWith(`${state.selected}:`) && newlyOwned(reward.outfitId))
   const reward = newAvatar ? seasonalAvatarReveal(newAvatar, false) : undefined
+  refreshOpenHistory(context, snapshot)
   state.paintSnapshot = snapshot
-  if (state.activeTab === 'history' && (!snapshot || snapshot.unavailable)) {
-    context.clearHistory()
-    state.activeTab = 'performance'
-  }
   error.textContent = nextNotice ?? ''
   error.hidden = !nextNotice || nextNotice === 'Garage builds saved.'
   if (state.cardViewer) {
