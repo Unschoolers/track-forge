@@ -7,6 +7,7 @@ import { getConfig } from '../../src/infrastructure/config.js'
 import { cosmosPracticeProofStore, newPracticeProofJob } from '../../src/cups/cupPracticeProofStore.js'
 import { createPracticeProofProcessor } from '../../src/cups/cupPracticeProof.js'
 import type { RaceProofSession } from '../../src/verification/replayVerification.js'
+import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
 import { physicsVersion } from '../../src/verification/replayVerification.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -86,4 +87,10 @@ it('retries only the exact accepted job through the shared processor and returns
   expect(process).toHaveBeenCalledExactlyOnceWith({ userId: '123', draftId, sessionId: session.sessionId })
   expect(result).toMatchObject({ status: 200, jsonBody: { job: { status: 'verified', timeMicros: 120_000, verificationMs: 12 } } })
   expect(JSON.stringify(result.jsonBody)).not.toContain(submission.raw)
+  process.mockRejectedValueOnce(new VerifierUnavailable('upstream', 401))
+  read.mockResolvedValueOnce({ job, etag: '1' })
+  const failure = await adminCupVerificationRecoveryHandler(request({ action: 'retry', draftId, sessionId: session.sessionId }), context)
+  expect(failure).toMatchObject({ status: 503, jsonBody: { error: 'Verifier upstream HTTP failure. (HTTP 401)' } })
+  expect(context.error).toHaveBeenCalledWith('TF_OPERATION_FAILURE_V1 request service-error')
+  expect(JSON.stringify(failure.jsonBody)).not.toContain(submission.raw)
 })
