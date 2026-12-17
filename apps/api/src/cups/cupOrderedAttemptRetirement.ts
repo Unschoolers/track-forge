@@ -107,7 +107,7 @@ export async function abandonOfficialCupAttempt(config: ApiConfig, ref: OrderedA
     if (finishedAttemptIncludes(current, expectedId)) return current
     if (current.attempt.id !== expectedId || current.receipts.length === current.attempt.rounds.length)
       throw new HttpError(HTTP_STATUS.conflict, 'Complete or restart the current Cup result instead.')
-    if (current.abandoning || (!current.session && current.receipts.length === 0)) return current
+    if (current.abandoning || (!current.session && !current.roundIssued && current.receipts.length === 0)) return current
     return { ...current, abandoning: true }
   })
   if (row.abandoning && row.attempt.id === expectedId) await drainCupAttemptProofs(config, row)
