@@ -118,12 +118,12 @@
   background: rgb(17 24 32 / 22%);
   box-shadow: none;
 }
-#app .friends-modal > .modal-card > .modal-header {
+#app .friends-modal > :where(.modal-card) > .modal-header {
   display: flex;
   align-items: center;
   gap: .45rem;
 }
-#app .friends-modal > .modal-card > :is(.modal-header, .modal-body) {
+#app .friends-modal > :where(.modal-card) > :is(.modal-header, .modal-body) {
   width: 100%;
   max-width: 44rem;
   margin-inline: auto;
@@ -141,7 +141,7 @@
   padding: 0;
   border-radius: 50%;
 }
-.friends-modal > .modal-card > .modal-body {
+.friends-modal > :where(.modal-card) > .modal-body {
   display: grid;
   align-content: start;
   gap: .65rem;
