@@ -5,6 +5,9 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/httpError.js'
 import { cupWeekPartition, type HistoricalCupManifest } from './historicalCupManifest.js'
+import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
+import { createCupRepository } from './cupPartitionRepository.js'
+import { readPartitionedCupGate } from './cupPartitionSchedule.js'
 import { commitCupFinalization, decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 
 import { sameCupClosingIdentity, type CupClosingIdentity } from '../../../../src/domain/race/cupProofReservation.js'
@@ -26,6 +29,16 @@ function row(week: number, state: CupLifecycle): LifecycleRow {
 }
 
 export async function readCupLifecycle(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredCupLifecycle | undefined> {
+  if (usesCupPartition(week)) {
+    if (consistencyLevel) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
+    const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
+    return gate ? { state: gate.document.state, etag: gate.etag } : undefined
+  }
+  return readLegacyCupLifecycle(config, week, consistencyLevel)
+}
+
+/** The reset migration must inspect actual legacy data even after cutover. */
+export async function readLegacyCupLifecycle(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredCupLifecycle | undefined> {
   newCupLifecycle(week) // Validate the partition before reading.
   const partition = cupWeekPartition(week)
   const item = cosmosContainer(config, 'inbox').item(ID, partition)
@@ -72,6 +85,7 @@ export function changeCupLifecycleChecked(config: ApiConfig, week: number, chang
 }
 
 async function changeLifecycle(config: ApiConfig, week: number, change: Change | CheckedChange, consistencyLevel?: 'Strong'): Promise<CupLifecycle> {
+  requireLegacyCupCompetition(week)
   const container = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 5; attempt++) {
     const previous = await readCupLifecycle(config, week, consistencyLevel)
@@ -107,6 +121,7 @@ function successfulClosureBatch(statuses: readonly number[], expected: number): 
  * A single partition transaction has no intermediate exclusive lock to recover. */
 export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: StoredCupLifecycle | undefined,
   state: CupLifecycle, legacy?: HistoricalCupManifest): Promise<void> {
+  requireLegacyCupCompetition(state.week)
   if (!state.committed || !decodeCupLifecycle(state) || (legacy && legacy.snapshot.week !== state.week))
     throw new Error('Invalid Cup closure transaction.')
   const document = row(state.week, state)
@@ -131,6 +146,7 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
  * Never recompute on an ETag conflict using the earlier standings query. */
 export async function commitCupFinalizationSnapshot(config: ApiConfig, observed: StoredCupLifecycle,
   identity: CupClosingIdentity, frozenTimes: readonly number[]): Promise<readonly number[]> {
+  requireLegacyCupCompetition(identity.week)
   const next = commitCupFinalization(observed.state, identity, frozenTimes)
   if (!next || !decodeCupLifecycle(next)) throw new HttpError(HTTP_STATUS.conflict, 'Cup proofs or writes are still pending.')
   const existing = matchingFinalTimes(observed.state, identity)
