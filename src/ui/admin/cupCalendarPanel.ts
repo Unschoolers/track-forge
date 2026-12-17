@@ -1,7 +1,7 @@
 import { decodeAdminCupCalendar, type AdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { createCupEndEditor } from './cupEndEditor'
-import { confirmCupRelease } from './cupPublicationPreview'
+import { confirmCupRelease, releasePolicyLabel } from './cupPublicationPreview'
 import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
 import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { CAR_SPECS } from '@/domain/config'
@@ -12,7 +12,7 @@ import './cupCalendar.css'
 
 const labels = {
   legacy: 'Active · bundled',
-  automatic: 'Automatic rotation',
+  automatic: 'Automatic forecast',
   open: 'Scheduled · editable',
   locked: 'Results locked',
   closed: 'Closed',
@@ -25,20 +25,30 @@ function appendVerification(card: HTMLElement, verification: AdminCupCalendarSlo
     pending > 0 ? 'attention' : 'neutral'), element('p', 'admin-muted', `${pending} accepted proof${pending === 1 ? '' : 's'} awaiting resolution`))
 }
 
+const calendarDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+const calendarTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+
+function dateLabel(time: number): string {
+  return `${calendarDate.format(time)} · ${calendarTime.format(time)} UTC`
+}
+
 function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, selectDate: (date: string) => void, cancel?: () => void): HTMLElement {
   const { configuration, admission } = slot
   const cup = configuration.snapshot
   const date = new Date(cup.startsAt).toISOString().slice(0, 10)
   const card = createUiSurface('article', 'admin-calendar-slot', 'dense')
   card.dataset.featuredCar = cup.car
+  card.dataset.current = String(active)
+  const window = configuration.effectiveWindow ?? cup
   const heading = element('div', 'admin-calendar-heading')
-  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : `${new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 10)} · UTC`),
-    adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : 'neutral'))
+  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : calendarDate.format(window.startsAt)),
+    adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : active ? 'healthy' : 'neutral'))
+  const dates = element('p', 'admin-calendar-dates')
+  dates.append(element('span', '', `Starts ${dateLabel(window.startsAt)}`),
+    element('span', '', `Ends ${dateLabel(window.endsAt)}`))
   card.append(heading, element('h3', '', cupDisplayTitle(configuration)),
-    element('p', 'admin-car', `${CAR_SPECS[cup.car].name} · ${cup.trackIds.length} rounds`),
-    element('p', 'admin-muted', `Starts ${new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 16).replace('T', ' · ')} UTC`),
-    element('p', 'admin-muted', `Ends ${new Date(configuration.effectiveWindow?.endsAt ?? cup.endsAt).toISOString().slice(0, 16).replace('T', ' · ')} UTC`),
-    element('p', 'admin-muted', `Racer cards · Top 3 Legendary${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
+    element('p', 'admin-car', `${CAR_SPECS[cup.car].name} · ${cup.trackIds.length} rounds`), dates,
+    element('p', 'admin-muted', `Top 3 · Legendary racer cards${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
   appendVerification(card, slot.verification)
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
@@ -82,13 +92,50 @@ function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPo
   }
 }
 
+function automaticRotationControl(slot: AdminCupCalendarSlot, policy: CupPublicationPolicy, current: () => boolean,
+  apply: (body: Record<string, unknown>) => void): HTMLElement {
+  const container = element('div', 'admin-calendar-rotation')
+  const { snapshot, revision } = slot.configuration
+  const dialog = element('dialog', 'admin-calendar-confirm')
+  const content = createUiSurface('div', 'admin-calendar-confirm-content', 'dense')
+  dialog.setAttribute('aria-label', 'Enable automatic Cup scheduling')
+  const open = button('Enable automatic Cup scheduling', 'admin-cup-initialize', () => {
+    if (!current()) return
+    dialog.showModal()
+    back.focus()
+  }, 'tf-menu-action button-danger')
+  const back = button('Keep current schedule', 'admin-cup-initialize-back', () => dialog.close(), 'tf-menu-action')
+  const confirm = button('Enable automatic scheduling', 'admin-cup-initialize-confirm', () => {
+    if (!dialog.open || !current()) return
+    dialog.close()
+    apply({ action: 'initialize-automatic', week: snapshot.week, confirmed: revision,
+      releasePolicy: policy, releaseVerified: true })
+  }, 'tf-menu-action button-danger')
+  dialog.addEventListener('close', () => { if (current()) open.focus() })
+  const actions = element('div', 'admin-calendar-confirm-actions')
+  actions.append(back, confirm)
+  content.append(element('h3', '', 'Enable automatic Cup scheduling?'),
+    element('p', '', `${cupDisplayTitle(slot.configuration)} · ${dateLabel(slot.configuration.effectiveWindow?.startsAt ?? snapshot.startsAt)}`),
+    element('p', '', 'This saves the next forecast to the live calendar and allows the server to prepare future Cups automatically. Existing Cup results and scheduled selections are preserved.'),
+    element('p', 'admin-muted', `Required client versions: ${releasePolicyLabel(policy)}.`),
+    element('p', 'admin-muted', 'By confirming, you verify that historical migration and compatible-device testing are complete.'),
+    actions)
+  dialog.append(content)
+  container.append(element('h3', '', 'Automatic rotation'),
+    element('p', 'admin-muted', 'The next Cup is a forecast. Enable server-managed scheduling only after release and migration checks are complete.'), open, dialog)
+  return container
+}
+
 export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, advance?: CupAdvanceRequest) {
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
   const status = element('p', 'admin-muted', 'Loading calendar…')
   status.setAttribute('role', 'status')
   const grid = element('div', 'admin-calendar-grid')
-  const setup = element('div', 'admin-actions')
-  panel.append(element('h2', '', 'Cup calendar'), element('p', 'admin-muted', 'Current week + seven upcoming weeks. Private drafts do not change the live calendar.'), status, setup, grid)
+  const operations = element('details', 'admin-calendar-operations')
+  const setup = element('div', 'admin-calendar-operation-list')
+  operations.append(element('summary', '', 'Live schedule controls'), setup)
+  operations.hidden = true
+  panel.append(element('h2', '', 'Cup calendar'), element('p', 'admin-muted', 'Next 8 Cups · UTC · Private drafts do not affect the live schedule.'), status, grid, operations)
   let generation = 0
   async function completed(message: string) {
     await refresh()
@@ -104,19 +151,16 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       setup.append(createCupAdvancePanel(advance, current, calendar.currentWeek, completed))
     }
     if (upcoming?.admission === 'automatic' && calendar.releasePolicy && cancel) {
-      const policy = calendar.releasePolicy
-      const { snapshot, revision } = upcoming.configuration
-      setup.append(button('Initialize automatic next Cup', 'admin-cup-initialize', () => {
-        if (confirmCupRelease(policy, 'Initialize the next automatic Cup and continue server-managed weekly scheduling?'))
-          cancel({ action: 'initialize-automatic', week: snapshot.week, confirmed: revision,
-            releasePolicy: policy, releaseVerified: true })
-      }, 'tf-menu-action tf-menu-action--primary'))
+      const token = generation
+      setup.append(automaticRotationControl(upcoming, calendar.releasePolicy, () => current() && generation === token, cancel))
     }
   }
   async function refresh() {
     const token = ++generation
     grid.replaceChildren()
     setup.replaceChildren()
+    operations.hidden = true
+    operations.open = false
     status.textContent = 'Loading calendar…'
     try {
       const calendar = decodeAdminCupCalendar(await request())
@@ -131,7 +175,8 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       })
       grid.replaceChildren(...cards)
       renderScheduleActions(calendar)
-      status.textContent = calendar.releasePolicy ? 'Publishing requires verified practice and release confirmation.' :
+      operations.hidden = !setup.childElementCount
+      status.textContent = calendar.releasePolicy ? 'Custom Cup publication requires verified practice.' :
         'Publication unavailable until compatible minimum versions are enforced for released clients.'
     } catch (error) {
       if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
