@@ -1,5 +1,6 @@
 import type { FeedOptions, OperationInput, SqlQuerySpec } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { conditionalBatchDelete } from '../infrastructure/conditionalBatchDelete.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { isHttpSuccess } from '../http/httpStatus.js'
@@ -34,14 +35,10 @@ function encode(document: Document, cupId: string): Body {
   return JSON.parse(value) as Body
 }
 
-// Cosmos 4.10.2 forwards per-operation ifMatch, but its DeleteOperationInput
-// declaration omits it. Keep the condition in the wire payload.
-type ConditionalDelete = Extract<OperationInput, { operationType: 'Delete' }> & { readonly ifMatch: string }
-
-function operation(write: CupWrite, cupId: string): OperationInput | ConditionalDelete {
+function operation(write: CupWrite, cupId: string): OperationInput {
   if (write.kind === 'create') return { operationType: 'Create', resourceBody: encode(write.document, cupId) }
   if (!write.etag) throw new Error('Cup conditional mutation requires an ETag.')
-  if (write.kind === 'delete') return { operationType: 'Delete', id: write.id, ifMatch: write.etag }
+  if (write.kind === 'delete') return conditionalBatchDelete(write.id, write.etag)
   return { operationType: 'Replace', id: write.document.id, ifMatch: write.etag, resourceBody: encode(write.document, cupId) }
 }
 
