@@ -1,6 +1,9 @@
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { isDigest } from '../tracks/trackBackup.js'
+import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
+import { HttpError } from '../http/httpError.js'
+import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -90,4 +93,23 @@ export async function eraseOfficialCupAttempt(config: ApiConfig, ref: OrderedAtt
       throw new Error('Cup erasure changed before completion.')
     return current.erasureComplete ? current : { ...current, erasureComplete: true }
   })
+}
+
+
+/** Explicitly discard an incomplete generation, not its existing personal
+ * best. Persist the intent first so a concurrent outcome CAS cannot complete
+ * the generation after abandonment won. An accepted job is cancelled only
+ * here on the owner's explicit request, never on timeout or verifier failure. */
+export async function abandonOfficialCupAttempt(config: ApiConfig, ref: OrderedAttemptRef, expectedId: string): Promise<OrderedCupAttempt> {
+  await requireAccountNotDeleting(config, ref.userId)
+  const row = await changeOrderedCupAttempt(config, ref, async current => {
+    if (!current || current.retired) throw new HttpError(HTTP_STATUS.conflict, 'Cup attempt is unavailable.')
+    if (finishedAttemptIncludes(current, expectedId)) return current
+    if (current.attempt.id !== expectedId || current.receipts.length === current.attempt.rounds.length)
+      throw new HttpError(HTTP_STATUS.conflict, 'Complete or restart the current Cup result instead.')
+    if (current.abandoning || (!current.session && current.receipts.length === 0)) return current
+    return { ...current, abandoning: true }
+  })
+  if (row.abandoning && row.attempt.id === expectedId) await drainCupAttemptProofs(config, row)
+  return row
 }
