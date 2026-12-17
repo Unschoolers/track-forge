@@ -31,9 +31,9 @@ export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttem
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
     assertOrderedCupAttempt(resource, ref)
-    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId } = resource
+    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired } = resource
     return { etag: resource._etag, row: { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
-      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }) } }
+      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}) } }
   } catch (error) {
     if (isNotFoundError(error)) return
     throw error
@@ -85,6 +85,7 @@ async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, cloc
   const ref = { userId: input.userId, jobId: cupProofJobId(input.userId, input.sessionId) }
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
     const { row, etag } = requireAttempt(await readOrderedCupAttempt(config, input))
+    if (row.retired) conflict('This Cup attempt was withdrawn.')
     const saved = (await readStoredProof(config, ref))?.job
     if (saved) {
       if (saved.week !== input.week || saved.session.setup.cup?.attemptId !== row.attempt.id)
@@ -121,6 +122,8 @@ function intermediateResolution(job: CupProofAdmissionJob, row: OrderedCupAttemp
 async function reconcileOrderedOutcome(config: ApiConfig, ref: CupProofJobRef,
   attempt: StoredAttempt): Promise<OrderedCupAttempt | undefined> {
   const { row, etag } = attempt
+  // The retirement service owns cancellation and releases only after the board barrier.
+  if (row.retired) return row
   const stored = await readStoredProof(config, ref)
   if (!stored) throw new Error('Admitted Cup proof disappeared.')
   const job = stored.job
