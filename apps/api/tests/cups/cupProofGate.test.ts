@@ -1,8 +1,8 @@
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { projectVerifiedCupScore } from '../../src/cups/cupVerifiedScoreProjection.js'
-import { retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
+import { eraseOfficialCupAttempt, retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
 import { UNRANKED_CUP_RETIREMENT, verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
-import { awardWeeklyCupCompletion, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
+import { awardWeeklyCupCompletion, registerPodiumCandidate, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -10,7 +10,7 @@ import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
 import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
-import { stageCupProofAdmission, readCupProofAdmission, cupProofJobId } from '../../src/cups/cupProofAdmissionStore.js'
+import { stageCupProofAdmission, readCupProofAdmission, cupProofJobId, pendingCupProofFence } from '../../src/cups/cupProofAdmissionStore.js'
 import { admitStagedCupProof, releaseResolvedCupProof, requireAdmittedCupProof } from '../../src/cups/cupProofGate.js'
 import { finalizeVerifiedCup } from '../../src/cups/cupFinalization.js'
 import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
@@ -24,6 +24,9 @@ import { readVerifiedCupRoundGhost } from '../../src/cups/cupVerifiedRoundStore.
 import { CUP_PROOF_LEASE_MS, CUP_PROOF_RETRY_MS } from '../../src/cups/cupProofVerification.js'
 import { issueOrderedCupSession, newOrderedCupAttempt, MAX_OFFICIAL_CUP_SESSIONS } from '../../src/cups/cupOrderedAttempt.js'
 import { changeOrderedCupAttempt, readOrderedCupAttempt, submitOrderedCupProof, commitOrderedCupOutcome } from '../../src/cups/cupOrderedAttemptStore.js'
+import { changeFencedProgress } from '../../src/progression/repository.js'
+import { createProgress } from '../../src/progression/progress.js'
+import { grantWeeklyCupXp } from '../../src/cups/weeklyCupXp.js'
 import { resumeOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
 
 vi.mock('../../src/cups/cupPodium.js', { spy: true })
@@ -44,7 +47,7 @@ const userId = '111'
 type Row = Record<string, unknown> & { id: string; userId: string }
 type BatchOperation = { operationType: 'Create'; resourceBody: Row } |
   { operationType: 'Replace'; id: string; ifMatch: string; resourceBody: Row } |
-  { operationType: 'Patch'; id: string; ifMatch: string; resourceBody: { operations: { op: string; path: string; value: unknown }[] } }
+  { operationType: 'Patch'; id: string; ifMatch: string; resourceBody: { condition?: string; operations: { op: string; path: string; value: unknown }[] } }
 const rows = new Map<string, Row & { _etag: string }>()
 const address = (container: string, partition: string, id: string) => `${container}:${partition}:${id}`
 let version = 0
@@ -53,6 +56,7 @@ let loseStage = false
 let loseReceipt = false
 let loseBatch = false
 let loseScore = false
+let beforeBatch: (() => void) | undefined
 const standings = vi.fn(async () => ({ resources: [100, 200] }))
 function save(container: string, row: Row) {
   rows.set(address(container, container === 'records' ? String(row.leaderboardId) : row.userId, row.id), structuredClone({ ...row, _etag: String(++version) }))
@@ -65,6 +69,7 @@ beforeEach(() => {
   loseReceipt = false
   loseBatch = false
   loseScore = false
+  beforeBatch = undefined
   vi.resetAllMocks()
   vi.mocked(awardWeeklyCupCompletion).mockResolvedValue(100)
   standings.mockResolvedValue({ resources: [100, 200] })
@@ -82,7 +87,11 @@ beforeEach(() => {
         }
       },
       batch: async (operations: BatchOperation[], owner: string) => {
+        const interrupt = beforeBatch
+        beforeBatch = undefined
+        interrupt?.()
         const replacements: Row[] = []
+        let verifiesReceipt = false
         for (const op of operations) {
           const id = op.operationType === 'Create' ? op.resourceBody.id : op.id
           const previous = rows.get(address(name, owner, id))
@@ -93,11 +102,16 @@ beforeEach(() => {
           } else {
             if (!previous || previous._etag !== op.ifMatch) return { result: [{ statusCode: 412 }] }
             if (op.operationType === 'Patch') {
-              if (previous.resolution || (previous.verification as { kind?: string } | undefined)?.kind !== 'leased')
-                return { result: [{ statusCode: 412 }] }
               const patch = op.resourceBody.operations[0]
-              if (patch?.path !== '/verification' || patch.op !== 'set') throw new Error('Unexpected proof patch.')
-              replacements.push({ ...previous, verification: patch.value })
+              if (!patch || patch.op !== 'set') throw new Error('Unexpected owner patch.')
+              const field = patch.path.slice(1)
+              if (field === 'verification') {
+                const kind = (previous.verification as { kind?: string } | undefined)?.kind
+                const expectedKind = op.resourceBody.condition?.includes('kind = "leased"') ? 'leased' : 'verified'
+                if (previous.resolution || kind !== expectedKind) return { result: [{ statusCode: 412 }] }
+                verifiesReceipt ||= expectedKind === 'leased'
+              } else if (field !== 'revision' && field !== 'issuedCount') throw new Error('Unexpected owner patch field.')
+              replacements.push({ ...previous, [field]: patch.value })
             } else {
               if (op.resourceBody.userId !== owner) throw new Error('Cross-partition batch.')
               replacements.push(op.resourceBody)
@@ -106,7 +120,7 @@ beforeEach(() => {
         }
         for (const row of replacements) save(name, row)
         if (loseBatch) { loseBatch = false; throw new Error('Lost batch acknowledgement') }
-        if (loseReceipt && operations.some(op => op.operationType === 'Patch')) {
+        if (loseReceipt && verifiesReceipt) {
           loseReceipt = false
           throw new Error('Lost receipt acknowledgement')
         }
@@ -583,4 +597,36 @@ it('never writes a ghost when a verifier finishes after its proof has been cance
   await expect(work).rejects.toThrow('Durable Cup proof job is missing.')
   expect([...rows.values()].some(row => row.kind === 'official-cup-round-ghost')).toBe(false)
   expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+})
+
+
+it('does not recreate a podium candidate if the proof is erased during the owner transaction', async () => {
+  const { final } = await completedVerifiedAttempt()
+  beforeBatch = () => { rows.delete(address('players', userId, final.jobId)) }
+  await expect(registerPodiumCandidate(config, userId, week, 'normal', final)).rejects.toMatchObject({ status: 409 })
+  expect(rows.has(address('players', userId, `cup-podium:${week}:normal`))).toBe(false)
+})
+
+it('does not grant XP to a re-created progress document after its proof was erased', async () => {
+  const { final } = await completedVerifiedAttempt()
+  save('players', { ...createProgress(userId, receivedAt) })
+  beforeBatch = () => {
+    rows.delete(address('players', userId, final.jobId))
+    save('players', { ...createProgress(userId, receivedAt + 1000) })
+  }
+  await expect(changeFencedProgress(config, userId, current => grantWeeklyCupXp(current, week),
+    () => pendingCupProofFence(config, final, week))).rejects.toMatchObject({ status: 409 })
+  expect(rows.get(address('players', userId, 'progress'))?.weeklyCupXp).toBeUndefined()
+})
+
+it('erases a previously withdrawn rank entitlement without changing the published time', async () => {
+  const { final, ref, completed } = await completedVerifiedAttempt()
+  await projectVerifiedCupScore(config, final)
+  await retireOfficialCupAttempt(config, ref)
+  expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
+  const score = verifiedCupScoreAddress(userId, week)
+  expect(rows.get(address('records', score.leaderboardId, score.id))).toEqual({
+    ...score, kind: 'casual-cup-withdrawn-rank', car: completed.attempt.car, timeMs: 200, erased: true, _etag: expect.any(String),
+  })
+  expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
 })
