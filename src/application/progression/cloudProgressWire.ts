@@ -247,6 +247,7 @@ export interface CloudProgressPort {
 
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[], cupRevision?: string): Promise<CupMutationResult>
 
+  officialCupAttempt?(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   cupPractice?(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   weeklyCupConfiguration?(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration>
   currentWeeklyCupConfiguration?(signal?: AbortSignal): Promise<WeeklyCupConfiguration>
