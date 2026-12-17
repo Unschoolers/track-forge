@@ -6,6 +6,7 @@ import { cupRoundAuthorization } from './cupAttempt.js'
 import { readOrderedCupAttempt, readArchivedCupAttempt } from './cupOrderedAttemptStore.js'
 import { completedAttemptIncludes, type OrderedCupAttempt, type OrderedCupReceipt } from './cupOrderedAttempt.js'
 import { readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
+import { mayPruneVerifiedGhosts } from './cupVerifiedGhostRetention.js'
 import { readVerifiedCupRoundGhost } from './cupVerifiedRoundStore.js'
 import { cupRoundProjectionId, finalCupProjectionId } from './cupRoundProjectionIdentity.js'
 import type { CupRoundReceipt } from './cupProofVerification.js'
@@ -47,7 +48,7 @@ function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissionJob, 
     throw new Error('Verified Cup receipt belongs to a different round.')
 }
 
-async function validateRound(config: ApiConfig, row: OrderedCupAttempt, entry: OrderedCupReceipt, index: number): Promise<void> {
+async function validateRound(config: ApiConfig, row: OrderedCupAttempt, entry: OrderedCupReceipt, index: number, requireGhost: boolean): Promise<void> {
   const job = await readCupProofAdmission(config, { userId: row.userId, jobId: entry.jobId })
   if (job?.verification?.kind !== 'verified' || !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
     throw new Error('Ordered Cup receipt is missing or changed.')
@@ -55,7 +56,7 @@ async function validateRound(config: ApiConfig, row: OrderedCupAttempt, entry: O
   if (index < row.receipts.length - 1 &&
       (job.resolution?.kind !== 'projected' || job.resolution.projectionId !== cupRoundProjectionId(row, job.id)))
     throw new Error('Intermediate Cup receipt was not durably projected.')
-  await readVerifiedCupRoundGhost(config, job, entry.receipt)
+  if (requireGhost) await readVerifiedCupRoundGhost(config, job, entry.receipt)
 }
 
 export { finalCupProjectionId } from './cupRoundProjectionIdentity.js'
@@ -82,7 +83,9 @@ export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofA
       manifest.snapshot.car !== attempt.car || manifest.snapshot.trackIds.length !== attempt.rounds.length ||
       attempt.rounds.some((round, index) => round.courseId !== manifest.snapshot.trackIds[index]))
     throw new Error('Verified Cup scoring revision differs from its manifest.')
-  for (const [index, entry] of row.receipts.entries()) await validateRound(config, row, entry, index)
+  const alreadyProjected = final.resolution?.kind === 'projected' && final.resolution.projectionId === finalCupProjectionId(row)
+  const requireGhost = !alreadyProjected || !await mayPruneVerifiedGhosts(config, manifest, Date.now())
+  for (const [index, entry] of row.receipts.entries()) await validateRound(config, row, entry, index, requireGhost)
   const score = cupScore({ board: SOLO_WEEKLY_BOARD, week: final.week, difficulty: SOLO_CUP_DIFFICULTY,
     car: attempt.car, rounds: row.receipts.map(({ receipt }) => ({
       points: 10, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros),
