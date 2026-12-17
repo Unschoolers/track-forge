@@ -637,3 +637,19 @@ it('erases a previously withdrawn rank entitlement without changing the publishe
   })
   expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
 })
+
+
+it('erasure drains an earlier rejected round whose release acknowledgement was interrupted', async () => {
+  const { attempt, ref, first, rawFor } = orderedFixture(true)
+  await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt))
+  const job = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  const processor = new CupVerifiedProofProcessor({ config, course: async () => content, now: () => receivedAt,
+    verify: async () => { throw new ReplayProofRejected('Incomplete race') } })
+  await processor.process({ userId, jobId: job.id })
+  loseBatch = true
+  await expect(commitOrderedCupOutcome(config, { userId, jobId: job.id })).rejects.toThrow('Lost batch acknowledgement')
+  expect((await readOrderedCupAttempt(config, ref))?.row.pendingJobId).toBeUndefined()
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+})
