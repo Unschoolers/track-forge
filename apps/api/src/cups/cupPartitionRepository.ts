@@ -17,6 +17,7 @@ export type CupWrite =
   | { readonly kind: 'create'; readonly document: Document }
   | { readonly kind: 'replace'; readonly document: Document; readonly etag: string }
   | { readonly kind: 'delete'; readonly id: string; readonly etag: string }
+  | { readonly kind: 'patch'; readonly id: string; readonly etag: string; readonly body: Extract<OperationInput, { operationType: 'Patch' }>['resourceBody'] }
 
 /** One repository instance is bound to one nominal Cup. Cross-Cup or
  * player-inventory operations cannot accidentally join its transaction. */
@@ -39,6 +40,7 @@ function operation(write: CupWrite, cupId: string): OperationInput {
   if (write.kind === 'create') return { operationType: 'Create', resourceBody: encode(write.document, cupId) }
   if (!write.etag) throw new Error('Cup conditional mutation requires an ETag.')
   if (write.kind === 'delete') return conditionalBatchDelete(write.id, write.etag)
+  if (write.kind === 'patch') return { operationType: 'Patch', id: write.id, ifMatch: write.etag, resourceBody: write.body }
   return { operationType: 'Replace', id: write.document.id, ifMatch: write.etag, resourceBody: encode(write.document, cupId) }
 }
 
