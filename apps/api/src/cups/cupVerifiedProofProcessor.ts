@@ -56,7 +56,7 @@ export class CupVerifiedProofProcessor {
         if (error instanceof ReplayProofRejected) return this.finish(ref, leaseId, { resolution: { kind: 'rejected' } })
         throw error
       }
-      return persistVerifiedCupRound(this.dependencies.config, job, proof, Math.round(performance.now() - started), () => this.now())
+      return await persistVerifiedCupRound(this.dependencies.config, job, proof, Math.round(performance.now() - started), () => this.now())
     } catch (error) {
       await this.finish(ref, leaseId, { verification: { kind: 'retry', retryAt: this.now() + CUP_PROOF_RETRY_MS } })
       throw error
