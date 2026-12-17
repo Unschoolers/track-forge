@@ -9,8 +9,8 @@ import { moderationCases, moderationLookup, type ModerationLookup } from '../mod
 import { reviewCommunityReport } from '../marketplace/trackMarketplaceRoutes.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { cosmosTrackMarketplace } from '../marketplace/trackMarketplace.js'
-import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
-import { cupRevision, readCupReviewMetadata } from '../cups/cupContentSafety.js'
+import { cupRevision } from '../cups/cupContentSafety.js'
+import { readReportedCupReviewMetadata } from '../cups/cupReportedContent.js'
 import type { Report } from '../moderation/publicContentSafety.js'
 
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
@@ -91,7 +91,7 @@ async function presentModerationCase(config: ReturnType<typeof getConfig>,
   let titleRead = titleCache.get(cacheKey)
   if (!titleRead) {
     titleRead = first.cupBoardId
-      ? readCupReviewMetadata(cosmosContainer(config, 'records'), first.cupBoardId, first.trackId).then(entry => entry ? { revision: cupRevision(entry), title: entry.name } : undefined)
+      ? readReportedCupReviewMetadata(config, first).then(entry => entry ? { revision: cupRevision(entry), title: entry.name } : undefined)
       : readTrackReviewTitle(market, first.trackId)
     titleCache.set(cacheKey, titleRead)
   }

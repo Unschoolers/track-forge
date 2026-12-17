@@ -11,8 +11,8 @@ import { TrackMarketplace, type PublicTrackFilters } from './trackMarketplace.js
 import { digest, isDigest, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import { cosmosPublicContentSafety, reportSubmission, type Report } from '../moderation/publicContentSafety.js'
-import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
-import { cupRevision, hideCupContent, readCupContent } from '../cups/cupContentSafety.js'
+import { cupRevision } from '../cups/cupContentSafety.js'
+import { hideReportedCupContent, readReportedCupContent } from '../cups/cupReportedContent.js'
 import { decodeContent } from '../infrastructure/compressedContent.js'
 import { normalizeTrackTags } from '../../../../src/domain/track/trackDiscovery.js'
 import { readMarketplaceCursor } from './marketplaceCursor.js'
@@ -176,7 +176,7 @@ export async function communityReviewHandler(request: HttpRequest, context: Invo
       const queue = await safety.pending()
       return response(HTTP_STATUS.ok, { items: await Promise.all(queue.map(async ({ _etag: _, ...report }) => {
         if (report.cupBoardId) {
-          const entry = await readCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId)
+          const entry = await readReportedCupContent(config, report)
           return { ...report, cupEntry: entry && cupRevision(entry) === report.revision ? { name: entry.name } : null }
         }
         if (!marketplace.readReviewMetadata) throw new Error('Marketplace review metadata is unavailable.')
@@ -218,7 +218,7 @@ type ReviewAction = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator
 
 async function inspectCommunityReport(config: ApiConfig, report: Report) {
   if (report.cupBoardId) {
-    const entry = await readCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId)
+    const entry = await readReportedCupContent(config, report)
     if (!entry || cupRevision(entry) !== report.revision) throw new HttpError(HTTP_STATUS.conflict, 'The reported Cup entry has changed.')
     return response(HTTP_STATUS.ok, { entryId: entry.id, revision: report.revision, name: entry.name, timeMs: entry.timeMs, ...(entry.ghosts ? { ghosts: entry.ghosts } : {}) })
   }
@@ -274,6 +274,6 @@ async function applyReviewDecision(config: ApiConfig, safety: MarketplaceSafety,
     await marketplace.hide(report.trackId, report.revision)
   }
   if (action === 'cup-entry-hidden' && report.cupBoardId)
-    await hideCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId, report.revision)
+    await hideReportedCupContent(config, report)
   if (action === 'creator-suspended') await safety.suspend(report.creatorKey)
 }

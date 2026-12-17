@@ -10,9 +10,13 @@ import { validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cupIdentityHidden, type CupContent } from './cupContentSafety.js'
 import { weeklyBoardPartition } from './cupPodium.js'
 import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
-import { readCupProofAdmission } from './cupProofAdmissionStore.js'
-import { readVerifiedCupRoundGhost } from './cupVerifiedRoundStore.js'
-import { validCupRoundReceipt } from './cupProofVerification.js'
+import { usesCupPartition } from './cupStorageLocation.js'
+import { createCupRepository } from './cupPartitionRepository.js'
+import { readPartitionedCupGate } from './cupPartitionSchedule.js'
+import { readPartitionProof, requirePartitionGate } from './cupPartitionParticipant.js'
+import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
+import { readVerifiedCupRoundGhost, validatedCupRoundGhost, type GhostRow } from './cupVerifiedRoundStore.js'
+import { validCupRoundReceipt, type CupRoundReceipt } from './cupProofVerification.js'
 import { sameCupRoundReceipt, verifiedCupRoundTimeMs, type VerifiedCupScore } from './cupVerifiedScore.js'
 
 type Leader = VerifiedCupScore & CupContent & { readonly leaderboardId: string; readonly userId: string }
@@ -65,11 +69,18 @@ async function leaderStillPublic(config: ApiConfig, viewer: string, row: Leader)
   } catch (error) { if (isNotFoundError(error)) return false; throw error }
 }
 
-async function resolveRound(config: ApiConfig, row: Leader, input: LeaderRequest): Promise<string> {
+interface LeaderStorage {
+  read(): Promise<Leader | undefined>
+  stillPublic(row: Leader): Promise<boolean>
+  proof(userId: string, jobId: string): Promise<CupProofAdmissionJob | undefined>
+  ghost(job: CupProofAdmissionJob, receipt: CupRoundReceipt): Promise<string>
+}
+
+async function resolveRound(storage: LeaderStorage, row: Leader, input: LeaderRequest): Promise<string> {
   const entry = row.rounds[input.roundIndex]
   const course = input.configuration.snapshot.trackIds[input.roundIndex]
   if (!entry || !course) throw new Error('Missing verified Cup leader round.')
-  const job = await readCupProofAdmission(config, { userId: row.userId, jobId: entry.jobId })
+  const job = await storage.proof(row.userId, entry.jobId)
   const context = job?.session.setup.cup
   if (job?.verification?.kind !== 'verified' || job.resolution?.kind !== 'projected' ||
       job.week !== input.configuration.snapshot.week || context?.attemptId !== row.attemptId ||
@@ -77,7 +88,49 @@ async function resolveRound(config: ApiConfig, row: Leader, input: LeaderRequest
       job.session.trackId !== digest(JSON.stringify(['weekly-cup-course', course])) ||
       !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
     throw new Error('Verified leader ghost no longer matches its published receipt.')
-  return readVerifiedCupRoundGhost(config, job, entry.receipt)
+  return storage.ghost(job, entry.receipt)
+}
+
+function legacyLeaderStorage(config: ApiConfig, input: LeaderRequest): LeaderStorage {
+  return {
+    read: () => readLeader(config, input.configuration),
+    stillPublic: row => leaderStillPublic(config, input.viewer, row),
+    proof: (userId, jobId) => readCupProofAdmission(config, { userId, jobId }),
+    ghost: (job, receipt) => readVerifiedCupRoundGhost(config, job, receipt),
+  }
+}
+
+async function partitionedLeaderStorage(config: ApiConfig, input: LeaderRequest): Promise<LeaderStorage> {
+  const { configuration, viewer } = input
+  const { week, car } = configuration.snapshot
+  const repository = createCupRepository(config, week)
+  const gate = await requirePartitionGate(repository, week)
+  if (gate.document.revision !== configuration.revision) throw new HttpError(HTTP_STATUS.conflict, 'Cup selection changed.')
+  const token = gate.sessionToken
+  return {
+    async read() {
+      const [row] = await repository.query<Leader>({
+        query: 'SELECT TOP 1 * FROM c WHERE c.kind = @kind AND c.car = @car ORDER BY c.timeMs ASC',
+        parameters: [{ name: '@kind', value: 'casual-cup-best' }, { name: '@car', value: car }],
+      }, { sessionToken: token, maxItemCount: 1 })
+      if (row && !validLeader(row, configuration)) throw new Error('Invalid verified Cup leader.')
+      return row
+    },
+    async stillPublic(row) {
+      const currentGate = await readPartitionedCupGate(repository, week, token)
+      if (!currentGate || currentGate.document.revision !== row.revision) return false
+      const current = await repository.read<Leader>(row.id, currentGate.sessionToken)
+      return !!current && current.document.kind === row.kind && current.etag === row._etag &&
+        current.document.projectionId === row.projectionId && !await hidden(config, viewer, current.document)
+    },
+    async proof(userId, jobId) {
+      return (await readPartitionProof(repository, { userId, week }, jobId, token))?.job
+    },
+    async ghost(job, receipt) {
+      const stored = await repository.read<GhostRow>(receipt.ghostId, token)
+      return validatedCupRoundGhost(stored?.document, job, receipt)
+    },
+  }
 }
 
 /** Select on the server; never accept a player ID or proof/ghost document ID.
@@ -89,12 +142,13 @@ export async function readVerifiedLeaderGhost(config: ApiConfig, input: LeaderRe
       roundIndex < 0 || roundIndex >= configuration.snapshot.trackIds.length ||
       (expectedProjectionId !== undefined && !isDigest(expectedProjectionId)))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verified Cup ghost request.')
-  const row = await readLeader(config, configuration)
+  const storage = usesCupPartition(configuration.snapshot.week) ? await partitionedLeaderStorage(config, input) : legacyLeaderStorage(config, input)
+  const row = await storage.read()
   if (!row || await hidden(config, viewer, row)) return null
   if (expectedProjectionId !== undefined && row.projectionId !== expectedProjectionId)
     throw new HttpError(HTTP_STATUS.conflict, 'Cup leader changed. Refresh and retry.')
-  const content = await resolveRound(config, row, input)
-  if (!await leaderStillPublic(config, viewer, row)) return null
+  const content = await resolveRound(storage, row, input)
+  if (!await storage.stillPublic(row)) return null
   return { name: row.name, timeMs: row.timeMs, projectionId: row.projectionId,
     revision: row.revision, roundIndex, trackId: configuration.snapshot.trackIds[roundIndex], content }
 }

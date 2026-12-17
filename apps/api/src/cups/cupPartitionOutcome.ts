@@ -1,6 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
-import { digest } from '../tracks/trackBackup.js'
 import { resolveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { applyOrderedCupOutcome, finishedAttemptIncludes, type OrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
