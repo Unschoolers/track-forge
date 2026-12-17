@@ -40,6 +40,8 @@ describe('shared vehicle bitmap assets', () => {
         drawVehicleArtworkOnCanvas(ctx, car)
         expect(drawImage).toHaveBeenLastCalledWith(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
       }
+      drawVehicleArtworkOnCanvas(ctx, 'green', false, 'green:monster-truck')
+      expect(drawImage).toHaveBeenLastCalledWith(created[5], -monsterLength / 2, -monsterHeight / 2, monsterLength, monsterHeight)
       drawVehicleArtworkOnCanvas(ctx, 'yellow', false, true)
       const bounds = vehicleBitmapBounds('yellow', true)
       expect(drawImage).toHaveBeenLastCalledWith(created[4], bounds.x, bounds.y, bounds.width, bounds.height)
