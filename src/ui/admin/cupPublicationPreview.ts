@@ -14,7 +14,7 @@ const targetLabels = {
 
 type Publish = (body: Record<string, unknown>) => void
 
-function releasePolicyLabel(policy: CupPublicationPolicy): string {
+export function releasePolicyLabel(policy: CupPublicationPolicy): string {
   return `GitHub APK / EXE ${policy.github}${policy.play === null ? ' · Google Play not released' : ` · Google Play ${policy.play}`}`
 }
 
