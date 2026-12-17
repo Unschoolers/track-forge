@@ -89,7 +89,7 @@ function seasonalAdapter(id: VehiclePreviewSkinId, url: string, pixels: readonly
   return { url, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(id, pixels, visualScale) }
 }
 
-const MONSTER_TRUCK_VISUAL_SCALE = 1.5
+const MONSTER_TRUCK_VISUAL_SCALE = 1.4
 
 /** One exhaustive artwork adapter map shared by real and preview rendering. */
 export const SEASONAL_VEHICLE_ART = {
