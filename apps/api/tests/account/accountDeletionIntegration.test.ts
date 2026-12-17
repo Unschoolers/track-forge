@@ -97,7 +97,7 @@ function setup() {
         else if (params['@registry']) items = items.filter(row => row.userId === params['@registry'] && row.owner === params['@user'])
         else if (params['@id']) items = items.filter(row => row.ghostId === params['@id'] && row.kind === params['@kind'])
         else items = items.filter(row => row.userId === params['@user'] && (params['@kind'] === undefined || row.kind === params['@kind']))
-        if (spec.query.includes('NOT IS_DEFINED(c.retirementComplete)')) items = items.filter(row => row.retirementComplete === undefined)
+        if (spec.query.includes('NOT IS_DEFINED(c.erasureComplete)')) items = items.filter(row => row.erasureComplete === undefined)
         const excludedId = spec.query.match(/c\.id\s*(?:!=|<>)\s*(@\w+)/)?.[1]
         if (excludedId) items = items.filter(row => row.id !== params[excludedId])
         const after = params['@after']
