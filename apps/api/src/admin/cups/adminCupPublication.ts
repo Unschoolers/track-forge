@@ -9,7 +9,7 @@ import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from '.
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
-import { requireDedicatedCupCutover } from '../../cups/cupCutoverEvidence.js'
+import { checkDedicatedCupStorage } from '../../cups/cupStorageReadiness.js'
 import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition, requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
 import { withCupScheduleLock } from '../../cups/cupScheduleLock.js'
@@ -47,8 +47,7 @@ async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: read
   await assertStoredCourses(config, ids, certification.courseDigests)
 }
 
-/** Certified dedicated publication. The owner entrypoint requires recorded
- * live cutover evidence first. The selected manifest and gate commit together. */
+/** Certified dedicated publication. The selected manifest and gate commit together. */
 export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (!isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Only certified verified Cups may use dedicated storage.')
@@ -74,7 +73,7 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (usesCupPartition(snapshot.week)) {
-    await requireDedicatedCupCutover(config)
+    if (!await checkDedicatedCupStorage(config)) throw new HttpError(HTTP_STATUS.conflict, 'Dedicated Cup storage has an invalid partition key.')
     return publishCertifiedPartitionedDraft(config, draft, body, clock)
   }
   if (isVerifiedCup(snapshot)) {

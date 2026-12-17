@@ -12,7 +12,7 @@ import { readPartitionedCupGate } from './cupPartitionSchedule.js'
 import { partitionedNaturalWeekAt } from './cupPartitionCalendar.js'
 
 export async function readCalendarAdjustments(config: ApiConfig) {
-  return (await readCupLifecycle(config, WEEKLY_CUP_START, 'Strong'))?.state.calendarAdjustments ?? []
+  return (await readCupLifecycle(config, WEEKLY_CUP_START))?.state.calendarAdjustments ?? []
 }
 
 /** Competition identity is distinct from the nominal UTC week. */

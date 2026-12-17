@@ -5,7 +5,7 @@ import { previewCupPublication } from '../../../src/admin/cups/adminCupPublicati
 import { readDraftCertification } from '../../../src/admin/cups/adminCupCertification.js'
 import { readCupPracticeReceipt } from '../../../src/admin/cups/adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
-import { readDedicatedCupCutover } from '../../../src/cups/cupCutoverEvidence.js'
+import { checkDedicatedCupStorage } from '../../../src/cups/cupStorageReadiness.js'
 import { verifiedCupStorageReady } from '../../../src/cups/weeklyCupManifestStore.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
@@ -17,7 +17,7 @@ vi.mock('../../../src/admin/cups/adminCupCertification.js', () => ({ readDraftCe
 vi.mock('../../../src/admin/cups/adminCupPracticeReceipt.js', () => ({ readCupPracticeReceipt: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublication.js', () => ({ publishCupDraft: vi.fn(), cancelScheduledCup: vi.fn() }))
 
-vi.mock('../../../src/cups/cupCutoverEvidence.js', () => ({ readDedicatedCupCutover: vi.fn() }))
+vi.mock('../../../src/cups/cupStorageReadiness.js', () => ({ checkDedicatedCupStorage: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ renamePublishedCup: vi.fn(), verifiedCupStorageReady: vi.fn() }))
 
 const config = {} as ApiConfig
@@ -88,16 +88,16 @@ it('reports storage incompatibility independently of private certificates', asyn
 it('reports the dedicated cutover blocker without demanding historical Strong consistency', async () => {
   const dedicated = { ...snapshot, week: WEEKLY_CUP_START + 28, scoring: VERIFIED_CUP_SCORING }
   vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, configuration: { ...preview.configuration, snapshot: dedicated } })
+  vi.mocked(checkDedicatedCupStorage).mockResolvedValueOnce(false)
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: false, publicationAvailable: false,
-    storageBlocker: 'Dedicated Cup cutover requires live Session validation.' })
+    storageBlocker: 'Dedicated Cup storage must use /cupId.' })
   expect(verifiedCupStorageReady).not.toHaveBeenCalled()
 })
 
-it('enables owner readiness only when both dedicated rehearsal evidence and verified release exist', async () => {
+it('enables owner readiness with valid storage metadata and verified release without a rehearsal record', async () => {
   const dedicated = { ...snapshot, week: WEEKLY_CUP_START + 28, scoring: VERIFIED_CUP_SCORING }
   vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, configuration: { ...preview.configuration, snapshot: dedicated } })
-  const evidence = {} as NonNullable<Awaited<ReturnType<typeof readDedicatedCupCutover>>>
-  vi.mocked(readDedicatedCupCutover).mockResolvedValue(evidence)
+  vi.mocked(checkDedicatedCupStorage).mockResolvedValue(true)
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: true, publicationAvailable: false, releasePolicy: null })
   for (const contract of ['ADVANCE', 'CALENDAR', 'ROUND_RULES', 'VERIFIED']) {
     vi.stubEnv(`TRACKFORGE_CUP_${contract}_GITHUB_BUILD`, policy.github)
