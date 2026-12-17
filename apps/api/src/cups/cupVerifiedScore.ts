@@ -1,14 +1,13 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cupScore, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { digest } from '../tracks/trackBackup.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { cupRoundAuthorization } from './cupAttempt.js'
-import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
-import type { OrderedCupAttempt, OrderedCupReceipt } from './cupOrderedAttempt.js'
+import { readOrderedCupAttempt, readArchivedCupAttempt } from './cupOrderedAttemptStore.js'
+import { completedAttemptIncludes, type OrderedCupAttempt, type OrderedCupReceipt } from './cupOrderedAttempt.js'
 import { readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { readVerifiedCupRoundGhost } from './cupVerifiedRoundStore.js'
-import { cupRoundProjectionId } from './cupRoundProjectionIdentity.js'
+import { cupRoundProjectionId, finalCupProjectionId } from './cupRoundProjectionIdentity.js'
 import type { CupRoundReceipt } from './cupProofVerification.js'
 
 const MICROS_PER_MS = 1000
@@ -55,16 +54,22 @@ async function validateRound(config: ApiConfig, row: OrderedCupAttempt, entry: O
   await readVerifiedCupRoundGhost(config, job, entry.receipt)
 }
 
-export function finalCupProjectionId(row: OrderedCupAttempt): string {
-  return digest(JSON.stringify(['official-cup-score-v1', row.userId, row.attempt.week, row.attempt.revision,
-    row.attempt.id, row.receipts.map(entry => [entry.jobId, entry.receipt.proofHash, entry.receipt.timeMicros, entry.receipt.ghostDigest])]))
+export { finalCupProjectionId } from './cupRoundProjectionIdentity.js'
+
+async function scoreAttempt(config: ApiConfig, final: CupProofAdmissionJob): Promise<OrderedCupAttempt | undefined> {
+  const current = (await readOrderedCupAttempt(config, { userId: final.userId, week: final.week }))?.row
+  if (!current || current.retired) return
+  const attemptId = final.session.setup.cup?.attemptId
+  if (current.attempt.id === attemptId) return current
+  // Archived results are read-only, and only a terminal retry may resolve them.
+  if (attemptId && final.resolution?.kind === 'projected' && completedAttemptIncludes(current, attemptId))
+    return readArchivedCupAttempt(config, { userId: final.userId, week: final.week }, attemptId)
 }
 
 /** The admitted final job is the only authority for this completed attempt.
  * Read every durable round in order; client times, ghosts and points are never inputs. */
 export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofAdmissionJob): Promise<VerifiedCupScore> {
-  const stored = await readOrderedCupAttempt(config, { userId: final.userId, week: final.week })
-  const row = stored?.row
+  const row = await scoreAttempt(config, final)
   if (!row || row.retired || row.pendingJobId || row.session || row.receipts.length !== row.attempt.rounds.length ||
       row.receipts.at(-1)?.jobId !== final.id) throw new Error('Verified Cup attempt is not complete.')
   const attempt = row.attempt
