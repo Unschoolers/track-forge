@@ -162,25 +162,28 @@ export class OfficialCupFlow {
       if (retry && !run.raw) { await this.nextRound(run); return }
       if (this.state.cupPractice?.status === 'complete') { await this.nextRound(run); return }
       if (!run.raw || !run.ticket) return
-      const round = (run.ticket.setup.cup?.roundIndex ?? 0) + 1
-      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'saving', round), notice: null })
-      const result = await this.request(run, 'submit', { sessionId: run.ticket.sessionId, raw: run.raw })
-      if (!result) throw new Error('Missing verified Cup result.')
-      run.attempt = result
-      if (pending(result)) { this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'ready', round), notice: 'Verification pending. Retry the same proof or reopen the Cup.' }); return }
-      if (result.roundTimesMs.length < round) {
-        delete run.raw
-        this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'Round not accepted. Retry the round.' })
-        return
-      }
-      const time = result.roundTimesMs[round - 1]
-      delete run.raw
-      this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'complete', round),
-        ...(time === undefined ? {} : { verifiedTimeMicros: time * 1000 }) }, notice: 'Server verified.' })
+      await this.submitRound(run, run.ticket, run.raw)
     } catch (error) {
-      if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry'),
+      if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry', (run.ticket?.setup.cup?.roundIndex ?? 0) + 1),
         notice: error instanceof Error ? error.message : 'Verification unavailable. Retry.' })
     } finally { run.busy = false }
+  }
+  private async submitRound(run: Run, ticket: RankedRaceSession, raw: string): Promise<void> {
+    const round = (ticket.setup.cup?.roundIndex ?? 0) + 1
+    this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'saving', round), notice: null })
+    const result = await this.request(run, 'submit', { sessionId: ticket.sessionId, raw })
+    if (!result) throw new Error('Missing verified Cup result.')
+    run.attempt = result
+    if (pending(result)) { this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'ready', round), notice: 'Verification pending. Retry the same proof or reopen the Cup.' }); return }
+    if (result.roundTimesMs.length < round) {
+      delete run.raw
+      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'Round not accepted. Retry the round.' })
+      return
+    }
+    const time = result.roundTimesMs[round - 1]
+    delete run.raw
+    this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'complete', round),
+      ...(time === undefined ? {} : { verifiedTimeMicros: time * 1000 }) }, notice: 'Server verified.' })
   }
   private failed(run: Run, error: unknown): void {
     if (this.current(run)) this.leave(error instanceof Error ? error.message : 'Verified Cup unavailable.')
