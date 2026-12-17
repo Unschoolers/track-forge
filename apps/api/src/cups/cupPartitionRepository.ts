@@ -21,7 +21,7 @@ export type CupWrite =
 /** One repository instance is bound to one nominal Cup. Cross-Cup or
  * player-inventory operations cannot accidentally join its transaction. */
 export interface CupRepository {
-  read<T extends Document>(id: string): Promise<Stored<T> | undefined>
+  read<T extends Document>(id: string, sessionToken?: string): Promise<Stored<T> | undefined>
   query<T>(spec: SqlQuerySpec, options: Pick<FeedOptions, 'maxItemCount'> & { sessionToken: string }): Promise<readonly T[]>
   commit(writes: readonly CupWrite[]): Promise<boolean>
 }
@@ -50,9 +50,9 @@ export function createCupRepository(config: ApiConfig, week: number): CupReposit
   const cupId = cupPartitionId(week)
   const container = cosmosContainer(config, 'cups')
   return {
-    async read<T extends Document>(id: string): Promise<Stored<T> | undefined> {
+    async read<T extends Document>(id: string, observedSession?: string): Promise<Stored<T> | undefined> {
       try {
-        const response = await withCosmosRetry(() => container.item(id, cupId).read<T & { cupId: string; _etag: string }>())
+        const response = await withCosmosRetry(() => container.item(id, cupId).read<T & { cupId: string; _etag: string }>(observedSession ? { sessionToken: observedSession } : undefined))
         if (response.statusCode === 404 && response.resource === undefined) return
         const row = response.resource
         const sessionToken = response.headers['x-ms-session-token']
