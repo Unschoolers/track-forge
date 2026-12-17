@@ -135,7 +135,8 @@ function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conf
 /** Only the next ordered round may issue a session. Expired unsubmitted
  * sessions can be replaced but every fresh issue consumes the same quota. */
 export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProofSession, now: number): OrderedCupAttempt {
-  if (row.retired || row.abandoning) conflict('This Cup attempt is no longer accepting rounds.')
+  if (row.retired) conflict('This Cup attempt was withdrawn.')
+  if (row.abandoning) conflict('This Cup attempt is being abandoned.')
   if (row.pendingJobId) conflict('Recover the pending Cup round first.')
   if (row.receipts.length === row.attempt.rounds.length) conflict('Cup attempt is complete.')
   if (now < row.attempt.issuedAt || now >= row.attempt.endsAt) conflict('Cup attempt is no longer active.')
@@ -151,7 +152,8 @@ export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProo
 }
 
 export function bindOrderedCupProof(row: OrderedCupAttempt, job: CupProofAdmissionJob): OrderedCupAttempt {
-  if (row.retired || row.abandoning) conflict('This Cup attempt is no longer accepting rounds.')
+  if (row.retired) conflict('This Cup attempt was withdrawn.')
+  if (row.abandoning) conflict('This Cup attempt is being abandoned.')
   if (row.session?.sessionId !== job.session.sessionId || row.userId !== job.userId ||
       row.attempt.week !== job.week || job.session.setup.cup?.attemptId !== row.attempt.id)
     conflict('Cup round session changed.')
