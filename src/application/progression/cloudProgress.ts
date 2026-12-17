@@ -1,3 +1,4 @@
+import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { decodeCareerRaceId, decodeCareerReceipt, type CareerRaceStart, type CareerRaceFinish } from './driverRaceTransport'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import { CloudMarketplaceClient } from './cloudMarketplaceClient'
@@ -439,6 +440,15 @@ export class CloudProgressClient implements CloudProgressPort {
       const page = decodePaintHistory(await response.json())
       if (!page || (before !== undefined && page.items.some(item => item.sequence >= before))) throw new Error('Invalid paint history.')
       return page
+    }, signal)
+  }
+
+  async progressionHistory(signal?: AbortSignal): Promise<ProgressionHistory> {
+    if (!this.account?.progress) throw new Error('Cloud progression unavailable.')
+    return this.accountRequest('progression-history', { method: 'GET' }, async response => {
+      const history = decodeProgressionHistory(await response.json())
+      if (!history) throw new Error('Invalid progression history.')
+      return history
     }, signal)
   }
 

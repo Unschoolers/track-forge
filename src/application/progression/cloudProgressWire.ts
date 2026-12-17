@@ -1,3 +1,4 @@
+import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
 import type { CareerRaceDiagnostics } from './driverRaceJournal'
 import { WEEKLY_CUP_XP } from '@/domain/progression/weeklyCupXp'
 import { inboxId } from '@/domain/progression/inboxChallengeOrigin'
@@ -267,6 +268,7 @@ export interface CloudProgressPort {
   claimInboxGift?(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined>
   markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
+  progressionHistory?(signal?: AbortSignal): Promise<ProgressionHistory>
   needsRefresh?(): boolean
   needsCredentialRenewal?(): boolean
   requiresReconnect?(): boolean

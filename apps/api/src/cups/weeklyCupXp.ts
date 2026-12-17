@@ -1,18 +1,18 @@
-import { WEEKLY_CUP_XP, weeklyCupXpEligible, weeklyCupXpTotal } from '../../../../src/domain/progression/weeklyCupXp.js'
+import { MAX_HISTORY_CUPS } from '../../../../src/domain/progression/progressionHistory.js'
+import { WEEKLY_CUP_XP, weeklyCupXpEligible, weeklyCupXpTotal, validHistoricalCupXp } from '../../../../src/domain/progression/weeklyCupXp.js'
 import type { RacerCardAward } from '../../../../src/domain/progression/racerCards.js'
 import { emptyDriverProgress, preserveLegacyReactions } from '../progression/driverProgress.js'
 import type { PlayerProgress } from '../progression/progress.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/httpError.js'
 
-const MAX_CUP_XP_RECEIPTS = 4096
+const MAX_CUP_XP_RECEIPTS = MAX_HISTORY_CUPS
 
 function validReceipt(key: string, value: unknown): boolean {
   const week = Number(key)
   if (String(week) !== key || !weeklyCupXpEligible(week) || !value || typeof value !== 'object') return false
   if (!('xp' in value) || !('settled' in value) || typeof value.settled !== 'boolean') return false
-  if (!value.settled) return value.xp === WEEKLY_CUP_XP.Common
-  return Object.values(WEEKLY_CUP_XP).some(xp => xp === value.xp)
+  return validHistoricalCupXp(week, value.xp, value.settled)
 }
 
 export function validWeeklyCupXpReceipts(value: unknown): boolean {

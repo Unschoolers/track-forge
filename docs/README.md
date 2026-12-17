@@ -25,6 +25,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Environment material presentation](environment-materials.md) | Ground, road and terrain styling, visual parity, caching, and performance limits |
 | [Terrain elevation](terrain-elevation.md) | Ground and two hill levels, editor, surfaces, track compatibility, and future bridges |
 | [Menu design system](menu-design-system.md) | Content-first layout, optical navigation, accessible primitives and screen-by-screen migration |
+| [Player reward history](reward-history.md) | Read-only paint, collectible and progression receipt history; legacy timestamp and retention limits |
 | [Weekly Cup authoring](weekly-cup-authoring.md) | Import three race-ready courses and schedule standard or special weekly events |
 | [Vehicle artwork](vehicle-artwork.md) | Shared car silhouettes for race, flyover and selector; visual-only scope |
 | [Recovery and checkpoint authoring](recovery-and-checkpoints.md) | Last road-contact recovery, automatic editor markers, safety and rollback |

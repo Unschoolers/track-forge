@@ -80,6 +80,8 @@ export class DomUiHost implements UiHost {
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
   private readonly updates: UpdateGate
   private previousOverlayType: AppSnapshot['overlay']['type'] = 'none'
+  private garageAccount: string | undefined
+  private garageEpoch: number | undefined
   private marketAccount: string | undefined
   private marketEpoch: number | undefined
   private marketBackupsAllowed: boolean | undefined
@@ -390,7 +392,9 @@ export class DomUiHost implements UiHost {
   private refreshExistingGarage(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
     if (previous?.overlay.type !== 'garage' || state.overlay.type !== 'garage' ||
       previous.overlay.returnTo !== state.overlay.returnTo || previous.mode !== state.mode ||
-      previous.preferences.graphicsQuality !== state.preferences.graphicsQuality) return false
+      previous.preferences.graphicsQuality !== state.preferences.graphicsQuality ||
+      this.garageAccount !== this.runtime.cloudProgress?.snapshot()?.userId ||
+      this.garageEpoch !== this.runtime.cloudProgress?.accountEpoch?.()) return false
     const existing = this.root.querySelector<HTMLElement>('.garage-modal')
     return Boolean(existing && refreshGarageModal(existing, state.quests, state.notice))
   }
@@ -620,7 +624,10 @@ export class DomUiHost implements UiHost {
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
     const weeklyCup = overlay.weeklyCup
     const cloud = this.runtime.cloudProgress
+    this.garageAccount = cloud?.snapshot()?.userId
+    this.garageEpoch = cloud?.accountEpoch?.()
     const history = cloud?.paintHistory?.bind(cloud)
+    const progressionHistory = cloud?.progressionHistory?.bind(cloud)
     return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
       close, save: (builds, car) => {
         const before = this.controller.snapshot()
@@ -642,6 +649,8 @@ export class DomUiHost implements UiHost {
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(history ? { history } : {}),
+      ...(progressionHistory ? { progressionHistory } : {}),
+      historyRevision: () => cloud?.snapshot()?.progress?.revision,
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
     }, { notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, initialNeon: state.preferences.neonColor, rematch: weeklyCup ? 'weekly-cup' : overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results' })
   }
