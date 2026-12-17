@@ -5,7 +5,7 @@ import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { writeCupOwnerBatch } from './cupOwnerBatch.js'
+import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { cupRoundProjectionId } from './cupRoundProjectionIdentity.js'
 import { assertOrderedCupAttempt, orderedCupAttemptId, bindOrderedCupProof, applyOrderedCupOutcome,
   type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
@@ -57,7 +57,7 @@ export async function changeOrderedCupAttempt(config: ApiConfig, ref: OrderedAtt
     if (next === previous?.row) return next
     const operations = [attemptOperation(next, previous?.etag)]
     if (!previous && createFence) operations.unshift(createFence)
-    if (await writeCupOwnerBatch(config, ref.userId, operations)) return next
+    if (await writePlayerOwnerBatch(config, ref.userId, operations)) return next
   }
   return conflict('Cup attempt changed. Retry.')
 }
@@ -87,7 +87,7 @@ async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, cloc
     if (!session || session.sessionId !== input.sessionId) conflict('Cup round session changed.')
     const job = newCupProofAdmission({ attempt: row.attempt, session, raw: input.raw, receivedAt: clock() })
     const next = bindOrderedCupProof(row, job)
-    if (await writeCupOwnerBatch(config, input.userId, [attemptOperation(next, etag), { operationType: 'Create', resourceBody: body(job) }]))
+    if (await writePlayerOwnerBatch(config, input.userId, [attemptOperation(next, etag), { operationType: 'Create', resourceBody: body(job) }]))
       return ref
   }
   return conflict('Cup round changed. Retry.')
@@ -125,7 +125,7 @@ async function reconcileOrderedOutcome(config: ApiConfig, ref: CupProofJobRef,
   const resolved = intermediateResolution(job, next)
   const operations = [attemptOperation(next, etag)]
   if (resolved) operations.push({ operationType: 'Replace', id: job.id, ifMatch: stored.etag, resourceBody: body(resolved) })
-  if (!await writeCupOwnerBatch(config, ref.userId, operations)) return undefined
+  if (!await writePlayerOwnerBatch(config, ref.userId, operations)) return undefined
   if (resolved || job.resolution) await releaseResolvedCupProof(config, ref)
   return next
 }
