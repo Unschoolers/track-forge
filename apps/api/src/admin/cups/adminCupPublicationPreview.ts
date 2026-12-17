@@ -25,7 +25,7 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
       definition.kind !== 'special') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid draft schedule.')
   const snapshot = decodeCupSnapshot({ week, startsAt, endsAt: startsAt + 7 * 86400000,
     car: definition.car, special: definition.id, title: definition.title, trackIds: definition.trackIds,
-    roundSettings: definition.roundSettings,
+    roundSettings: definition.roundSettings, scoring: definition.scoring,
     extraReward: definition.extraReward, reward: `${definition.car}:world-cup-racer`, podiumReward: podiumOutfit(definition.car) })
   if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid frozen Cup definition.')
   return snapshot
