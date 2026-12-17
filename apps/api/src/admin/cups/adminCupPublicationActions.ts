@@ -5,6 +5,7 @@ import { previewCupPublication } from './adminCupPublicationPreview.js'
 import { readDraftCertification } from './adminCupCertification.js'
 import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from './adminCupPublication.js'
+import { readDedicatedCupCutover } from '../../cups/cupCutoverEvidence.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { renamePublishedCup, verifiedCupStorageReady } from '../../cups/weeklyCupManifestStore.js'
 import { isVerifiedCup, cupDisplayTitle } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -21,9 +22,9 @@ export async function adminPublicationReadiness(config: ApiConfig, draft: CupDra
   const certification = await readDraftCertification(config, draft, { revision: preview.configuration.revision, rounds: preview.rounds })
   const eligible = preview.target.status === 'future' || preview.target.status === 'replaceable'
   const dedicated = usesCupPartition(preview.configuration.snapshot.week)
-  const storageReady = !dedicated && (!verified || await verifiedCupStorageReady(config, preview.configuration.snapshot.week))
+  const storageReady = dedicated ? !!await readDedicatedCupCutover(config) : !verified || await verifiedCupStorageReady(config, preview.configuration.snapshot.week)
   return { ...preview, releasePolicy, practiceRecorded, certification, storageReady,
-    ...(dedicated ? { storageBlocker: 'Dedicated Cup cutover requires live Session validation.' } : {}),
+    ...(dedicated && !storageReady ? { storageBlocker: 'Dedicated Cup cutover requires live Session validation.' } : {}),
     publicationAvailable: Boolean(releasePolicy && certification.complete && eligible && storageReady) }
 }
 

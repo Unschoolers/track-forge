@@ -5,6 +5,7 @@ import { previewCupPublication } from '../../../src/admin/cups/adminCupPublicati
 import { readDraftCertification } from '../../../src/admin/cups/adminCupCertification.js'
 import { readCupPracticeReceipt } from '../../../src/admin/cups/adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
+import { readDedicatedCupCutover } from '../../../src/cups/cupCutoverEvidence.js'
 import { verifiedCupStorageReady } from '../../../src/cups/weeklyCupManifestStore.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
@@ -16,6 +17,7 @@ vi.mock('../../../src/admin/cups/adminCupCertification.js', () => ({ readDraftCe
 vi.mock('../../../src/admin/cups/adminCupPracticeReceipt.js', () => ({ readCupPracticeReceipt: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublication.js', () => ({ publishCupDraft: vi.fn(), cancelScheduledCup: vi.fn() }))
 
+vi.mock('../../../src/cups/cupCutoverEvidence.js', () => ({ readDedicatedCupCutover: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ renamePublishedCup: vi.fn(), verifiedCupStorageReady: vi.fn() }))
 
 const config = {} as ApiConfig
@@ -88,5 +90,13 @@ it('reports the dedicated cutover blocker without demanding historical Strong co
   vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, configuration: { ...preview.configuration, snapshot: dedicated } })
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: false, publicationAvailable: false,
     storageBlocker: 'Dedicated Cup cutover requires live Session validation.' })
+  expect(verifiedCupStorageReady).not.toHaveBeenCalled()
+})
+
+it('enables owner readiness only when dedicated rehearsal evidence exists', async () => {
+  const dedicated = { ...snapshot, week: WEEKLY_CUP_START + 28, scoring: VERIFIED_CUP_SCORING }
+  vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, configuration: { ...preview.configuration, snapshot: dedicated } })
+  vi.mocked(readDedicatedCupCutover).mockResolvedValueOnce({} as NonNullable<Awaited<ReturnType<typeof readDedicatedCupCutover>>>)
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: true, publicationAvailable: true })
   expect(verifiedCupStorageReady).not.toHaveBeenCalled()
 })

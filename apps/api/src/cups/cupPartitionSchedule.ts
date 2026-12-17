@@ -7,6 +7,7 @@ import { cupPartitionId } from './cupStorageLocation.js'
 import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
 import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest } from './cupManifestRecord.js'
 import { isDigest } from '../tracks/trackBackup.js'
+import { CUP_CUTOVER_EVIDENCE_ID } from './cupCutoverEvidence.js'
 import { CUP_SCHEDULE_LOCK_ID } from './cupScheduleLock.js'
 import { decodeCupHandoff, sameCupHandoff, type CupHandoff } from './cupHandoffIdentity.js'
 
@@ -204,5 +205,5 @@ function selectionWindow(manifest: CupManifest, effectiveWindow: CupEffectiveWin
 }
 
 function protectedIdentity(id: string): boolean {
-  return id === GATE_ID || id === CUP_SCHEDULE_LOCK_ID || id === 'manifest' || id.startsWith('revision:')
+  return id === GATE_ID || id === CUP_SCHEDULE_LOCK_ID || id === CUP_CUTOVER_EVIDENCE_ID || id === 'manifest' || id.startsWith('revision:')
 }

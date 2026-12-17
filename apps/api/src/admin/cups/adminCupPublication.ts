@@ -9,7 +9,8 @@ import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from '.
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
-import { FIRST_PARTITIONED_CUP_WEEK, requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
+import { requireDedicatedCupCutover } from '../../cups/cupCutoverEvidence.js'
+import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition, requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
 import { withCupScheduleLock } from '../../cups/cupScheduleLock.js'
 import { initializePartitionedCupSchedule } from '../../cups/cupPartitionSchedule.js'
@@ -46,9 +47,8 @@ async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: read
   await assertStoredCourses(config, ids, certification.courseDigests)
 }
 
-/** Dedicated publication service for Phase 3 wiring only. The existing owner
- * route remains fenced until deletion, rewards and live Cosmos validation
- * are complete. The selected manifest and gate commit together. */
+/** Certified dedicated publication. The owner entrypoint requires recorded
+ * live cutover evidence first. The selected manifest and gate commit together. */
 export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (!isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Only certified verified Cups may use dedicated storage.')
@@ -73,7 +73,10 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
  * cutover before exposing this mutation. The manifest is the only commit point. */
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
-  requireLegacyCupCompetition(snapshot.week)
+  if (usesCupPartition(snapshot.week)) {
+    await requireDedicatedCupCutover(config)
+    return publishCertifiedPartitionedDraft(config, draft, body, clock)
+  }
   if (isVerifiedCup(snapshot)) {
     requireCupVerifiedRelease(body)
     await requireVerifiedCupStorage(config, snapshot.week)

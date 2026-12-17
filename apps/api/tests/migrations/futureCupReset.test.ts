@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { newCupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
+import { readDedicatedCupCutover } from '../../src/cups/cupCutoverEvidence.js'
 import { createFutureCupReset } from '../../src/migrations/futureCupReset.js'
 import { RESET_RECEIPT_ID, RESET_ROW_LIMIT, type ResetRow } from '../../src/migrations/futureCupResetPolicy.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
@@ -10,6 +11,7 @@ import { readLegacyCupLifecycle as readCupLifecycle } from '../../src/cups/cupLi
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
+vi.mock('../../src/cups/cupCutoverEvidence.js', () => ({ readDedicatedCupCutover: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readLegacyCupLifecycle: vi.fn() }))
 const config = {} as ApiConfig
