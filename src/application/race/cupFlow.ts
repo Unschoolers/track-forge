@@ -5,7 +5,7 @@ import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
-import { compatibleWeeklyCupRevision } from '@/application/race/weeklyCupCompatibility'
+import { compatibleWeeklyCupRevision, requireLegacyCupRace } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
@@ -632,6 +632,7 @@ case 'cup-discard-publication': {
     const epoch = cloud.accountEpoch?.()
     await this.runWeeklyTask(async (controller, overlay) => {
       const configuration = cloud.weeklyCupConfiguration ? await this.fetchWeeklyConfiguration(cloud, week, controller.signal) : undefined
+      requireLegacyCupRace(configuration)
       if (configuration?.revision !== expected?.revision) throw new Error('Weekly Cup changed. Prepare again.')
       const cup = configuration ? createConfiguredSoloCup(configuration, owner) : createSoloWeeklyCup(week, owner)
       const tracks = configuration ? await this.loadWeeklyCourses(configuration, controller.signal) : new Map<string, Track>()
@@ -655,6 +656,7 @@ case 'cup-discard-publication': {
     const epoch = cloud.accountEpoch?.()
     await this.runWeeklyTask(async (controller, overlay) => {
       const configuration = await this.fetchWeeklyConfiguration(cloud, week, controller.signal)
+      requireLegacyCupRace(configuration)
       if (configuration.revision !== cup.weeklyRevision ||
           cupSnapshotRevisionPayload(configuration.snapshot) !== cupSnapshotRevisionPayload(cupWeeklyResolver(cup)(week)))
         throw new Error('Weekly Cup changed. Start the current revision.')
