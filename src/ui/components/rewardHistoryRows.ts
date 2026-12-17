@@ -3,7 +3,7 @@ import type { QuestSnapshot } from '@/application/progression/questService'
 import { canonicalOwnedOutfits, isCollectibleOutfit, outfitCar } from '@/domain/progression/outfits'
 import { awardOutfit, racerCardRarity } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
-import type { OutfitHistorySource, ProgressionHistory } from '@/domain/progression/progressionHistory'
+import type { CollectibleHistoryMetadata, OutfitHistorySource, ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { racerCardWeek } from '@/ui/components/racerReveal'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -18,13 +18,12 @@ export interface RewardHistoryRow {
 }
 
 function sourceDescription(source: OutfitHistorySource | undefined): string {
-  if (source?.source === 'weekly-cup') return `Weekly Cup · ${racerCardWeek(source.week)} · Acquired ${new Date(source.at).toLocaleString()}`
-  if (source?.source === 'seasonal-quest') return `Seasonal quest · ${source.eventId} · Acquisition date unavailable`
+  if (source) return `Seasonal quest · ${source.eventId} · Acquisition date unavailable`
   return 'Owned · Acquisition date unavailable'
 }
 
-export function collectibleHistoryRows(snapshot: QuestSnapshot, metadata: readonly OutfitHistorySource[] = []): RewardHistoryRow[] {
-  const sources = new Map(metadata.map(source => [source.outfitId, source]))
+export function collectibleHistoryRows(snapshot: QuestSnapshot, metadata: CollectibleHistoryMetadata = {}): RewardHistoryRow[] {
+  const sources = new Map(metadata.outfits?.map(source => [source.outfitId, source]))
   const cards = [...(snapshot.racerCards ?? [])].sort((a, b) => b.week - a.week)
   const rows: RewardHistoryRow[] = cards.map(card => ({
     id: `card:${card.week}`,
@@ -45,7 +44,15 @@ export function collectibleHistoryRows(snapshot: QuestSnapshot, metadata: readon
     rows.push({ id: `outfit:${outfitId}`, title: `${CAR_SPECS[car].name} · Racer outfit`, detail: sourceDescription(sources.get(outfitId)) })
   }
   if (snapshot.vintageSkin) rows.push({ id: `skin:${VINTAGE_SKIN_ID}`, title: VEHICLE_SKINS[VINTAGE_SKIN_ID].label,
-    detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
+    detail: metadata.vintageCup
+      ? `Vehicle skin · Qualifying ${metadata.vintageCup.title} · ${racerCardWeek(metadata.vintageCup.week)} · Acquisition date unavailable`
+      : 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
+  for (const grant of metadata.legacyCupGrants ?? []) {
+    const car = outfitCar(grant.outfitId)
+    if (!car) continue
+    rows.push({ id: `legacy-cup:${grant.week}`, title: `${CAR_SPECS[car].name} · Retired participation reward`,
+      detail: `Weekly Cup · ${racerCardWeek(grant.week)} · Acquired ${new Date(grant.at).toLocaleString()} · No longer equippable` })
+  }
   return rows
 }
 
