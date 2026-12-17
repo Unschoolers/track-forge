@@ -6,7 +6,7 @@ import { adjustedCupWeekAt, adjustedCupWindow } from '../../../../src/domain/rac
 import type { CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition } from './cupStorageLocation.js'
 import { createCupRepository } from './cupPartitionRepository.js'
-import { readPartitionedCupGate } from './cupPartitionSchedule.js'
+import { readPartitionedCupGate, type ObservedCupGate } from './cupPartitionSchedule.js'
 import { readLegacyCupLifecycle } from './cupLifecycleStore.js'
 
 const DAY_MS = 86_400_000
@@ -28,6 +28,16 @@ export function naturalPartitionedWindow(week: number): CupEffectiveWindow {
 
 function sameWindow(left: CupEffectiveWindow | undefined, right: CupEffectiveWindow): boolean {
   return left?.startsAt === right.startsAt && left.endsAt === right.endsAt
+}
+
+function validNaturalGate(gate: ObservedCupGate, week: number): boolean {
+  const { effectiveWindow, incomingHandoff, outgoingHandoff, state } = gate.document
+  const natural = naturalPartitionedWindow(week)
+  return state.week === week &&
+    effectiveWindow.startsAt === (incomingHandoff?.cutoff ?? natural.startsAt) &&
+    effectiveWindow.endsAt === (outgoingHandoff?.cutoff ?? natural.endsAt) &&
+    (!incomingHandoff || incomingHandoff.originalEnd === natural.startsAt) &&
+    (!outgoingHandoff || outgoingHandoff.originalEnd === natural.endsAt)
 }
 
 /** Validate the explicit cutover boundary against observed historical evidence.
@@ -61,7 +71,7 @@ export async function requireNaturalPublicationWindow(config: ApiConfig, week: n
   }
   const previousWeek = week - 7
   const predecessor = await readPartitionedCupGate(createCupRepository(config, previousWeek), previousWeek)
-  if (!predecessor || !sameWindow(predecessor.document.effectiveWindow, naturalPartitionedWindow(previousWeek)))
+  if (!predecessor || !validNaturalGate(predecessor, previousWeek) || predecessor.document.effectiveWindow.endsAt !== window.startsAt)
     scheduleConflict('The preceding Cup schedule is unavailable or has changed.')
   return window
 }
@@ -74,7 +84,12 @@ export async function partitionedNaturalWeekAt(config: ApiConfig, now: number): 
   const week = FIRST_PARTITIONED_CUP_WEEK
   const anchor = await readPartitionedCupGate(createCupRepository(config, week), week)
   if (!anchor) return
-  if (!sameWindow(anchor.document.effectiveWindow, naturalPartitionedWindow(week)))
+  if (!validNaturalGate(anchor, week) || anchor.document.incomingHandoff)
     throw new Error('Dedicated Cup calendar differs from the confirmed natural schedule.')
-  return week + 7 * Math.floor((now - FIRST_PARTITIONED_CUP_START) / WEEK_MS)
+  const naturalWeek = week + 7 * Math.floor((now - FIRST_PARTITIONED_CUP_START) / WEEK_MS)
+  const selected = naturalWeek === week ? anchor : await readPartitionedCupGate(createCupRepository(config, naturalWeek), naturalWeek)
+  if (!selected) return naturalWeek
+  if (!validNaturalGate(selected, naturalWeek)) throw new Error('Invalid dedicated Cup calendar selection.')
+  const handoff = selected.document.outgoingHandoff
+  return handoff && now >= handoff.cutoff ? naturalWeek + 7 : naturalWeek
 }
