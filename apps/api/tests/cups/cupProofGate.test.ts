@@ -417,6 +417,21 @@ it('enforces a persistent weekly session quota and forbids skipping the next ord
 })
 
 
+it('persists the three-restart allowance and fences replaced sessions', async () => {
+  const { attempt, ref, first } = orderedFixture()
+  let row = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
+  for (let index = 1; index <= 3; index++) {
+    const replacement = { ...first, sessionId: `11111111-1111-4111-8111-11111111111${index}` }
+    const previous = row.session?.sessionId
+    row = issueOrderedCupSession(row, replacement, first.issuedAt, previous)
+    expect(row.restartsUsed).toBe(index)
+    await changeOrderedCupAttempt(config, ref, async () => row)
+    expect((await readOrderedCupAttempt(config, ref))?.row.restartsUsed).toBe(index)
+  }
+  expect(() => issueOrderedCupSession(row, first, first.issuedAt, row.session?.sessionId)).toThrow('No Cup restarts remaining')
+  expect(() => issueOrderedCupSession(row, first, first.issuedAt, '22222222-2222-4222-8222-222222222222')).toThrow('session changed')
+})
+
 it('recovers a rejected ordered round after a crash without losing the discovery fence', async () => {
   const { attempt, ref, first, rawFor } = orderedFixture()
   const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
