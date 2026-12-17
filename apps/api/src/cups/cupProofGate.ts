@@ -2,6 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { digest } from '../tracks/trackBackup.js'
+import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { reserveCupProofWriter, resolveCupProofWriter, reapUnstartedCupWriters, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { sameCupProofReservation, type CupClosingIdentity } from '../../../../src/domain/race/cupProofReservation.js'
@@ -61,15 +62,16 @@ async function reserveJob(config: ApiConfig, original: CupProofAdmissionJob, sta
   const job = await sameJob(config, original)
   if (job.resolution || matchingWriter(state, job)) return state
   await requireAccountNotDeleting(config, job.userId)
+  if (await cosmosPublicContentSafety(config).suspended(creatorSafetyKey(job.userId)))
+    throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
   if (state.finalization || state.committed || state.advanceToken !== null) conflict('Cup admission is closed.')
   const identity = await admissionIdentity(config, job, clock)
   const now = clock()
   return reserveCupProofWriter(reapUnstartedCupWriters(state, now), cupProofWriterToken(job), cupProofReservation(job), identity, now)
 }
 
-/** Internal gate only. No route can accept an official proof until the public
- * attempt, terminal projection and deletion paths are integrated. A staged
- * tape alone is never an acknowledgement of acceptance. */
+/** A staged tape alone is never an acknowledgement of acceptance. A prior
+ * exact reservation remains recoverable even when new admission is suspended. */
 export async function admitStagedCupProof(config: ApiConfig, ref: CupProofJobRef, clock = Date.now): Promise<CupProofAdmissionJob> {
   await requireAccountNotDeleting(config, ref.userId)
   const original = await requireJob(config, ref)
