@@ -195,6 +195,19 @@ export class OfficialCupFlow {
     catch (error) { this.failed(run, error) }
     finally { run.busy = false }
   }
+  private reconcileFailedTape(run: Run, fresh: OfficialAttempt | null, ticket: RankedRaceSession): string | undefined {
+    if (!fresh || fresh.attemptId !== ticket.setup.cup?.attemptId) return
+    run.attempt = fresh
+    const index = ticket.setup.cup?.roundIndex ?? 0
+    if (['closed', 'withdrawn', 'abandoning'].includes(fresh.status) || fresh.roundTimesMs.length > index ||
+        (fresh.status === 'issued' && officialAttemptSessionId(fresh) !== ticket.sessionId)) {
+      this.leave('Cup attempt state changed. Reopen the Cup to continue.')
+      return
+    }
+    if (fresh.status !== 'ready') return
+    delete run.raw
+    return fresh.remainingRestarts ? 'Round session ended. Restart the round.' : 'Round session ended. No Cup restarts remaining.'
+  }
   private async recoverSubmissionFailure(run: Run, error: unknown): Promise<void> {
     if (!this.current(run)) return
     const message = error instanceof Error ? error.message : 'Verification unavailable. Retry.'
@@ -204,19 +217,7 @@ export class OfficialCupFlow {
     if (run.raw && ticket) {
       try {
         const fresh = await this.request(run, 'read')
-        if (fresh && fresh.attemptId === ticket.setup.cup?.attemptId) {
-          run.attempt = fresh
-          if (fresh.status === 'closed' || fresh.status === 'withdrawn' || fresh.status === 'abandoning' ||
-              fresh.roundTimesMs.length >= round ||
-              (fresh.status === 'issued' && officialAttemptSessionId(fresh) !== ticket.sessionId)) {
-            this.leave('Cup attempt state changed. Reopen the Cup to continue.')
-            return
-          }
-          if (fresh.status === 'ready') {
-            delete run.raw
-            notice = fresh.remainingRestarts ? 'Round session ended. Restart the round.' : 'Round session ended. No Cup restarts remaining.'
-          }
-        }
+        notice = this.reconcileFailedTape(run, fresh, ticket) ?? notice
       } catch (readError) {
         notice = message + ' · Could not confirm server state: ' + (readError instanceof Error ? readError.message : 'Unavailable')
       }
@@ -234,7 +235,8 @@ export class OfficialCupFlow {
       if (!run.raw || !run.ticket) return
       await this.submitRound(run, run.ticket, run.raw)
     } catch (error) {
-      if (this.current(run)) await this.recoverSubmissionFailure(run, error)
+      if (this.current(run) && !run.raw) this.failed(run, error)
+      else if (this.current(run)) await this.recoverSubmissionFailure(run, error)
       if (!this.current(run) && this.run === run) this.leave('Verified Cup account changed.')
     } finally { run.busy = false }
   }
