@@ -37,9 +37,19 @@ function createRound(changed: () => void, request: CupTrackRequest, settings?: C
   file.type = 'file'
   file.accept = '.json,.trackforge'
   const importDetails = element('details', 'admin-cup-track-import')
-  importDetails.append(element('summary', 'admin-muted', 'Import a track file instead'), field('Track Forge export', file))
-  const picker = createCupTrackPicker(request, changed, () => { file.value = ''; importDetails.open = false })
-  file.addEventListener('change', () => { if (file.files?.[0]) picker.clear(); changed() })
+  const importSummary = element('summary', 'admin-muted', 'Import a track file instead')
+  importDetails.append(importSummary, field('Track Forge export', file))
+  const picker = createCupTrackPicker(request, changed, () => {
+    file.value = ''
+    importSummary.textContent = 'Import a track file instead'
+    importDetails.open = false
+  })
+  file.addEventListener('change', () => {
+    const selected = file.files?.[0]
+    if (selected) picker.clear()
+    importSummary.textContent = selected?.name ?? 'Import a track file instead'
+    changed()
+  })
   const laps = select('Laps', RACE_LAP_COUNTS.filter(count => count <= MAX_CUP_ROUND_LAPS).map(count => [String(count), String(count)] as const), changed)
   const lighting = select('Lighting', LIGHTING_MODES.map(mode => [mode, mode === 'day' ? 'Day' : 'Night'] as const), changed)
   const weather = select('Weather', WEATHER_IDS.map(id => [id, WEATHER_DEFINITIONS[id].label] as const), changed)

@@ -12,6 +12,7 @@ import { createSyncStore, type SyncStore } from '../../tracks/personalSyncStore.
 import { listPersonalSyncItems, readPersonalSyncItem } from '../../tracks/personalSync.js'
 import { prepareOwnedCupTrack, validatePublication } from '../../tracks/publicationValidation.js'
 import { isDigest } from '../../tracks/trackBackup.js'
+import { MAX_CUP_DRAFT_BYTES } from './adminCupDrafts.js'
 
 // Ordinary sync has no searchable name/thumbnail projection. Bound the
 // number of owned payloads inspected per page; never scan another account.
@@ -37,11 +38,17 @@ async function listOwned(store: SyncStore, body: CatalogBody, context: Invocatio
   return { items, ...(page.cursor ? { cursor: page.cursor } : {}) }
 }
 
+function requireDraftSize(content: string) {
+  if (Buffer.byteLength(content, 'utf8') > MAX_CUP_DRAFT_BYTES)
+    throw new HttpError(HTTP_STATUS.contentTooLarge, 'This track exceeds the Cup draft size limit.')
+}
+
 async function selectOwned(store: SyncStore, body: CatalogBody) {
   if (!isDigest(body.id) || typeof body.key !== 'string' || !body.key || body.key.length > 512)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid private track selection.')
   const track = await ownedTrack(store, body.id, body.key)
   if (!track) throw new HttpError(HTTP_STATUS.notFound, 'This track is not an owned, race-ready course.')
+  requireDraftSize(track.content)
   return track
 }
 
@@ -56,6 +63,7 @@ async function communityTracks(config: ApiConfig, owner: string, body: CatalogBo
   if (!isDigest(body.id) || !isDigest(body.key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid community track selection.')
   // This service rechecks visibility, suspension, revision and content hash.
   const row = await market.rankedRevision(owner, body.id, body.key)
+  requireDraftSize(row.content)
   const validation = await validatePublication(row.content)
   if (!validation.valid) throw new HttpError(HTTP_STATUS.badRequest, validation.reason)
   return { id: body.id, key: body.key, content: row.content, name: validation.name,

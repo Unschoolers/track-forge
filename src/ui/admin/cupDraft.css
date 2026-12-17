@@ -49,11 +49,11 @@
 .admin-cup-track-summary .track-preview, .admin-cup-track-option .track-preview {
   width: 4.5rem; height: 3rem; flex: none; color: var(--color-text);
 }
+.admin-cup-track-copy { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .admin-cup-track-summary .admin-cup-track-copy { display: inline-grid; vertical-align: middle; }
-.admin-cup-track-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-category.admin-cup-track-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .admin-cup-track-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
 .admin-cup-track-search select { grid-column: 1 / -1; }
 .admin-cup-track-results { display: grid; gap: .35rem; }
 .admin-cup-track-results .admin-cup-track-option { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; text-align: left; min-width: 0; }
-.admin-cup-track-copy { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .admin-cup-track-import summary { cursor: pointer; min-height: 44px; align-content: center; }

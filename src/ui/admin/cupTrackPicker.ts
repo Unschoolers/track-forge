@@ -1,5 +1,5 @@
 import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
-import { createTrackPreview } from '@/ui/components/trackSummary'
+import { createTrackCardCopy, createTrackPreview } from '@/ui/components/trackSummary'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 export type CupTrackRequest = (body?: Record<string, unknown>) => Promise<unknown>
@@ -23,8 +23,8 @@ function decodePage(value: unknown) {
 }
 
 function itemCopy(item: Item) {
-  const copy = element('span', 'admin-cup-track-copy')
-  copy.append(element('strong', '', item.name), element('small', 'admin-muted', item.author))
+  const copy = createTrackCardCopy(item.name, item.author, item.preview?.environmentId)
+  copy.classList.add('admin-cup-track-copy')
   return copy
 }
 
