@@ -12,7 +12,7 @@ import { ownsCupVerificationLease, validCupRoundReceipt, type CupRoundReceipt } 
 const KIND = 'official-cup-round-ghost' as const
 const MAX_GHOST_ITEM_BYTES = 1_800_000
 
-interface GhostRow {
+export interface GhostRow {
   readonly id: string
   readonly kind: typeof KIND
   readonly schemaVersion: 1
@@ -24,7 +24,7 @@ interface GhostRow {
   readonly content: string
 }
 
-function ghostId(job: CupProofAdmissionJob, contentDigest: string): string {
+export function ghostId(job: CupProofAdmissionJob, contentDigest: string): string {
   return digest(JSON.stringify([KIND, job.id, contentDigest]))
 }
 
@@ -87,7 +87,12 @@ export async function readVerifiedCupRoundGhost(config: ApiConfig, job: CupProof
     throw new Error('Invalid Cup round ghost reference.')
   const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players')
     .item(receipt.ghostId, job.userId).read<GhostRow>({ consistencyLevel: 'Strong' }))
-  if (!resource || resource.id !== receipt.ghostId || resource.userId !== job.userId ||
+  return validatedCupRoundGhost(resource, job, receipt)
+}
+
+export function validatedCupRoundGhost(resource: GhostRow | undefined, job: CupProofAdmissionJob, receipt: CupRoundReceipt): string {
+  if (!validCupRoundReceipt(receipt) || receipt.ghostId !== ghostId(job, receipt.ghostDigest) ||
+      !resource || resource.id !== receipt.ghostId || resource.userId !== job.userId ||
       resource.jobId !== job.id || resource.kind !== KIND || resource.schemaVersion !== 1 || resource.ttl !== -1 ||
       resource.digest !== receipt.ghostDigest || typeof resource.content !== 'string' ||
       Buffer.byteLength(resource.content, 'utf8') > MAX_GHOST_BYTES || digest(resource.content) !== receipt.ghostDigest)
