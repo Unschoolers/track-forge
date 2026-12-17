@@ -1,3 +1,4 @@
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -368,6 +369,17 @@ it('fails closed when the finalized Cup revision differs from the selected manif
     etag: 'closed',
   })
   await expect(settlePodium(config, 'first', week, 'normal', close)).rejects.toThrow('Finalized Cup revision differs')
+  expect(awards.size).toBe(0)
+  expect(standingsQueries).not.toHaveBeenCalled()
+})
+
+
+it('never falls back to live ranking when a verified Cup has no final snapshot', async () => {
+  const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
+  const revision = cupSnapshotRevision(snapshot)
+  vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot, revision, _etag: '1' })
+  addResult('first', 100)
+  await expect(settlePodium(config, 'first', week, 'normal', close)).rejects.toThrow('finalized')
   expect(awards.size).toBe(0)
   expect(standingsQueries).not.toHaveBeenCalled()
 })
