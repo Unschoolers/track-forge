@@ -151,7 +151,7 @@ function reportSafetyControls(players: Container) {
     // The dashboard aggregates the complete pending set, not just the oldest 50.
     async pendingAll(): Promise<readonly Report[]> {
       const iterator = players.items.query<Report>({
-        query: 'SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
+        query: 'SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupWeek,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
         parameters: [{ name: '@type', value: 'public-content-report' }, { name: '@status', value: 'pending' }],
       }, { maxItemCount: 100 })
       return collectPendingReports(iterator)
@@ -169,7 +169,7 @@ function reportSafetyControls(players: Container) {
         ]),
       ]
       const iterator = players.items.query<Report>({
-        query: `SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status AND ${predicate}`,
+        query: `SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupWeek,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status AND ${predicate}`,
         parameters,
       }, { maxItemCount: 100 })
       return collectPendingReports(iterator)
