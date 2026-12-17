@@ -75,12 +75,17 @@ function decodeEffectiveWindow(value: unknown, snapshot: CupSnapshot, adjusted: 
   return { startsAt: value.startsAt, endsAt: value.endsAt }
 }
 
+function decodeConfigurationSnapshot(value: Record<string, unknown>): CupSnapshot | undefined {
+  const snapshot = decodeCupSnapshot(value.snapshot)
+  return isVerifiedCup(snapshot) && value.source !== 'published' ? undefined : snapshot
+}
+
 export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfiguration | undefined {
   if (!object(value) || value.schemaVersion !== CUP_SNAPSHOT_VERSION ||
       typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
       (value.source !== 'bundled' && value.source !== 'published')) return undefined
-  const snapshot = decodeCupSnapshot(value.snapshot)
-  if (!snapshot || (isVerifiedCup(snapshot) && value.source !== 'published')) return undefined
+  const snapshot = decodeConfigurationSnapshot(value)
+  if (!snapshot) return undefined
   if (value.calendarAdjusted !== undefined && (value.calendarAdjusted !== true || value.effectiveWindow === undefined)) return
   const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot, value.calendarAdjusted === true)
   if (value.effectiveWindow !== undefined && !effectiveWindow) return undefined
