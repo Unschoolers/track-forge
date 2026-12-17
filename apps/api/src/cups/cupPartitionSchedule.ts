@@ -26,6 +26,7 @@ interface PartitionGate {
   readonly outgoingHandoff?: CupHandoff
   readonly incomingHandoff?: CupHandoff
   readonly handoffAcknowledged?: true
+  readonly artifactRetentionComplete?: true
 }
 
 export interface ObservedCupGate {
@@ -54,6 +55,14 @@ function handoffMetadata(raw: PartitionGate, week: number) {
     ...(raw.handoffAcknowledged ? { handoffAcknowledged: true as const } : {}) }
 }
 
+/** Retention may use only the exact, fully drained dedicated closure. */
+export function partitionedCupArtifactsFrozen(gate: Pick<PartitionGate, 'state' | 'revision' | 'effectiveWindow'>): boolean {
+  const { state, revision, effectiveWindow } = gate
+  const closure = state.finalization
+  return !!closure && closure.frozenTimes !== undefined && closure.week === state.week &&
+    closure.revision === revision && closure.endsAt === effectiveWindow.endsAt && state.writers.length === 0
+}
+
 function validateGate(raw: PartitionGate, week: number): PartitionGate {
   const state = decodeCupLifecycle(raw.state)
   const recoveryCheckedAt = raw.recoveryCheckedAt
@@ -62,8 +71,12 @@ function validateGate(raw: PartitionGate, week: number): PartitionGate {
   if (raw.cupId !== cupPartitionId(week) || raw.id !== GATE_ID || raw.kind !== GATE_KIND || raw.schemaVersion !== 1 || raw.ttl !== -1 ||
       !isDigest(raw.revision) || !validWindow(raw.effectiveWindow) || !state || state.week !== week)
     throw new Error('Invalid partitioned Cup gate.')
+  if (raw.artifactRetentionComplete !== undefined && (raw.artifactRetentionComplete !== true ||
+      !partitionedCupArtifactsFrozen({ ...raw, state }))) throw new Error('Invalid Cup artifact retention marker.')
   return { cupId: raw.cupId, id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
-    effectiveWindow: raw.effectiveWindow, state, ...handoffMetadata(raw, week), ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
+    effectiveWindow: raw.effectiveWindow, state, ...handoffMetadata(raw, week),
+    ...(raw.artifactRetentionComplete ? { artifactRetentionComplete: true as const } : {}),
+    ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
 }
 
 export async function readPartitionedCupGate(repository: CupRepository, week: number, sessionToken?: string): Promise<ObservedCupGate | undefined> {

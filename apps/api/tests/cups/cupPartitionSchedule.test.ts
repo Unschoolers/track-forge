@@ -5,6 +5,8 @@ import { cupRevision } from '../../src/cups/cupContentSafety.js'
 import { readReportedCupContent, hideReportedCupContent, readReportedCupReviewMetadata } from '../../src/cups/cupReportedContent.js'
 import { erasePartitionedCupStep } from '../../src/cups/cupPartitionErasure.js'
 import { readPartitionedPlacement } from '../../src/cups/cupPartitionRewards.js'
+import { prunePartitionedCupArtifactStep } from '../../src/cups/cupPartitionArtifactRetention.js'
+import { CUP_REPLAY_RETENTION_MS } from '../../src/cups/cupReplayRetentionPolicy.js'
 import { markCupOwnerErasure } from '../../src/cups/cupOwnerInventory.js'
 import { readOfficialAttemptView, publicProofStatus } from '../../src/cups/cupOfficialAttemptView.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
@@ -135,6 +137,9 @@ beforeEach(() => {
       expect(options.partitionKey).toBe(cupId)
       expect(options.sessionToken).toEqual(expect.any(String))
       const param = (name: string) => spec.parameters.find(parameter => parameter.name === name)?.value
+      if (param('@ghost') !== undefined) return { resources: [...rows.values()].filter(row =>
+        row.kind === param('@ghost') || (row.kind === param('@proof') && row.resolution !== undefined && row.tapePruned === undefined))
+        .slice(0, options.maxItemCount) }
       if (spec.query.includes('c.userId = @user')) return { resources: [...rows.values()].filter(row => row.userId === param('@user')).slice(0, options.maxItemCount) }
       const selected = [...rows.values()].filter(row => (row.kind === 'casual-cup-best' || (param('@withdrawn') && row.kind === 'casual-cup-withdrawn-rank')) &&
         (param('@id') === undefined || row.id === param('@id')) &&
@@ -436,4 +441,37 @@ it('routes closed dedicated Cup claims through the existing settlement and prese
   const combined = await claim()
   expect(combined.status).toBe(200)
   expect(combined.jsonBody).toMatchObject({ entries: [], weeklyReward: 'red:s1-common' })
+})
+
+it('prunes only mature frozen replay artifacts and retains terminal retries and reward evidence', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const first = await finishRound('111', 100_000, effectiveWindow.startsAt + 10000)
+  const { proofRef } = first
+  const mature = effectiveWindow.endsAt + CUP_REPLAY_RETENTION_MS
+  const job = requireFixture(rows.get(proofRef.jobId))
+  const ghosts = () => [...rows.values()].filter(row => row.kind === 'official-cup-round-ghost')
+  await expect(prunePartitionedCupArtifactStep(config, week, mature)).resolves.toBe(false)
+  expect(rows.get(proofRef.jobId)?.raw).toBe(job.raw)
+  expect(ghosts()).toHaveLength(1)
+  await commitPartitionedCupOutcome(config, proofRef)
+  await finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)
+  await expect(prunePartitionedCupArtifactStep(config, week, mature - 1)).resolves.toBe(false)
+  expect(ghosts()).toHaveLength(1)
+  await expect(prunePartitionedCupArtifactStep(config, week, mature)).resolves.toBe(false)
+  expect(ghosts()).toHaveLength(0)
+  expect(rows.get(proofRef.jobId)).toMatchObject({ raw: '', tapePruned: true, fingerprint: job.fingerprint,
+    resolution: { kind: 'projected' } })
+  await expect(prunePartitionedCupArtifactStep(config, week, mature)).resolves.toBe(true)
+  expect(rows.get('lifecycle-v1')).toMatchObject({ artifactRetentionComplete: true })
+  const { sessionId } = requireFixture(first.issued.session)
+  const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const retry = await submitPartitionedCupRound(config, { ...proofRef, sessionId, raw }, () => mature)
+  expect(publicProofStatus(retry)).toEqual({ sessionId, status: 'verified', timeMs: 100 })
+  await expect(admitPartitionedCupProof(config, { ...proofRef, sessionId, raw: raw.replace('[[60,', '[[61,') },
+    () => mature)).rejects.toMatchObject({ status: 409 })
+  await expect(readPartitionedPlacement(config, proofRef, mature)).resolves.toMatchObject({ timeMs: 100, frozenTimes: [100] })
+  await expect(erasePartitionedCupStep(config, proofRef)).resolves.toBe(false)
+  await expect(erasePartitionedCupStep(config, proofRef)).resolves.toBe(true)
+  expect(rows.has(proofRef.jobId)).toBe(false)
+  expect(rows.get('lifecycle-v1')).toMatchObject({ artifactRetentionComplete: true })
 })
