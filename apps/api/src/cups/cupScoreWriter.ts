@@ -57,3 +57,11 @@ export function withCupScheduleWriter<T>(config: ApiConfig, week: number,
   return withCupWriter(config, week - 7, 'schedule', outer =>
     withCupWriter(config, week, 'schedule', inner => operation(combineCupWrites(outer, inner))), week)
 }
+
+
+/** The active verified week already has its immutable manifest. Fence calendar
+ * edits at that week's own admission gate, not the already-closed predecessor. */
+export function withVerifiedCalendarWriter<T>(config: ApiConfig, week: number,
+  operation: (write: CupRecordWrite) => Promise<T>): Promise<T> {
+  return withCupWriter(config, week, 'schedule', operation)
+}
