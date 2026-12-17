@@ -1,4 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { describeVerifiedRace, MAX_GHOST_BYTES } from '../racing/raceRecords.js'
@@ -85,8 +86,9 @@ export async function readVerifiedCupRoundGhost(config: ApiConfig, job: CupProof
   receipt: CupRoundReceipt): Promise<string> {
   if (!validCupRoundReceipt(receipt) || receipt.ghostId !== ghostId(job, receipt.ghostDigest))
     throw new Error('Invalid Cup round ghost reference.')
+  const options = await authorityReadOptions(config, 'players', job.userId)
   const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players')
-    .item(receipt.ghostId, job.userId).read<GhostRow>({ consistencyLevel: 'Strong' }))
+    .item(receipt.ghostId, job.userId).read<GhostRow>({ ...options }))
   if (!resource || resource.id !== receipt.ghostId || resource.userId !== job.userId ||
       resource.jobId !== job.id || resource.kind !== KIND || resource.schemaVersion !== 1 || resource.ttl !== -1 ||
       resource.digest !== receipt.ghostDigest || typeof resource.content !== 'string' ||
