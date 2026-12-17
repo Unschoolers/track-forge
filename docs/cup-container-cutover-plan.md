@@ -61,3 +61,5 @@ Focused tests: migrationRoutes and new reset contract; weeklyCupManifestStore, a
 ### Terminal dedicated replay retention
 
 Dedicated Cup retention reuses the existing 30-day replay window, measured from the authoritative effective end. The worker discovers one mature frozen gate, reads bounded replay references with the observed partition session token, conditionally deletes round ghosts, and compacts terminal proof tapes while retaining fingerprints, receipts, resolution and score/reward/deletion authority. Every write is fenced by the gate and item ETags. Only an empty scoped page can mark retention complete; pending proofs are never expired. The existing recovery timer runs legacy and dedicated retention independently. The live Cosmos rehearsal remains required.
+
+Draft metadata copies now retain verified evidence across title and nominal-date changes without rewriting immutable draft/certificate IDs. Publication remains fenced. The owner still needs to confirm whether dedicated date changes should shift the entire future calendar or move/swap only adjacent scheduled slots.

@@ -16,7 +16,6 @@ const MAX_FUTURE_DAYS = 366
 
 /** Metadata-only edit: preserve the old immutable evidence, never overwrite it. */
 export function copyCupDraftMetadata(source: CupDraft, title: string, date: string, now: number): CupDraft {
-  snapshotFromDraft(source)
   draftCertificationSources(source)
   if (!validCupDisplayTitle(title)) throw new HttpError(HTTP_STATUS.badRequest, 'Enter a title (1–80 characters).')
   const definition = { ...source.definition, title, date }
@@ -31,8 +30,9 @@ export function copyCupDraftMetadata(source: CupDraft, title: string, date: stri
   const certificationSources = [original, ...(source.certificationSources ?? [])].filter(entry => entry.draftId !== id)
   const distinctSources = [...new Map(certificationSources.map(entry => [entry.draftId, entry])).values()]
   if (distinctSources.length > MAX_DRAFT_CERTIFICATION_SOURCES)
-    throw new HttpError(HTTP_STATUS.conflict, 'Too many metadata revisions. Certify the selected draft again before further copies.')
-  const next = { ...source, id, definition, createdAt: now, certificationSources: distinctSources }
+    throw new HttpError(HTTP_STATUS.conflict, 'Too many metadata revisions. Create and certify a new draft before further copies.')
+  const next: CupDraft = { id, userId: source.userId, kind: source.kind, state: source.state, definition,
+    tracks: source.tracks, createdAt: now, ttl: source.ttl, certificationSources: distinctSources }
   if (Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_CUP_DRAFT_BYTES)
     throw new HttpError(HTTP_STATUS.contentTooLarge, 'Cup draft exceeds the storage limit.')
   draftCertificationSources(next)
@@ -59,7 +59,7 @@ export async function editCupDraftMetadata(config: ApiConfig, body: Record<strin
   const source = await readCupDraft(config, id)
   const now = clock()
   const next = copyCupDraftMetadata(source, title.trim(), date, now)
-  await assertEditableWeek(config, snapshotFromDraft(source).week, now, false)
+  await assertEditableWeek(config, snapshotFromDraft(source).week, clock(), false)
   await assertEditableWeek(config, snapshotFromDraft(next).week, clock(), true)
   if (next === source) return draftSummary(source)
   await saveCupDraft(config, next, next.id)

@@ -42,6 +42,8 @@ export function draftCertificationSources(draft: CupDraft) {
   if (!Array.isArray(sources) || sources.length > MAX_DRAFT_CERTIFICATION_SOURCES)
     throw new Error('Invalid draft certification sources.')
   return sources.map(source => {
+    if (!source || typeof source.title !== 'string' || typeof source.date !== 'string' || typeof source.draftId !== 'string')
+      throw new Error('Invalid draft certification source.')
     const definition = { ...draft.definition, title: source.title, date: source.date }
     const original = { ...draft, definition, id: source.draftId }
     const snapshot = snapshotFromDraft(original)
