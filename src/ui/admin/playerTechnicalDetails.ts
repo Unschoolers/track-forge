@@ -86,6 +86,7 @@ function collectionRows(progress: Data): CollectionRow[] {
     { label: 'Equipped outfits', icon: 'outfits', value: equipped, description: equipped ? quantity(Object.keys(equipped).length, 'selection') : 'Not recorded' },
     { label: 'Racer cards', icon: 'cards', value: progress.racerCards, description: arraySummary(progress.racerCards, 'card') },
     { label: 'Vintage skin', icon: 'skin', value: vintage, description: skinDescription(vintage) },
+    { label: 'Monster Truck skin', icon: 'skin', value: progress.monsterTruckSkin, description: skinDescription(progress.monsterTruckSkin) },
     { label: 'Seasonal progress', icon: 'cups', value: progress.seasonalProgress, description: arraySummary(progress.seasonalProgress, 'event') },
   ]
 }

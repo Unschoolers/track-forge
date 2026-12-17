@@ -42,6 +42,7 @@ export interface CloudProgress {
   readonly ownedOutfits: readonly string[]
   readonly equippedOutfits: OutfitSelection
   readonly vintageSkin?: VintageSkinState
+  readonly monsterTruckSkin?: VintageSkinState
   readonly revision: number
   readonly legacyImported: boolean
 }
@@ -498,12 +499,21 @@ function validQuestLedger(ledger: Record<string, unknown>): boolean {
     (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
 }
 
-function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar'> | undefined {
+function decodeSkinOwnership(value: Record<string, unknown>): Pick<CloudProgress, 'vintageSkin' | 'monsterTruckSkin'> | undefined {
+  const { vintageSkin, monsterTruckSkin } = value
+  if (vintageSkin !== undefined && !isVintageSkinState(vintageSkin)) return undefined
+  if (monsterTruckSkin !== undefined && !isVintageSkinState(monsterTruckSkin)) return undefined
+  return { ...(vintageSkin === undefined ? {} : { vintageSkin }), ...(monsterTruckSkin === undefined ? {} : { monsterTruckSkin }) }
+}
+
+function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar' | 'vintageSkin' | 'monsterTruckSkin'> | undefined {
+  const ownership = decodeSkinOwnership(value)
+  if (!ownership) return undefined
   const featured = value.featuredPaintCar
   if (featured !== undefined && !isCarId(featured)) return undefined
   const driverProgress = value.driverProgress === undefined ? undefined : decodeDriverProgress(value.driverProgress)
   if (value.driverProgress !== undefined && !driverProgress) return undefined
-  return { ...(driverProgress ? { driverProgress } : {}), ...(featured === undefined ? {} : { featuredPaintCar: featured }) }
+  return { ...ownership, ...(driverProgress ? { driverProgress } : {}), ...(featured === undefined ? {} : { featuredPaintCar: featured }) }
 }
 
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
@@ -515,7 +525,6 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   if (!validQuestLedger(ledger)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
   const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
-  if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
   const ownedOutfits = canonicalOwnedOutfits(value.ownedOutfits)
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
   const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, value.ownedOutfits)
@@ -527,7 +536,6 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
-    ...(isVintageSkinState(value.vintageSkin) ? { vintageSkin: value.vintageSkin } : {}),
     revision: value.revision, legacyImported: value.legacyImported }
 }
 

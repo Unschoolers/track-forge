@@ -1,15 +1,16 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
-import { getVehicleBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { equippedVehicleSkin, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { getVehicleBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { button, element } from '@/ui/dom'
 
-function carSilhouette(car: CarId, vintage = false): HTMLImageElement {
+function carSilhouette(car: CarId, skin: VehicleSkinId | undefined): HTMLImageElement {
   const image = document.createElement('img')
-  image.src = vehicleBitmapUrl(car, vintage)
+  image.src = skin ? SEASONAL_VEHICLE_ART[skin].url : vehicleBitmapUrl(car)
   image.alt = ''
   image.setAttribute('aria-hidden', 'true')
   image.classList.add('car-silhouette')
@@ -17,9 +18,9 @@ function carSilhouette(car: CarId, vintage = false): HTMLImageElement {
   return image
 }
 
-function carArtwork(car: CarId, vintage: boolean, paint: PaintChoice | undefined): HTMLImageElement {
-  const image = carSilhouette(car, vintage)
-  if (car === 'yellow' && vintage) return image
+function carArtwork(car: CarId, skin: VehicleSkinId | undefined, paint: PaintChoice | undefined): HTMLImageElement {
+  const image = carSilhouette(car, skin)
+  if (skin) return image
   if (paint && paint !== 'factory') {
     const bitmap = getVehicleBitmap(car)
     if (bitmap) image.src = createPaintedVehicleBitmap(bitmap, car, paint).toDataURL('image/png')
@@ -38,8 +39,8 @@ export function appendCarMasteryIndicator(choice: HTMLElement): void {
   choice.title = description
 }
 
-function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint?: PaintChoice, vintage?: boolean): void {
-  if (!paint || paint === 'factory' || (car === 'yellow' && vintage)) return
+function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint?: PaintChoice, skin?: VehicleSkinId): void {
+  if (!paint || paint === 'factory' || skin) return
   const label = `${PAINT_COLORS[paint].label} paint`
   choice.append(element('span', 'car-choice-paint', label))
   choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${label}`)
@@ -48,7 +49,7 @@ function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint?: PaintCh
 export function createCarPicker(
   selected: CarId,
   select: (car: CarId) => void,
-  options: { masteredCars?: readonly CarId[] | undefined; disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined; paints?: Partial<Record<CarId, PaintChoice>> | undefined } = {},
+  options: { masteredCars?: readonly CarId[] | undefined; disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined; ownership?: VehicleSkinOwnership | undefined; paints?: Partial<Record<CarId, PaintChoice>> | undefined } = {},
 ): HTMLElement {
   const section = element('section', 'setup-section')
   section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'))
@@ -98,11 +99,12 @@ function createCarChoice(
   const choice = button(spec.name.toUpperCase(), `car-${car}`, () => select(car),
     `car-choice${car === selected ? ' active' : ''}`)
   choice.disabled = options.disabled ?? false
-  choice.prepend(carArtwork(car, options.vintage ?? false, options.paints?.[car]))
+  const skin = equippedVehicleSkin(options.ownership ?? (options.vintage ? { vintageSkin: 'equipped' } : undefined), car)
+  choice.prepend(carArtwork(car, skin, options.paints?.[car]))
   choice.dataset.car = car
   choice.style.setProperty('--car-color', spec.color)
   choice.setAttribute('aria-pressed', String(car === selected))
-  appendPaintLabel(choice, car, options.paints?.[car], options.vintage)
+  appendPaintLabel(choice, car, options.paints?.[car], skin)
   const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
   if (ghostLaps?.length) appendAvailableGhost(choice, ghostLaps)
   if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice)

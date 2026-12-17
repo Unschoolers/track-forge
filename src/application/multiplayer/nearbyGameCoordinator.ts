@@ -1,3 +1,4 @@
+import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
@@ -68,7 +69,7 @@ export class NearbyGameCoordinator {
     dependencies.nearby?.setIdentity(this.state.preferences.playerIdentity)
     dependencies.nearby?.setPaintProvider?.(car => getCarPaint(this.state.quests?.ledger.paintGarage, car).equipped)
     dependencies.nearby?.setNeonColorProvider?.(() => this.state.preferences.neonColor)
-    dependencies.nearby?.setSkinProvider?.(car => car === 'yellow' && this.state.quests?.vintageSkin === 'equipped' ? 'yellow:vintage' : undefined)
+    dependencies.nearby?.setSkinProvider?.(car => equippedVehicleSkin(this.state.quests, car))
     dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
     this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, weather, gridSlot, startsAt }) => {
       if (this.state.overlay.type !== 'nearby' &&

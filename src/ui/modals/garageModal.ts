@@ -7,8 +7,8 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
   PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
-import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID } from '@/domain/progression/vehicleSkins'
-import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
+import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, VEHICLE_SKIN_SLOTS, equippedVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { getVehicleBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
@@ -310,21 +310,24 @@ function appendGarageNeonChoices(context: GarageContext): void {
 }
 
 
-function prependGarageVintageSkin(context: GarageContext): void {
+function prependGarageVehicleSkin(context: GarageContext): void {
   const { state, actions, view: { paintContent } } = context
-  if (state.selected === 'yellow') {
-    const skin = state.paintSnapshot?.vintageSkin
+  const id = state.selected === 'yellow' ? VINTAGE_SKIN_ID : state.selected === 'green' ? MONSTER_TRUCK_SKIN_ID : undefined
+  if (id) {
+    const { field, stockId } = VEHICLE_SKIN_SLOTS[id]
+    const skin = state.paintSnapshot?.[field]
+    if (id === MONSTER_TRUCK_SKIN_ID && !skin) return
     const section = element('div', 'garage-paint-choices garage-skin-section')
     const heading = element('div', 'garage-paint-heading')
-    heading.append(element('strong', undefined, 'Vehicle skins'), element('span', 'garage-paint-wallet', 'Vintage Cup exclusive'))
+    heading.append(element('strong', undefined, 'Vehicle skins'), element('span', 'garage-paint-wallet', id === VINTAGE_SKIN_ID ? 'Vintage Cup exclusive' : 'Legendary'))
     const image = element('img', 'garage-skin-preview')
-    image.src = VINTAGE_BITMAP_URL
+    image.src = SEASONAL_VEHICLE_ART[id].url
     image.alt = ''
     image.draggable = false
-    const control = createMenuAction('', 'garage-vintage-skin', () => actions.outfit?.('yellow', skin === 'equipped' ? STOCK_VEHICLE_ID : VINTAGE_SKIN_ID))
+    const control = createMenuAction('', id === VINTAGE_SKIN_ID ? 'garage-vintage-skin' : 'garage-monster-truck-skin', () => actions.outfit?.(state.selected, skin === 'equipped' ? stockId : id))
     control.classList.add('garage-skin-choice')
     control.setAttribute('aria-pressed', String(skin === 'equipped'))
-    control.append(image, element('strong', undefined, 'Vintage 1920'),
+    control.append(image, element('strong', undefined, VEHICLE_SKINS[id].label),
       element('span', 'garage-skin-state', skin === 'equipped' ? 'Equipped · Tap to restore stock' : skin === 'owned' ? 'Equip' : 'Locked · Vintage Cup top 3'))
     control.disabled = !skin || !actions.outfit || Boolean(state.paintSnapshot?.readOnly || state.paintSnapshot?.unavailable)
     const grid = element('div', 'garage-paint-grid')
@@ -344,7 +347,7 @@ function updateGaragePaintPanel(context: GarageContext): void {
   historyAction?.setAttribute('aria-label', 'Reward history')
   paintContent.replaceChildren(createGaragePaintPanel(state.selected, state.paintSnapshot, actions.paint, collectionTab, historyAction))
   appendGarageNeonChoices(context)
-  prependGarageVintageSkin(context)
+  prependGarageVehicleSkin(context)
   if (action) {
     const replacement = [...paintContent.querySelectorAll<HTMLButtonElement>('button')].find(control => control.dataset.action === action)
     if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true })
@@ -493,12 +496,12 @@ function updateGarageArtwork(context: GarageContext): void {
   const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
   frame.overlay.style.setProperty('--garage-accent', spec.color)
   hero.style.setProperty('--garage-accent', color)
-  const vintage = state.selected === 'yellow' && state.paintSnapshot?.vintageSkin === 'equipped'
-  const key = `${state.selected}:${equipped}:${vintage}`
-  syncVehicleArtwork({ tab: state.activeTab, key, previousKey: state.artKey, target: art, car: state.selected, paint: equipped, vintage, name: spec.name })
+  const skin = equippedVehicleSkin(state.paintSnapshot, state.selected)
+  const key = `${state.selected}:${equipped}:${skin ?? ''}`
+  syncVehicleArtwork({ tab: state.activeTab, key, previousKey: state.artKey, target: art, car: state.selected, paint: equipped, skin, name: spec.name })
   if (state.activeTab === 'paint') state.artKey = key
   else state.artKey = ''
-  title.textContent = vintage ? 'Vintage 1920' : spec.name
+  title.textContent = skin ? VEHICLE_SKINS[skin].label : spec.name
   role.textContent = spec.role
   description.textContent = spec.description
   updateCarChoices(choices, choiceStates, state.selected, remaining, changed)
@@ -517,18 +520,18 @@ function updateCarChoices(controls: Map<CarId, HTMLButtonElement>, states: Map<C
   }
 }
 
-function syncVehicleArtwork({ tab, key, previousKey, target, car, paint, vintage, name }: {
+function syncVehicleArtwork({ tab, key, previousKey, target, car, paint, skin, name }: {
   tab: GarageTab; key: string; previousKey: string; target: HTMLElement; car: CarId;
-  paint: PaintChoice; vintage: boolean; name: string
+  paint: PaintChoice; skin: VehicleSkinId | undefined; name: string
 }): void {
   if (tab !== 'paint') { target.replaceChildren(); return }
   if (previousKey === key) return
   const bitmap = getVehicleBitmap(car)
-  const preview = !vintage && bitmap && paint !== 'factory' ? createPaintedVehicleBitmap(bitmap, car, paint) : element('img')
+  const preview = !skin && bitmap && paint !== 'factory' ? createPaintedVehicleBitmap(bitmap, car, paint) : element('img')
   preview.classList.add('garage-car-art')
   if (preview instanceof HTMLImageElement) {
-    preview.src = vehicleBitmapUrl(car, vintage)
-    preview.alt = vintage ? 'Vintage 1920' : name
+    preview.src = skin ? SEASONAL_VEHICLE_ART[skin].url : vehicleBitmapUrl(car)
+    preview.alt = skin ? VEHICLE_SKINS[skin].label : name
     preview.draggable = false
   } else {
     preview.setAttribute('role', 'img')

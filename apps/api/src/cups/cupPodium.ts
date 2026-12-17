@@ -20,12 +20,13 @@ export { weeklyBoardPartition } from './cupBoardIdentity.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { pendingCupProofFence, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { changeFencedProgress, changeProgress } from '../progression/repository.js'
-import { grantRacerCard, grantVintageSkin, type PlayerProgress } from '../progression/progress.js'
+import { grantRacerCard, grantVintageSkin, grantVehicleSkin, type PlayerProgress } from '../progression/progress.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkins.js'
 import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../../src/domain/race/cupLeaderboard.js'
 
 const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProgress> = {
   'yellow:vintage': grantVintageSkin,
+  'green:monster-truck': progress => grantVehicleSkin(progress, 'green:monster-truck'),
 }
 
 type Difficulty = CupSubmission['difficulty']

@@ -272,6 +272,7 @@ export class CloudGameCoordinator {
       ledger: progress.ledger, featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
+      ...(progress.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: progress.monsterTruckSkin }),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
       ...(progress.avatarRewards ? { avatarRewards: progress.avatarRewards } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }

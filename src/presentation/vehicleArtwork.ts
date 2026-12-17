@@ -1,6 +1,7 @@
 import { CAR_SPECS } from '@/domain/config'
 import type { CarId, Vector2 } from '@/domain/model'
-import { getVehicleBitmap, getVintageBitmap, vehicleBitmapBounds } from './vehicleBitmapArt'
+import { VINTAGE_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { getVehicleBitmap, SEASONAL_VEHICLE_ART, vehicleBitmapBounds } from './vehicleBitmapArt'
 
 /** Purely cosmetic size shared by real races and the setup flyover. */
 export const VEHICLE_VISUAL_SCALE = 0.88
@@ -229,13 +230,14 @@ export function drawVehicleArtworkOnCanvas(
   ctx: CanvasRenderingContext2D,
   car: CarId,
   braking = false,
-  vintage = false,
+  skinOrVintage: VehicleSkinId | boolean = false,
 ): void {
   const art = getVehicleArtwork(car)
-  const useVintage = car === 'yellow' && vintage
-  const bitmap = useVintage ? getVintageBitmap() : getVehicleBitmap(car)
+  const requested = skinOrVintage === true ? VINTAGE_SKIN_ID : skinOrVintage || undefined
+  const skin = requested && VEHICLE_SKINS[requested].car === car ? SEASONAL_VEHICLE_ART[requested] : undefined
+  const bitmap = skin ? skin.bitmap() : getVehicleBitmap(car)
   if (bitmap) {
-    drawVehicleBitmap(ctx, bitmap, { car, vintage: useVintage, art, braking })
+    drawVehicleBitmap(ctx, bitmap, { bounds: skin?.bounds() ?? vehicleBitmapBounds(car), art, braking })
     return
   }
   drawVehicleLayers(ctx, car, art.layers)
@@ -243,9 +245,8 @@ export function drawVehicleArtworkOnCanvas(
 }
 
 function drawVehicleBitmap(ctx: CanvasRenderingContext2D, bitmap: HTMLImageElement,
-  options: { car: CarId; vintage: boolean; art: VehicleArtwork; braking: boolean }): void {
-  const { car, vintage, art, braking } = options
-  const bounds = vehicleBitmapBounds(car, vintage)
+  options: { bounds: ReturnType<typeof vehicleBitmapBounds>; art: VehicleArtwork; braking: boolean }): void {
+  const { bounds, art, braking } = options
   ctx.drawImage(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
   if (braking) drawLamps(ctx, art.taillights, 2.1, '#ff3038')
 }

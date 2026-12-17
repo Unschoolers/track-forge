@@ -9,7 +9,7 @@ const verifiedGrantOwners = new Set([
   'apps/api/src/progression/progress.ts', 'apps/api/src/progression/repository.ts',
   'apps/api/src/progression/seasonal.ts', 'apps/api/src/cups/cupPodium.ts',
 ])
-const grants = new Set(['grantVerifiedOutfit', 'grantCollectibleOutfit', 'grantRacerCard', 'grantVintageSkin', 'commitVerifiedOutfit'])
+const grants = new Set(['grantVerifiedOutfit', 'grantCollectibleOutfit', 'grantRacerCard', 'grantVintageSkin', 'grantVehicleSkin', 'commitVerifiedOutfit'])
 
 function importsUnverifiedGrant(node) {
   if (node.type !== 'ImportDeclaration') return false

@@ -1,3 +1,4 @@
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
@@ -75,6 +76,7 @@ export function createRaceFlyoverRenderer(
   car: CarId
   ghost: boolean
   vintage?: boolean | undefined
+  skin?: VehicleSkinId | undefined
 }) => void {
   const path = geometry.path
   const direction = geometry.start.reversed ? -1 : 1
@@ -87,8 +89,8 @@ export function createRaceFlyoverRenderer(
   const drawRoad = createFlyoverRoadPainter(path, environmentId, night)
   const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
   const drawLandmarks = createFlyoverLandmarkPainter(geometry, environmentId, night, pointAt)
-  function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, { elapsedSeconds, car, ghost, vintage = false }: {
-    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined
+  function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, { elapsedSeconds, car, ghost, vintage = false, skin }: {
+    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined; skin?: VehicleSkinId | undefined
   }): void {
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
@@ -139,7 +141,7 @@ export function createRaceFlyoverRenderer(
       drawCar(ctx, position(distance + direction * 100), car === 'red' ? 'yellow' : 'red', -14)
       drawCar(ctx, position(distance - direction * 95), car === 'green' ? 'blue' : 'green', 14)
     }
-    drawCar(ctx, player, car, 0, vintage)
+    drawCar(ctx, player, car, 0, skin ?? vintage)
     ctx.restore()
   }
   return (ctx, width, height, options) => drawFrame(ctx, width, height, options)
@@ -185,7 +187,7 @@ function createFlyoverRoute(geometry: TrackGeometry) {
 }
 
 function createFlyoverCarPainter(night: boolean) {
-  function drawCar(ctx: CanvasRenderingContext2D, position: RoutePosition, carId: CarId, lane: number, vintage = false): void {
+  function drawCar(ctx: CanvasRenderingContext2D, position: RoutePosition, carId: CarId, lane: number, skin: VehicleSkinId | boolean = false): void {
     ctx.save()
     ctx.translate(position.x - Math.sin(position.angle) * lane, position.y + Math.cos(position.angle) * lane)
     ctx.rotate(position.angle)
@@ -198,7 +200,7 @@ function createFlyoverCarPainter(night: boolean) {
       )
     }
     // The same body, roof, windows, wheels, bed and fixtures as the real race.
-    drawVehicleArtworkOnCanvas(ctx, carId, false, vintage)
+    drawVehicleArtworkOnCanvas(ctx, carId, false, skin)
     ctx.restore()
   }
 
