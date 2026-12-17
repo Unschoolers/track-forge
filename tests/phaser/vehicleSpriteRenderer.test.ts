@@ -336,3 +336,56 @@ it('uses the monster truck texture and Legendary effects only for the preview pl
   expect(effects.drawLegendarySkin).toHaveBeenCalledWith(expect.any(Object), true, 'green:monster-truck')
   renderer.destroy()
 })
+
+function rollingTruckFixture(dynamic = true) {
+  const { scene, images, shaders } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 611 } as HTMLImageElement
+  const monster = { id: 'green:monster-truck' as const, car: 'green' as const, bitmap: image, bounds: SEASONAL_VEHICLE_ART['green:monster-truck'].bounds() }
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, {
+    skin: monster, reflectionLight: { angle: 0, strength: 1, night: false, dynamic },
+  })
+  const pose = { angle: .5, scaleX: 1, scaleY: 1, depth: 15 }
+  function frame(speed: number, running = true, delta = .05) {
+    renderer.beginFrame(delta, running)
+    renderer.drawPlayer('green', 12, 34, { ...pose, speed })
+    renderer.endFrame()
+  }
+  return { renderer, frame, images, shaders, scene }
+}
+
+it('rolls the local monster tread faster with speed and freezes it when stopped or paused', () => {
+  const { renderer, frame, images, shaders, scene } = rollingTruckFixture()
+  frame(0)
+  expect(shaders).toHaveLength(0)
+  frame(12)
+  const tread = shaders[0]
+  expect(tread?.uniforms().phase).toBeCloseTo(.05)
+  frame(36)
+  expect(tread?.uniforms().phase).toBeCloseTo(.20)
+  expect(tread?.uniforms().blur).toBeCloseTo(.20)
+  frame(36, false)
+  expect(tread?.uniforms().phase).toBeCloseTo(.20)
+  frame(0)
+  expect(tread?.uniforms().phase).toBeCloseTo(.20)
+  expect(tread?.uniforms().blur).toBe(0)
+  frame(-12)
+  expect(tread?.uniforms().phase).toBeCloseTo(.15)
+  expect(tread?.sprite.rotation).toBe(images[0]?.rotation)
+  expect(tread?.sprite.originX).toBe(images[0]?.originX)
+  expect(tread?.sprite.depth).toBeGreaterThan(images[0]?.depth ?? 0)
+  expect(tread?.sprite.depth).toBeLessThan(15)
+  expect(scene.add.shader).toHaveBeenCalledTimes(1)
+  renderer.beginFrame(.05, true)
+  renderer.draw('green', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5 })
+  renderer.endFrame()
+  expect(tread?.sprite.visible).toBe(false)
+  renderer.destroy()
+  expect(tread?.sprite.destroy).toHaveBeenCalledOnce()
+})
+
+it('does not allocate a tread shader in static graphics mode', () => {
+  const { renderer, frame, shaders } = rollingTruckFixture(false)
+  frame(100)
+  expect(shaders).toHaveLength(0)
+  renderer.destroy()
+})
