@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Container, OperationInput } from '@azure/cosmos'
+import type { Container, ItemDefinition, OperationInput } from '@azure/cosmos'
 import { isConflictError, withCosmosRetry } from './cosmosErrors.js'
 import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 
@@ -36,7 +36,7 @@ export async function requirePartitionSession(container: Container, partitionFie
 
 /** Legacy cross-container readers take an explicit scoped observation. Critical
  * decisions still require immutable identities or conditional writes. */
-export async function readCurrentPartitionItem<T>(container: Container, field: string, partition: string, id: string) {
+export async function readCurrentPartitionItem<T extends ItemDefinition>(container: Container, field: string, partition: string, id: string) {
   const sessionToken = await requirePartitionSession(container, field, partition)
   return withCosmosRetry(() => container.item(id, partition).read<T>({ sessionToken }))
 }
