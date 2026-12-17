@@ -794,3 +794,20 @@ it('cancels a staged tape on explicit abandonment before the paused admission CA
   expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
   expect([...rows.values()].some(row => row.kind === 'casual-cup-best' || row.kind === 'official-cup-retired')).toBe(false)
 })
+
+
+it('resolves a never-admitted staged tape after durable closure without counting it as a verified race', async () => {
+  const { attempt, ref, first, rawFor, selectedRevision } = orderedFixture(true)
+  await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt))
+  loseBatch = true
+  await expect(submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt))
+    .rejects.toThrow('Lost batch acknowledgement')
+  await finalizeVerifiedCup(config, week, selectedRevision, () => snapshot.endsAt)
+  const process = vi.fn(async () => { throw new Error('Unadmitted proof must not verify.') })
+  const result = await resumeOfficialCupRound(config, ref, { process }, () => snapshot.endsAt + 1000)
+  expect(result?.pendingJobId).toBeUndefined()
+  expect(result?.receipts).toEqual([])
+  expect(process).not.toHaveBeenCalled()
+  expect((await readCupProofAdmission(config, { userId, jobId: cupProofJobId(userId, first.sessionId) }))?.resolution).toEqual({ kind: 'cancelled' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+})
