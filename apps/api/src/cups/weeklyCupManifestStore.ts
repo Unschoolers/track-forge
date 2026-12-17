@@ -1,6 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosAccountTopology, cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -25,9 +26,10 @@ function manifestItem(config: ApiConfig, week: number) {
 
 export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
   const item = manifestItem(config, week)
+  const options = consistencyLevel ? await authorityReadOptions(config, 'inbox', cupWeekPartition(week)) : undefined
   let row: StoredManifest | undefined
   try {
-    const response = await withCosmosRetry(() => item.read<StoredManifest>(consistencyLevel ? { consistencyLevel } : undefined))
+    const response = await withCosmosRetry(() => item.read<StoredManifest>(options))
     // The Cosmos SDK returns an empty ItemResponse for a point-read 404.
     if (response.statusCode === 404 && response.resource === undefined) return undefined
     row = response.resource
