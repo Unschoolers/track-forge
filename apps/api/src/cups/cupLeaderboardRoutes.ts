@@ -1,3 +1,6 @@
+import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
+import { isRetiredCupScore } from './cupScoreRecordKinds.js'
 import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
@@ -77,7 +80,7 @@ function createCupStore(config: ReturnType<typeof getConfig>, userId: string, no
   const read = async () => {
     try {
       const row = (await withCosmosRetry(() => item.read<Omit<CupRecord, 'kind'> & { kind: string }>())).resource ?? null
-      if (row?.kind === WITHDRAWN_CUP_RANK) return null
+      if (isRetiredCupScore(row)) return null
       if (row && (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag)) throw new Error('Invalid Cup record.')
       return row as CupRecord | null
     } catch (error) { if (isNotFoundError(error)) return null; throw error }
@@ -145,7 +148,16 @@ async function reportOrBlock(store: CupStore, body: Record<string, unknown>, ori
   return response(HTTP_STATUS.noContent, undefined, origin)
 }
 
+async function withdrawVerifiedCup(store: CupStore): Promise<void> {
+  const { board, week, config, userId, read } = store
+  if (board !== SOLO_WEEKLY_BOARD || week === undefined)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Verified Cup requires the solo leaderboard.')
+  const retired = await retireOfficialCupAttempt(config, { userId, week })
+  if (!retired && await read()) throw new Error('Verified Cup score has no ordered attempt.')
+}
+
 async function withdrawCup(store: CupStore) {
+  if (isVerifiedCup(store.configuration?.snapshot)) return withdrawVerifiedCup(store)
   const { board, week, currentWeek, read, config, userId, difficulty, now, item, id, leaderboardId } = store
   if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START && week < currentWeek) {
     const previous = await read()
