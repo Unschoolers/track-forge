@@ -11,7 +11,8 @@ import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/
 import { randomUUID } from 'node:crypto'
 import { admitPartitionedCupProof, issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
 import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
-import { withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
+import { settlePodium } from '../../src/cups/cupPodium.js'
+import { activeCupWeek, withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
 import { finalizePartitionedCup } from '../../src/cups/cupPartitionClosure.js'
 import { participantWrite, participantId } from '../../src/cups/cupPartitionParticipant.js'
 import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
@@ -47,6 +48,7 @@ vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/cups/cupEffectiveSchedule.js')>(),
   activeCupWeek: vi.fn(async () => week),
 }))
+vi.mock('../../src/cups/cupPodium.js', { spy: true })
 vi.mock('../../src/cups/cupLeaderboardAvatars.js', () => ({ cupLeaderboardAvatars: vi.fn(async () => new Map()) }))
 vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ registerCupOwner: vi.fn(async () => {}), markCupOwnerErasure: vi.fn(async () => {}) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -416,4 +418,22 @@ it('fences an owner whose first attempt never committed and rejects a stale issu
   await expect(erasePartitionedCupStep(config, ref)).resolves.toBe(true)
   await expect(commitPartitionedCupMutation(repository, stale, stale.document.state, [])).resolves.toBe(false)
   await expect(issuePartitionedCupRound(config, ref, () => effectiveWindow.startsAt + 1000)).rejects.toMatchObject({ status: 410 })
+})
+
+it('routes closed dedicated Cup claims through the existing settlement and preserves both response contracts', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const claim = (mode?: string) => cupLeaderboardHandler(boardRequest('POST', mode, { action: 'claim-reward' }), boardContext)
+  expect((await claim('ack')).status).toBe(409)
+  expect(settlePodium).not.toHaveBeenCalled()
+  vi.mocked(activeCupWeek).mockResolvedValue(week + 7)
+  vi.mocked(settlePodium).mockResolvedValue(null)
+  expect((await claim('ack')).status).toBe(409)
+  vi.mocked(settlePodium).mockResolvedValue('red:s1-common')
+  const ack = await claim('ack')
+  expect(ack.status).toBe(200)
+  expect(ack.jsonBody).toEqual({ accepted: true, action: 'claim-reward', weeklyReward: 'red:s1-common' })
+  expect(settlePodium).toHaveBeenLastCalledWith(config, '222', week, 'normal', expect.any(Number))
+  const combined = await claim()
+  expect(combined.status).toBe(200)
+  expect(combined.jsonBody).toMatchObject({ entries: [], weeklyReward: 'red:s1-common' })
 })
