@@ -35,7 +35,7 @@ export function sameCupRoundReceipt(left: CupRoundReceipt, right: CupRoundReceip
     left.verificationMs === right.verificationMs
 }
 
-function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissionJob, index: number): void {
+export function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissionJob, index: number): void {
   const attempt = row.attempt
   const session = job.session
   const context = session.setup.cup
@@ -86,7 +86,15 @@ export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofA
   const alreadyProjected = final.resolution?.kind === 'projected' && final.resolution.projectionId === finalCupProjectionId(row)
   const requireGhost = !alreadyProjected || !await mayPruneVerifiedGhosts(config, manifest, Date.now())
   for (const [index, entry] of row.receipts.entries()) await validateRound(config, row, entry, index, requireGhost)
-  const score = cupScore({ board: SOLO_WEEKLY_BOARD, week: final.week, difficulty: SOLO_CUP_DIFFICULTY,
+  return scoreVerifiedAttempt(row)
+}
+
+/** Canonical score math shared after the respective storage adapters validate every receipt. */
+export function scoreVerifiedAttempt(row: OrderedCupAttempt): VerifiedCupScore {
+  const attempt = row.attempt
+  if (row.retired || row.pendingJobId || row.session || row.receipts.length !== attempt.rounds.length)
+    throw new Error('Verified Cup attempt is not complete.')
+  const score = cupScore({ board: SOLO_WEEKLY_BOARD, week: attempt.week, difficulty: SOLO_CUP_DIFFICULTY,
     car: attempt.car, rounds: row.receipts.map(({ receipt }) => ({
       points: 10, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros),
     })) })
