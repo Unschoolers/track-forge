@@ -6,7 +6,7 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { reserveCupProofWriter, resolveCupProofWriter, reapUnstartedCupWriters, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { sameCupProofReservation, type CupClosingIdentity } from '../../../../src/domain/race/cupProofReservation.js'
 import { changeCupLifecycleChecked, readCupLifecycle } from './cupLifecycleStore.js'
-import { cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
+import { changeCupProofVerification, cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 
@@ -110,4 +110,22 @@ export async function releaseResolvedCupProof(config: ApiConfig, ref: CupProofJo
     // observed ETag so that CAS cannot resurrect the cancelled reservation.
     return job.resolution.kind === 'cancelled' && next === state ? { ...state } : next
   })
+}
+
+
+/** A closed gate proves an unreserved tape can never be admitted. Do not
+ * infer non-admission from a timeout or an infrastructure error. */
+export async function cancelClosedStagedCupProof(config: ApiConfig, ref: CupProofJobRef): Promise<CupProofAdmissionJob | undefined> {
+  const original = await requireJob(config, ref)
+  const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
+  if (!state) return
+  const closure = state.finalization ?? state.committed?.plan.previous
+  if (!closure || closure.revision !== cupProofReservation(original).revision || matchingWriter(state, original)) return
+  const job = await changeCupProofVerification(config, ref, current => {
+    if (current.verification) throw new Error('Unreserved closed Cup proof contains verification state.')
+    return { resolution: { kind: 'cancelled' } }
+  })
+  if (job.resolution?.kind !== 'cancelled') return
+  await releaseResolvedCupProof(config, ref)
+  return job
 }
