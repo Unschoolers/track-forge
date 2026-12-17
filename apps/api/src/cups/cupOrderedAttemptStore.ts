@@ -49,13 +49,15 @@ function attemptOperation(row: OrderedCupAttempt, etag?: string): OperationInput
 
 
 export async function changeOrderedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef,
-  change: (current: OrderedCupAttempt | undefined) => Promise<OrderedCupAttempt>): Promise<OrderedCupAttempt> {
+  change: (current: OrderedCupAttempt | undefined) => Promise<OrderedCupAttempt>, createFence?: OperationInput): Promise<OrderedCupAttempt> {
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
     const previous = await readOrderedCupAttempt(config, ref)
     const next = await change(previous?.row)
     assertOrderedCupAttempt(next, ref)
     if (next === previous?.row) return next
-    if (await writeCupOwnerBatch(config, ref.userId, [attemptOperation(next, previous?.etag)])) return next
+    const operations = [attemptOperation(next, previous?.etag)]
+    if (!previous && createFence) operations.unshift(createFence)
+    if (await writeCupOwnerBatch(config, ref.userId, operations)) return next
   }
   return conflict('Cup attempt changed. Retry.')
 }
