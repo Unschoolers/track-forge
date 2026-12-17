@@ -146,8 +146,9 @@ export async function abandonPartitionedCup(config: ApiConfig, ref: OrderedAttem
   return cupConflict('Cup abandonment changed. Retry.')
 }
 
-/** Preserve published rank facts, remove public identity, revoke outstanding
- * completion intent and fence pending proof in the same partition. */
+/** Preserve published rank facts, remove public identity, cancel
+ * pending proof in the same partition. An already-earned completion intent
+ * survives voluntary withdrawal, matching the legacy reward contract. */
 export async function withdrawPartitionedCup(config: ApiConfig, ref: OrderedAttemptRef) {
   for (let retry = 0; retry < PARTITION_RETRIES; retry++) {
     const context = await observeParticipant(config, ref)
@@ -156,12 +157,10 @@ export async function withdrawPartitionedCup(config: ApiConfig, ref: OrderedAtte
     const address = verifiedCupScoreAddress(ref.userId, ref.week)
     const score = await context.repository.read<StoredScore>(address.id, context.gate.sessionToken)
     const retired = nextRetirement(address, score?.document, ref.userId, row.attempt.revision, false)
-    const intent = await context.repository.read<CompletionIntent>(completionId(ref), context.gate.sessionToken)
     const next = { ...row, retired: true as const, retirementComplete: true as const }
     const cancelled = await cancellationWrites(context, row)
     const writes: CupWrite[] = [participantWrite(next, context.participant?.etag), ...cancelled.writes]
     if (retired) writes.push(score ? { kind: 'replace', document: retired, etag: score.etag } : { kind: 'create', document: retired })
-    if (intent) writes.push({ kind: 'delete', id: intent.document.id, etag: intent.etag })
     if (await commitParticipant(context, cancelled.state, writes)) return next
   }
   return cupConflict('Cup withdrawal changed. Retry.')
