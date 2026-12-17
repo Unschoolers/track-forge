@@ -84,3 +84,18 @@ it('generates a stable readable event ID from the title without requiring manual
   expect(cupEventId('A'.repeat(80), '0123456789abcdef')).toHaveLength(64)
   expect(cupEventId('  ', '0123456789abcdef')).toBe('')
 })
+
+
+it('keeps an empty search page and its pagination when reopened', async () => {
+  const request = vi.fn().mockResolvedValue({ items: [], cursor: 'next-page' })
+  const picker = createCupTrackPicker(request, vi.fn(), vi.fn())
+  picker.root.open = true
+  picker.root.dispatchEvent(new Event('toggle'))
+  await vi.waitFor(() => expect(picker.root.textContent).toContain('Continue to the next page'))
+  picker.root.open = false
+  picker.root.open = true
+  picker.root.dispatchEvent(new Event('toggle'))
+  expect(request).toHaveBeenCalledTimes(1)
+  click(picker.root, 'admin-cup-track-next')
+  expect(request).toHaveBeenLastCalledWith({ action: 'track-list', source: 'mine', q: '', cursor: 'next-page' })
+})

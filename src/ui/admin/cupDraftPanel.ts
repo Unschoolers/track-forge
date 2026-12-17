@@ -84,6 +84,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   const panel = element('div', 'admin-list admin-cup-studio')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
+  status.setAttribute('aria-label', 'Cup Studio status')
   const review = element('div', 'admin-cup-review')
   const history = element('div', 'admin-list')
   const state: CupDraftState = { busy: false, prepared: undefined }

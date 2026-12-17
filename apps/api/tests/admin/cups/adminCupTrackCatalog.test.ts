@@ -5,6 +5,7 @@ import { cupTrackCatalog } from '../../../src/admin/cups/adminCupTrackCatalog.js
 import { listPersonalSyncItems, readPersonalSyncItem } from '../../../src/tracks/personalSync.js'
 import { prepareOwnedCupTrack, validatePublication } from '../../../src/tracks/publicationValidation.js'
 import { createSyncStore } from '../../../src/tracks/personalSyncStore.js'
+import { HttpError } from '../../../src/http/http.js'
 
 const { listMarket, rankedRevision } = vi.hoisted(() => ({ listMarket: vi.fn(), rankedRevision: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -54,4 +55,16 @@ it('uses the moderated marketplace listing, sorting and exact revision resolver'
   vi.mocked(validatePublication).mockResolvedValue({ valid: false, reason: 'Invalid geometry', revision, publishable: false })
   await expect(cupTrackCatalog(config, { action: 'track-select', source: 'community', id, key: revision }, context)).rejects.toMatchObject({ status: 400 })
   expect(rankedRevision).toHaveBeenCalledWith('1234', id, revision)
+})
+
+
+it('skips concurrently replaced tracks but propagates unexpected storage errors', async () => {
+  vi.mocked(listPersonalSyncItems).mockResolvedValue({ items: [item, { ...item, key: 'other' }] })
+  vi.mocked(readPersonalSyncItem).mockRejectedValueOnce(new HttpError(404, 'Sync version changed'))
+    .mockResolvedValueOnce({ ...item, key: 'other', content: 'raw' })
+  vi.mocked(prepareOwnedCupTrack).mockResolvedValue({ name: 'Harbor', content: 'export', preview })
+  const body = { action: 'track-list', source: 'mine' }
+  expect(await cupTrackCatalog(config, body, context)).toMatchObject({ items: [{ key: 'other' }] })
+  vi.mocked(readPersonalSyncItem).mockRejectedValueOnce(new Error('Storage offline'))
+  await expect(cupTrackCatalog(config, body, context)).rejects.toThrow('Storage offline')
 })

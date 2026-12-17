@@ -77,6 +77,7 @@ interface PickerState {
   busy: boolean
   selecting: boolean
   loading: boolean
+  loaded: boolean
   sequence: number
   cursor?: string | undefined
   currentPage?: string | undefined
@@ -111,7 +112,7 @@ function syncControls({ fields, state, mine, community, prev, next }: PickerCont
   prev.disabled = disabled || state.loading || !state.history.length
   next.disabled = disabled || state.loading || !state.cursor
   for (const control of results.querySelectorAll('button')) control.disabled = disabled || state.loading
-  summary.setAttribute('aria-disabled', String(state.busy))
+  summary.setAttribute('aria-disabled', String(disabled))
 }
 
 function switchSource(context: PickerContext, source: Source) {
@@ -129,6 +130,7 @@ function applyPage(context: PickerContext, page: ReturnType<typeof decodePage>, 
   if (direction === 'reset') state.history = []
   if (direction === 'next') state.history.push(state.currentPage)
   if (direction === 'previous') state.history.pop()
+  state.loaded = true
   state.currentPage = cursor
   state.cursor = page.cursor
   state.query = query
@@ -152,6 +154,7 @@ async function loadPage(context: PickerContext, cursor?: string, direction: Page
   } catch (error) {
     if (ticket !== state.sequence) return
     results.replaceChildren()
+    state.loaded = false
     state.cursor = undefined
     state.history = []
     status.textContent = error instanceof Error ? error.message : 'Track catalog unavailable. Search to retry.'
@@ -182,9 +185,13 @@ async function chooseTrack(context: PickerContext, item: Item) {
     selected()
     changed()
     root.open = false
+    summary.focus()
     status.textContent = 'Race-ready track selected.'
   } catch (error) {
-    if (ticket === state.sequence) status.textContent = error instanceof Error ? error.message : 'Track selection failed.'
+    if (ticket === state.sequence) {
+      const message = error instanceof Error ? error.message : 'Track selection failed.'
+      status.textContent = state.selected ? `${message} Previous track remains selected.` : message
+    }
   } finally {
     if (ticket === state.sequence) { state.selecting = false; syncControls(context) }
   }
@@ -196,6 +203,7 @@ function clearSelection(context: PickerContext) {
   state.selected = undefined
   state.selecting = false
   state.loading = false
+  state.loaded = false
   state.cursor = undefined
   state.currentPage = undefined
   state.history = []
@@ -207,8 +215,8 @@ function clearSelection(context: PickerContext) {
 
 export function createCupTrackPicker(request: CupTrackRequest, changed: () => void, selected: () => void) {
   const fields = pickerFields()
-  const { root, summary, tabs, form, sort, results, pages } = fields
-  const state: PickerState = { source: 'mine', busy: false, selecting: false, loading: false, sequence: 0, history: [], query: '' }
+  const { root, summary, tabs, form, sort, pages } = fields
+  const state: PickerState = { source: 'mine', busy: false, selecting: false, loading: false, loaded: false, sequence: 0, history: [], query: '' }
   const mine = button('My Tracks', 'admin-cup-track-mine', () => switchSource(context, 'mine'), 'tf-menu-action')
   const community = button('Community', 'admin-cup-track-community', () => switchSource(context, 'community'), 'tf-menu-action')
   const prev = button('Previous', 'admin-cup-track-previous', () => {
@@ -222,9 +230,9 @@ export function createCupTrackPicker(request: CupTrackRequest, changed: () => vo
   pages.append(prev, next)
   form.addEventListener('submit', event => { event.preventDefault(); void loadPage(context) })
   sort.addEventListener('change', () => { void loadPage(context) })
-  summary.addEventListener('click', event => { if (state.busy) event.preventDefault() })
+  summary.addEventListener('click', event => { if (state.busy || state.selecting) event.preventDefault() })
   root.addEventListener('toggle', () => {
-    if (root.open && !state.loading && !state.selecting && !results.childElementCount) void loadPage(context)
+    if (root.open && !state.loading && !state.selecting && !state.loaded) void loadPage(context)
   })
   syncControls(context)
   return {

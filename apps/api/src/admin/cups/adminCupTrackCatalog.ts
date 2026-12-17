@@ -25,21 +25,35 @@ async function ownedTrack(store: SyncStore, id: string, key: string) {
   return track && { id: row.id, key, name: track.name, author: 'You', preview: track.preview, content: track.content }
 }
 
+// A track can be replaced or retired between the metadata page and its read.
+async function listedOwnedTrack(store: SyncStore, id: string, key: string) {
+  try { return await ownedTrack(store, id, key) }
+  catch (error) {
+    if (error instanceof HttpError && error.status === HTTP_STATUS.notFound) return undefined
+    throw error
+  }
+}
+
 async function listOwned(store: SyncStore, body: CatalogBody, context: InvocationContext) {
   const page = await listPersonalSyncItems(store, readMarketplaceCursor(body.cursor) ?? null, OWNED_PAGE_SIZE, context)
   const query = typeof body.q === 'string' ? body.q.trim().toLowerCase().slice(0, 128) : ''
   const items = []
   for (const row of page.items) {
-    const track = await ownedTrack(store, row.id, row.key)
-    if (!track || !track.name.toLowerCase().includes(query)) continue
+    const track = await listedOwnedTrack(store, row.id, row.key)
+    if (!track?.name.toLowerCase().includes(query)) continue
+    if (!fitsDraftSize(track.content)) continue
     const { content: _content, ...metadata } = track
     items.push(metadata)
   }
   return { items, ...(page.cursor ? { cursor: page.cursor } : {}) }
 }
 
+function fitsDraftSize(content: string) {
+  return Buffer.byteLength(content, 'utf8') <= MAX_CUP_DRAFT_BYTES
+}
+
 function requireDraftSize(content: string) {
-  if (Buffer.byteLength(content, 'utf8') > MAX_CUP_DRAFT_BYTES)
+  if (!fitsDraftSize(content))
     throw new HttpError(HTTP_STATUS.contentTooLarge, 'This track exceeds the Cup draft size limit.')
 }
 
