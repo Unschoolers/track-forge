@@ -1,32 +1,23 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
-import { SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isCarId, type CarId } from '../../../../src/domain/carId.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { digest, isDigest } from '../tracks/trackBackup.js'
-import { weeklyBoardPartition } from './cupPodium.js'
+import { isDigest } from '../tracks/trackBackup.js'
+import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
+export { verifiedCupScoreAddress } from './cupBoardIdentity.js'
 import { isRetiredCupScore, UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 
 export { UNRANKED_CUP_RETIREMENT } from './cupScoreRecordKinds.js'
 const MAX_ATTEMPTS = 5
 
-interface ScoreAddress {
-  readonly id: string
-  readonly leaderboardId: string
-}
 type Retirement = ScoreAddress & (
   { readonly kind: typeof UNRANKED_CUP_RETIREMENT } |
   { readonly kind: typeof WITHDRAWN_CUP_RANK; readonly car: CarId; readonly timeMs: number; readonly erased?: true }
 )
 export type StoredScore = ScoreAddress & { readonly kind: string; readonly userId?: string; readonly revision?: string;
   readonly erased?: true; readonly projectionId?: string; readonly car?: CarId; readonly timeMs?: number; readonly _etag?: string }
-
-export function verifiedCupScoreAddress(userId: string, week: number): ScoreAddress {
-  const leaderboardId = weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY)
-  return { leaderboardId, id: digest(JSON.stringify(['casual-cup-best', leaderboardId, userId])) }
-}
 
 async function readRecord(config: ApiConfig, address: ScoreAddress): Promise<StoredScore | undefined> {
   try {

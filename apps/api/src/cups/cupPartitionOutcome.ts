@@ -1,6 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
-import { digest } from '../tracks/trackBackup.js'
 import { resolveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { applyOrderedCupOutcome, finishedAttemptIncludes, type OrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
@@ -13,21 +12,9 @@ import { validatedCupRoundGhost, type GhostRow } from './cupVerifiedRoundStore.j
 import { verifiedCupScoreAddress, nextRetirement, type StoredScore } from './cupVerifiedScoreRetirement.js'
 import { observeAdmittedProof, proofChange, type PartitionProofRef } from './cupPartitionProof.js'
 import { commitParticipant, cupConflict, observeParticipant, participantWrite, partitionSelection, readPartitionProof, PARTITION_RETRIES, type ParticipantContext } from './cupPartitionParticipant.js'
+import { completionId, type CompletionIntent } from './cupCompletionIntent.js'
 import type { CupWrite } from './cupPartitionRepository.js'
 
-interface CompletionIntent {
-  readonly id: string
-  readonly kind: 'cup-completion-intent'
-  readonly ttl: -1
-  readonly userId: string
-  readonly week: number
-  readonly revision: string
-  readonly projectionId: string
-}
-
-function completionId(ref: OrderedAttemptRef) {
-  return digest(JSON.stringify(['cup-completion-intent-v1', ref.week, ref.userId]))
-}
 
 async function completionWrite(context: ParticipantContext, row: OrderedCupAttempt): Promise<CupWrite[]> {
   const ref = { userId: row.userId, week: row.attempt.week }

@@ -3,6 +3,9 @@ import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { readVerifiedLeaderGhost } from '../../src/cups/cupVerifiedLeaderGhost.js'
 import { cupRevision } from '../../src/cups/cupContentSafety.js'
 import { readReportedCupContent, hideReportedCupContent, readReportedCupReviewMetadata } from '../../src/cups/cupReportedContent.js'
+import { erasePartitionedCupStep } from '../../src/cups/cupPartitionErasure.js'
+import { readPartitionedPlacement } from '../../src/cups/cupPartitionRewards.js'
+import { markCupOwnerErasure } from '../../src/cups/cupOwnerInventory.js'
 import { readOfficialAttemptView, publicProofStatus } from '../../src/cups/cupOfficialAttemptView.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { randomUUID } from 'node:crypto'
@@ -45,6 +48,7 @@ vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => ({
   activeCupWeek: vi.fn(async () => week),
 }))
 vi.mock('../../src/cups/cupLeaderboardAvatars.js', () => ({ cupLeaderboardAvatars: vi.fn(async () => new Map()) }))
+vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ registerCupOwner: vi.fn(async () => {}), markCupOwnerErasure: vi.fn(async () => {}) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn(async () => {}) }))
 vi.mock('../../src/moderation/publicContentSafety.js', async importOriginal => ({
@@ -129,6 +133,7 @@ beforeEach(() => {
       expect(options.partitionKey).toBe(cupId)
       expect(options.sessionToken).toEqual(expect.any(String))
       const param = (name: string) => spec.parameters.find(parameter => parameter.name === name)?.value
+      if (spec.query.includes('c.userId = @user')) return { resources: [...rows.values()].filter(row => row.userId === param('@user')).slice(0, options.maxItemCount) }
       const selected = [...rows.values()].filter(row => (row.kind === 'casual-cup-best' || (param('@withdrawn') && row.kind === 'casual-cup-withdrawn-rank')) &&
         (param('@id') === undefined || row.id === param('@id')) &&
         (param('@car') === undefined || row.car === param('@car')) &&
@@ -375,4 +380,40 @@ it('serves the dedicated leaderboard, pins the verified ghost and hides it using
   expect((await cupLeaderboardHandler(boardRequest('GET'), boardContext)).jsonBody).toMatchObject({ personalBest: null, personalRank: null, totalPlayers: 1 })
   await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([100, 200])
   expect(vi.mocked(cosmosContainer).mock.calls.every(([, name]) => name === 'cups')).toBe(true)
+})
+
+it('erases a completed player and replay payloads without changing frozen ranks or authorizing rewards', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10_000
+  const ref = { userId: '111', week }
+  const first = await finishRound(ref.userId, 100_000, time)
+  await commitPartitionedCupOutcome(config, first.proofRef)
+  const other = await finishRound('222', 200_000, time)
+  await commitPartitionedCupOutcome(config, other.proofRef)
+  const closed = effectiveWindow.endsAt + 300_000
+  await expect(readPartitionedPlacement(config, ref, closed)).rejects.toThrow('finalized')
+  await expect(finalizePartitionedCup(config, week, () => closed)).resolves.toEqual([100, 200])
+  await expect(readPartitionedPlacement(config, ref, closed)).resolves.toMatchObject({ timeMs: 100, frozenTimes: [100, 200] })
+  await withdrawPartitionedCup(config, ref)
+  await expect(readPartitionedPlacement(config, ref, closed)).resolves.toMatchObject({ timeMs: 100 })
+  await expect(erasePartitionedCupStep(config, ref)).resolves.toBe(false)
+  await expect(erasePartitionedCupStep(config, ref)).resolves.toBe(true)
+  expect(markCupOwnerErasure).toHaveBeenCalledWith(config, ref, true)
+  expect(rows.get(participantId(ref))).toMatchObject({ kind: 'official-cup-erasure' })
+  expect(rows.get(verifiedCupScoreAddress(ref.userId, week).id)).toMatchObject({ kind: 'casual-cup-withdrawn-rank', erased: true, timeMs: 100 })
+  expect([...rows.values()].filter(row => row.userId === ref.userId)).toHaveLength(0)
+  await expect(readPartitionedPlacement(config, ref, closed)).resolves.toBeNull()
+  await expect(finalizePartitionedCup(config, week, () => closed)).resolves.toEqual([100, 200])
+  await expect(issuePartitionedCupRound(config, ref, () => time)).rejects.toMatchObject({ status: 410 })
+  await expect(readPartitionedPlacement(config, { userId: '222', week }, closed)).resolves.toMatchObject({ timeMs: 200 })
+})
+
+it('fences an owner whose first attempt never committed and rejects a stale issuer CAS', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const ref = { userId: '111', week }
+  const repository = createCupRepository(config, week)
+  const stale = requireFixture(await readPartitionedCupGate(repository, week))
+  await expect(erasePartitionedCupStep(config, ref)).resolves.toBe(true)
+  await expect(commitPartitionedCupMutation(repository, stale, stale.document.state, [])).resolves.toBe(false)
+  await expect(issuePartitionedCupRound(config, ref, () => effectiveWindow.startsAt + 1000)).rejects.toMatchObject({ status: 410 })
 })

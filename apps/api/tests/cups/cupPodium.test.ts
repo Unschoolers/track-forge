@@ -3,7 +3,7 @@ import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfi
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
-import { changeProgress } from '../../src/progression/repository.js'
+import { changeFencedProgress, changeProgress } from '../../src/progression/repository.js'
 import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin } from '../../src/progression/progress.js'
 import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, frozenCupCounts, WITHDRAWN_CUP_RANK } from '../../src/cups/cupPodium.js'
 import { digest } from '../../src/tracks/trackBackup.js'
@@ -13,12 +13,22 @@ import { newCupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
 import { awardOutfit } from '../../../../src/domain/progression/racerCards.js'
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
+import { partitionedNaturalWeekAt } from '../../src/cups/cupPartitionCalendar.js'
+import { readPartitionedPlacement, reconcilePartitionedCompletions } from '../../src/cups/cupPartitionRewards.js'
+import { cupOwnerRewardFence } from '../../src/cups/cupOwnerInventory.js'
+import { CupFinalizingError } from '../../src/cups/cupEffectiveSchedule.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
-vi.mock('../../src/progression/repository.js', () => ({ changeProgress: vi.fn() }))
+vi.mock('../../src/progression/repository.js', () => ({ changeProgress: vi.fn(), changeFencedProgress: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionRewards.js', () => ({ readPartitionedPlacement: vi.fn(), reconcilePartitionedCompletions: vi.fn() }))
+vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ cupOwnerRewardFence: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/cupPartitionCalendar.js')>(), partitionedNaturalWeekAt: vi.fn(),
+}))
 vi.mock('../../src/progression/progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn(), grantVintageSkin: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupResolution.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../../src/cups/weeklyCupResolution.js')>()
@@ -45,6 +55,10 @@ function addResult(owner: string, timeMs: number, car = weeklyCup(week).car) {
 beforeEach(() => {
   vi.resetAllMocks()
   records.clear(); players.clear(); grants.clear(); awards.clear()
+  vi.mocked(reconcilePartitionedCompletions).mockResolvedValue({ recovered: 0, more: false })
+  vi.mocked(partitionedNaturalWeekAt).mockResolvedValue(undefined)
+  vi.mocked(readPartitionedPlacement).mockResolvedValue(null)
+  vi.mocked(changeFencedProgress).mockImplementation(async (_config, owner, fn, fence) => { await fence(); return fn({ userId: owner } as Parameters<typeof fn>[0]) })
   vi.mocked(cosmosContainer).mockImplementation((_config, name) => {
     const rows = name === 'records' ? records : players
     return {
@@ -278,9 +292,9 @@ it('settles a newer closed Cup while an older score mutation is still unresolved
   expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
 })
 
-// These two pagination scenarios require 26 synthetic closed weeks, more than
-// existed before the cutover. Supply their historical selections explicitly;
-// all other tests still exercise the real resolution and admission boundary.
+// The pagination scenarios span both storage epochs. Supply synthetic legacy
+// selections and dedicated settlement evidence independently; pagination must
+// still rotate blocked candidates and preserve the 25-candidate budget.
 function syntheticHistoricalSelections() {
   vi.mocked(resolveCupConfiguration).mockImplementation(async (_config, id) => ({
     schemaVersion: 1, source: 'bundled', snapshot: weeklyCup(id), revision: cupSnapshotRevision(weeklyCup(id)),
@@ -312,6 +326,11 @@ it('rotates 25 blocked candidates so a newer eligible reward is not starved', as
   const id = digest(JSON.stringify(['casual-cup-best', boardId, owner]))
   records.set(key(boardId, id), { id, kind: 'casual-cup-best', leaderboardId: boardId, timeMs: 200, car: weeklyCup(newest).car })
   const now = weeklyCup(newest).endsAt + 300000
+  vi.mocked(readPartitionedPlacement).mockImplementation(async (_config, ref) => {
+    if (ref.week < newest) throw new CupFinalizingError()
+    return { configuration: { schemaVersion: 1, source: 'published', snapshot: { ...weeklyCup(newest), scoring: VERIFIED_CUP_SCORING },
+      revision: cupSnapshotRevision({ ...weeklyCup(newest), scoring: VERIFIED_CUP_SCORING }) }, frozenTimes: [200], timeMs: 200 }
+  })
   const first = await reconcilePodiumCandidates(config, owner, now)
   expect(first.recovered).toBe(0)
   expect(first.finalizingWeeks).toHaveLength(25)
@@ -414,4 +433,18 @@ it('does not award a podium for a retired attempt that never published a score',
   await expect(settlePodium(config, 'retired', week, 'normal', close)).resolves.toBeNull()
   expect(awards.size).toBe(0)
   expect(standingsQueries).not.toHaveBeenCalled()
+})
+
+it('uses the existing placement reward rules under the dedicated owner fence', async () => {
+  const next = FIRST_PARTITIONED_CUP_WEEK
+  const snapshot = { ...weeklyCup(next), scoring: VERIFIED_CUP_SCORING }
+  const ref = { userId: '111', week: next }
+  const now = snapshot.endsAt + 300000
+  vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration: { schemaVersion: 1, source: 'published', snapshot,
+    revision: cupSnapshotRevision(snapshot) }, frozenTimes: [100, 200, 200, 300], timeMs: 200 })
+  await expect(settlePodium(config, ref.userId, next, 'normal', now)).resolves.toBe(`${snapshot.car}:s1-legendary`)
+  expect(cupOwnerRewardFence).toHaveBeenCalledWith(config, ref)
+  expect(awards.get(ref.userId)).toMatchObject({ week: next, rank: 2, entrants: 4 })
+  expect(standingsQueries).not.toHaveBeenCalled()
+  expect(changeProgress).not.toHaveBeenCalled()
 })

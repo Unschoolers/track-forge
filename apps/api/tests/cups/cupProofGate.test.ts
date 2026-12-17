@@ -881,3 +881,27 @@ it('returns one pinned verified leader round without exposing owner proof identi
   save('records', { ...publicRecord, moderated: true })
   await expect(readVerifiedLeaderGhost(config, input)).resolves.toBeNull()
 })
+
+it('rejects a reward when deletion was already recorded on progress', async () => {
+  const { final } = await completedVerifiedAttempt()
+  save('players', { ...createProgress(userId, receivedAt), accountDeletionRequestedAt: receivedAt })
+  const fence = vi.fn(() => pendingCupProofFence(config, final, week))
+  await expect(changeFencedProgress(config, userId, current => grantWeeklyCupXp(current, week), fence)).rejects.toMatchObject({ status: 410 })
+  expect(fence).not.toHaveBeenCalled()
+  expect(rows.get(address('players', userId, 'progress'))).toMatchObject({ accountDeletionRequestedAt: receivedAt })
+  expect(rows.get(address('players', userId, 'progress'))?.weeklyCupXp).toBeUndefined()
+})
+
+it('cannot grant if deletion wins between the progress read and the authority read', async () => {
+  const { final } = await completedVerifiedAttempt()
+  const current = createProgress(userId, receivedAt)
+  save('players', current)
+  const fence = async () => {
+    const guard = await pendingCupProofFence(config, final, week)
+    save('players', { ...current, accountDeletionRequestedAt: receivedAt })
+    return guard
+  }
+  await expect(changeFencedProgress(config, userId, progress => grantWeeklyCupXp(progress, week), fence)).rejects.toMatchObject({ status: 410 })
+  expect(rows.get(address('players', userId, 'progress'))).toMatchObject({ accountDeletionRequestedAt: receivedAt })
+  expect(rows.get(address('players', userId, 'progress'))?.weeklyCupXp).toBeUndefined()
+})

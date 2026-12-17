@@ -37,7 +37,7 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
   }
 }
 
-type StoredProgress = PlayerProgress & { _etag?: string };
+type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
 function validateStoredCollections(resource: StoredProgress): void {
   if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
   if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
@@ -220,9 +220,13 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
 export async function changeFencedProgress(config: ApiConfig, userId: string,
   change: (current: PlayerProgress) => PlayerProgress, fence: () => Promise<OperationInput>): Promise<PlayerProgress> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const guard = await fence()
     const current = await readProgress(config, userId)
     if (!current?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
+    if (current.accountDeletionRequestedAt !== undefined)
+      throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.')
+    // Read progress before the authority. Deletion changes its ETag atomically,
+    // and a read which already contains the deletion marker cannot grant.
+    const guard = await fence()
     const next = change(current)
     if (next.id !== current.id || next.userId !== userId || next.ledger !== current.ledger)
       throw new Error('Fenced progression must not change paint or account identity.')
@@ -307,7 +311,7 @@ async function commitInventoryChange(config: ApiConfig, current: StoredProgress,
   return undefined;
 }
 
-function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProgress {
+function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProgress {
   const communityPolicyAcceptance = next.communityPolicyAcceptance ?? current.communityPolicyAcceptance;
   return { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
@@ -319,7 +323,8 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
-    ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }) };
+    ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),
+    ...(current.accountDeletionRequestedAt === undefined ? {} : { accountDeletionRequestedAt: current.accountDeletionRequestedAt }) };
 }
 
 async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise<ActivityReceipt | null> {

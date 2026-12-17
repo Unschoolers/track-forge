@@ -14,13 +14,19 @@ const MAX_ATTEMPT_BYTES = 64_000
 export const PARTITION_RETRIES = 5
 export function cupConflict(message: string): never { throw new HttpError(HTTP_STATUS.conflict, message) }
 
-interface ParticipantDocument {
+export interface ParticipantDocument {
   readonly id: string
   readonly kind: 'official-cup-attempt'
   readonly userId: string
   readonly ttl: -1
   readonly row: OrderedCupAttempt
 }
+export interface ErasedParticipant {
+  readonly id: string
+  readonly kind: 'official-cup-erasure'
+  readonly ttl: -1
+}
+
 export function participantId(ref: OrderedAttemptRef): string {
   if (!/^[0-9]{1,128}$/.test(ref.userId)) throw new Error('Invalid Cup participant.')
   return digest(JSON.stringify(['cup-participant-v1', ref.week, ref.userId]))
@@ -50,9 +56,10 @@ export async function partitionSelection(repository: CupRepository, gate: Observ
 
 export async function readParticipant(repository: CupRepository, ref: OrderedAttemptRef, token: string) {
   const id = participantId(ref)
-  const stored = await repository.read<ParticipantDocument>(id, token)
+  const stored = await repository.read<ParticipantDocument | ErasedParticipant>(id, token)
   if (!stored) return
   const { document, etag } = stored
+  if (document.kind === 'official-cup-erasure') throw new HttpError(HTTP_STATUS.gone, 'Cup participation was erased.')
   if (document.id !== id || document.kind !== 'official-cup-attempt' || document.userId !== ref.userId || document.ttl !== -1)
     throw new Error('Invalid Cup participant document.')
   assertOrderedCupAttempt(document.row, ref)
