@@ -13,14 +13,14 @@ const CLOSED_WEEK_BUDGET = 2
 type Manifest = NonNullable<Awaited<ReturnType<typeof readCupManifest>>>
 interface RecoveryMarker {
   readonly verifiedRecoveryCheckedAt?: number
-  readonly verifiedSettlementComplete?: true
+  readonly verifiedClosureComplete?: true
 }
 
 async function olderPage(config: ApiConfig, active: number, checked: boolean, limit: number): Promise<number[]> {
   const order = checked ? 'IS_DEFINED(c.verifiedRecoveryCheckedAt) ORDER BY c.verifiedRecoveryCheckedAt ASC' :
     'NOT IS_DEFINED(c.verifiedRecoveryCheckedAt) ORDER BY c.snapshot.week ASC'
   const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<number>({
-    query: `SELECT TOP ${limit} VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.snapshot.week < @active AND NOT IS_DEFINED(c.verifiedSettlementComplete) AND ${order}`,
+    query: `SELECT TOP ${limit} VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.snapshot.week < @active AND NOT IS_DEFINED(c.verifiedClosureComplete) AND ${order}`,
     parameters: [{ name: '@kind', value: 'weekly-cup-manifest' }, { name: '@scoring', value: VERIFIED_CUP_SCORING },
       { name: '@active', value: active }],
   }, { maxItemCount: limit, consistencyLevel: 'Strong' }).fetchAll())
@@ -38,10 +38,10 @@ async function markChecked(config: ApiConfig, original: Manifest, now: number, c
   const week = original.snapshot.week
   const fresh = await readCupManifest(config, week, 'Strong') as (Manifest & RecoveryMarker) | undefined
   if (!fresh || fresh.revision !== original.revision) throw new Error('Verified Cup recovery revision changed.')
-  if (fresh.verifiedSettlementComplete) return
+  if (fresh.verifiedClosureComplete) return
   const { _etag, ...document } = fresh
   const next = { ...document, verifiedRecoveryCheckedAt: Math.max(now, (fresh.verifiedRecoveryCheckedAt ?? 0) + 1),
-    ...(complete ? { verifiedSettlementComplete: true } : {}) }
+    ...(complete ? { verifiedClosureComplete: true } : {}) }
   try {
     await withCosmosRetry(() => cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week))
       .replace(next, { accessCondition: { type: 'IfMatch', condition: _etag } }))
@@ -73,23 +73,26 @@ async function recoverManifest(config: ApiConfig, manifest: Manifest, clock: () 
 
 type FailureReporter = (week: number, error: unknown) => void
 
+async function maintainWeek(config: ApiConfig, week: number, active: number, clock: () => number, report: FailureReporter): Promise<void> {
+  let manifest: Manifest | undefined
+  let complete = false
+  try {
+    manifest = await readCupManifest(config, week, 'Strong')
+    if (!manifest || !isVerifiedCup(manifest.snapshot)) return
+    complete = await recoverManifest(config, manifest, clock)
+  } catch (error) { report(week, error) }
+  if (!manifest || week === active || !isVerifiedCup(manifest.snapshot)) return
+  try { await markChecked(config, manifest, clock(), complete) }
+  catch (error) { report(week, error) }
+}
+
 /** Active work is always considered independently of older blocked Cups.
  * Older verified manifests rotate durably; finalization is certified only by
  * its existing exact lifecycle snapshot, not the discovery marker. */
 export async function maintainVerifiedCupRecovery(config: ApiConfig, report: FailureReporter, clock = Date.now): Promise<void> {
   const active = await activeCupWeek(config, clock())
   if (!isWeeklyCupId(active)) return
-  const weeks = [active, ...await olderWeeks(config, active)]
-  for (const week of new Set(weeks)) {
-    let manifest: Manifest | undefined
-    let complete = false
-    try {
-      manifest = await readCupManifest(config, week, 'Strong')
-      if (!manifest || !isVerifiedCup(manifest.snapshot)) continue
-      complete = await recoverManifest(config, manifest, clock)
-    } catch (error) { report(week, error) }
-    if (!manifest || week === active || !isVerifiedCup(manifest.snapshot)) continue
-    try { await markChecked(config, manifest, clock(), complete) }
-    catch (error) { report(week, error) }
-  }
+  await maintainWeek(config, active, active, clock, report)
+  const weeks = await olderWeeks(config, active)
+  for (const week of new Set(weeks)) await maintainWeek(config, week, active, clock, report)
 }
