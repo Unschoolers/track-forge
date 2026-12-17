@@ -29,7 +29,7 @@ vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ cupOwnerRewardFence: vi.
 vi.mock('../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/cups/cupPartitionCalendar.js')>(), partitionedNaturalWeekAt: vi.fn(),
 }))
-vi.mock('../../src/progression/progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn(), grantVintageSkin: vi.fn() }))
+vi.mock('../../src/progression/progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn(), grantVintageSkin: vi.fn(), grantVehicleSkin: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupResolution.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../../src/cups/weeklyCupResolution.js')>()
   return { ...actual, resolveCupConfiguration: vi.fn(actual.resolveCupConfiguration) }
