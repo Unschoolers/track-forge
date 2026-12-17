@@ -6,6 +6,7 @@ import { createCupRepository, type CupWrite } from '../../src/cups/cupPartitionR
 import { readPartitionedCupGate, type ObservedCupGate } from '../../src/cups/cupPartitionSchedule.js'
 import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 import { finalizePartitionedCup, recoverPartitionedCup } from '../../src/cups/cupPartitionClosure.js'
+import { recoverPartitionedHandoff } from '../../src/cups/cupPartitionHandoff.js'
 import { maintainPartitionedCupRecovery } from '../../src/cups/cupPartitionRecoverySchedule.js'
 import { CupFinalizingError } from '../../src/cups/cupEffectiveSchedule.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
@@ -17,6 +18,7 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.
 vi.mock('../../src/cups/cupPartitionRepository.js', () => ({ createCupRepository: vi.fn() }))
 vi.mock('../../src/cups/cupPartitionSchedule.js', () => ({ readPartitionedCupGate: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionHandoff.js', () => ({ recoverPartitionedHandoff: vi.fn() }))
 vi.mock('../../src/cups/cupPartitionClosure.js', () => ({ finalizePartitionedCup: vi.fn(), recoverPartitionedCup: vi.fn() }))
 
 const config = {} as ApiConfig
@@ -39,7 +41,7 @@ function seed(week: number) {
 
 function candidates(checked: boolean, limit: number): number[] {
   return [...gates.values()].map(gate => gate.document).filter(row => row.state.week < active &&
-    row.state.finalization?.frozenTimes === undefined && (row.recoveryCheckedAt !== undefined) === checked)
+    (row.state.finalization?.frozenTimes === undefined || (row.outgoingHandoff && !row.handoffAcknowledged)) && (row.recoveryCheckedAt !== undefined) === checked)
     .sort((a, b) => (a.recoveryCheckedAt ?? a.state.week) - (b.recoveryCheckedAt ?? b.state.week))
     .slice(0, limit).map(row => row.state.week)
 }
@@ -104,4 +106,28 @@ it('does not create a gate or attempt recovery for an unpublished first Cup', as
   expect(recoverPartitionedCup).not.toHaveBeenCalled()
   expect(finalizePartitionedCup).not.toHaveBeenCalled()
   expect(report).not.toHaveBeenCalled()
+})
+
+it('recovers an interrupted handoff even after its predecessor standings are frozen', async () => {
+  seed(first + 7)
+  seed(active)
+  const week = first + 7
+  const gate = gates.get(week)
+  if (!gate) throw new Error('Missing gate')
+  const { document } = gate
+  const cutoff = document.effectiveWindow.endsAt - 86_400_000
+  const handoff = { week, revision: document.revision, nextRevision: 'b'.repeat(64), cutoff, originalEnd: document.effectiveWindow.endsAt }
+  gates.set(week, { ...gate, document: { ...document, outgoingHandoff: handoff,
+    effectiveWindow: { ...document.effectiveWindow, endsAt: cutoff },
+    state: { ...document.state, finalization: { week, revision: document.revision, endsAt: cutoff, frozenTimes: [100] } } } })
+  const failure = new Error('Successor write unavailable')
+  vi.mocked(recoverPartitionedHandoff).mockImplementation(async (_config, id) => {
+    if (id === week) throw failure
+  })
+  const report = vi.fn()
+  await maintainPartitionedCupRecovery(config, active, report, () => now)
+  expect(recoverPartitionedHandoff).toHaveBeenCalledWith(config, week)
+  expect(report).toHaveBeenCalledWith(week, failure)
+  expect(gates.get(week)?.document.recoveryCheckedAt).toBe(now)
+  expect(gates.get(week)?.document.state.finalization?.frozenTimes).toEqual([100])
 })

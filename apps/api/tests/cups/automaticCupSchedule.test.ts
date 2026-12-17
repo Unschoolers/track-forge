@@ -10,6 +10,10 @@ import { getConfig, type ApiConfig } from '../../src/infrastructure/config.js'
 import { HttpError } from '../../src/http/http.js'
 import type { InvocationContext, Timer } from '@azure/functions'
 
+vi.mock('../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/cupPartitionCalendar.js')>(),
+  partitionedNaturalWeekAt: vi.fn(async () => undefined),
+}))
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { timer: vi.fn() } }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))

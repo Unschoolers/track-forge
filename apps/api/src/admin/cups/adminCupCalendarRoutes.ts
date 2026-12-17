@@ -14,6 +14,7 @@ import { HttpError, response } from '../../http/http.js'
 import { cupCalendarReleasePolicy, cupPublicationReleasePolicy } from '../../cups/cupPublicationRelease.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
+import { naturalPartitionedWindow } from '../../cups/cupPartitionCalendar.js'
 import { activeCupWeek, isAdvancedSelection, readCalendarAdjustments, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
 
 async function verifiedStatus(config: ApiConfig, week: number, revision: string): Promise<NonNullable<AdminCupCalendarSlot['verification']>> {
@@ -49,7 +50,7 @@ async function calendarSlot(config: ApiConfig, week: number, current: number, ad
 /** Forecasts are admin-only projections, never selected competition manifests. */
 function unpublishedForecast(week: number, adjustments: readonly CupCalendarAdjustment[]): AdminCupCalendarSlot {
   const snapshot = weeklyCup(week)
-  const window = adjustedCupWindow(adjustments, week)
+  const window = adjustedCupWindow(adjustments, week) ?? naturalPartitionedWindow(week)
   return { admission: 'unpublished', configuration: { schemaVersion: CUP_SNAPSHOT_VERSION,
     source: 'bundled', revision: cupSnapshotRevision(snapshot), snapshot,
     ...(window ? { effectiveWindow: window, calendarAdjusted: true as const } : {}) } }
@@ -58,7 +59,7 @@ function unpublishedForecast(week: number, adjustments: readonly CupCalendarAdju
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
   const currentWeek = await activeCupWeek(config, now)
   if (!isWeeklyCupId(currentWeek)) throw new HttpError(HTTP_STATUS.notFound, 'Weekly Cup calendar unavailable.')
-  const adjustments = await readCalendarAdjustments(config)
+  const adjustments = usesCupPartition(currentWeek) ? [] : await readCalendarAdjustments(config)
   const slots = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek, adjustments)))
   const active = slots[0]

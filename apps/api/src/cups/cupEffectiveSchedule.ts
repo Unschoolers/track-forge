@@ -9,6 +9,7 @@ import { HttpError } from '../http/httpError.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import { createCupRepository } from './cupPartitionRepository.js'
 import { readPartitionedCupGate } from './cupPartitionSchedule.js'
+import { partitionedNaturalWeekAt } from './cupPartitionCalendar.js'
 
 export async function readCalendarAdjustments(config: ApiConfig) {
   return (await readCupLifecycle(config, WEEKLY_CUP_START, 'Strong'))?.state.calendarAdjustments ?? []
@@ -18,6 +19,8 @@ export async function readCalendarAdjustments(config: ApiConfig) {
 export async function activeCupWeek(config: ApiConfig, now: number): Promise<number> {
   const nominal = weeklyCupId(now)
   if (!isWeeklyCupId(nominal)) return nominal
+  const partitioned = await partitionedNaturalWeekAt(config, now)
+  if (partitioned !== undefined) return partitioned
   const shifted = adjustedCupWeekAt(await readCalendarAdjustments(config), now)
   if (shifted !== undefined) return shifted
   const plan = (await readCupLifecycle(config, nominal))?.state.committed?.plan
@@ -58,6 +61,8 @@ export async function requireCupSettlementReady(config: ApiConfig, selection: We
 }
 
 export async function closedCupCandidateWeek(config: ApiConfig, now: number): Promise<number> {
+  const partitioned = await partitionedNaturalWeekAt(config, now - PODIUM_SETTLEMENT_GRACE_MS)
+  if (partitioned !== undefined) return partitioned - 7
   const shifted = adjustedCupWeekAt(await readCalendarAdjustments(config), now - PODIUM_SETTLEMENT_GRACE_MS)
   if (shifted !== undefined) return shifted - 7
   const normal = Math.floor((now - PODIUM_SETTLEMENT_GRACE_MS) / 86400000) - 7
