@@ -33,11 +33,12 @@ function sameWindow(left: CupEffectiveWindow | undefined, right: CupEffectiveWin
 function validNaturalGate(gate: ObservedCupGate, week: number): boolean {
   const { effectiveWindow, incomingHandoff, outgoingHandoff, state } = gate.document
   const natural = naturalPartitionedWindow(week)
-  return state.week === week &&
-    effectiveWindow.startsAt === (incomingHandoff?.cutoff ?? natural.startsAt) &&
-    effectiveWindow.endsAt === (outgoingHandoff?.cutoff ?? natural.endsAt) &&
-    (!incomingHandoff || incomingHandoff.originalEnd === natural.startsAt) &&
-    (!outgoingHandoff || outgoingHandoff.originalEnd === natural.endsAt)
+  if (state.week !== week || effectiveWindow.startsAt > natural.startsAt) return false
+  const baseStart = incomingHandoff?.cutoff ?? effectiveWindow.startsAt
+  const baseEnd = incomingHandoff && !incomingHandoff.cascade ? natural.endsAt : baseStart + WEEK_MS
+  return effectiveWindow.startsAt === baseStart && effectiveWindow.endsAt === (outgoingHandoff?.cutoff ?? baseEnd) &&
+    (!incomingHandoff || incomingHandoff.cascade || incomingHandoff.originalEnd === natural.startsAt) &&
+    (!outgoingHandoff || outgoingHandoff.originalEnd === baseEnd)
 }
 
 /** Validate the explicit cutover boundary against observed historical evidence.
@@ -60,20 +61,54 @@ async function validateLegacyBoundary(config: ApiConfig, now: number) {
  * selected predecessor. Early rollover is intentionally not inferred from
  * a timestamp or a partially written cross-partition operation. */
 export async function requireNaturalPublicationWindow(config: ApiConfig, week: number, now: number): Promise<CupEffectiveWindow> {
-  const window = naturalPartitionedWindow(week)
-  if (!Number.isSafeInteger(now) || window.startsAt <= now + PARTITION_PUBLICATION_BUFFER_MS)
-    scheduleConflict('Too close to Cup rollover, or the effective week has already started.')
+  const natural = naturalPartitionedWindow(week)
+  if (!Number.isSafeInteger(now)) scheduleConflict('Invalid Cup publication time.')
   const repository = createCupRepository(config, week)
   if (await readPartitionedCupGate(repository, week)) scheduleConflict('A Cup selection already exists.')
   if (week === FIRST_PARTITIONED_CUP_WEEK) {
+    assertFutureWindow(natural, now)
     await validateLegacyBoundary(config, now)
-    return window
+    return natural
   }
   const previousWeek = week - 7
   const predecessor = await readPartitionedCupGate(createCupRepository(config, previousWeek), previousWeek)
-  if (!predecessor || !validNaturalGate(predecessor, previousWeek) || predecessor.document.effectiveWindow.endsAt !== window.startsAt)
+  if (!predecessor || !validNaturalGate(predecessor, previousWeek) ||
+      (predecessor.document.outgoingHandoff && !predecessor.document.handoffAcknowledged))
     scheduleConflict('The preceding Cup schedule is unavailable or has changed.')
+  const window = followingWindow(predecessor, week)
+  assertFutureWindow(window, now)
   return window
+}
+
+function assertFutureWindow(window: CupEffectiveWindow, now: number) {
+  if (window.startsAt <= now + PARTITION_PUBLICATION_BUFFER_MS)
+    scheduleConflict('Too close to Cup rollover, or the effective week has already started.')
+}
+
+function followingWindow(previous: ObservedCupGate, week: number): CupEffectiveWindow {
+  const { effectiveWindow, outgoingHandoff } = previous.document
+  const startsAt = effectiveWindow.endsAt
+  return { startsAt, endsAt: outgoingHandoff && !outgoingHandoff.cascade ? naturalPartitionedWindow(week).endsAt : startsAt + WEEK_MS }
+}
+
+const MAX_CALENDAR_SEARCH = 64
+
+/** Project a forecast from the most recent selected predecessor. Discovery
+ * does not authorize a mutation; the actual partition gate remains decisive. */
+export async function projectedPartitionedWindow(config: ApiConfig, week: number): Promise<CupEffectiveWindow> {
+  for (let step = 0; step < MAX_CALENDAR_SEARCH; step++) {
+    const candidate = week - step * 7
+    if (!usesCupPartition(candidate)) return naturalPartitionedWindow(week)
+    const observed = await readPartitionedCupGate(createCupRepository(config, candidate), candidate)
+    if (!observed) continue
+    if (!validNaturalGate(observed, candidate)) throw new Error('Invalid dedicated Cup calendar selection.')
+    if (candidate === week) return observed.document.effectiveWindow
+    const next = followingWindow(observed, candidate + 7)
+    if (step === 1) return next
+    const startsAt = next.endsAt + (step - 2) * WEEK_MS
+    return { startsAt, endsAt: startsAt + WEEK_MS }
+  }
+  throw new Error('Dedicated Cup calendar forecast exceeds its search horizon.')
 }
 
 /** Once the certified first gate exists, natural weekly identity no longer
@@ -84,12 +119,13 @@ export async function partitionedNaturalWeekAt(config: ApiConfig, now: number): 
   const week = FIRST_PARTITIONED_CUP_WEEK
   const anchor = await readPartitionedCupGate(createCupRepository(config, week), week)
   if (!anchor) return
-  if (!validNaturalGate(anchor, week) || anchor.document.incomingHandoff)
+  if (!validNaturalGate(anchor, week) || anchor.document.incomingHandoff || anchor.document.effectiveWindow.startsAt !== FIRST_PARTITIONED_CUP_START)
     throw new Error('Dedicated Cup calendar differs from the confirmed natural schedule.')
   const naturalWeek = week + 7 * Math.floor((now - FIRST_PARTITIONED_CUP_START) / WEEK_MS)
-  const selected = naturalWeek === week ? anchor : await readPartitionedCupGate(createCupRepository(config, naturalWeek), naturalWeek)
-  if (!selected) return naturalWeek
-  if (!validNaturalGate(selected, naturalWeek)) throw new Error('Invalid dedicated Cup calendar selection.')
-  const handoff = selected.document.outgoingHandoff
-  return handoff && now >= handoff.cutoff ? naturalWeek + 7 : naturalWeek
+  for (let step = 0; step < MAX_CALENDAR_SEARCH; step++) {
+    const candidate = naturalWeek + step * 7
+    const window = candidate === week ? anchor.document.effectiveWindow : await projectedPartitionedWindow(config, candidate)
+    if (now < window.endsAt) return candidate
+  }
+  throw new Error('Dedicated Cup calendar rollover exceeds its search horizon.')
 }

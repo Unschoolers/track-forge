@@ -12,6 +12,7 @@ import { decodeCupHandoff, sameCupHandoff, type CupHandoff } from './cupHandoffI
 const GATE_ID = 'lifecycle-v1'
 const GATE_KIND = 'weekly-cup-lifecycle'
 const PUBLICATION_BUFFER_MS = 300_000
+const WEEK_MS = 7 * 86_400_000
 
 interface PartitionGate {
   readonly cupId: string
@@ -170,17 +171,30 @@ type CalendarChange = Partial<Pick<PartitionGate, 'effectiveWindow' | 'outgoingH
 export function commitPartitionedCalendarChange(repository: CupRepository, observed: ObservedCupGate, change: CalendarChange) {
   const previous = observed.document
   const next = validateGate({ ...previous, ...change }, previous.state.week)
+  const shifted = isIncomingCascade(previous, next)
   if ((previous.outgoingHandoff && !sameCupHandoff(next.outgoingHandoff, previous.outgoingHandoff)) ||
-      (previous.incomingHandoff && !sameCupHandoff(next.incomingHandoff, previous.incomingHandoff)) ||
+      (previous.incomingHandoff && !sameCupHandoff(next.incomingHandoff, previous.incomingHandoff) && !shifted) ||
       (previous.handoffAcknowledged && !next.handoffAcknowledged))
     throw new Error('Cannot revoke a committed Cup handoff.')
   if (next.effectiveWindow.startsAt !== previous.effectiveWindow.startsAt &&
       next.incomingHandoff?.originalEnd !== previous.effectiveWindow.startsAt)
     throw new Error('Cup start change requires predecessor authorization.')
-  if (next.effectiveWindow.endsAt !== previous.effectiveWindow.endsAt &&
+  if (next.effectiveWindow.endsAt !== previous.effectiveWindow.endsAt && !shifted &&
       next.outgoingHandoff?.originalEnd !== previous.effectiveWindow.endsAt)
     throw new Error('Cup cutoff change requires durable successor identity.')
   return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }])
+}
+
+/** Only a full future window can inherit a new predecessor cutoff. A
+ * shortened or finalized gate must never be rewritten by propagation. */
+function isIncomingCascade(previous: PartitionGate, next: PartitionGate): boolean {
+  const incoming = next.incomingHandoff
+  return !!incoming?.cascade && !previous.outgoingHandoff && !previous.state.finalization &&
+    !previous.state.committed && previous.state.advanceToken === null && previous.state.writers.length === 0 &&
+    incoming.originalEnd === previous.effectiveWindow.startsAt &&
+    next.effectiveWindow.startsAt === incoming.cutoff &&
+    next.effectiveWindow.endsAt === incoming.cutoff + WEEK_MS &&
+    next.effectiveWindow.endsAt < previous.effectiveWindow.endsAt
 }
 
 function selectionWindow(manifest: CupManifest, effectiveWindow: CupEffectiveWindow) {

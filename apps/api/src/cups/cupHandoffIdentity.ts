@@ -8,22 +8,23 @@ export interface CupHandoff {
   readonly nextRevision: string
   readonly cutoff: number
   readonly originalEnd: number
+  readonly cascade?: true
 }
 
 /** Immutable predecessor authorization. The successor can move its start
  * earlier only after this exact identity is durable in the previous gate. */
 export function decodeCupHandoff(value: unknown): CupHandoff | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return
-  const { week, revision, nextRevision, cutoff, originalEnd } = value as Record<string, unknown>
+  const { week, revision, nextRevision, cutoff, originalEnd, cascade } = value as Record<string, unknown>
   if (!isWeeklyCupId(week) || !isDigest(revision) || !isDigest(nextRevision) ||
       typeof cutoff !== 'number' || !Number.isSafeInteger(cutoff) || cutoff <= 0 ||
       typeof originalEnd !== 'number' || !Number.isSafeInteger(originalEnd) ||
-      cutoff % DAY_MS !== 0 || originalEnd % DAY_MS !== 0 ||
+      (cascade !== undefined && cascade !== true) || cutoff % DAY_MS !== 0 || originalEnd % DAY_MS !== 0 ||
       cutoff >= originalEnd || originalEnd - cutoff >= 7 * DAY_MS) return
-  return { week, revision, nextRevision, cutoff, originalEnd }
+  return { week, revision, nextRevision, cutoff, originalEnd, ...(cascade ? { cascade: true as const } : {}) }
 }
 
 export function sameCupHandoff(left: CupHandoff | undefined, right: CupHandoff): boolean {
   return left?.week === right.week && left.revision === right.revision && left.nextRevision === right.nextRevision &&
-    left.cutoff === right.cutoff && left.originalEnd === right.originalEnd
+    left.cutoff === right.cutoff && left.originalEnd === right.originalEnd && left.cascade === right.cascade
 }
