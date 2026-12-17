@@ -33,7 +33,7 @@ async function cancelAttemptProof(config: ApiConfig, row: OrderedCupAttempt, ref
  * Account erasure must not delete these rows until this operation completes. */
 export async function retireOfficialCupAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<OrderedCupAttempt | undefined> {
   const observed = (await readOrderedCupAttempt(config, ref))?.row
-  if (!observed) return
+  if (!observed || observed.retirementComplete) return observed
   await requireRetirableManifest(config, observed)
   const retired = await changeOrderedCupAttempt(config, ref, async current => {
     if (!current || current.attempt.id !== observed.attempt.id || current.attempt.revision !== observed.attempt.revision)
@@ -44,5 +44,9 @@ export async function retireOfficialCupAttempt(config: ApiConfig, ref: OrderedAt
   const jobs = new Set(retired.receipts.map(entry => entry.jobId))
   if (retired.pendingJobId) jobs.add(retired.pendingJobId)
   for (const jobId of jobs) await cancelAttemptProof(config, retired, { userId: retired.userId, jobId })
-  return retired
+  return changeOrderedCupAttempt(config, ref, async current => {
+    if (!current?.retired || current.attempt.id !== retired.attempt.id)
+      throw new Error('Cup retirement changed before completion.')
+    return current.retirementComplete ? current : { ...current, retirementComplete: true }
+  })
 }
