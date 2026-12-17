@@ -202,7 +202,9 @@ jobs:
           expected='["players","tracks","records","ghosts","inbox","cups"]'
           if [[ "$session_flag" == true ]]; then expected='["players","tracks","records","ghosts","sessions","inbox","cups"]'; fi
           if [[ "$status" != 200 ]] || ! jq -e --argjson expected "$expected" '.cosmos == "ok" and .itemLifecycle == "ok" and .containers == $expected' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
-            jq -c '.diagnostic // {stage:"unknown"}' "$RUNNER_TEMP/item-probe.json" || true
+            if ! jq -c '.diagnostic // {stage:"unknown"}' "$RUNNER_TEMP/item-probe.json"; then
+              echo 'Protected diagnostic returned no readable JSON.'
+            fi
             echo "::error::Synthetic Cosmos item lifecycle failed (HTTP $status); inspect protected function logs for cleanup status."
             exit 1
           fi
