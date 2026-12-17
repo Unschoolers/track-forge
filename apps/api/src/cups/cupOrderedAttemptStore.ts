@@ -8,7 +8,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { cupRoundProjectionId, finalCupProjectionId } from './cupRoundProjectionIdentity.js'
-import { assertOrderedCupAttempt, orderedCupAttemptId, completedAttemptIncludes, MAX_OFFICIAL_CUP_SESSIONS, bindOrderedCupProof, applyOrderedCupOutcome,
+import { assertOrderedCupAttempt, orderedCupAttemptId, finishedAttemptIncludes, MAX_OFFICIAL_CUP_SESSIONS, bindOrderedCupProof, applyOrderedCupOutcome,
   type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { canonicalProof, cupProofJobId, newCupProofAdmission, readStoredProof, requireSameIntent,
   type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
@@ -32,9 +32,9 @@ export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttem
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
     assertOrderedCupAttempt(resource, ref)
-    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired, retirementComplete, erasing, erasureComplete, completedAttemptIds } = resource
+    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired, retirementComplete, erasing, erasureComplete, completedAttemptIds, abandonedAttemptIds, abandoning } = resource
     return { etag: resource._etag, row: { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
-      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}), ...(retirementComplete ? { retirementComplete } : {}), ...(erasing ? { erasing } : {}), ...(erasureComplete ? { erasureComplete } : {}), ...(completedAttemptIds ? { completedAttemptIds } : {}) } }
+      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}), ...(retirementComplete ? { retirementComplete } : {}), ...(erasing ? { erasing } : {}), ...(erasureComplete ? { erasureComplete } : {}), ...(completedAttemptIds ? { completedAttemptIds } : {}), ...(abandonedAttemptIds ? { abandonedAttemptIds } : {}), ...(abandoning ? { abandoning } : {}) } }
   } catch (error) {
     if (isNotFoundError(error)) return
     throw error
@@ -113,11 +113,12 @@ function restartRow(previous: OrderedCupAttempt, next: OrderedCupAttempt, now: n
   if (next.issuedCount !== 0 || next.receipts.length !== 0 || next.session || next.pendingJobId || next.retired)
     throw new Error('Restart must begin with a fresh attempt.')
   if (next.attempt.revision !== previous.attempt.revision || next.attempt.physicsVersion !== previous.attempt.physicsVersion ||
-      next.attempt.id === previous.attempt.id || completedAttemptIncludes(previous, next.attempt.id) ||
+      next.attempt.id === previous.attempt.id || finishedAttemptIncludes(previous, next.attempt.id) ||
       now < next.attempt.issuedAt || now >= next.attempt.endsAt)
     conflict('Cup restart authorization changed.')
   return { ...next, issuedCount: previous.issuedCount,
-    completedAttemptIds: [...(previous.completedAttemptIds ?? []), previous.attempt.id] }
+    completedAttemptIds: [...(previous.completedAttemptIds ?? []), previous.attempt.id],
+    ...(previous.abandonedAttemptIds ? { abandonedAttemptIds: previous.abandonedAttemptIds } : {}) }
 }
 
 /** Archive the completed generation and replace the current slot in one
@@ -128,7 +129,7 @@ export async function restartCompletedCupAttempt(config: ApiConfig, ref: Ordered
     await requireAccountNotDeleting(config, ref.userId)
     const { row, etag } = requireAttempt(await readOrderedCupAttempt(config, ref))
     if (row.retired) conflict('This Cup attempt was withdrawn.')
-    if (completedAttemptIncludes(row, expectedId)) return row
+    if (finishedAttemptIncludes(row, expectedId)) return row
     if (row.attempt.id !== expectedId) conflict('Cup attempt changed.')
     await requireRestartable(config, row)
     const next = restartRow(row, await create(), clock())
@@ -149,7 +150,7 @@ function requireAttempt(stored: StoredAttempt | undefined): StoredAttempt {
 
 function requireExistingStagedProof(row: OrderedCupAttempt, saved: CupProofAdmissionJob, input: RoundSubmission): void {
   if (saved.week !== input.week || (saved.session.setup.cup?.attemptId !== row.attempt.id &&
-      !(saved.resolution && completedAttemptIncludes(row, saved.session.setup.cup?.attemptId))))
+      !(saved.resolution && finishedAttemptIncludes(row, saved.session.setup.cup?.attemptId))))
     conflict('Cup proof belongs to a different attempt.')
   requireSameIntent(saved, { attempt: row.attempt, session: saved.session, receivedAt: saved.receivedAt, raw: input.raw },
     canonicalProof(saved.session, input.raw))
@@ -161,7 +162,7 @@ async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, cloc
   const ref = { userId: input.userId, jobId: cupProofJobId(input.userId, input.sessionId) }
   for (let retry = 0; retry < MAX_CAS_ATTEMPTS; retry++) {
     const { row, etag } = requireAttempt(await readOrderedCupAttempt(config, input))
-    if (row.retired) conflict('This Cup attempt was withdrawn.')
+    if (row.retired || row.abandoning) conflict('This Cup attempt is no longer accepting rounds.')
     const saved = (await readStoredProof(config, ref))?.job
     if (saved) {
       requireExistingStagedProof(row, saved, input)
@@ -195,12 +196,12 @@ async function reconcileOrderedOutcome(config: ApiConfig, ref: CupProofJobRef,
   attempt: StoredAttempt): Promise<OrderedCupAttempt | undefined> {
   const { row, etag } = attempt
   // The retirement service owns cancellation and releases only after the board barrier.
-  if (row.retired) return row
+  if (row.retired || row.abandoning) return row
   const stored = await readStoredProof(config, ref)
   if (!stored) throw new Error('Admitted Cup proof disappeared.')
   const job = stored.job
   if (job.session.setup.cup?.attemptId !== row.attempt.id) {
-    if (!job.resolution || !completedAttemptIncludes(row, job.session.setup.cup?.attemptId))
+    if (!job.resolution || !finishedAttemptIncludes(row, job.session.setup.cup?.attemptId))
       conflict('Cup proof belongs to a different attempt.')
     await releaseResolvedCupProof(config, ref)
     return row
