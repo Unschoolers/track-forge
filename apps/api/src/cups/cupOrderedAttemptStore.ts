@@ -32,9 +32,9 @@ export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttem
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
     assertOrderedCupAttempt(resource, ref)
-    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, restartsUsed, roundIssued, receipts, session, pendingJobId, retired, retirementComplete, erasing, erasureComplete, completedAttemptIds, abandonedAttemptIds, abandoning } = resource
+    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, restartsUsed, roundIssued, replacedSessionId, receipts, session, pendingJobId, retired, retirementComplete, erasing, erasureComplete, completedAttemptIds, abandonedAttemptIds, abandoning } = resource
     return { etag: resource._etag, row: { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
-      ...(restartsUsed === undefined ? {} : { restartsUsed }), ...(roundIssued ? { roundIssued } : {}),
+      ...(restartsUsed === undefined ? {} : { restartsUsed }), ...(roundIssued ? { roundIssued } : {}), ...(replacedSessionId ? { replacedSessionId } : {}),
       ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}), ...(retirementComplete ? { retirementComplete } : {}), ...(erasing ? { erasing } : {}), ...(erasureComplete ? { erasureComplete } : {}), ...(completedAttemptIds ? { completedAttemptIds } : {}), ...(abandonedAttemptIds ? { abandonedAttemptIds } : {}), ...(abandoning ? { abandoning } : {}) } }
   } catch (error) {
     if (isNotFoundError(error)) return
