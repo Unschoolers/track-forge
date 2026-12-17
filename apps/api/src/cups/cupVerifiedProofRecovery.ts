@@ -24,6 +24,11 @@ async function recoverableJob(config: ApiConfig, week: number, proof: CupProofRe
     throw new Error('Admitted Cup proof recovery identity is missing or changed.')
   const attempt = (await readOrderedCupAttempt(config, { userId: job.userId, week }))?.row
   if (attempt?.retired || attempt?.abandoning || job.resolution || cupVerificationAvailable(job.verification, now)) return job
+  return recoverableVerifiedJob(config, job, attempt)
+}
+
+async function recoverableVerifiedJob(config: ApiConfig, job: CupProofAdmissionJob,
+  attempt: import('./cupOrderedAttempt.js').OrderedCupAttempt | undefined): Promise<CupProofAdmissionJob | undefined> {
   if (job.verification?.kind !== 'verified') return
   if (!attempt || attempt.attempt.id !== job.session.setup.cup?.attemptId)
     throw new Error('Verified Cup attempt is missing or changed.')
