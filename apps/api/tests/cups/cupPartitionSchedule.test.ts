@@ -1,3 +1,8 @@
+import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
+import { readVerifiedLeaderGhost } from '../../src/cups/cupVerifiedLeaderGhost.js'
+import { cupRevision } from '../../src/cups/cupContentSafety.js'
+import { readReportedCupContent, hideReportedCupContent, readReportedCupReviewMetadata } from '../../src/cups/cupReportedContent.js'
 import { readOfficialAttemptView, publicProofStatus } from '../../src/cups/cupOfficialAttemptView.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { randomUUID } from 'node:crypto'
@@ -15,9 +20,9 @@ import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
 import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
-import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
+import { SOLO_WEEKLY_BOARD, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { VERIFIED_CUP_SCORING, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
@@ -28,11 +33,23 @@ import { changeCupLifecycle, readCupLifecycle, readLegacyCupLifecycle } from '..
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
+const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: vi.fn(async () => []), suspendedAmong: vi.fn(async () => new Set<string>()) }))
+vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
+vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn(async () => '222') }))
+vi.mock('../../src/infrastructure/config.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/infrastructure/config.js')>(),
+  getConfig: () => config,
+}))
+vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/cupEffectiveSchedule.js')>(),
+  activeCupWeek: vi.fn(async () => week),
+}))
+vi.mock('../../src/cups/cupLeaderboardAvatars.js', () => ({ cupLeaderboardAvatars: vi.fn(async () => new Map()) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn(async () => {}) }))
 vi.mock('../../src/moderation/publicContentSafety.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/moderation/publicContentSafety.js')>(),
-  cosmosPublicContentSafety: () => ({ suspended: async () => false }),
+  cosmosPublicContentSafety: () => ({ suspended: async () => false, ...safety }),
 }))
 vi.mock('../../src/progression/repository.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/progression/repository.js')>(),
@@ -75,6 +92,7 @@ let version = 0
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   rows.clear()
   version = 0
   item.mockImplementation((id: string, partition: string) => ({
@@ -106,9 +124,25 @@ beforeEach(() => {
     }
     return { result: operations.map(op => ({ statusCode: op.operationType === 'Create' ? 201 : 200 })) }
   })
-  query.mockImplementation(() => ({ fetchAll: async () => ({ resources: [...rows.values()].filter(row => row.kind === 'casual-cup-best' || row.kind === 'casual-cup-withdrawn-rank').map(row => Number(row.timeMs)).sort((a, b) => a - b) }) }))
+  query.mockImplementation((spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { maxItemCount?: number; partitionKey: string; sessionToken: string }) => ({
+    fetchAll: async () => {
+      expect(options.partitionKey).toBe(cupId)
+      expect(options.sessionToken).toEqual(expect.any(String))
+      const param = (name: string) => spec.parameters.find(parameter => parameter.name === name)?.value
+      const selected = [...rows.values()].filter(row => (row.kind === 'casual-cup-best' || (param('@withdrawn') && row.kind === 'casual-cup-withdrawn-rank')) &&
+        (param('@id') === undefined || row.id === param('@id')) &&
+        (param('@car') === undefined || row.car === param('@car')) &&
+        (param('@time') === undefined || (spec.query.includes('c.timeMs <') ? Number(row.timeMs) < Number(param('@time')) : Number(row.timeMs) > Number(param('@time')))))
+        .sort((a, b) => spec.query.includes('DESC') ? Number(b.timeMs) - Number(a.timeMs) : Number(a.timeMs) - Number(b.timeMs))
+      if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
+      if (spec.query.includes('VALUE c.timeMs')) return { resources: selected.map(row => Number(row.timeMs)) }
+      return { resources: selected.slice(0, options.maxItemCount ?? selected.length).map(row => structuredClone(row)) }
+    },
+  }))
   vi.mocked(cosmosContainer).mockReturnValue({ item, items: { batch, query } } as unknown as ReturnType<typeof cosmosContainer>)
 })
+
+afterEach(() => { vi.unstubAllEnvs() })
 
 it('initializes a verified selection, immutable revision and effective gate atomically in cups', async () => {
   const manifest = await initializePartitionedCupSchedule(config, snapshot, effectiveWindow, now)
@@ -295,4 +329,50 @@ it('uses the same owner-only attempt response and reconciles verified work after
   const retry = await submitPartitionedCupRound(config, { ...ref, sessionId: session.sessionId, raw }, () => effectiveWindow.endsAt + 1000)
   expect(publicProofStatus(retry)).toEqual({ sessionId: session.sessionId, status: 'verified', timeMs: 200 })
   await expect(readOfficialAttemptView(config, { ...ref, userId: '222' }, time, effectiveWindow.endsAt)).resolves.toBeNull()
+})
+
+function boardRequest(method: 'GET' | 'POST', responseMode?: string, body?: Record<string, unknown>, extra: Record<string, string> = {}) {
+  return { method, headers: new Headers(), query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week),
+    ...(responseMode ? { response: responseMode } : {}), ...extra }), text: async () => JSON.stringify(body) } as unknown as HttpRequest
+}
+const boardContext = { error: vi.fn() } as unknown as InvocationContext
+
+it('serves the dedicated leaderboard, pins the verified ghost and hides it using the reported revision', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10000
+  const leader = await finishRound('111', 100_000, time)
+  await commitPartitionedCupOutcome(config, leader.proofRef)
+  const other = await finishRound('222', 200_000, time)
+  await commitPartitionedCupOutcome(config, other.proofRef)
+  const address = verifiedCupScoreAddress('111', week)
+  const score = requireFixture(rows.get(address.id))
+  const configuration = { schemaVersion: 1 as const, source: 'published' as const, snapshot: competitive, revision: manifest.revision }
+  const result = await cupLeaderboardHandler(boardRequest('GET'), boardContext)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ personalRank: 2, totalPlayers: 2, entries: [
+    { name: 'Test racer', timeMs: 100, mine: false, moderation: { entryId: address.id, revision: cupRevision(score) } },
+    { timeMs: 200, mine: true },
+  ] })
+  expect((await cupLeaderboardHandler(boardRequest('GET', 'rank'), boardContext)).jsonBody).toMatchObject({ rank: 2 })
+  const ghost = requireFixture(await readVerifiedLeaderGhost(config, { viewer: '222', configuration, roundIndex: 0 }))
+  expect(ghost).toMatchObject({ timeMs: 100, roundIndex: 0, trackId, projectionId: score.projectionId })
+  await expect(readVerifiedLeaderGhost(config, { viewer: '222', configuration, roundIndex: 0, expectedProjectionId: digest('stale') })).rejects.toMatchObject({ status: 409 })
+  const report = { cupWeek: week, cupBoardId: address.leaderboardId, trackId: address.id, revision: cupRevision(score) }
+  const reported = await cupLeaderboardHandler(boardRequest('POST', undefined, { action: 'report', kind: 'cup-entry', reason: 'harassment', entryId: address.id, revision: report.revision }), boardContext)
+  expect(reported.status).toBe(204)
+  expect(safety.report).toHaveBeenCalledWith('222', address.id, expect.any(String), expect.objectContaining({ cupWeek: week, cupBoardId: address.leaderboardId }), expect.any(Number))
+  await expect(readReportedCupReviewMetadata(config, report)).resolves.toMatchObject({ name: 'Test racer', _etag: score._etag })
+  await expect(hideReportedCupContent(config, { ...report, revision: digest('stale') })).rejects.toMatchObject({ status: 409 })
+  await hideReportedCupContent(config, report)
+  await hideReportedCupContent(config, report)
+  expect(await readReportedCupContent(config, report)).toMatchObject({ moderated: true, timeMs: 100 })
+  await expect(readVerifiedLeaderGhost(config, { viewer: '222', configuration, roundIndex: 0 })).resolves.toBeNull()
+  const hidden = await cupLeaderboardHandler(boardRequest('GET'), boardContext)
+  expect(hidden.jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer', timeMs: 100 }, { timeMs: 200 }], totalPlayers: 2 })
+  expect((await cupLeaderboardHandler(boardRequest('POST', 'ack', { action: 'publish' }), boardContext)).status).toBe(426)
+  expect((await cupLeaderboardHandler(boardRequest('POST', 'ack', { action: 'claim-reward' }), boardContext)).status).toBe(409)
+  expect((await cupLeaderboardHandler(boardRequest('POST', 'ack', { action: 'withdraw' }), boardContext)).jsonBody).toEqual({ accepted: true, action: 'withdraw' })
+  expect((await cupLeaderboardHandler(boardRequest('GET'), boardContext)).jsonBody).toMatchObject({ personalBest: null, personalRank: null, totalPlayers: 1 })
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([100, 200])
+  expect(vi.mocked(cosmosContainer).mock.calls.every(([, name]) => name === 'cups')).toBe(true)
 })
