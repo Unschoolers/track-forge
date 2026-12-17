@@ -136,3 +136,22 @@ it('does not change either gate on a stale revision or insufficient cutoff buffe
   expect((await gate(week)).document.effectiveWindow).toEqual(currentWindow)
   expect((await gate(nextWeek)).document.effectiveWindow).toEqual(successorWindow)
 })
+
+it('does not authorize the successor when the predecessor write never committed', async () => {
+  fault = { week, afterCommit: false }
+  await expect(preparePartitionedHandoff(config, command, () => now)).rejects.toThrow('transport failure')
+  await recoverPartitionedHandoff(config, week)
+  expect((await gate(week)).document.effectiveWindow).toEqual(currentWindow)
+  expect((await gate(nextWeek)).document.incomingHandoff).toBeUndefined()
+  await expect(preparePartitionedHandoff(config, command, () => now)).resolves.toEqual(command)
+})
+
+it('resumes a successor transport failure from the irreversible predecessor cutoff', async () => {
+  fault = { week: nextWeek, afterCommit: false }
+  await expect(preparePartitionedHandoff(config, command, () => now)).rejects.toThrow('transport failure')
+  expect((await gate(week)).document.effectiveWindow.endsAt).toBe(cutoff)
+  expect((await gate(nextWeek)).document.effectiveWindow).toEqual(successorWindow)
+  await recoverPartitionedHandoff(config, week)
+  expect((await gate(nextWeek)).document.effectiveWindow.startsAt).toBe(cutoff)
+  expect((await gate(week)).document.handoffAcknowledged).toBe(true)
+})
