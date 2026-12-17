@@ -1,6 +1,7 @@
 import type { OperationInput } from '@azure/cosmos'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -25,8 +26,9 @@ function valid(job: Job, userId = job.userId): boolean {
 }
 
 async function readDeletionJob(config: ApiConfig, userId: string): Promise<Job | undefined> {
+  const options = await authorityReadOptions(config, 'players', userId)
   try {
-    const row = (await withCosmosRetry(() => jobItem(config, userId).read<Job>({ consistencyLevel: 'Strong' }))).resource
+    const row = (await withCosmosRetry(() => jobItem(config, userId).read<Job>({ ...options }))).resource
     if (!row) return
     if (!valid(row, userId)) throw new Error('Invalid account deletion job.')
     return row
@@ -42,9 +44,10 @@ export async function requireAccountNotDeleting(config: ApiConfig, userId: strin
 }
 
 async function progressDeletionFence(config: ApiConfig, userId: string, now: number): Promise<OperationInput | undefined> {
+  const options = await authorityReadOptions(config, 'players', userId)
   try {
     const item = cosmosContainer(config, 'players').item('progress', userId)
-    const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; _etag?: string }>({ consistencyLevel: 'Strong' }))
+    const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; _etag?: string }>({ ...options }))
     if (!resource) return
     if (resource.id !== 'progress' || resource.userId !== userId || !resource._etag)
       throw new Error('Invalid account progress fence.')
