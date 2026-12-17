@@ -45,7 +45,7 @@ describe('shared vehicle bitmap assets', () => {
       drawVehicleArtworkOnCanvas(ctx, 'yellow', false, true)
       const bounds = vehicleBitmapBounds('yellow', true)
       expect(drawImage).toHaveBeenLastCalledWith(created[4], bounds.x, bounds.y, bounds.width, bounds.height)
-      expect(drawImage).toHaveBeenCalledTimes(5)
+      expect(drawImage).toHaveBeenCalledTimes(created.length)
     } finally {
       vi.unstubAllGlobals()
     }
