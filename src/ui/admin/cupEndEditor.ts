@@ -34,7 +34,7 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
   const preview = element('p', 'admin-muted')
   preview.setAttribute('role', 'status')
   let busy = false
-  const save = button('Save end date', 'admin-cup-edit-end', () => { void apply() }, 'tf-menu-action tf-menu-action--primary')
+  const save = button('Change live end date', 'admin-cup-edit-end', () => { void apply() }, 'tf-menu-action button-danger')
   function selectedEnd() {
     const endsAt = Date.parse(`${input.value}T00:00:00Z`)
     return shortenCupWindow([], anchor, endsAt, Date.now()) ? endsAt : undefined

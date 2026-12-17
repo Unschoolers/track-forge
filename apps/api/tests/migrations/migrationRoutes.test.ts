@@ -13,10 +13,10 @@ const request = (body: unknown, id = 'test-migration', origin?: string) => ({
 }) as unknown as HttpRequest
 
 function fixture() {
-  const plan = { next: '111', operations: 1, counts: { pending: 1 }, payload: { privateValue: 'private data' } }
+  const plan = { next: '111', operations: 1, outcome: 'ready' as const, counts: { pending: 1 }, diagnostics: { reason: 'pending' }, payload: { privateValue: 'private data' } }
   const migration = {
     plan: vi.fn<DatabaseMigration['plan']>().mockResolvedValue(plan),
-    apply: vi.fn<DatabaseMigration['apply']>().mockResolvedValue({ applied: 1, counts: { updated: 1 } }),
+    apply: vi.fn<DatabaseMigration['apply']>().mockResolvedValue({ applied: 1, counts: { updated: 1 }, diagnostics: { reason: 'updated' } }),
   }
   const registry = new Map<string, DatabaseMigration>([['test-migration', migration]])
   const invoke = (body: unknown, id?: string, origin?: string) => databaseMigrationHandler(request(body, id, origin), context, registry)
@@ -42,7 +42,7 @@ it('plans without mutations or leaking the private plan, then applies only an ex
   const f = fixture()
   const dry = await f.invoke({ mode: 'dry-run' })
   expect(dry.status).toBe(200)
-  expect(dry.jsonBody).toMatchObject({ done: false, next: '111', operations: 1, counts: { pending: 1 } })
+  expect(dry.jsonBody).toMatchObject({ done: false, next: '111', operations: 1, outcome: 'ready', counts: { pending: 1 }, execution: { invocationId: context.invocationId, phases: expect.arrayContaining([{ name: 'validate-plan', elapsedMs: expect.any(Number) }]) } })
   expect(JSON.stringify(dry.jsonBody)).not.toContain('private data')
   expect(f.migration.apply).not.toHaveBeenCalled()
   const digest = (dry.jsonBody as { digest: string }).digest
@@ -50,7 +50,7 @@ it('plans without mutations or leaking the private plan, then applies only an ex
   expect((await f.invoke({ mode: 'apply', digest: 'b'.repeat(64) })).status).toBe(409)
   expect((await f.invoke({ mode: 'apply', digest, after: 'different-cursor' })).status).toBe(409)
   expect(f.migration.apply).not.toHaveBeenCalled()
-  expect((await f.invoke({ mode: 'apply', digest })).jsonBody).toEqual({ done: false, next: '111', applied: 1, counts: { updated: 1 } })
+  expect((await f.invoke({ mode: 'apply', digest })).jsonBody).toMatchObject({ done: false, next: '111', applied: 1, counts: { updated: 1 }, diagnostics: { reason: 'updated' }, execution: { phase: 'apply-batch' } })
   expect(f.migration.apply).toHaveBeenCalledOnce()
 })
 
@@ -62,7 +62,7 @@ it('rejects changed plan payloads and finishes only when the planner is exhauste
   expect((await f.invoke({ mode: 'apply', digest })).status).toBe(409)
   f.migration.plan.mockResolvedValue(undefined)
   expect((await f.invoke({ mode: 'apply', digest })).status).toBe(409)
-  expect((await f.invoke({ mode: 'dry-run', after: '111' })).jsonBody).toEqual({ done: true })
+  expect((await f.invoke({ mode: 'dry-run', after: '111' })).jsonBody).toMatchObject({ done: true, execution: { phase: 'plan-batch' } })
   expect(f.migration.apply).not.toHaveBeenCalled()
 })
 
@@ -119,8 +119,15 @@ it('lists the historical Cup migration as retired and refuses owner writes', asy
 
 it('returns reviewed operator diagnostics without leaking private plan payload', async () => {
   const f = fixture()
-  f.migration.plan.mockResolvedValueOnce({ ...f.plan, operations: 0, diagnostics: { reason: 'calendarUnsafe', week: 20808 } })
+  f.migration.plan.mockResolvedValueOnce({ ...f.plan, operations: 0, outcome: 'blocked', diagnostics: { reason: 'calendarUnsafe', week: 20808 } })
   const result = await f.invoke({ mode: 'dry-run' })
   expect(result.jsonBody).toMatchObject({ operations: 0, diagnostics: { reason: 'calendarUnsafe', week: 20808 } })
   expect(JSON.stringify(result.jsonBody)).not.toContain('private data')
+})
+
+it('rejects contradictory reporting outcomes before invoking the writer', async () => {
+  const f = fixture()
+  f.migration.plan.mockResolvedValueOnce({ ...f.plan, outcome: 'blocked' })
+  expect((await f.invoke({ mode: 'dry-run' })).status).toBe(503)
+  expect(f.migration.apply).not.toHaveBeenCalled()
 })

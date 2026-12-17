@@ -1,7 +1,8 @@
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createMigrationScanSummary, migrationJsonCopy, showMigrationCounts } from './migrationScanSummary'
 
 type Send = (route: string, body?: Record<string, unknown>) => Promise<unknown>
-type Plan = { next: string; digest: string; operations: number; counts: Record<string, number>; diagnostics?: Record<string, unknown> }
+type Plan = { next: string; digest: string; operations: number; counts: Record<string, number>; outcome: string; diagnostics?: Record<string, unknown>; execution?: Record<string, unknown> }
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -12,9 +13,9 @@ function ids(value: unknown): string[] {
 }
 function counts(value: unknown): Record<string, number> {
   if (!object(value)) throw new Error('Invalid migration counts.')
-  const result: Record<string, number> = {}
+  const result: Record<string, number> = Object.create(null)
   for (const [key, count] of Object.entries(value)) {
-    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid migration count.')
+    if (!/^[a-z][a-zA-Z0-9]{0,63}$/.test(key) || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid migration count.')
     result[key] = count
   }
   return result
@@ -27,22 +28,41 @@ function decodePlan(value: unknown): Plan | undefined {
       typeof value.operations !== 'number' || !Number.isSafeInteger(value.operations) || value.operations < 0) throw new Error('Invalid migration plan.')
   if (value.diagnostics !== undefined && !object(value.diagnostics)) throw new Error('Invalid migration diagnostics.')
   return { next: value.next, digest: value.digest, operations: value.operations, counts: counts(value.counts),
-    ...(value.diagnostics === undefined ? {} : { diagnostics: value.diagnostics }) }
+    outcome: decodeOutcome(value), ...optionalReport(value) }
+}
+
+function decodeOutcome(value: Record<string, unknown>): string {
+  // Accept old API responses during independent backend/frontend deployment.
+  if (value.outcome === undefined) return value.operations ? 'ready' : value.diagnostics ? 'blocked' : 'observed'
+  if (typeof value.outcome !== 'string' || !['ready', 'blocked', 'skipped', 'no-change', 'observed'].includes(value.outcome) ||
+      (value.outcome === 'ready') !== (Number(value.operations) > 0)) throw new Error('Invalid migration outcome.')
+  return value.outcome
+}
+
+function optionalReport(value: Record<string, unknown>) {
+  return { ...(object(value.diagnostics) ? { diagnostics: value.diagnostics } : {}),
+    ...(object(value.execution) ? { execution: value.execution } : {}) }
+}
+
+function failureReport(error: unknown): Record<string, unknown> {
+  if (object(error) && object(error.migrationReport)) return error.migrationReport
+  return { reason: 'Request or response validation failed.' }
 }
 
 export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTMLElement {
   const view = migrationView()
+  const summary = createMigrationScanSummary()
   const { root, select, history, output, status, description, controls, diagnostics } = view
   let after: string | undefined
   let plan: Plan | undefined
   let busy = false
   let confirmed = false
-  function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); showDiagnostics(diagnostics); status.textContent = ''; update() }
-  const dry = button('Dry run from start', 'migration-dry-run', () => { reset(); void inspect() }, 'tf-menu-action')
+  function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); summary.reset(select.value); showDiagnostics(diagnostics); status.textContent = ''; update() }
+  const dry = button('Dry run from start', 'migration-dry-run', () => { reset(); void run(loadPlan) }, 'tf-menu-action')
   const next = button('Next batch (read-only)', 'migration-next', () => {
     if (!plan || plan.next === after) return
     after = plan.next
-    void inspect()
+    void run(loadPlan)
   }, 'tf-menu-action')
   const apply = button('Review apply', 'migration-apply', () => {
     if (!plan?.operations || busy) return
@@ -56,9 +76,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   }, 'tf-menu-action tf-menu-action--primary')
   const cancel = button('Cancel apply', 'migration-cancel', () => { confirmed = false; status.textContent = 'No changes applied.'; update() }, 'tf-menu-action')
   select.addEventListener('change', reset)
-  function update() {
-    updateControls({ select, dry, next, apply, cancel }, { busy, confirmed, plan, after })
-  }
+  const update = () => updateControls({ select, dry, next, apply, cancel }, { busy, confirmed, plan, after })
   async function run(work: () => Promise<void>) {
     if (busy || !isCurrent()) return
     busy = true
@@ -68,13 +86,12 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
       if (isCurrent()) {
         plan = undefined
         confirmed = false
+        summary.failed(after, failureReport(error))
         status.textContent = error instanceof Error ? `${error.message} · Run a fresh dry run.` : 'Migration request failed. Run a fresh dry run.'
       }
     } finally { busy = false; if (isCurrent()) update() }
   }
-  function request(body: Record<string, unknown>) {
-    return send(`migrations/${encodeURIComponent(select.value)}`, { ...body, ...(after === undefined ? {} : { after }) })
-  }
+  const request = (body: Record<string, unknown>) => send(`migrations/${encodeURIComponent(select.value)}`, { ...body, ...(after === undefined ? {} : { after }) })
   async function loadPlan() {
     plan = undefined
     confirmed = false
@@ -83,11 +100,11 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
     if (!isCurrent()) return
     plan = decodePlan(raw)
     if (plan && plan.next === after) throw new Error('Migration cursor did not advance.')
-    showCounts(output, plan?.counts ?? {})
-    showDiagnostics(diagnostics, plan?.diagnostics)
+    summary.record(after, plan, object(raw) && object(raw.execution) ? raw.execution : undefined)
+    showMigrationCounts(output, plan?.counts ?? {})
+    showDiagnostics(diagnostics, plan?.outcome === 'blocked' ? plan.diagnostics : undefined)
     status.textContent = plan ? `${plan.operations} planned operations in this batch. No writes performed.` : 'Scan exhausted. Run from start to verify remaining operations.'
   }
-  async function inspect() { await run(loadPlan) }
   async function commit() {
     const approved = plan
     if (!approved?.operations || !confirmed) return
@@ -96,19 +113,24 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
       confirmed = false
       const raw = await request({ mode: 'apply', digest: approved.digest })
       if (!isCurrent()) return
-      if (!object(raw) || raw.done !== false || typeof raw.applied !== 'number' || !Number.isSafeInteger(raw.applied) || raw.applied < 0)
-        throw new Error('Invalid apply response.')
-      const applied = raw.applied
+      const result = decodeApply(raw, approved)
+      summary.applied(after, result)
       await loadPlan()
-      if (isCurrent()) status.textContent = `${applied} operations applied. ${status.textContent}`
+      if (isCurrent()) status.textContent = `${result.applied} operations applied. ${status.textContent}`
     })
   }
   controls.append(dry, next, apply, cancel)
-  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, output, diagnostics,
+  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, summary.root, output, diagnostics,
     element('h3', undefined, 'Completed and retired'), history)
   update()
   void run(() => loadCatalog(send, isCurrent, view))
   return root
+}
+
+function decodeApply(raw: unknown, approved: Plan) {
+  if (!object(raw) || raw.done !== false || raw.next !== approved.next || typeof raw.applied !== 'number' ||
+      !Number.isSafeInteger(raw.applied) || raw.applied <= 0) throw new Error('Invalid apply response or no migration progress.')
+  return { applied: raw.applied, changes: counts(raw.counts), ...optionalReport(raw) }
 }
 
 function migrationView() {
@@ -145,15 +167,8 @@ function showDiagnostics(output: HTMLElement, data?: Record<string, unknown>) {
   if (!data) return
   const json = JSON.stringify(data, null, 2)
   const pre = element('pre', 'admin-migration-json', json)
-  const copy = button('Copy blocker JSON', 'migration-copy-diagnostics', () => {
-    void navigator.clipboard.writeText(json).then(() => { copy.textContent = 'Copied' }, () => { copy.textContent = 'Copy failed — select JSON' })
-  }, 'tf-menu-action')
+  const copy = migrationJsonCopy('Copy blocker JSON', 'migration-copy-diagnostics', json)
   output.append(element('h3', undefined, 'Blocked batch details'), copy, pre)
-}
-
-function showCounts(output: HTMLElement, data: Record<string, number>) {
-  output.replaceChildren()
-  for (const [key, value] of Object.entries(data)) output.append(element('dt', undefined, key), element('dd', undefined, value.toLocaleString()))
 }
 
 function updateControls({ select, dry, next, apply, cancel }: {

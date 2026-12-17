@@ -96,19 +96,19 @@ async function hasScoreActivity(config: ApiConfig, week: number): Promise<boolea
 
 function blockedPlan(next: string, reason: string, checks: Readonly<Record<string, unknown>>): MigrationPlan {
   const week = partitionWeek(next)
-  return { next, operations: 0, counts: { eligibleDocuments: 0, blockedWeeks: 1 }, payload: null,
+  return { next, operations: 0, outcome: 'blocked', counts: { eligibleDocuments: 0, blockedWeeks: 1 }, payload: null,
     diagnostics: { week, nominalStartUtc: new Date(week * DAY_MS).toISOString(), reason, checks } }
 }
 
 async function planWeek(config: ApiConfig, next: string, clock: () => number, phase: (name: string) => void): Promise<MigrationPlan> {
   const week = partitionWeek(next)
   const empty = { next, operations: 0, counts: { eligibleDocuments: 0, blockedWeeks: 0 }, payload: null }
-  if (week < FIRST_PARTITIONED_CUP_WEEK) return empty
+  if (week < FIRST_PARTITIONED_CUP_WEEK) return { ...empty, outcome: 'skipped', diagnostics: { week, reason: 'legacyWeekPreserved' } }
   phase('inspect-future-partition')
   const rows = await partitionRows(config, week)
   const inspection = inspectResetRows(week, rows)
   if (inspection.blocked) return blockedPlan(next, 'partitionIneligible', resetRowDiagnostics(week, rows))
-  if (!inspection.deletions.length) return empty
+  if (!inspection.deletions.length) return { ...empty, outcome: 'no-change', diagnostics: { week, reason: 'nothingToReset' } }
   phase('check-effective-calendar')
   const calendar = await calendarEvidence(config, week)
   const activationTooClose = clock() + SAFETY_BUFFER_MS >= calendar.startsAt
@@ -120,7 +120,8 @@ async function planWeek(config: ApiConfig, next: string, clock: () => number, ph
   const [players, scores] = await Promise.all([hasPlayerActivity(config, week), hasScoreActivity(config, week)])
   if (players || scores) return blockedPlan(next, 'competitionActivity', { players, scores })
   const deletions = inspection.deletions
-  return { next, operations: deletions.length, counts: { eligibleDocuments: deletions.length, blockedWeeks: 0 },
+  return { next, operations: deletions.length, outcome: 'ready', counts: { eligibleDocuments: deletions.length, blockedWeeks: 0 },
+    diagnostics: { week, effectiveEpochStartUtc: new Date(calendar.startsAt).toISOString(), ...resetRowDiagnostics(week, rows), players, scores },
     payload: { calendar, deletions } }
 }
 
@@ -140,7 +141,7 @@ async function commitReset(config: ApiConfig, plan: MigrationPlan, clock: () => 
     const result = await cosmosContainer(config, 'inbox').items.batch(operations, plan.next)
     const statuses = result.result?.map(item => item.statusCode) ?? []
     if (statuses.length === operations.length && statuses.every(isHttpSuccess))
-      return { applied: deletions.length, counts: { deletedDocuments: deletions.length, rollbackReceipts: 1 } }
+      return { applied: deletions.length, counts: { deletedDocuments: deletions.length, rollbackReceipts: 1 }, diagnostics: { week, rollbackReceiptCreated: true } }
     if (statuses.some(code => code === HTTP_STATUS.conflict || code === HTTP_STATUS.notFound || code === HTTP_STATUS.preconditionFailed))
       throw new HttpError(HTTP_STATUS.conflict, 'Cup reset changed; rerun the dry run.')
     throw new Error('Cup reset transaction failed.')
