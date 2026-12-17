@@ -5,7 +5,7 @@ import type { Track } from '@/domain/model'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { validatedCourse } from './remoteCupCourseCache'
-import { decodeOfficialAttempt, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
+import { decodeOfficialAttempt, decodeOfficialLeader, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
 
 interface Dependencies {
   readonly cloud: CloudProgressPort | undefined
@@ -24,6 +24,8 @@ interface Run {
   track?: Track
   runId?: number
   raw?: string
+  leaderProjection?: string
+  ghostNotice?: string
   busy: boolean
 }
 type Presentation = NonNullable<AppSnapshot['cupPractice']>
@@ -126,18 +128,36 @@ export class OfficialCupFlow {
     const course = await cloud.weeklyCupCourse(configuration.snapshot.week, configuration.revision, id, run.abort.signal)
     const track = await validatedCourse(course, id)
     const ticket = await officialRoundTicket(attempt, configuration, track, course.contentDigest)
+    const ghost = await this.leaderGhost(run, ticket, index)
     if (!this.current(run)) return
     const race = this.dependencies.race
     run.track = track
     run.ticket = ticket
     delete run.raw
-    race.startProofCapture?.(track, ticket.setup)
+    race.startProofCapture?.(track, ticket.setup, ghost ?? undefined)
     const snapshot = race.snapshot()
     if (race.proofCaptureResult?.()?.status !== 'recording' || snapshot.runId === undefined || snapshot.track !== track)
       throw new Error('Verified input capture could not start.')
     run.runId = snapshot.runId
     this.dependencies.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },
-      weeklyCupLoading: false, cupPractice: this.presentation(run, 'racing'), notice: null })
+      weeklyCupLoading: false, cupPractice: this.presentation(run, 'racing'), notice: run.ghostNotice ?? null })
+  }
+  private async leaderGhost(run: Run, ticket: RankedRaceSession, index: number) {
+    const cloud = this.dependencies.cloud
+    if (!cloud?.verifiedCupLeaderRound) return null
+    delete run.ghostNotice
+    try {
+      const response = await cloud.verifiedCupLeaderRound(run.configuration.snapshot.week, index, run.leaderProjection, run.abort.signal)
+      const leader = decodeOfficialLeader(response, run.configuration, ticket, run.leaderProjection)
+      if (leader) run.leaderProjection = leader.projectionId
+      return leader
+    } catch (error) {
+      if (!this.current(run)) throw error
+      // A ghost is presentation only. Explicitly report its unavailability;
+      // no local or legacy replay can silently replace a verified opponent.
+      run.ghostNotice = 'Leader ghost unavailable. This round still counts when verified.'
+      return null
+    }
   }
   observe(snapshot: RaceSessionSnapshot): boolean {
     const run = this.run
