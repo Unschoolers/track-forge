@@ -52,12 +52,11 @@ export async function readPartitionedCupGate(repository: CupRepository, week: nu
 
 export async function readPartitionedCupManifest(config: ApiConfig, week: number): Promise<StoredManifest | undefined> {
   const repository = createCupRepository(config, week)
-  const gate = await readPartitionedCupGate(repository, week)
-  if (!gate) return
-  const observed = await repository.read<CupManifest>('manifest', gate.sessionToken)
-  if (!observed) throw new Error('Partitioned Cup selection and gate disagree.')
+  const observed = await repository.read<CupManifest>('manifest')
+  if (!observed) return
   const manifest = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
-  if (gate.document.revision !== manifest.revision || !selectionWindow(manifest, gate.document.effectiveWindow))
+  const gate = await readPartitionedCupGate(repository, week, observed.sessionToken)
+  if (!gate || gate.document.revision !== manifest.revision || !selectionWindow(manifest, gate.document.effectiveWindow))
     throw new Error('Partitioned Cup selection and gate disagree.')
   return manifest
 }
