@@ -181,3 +181,21 @@ it('offers the already advanced active Cup a new end date without another cancel
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Future calendar shifted.'))
   } finally { confirm.mockRestore(); vi.useRealTimers() }
 })
+
+it('marks unpublished forecasts without exposing automatic initialization, rename or advance', async () => {
+  const initial = calendar()
+  const select = vi.fn(), mutate = vi.fn(), advance = vi.fn()
+  const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy: { github: '4060.1', play: null },
+    slots: initial.slots.map((slot, index) => index ? { ...slot, admission: 'unpublished' as const } : slot) }),
+    () => true, select, mutate, advance)
+  await panel.refresh()
+  const next = requireFixture(panel.element.querySelectorAll('.admin-calendar-slot')[1])
+  expect(next.textContent).toContain('Awaiting publication')
+  expect(next.textContent).toContain('Forecast only')
+  expect(next.querySelector('[data-action="admin-cup-rename"]')).toBeNull()
+  expect(panel.element.querySelector('[data-action="admin-cup-initialize"]')).toBeNull()
+  expect(panel.element.querySelector('[data-action="admin-cup-advance-review"]')).toBeNull()
+  next.querySelector<HTMLButtonElement>('[data-action="admin-cup-calendar-draft"]')?.click()
+  expect(select).toHaveBeenCalledWith(new Date((week + 7) * 86400000).toISOString().slice(0, 10))
+  expect(mutate).not.toHaveBeenCalled()
+})
