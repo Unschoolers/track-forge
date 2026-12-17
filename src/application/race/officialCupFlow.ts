@@ -19,7 +19,7 @@ interface Run {
   readonly abort: AbortController
   readonly configuration: WeeklyCupConfiguration
   readonly previousTrack: Track | null
-  attempt?: OfficialAttempt
+  attempt?: OfficialAttempt | undefined
   ticket?: RankedRaceSession
   track?: Track
   runId?: number
@@ -162,7 +162,7 @@ export class OfficialCupFlow {
       if (retry && !run.raw) { await this.nextRound(run); return }
       if (this.state.cupPractice?.status === 'complete') { await this.nextRound(run); return }
       if (!run.raw || !run.ticket) return
-      const round = (run.attempt?.roundTimesMs.length ?? 0) + 1
+      const round = (run.ticket.setup.cup?.roundIndex ?? 0) + 1
       this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'saving', round), notice: null })
       const result = await this.request(run, 'submit', { sessionId: run.ticket.sessionId, raw: run.raw })
       if (!result) throw new Error('Missing verified Cup result.')
