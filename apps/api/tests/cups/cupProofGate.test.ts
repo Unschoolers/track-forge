@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { projectVerifiedCupScore } from '../../src/cups/cupVerifiedScoreProjection.js'
-import { eraseOfficialCupAttempt, retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
+import { abandonOfficialCupAttempt, eraseOfficialCupAttempt, retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
 import { UNRANKED_CUP_RETIREMENT, verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
 import { awardWeeklyCupCompletion, registerPodiumCandidate, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -744,4 +744,53 @@ it('rejects restart before final projection and recovers the same restart after 
   expect(next.issuedCount).toBe(2)
   expect(create).toHaveBeenCalledOnce()
   expect(await readArchivedCupAttempt(config, initial.ref, initial.completed.attempt.id)).toEqual(initial.completed)
+})
+
+
+it('abandons a pending round without withdrawing an existing best or resetting the quota', async () => {
+  const previous = await completedVerifiedAttempt()
+  await projectVerifiedCupScore(config, previous.final)
+  const { attempt, ref, first, rawFor } = orderedFixture(true)
+  const next = await restartCompletedCupAttempt(config, ref, previous.completed.attempt.id,
+    async () => newOrderedCupAttempt(attempt), () => receivedAt)
+  await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(next, first, first.issuedAt))
+  const pending = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  const score = verifiedCupScoreAddress(userId, week)
+  const best = rows.get(address('records', score.leaderboardId, score.id))
+  loseBatch = true
+  await expect(abandonOfficialCupAttempt(config, ref, attempt.id)).rejects.toThrow('Lost batch acknowledgement')
+  expect((await readOrderedCupAttempt(config, ref))?.row.abandoning).toBe(true)
+  const processor = { process: vi.fn(async () => { throw new Error('Abandoned proof must not verify.') }) }
+  await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(1)
+  expect(processor.process).not.toHaveBeenCalled()
+  expect((await readCupProofAdmission(config, { userId, jobId: pending.id }))?.resolution).toEqual({ kind: 'cancelled' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  const fresh = orderedFixture(true).attempt
+  const restarted = await restartCompletedCupAttempt(config, ref, attempt.id,
+    async () => newOrderedCupAttempt(fresh), () => receivedAt)
+  expect(restarted.issuedCount).toBe(3)
+  expect(restarted.completedAttemptIds).toEqual([previous.completed.attempt.id])
+  expect(restarted.abandonedAttemptIds).toEqual([attempt.id])
+  expect(rows.get(address('records', score.leaderboardId, score.id))).toEqual(best)
+  await expect(submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt))
+    .resolves.toMatchObject({ resolution: { kind: 'cancelled' } })
+  expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
+})
+
+it('cancels a staged tape on explicit abandonment before the paused admission CAS can recreate a writer', async () => {
+  const { attempt, ref, first, rawFor } = orderedFixture(true)
+  await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt))
+  let entered!: () => void
+  let resume!: () => void
+  const inside = new Promise<void>(resolve => { entered = resolve })
+  const paused = new Promise<void>(resolve => { resume = resolve })
+  vi.mocked(lockCupForResult).mockImplementationOnce(async () => { entered(); await paused })
+  const submission = submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  await inside
+  try {
+    expect((await abandonOfficialCupAttempt(config, ref, attempt.id)).abandoning).toBe(true)
+  } finally { resume() }
+  expect((await submission).resolution).toEqual({ kind: 'cancelled' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  expect([...rows.values()].some(row => row.kind === 'casual-cup-best' || row.kind === 'official-cup-retired')).toBe(false)
 })
