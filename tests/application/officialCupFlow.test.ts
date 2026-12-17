@@ -35,7 +35,7 @@ async function fixture(count = 1) {
         cup: { attemptId, revision: configuration.revision, roundIndex: index, lighting: track.lighting, weather: 'clear' } } }
   }))
   const base = { week, revision: configuration.revision, attemptId, roundCount: count, physicsVersion,
-    remainingSessions: 47 }
+    remainingSessions: 47, remainingRestarts: 3, roundRestartRequired: false }
   const roundTimesMs: number[] = []
   let submissions = 0
   let owner = '111'
@@ -79,7 +79,7 @@ async function fixture(count = 1) {
     flow.observe({ ...race.snapshot(), result: { outcome: 'finished', playerTime: 99 } } as unknown as RaceSessionSnapshot)
     expect(state.cupPractice?.status).toBe('ready')
   }
-  return { flow, week, original, base, sessions, request, startProofCapture, start, finish, state: () => state,
+  return { flow, week, original, base, sessions, request, startProofCapture, start, finish, state: () => state, pause: () => { state = { ...state, paused: true, overlay: { type: 'pause' } } },
     switchAccount: () => { owner = '222' } }
 }
 
@@ -140,4 +140,29 @@ it('never applies an old pending tape response to a generation restarted on anot
   await vi.waitFor(() => expect(f.state().notice).toContain('attempt changed'))
   expect(f.state().cupPractice?.verifiedTimeMicros).toBeUndefined()
   expect(f.startProofCapture).toHaveBeenCalledOnce()
+})
+
+it('restarts a paused round only with a new server ticket and updates remaining restarts', async () => {
+  const f = await fixture()
+  await f.start()
+  f.pause()
+  const session = { ...f.sessions[0], sessionId: '33333333-3333-4333-8333-333333333333' }
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'issued', roundTimesMs: [],
+    remainingRestarts: 2, roundRestartRequired: true, session } })
+  f.flow.dispatch({ type: 'restart-race' })
+  await vi.waitFor(() => expect(f.state().cupPractice?.remainingRestarts).toBe(2))
+  expect(f.request).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'restart-round', sessionId: f.sessions[0]?.sessionId }), expect.anything())
+  expect(f.startProofCapture).toHaveBeenCalledTimes(2)
+})
+
+it('does not resubmit a permanently expired tape after authoritative readback', async () => {
+  const f = await fixture()
+  await f.start()
+  f.finish()
+  f.request.mockRejectedValueOnce(new Error('Expired session'))
+  f.request.mockResolvedValueOnce({ protocol: 1, attempt: { ...f.base, status: 'ready', roundTimesMs: [], roundRestartRequired: true } })
+  f.flow.dispatch({ type: 'next-cup-practice' })
+  await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('retry'))
+  expect(f.state().notice).toContain('session ended')
+  expect(f.request.mock.calls.filter(([body]) => body.action === 'submit')).toHaveLength(1)
 })
