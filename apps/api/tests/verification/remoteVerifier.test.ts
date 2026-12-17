@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { HttpError } from '../../src/http/http.js'
+import { LocalVerifier } from '../../src/verification/localVerifier.js'
 import { RemoteVerifier } from '../../src/verification/remoteVerifier.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
 import { raceProofHash } from '../../src/verification/replayVerification.js'
@@ -108,4 +109,23 @@ it('preserves safe failure stages and upstream status without changing the publi
   }
   const unconfigured = new RemoteVerifier(() => { throw new Error(secret) }, vi.fn<typeof fetch>())
   await expect(unconfigured.verify(input)).rejects.toMatchObject({ cause: { message: 'Verifier configuration invalid.' } })
+})
+
+it('validates the same proof through the local transport without Azure configuration', async () => {
+  const verify = vi.fn().mockResolvedValue(result)
+  const local = new LocalVerifier({ verify })
+  expect(await local.verify(input)).toEqual(result)
+  expect(verify).toHaveBeenCalledExactlyOnceWith(input)
+  verify.mockResolvedValueOnce({ ...result, proofHash: digest('wrong') })
+  await expect(local.verify(input)).rejects.toMatchObject({ status: 503, cause: { message: 'Verifier response validation failed.' } })
+  verify.mockRejectedValueOnce(new ReplayProofRejected('Unfinished.'))
+  await expect(local.verify(input)).rejects.toBeInstanceOf(ReplayProofRejected)
+  verify.mockRejectedValueOnce(new HttpError(429, 'Busy'))
+  await expect(local.verify(input)).rejects.toMatchObject({ status: 429 })
+  verify.mockRejectedValueOnce(new HttpError(503, 'Race verification timed out.'))
+  await expect(local.verify(input)).rejects.toMatchObject({ status: 503, cause: { message: 'Local replay worker timed out.' } })
+  verify.mockRejectedValueOnce(new Error('private worker payload'))
+  const failure = await local.verify(input).catch((error: unknown) => error)
+  expect(backendExceptionDetails(failure).causes?.[0]?.message).toBe('Local replay worker failed.')
+  expect(JSON.stringify(backendExceptionDetails(failure))).not.toContain('private worker payload')
 })
