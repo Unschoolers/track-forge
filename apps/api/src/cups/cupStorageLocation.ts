@@ -4,8 +4,9 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cupWeekPartition } from './historicalCupManifest.js'
 
 // Immutable storage epoch, not a feature flag or a date-based runtime toggle.
-// Dec 21 2026 is the next nominal week; Red Fury (Dec 28) is also included.
-export const FIRST_PARTITIONED_CUP_WEEK = 20808
+// Revised before competitive cutover: week 20808 was advanced to Dec 14 and
+// remains legacy. Red Fury (nominal Dec 28, effective Dec 21) is the first new week.
+export const FIRST_PARTITIONED_CUP_WEEK = 20815
 
 export function usesCupPartition(week: number): boolean {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Cup storage week.')
