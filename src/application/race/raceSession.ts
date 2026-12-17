@@ -57,7 +57,7 @@ export interface RaceSessionPort {
   creatorGhostChallenge?(track: Track, setup: RaceSetup, completedRun?: boolean): CreatorGhostChallenge | null
   diagnosticsReport?(): RaceDiagnosticsReport | null
   /** Internal capture-only entry; not an authorization or a persisted race setup. */
-  startProofCapture?(track: Track, setup: ReplaySetup): void
+  startProofCapture?(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }): void
   proofCaptureResult?(): ProofCaptureResult | null
   start(track: Track, setup: RaceSetup, startsAt?: number): void
   scheduleNearbyStart?(startsAt: number): void
@@ -185,11 +185,12 @@ export class RaceSession implements RaceSessionPort {
     this.startRun(track, setup, startsAt)
   }
 
-  startProofCapture(track: Track, setup: ReplaySetup): void {
+  startProofCapture(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }): void {
     if (!validSetup(setup) || (!setup.cup && setup.laps !== 1) ||
         (normalizeRouteKind(track.routeKind) === 'point-to-point' && setup.laps !== 1)) throw new Error('Invalid proof capture setup.')
     const race: RaceSetup = { car: setup.car, laps: setup.laps, difficulty: 'normal', mode: 'time-trial',
-      ...(setup.cup ? { cupPractice: true, lighting: setup.cup.lighting, weather: setup.cup.weather } : {}) }
+      ...(setup.cup ? { cupPractice: true, lighting: setup.cup.lighting, weather: setup.cup.weather,
+        ...(ghost ? { weeklyGhost: ghost.run, weeklyGhostName: ghost.name } : {}) } : {}) }
     this.startRun(track, race, undefined, new ProofCapture(setup))
   }
 
