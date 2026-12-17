@@ -7,22 +7,21 @@ import { decodeRaceProof, raceProofHash } from './replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from './replayWorker.js'
 import { MAX_VERIFIER_REQUEST_BYTES } from './verifierServiceContract.js'
 import { VerifierCircuit } from './verifierCircuit.js'
+import { VerifierUnavailable } from './verifierFailure.js'
 
 const MAX_RESPONSE_BYTES = MAX_GHOST_BYTES + 8192
 const DEADLINE_MS = 12_000
 interface RemoteConfig { readonly url: string; readonly key: string }
 
-function unavailable(): HttpError { return new HttpError(HTTP_STATUS.serviceUnavailable, 'Race verification temporarily unavailable.') }
-
 function readConfig(): RemoteConfig {
   const raw = process.env.TRACKFORGE_VERIFIER_URL
   const key = process.env.TRACKFORGE_VERIFIER_KEY
   let url: URL
-  try { url = new URL(raw ?? '') } catch { throw unavailable() }
+  try { url = new URL(raw ?? '') } catch { throw new VerifierUnavailable('configuration') }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
       url.port || url.pathname !== '/api/internal/replay/verify' ||
       !url.hostname.endsWith('.azurewebsites.net') || url.hostname === 'trackforge-api-prod.azurewebsites.net' ||
-      !key || key.length > 512 || /[\s]/.test(key)) throw unavailable()
+      !key || key.length > 512 || /[\s]/.test(key)) throw new VerifierUnavailable('configuration')
   return { url: url.href, key }
 }
 
@@ -30,10 +29,10 @@ async function readReply(response: Response): Promise<unknown> {
   const declared = response.headers.get('content-length')
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_RESPONSE_BYTES)) {
     await response.body?.cancel()
-    throw unavailable()
+    throw new VerifierUnavailable('response')
   }
   const reader = response.body?.getReader()
-  if (!reader) throw unavailable()
+  if (!reader) throw new VerifierUnavailable('response')
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const chunks: string[] = []
   let bytes = 0
@@ -42,7 +41,7 @@ async function readReply(response: Response): Promise<unknown> {
       const next = await reader.read()
       if (next.done) break
       bytes += next.value.byteLength
-      if (bytes > MAX_RESPONSE_BYTES) throw unavailable()
+      if (bytes > MAX_RESPONSE_BYTES) throw new VerifierUnavailable('response')
       chunks.push(decoder.decode(next.value, { stream: true }))
     }
     chunks.push(decoder.decode())
@@ -58,7 +57,7 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 function decodeVerifiedResult(value: unknown, input: ReplayWorkerRequest): VerifiedProof {
-  if (!object(value) || Object.keys(value).length !== 2 || value.kind !== 'verified' || !object(value.result)) throw unavailable()
+  if (!object(value) || Object.keys(value).length !== 2 || value.kind !== 'verified' || !object(value.result)) throw new VerifierUnavailable('validation')
   const r = value.result
   const s = input.session
   const c = r.category
@@ -67,7 +66,7 @@ function decodeVerifiedResult(value: unknown, input: ReplayWorkerRequest): Verif
       r.timeMicros > 300_000_000 || r.proofHash !== raceProofHash(s, decodeRaceProof(s.sessionId, input.raw).controls) ||
       c.trackId !== s.trackId || c.revision !== s.revision || c.physicsVersion !== s.physicsVersion ||
       c.car !== s.setup.car || c.laps !== s.setup.laps || c.mode !== 'time-trial' ||
-      c.difficulty !== 'normal' || c.build !== 'stock') throw unavailable()
+      c.difficulty !== 'normal' || c.build !== 'stock') throw new VerifierUnavailable('validation')
   // The existing record validator bounds and validates every frame and category.
   // Its whitelist also strips arbitrary transport properties before commit.
   const result = r as unknown as VerifiedProof
@@ -75,26 +74,51 @@ function decodeVerifiedResult(value: unknown, input: ReplayWorkerRequest): Verif
   return result
 }
 
-async function exchange(input: ReplayWorkerRequest, config: RemoteConfig, send: typeof fetch): Promise<VerifiedProof> {
+function transportFailure(error: unknown): VerifierUnavailable {
+  return new VerifierUnavailable(error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'network')
+}
+
+async function sendProof(input: ReplayWorkerRequest, config: RemoteConfig, send: typeof fetch): Promise<Response> {
   const body = JSON.stringify(input)
-  if (Buffer.byteLength(body, 'utf8') > MAX_VERIFIER_REQUEST_BYTES) throw unavailable()
-  const reply = await send(config.url, { method: 'POST', redirect: 'error',
-    headers: { 'content-type': 'application/json', 'x-functions-key': config.key },
-    body, signal: AbortSignal.timeout(DEADLINE_MS) })
+  if (Buffer.byteLength(body, 'utf8') > MAX_VERIFIER_REQUEST_BYTES) throw new VerifierUnavailable('requestSize')
+  try {
+    return await send(config.url, { method: 'POST', redirect: 'error',
+      headers: { 'content-type': 'application/json', 'x-functions-key': config.key },
+      body, signal: AbortSignal.timeout(DEADLINE_MS) })
+  } catch (error) { throw transportFailure(error) }
+}
+
+async function decodeReply(reply: Response): Promise<unknown> {
+  try { return await readReply(reply) }
+  catch (error) {
+    if (error instanceof VerifierUnavailable) throw error
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) throw transportFailure(error)
+    throw new VerifierUnavailable('response')
+  }
+}
+
+async function exchange(input: ReplayWorkerRequest, config: RemoteConfig, send: typeof fetch): Promise<VerifiedProof> {
+  const reply = await sendProof(input, config, send)
   if (reply.status !== 200 && reply.status !== 422) {
     await reply.body?.cancel()
     if (reply.status === 429) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Race verification is busy. Retry later.')
-    throw unavailable()
+    throw new VerifierUnavailable('upstream', reply.status)
   }
-  const value = await readReply(reply)
+  const value = await decodeReply(reply)
   if (reply.status === 422) {
     if (object(value) && Object.keys(value).length === 2 && value.kind === 'rejected' &&
         typeof value.reason === 'string' && value.reason.length > 0 && value.reason.length <= 512) {
       throw new ReplayProofRejected(value.reason)
     }
-    throw unavailable()
+    throw new VerifierUnavailable('response')
   }
-  return decodeVerifiedResult(value, input)
+  try { return decodeVerifiedResult(value, input) }
+  catch { throw new VerifierUnavailable('validation') }
+}
+
+function configured(config: () => RemoteConfig): RemoteConfig {
+  try { return config() }
+  catch { throw new VerifierUnavailable('configuration') }
 }
 
 /** Main API transport only: no local worker or automatic retry. Keep a single
@@ -108,15 +132,16 @@ export class RemoteVerifier {
     this.circuit = new VerifierCircuit(now)
   }
 
-  requireConfigured(): void { this.config() }
+  requireConfigured(): void { configured(this.config) }
 
   async verify(input: ReplayWorkerRequest): Promise<VerifiedProof> {
     return this.admission.run(() => this.circuit.run(async () => {
-      try { return await exchange(input, this.config(), this.send) }
+      try { return await exchange(input, configured(this.config), this.send) }
       catch (error) {
-        if (error instanceof ReplayProofRejected || error instanceof HttpError && error.status === 429) throw error
+        if (error instanceof ReplayProofRejected || error instanceof VerifierUnavailable ||
+            error instanceof HttpError && error.status === 429) throw error
         // Do not expose network errors, credentials or remote response bodies.
-        throw unavailable()
+        throw new VerifierUnavailable('network')
       }
     }))
   }
