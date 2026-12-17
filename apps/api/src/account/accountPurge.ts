@@ -12,6 +12,9 @@ import { isWeeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/
 import { weeklyBoardPartition } from '../cups/cupPodium.js'
 import { activeCupWeek } from '../cups/cupEffectiveSchedule.js'
 import { eraseOfficialCupAttempt } from '../cups/cupOrderedAttemptRetirement.js'
+import { erasePartitionedCupStep } from '../cups/cupPartitionErasure.js'
+import { cupOwnerInventoryId } from '../cups/cupOwnerInventory.js'
+import { usesCupPartition } from '../cups/cupStorageLocation.js'
 import { orderedCupAttemptId } from '../cups/cupOrderedAttempt.js'
 import { withCupScoreWriter } from '../cups/cupScoreWriter.js'
 
@@ -116,8 +119,30 @@ async function purgeOfficialCupAttempts(context: PurgeContext): Promise<boolean>
   })
 }
 
+/** Owner inventory was registered before any dedicated Cup writes. Use the
+ * existing owner-partition deletion consistency contract, never a global
+ * query across cups to infer the owner's erasure is complete. */
+async function purgeDedicatedCupInventory(context: PurgeContext): Promise<boolean> {
+  const { config, players, userId, budget } = context
+  if (budget.used >= MAX_WORK) return false
+  const read = () => query(players, 'c.userId = @user AND c.kind = @kind AND NOT IS_DEFINED(c.erasureComplete)', [
+    { name: '@user', value: userId }, { name: '@kind', value: 'cup-owner-inventory' },
+  ], { partitionKey: userId, maxItemCount: 1, consistencyLevel: 'Strong' })
+  const page = await nextPage(read(), budget)
+  if (!page) return false
+  if (!page.rows.length) return page.exhausted
+  const row = page.rows[0]
+  if (!row) return false
+  const week = Number(row.id.split(':').at(-1))
+  if (row.userId !== userId || row.kind !== 'cup-owner-inventory' || !isWeeklyCupId(week) ||
+      !usesCupPartition(week) || row.id !== cupOwnerInventoryId(week)) throw new Error('Invalid dedicated Cup inventory.')
+  await erasePartitionedCupStep(config, { userId, week })
+  // One bounded Cup step per deletion invocation; retain the existing checkpoint.
+  return false
+}
+
 async function purgeLegacyCup(context: PurgeContext): Promise<boolean> {
-  if (!await purgeOfficialCupAttempts(context)) return false
+  if (!await purgeDedicatedCupInventory(context) || !await purgeOfficialCupAttempts(context)) return false
   const { records, userId, budget } = context
   while (budget.used < MAX_WORK) {
     const where = `c.kind = @kind AND (c.userId = @user OR NOT IS_DEFINED(c.userId))${context.cursor ? ' AND c.id > @after' : ''}`
@@ -282,7 +307,7 @@ async function purgeNameRegistry(context: PurgeContext): Promise<boolean> {
 }
 
 async function purgePlayerData(context: PurgeContext): Promise<boolean> {
-  if (!await purgeOfficialCupAttempts(context)) return false
+  if (!await purgeDedicatedCupInventory(context) || !await purgeOfficialCupAttempts(context)) return false
   const { players, userId, budget } = context
   return drainOwner(players, userId, budget, { partition: userId, excludeJob: true }, async row => {
     if (row.userId !== userId) throw new Error('Invalid account item.')
