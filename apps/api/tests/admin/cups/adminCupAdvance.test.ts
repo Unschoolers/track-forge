@@ -1,7 +1,8 @@
 import { requireFixture } from '../../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../../src/domain/race/cupLeaderboard.js'
-import { newCupLifecycle, reserveCupWriter } from '../../../../../src/domain/race/cupLifecycle.js'
+import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { newCupLifecycle, reserveCupWriter, reserveCupProofWriter } from '../../../../../src/domain/race/cupLifecycle.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../../src/cups/historicalCupManifest.js'
 import { executeEarlyCupAdvance } from '../../../src/admin/cups/adminCupAdvance.js'
 import { readCupLifecycle, commitCupLifecycleSnapshot } from '../../../src/cups/cupLifecycleStore.js'
@@ -68,4 +69,23 @@ it('does not commit if Cosmos refuses the required strongly consistent standings
   await expect(executeEarlyCupAdvance(config, body, () => cutoff)).rejects.toEqual({ code: 400 })
   expect(commitCupLifecycleSnapshot).not.toHaveBeenCalled()
   expect(state.committed).toBeNull()
+})
+
+
+it('advances a verified Cup with pending accepted proofs without freezing partial standings', async () => {
+  const verifiedSnapshot = { ...previous.snapshot, scoring: VERIFIED_CUP_SCORING }
+  const current = { ...previous, snapshot: verifiedSnapshot, revision: cupSnapshotRevision(verifiedSnapshot),
+    admission: 'locked' as const, _etag: 'current' }
+  vi.mocked(readCupManifest).mockImplementation(async (_config, id) => id === week ? current : id === week + 7 ? next : undefined)
+  const proof = { userId: '123', jobId: '1'.repeat(64), revision: current.revision, fingerprint: '2'.repeat(64), receivedAt: cutoff - 1 }
+  state = requireFixture(reserveCupProofWriter(state, 'b'.repeat(32), proof,
+    { week, revision: current.revision, endsAt: verifiedSnapshot.endsAt }, cutoff - 1))
+  const result = await executeEarlyCupAdvance(config, { ...body, previousRevision: current.revision }, () => cutoff)
+  expect(result.next.startsAt).toBe(cutoff)
+  expect(state.committed?.verifiedPending).toBe(true)
+  expect(state.committed?.frozenTimes).toBeUndefined()
+  expect(state.writers[0]?.proof).toEqual(proof)
+  expect(query).not.toHaveBeenCalled()
+  expect(await executeEarlyCupAdvance(config, { ...body, previousRevision: current.revision }, () => cutoff + 1000)).toEqual(result)
+  expect(commitCupLifecycleSnapshot).toHaveBeenCalledTimes(1)
 })
