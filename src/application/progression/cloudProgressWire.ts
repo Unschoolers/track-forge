@@ -42,6 +42,7 @@ export interface CloudProgress {
   readonly ownedOutfits: readonly string[]
   readonly equippedOutfits: OutfitSelection
   readonly vintageSkin?: VintageSkinState
+  readonly monsterTruckSkin?: VintageSkinState
   readonly revision: number
   readonly legacyImported: boolean
 }
@@ -515,6 +516,7 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   if (!validQuestLedger(ledger)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
   const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
+  if (value.monsterTruckSkin !== undefined && !isVintageSkinState(value.monsterTruckSkin)) return undefined
   if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
   const ownedOutfits = canonicalOwnedOutfits(value.ownedOutfits)
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
@@ -528,6 +530,7 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
     ...(isVintageSkinState(value.vintageSkin) ? { vintageSkin: value.vintageSkin } : {}),
+    ...(isVintageSkinState(value.monsterTruckSkin) ? { monsterTruckSkin: value.monsterTruckSkin } : {}),
     revision: value.revision, legacyImported: value.legacyImported }
 }
 
