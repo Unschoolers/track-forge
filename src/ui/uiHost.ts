@@ -922,7 +922,9 @@ export class DomUiHost implements UiHost {
       )
     }
     return createPauseModal({
-      garage: state.paused && !state.cup && !state.rankedRun && garagePauseAvailable(race)
+      cupRestart: state.cupPractice?.competitive ? { remaining: state.cupPractice.remainingRestarts ?? 0,
+        busy: state.cupPractice.status === 'loading', notice: state.notice } : undefined,
+      garage: !state.cupPractice?.competitive && state.paused && !state.cup && !state.rankedRun && garagePauseAvailable(race)
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'pause' }) : undefined,
       resume: () =>
         this.controller.dispatch({ type: 'resume-race' }),
