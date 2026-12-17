@@ -2,18 +2,11 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { Worker } from 'node:worker_threads'
 import { HttpError } from '../http/http.js'
 import { ReplayProofRejected } from './replayErrors.js'
-import type { RaceProofSession, verifyRaceProof } from './replayVerification.js'
+import type { ReplayVerifier, ReplayWorkerRequest, VerifiedProof } from './replayVerifier.js'
 import { MAX_TRACK_BYTES, MAX_TRACK_CHARS } from '../tracks/trackBackup.js'
 import { MAX_REPLAY_BYTES } from './replayContract.js'
 
-export type ReplayWorkerRequest = {
-  readonly session: RaceProofSession
-  readonly userId: string
-  readonly content: string
-  readonly raw: string
-  readonly receivedAt: number
-}
-export type VerifiedProof = Awaited<ReturnType<typeof verifyRaceProof>>
+export type { ReplayWorkerRequest, VerifiedProof } from './replayVerifier.js'
 export type ReplayWorkerReply = { readonly kind: 'verified'; readonly result: VerifiedProof } | { readonly kind: 'rejected' | 'failed'; readonly reason: string }
 export type ReplayWorkerJob = { readonly id: number; readonly request: ReplayWorkerRequest }
 export type ReplayWorkerResponse = { readonly id: number; readonly reply: ReplayWorkerReply }
@@ -23,7 +16,7 @@ const MAX_JOBS_PER_WORKER = 32
 
 /** Internal worker boundary. The worker receives only a trusted persisted session.
  * No queuing of unbounded input and no new worker after a slot is exhausted. */
-export class ReplayWorkerPool {
+export class ReplayWorkerPool implements ReplayVerifier {
   private active = 0
   private readonly slots = Array.from({ length: MAX_WORKERS }, () => new ReplayWorkerSlot())
   constructor(private readonly run?: (request: ReplayWorkerRequest) => Promise<VerifiedProof>) {}
