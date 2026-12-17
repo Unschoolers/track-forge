@@ -7,6 +7,7 @@ import { cupDraftRevision, requireCupLapLimit, type CupDraft } from './adminCupD
 import type { ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError } from '../../http/http.js'
+import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { prepareDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { digest } from '../../tracks/trackBackup.js'
@@ -35,6 +36,7 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
 export const PUBLICATION_BOUNDARY_MS = 5 * 60_000
 
 export async function publicationTarget(config: ApiConfig, snapshot: CupSnapshot, now: number) {
+  if (usesCupPartition(snapshot.week)) return { status: 'locked' as const }
   if (snapshot.endsAt <= now) return { status: 'completed' as const }
   const manifest = await readCupManifest(config, snapshot.week)
   if (!manifest) return { status: snapshot.week > weeklyCupId(now) && snapshot.startsAt > now + PUBLICATION_BOUNDARY_MS ?
