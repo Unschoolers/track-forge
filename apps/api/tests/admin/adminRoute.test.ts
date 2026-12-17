@@ -3,6 +3,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { createAdminRouteHandler } from '../../src/admin/adminRoute.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { HttpError, response } from '../../src/http/http.js'
+import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
 
 vi.mock('../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://unschoolers.github.io', authorizeModerator: vi.fn() }))
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -31,4 +32,12 @@ it('returns authorization errors and logs unexpected handler failures as service
   expect(await failing(request(), context)).toMatchObject({ status: 503, jsonBody: { error: 'Health check unavailable.' } })
   expect(context.error).toHaveBeenCalledWith('Health check unavailable.', expect.stringContaining('"errorType":"Error"'))
   expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain('private detail')
+})
+
+it('records a verifier diagnostic cause while returning the unchanged public error', async () => {
+  const handler = createAdminRouteHandler({ methods: ['GET'], errorMessage: 'Recovery unavailable.',
+    handle: () => { throw new VerifierUnavailable('upstream', 401) } })
+  expect(await handler(request(), context)).toMatchObject({ status: 503, jsonBody: { error: 'Race verification temporarily unavailable.' } })
+  expect(context.error).toHaveBeenCalledWith('Recovery unavailable.', expect.stringContaining('Verifier upstream HTTP failure.'))
+  expect(context.error).toHaveBeenCalledWith('Recovery unavailable.', expect.stringContaining('"status":401'))
 })
