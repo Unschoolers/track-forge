@@ -1,12 +1,12 @@
 # Green Monster Truck — integration preparation
 
-Status: owner-only Feature Lab preview implemented; not grantable or awarded. Persistent ownership is deliberately deferred until the release mechanism is defined. Proposed ID `green:monster-truck`, display name "Monster Truck 1980" (subject to product approval). Legendary cosmetic for Green only; no physics, collision, AI tuning, scores, paint ownership or existing reward changes. No feature flag. Keep unreleased reward details out of the player-facing UI until settlement.
+Status: registered for verified Cup settlement; no Cup has been configured or reward issued by this change. Persistent ownership is additive and the Garage hides the skin until owned. ID `green:monster-truck`, display name "Monster Truck 1980" (subject to product approval). Legendary cosmetic for Green only; no physics, collision, AI tuning, scores, paint ownership or existing reward changes. No feature flag. Keep unreleased reward details out of the player-facing UI until settlement.
 
 ## Phase 1 — asset contract
 - `src/assets/vehicles/green-monster-truck.webp`: 768 × 611, transparent, +X forward, centered, 130378 bytes, SHA-256 `9089cf313478c3f35973413d01396b304ab77382cbbf10a18b9f37cf0f863eac`.
 - `src/assets/normal-maps/vehicles/green-monster-truck.png`: 384 × 306 RGB, 13131 bytes, SHA-256 `44f8b0909133c28a0cc2e674172ba7f00f9fc58fc6123ad2efd654efb8479443`. Independent geometric body/tire crown; +X right, +Y up, +Z toward camera. Candidate, not a detailed tread bake.
 - Binary assets committed from the uploaded ZIP; CRC validated. Source alpha isolates the vehicle. Broad green paint shading reduced but true light-free albedo cannot be guaranteed from a rendered source. Review with existing day/night and low-quality pipelines.
-- Preserve world length 36 and centerX 0. Derived visual height 28.640625 versus stock 21; review wheel overhang, bridge occlusion, lamp/boost/shadow placement at race zoom. Keep the existing 0.88 visual scale; never change collision.
+- Preserve centerX 0 and the current 1.4× visual scale (50.4 world units); review wheel overhang, bridge occlusion, lamp/boost/shadow placement at race zoom. Keep the existing 0.88 visual scale; never change collision.
 
 ## Phase 2 — domain and persistence
 - Extend vehicleSkinId and vehicleSkins with exhaustive registry and rarity metadata; replace singleton Vintage ownership/equip assumptions with per-car state, preserving legacy Vintage data and compatibility. Validate skin/car match and ownership server-side. Keep old wire records readable; deploy API first.
@@ -24,4 +24,4 @@ Status: owner-only Feature Lab preview implemented; not grantable or awarded. Pe
 - Release only after explicit reward rule and date selection. Rollback must retain already-owned cosmetics and avoid corrupting Vintage state.
 
 ## Admin APK acceptance
-Sign in as the configured Feature Lab owner, select a regular track, open Race Setup → Admin Feature Lab → Test Monster Truck 1980. The existing preview command selects Green and excludes progression, scores, saved ghosts and ranked play. Validate that normal users do not receive the preview action and that Cup reward validation rejects the preview-only ID. The normal-map candidate is loaded independently by the race sun; a physical Android visual pass is still required.
+Sign in as the configured Feature Lab owner, select a regular track, open Race Setup → Admin Feature Lab → Test Monster Truck 1980. The existing preview command selects Green and excludes progression, scores, saved ghosts and ranked play. Validate that normal users do not receive the preview action, that the skin stays hidden until owned, and that Cup reward validation accepts the registered ID only for Green. Deploy compatible API and mandatory client before configuring the first reward. The existing immutable Cup revision remains unchanged. The normal-map candidate is loaded independently by the race sun; a physical Android visual pass is still required.
