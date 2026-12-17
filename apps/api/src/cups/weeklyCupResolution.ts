@@ -36,6 +36,15 @@ export function requireLegacyCupPublication(configuration: WeeklyCupConfiguratio
 
 export async function admitConfiguredCupResult(config: ApiConfig, configuration: WeeklyCupConfiguration, revision: unknown, now: number): Promise<void> {
   requireLegacyCupPublication(configuration)
+  // The caller holds the week score writer. Do not trust an earlier bundled
+  // fallback if the immutable verified selection has since become visible.
+  const current = await readCupManifest(config, configuration.snapshot.week, 'Strong')
+  if (isVerifiedCup(current?.snapshot))
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'This Cup requires server-verified race proofs.')
+  if (current && current.revision !== configuration.revision)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
+  if (configuration.source === 'published' && !current)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup manifest unavailable. Refresh the Cup.')
   if (revision !== undefined && revision !== configuration.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
   if (configuration.source === 'published') {
