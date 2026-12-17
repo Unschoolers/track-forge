@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
-import type { ReplayWorkerRequest, VerifiedProof } from '../verification/replayWorker.js'
+import type { ReplayWorkerRequest, VerifiedProof } from '../verification/replayVerifier.js'
 import { changePracticeProof, requirePracticeProof, type PracticeProofRef, type PracticeProofStore, type PracticeProofSubmission } from './cupPracticeProofStore.js'
 
 const LEASE_MS = 60_000
