@@ -7,6 +7,7 @@ export interface AdminCupCalendarSlot {
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
   readonly cancelAvailable?: boolean
+  readonly verification?: { readonly pending: number; readonly closure: 'open' | 'finalizing' | 'frozen' }
 }
 export interface AdminCupCalendar {
   readonly currentWeek: number
@@ -19,6 +20,11 @@ export interface AdminCupCalendar {
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
+function decodeVerification(value: unknown): AdminCupCalendarSlot['verification'] {
+  if (!object(value) || typeof value.pending !== 'number' || !Number.isSafeInteger(value.pending) || value.pending < 0 ||
+      (value.closure !== 'open' && value.closure !== 'finalizing' && value.closure !== 'frozen')) return
+  return { pending: value.pending, closure: value.closure }
+}
 function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!object(value)) return undefined
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
@@ -26,7 +32,9 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'open' &&
       admission !== 'locked' && admission !== 'closed')) return undefined
   if (value.cancelAvailable !== undefined && typeof value.cancelAvailable !== 'boolean') return undefined
-  return { configuration, admission, ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}) }
+  const verification = decodeVerification(value.verification)
+  if (value.verification !== undefined && !verification) return undefined
+  return { configuration, admission, ...(verification ? { verification } : {}), ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}) }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||
