@@ -9,7 +9,9 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { digest } from '../tracks/trackBackup.js'
-import { changeProgress } from '../progression/repository.js'
+import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
+import { pendingCupProofFence, type CupProofJobRef } from './cupProofAdmissionStore.js'
+import { changeFencedProgress, changeProgress } from '../progression/repository.js'
 import { grantRacerCard, grantVintageSkin, type PlayerProgress } from '../progression/progress.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkins.js'
 import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -25,18 +27,41 @@ export const weeklyBoardPartition = (week: number, difficulty: Difficulty) => di
 const playerRecord = (board: string, owner: string) => digest(JSON.stringify(['casual-cup-best', board, owner]))
 
 /** Register discovery, not entitlement. A failed or withdrawn publication wins nothing. */
-export async function registerPodiumCandidate(config: ApiConfig, userId: string, week: number, difficulty: Difficulty): Promise<void> {
+export async function registerPodiumCandidate(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, proof?: CupProofJobRef): Promise<void> {
   if (week < PODIUM_CUP_START) return
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
   const row: Candidate = { id: candidateId(week, difficulty), userId, kind: 'cup-podium-candidate', week, difficulty, status: 'pending' }
+  if (proof) return registerFencedCandidate(config, row, proof)
   try { await withCosmosRetry(() => cosmosContainer(config, 'players').items.create(row)) }
   catch (error) { if (!isConflictError(error)) throw error }
 }
 
+async function registerFencedCandidate(config: ApiConfig, row: Candidate, proof: CupProofJobRef): Promise<void> {
+  if (proof.userId !== row.userId) throw new Error('Cup candidate owner differs from proof.')
+  const players = cosmosContainer(config, 'players')
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const guard = await pendingCupProofFence(config, proof, row.week)
+    const existing = await readOptional(() => players.item(row.id, row.userId).read<Candidate>())
+    if (existing) {
+      if (existing.id !== row.id || existing.userId !== row.userId || existing.kind !== row.kind ||
+          existing.week !== row.week || existing.difficulty !== row.difficulty)
+        throw new Error('Cup candidate identity conflicts.')
+      return
+    }
+    if (await writePlayerOwnerBatch(config, row.userId, [guard,
+      { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(row)) }])) return
+  }
+  throw new Error('Cup candidate changed repeatedly during publication.')
+}
+
 /** The leaderboard publication must already be durable before this is called. */
-export async function awardWeeklyCupCompletion(config: ApiConfig, userId: string, week: number): Promise<number | undefined> {
+export async function awardWeeklyCupCompletion(config: ApiConfig, userId: string, week: number, proof?: CupProofJobRef): Promise<number | undefined> {
   if (!weeklyCupXpEligible(week)) return undefined
-  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => grantWeeklyCupXp(current, week))))
+  if (proof) {
+    if (proof.userId !== userId) throw new Error('Cup XP owner differs from proof.')
+    await rewardStep('inventory', () => changeFencedProgress(config, userId, current => grantWeeklyCupXp(current, week),
+      () => pendingCupProofFence(config, proof, week)))
+  } else await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, current => grantWeeklyCupXp(current, week))))
   return WEEKLY_CUP_XP.Common
 }
 
