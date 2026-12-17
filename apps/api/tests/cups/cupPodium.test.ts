@@ -383,3 +383,18 @@ it('never falls back to live ranking when a verified Cup has no final snapshot',
   expect(awards.size).toBe(0)
   expect(standingsQueries).not.toHaveBeenCalled()
 })
+
+
+it('does not award a podium for a retired attempt that never published a score', async () => {
+  const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
+  const revision = cupSnapshotRevision(snapshot)
+  vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot, revision, _etag: '1' })
+  vi.mocked(readCupLifecycle).mockResolvedValue({
+    state: { ...newCupLifecycle(week), finalization: { week, revision, endsAt: snapshot.endsAt, frozenTimes: [100] } }, etag: 'closed',
+  })
+  const id = digest(JSON.stringify(['casual-cup-best', board, 'retired']))
+  records.set(key(board, id), { id, leaderboardId: board, kind: 'official-cup-retired' })
+  await expect(settlePodium(config, 'retired', week, 'normal', close)).resolves.toBeNull()
+  expect(awards.size).toBe(0)
+  expect(standingsQueries).not.toHaveBeenCalled()
+})
