@@ -125,8 +125,12 @@ export interface StageProof {
 }
 
 export function canonicalProof(session: RaceProofSession, raw: string) {
-  const { controls } = decodeRaceProof(session.sessionId, raw)
-  return JSON.stringify({ version: REPLAY_VERSION, sessionId: session.sessionId, controls })
+  try {
+    const { controls } = decodeRaceProof(session.sessionId, raw)
+    return JSON.stringify({ version: REPLAY_VERSION, sessionId: session.sessionId, controls })
+  } catch {
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup replay controls.')
+  }
 }
 
 function authorizeSession({ attempt, session, receivedAt }: StageProof): void {
