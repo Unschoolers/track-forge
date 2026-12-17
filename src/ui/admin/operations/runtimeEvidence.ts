@@ -25,6 +25,11 @@ function decodeRow(value: unknown) {
 
 function decode(value: unknown) {
   const data = playerRecord(value)
+  if (data?.schemaVersion === 1 && data.status === 'unavailable') {
+    if (data.reason === 'monitoring-not-configured') throw new Error('Runtime monitoring is not configured.')
+    if (data.reason === 'monitoring-busy') throw new Error('Runtime monitoring is busy. Retry shortly.')
+    throw new Error('Runtime monitoring read failed. Check Application Insights query and access.')
+  }
   if (data?.schemaVersion !== 1 || data.status !== 'available') throw new Error('Runtime observations unavailable.')
   const evidence = playerRecord(data.evidence)
   if (!evidence || !Array.isArray(evidence.rows) || evidence.rows.length > LIMIT || typeof evidence.truncated !== 'boolean') {
@@ -68,8 +73,8 @@ export function createRuntimeEvidence(request: DetailRequest, isCurrent: () => b
       list.append(...report.rows.map(renderRow))
       status.textContent = report.rows.length ? (report.truncated ? 'Most recent 30 observations. More may exist.' : 'Returned exception observations.') : 'No matching exceptions observed. This does not establish health.'
       results.append(list, button('Copy runtime report', 'admin-runtime-copy', () => { void copy(report) }, 'tf-menu-action'))
-    } catch {
-      if (isCurrent()) status.textContent = 'Runtime evidence unavailable. Retry to refresh.'
+    } catch (error) {
+      if (isCurrent()) status.textContent = error instanceof Error ? error.message : 'Runtime evidence unavailable. Retry to refresh.'
     } finally {
       pending = false
       load.disabled = false

@@ -199,7 +199,7 @@ export class CupPracticeFlow {
 
   private certificationMessage(result: PracticeCertificationStatus, finalRound = false): string {
     if (result.status === 'verified') return finalRound ? 'All Cup rounds server-certified. Refresh Cup Studio.' : `Server verified: ${(result.timeMicros / 1_000_000).toFixed(3)} s.`
-    if (result.status === 'pending') return 'Proof accepted. Open the same draft to retry verification.'
+    if (result.status === 'pending') return 'Proof accepted. Retry verification without racing again. If you exit, reopen this exact draft.'
     return 'Proof rejected. Start a new certification race.'
   }
 
@@ -229,12 +229,14 @@ export class CupPracticeFlow {
       if (!this.current(run)) return
       if (result.status === 'issued') throw new Error('Server did not accept the proof.')
       const verified = result.status === 'verified'
-      this.update({ ...this.state, cupPractice: { ...presentation,
+      const { proofState: _proofState, ...roundPresentation } = presentation
+      this.update({ ...this.state, cupPractice: { ...roundPresentation,
         status: verified ? 'complete' : result.status === 'pending' ? 'ready' : 'retry',
-        ...(verified ? { verifiedTimeMicros: result.timeMicros } : {}) }, notice: this.certificationMessage(result, run.index === run.tracks.length - 1) })
+        ...(verified ? { verifiedTimeMicros: result.timeMicros } : {}),
+        ...(result.status === 'pending' ? { proofState: 'accepted' as const } : {}) }, notice: this.certificationMessage(result, run.index === run.tracks.length - 1) })
     } catch (error) {
-      if (this.current(run)) this.update({ ...this.state, cupPractice: presentation,
-        notice: error instanceof Error ? error.message : 'Verification unavailable. Retry the same proof.' })
+      if (this.current(run)) this.update({ ...this.state, cupPractice: { ...presentation, proofState: presentation.proofState ?? 'unconfirmed' },
+        notice: `${error instanceof Error ? error.message : 'Verification unavailable.'} Retry the same proof; do not restart the race.` })
     }
   }
 

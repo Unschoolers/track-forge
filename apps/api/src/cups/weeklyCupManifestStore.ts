@@ -43,6 +43,24 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
   return { ...row, snapshot }
 }
 
+/** Probe the actual account capability rather than silently weakening settlement reads. */
+export async function verifiedCupStorageReady(config: ApiConfig, week: number): Promise<boolean> {
+  try {
+    await readCupManifest(config, week, 'Strong')
+    return true
+  } catch (error) {
+    const details = error as { code?: unknown; statusCode?: unknown; message?: unknown } | null
+    if (Number(details?.statusCode ?? details?.code) === 400 && typeof details?.message === 'string' &&
+        /consistency\s*level\s+strong.*invalid.*consistency\s*level/i.test(details.message)) return false
+    throw error
+  }
+}
+
+export async function requireVerifiedCupStorage(config: ApiConfig, week: number): Promise<void> {
+  if (!await verifiedCupStorageReady(config, week))
+    throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup scoring requires Strong Cosmos consistency. Publication is blocked.')
+}
+
 function openManifest(value: CupSnapshot, certified = false): CupManifest {
   const snapshot = decodeCupSnapshot(value)
   if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup configuration.')
@@ -171,6 +189,7 @@ export async function publishCertifiedVerifiedManifest(config: ApiConfig, snapsh
   requireCupVerifiedRelease(release)
   if (!isVerifiedCup(snapshot) || snapshot.startsAt <= now)
     throw new HttpError(HTTP_STATUS.conflict, 'Only future verified Cups can be published.')
+  await requireVerifiedCupStorage(config, snapshot.week)
   return expected === null ? createFutureManifest(config, snapshot, now, true) :
     replaceOpenManifest(config, expected, snapshot, now, true)
 }

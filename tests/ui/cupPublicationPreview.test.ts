@@ -66,3 +66,12 @@ it('shows exact verified timings and prevents legacy practice from publishing', 
   expect(ready.textContent).toContain('Verifier response 50 ms')
   expect(ready.querySelector('[data-action="admin-cup-publish"]')).not.toBeNull()
 })
+
+it('explains storage incompatibility and does not offer publication', () => {
+  const blocked = { ...response, target: { status: 'future' }, certification, storageReady: false,
+    releasePolicy: { github: '4040.1', play: null } }
+  const panel = publicationPreview(blocked, id, vi.fn())
+  expect(panel.textContent).toContain('Publication blocked: the database')
+  expect(panel.querySelector('[data-action="admin-cup-publish"]')).toBeNull()
+  expect(() => publicationPreview({ ...blocked, publicationAvailable: true }, id)).toThrow('Invalid publication preview.')
+})

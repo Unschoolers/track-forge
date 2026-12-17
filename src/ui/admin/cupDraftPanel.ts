@@ -6,6 +6,7 @@ import { createCupRoundEditor } from './cupRoundEditor'
 import { createCupEventIdSuffix, cupEventId } from './cupEventId'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
+import { createCupVerificationRecovery } from './operations/cupVerificationRecovery'
 import { createCupCalendarPanel } from './cupCalendarPanel'
 import { draftArtwork } from './cupArtwork'
 import { CAR_IDS, isCarId } from '@/domain/carId'
@@ -78,9 +79,10 @@ type CupDraftContext = {
   load: () => Promise<void>
   showCreate: () => void
   refreshCalendar: () => Promise<void> | undefined
+  recoveryRequest: Request | undefined
 }
 
-export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request) {
+export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request, recoveryRequest?: Request) {
   const panel = element('div', 'admin-list admin-cup-studio')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
@@ -131,7 +133,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     history.replaceChildren(...items.map(row => showCupDraft(context, row)))
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
-  const context: CupDraftContext = { state, request, current, status, review, composer, run, load, showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh() }
+  const context: CupDraftContext = { state, request, current, status, review, composer, run, load, showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh(), recoveryRequest }
   return { element: panel, refresh: async () => { await Promise.all([run(load), calendar?.refresh()]) } }
 }
 
@@ -356,6 +358,18 @@ function download(content: string, name: string) {
 }
 
 
+function draftRecovery(context: CupDraftContext, draftId: string, detail: HTMLElement, actions: HTMLElement): HTMLElement {
+  const host = element('div')
+  const request = context.recoveryRequest
+  if (!request) return host
+  const open = button('Recover certification', 'admin-cup-recover-certification', () => {
+    if (!context.current() || context.state.busy) return
+    host.replaceChildren(createCupVerificationRecovery(request, () => context.current() && detail.parentElement !== null, draftId))
+  }, 'tf-menu-action')
+  actions.append(open)
+  return host
+}
+
 function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   const { state, request, current, status, run, load } = context
   const detail = draftDetails(row)
@@ -404,6 +418,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
       throw new Error('Invalid practice receipt response.')
     legacyPractice.textContent = `Legacy practice: recorded ${new Date(value.receipt.recordedAt).toLocaleString()} (not server-certified).`
   }) }, 'tf-menu-action'))
-  detail.append(actions, preflight, exports)
+  const recovery = draftRecovery(context, row.id, detail, actions)
+  detail.append(actions, recovery, preflight, exports)
   return detail
 }

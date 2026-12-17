@@ -16,3 +16,10 @@ it('loads runtime observations on demand and shows captured stack evidence', asy
   expect(panel.textContent).toContain('System.InvalidOperationException')
   expect(panel.textContent).toContain('Copy runtime report')
 })
+
+it('explains the known monitoring failure instead of displaying an empty diagnostic result', async () => {
+  const panel = createRuntimeEvidence(vi.fn().mockResolvedValue({ schemaVersion: 1, status: 'unavailable', reason: 'monitoring-not-configured' }), () => true)
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-runtime-load"]')?.click()
+  await vi.waitFor(() => expect(panel.textContent).toContain('Runtime monitoring is not configured.'))
+  expect(panel.querySelector('[data-action="admin-runtime-copy"]')).toBeNull()
+})

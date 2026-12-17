@@ -91,7 +91,7 @@ function practiceTime(practice: PracticePresentation, result: RaceResult): strin
   if (practice.verifiedTimeMicros !== undefined) return formatRaceTime(practice.verifiedTimeMicros / 1_000_000)
   if (result.playerTime === null) return 'Round not completed'
   const time = formatRaceTime(result.playerTime)
-  return practice.competitive ? `Provisional · ${time}` : time
+  return practice.certifying ? `Provisional · ${time}` : time
 }
 
 function practiceStatus(practice: PracticePresentation, notice: AppSnapshot['notice']): string {
@@ -102,13 +102,24 @@ function practiceStatus(practice: PracticePresentation, notice: AppSnapshot['not
 }
 
 function practiceNextLabel(practice: PracticePresentation): string {
-  if (practice.certifying) return 'Verify / retry proof'
+  if (practice.certifying) return practice.competitive ? 'Verify / retry proof' : practice.proofState ? 'Retry verification' : 'Verify round'
   return practice.round === (practice.totalRounds ?? 3) ? 'Save practice receipt' : 'Next round'
 }
 
 function practiceSubtitle(practice: PracticePresentation): string {
   const label = practice.competitive ? 'VERIFIED CUP' : practice.certifying ? 'PRIVATE CERTIFICATION' : 'PRIVATE PRACTICE'
   return `${label} · Round ${practice.round} of ${practice.totalRounds ?? 3}`
+}
+
+function appendProofNotice(body: HTMLElement, practice: PracticePresentation): void {
+  if (practice.certifying && !practice.competitive && practice.proofState === 'unconfirmed')
+    body.append(element('p', 'cup-format-note', 'Proof acceptance not confirmed. Keep this screen open and retry before exiting.'))
+}
+
+function practiceExitLabel(practice: PracticePresentation, done: boolean): string {
+  if (done) return 'Done'
+  if (practice.competitive) return 'Back to Cup'
+  return practice.proofState === 'accepted' && practice.status === 'ready' ? 'Save and exit' : 'Exit practice'
 }
 
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
@@ -119,13 +130,14 @@ export function createCupPracticeResults(state: AppSnapshot, result: RaceResult,
     element('h3', '', practiceTime(practice, result)),
     element('p', 'cup-format-note', practice.competitive ? 'Only server-verified results count toward your Cup best and rewards.' : 'No ranked result, XP, record or reward saved.'))
   if (practice.competitive) frame.body.append(element('p', 'cup-format-note', `${practice.remainingRestarts ?? 0} restarts remaining in this Cup`))
+  appendProofNotice(frame.body, practice)
   const status = element('p', '', practiceStatus(practice, state.notice))
   status.setAttribute('role', 'status')
   frame.body.append(status)
   const nextCertifiedRound = practice.certifying && practice.status === 'complete' && practice.round < (practice.totalRounds ?? 1)
   const done = practice.status === 'complete' && !nextCertifiedRound
   const finish = done && practice.certifying ? actions.next : actions.exit
-  frame.footer.append(button(done ? 'Done' : practice.competitive ? 'Back to Cup' : 'Exit practice', 'exit-cup-practice', finish, 'tf-menu-action'))
+  frame.footer.append(button(practiceExitLabel(practice, done), 'exit-cup-practice', finish, 'tf-menu-action'))
   if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready')) {
     const retry = button(practice.competitive ? 'Restart round' : 'Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action')
     retry.disabled = Boolean(practice.competitive && !practice.remainingRestarts)

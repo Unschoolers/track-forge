@@ -47,3 +47,23 @@ it('does not invent a healthy queue or render unsafe actions on malformed status
   await vi.waitFor(() => expect(panel.textContent).toContain('Invalid practice recovery capabilities'))
   expect(panel.querySelector('[data-action="admin-cup-verification-retry"]')).toBeNull()
 })
+
+it('does not offer another draft’s proof recovery actions', async () => {
+  const request = vi.fn().mockResolvedValue(reply(job))
+  const panel = createCupVerificationRecovery(request, () => true, 'd'.repeat(64))
+  await vi.waitFor(() => expect(panel.textContent).toContain('Another draft owns the verification slot'))
+  expect(panel.querySelector('[data-action="admin-cup-verification-retry"]')).toBeNull()
+})
+
+it('retains the accepted proof context after a failed retry and reloads cooldown', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply(job)).mockRejectedValueOnce(new Error('Race verification temporarily unavailable.'))
+    .mockResolvedValueOnce(reply({ ...job, status: 'cooldown', retryAt: 2000, canRetry: false }))
+  const panel = createCupVerificationRecovery(request, () => true, draftId)
+  await vi.waitFor(() => expect(panel.textContent).toContain('Accepted · ready to retry'))
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-verification-retry"]')?.click()
+  await vi.waitFor(() => expect(panel.textContent).toContain('Retry cooldown'))
+  expect(panel.textContent).toContain('Proof saved')
+  expect(panel.textContent).toContain('Race verification temporarily unavailable.')
+  expect(request).toHaveBeenLastCalledWith({ action: 'read' })
+  expect(panel.querySelector('[data-action="admin-cup-verification-retry"]')).toBeNull()
+})
