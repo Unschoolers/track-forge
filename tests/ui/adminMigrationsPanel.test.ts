@@ -30,3 +30,17 @@ it('requires a fresh dry run and explicit confirmation before applying a batch',
   expect(control('migration-apply').disabled).toBe(true)
   expect(panel.textContent).toContain('retired-migration')
 })
+
+it('renders the complete blocker JSON without enabling apply', async () => {
+  const diagnostics = { week: 20808, reason: 'calendarUnsafe', checks: { activationTooClose: true } }
+  const send = vi.fn(async (route: string) => route === 'migrations'
+    ? { available: ['future-cup-reset-v1'], completed: [] }
+    : { done: false, next: 'cursor', digest: 'a'.repeat(64), operations: 0, counts: { blockedWeeks: 1 }, diagnostics })
+  const panel = createMigrationsPanel(send, () => true)
+  const dry = requireFixture(panel.querySelector<HTMLButtonElement>('[data-action="migration-dry-run"]'))
+  await vi.waitFor(() => expect(dry.disabled).toBe(false))
+  dry.click()
+  await vi.waitFor(() => expect(panel.querySelector('pre')?.textContent).toBe(JSON.stringify(diagnostics, null, 2)))
+  expect(panel.querySelector<HTMLButtonElement>('[data-action="migration-apply"]')?.disabled).toBe(true)
+  expect(panel.querySelector('[data-action="migration-copy-diagnostics"]')).not.toBeNull()
+})
