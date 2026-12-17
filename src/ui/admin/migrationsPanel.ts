@@ -1,4 +1,5 @@
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createMigrationScanSummary, migrationJsonCopy, showMigrationCounts } from './migrationScanSummary'
 
 type Send = (route: string, body?: Record<string, unknown>) => Promise<unknown>
 type Plan = { next: string; digest: string; operations: number; counts: Record<string, number>; diagnostics?: Record<string, unknown> }
@@ -32,12 +33,13 @@ function decodePlan(value: unknown): Plan | undefined {
 
 export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTMLElement {
   const view = migrationView()
+  const summary = createMigrationScanSummary()
   const { root, select, history, output, status, description, controls, diagnostics } = view
   let after: string | undefined
   let plan: Plan | undefined
   let busy = false
   let confirmed = false
-  function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); showDiagnostics(diagnostics); status.textContent = ''; update() }
+  function reset() { after = undefined; plan = undefined; confirmed = false; output.replaceChildren(); summary.reset(); showDiagnostics(diagnostics); status.textContent = ''; update() }
   const dry = button('Dry run from start', 'migration-dry-run', () => { reset(); void inspect() }, 'tf-menu-action')
   const next = button('Next batch (read-only)', 'migration-next', () => {
     if (!plan || plan.next === after) return
@@ -78,12 +80,14 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   async function loadPlan() {
     plan = undefined
     confirmed = false
+    summary.incomplete()
     status.textContent = 'Inspecting batch…'
     const raw = await request({ mode: 'dry-run' })
     if (!isCurrent()) return
     plan = decodePlan(raw)
     if (plan && plan.next === after) throw new Error('Migration cursor did not advance.')
-    showCounts(output, plan?.counts ?? {})
+    summary.record(after, plan)
+    showMigrationCounts(output, plan?.counts ?? {})
     showDiagnostics(diagnostics, plan?.diagnostics)
     status.textContent = plan ? `${plan.operations} planned operations in this batch. No writes performed.` : 'Scan exhausted. Run from start to verify remaining operations.'
   }
@@ -99,12 +103,13 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
       if (!object(raw) || raw.done !== false || typeof raw.applied !== 'number' || !Number.isSafeInteger(raw.applied) || raw.applied < 0)
         throw new Error('Invalid apply response.')
       const applied = raw.applied
+      summary.applied(applied, counts(raw.counts))
       await loadPlan()
       if (isCurrent()) status.textContent = `${applied} operations applied. ${status.textContent}`
     })
   }
   controls.append(dry, next, apply, cancel)
-  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, output, diagnostics,
+  root.append(element('h2', undefined, 'Database migrations'), description, select, controls, status, summary.root, output, diagnostics,
     element('h3', undefined, 'Completed and retired'), history)
   update()
   void run(() => loadCatalog(send, isCurrent, view))
@@ -145,15 +150,8 @@ function showDiagnostics(output: HTMLElement, data?: Record<string, unknown>) {
   if (!data) return
   const json = JSON.stringify(data, null, 2)
   const pre = element('pre', 'admin-migration-json', json)
-  const copy = button('Copy blocker JSON', 'migration-copy-diagnostics', () => {
-    void navigator.clipboard.writeText(json).then(() => { copy.textContent = 'Copied' }, () => { copy.textContent = 'Copy failed — select JSON' })
-  }, 'tf-menu-action')
+  const copy = migrationJsonCopy('Copy blocker JSON', 'migration-copy-diagnostics', json)
   output.append(element('h3', undefined, 'Blocked batch details'), copy, pre)
-}
-
-function showCounts(output: HTMLElement, data: Record<string, number>) {
-  output.replaceChildren()
-  for (const [key, value] of Object.entries(data)) output.append(element('dt', undefined, key), element('dd', undefined, value.toLocaleString()))
 }
 
 function updateControls({ select, dry, next, apply, cancel }: {
