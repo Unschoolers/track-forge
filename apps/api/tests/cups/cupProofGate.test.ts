@@ -1,3 +1,6 @@
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { projectVerifiedCupScore } from '../../src/cups/cupVerifiedScoreProjection.js'
+import { awardWeeklyCupCompletion, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -21,6 +24,7 @@ import { issueOrderedCupSession, newOrderedCupAttempt, MAX_OFFICIAL_CUP_SESSIONS
 import { changeOrderedCupAttempt, readOrderedCupAttempt, submitOrderedCupProof, commitOrderedCupOutcome } from '../../src/cups/cupOrderedAttemptStore.js'
 import { resumeOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
 
+vi.mock('../../src/cups/cupPodium.js', { spy: true })
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(), lockCupForResult: vi.fn() }))
@@ -43,9 +47,10 @@ let loseAdmission = false
 let loseStage = false
 let loseReceipt = false
 let loseBatch = false
+let loseScore = false
 const standings = vi.fn(async () => ({ resources: [100, 200] }))
 function save(container: string, row: Row) {
-  rows.set(address(container, row.userId, row.id), structuredClone({ ...row, _etag: String(++version) }))
+  rows.set(address(container, container === 'records' ? String(row.leaderboardId) : row.userId, row.id), structuredClone({ ...row, _etag: String(++version) }))
 }
 beforeEach(() => {
   rows.clear()
@@ -54,15 +59,18 @@ beforeEach(() => {
   loseStage = false
   loseReceipt = false
   loseBatch = false
+  loseScore = false
   vi.resetAllMocks()
+  vi.mocked(awardWeeklyCupCompletion).mockResolvedValue(100)
   standings.mockResolvedValue({ resources: [100, 200] })
   vi.mocked(readCupManifest).mockResolvedValue(manifest)
   vi.mocked(lockCupForResult).mockResolvedValue(undefined)
   vi.mocked(cosmosContainer).mockImplementation((_config, name) => ({
     items: {
       create: async (row: Row) => {
-        if (rows.has(address(name, row.userId, row.id))) throw { code: 409 }
+        if (rows.has(address(name, name === 'records' ? String(row.leaderboardId) : row.userId, row.id))) throw { code: 409 }
         save(name, row)
+        if (name === 'records' && loseScore) { loseScore = false; throw new Error('Lost score acknowledgement') }
         if (name === 'players' && loseStage || name === 'inbox' && loseAdmission) {
           loseStage = false; loseAdmission = false
           throw new Error('Lost acknowledgement')
@@ -260,11 +268,11 @@ it('reports a missing admitted job rather than silently releasing its reservatio
 })
 
 
-function orderedFixture() {
+function orderedFixture(verified = false) {
   const secondId = `official-event-${digest('second course')}`
   const secondContent = JSON.stringify({ id: secondId, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
   const lineup = [...courses, { trackId: secondId, content: secondContent, contentDigest: digest(secondContent) }]
-  const selected = { ...snapshot, trackIds: lineup.map(course => course.trackId),
+  const selected = { ...snapshot, ...(verified ? { scoring: VERIFIED_CUP_SCORING } : {}), trackIds: lineup.map(course => course.trackId),
     roundSettings: [snapshot.roundSettings[0], snapshot.roundSettings[0]] as const }
   const selectedRevision = cupSnapshotRevision(selected)
   vi.mocked(readCupManifest).mockResolvedValue({ ...manifest, snapshot: selected, revision: selectedRevision })
@@ -370,4 +378,86 @@ it('recovers a rejected ordered round after a crash without losing the discovery
   await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(1)
   expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
   expect(verify).toHaveBeenCalledOnce()
+})
+
+
+async function completedVerifiedAttempt() {
+  const { attempt, ref, first, second, rawFor, processor, afterCutoff } = orderedFixture(true)
+  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
+  await changeOrderedCupAttempt(config, ref, async () => initial)
+  await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  await resumeOfficialCupRound(config, ref, processor, () => receivedAt)
+  await changeOrderedCupAttempt(config, ref, async current => {
+    if (!current) throw new Error('Missing attempt.')
+    return issueOrderedCupSession(current, second, receivedAt)
+  })
+  const job = await submitOrderedCupProof(config, { ...ref, sessionId: second.sessionId, raw: rawFor(second) }, () => receivedAt)
+  afterCutoff()
+  const final = { userId, jobId: job.id }
+  await processor.process(final)
+  const completed = await commitOrderedCupOutcome(config, final)
+  return { final, completed, ref }
+}
+
+it('projects only ordered server receipts after cutoff and recovers lost score and resolution acknowledgements', async () => {
+  const { final, completed } = await completedVerifiedAttempt()
+  const board = weeklyBoardPartition(week, 'normal')
+  const id = digest(JSON.stringify(['casual-cup-best', board, userId]))
+  loseScore = true
+  loseReceipt = true
+  await expect(projectVerifiedCupScore(config, final)).rejects.toThrow('Lost receipt acknowledgement')
+  const record = rows.get(address('records', board, id))
+  expect(record).toMatchObject({ timeMs: 200, points: 20, revision: completed.attempt.revision, rounds: completed.receipts })
+  expect(rows.get(address('players', userId, `cup-podium:${week}:normal`))).toMatchObject({ status: 'pending' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  expect((await projectVerifiedCupScore(config, final)).projectionId).toBe(record?.projectionId)
+  expect((await readCupProofAdmission(config, final))?.resolution).toMatchObject({ kind: 'projected', projectionId: record?.projectionId })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  expect(await projectVerifiedCupScore(config, final)).toMatchObject({ timeMs: 200 })
+  expect(awardWeeklyCupCompletion).toHaveBeenCalledOnce()
+  expect([...rows.keys()].filter(key => key.startsWith('records:'))).toHaveLength(1)
+})
+
+it('retains the final fence if any ordered ghost is missing', async () => {
+  const { final, completed } = await completedVerifiedAttempt()
+  const first = completed.receipts[0]
+  if (!first) throw new Error('Missing first receipt.')
+  rows.delete(address('players', userId, first.receipt.ghostId))
+  await expect(projectVerifiedCupScore(config, final)).rejects.toThrow('ghost is missing or changed')
+  expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
+  expect([...rows.keys()].some(key => key.startsWith('records:'))).toBe(false)
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+})
+
+it('does not overwrite an unrelated existing score or release the final proof', async () => {
+  const { final } = await completedVerifiedAttempt()
+  const board = weeklyBoardPartition(week, 'normal')
+  const id = digest(JSON.stringify(['casual-cup-best', board, userId]))
+  save('records', { id, userId, leaderboardId: board, kind: 'casual-cup-best', timeMs: 1 })
+  await expect(projectVerifiedCupScore(config, final)).rejects.toThrow('conflicts with existing publication')
+  expect(rows.get(address('records', board, id))?.timeMs).toBe(1)
+  expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+})
+
+
+it('recovers a completed official score after completion grant failure without re-verification', async () => {
+  const { final } = await completedVerifiedAttempt()
+  vi.mocked(awardWeeklyCupCompletion).mockRejectedValueOnce(new Error('Inventory temporarily unavailable'))
+  await expect(projectVerifiedCupScore(config, final)).rejects.toThrow('Inventory temporarily unavailable')
+  expect((await readCupProofAdmission(config, final))?.resolution).toBeUndefined()
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  const process = vi.fn(async (ref: typeof final) => {
+    const saved = await requireAdmittedCupProof(config, ref)
+    expect(saved.verification?.kind).toBe('verified')
+    return saved
+  })
+  await expect(recoverCupProofs(config, week, { process }, snapshot.endsAt + 1000)).resolves.toBe(1)
+  expect(process).toHaveBeenCalledOnce()
+  expect((await readCupProofAdmission(config, final))?.resolution).toMatchObject({ kind: 'projected' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  expect([...rows.keys()].filter(key => key.startsWith('records:'))).toHaveLength(1)
+  // The existing grant is idempotent; a failed response can require another invocation.
+  expect(awardWeeklyCupCompletion).toHaveBeenCalledTimes(2)
+  await expect(recoverCupProofs(config, week, { process }, snapshot.endsAt + 1000)).resolves.toBe(0)
 })

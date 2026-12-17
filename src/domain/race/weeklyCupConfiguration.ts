@@ -4,7 +4,12 @@ import { podiumOutfit } from '../progression/outfits.js'
 import { isWeeklyCupId, type weeklyCup } from './cupLeaderboard.js'
 import { validCupReward } from './weeklyEvents.js'
 
-export type CupSnapshot = ReturnType<typeof weeklyCup>
+export const VERIFIED_CUP_SCORING = 'verified-v1' as const
+/** Absence is the historical client-submitted scoring contract. */
+export type CupSnapshot = ReturnType<typeof weeklyCup> & { readonly scoring?: typeof VERIFIED_CUP_SCORING }
+export function isVerifiedCup(snapshot: CupSnapshot | undefined): boolean {
+  return snapshot?.scoring === VERIFIED_CUP_SCORING
+}
 export const CUP_SNAPSHOT_VERSION = 1
 const DAY_MS = 86_400_000
 
@@ -41,7 +46,8 @@ function validSpecial(value: unknown): value is string | null {
  * silently replace remote settings with a locally generated Cup. */
 export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
   if (!object(value)) return undefined
-  const { week, trackIds, car, special, title, extraReward, startsAt, endsAt } = value
+  const { week, trackIds, car, special, title, extraReward, startsAt, endsAt, scoring } = value
+  if (scoring !== undefined && scoring !== VERIFIED_CUP_SCORING) return undefined
   if (!isWeeklyCupId(week) || !validWeeklyCupLineup(trackIds, value.roundSettings) || !isCarId(car) || !validSpecial(special) ||
       typeof title !== 'string' || !title.trim() || title.length > 80 ||
       startsAt !== week * DAY_MS || endsAt !== (week + 7) * DAY_MS) return undefined
@@ -52,6 +58,7 @@ export function decodeCupSnapshot(value: unknown): CupSnapshot | undefined {
   const roundSettings = decodeCupRoundSettings(value.roundSettings, trackIds.length)
   return { week, trackIds: [...trackIds], car, special, title,
     ...(roundSettings ? { roundSettings } : {}),
+    ...(scoring === VERIFIED_CUP_SCORING ? { scoring } : {}),
     extraReward: extraReward === undefined ? undefined : { skinId: extraReward.skinId, topRank: extraReward.topRank },
     startsAt, endsAt, reward, podiumReward }
 }
@@ -68,11 +75,16 @@ function decodeEffectiveWindow(value: unknown, snapshot: CupSnapshot, adjusted: 
   return { startsAt: value.startsAt, endsAt: value.endsAt }
 }
 
+function decodeConfigurationSnapshot(value: Record<string, unknown>): CupSnapshot | undefined {
+  const snapshot = decodeCupSnapshot(value.snapshot)
+  return isVerifiedCup(snapshot) && value.source !== 'published' ? undefined : snapshot
+}
+
 export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfiguration | undefined {
   if (!object(value) || value.schemaVersion !== CUP_SNAPSHOT_VERSION ||
       typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
       (value.source !== 'bundled' && value.source !== 'published')) return undefined
-  const snapshot = decodeCupSnapshot(value.snapshot)
+  const snapshot = decodeConfigurationSnapshot(value)
   if (!snapshot) return undefined
   if (value.calendarAdjusted !== undefined && (value.calendarAdjusted !== true || value.effectiveWindow === undefined)) return
   const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot, value.calendarAdjusted === true)
@@ -89,5 +101,8 @@ export function cupSnapshotRevisionPayload(cup: CupSnapshot): string {
   const extra = cup.extraReward
   const legacy = [CUP_SNAPSHOT_VERSION, cup.week, cup.trackIds, cup.car, cup.special, cup.title,
     extra ? [extra.skinId, extra.topRank] : null, cup.reward, cup.podiumReward, cup.startsAt, cup.endsAt]
-  return JSON.stringify(cup.roundSettings ? [...legacy, cup.roundSettings.map(round => [round.laps, round.lighting, round.weather])] : legacy)
+  const settings = cup.roundSettings?.map(round => [round.laps, round.lighting, round.weather])
+  // Distinct tagged domain; absent settings and legacy array bytes stay exact.
+  if (isVerifiedCup(cup)) return JSON.stringify([...legacy, ['scoring', VERIFIED_CUP_SCORING, settings ?? null]])
+  return JSON.stringify(settings ? [...legacy, settings] : legacy)
 }
