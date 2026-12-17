@@ -122,11 +122,15 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   return reward.cardOutfitId
 }
 
+function hasCompletedCupAttempt(row: import('./cupOrderedAttempt.js').OrderedCupAttempt): boolean {
+  return row.receipts.length === row.attempt.rounds.length || (row.completedAttemptIds?.length ?? 0) > 0
+}
+
 async function verifiedPodiumFence(config: ApiConfig, userId: string,
   configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>): Promise<OperationInput> {
   const stored = await readOrderedCupAttempt(config, { userId, week: configuration.snapshot.week })
   if (!stored || stored.row.erasing || stored.row.attempt.revision !== configuration.revision ||
-      stored.row.receipts.length !== stored.row.attempt.rounds.length)
+      !hasCompletedCupAttempt(stored.row))
     throw new Error('Verified Cup attempt no longer authorizes settlement.')
   return { operationType: 'Patch', id: stored.row.id, ifMatch: stored.etag, resourceBody: {
     condition: `FROM c WHERE c._etag = ${JSON.stringify(stored.etag)} AND NOT IS_DEFINED(c.erasing)`,

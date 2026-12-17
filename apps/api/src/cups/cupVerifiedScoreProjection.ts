@@ -1,6 +1,8 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
-import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isDigest } from '../tracks/trackBackup.js'
+import { validCupRoundReceipt } from './cupProofVerification.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
 import { creatorSafetyKey } from '../moderation/publicContentSafety.js'
 import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
@@ -22,6 +24,7 @@ interface VerifiedCupRecord extends VerifiedCupScore {
   readonly name: string
   readonly creatorKey: string
   readonly moderated?: true
+  readonly _etag?: string
 }
 
 /** Same deterministic board/record identity used by the historical readers.
@@ -63,20 +66,59 @@ async function readScore(config: ApiConfig, candidate: VerifiedCupRecord): Promi
   }
 }
 
-/** One attempt per week until restart/withdrawal is integrated. Never replace
- * an unrelated, moderated, or withdrawn record to recover an acknowledgement. */
-async function persistScore(config: ApiConfig, candidate: VerifiedCupRecord): Promise<void> {
-  const existing = await readScore(config, candidate)
-  if (existing) {
+function comparableBest(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
+  return existing.kind === candidate.kind && existing.id === candidate.id && existing.leaderboardId === candidate.leaderboardId &&
+    existing.userId === candidate.userId && existing.revision === candidate.revision &&
+    existing.physicsVersion === candidate.physicsVersion && existing.car === candidate.car &&
+    existing.points === candidate.points && isDigest(existing.projectionId) &&
+    Number.isSafeInteger(existing.timeMs) && existing.timeMs > 0 &&
+    Array.isArray(existing.rounds) && existing.rounds.length === candidate.rounds.length &&
+    existing.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt))
+}
+
+function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
+  if (existing.projectionId === candidate.projectionId) {
     if (!sameScore(existing, candidate)) throw new Error('Official Cup score conflicts with existing publication.')
-    return
+    return true
   }
+  if (!comparableBest(existing, candidate) || existing.attemptId === candidate.attemptId)
+    throw new Error('Official Cup score conflicts with existing publication.')
+  // All rounds must be completed, so elapsed time (not historic rankKey)
+  // is the sole ranking criterion. Equal times keep the first publication.
+  return existing.timeMs <= candidate.timeMs
+}
+
+async function writeBest(config: ApiConfig, candidate: VerifiedCupRecord, existing: VerifiedCupRecord | undefined): Promise<boolean> {
+  const container = cosmosContainer(config, 'records')
   try {
-    await withCosmosRetry(() => cosmosContainer(config, 'records').items.create(candidate))
+    if (!existing) await withCosmosRetry(() => container.items.create(candidate))
+    else {
+      if (!existing._etag) throw new Error('Missing official Cup best ETag.')
+      const condition = existing._etag
+      // Keep the stored public identity and moderation state on improvement.
+      const { moderated: _candidateModeration, ...score } = candidate
+      const next = { ...score, name: existing.name, creatorKey: existing.creatorKey, ...(existing.moderated ? { moderated: true } : {}) }
+      await withCosmosRetry(() => container.item(candidate.id, candidate.leaderboardId).replace(next,
+        { accessCondition: { type: 'IfMatch', condition } }))
+    }
+    return true
   } catch (error) {
     const saved = await readScore(config, candidate)
-    if (!saved || !sameScore(saved, candidate)) throw error
+    if (saved && bestAlreadyPublished(saved, candidate)) return true
+    if (isConflictError(error) || isPreconditionFailedError(error)) return false
+    throw error
   }
+}
+
+/** Monotonic best under the exact same immutable scoring contract. A slower
+ * or equal completion still resolves its proof; a retirement is never replaced. */
+async function persistScore(config: ApiConfig, candidate: VerifiedCupRecord): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const existing = await readScore(config, candidate)
+    if (existing && bestAlreadyPublished(existing, candidate)) return
+    if (await writeBest(config, candidate, existing)) return
+  }
+  throw new Error('Official Cup best changed repeatedly during publication.')
 }
 
 async function acknowledgeScore(config: ApiConfig, ref: CupProofJobRef, score: VerifiedCupScore): Promise<void> {

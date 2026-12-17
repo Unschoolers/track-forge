@@ -57,3 +57,14 @@ it('refuses local-time publication for a verified manifest with or without the e
   }
   expect(lockCupForResult).not.toHaveBeenCalled()
 })
+
+
+it('rejects a stale bundled fallback when the strong admission read finds a verified selection', async () => {
+  vi.mocked(readCupManifest).mockResolvedValueOnce(undefined)
+  const selected = await resolveCupConfiguration(config, week)
+  const snapshot = { ...changed, scoring: VERIFIED_CUP_SCORING }
+  vi.mocked(readCupManifest).mockResolvedValue({ ...manifest, snapshot, revision: cupSnapshotRevision(snapshot) })
+  await expect(admitConfiguredCupResult(config, selected, undefined, bundled.startsAt)).rejects.toMatchObject({ status: 426 })
+  expect(readCupManifest).toHaveBeenLastCalledWith(config, week, 'Strong')
+  expect(lockCupForResult).not.toHaveBeenCalled()
+})

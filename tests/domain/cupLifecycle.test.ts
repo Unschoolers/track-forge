@@ -2,7 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
-import { beginCupFinalization, commitCupFinalization, reserveCupProofWriter, resolveCupProofWriter, abortCupAdvance, beginCupWriter, CUP_PREWRITE_TIMEOUT_MS, reapUnstartedCupWriters, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
+import { advanceVerifiedCup, beginCupFinalization, commitCupFinalization, reserveCupProofWriter, resolveCupProofWriter, abortCupAdvance, beginCupWriter, CUP_PREWRITE_TIMEOUT_MS, reapUnstartedCupWriters, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
 
 const week = WEEKLY_CUP_START + 14
 const previous = { revision: 'a'.repeat(64), snapshot: weeklyCup(week) }
@@ -95,4 +95,33 @@ it('rejects early closure and invalid persisted proof or finalization identities
   expect(beginCupFinalization(admitted, { ...identity, revision: 'f'.repeat(64) }, identity.endsAt)).toBeUndefined()
   expect(decodeCupLifecycle({ ...admitted, finalization: { ...identity, frozenTimes: [] } })).toBeUndefined()
   expect(decodeCupLifecycle({ ...admitted, writers: [{ ...requireFixture(admitted.writers[0]), writing: false }] })).toBeUndefined()
+})
+
+
+it('opens the successor at early cutoff while preserving only exact accepted previous proofs', () => {
+  const initial = newCupLifecycle(week)
+  const accepted = { ...proof, receivedAt: plan.previous.endsAt - 1 }
+  const admitted = requireFixture(reserveCupProofWriter(initial, writer.token, accepted, identity, accepted.receivedAt))
+  const closed = requireFixture(advanceVerifiedCup(admitted, token, plan))
+  expect(closed.committed).toEqual({ token, plan, verifiedPending: true })
+  expect(decodeCupLifecycle(JSON.parse(JSON.stringify(closed)))).toEqual(closed)
+  expect(reserveCupProofWriter(closed, writer.token, accepted, plan.previous, plan.previous.endsAt)).toBe(closed)
+  expect(reserveCupProofWriter(closed, 'f'.repeat(32), { ...accepted, jobId: '3'.repeat(64) }, identity, plan.previous.endsAt)).toBeUndefined()
+  expect(commitCupFinalization(closed, plan.previous, [100])).toBeUndefined()
+  const successor = requireFixture(reserveCupWriter(closed, { ...writer, token: 'e'.repeat(32), week: week + 7 }))
+  const drained = requireFixture(resolveCupProofWriter(successor, writer.token, accepted))
+  const frozen = requireFixture(commitCupFinalization(drained, plan.previous, [100, 200]))
+  expect(frozen.committed).toEqual({ token, plan, frozenTimes: [100, 200] })
+  expect(frozen.writers).toEqual(successor.writers.filter(value => value.week !== week))
+  expect(commitCupFinalization(frozen, plan.previous, [999])).toBe(frozen)
+  expect(decodeCupLifecycle({ ...frozen, writers: closed.writers })).toBeUndefined()
+})
+
+it('refuses verified early advance while a schedule writer or a mismatched proof is present', () => {
+  const initial = newCupLifecycle(week)
+  const scheduling = requireFixture(reserveCupWriter(initial, { ...writer, purpose: 'schedule' }))
+  expect(advanceVerifiedCup(scheduling, token, plan)).toBeUndefined()
+  const late = { ...proof, receivedAt: plan.previous.endsAt }
+  const admitted = requireFixture(reserveCupProofWriter(initial, writer.token, late, identity, late.receivedAt))
+  expect(advanceVerifiedCup(admitted, token, plan)).toBeUndefined()
 })

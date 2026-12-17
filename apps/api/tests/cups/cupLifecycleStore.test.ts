@@ -2,7 +2,7 @@ import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
-import { beginCupFinalization, commitCupAdvance, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
+import { advanceVerifiedCup, beginCupFinalization, commitCupAdvance, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { changeCupLifecycle, readCupLifecycle, commitCupFinalizationSnapshot, commitCupLifecycleSnapshot } from '../../src/cups/cupLifecycleStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
@@ -98,4 +98,17 @@ it('rejects a stale natural closure snapshot and returns only the first durable 
   await expect(commitCupFinalizationSnapshot(config, fresh, identity, [100, 200])).resolves.toEqual([100, 200])
   await expect(commitCupFinalizationSnapshot(config, fresh, identity, [999])).resolves.toEqual([100, 200])
   expect((await readCupLifecycle(config, week))?.state.finalization?.frozenTimes).toEqual([100, 200])
+})
+
+
+it('recovers the first immutable early-advance distribution after a lost write acknowledgement', async () => {
+  await changeCupLifecycle(config, week, state => advanceVerifiedCup(state, owner, plan))
+  const observed = requireFixture(await readCupLifecycle(config, week, 'Strong'))
+  replace.mockImplementationOnce(async (row: Record<string, unknown>) => {
+    persist(row)
+    throw new Error('Lost acknowledgement')
+  })
+  await expect(commitCupFinalizationSnapshot(config, observed, plan.previous, [100, 200])).resolves.toEqual([100, 200])
+  await expect(commitCupFinalizationSnapshot(config, observed, plan.previous, [999])).resolves.toEqual([100, 200])
+  expect((await readCupLifecycle(config, week, 'Strong'))?.state.committed?.verifiedPending).toBeUndefined()
 })

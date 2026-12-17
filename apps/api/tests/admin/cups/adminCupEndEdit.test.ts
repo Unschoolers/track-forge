@@ -3,8 +3,9 @@ import { requireFixture } from '../../../../../tests/fixtures/requireFixture.js'
 import { WEEKLY_CUP_START, weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { newCupLifecycle, type CupLifecycle } from '../../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../../src/domain/race/cupEarlyAdvance.js'
-import { decodeWeeklyCupConfiguration } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { historicalCupManifest } from '../../../src/cups/historicalCupManifest.js'
+import { withVerifiedCalendarWriter } from '../../../src/cups/cupScoreWriter.js'
+import { VERIFIED_CUP_SCORING, decodeWeeklyCupConfiguration } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { cupSnapshotRevision, historicalCupManifest } from '../../../src/cups/historicalCupManifest.js'
 import { activeCupWeek, closedCupCandidateWeek, withEffectiveCupWindow, requireCupSettlementReady } from '../../../src/cups/cupEffectiveSchedule.js'
 import { editActiveCupEnd } from '../../../src/admin/cups/adminCupEndEdit.js'
 import { changeCupLifecycle, readCupLifecycle } from '../../../src/cups/cupLifecycleStore.js'
@@ -15,6 +16,7 @@ import type { ApiConfig } from '../../../src/infrastructure/config.js'
 
 vi.mock('../../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn(), changeCupLifecycle: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(), lockCupForResult: vi.fn() }))
+vi.mock('../../../src/cups/cupScoreWriter.js', () => ({ withVerifiedCalendarWriter: vi.fn() }))
 vi.mock('../../../src/cups/cupPublicationRelease.js', () => ({ requireCupCalendarRelease: vi.fn() }))
 const config = {} as ApiConfig
 const cutoff = Date.parse('2026-12-14T01:00:00Z')
@@ -83,4 +85,35 @@ it('rejects an incompatible release before locking the active Cup or writing cal
   await expect(editActiveCupEnd(config, command, () => cutoff + 1000)).rejects.toMatchObject({ status: 409 })
   expect(lockCupForResult).not.toHaveBeenCalled()
   expect(changeCupLifecycle).not.toHaveBeenCalled()
+})
+
+
+it('holds the verified admission gate across the calendar edit and recovers its exact lost acknowledgement', async () => {
+  const verifiedSnapshot = { ...green.snapshot, scoring: VERIFIED_CUP_SCORING }
+  const verified = { ...green, snapshot: verifiedSnapshot, revision: cupSnapshotRevision(verifiedSnapshot) }
+  const verifiedPlan = requireFixture(planEarlyCupAdvance(yellow, verified, cutoff))
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, week) => {
+    if (week === WEEKLY_CUP_START) return { state: authority, etag: 'calendar' }
+    if (week === yellow.snapshot.week) return { state: { ...newCupLifecycle(week), committed: {
+      token: 'a'.repeat(32), plan: verifiedPlan, frozenTimes: [100] } }, etag: 'advance' }
+    return undefined
+  })
+  vi.mocked(readCupManifest).mockImplementation(async (_config, week) =>
+    week === verified.snapshot.week ? verified : week === following.snapshot.week ? following : undefined)
+  let held = false
+  vi.mocked(withVerifiedCalendarWriter).mockImplementation(async (_config, week, operation) => {
+    expect(week).toBe(verified.snapshot.week)
+    held = true
+    try { return await operation(action => action()) } finally { held = false }
+  })
+  vi.mocked(changeCupLifecycle).mockImplementationOnce(async (_config, week, change) => {
+    expect(held).toBe(true)
+    expect(week).toBe(WEEKLY_CUP_START)
+    authority = requireFixture(change(authority))
+    throw new Error('Lost calendar acknowledgement')
+  })
+  await expect(editActiveCupEnd(config, { ...command, revision: verified.revision }, () => cutoff + 1000))
+    .resolves.toMatchObject({ revision: verified.revision, endsAt: end })
+  expect(held).toBe(false)
+  expect(await activeCupWeek(config, end)).toBe(following.snapshot.week)
 })

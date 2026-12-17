@@ -1,3 +1,4 @@
+import { readVerifiedLeaderGhost } from './cupVerifiedLeaderGhost.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { isRetiredCupScore } from './cupScoreRecordKinds.js'
@@ -122,6 +123,7 @@ async function readRank(store: CupStore, origin: string | undefined) {
 async function readLeaderGhost(store: CupStore, origin: string | undefined) {
   const { board, week, currentWeek, container, eligibilityClause, eligibilityParameters, leaderboardId, hiddenForViewer, configuration } = store
   if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(HTTP_STATUS.badRequest, 'Current Weekly Cup required.')
+  if (isVerifiedCup(configuration?.snapshot)) return response(HTTP_STATUS.ok, { leader: null }, origin)
   const top = await withCosmosRetry(() => container.items.query<CupRecord>({
     query: `SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
@@ -130,6 +132,19 @@ async function readLeaderGhost(store: CupStore, origin: string | undefined) {
   if (row?.ghosts && (await hiddenForViewer([row]))(row)) return response(HTTP_STATUS.ok, { leader: null }, origin)
   const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week, cupConfigurationResolver(configuration)) : null
   if (row?.ghosts && (!leader || !matchesRemoteCupGhostRevisions(leader.rounds))) throw new Error('Invalid stored leader replay.')
+  return response(HTTP_STATUS.ok, { leader }, origin)
+}
+
+async function readVerifiedGhostRound(store: CupStore, query: HttpRequest['query'], origin: string | undefined) {
+  const { board, week, currentWeek, configuration, config, userId } = store
+  const rawRound = query.get('round')
+  const roundIndex = Number(rawRound)
+  const expectedProjectionId = query.get('projection')
+  if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek || !configuration ||
+      rawRound === null || String(roundIndex) !== rawRound)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Current verified Cup round required.')
+  const leader = await readVerifiedLeaderGhost(config, { viewer: userId, configuration, roundIndex,
+    ...(expectedProjectionId !== null ? { expectedProjectionId } : {}) })
   return response(HTTP_STATUS.ok, { leader }, origin)
 }
 
@@ -312,6 +327,7 @@ async function serveCupRequest(store: CupStore, request: HttpRequest, origin: st
     const mode = request.query.get('response')
     if (mode === 'rank') return readRank(store, origin)
     if (mode === 'leader-ghost') return readLeaderGhost(store, origin)
+    if (mode === 'verified-leader-ghost') return readVerifiedGhostRound(store, request.query, origin)
     return listLeaderboard(store, origin)
   }
   const mutation = await processCupPost(store, request, origin)

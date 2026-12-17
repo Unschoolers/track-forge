@@ -2,11 +2,12 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { digest } from '../tracks/trackBackup.js'
+import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { reserveCupProofWriter, resolveCupProofWriter, reapUnstartedCupWriters, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { sameCupProofReservation, type CupClosingIdentity } from '../../../../src/domain/race/cupProofReservation.js'
 import { changeCupLifecycleChecked, readCupLifecycle } from './cupLifecycleStore.js'
-import { cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
+import { changeCupProofVerification, cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 
@@ -61,15 +62,16 @@ async function reserveJob(config: ApiConfig, original: CupProofAdmissionJob, sta
   const job = await sameJob(config, original)
   if (job.resolution || matchingWriter(state, job)) return state
   await requireAccountNotDeleting(config, job.userId)
+  if (await cosmosPublicContentSafety(config).suspended(creatorSafetyKey(job.userId)))
+    throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
   if (state.finalization || state.committed || state.advanceToken !== null) conflict('Cup admission is closed.')
   const identity = await admissionIdentity(config, job, clock)
   const now = clock()
   return reserveCupProofWriter(reapUnstartedCupWriters(state, now), cupProofWriterToken(job), cupProofReservation(job), identity, now)
 }
 
-/** Internal gate only. No route can accept an official proof until the public
- * attempt, terminal projection and deletion paths are integrated. A staged
- * tape alone is never an acknowledgement of acceptance. */
+/** A staged tape alone is never an acknowledgement of acceptance. A prior
+ * exact reservation remains recoverable even when new admission is suspended. */
 export async function admitStagedCupProof(config: ApiConfig, ref: CupProofJobRef, clock = Date.now): Promise<CupProofAdmissionJob> {
   await requireAccountNotDeleting(config, ref.userId)
   const original = await requireJob(config, ref)
@@ -110,4 +112,29 @@ export async function releaseResolvedCupProof(config: ApiConfig, ref: CupProofJo
     // observed ETag so that CAS cannot resurrect the cancelled reservation.
     return job.resolution.kind === 'cancelled' && next === state ? { ...state } : next
   })
+}
+
+
+/** A closed gate proves an unreserved tape can never be admitted. Do not
+ * infer non-admission from a timeout or an infrastructure error. */
+export async function cancelClosedStagedCupProof(config: ApiConfig, ref: CupProofJobRef): Promise<CupProofAdmissionJob | undefined> {
+  const original = await requireJob(config, ref)
+  const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
+  if (!state) return
+  const closure = state.finalization ?? state.committed?.plan.previous
+  if (!closure || closure.revision !== cupProofReservation(original).revision || matchingWriter(state, original)) return
+  const job = await changeCupProofVerification(config, ref, current => {
+    if (current.verification) throw new Error('Unreserved closed Cup proof contains verification state.')
+    return { resolution: { kind: 'cancelled' } }
+  })
+  if (job.resolution?.kind !== 'cancelled') return
+  await releaseResolvedCupProof(config, ref)
+  return job
+}
+
+
+/** Read-only acceptance check: a staged owner row is not a reservation. */
+export async function hasCupProofReservation(config: ApiConfig, job: CupProofAdmissionJob): Promise<boolean> {
+  const state = (await readCupLifecycle(config, job.week, 'Strong'))?.state
+  return !!state && matchingWriter(state, job)
 }
