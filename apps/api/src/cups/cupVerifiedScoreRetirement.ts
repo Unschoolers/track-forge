@@ -20,7 +20,7 @@ type Retirement = ScoreAddress & (
   { readonly kind: typeof UNRANKED_CUP_RETIREMENT } |
   { readonly kind: typeof WITHDRAWN_CUP_RANK; readonly car: CarId; readonly timeMs: number; readonly erased?: true }
 )
-type StoredScore = ScoreAddress & { readonly kind: string; readonly userId?: string; readonly revision?: string;
+export type StoredScore = ScoreAddress & { readonly kind: string; readonly userId?: string; readonly revision?: string;
   readonly erased?: true; readonly projectionId?: string; readonly car?: CarId; readonly timeMs?: number; readonly _etag?: string }
 
 export function verifiedCupScoreAddress(userId: string, week: number): ScoreAddress {
@@ -75,7 +75,7 @@ async function writeRetirement(config: ApiConfig, current: StoredScore | undefin
   }
 }
 
-function nextRetirement(address: ScoreAddress, current: StoredScore | undefined, userId: string,
+export function nextRetirement(address: ScoreAddress, current: StoredScore | undefined, userId: string,
   revision: string, erase: boolean): Retirement | undefined {
   if (current && isRetiredCupScore(current)) {
     if (current.userId !== undefined) throw new Error('Retired Cup score retains an owner.')
