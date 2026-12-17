@@ -5,6 +5,8 @@ import { previewCupPublication } from '../../../src/admin/cups/adminCupPublicati
 import { readDraftCertification } from '../../../src/admin/cups/adminCupCertification.js'
 import { readCupPracticeReceipt } from '../../../src/admin/cups/adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
+import { verifiedCupStorageReady } from '../../../src/cups/weeklyCupManifestStore.js'
+import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../../src/domain/race/cupLeaderboard.js'
 
@@ -13,6 +15,8 @@ vi.mock('../../../src/admin/cups/adminCupPublicationPreview.js', () => ({ previe
 vi.mock('../../../src/admin/cups/adminCupCertification.js', () => ({ readDraftCertification: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPracticeReceipt.js', () => ({ readCupPracticeReceipt: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublication.js', () => ({ publishCupDraft: vi.fn(), cancelScheduledCup: vi.fn() }))
+
+vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ renamePublishedCup: vi.fn(), verifiedCupStorageReady: vi.fn() }))
 
 const config = {} as ApiConfig
 const draft = { id: 'a'.repeat(64) } as CupDraft
@@ -69,4 +73,12 @@ it('makes a practiced future draft publishable for GitHub-only distribution', as
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: true, practiceRecorded: true,
     releasePolicy: { github: policy.github, play: null } })
+})
+
+it('reports storage incompatibility independently of private certificates', async () => {
+  const verified = { ...preview, configuration: { ...preview.configuration, snapshot: { ...snapshot, scoring: VERIFIED_CUP_SCORING } } }
+  vi.mocked(previewCupPublication).mockResolvedValue(verified)
+  vi.mocked(verifiedCupStorageReady).mockResolvedValue(false)
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: false, publicationAvailable: false, certification })
+  expect(verifiedCupStorageReady).toHaveBeenCalledWith(config, snapshot.week)
 })
