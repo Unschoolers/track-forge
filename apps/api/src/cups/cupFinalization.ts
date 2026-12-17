@@ -26,7 +26,7 @@ export async function finalizeVerifiedCup(config: ApiConfig, week: number, revis
     if (current.committed) {
       if (current.committed.plan.previous.revision !== revision ||
           current.committed.plan.previous.endsAt !== identity.endsAt ||
-          current.committed.frozenTimes === undefined) throw new Error('Invalid committed Cup closure.')
+          (current.committed.frozenTimes === undefined && !current.committed.verifiedPending)) throw new Error('Invalid committed Cup closure.')
       return current
     }
     return beginCupFinalization(reapUnstartedCupWriters(current, now), identity, now)
@@ -35,9 +35,11 @@ export async function finalizeVerifiedCup(config: ApiConfig, week: number, revis
   if (frozen !== undefined) return frozen
   if (state.writers.some(writer => writer.week === week)) throw new CupFinalizingError()
   const observed = await readCupLifecycle(config, week, 'Strong')
-  if (!observed?.state.finalization || observed.state.writers.some(writer => writer.week === week))
+  if (!observed || (!observed.state.finalization && !observed.state.committed?.verifiedPending && observed.state.committed?.frozenTimes === undefined) ||
+      observed.state.writers.some(writer => writer.week === week))
     throw new CupFinalizingError()
-  if (observed.state.finalization.frozenTimes !== undefined) return observed.state.finalization.frozenTimes
+  const saved = observed.state.finalization?.frozenTimes ?? observed.state.committed?.frozenTimes
+  if (saved !== undefined) return saved
   const times = await freezeCupStandings(config, week, car)
   return commitCupFinalizationSnapshot(config, observed, identity, times)
 }
