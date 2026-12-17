@@ -1,4 +1,6 @@
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { HttpError } from '../http/httpError.js'
+import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cupWeekPartition } from './historicalCupManifest.js'
 
 // Immutable storage epoch, not a feature flag or a date-based runtime toggle.
@@ -13,4 +15,10 @@ export function usesCupPartition(week: number): boolean {
 export function cupPartitionId(week: number): string {
   if (!usesCupPartition(week)) throw new Error('Historical Cup belongs to legacy storage.')
   return cupWeekPartition(week)
+}
+
+/** Phase 1 has no competitive storage adapter for the new epoch yet. */
+export function requireLegacyCupCompetition(week: number): void {
+  if (usesCupPartition(week))
+    throw new HttpError(HTTP_STATUS.conflict, 'This Cup is awaiting the dedicated storage cutover.')
 }
