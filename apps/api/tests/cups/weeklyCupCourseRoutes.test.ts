@@ -6,7 +6,14 @@ import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 import { readRemoteCupCourse } from '../../src/cups/weeklyCupCourseStore.js'
 import { weeklyCupCourseHandler } from '../../src/cups/weeklyCupCourseRoutes.js'
 import { HttpError } from '../../src/http/http.js'
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
+import { activeCupWeek, effectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 
+vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../src/cups/cupEffectiveSchedule.js')>()
+  return { ...actual, activeCupWeek: vi.fn(actual.activeCupWeek), effectiveCupWindow: vi.fn(actual.effectiveCupWindow) }
+})
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
@@ -56,4 +63,25 @@ it('does not disclose future or unauthenticated courses', async () => {
 it('reports an incomplete published manifest as a server error', async () => {
   vi.mocked(readRemoteCupCourse).mockResolvedValueOnce(undefined)
   expect((await weeklyCupCourseHandler(request(), context)).status).toBe(503)
+})
+
+it('authorizes only the selected verified new-epoch course and refuses unpublished or mismatched revisions', async () => {
+  const next = FIRST_PARTITIONED_CUP_WEEK
+  const selected = { ...manifest, userId: `weekly-cup:${next}`,
+    snapshot: { ...weeklyCup(next), scoring: VERIFIED_CUP_SCORING, trackIds: [trackId] } }
+  const window = { startsAt: Date.parse('2026-12-21T00:00:00Z'), endsAt: Date.parse('2026-12-28T00:00:00Z') }
+  vi.setSystemTime(window.startsAt)
+  vi.mocked(activeCupWeek).mockResolvedValue(next)
+  vi.mocked(effectiveCupWindow).mockResolvedValue(window)
+  vi.mocked(readCupManifest).mockResolvedValue(selected)
+  const nextRequest = request({ week: String(next) })
+  expect(await weeklyCupCourseHandler(nextRequest, context)).toMatchObject({ status: 200, jsonBody: course })
+  expect(readCupManifest).toHaveBeenCalledWith(expect.anything(), next)
+  vi.mocked(readRemoteCupCourse).mockClear()
+  vi.mocked(readCupManifest).mockResolvedValueOnce(undefined)
+  expect((await weeklyCupCourseHandler(nextRequest, context)).status).toBe(404)
+  vi.mocked(readCupManifest).mockResolvedValueOnce({ ...selected, snapshot: { ...selected.snapshot, scoring: undefined } })
+  expect((await weeklyCupCourseHandler(nextRequest, context)).status).toBe(409)
+  expect((await weeklyCupCourseHandler(request({ week: String(next), revision: 'd'.repeat(64) }), context)).status).toBe(404)
+  expect(readRemoteCupCourse).not.toHaveBeenCalled()
 })
