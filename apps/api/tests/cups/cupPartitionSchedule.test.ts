@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { admitPartitionedCupProof } from '../../src/cups/cupPartitionAdmission.js'
+import { admitPartitionedCupProof, issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
 import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
 import { finalizePartitionedCup } from '../../src/cups/cupPartitionClosure.js'
 import { participantWrite, participantId } from '../../src/cups/cupPartitionParticipant.js'
@@ -9,7 +9,9 @@ import { cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { processPartitionedCupProof } from '../../src/cups/cupPartitionProof.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
-import type { RaceProofSession } from '../../src/verification/replayVerification.js'
+import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
+import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
+import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -40,6 +42,10 @@ vi.mock('../../src/auth/playerNames.js', async importOriginal => ({
 vi.mock('../../src/verification/replayVerification.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/verification/replayVerification.js')>(),
   physicsVersion: vi.fn(async () => 'a'.repeat(64)),
+  createRaceProofSession: async (userId: string, trackId: string, revision: string, race: Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup'>, now: number): Promise<RaceProofSession> => ({
+    sessionId: randomUUID(), userId, trackId, revision, physicsVersion: 'a'.repeat(64), issuedAt: now, expiresAt: now + 900_000,
+    setup: { ...race, seed: 1 },
+  }),
 }))
 vi.mock('../../src/cups/weeklyCupCourseStore.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/cups/weeklyCupCourseStore.js')>(),
@@ -197,4 +203,54 @@ it('isolates two participants, replays an accepted tape after cutoff and freezes
   expect(query.mock.calls[0]?.[1]).toMatchObject({ partitionKey: cupId, sessionToken: expect.any(String) })
   await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt + 1)).resolves.toEqual([])
   expect(query).toHaveBeenCalledOnce()
+})
+
+function verifiedResult(request: ReplayWorkerRequest, micros: number): VerifiedProof {
+  const { session, receivedAt, raw, userId } = request
+  return { userId, sessionId: session.sessionId, finishedAt: receivedAt, timeMicros: micros,
+    proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls),
+    category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
+      car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
+      build: 'stock', direction: 'forward', routeKind: 'circuit' },
+    frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
+      { t: micros / 1_000_000, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+}
+
+async function finishRound(userId: string, micros: number, time: number) {
+  const ref = { week, userId }
+  const issued = await issuePartitionedCupRound(config, ref, () => time)
+  const { sessionId } = requireFixture(issued.session)
+  const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const job = await admitPartitionedCupProof(config, { ...ref, sessionId, raw }, () => time + 1000)
+  const proofRef = { ...ref, jobId: job.id }
+  await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => verifiedResult(request, micros))
+  return { proofRef, issued }
+}
+
+it('commits best, terminal proof and one completion intent together; restarts improve monotonically and closure freezes ties', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10_000
+  const first = await finishRound('111', 200_000, time)
+  const completed = await commitPartitionedCupOutcome(config, first.proofRef)
+  const best = verifiedCupScoreAddress('111', week)
+  expect(rows.get(best.id)).toMatchObject({ timeMs: 200 })
+  expect(rows.get(first.proofRef.jobId)).toMatchObject({ resolution: { kind: 'projected' } })
+  const intent = () => [...rows.values()].filter(row => row.kind === 'cup-completion-intent' && row.userId === '111')
+  expect(intent()).toHaveLength(1)
+  await commitPartitionedCupOutcome(config, first.proofRef)
+  expect(intent()).toHaveLength(1)
+  await restartPartitionedCup(config, first.proofRef, completed.attempt.id, () => time + 4000)
+  const improved = await finishRound('111', 100_000, time + 5000)
+  const restarted = await commitPartitionedCupOutcome(config, improved.proofRef)
+  expect(rows.get(best.id)).toMatchObject({ timeMs: 100 })
+  expect(intent()).toHaveLength(1)
+  await restartPartitionedCup(config, first.proofRef, restarted.attempt.id, () => time + 8000)
+  const slower = await finishRound('111', 300_000, time + 9000)
+  await commitPartitionedCupOutcome(config, slower.proofRef)
+  expect(rows.get(best.id)).toMatchObject({ timeMs: 100 })
+  const other = await finishRound('222', 100_000, time)
+  await commitPartitionedCupOutcome(config, other.proofRef)
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([100, 100])
+  await withdrawPartitionedCup(config, other.proofRef)
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt + 1)).resolves.toEqual([100, 100])
 })
