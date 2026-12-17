@@ -184,7 +184,8 @@ export class OfficialCupFlow {
     return true
   }
   private async advance(run: Run, retry: boolean): Promise<void> {
-    if (!this.current(run)) { if (this.run === run) this.leave('Verified Cup account changed.'); return }
+    if (this.run !== run) return
+    if (!this.current(run)) { this.leave('Verified Cup account changed.'); return }
     if (run.busy || this.state.overlay.type !== 'results') return
     run.busy = true
     try {

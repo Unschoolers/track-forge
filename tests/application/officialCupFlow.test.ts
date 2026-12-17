@@ -111,7 +111,7 @@ it('does not accept a late proof response after the signed-in account changes', 
   const f = await fixture()
   await f.start()
   f.finish()
-  let release = () => { throw new Error('Submission did not start.') }
+  let release: () => void = () => { throw new Error('Submission did not start.') }
   const wait = new Promise<void>(resolve => { release = resolve })
   f.request.mockImplementationOnce(async () => {
     await wait

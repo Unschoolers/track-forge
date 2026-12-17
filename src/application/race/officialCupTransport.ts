@@ -41,7 +41,12 @@ export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupCo
     roundTimesMs: row.roundTimesMs, remainingSessions: row.remainingSessions, session: row.session }
 }
 
-export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession) {
+type OfficialSubmission = { readonly attempt: OfficialAttempt } & (
+  { readonly status: 'pending' | 'cancelled' | 'rejected' } |
+  { readonly status: 'verified'; readonly timeMs: number }
+)
+
+export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession): OfficialSubmission {
   const attempt = decodeOfficialAttempt(value, configuration)
   const cup = ticket.setup.cup
   if (!attempt || !cup || attempt.attemptId !== cup.attemptId)
