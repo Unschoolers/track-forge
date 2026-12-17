@@ -129,3 +129,10 @@ export async function cancelClosedStagedCupProof(config: ApiConfig, ref: CupProo
   await releaseResolvedCupProof(config, ref)
   return job
 }
+
+
+/** Read-only acceptance check: a staged owner row is not a reservation. */
+export async function hasCupProofReservation(config: ApiConfig, job: CupProofAdmissionJob): Promise<boolean> {
+  const state = (await readCupLifecycle(config, job.week, 'Strong'))?.state
+  return !!state && matchingWriter(state, job)
+}
