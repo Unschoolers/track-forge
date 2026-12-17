@@ -9,6 +9,7 @@ import { HttpError } from '../../http/http.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { cupAdvanceReleasePolicy } from '../../cups/cupPublicationRelease.js'
 import { readCalendarAdjustments } from '../../cups/cupEffectiveSchedule.js'
+import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
 
 async function unadjustedAdvanceWeek(config: ApiConfig, now: number): Promise<number> {
@@ -23,6 +24,7 @@ async function unadjustedAdvanceWeek(config: ApiConfig, now: number): Promise<nu
  * fence both selections; this preview is not permission to change the schedule. */
 export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
   const week = await unadjustedAdvanceWeek(config, now)
+  requireLegacyCupCompetition(week + 7)
   const lifecycle = await readCupLifecycle(config, week)
   if (lifecycle?.state.committed || lifecycle?.state.advanceToken) throw new HttpError(HTTP_STATUS.conflict, 'This Cup has already advanced or an advance is in progress.')
   const [current, next] = await Promise.all([readCupManifest(config, week), readCupManifest(config, week + 7)])

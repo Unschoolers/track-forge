@@ -9,6 +9,7 @@ import { sameCupProofReservation, type CupClosingIdentity } from '../../../../sr
 import { changeCupLifecycleChecked, readCupLifecycle } from './cupLifecycleStore.js'
 import { changeCupProofVerification, cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
+import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 
 function conflict(message: string): never {
@@ -61,6 +62,7 @@ async function reserveJob(config: ApiConfig, original: CupProofAdmissionJob, sta
   // terminal projection and removal must not recreate the reservation.
   const job = await sameJob(config, original)
   if (job.resolution || matchingWriter(state, job)) return state
+  requireLegacyCupCompetition(job.week)
   await requireAccountNotDeleting(config, job.userId)
   if (await cosmosPublicContentSafety(config).suspended(creatorSafetyKey(job.userId)))
     throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')

@@ -16,7 +16,7 @@ vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ createFutureCupM
 
 const config = {} as ApiConfig
 const tracks = ['one', 'two', 'three'].map(content => ({ content, name: content, revision: digest(content) }))
-const definition: CupDraft['definition'] = { kind: 'special', date: '2027-01-04', car: 'green', title: 'Winter Cup',
+const definition: CupDraft['definition'] = { kind: 'special', date: '2026-12-14', car: 'green', title: 'Winter Cup',
   id: 'winter', trackIds: [`official-event-${digest('one')}`, `official-event-${digest('two')}`, `official-event-${digest('three')}`] }
 const draft: CupDraft = { id: cupDraftRevision(definition, tracks), userId: 'admin-cup-drafts-v1',
   kind: 'admin-cup-draft', state: 'draft', definition, tracks, createdAt: 0, ttl: -1 }

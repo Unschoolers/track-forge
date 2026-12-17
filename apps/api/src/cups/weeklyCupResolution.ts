@@ -4,11 +4,13 @@ import { CUP_SNAPSHOT_VERSION, isVerifiedCup, type WeeklyCupConfiguration } from
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
+import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import { HttpError } from '../http/http.js'
 
 /** Only genuinely missing manifests may fall back during the legacy rollout.
  * A storage failure or invalid stored snapshot is never a bundled fallback. */
 export async function resolveCupConfiguration(config: ApiConfig, week: number): Promise<WeeklyCupConfiguration> {
+  requireLegacyCupCompetition(week)
   const manifest = await readCupManifest(config, week)
   if (manifest) {
     const bundled = manifest.admission === 'closed' && manifest.revision === cupSnapshotRevision(weeklyCup(week))
@@ -30,6 +32,7 @@ export function cupConfigurationResolver(configuration: WeeklyCupConfiguration |
 }
 
 export function requireLegacyCupPublication(configuration: WeeklyCupConfiguration | undefined): void {
+  if (configuration) requireLegacyCupCompetition(configuration.snapshot.week)
   if (isVerifiedCup(configuration?.snapshot))
     throw new HttpError(HTTP_STATUS.upgradeRequired, 'This Cup requires server-verified race proofs.')
 }

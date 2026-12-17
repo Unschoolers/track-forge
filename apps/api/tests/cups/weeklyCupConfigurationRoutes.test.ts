@@ -62,7 +62,7 @@ it('requires game authentication, valid origin and read-only methods', async () 
 })
 
 it('returns the advanced Cup on the current route without changing either original revision', async () => {
-  const week = WEEKLY_CUP_START + 14
+  const week = WEEKLY_CUP_START + 7
   const current = historicalCupManifest(week), next = historicalCupManifest(week + 7)
   const cutoff = current.snapshot.startsAt + 1000
   const plan = requireFixture(planEarlyCupAdvance(current, next, cutoff))

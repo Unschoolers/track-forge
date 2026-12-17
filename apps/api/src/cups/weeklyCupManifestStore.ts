@@ -8,6 +8,7 @@ import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest, type Hist
 import { HttpError } from '../http/http.js'
 import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
 import { requireCupVerifiedRelease } from './cupPublicationRelease.js'
+import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
 import { withCupScheduleWriter } from './cupScoreWriter.js'
 
 type Admission = 'open' | 'locked' | 'closed'
@@ -45,6 +46,7 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
 
 /** Probe the actual account capability rather than silently weakening settlement reads. */
 export async function verifiedCupStorageReady(config: ApiConfig, week: number): Promise<boolean> {
+  if (usesCupPartition(week)) return false
   try {
     await readCupManifest(config, week, 'Strong')
     return true
@@ -57,6 +59,7 @@ export async function verifiedCupStorageReady(config: ApiConfig, week: number): 
 }
 
 export async function requireVerifiedCupStorage(config: ApiConfig, week: number): Promise<void> {
+  requireLegacyCupCompetition(week)
   if (!await verifiedCupStorageReady(config, week))
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup scoring requires Strong Cosmos consistency. Publication is blocked.')
 }
@@ -92,6 +95,7 @@ export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSn
 
 async function createFutureManifest(config: ApiConfig, snapshot: CupSnapshot, now: number, certified: boolean): Promise<CupManifest> {
   const manifest = openManifest(snapshot, certified)
+  requireLegacyCupCompetition(manifest.snapshot.week)
   if (manifest.snapshot.startsAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Only future Cups can be initialized.')
   return withCupScheduleWriter(config, manifest.snapshot.week, async write => {
     if (await isAdvancedSelection(config, manifest.snapshot.week))
@@ -106,6 +110,7 @@ async function createFutureManifest(config: ApiConfig, snapshot: CupSnapshot, no
 /** Archive a completed bundled week without opening admission or modifying existing history. */
 export async function archiveClosedLegacyCup(config: ApiConfig, week: number, now: number): Promise<CupManifest> {
   if (!isWeeklyCupId(week) || week >= weeklyCupId(now)) throw new HttpError(HTTP_STATUS.conflict, 'Only closed legacy Cups can be archived.')
+  requireLegacyCupCompetition(week)
   const existing = await readCupManifest(config, week)
   if (existing) return existing
   const manifest = historicalCupManifest(week)
@@ -139,6 +144,7 @@ export async function replaceOpenCupManifest(config: ApiConfig, revision: string
 
 async function replaceOpenManifest(config: ApiConfig, revision: string, snapshot: CupSnapshot, now: number, certified: boolean): Promise<CupManifest> {
   const next = openManifest(snapshot, certified)
+  requireLegacyCupCompetition(next.snapshot.week)
   if (certified && next.snapshot.startsAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Only future verified Cups may be scheduled.')
   const previous = await requireRevision(config, next.snapshot.week, revision)
   if (isVerifiedCup(previous.snapshot) || previous.admission !== 'open' || previous.snapshot.endsAt <= now)
@@ -157,6 +163,7 @@ async function replaceOpenManifest(config: ApiConfig, revision: string, snapshot
 /** Call before accepting a result, after validating the exact event revision.
  * A failed downstream score write may conservatively leave the Cup locked. */
 export async function lockCupForResult(config: ApiConfig, week: number, revision: string, now: number): Promise<void> {
+  requireLegacyCupCompetition(week)
   if (week !== await activeCupWeek(config, now)) throw new HttpError(HTTP_STATUS.conflict, 'This Cup is not active.')
   const row = await requireRevision(config, week, revision)
   if (row.admission === 'locked') return
@@ -172,6 +179,7 @@ export async function renamePublishedCup(config: ApiConfig, body: Record<string,
   if (!isWeeklyCupId(week) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
       typeof expectedTitle !== 'string' || !validCupDisplayTitle(title))
     throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the existing title, exact Cup revision and new title (1–80 characters).')
+  requireLegacyCupCompetition(week)
   const previous = await requireRevision(config, week, revision)
   if (cupDisplayTitle(previous) !== expectedTitle) throw new HttpError(HTTP_STATUS.conflict, 'Cup title changed. Refresh the calendar.')
   if (title === expectedTitle) return previous

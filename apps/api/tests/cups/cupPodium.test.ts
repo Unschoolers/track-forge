@@ -1,3 +1,4 @@
+import { resolveCupConfiguration } from '../../src/cups/weeklyCupResolution.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -19,6 +20,11 @@ vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/progression/repository.js', () => ({ changeProgress: vi.fn() }))
 vi.mock('../../src/progression/progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn(), grantVintageSkin: vi.fn() }))
+vi.mock('../../src/cups/weeklyCupResolution.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../src/cups/weeklyCupResolution.js')>()
+  return { ...actual, resolveCupConfiguration: vi.fn(actual.resolveCupConfiguration) }
+})
+
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const week = PODIUM_CUP_START
 const close = weeklyCup(week).endsAt + 300000
@@ -272,7 +278,17 @@ it('settles a newer closed Cup while an older score mutation is still unresolved
   expect(await reconcilePodiumCandidates(config, owner, now)).toEqual({ recovered: 0, finalizingWeeks: [], more: false })
 })
 
+// These two pagination scenarios require 26 synthetic closed weeks, more than
+// existed before the cutover. Supply their historical selections explicitly;
+// all other tests still exercise the real resolution and admission boundary.
+function syntheticHistoricalSelections() {
+  vi.mocked(resolveCupConfiguration).mockImplementation(async (_config, id) => ({
+    schemaVersion: 1, source: 'bundled', snapshot: weeklyCup(id), revision: cupSnapshotRevision(weeklyCup(id)),
+  }))
+}
+
 it('bounds settlement work to 25 candidates and explicitly reports remaining work', async () => {
+  syntheticHistoricalSelections()
   const owner = 'many-cups'
   for (let index = 0; index < 26; index++) {
     await registerPodiumCandidate(config, owner, week + index * 7, 'normal')
@@ -285,6 +301,7 @@ it('bounds settlement work to 25 candidates and explicitly reports remaining wor
 
 
 it('rotates 25 blocked candidates so a newer eligible reward is not starved', async () => {
+  syntheticHistoricalSelections()
   const owner = 'returning-player'
   const newest = week + 25 * 7
   for (let offset = 0; offset <= 25; offset++) await registerPodiumCandidate(config, owner, week + offset * 7, 'normal')

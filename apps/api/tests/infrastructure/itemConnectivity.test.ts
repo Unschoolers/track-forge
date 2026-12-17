@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { exerciseItemLifecycle } from '../../src/infrastructure/itemConnectivity.js'
+import { exerciseItemLifecycle, itemConnectivityContainers, validCupIndexing } from '../../src/infrastructure/itemConnectivity.js'
 
 function fixture() {
   type Store = Parameters<typeof exerciseItemLifecycle>[0]
@@ -60,4 +60,44 @@ it('preserves both operation and cleanup failures', async () => {
     errors: [expect.objectContaining({ message: 'read failed' }),
       expect.objectContaining({ cause: expect.objectContaining({ message: 'delete failed' }) })],
   })
+})
+
+it('requires the cups probe independently of the existing sessions setting', () => {
+  vi.stubEnv('TRACKFORGE_SESSIONS_ENABLED', 'false')
+  try {
+    expect(itemConnectivityContainers()).toEqual(['players', 'tracks', 'records', 'ghosts', 'inbox', 'cups'])
+    vi.stubEnv('TRACKFORGE_SESSIONS_ENABLED', 'true')
+    expect(itemConnectivityContainers()).toEqual(['players', 'tracks', 'records', 'ghosts', 'sessions', 'inbox', 'cups'])
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+it('rejects absent, disabled or non-consistent Cup indexing', () => {
+  expect(validCupIndexing(undefined)).toBe(false)
+  expect(validCupIndexing({ automatic: false, indexingMode: 'consistent' })).toBe(false)
+  expect(validCupIndexing({ automatic: true, indexingMode: 'none' })).toBe(false)
+  expect(validCupIndexing({ automatic: true, indexingMode: 'consistent' })).toBe(true)
+})
+
+it('verifies stale conditional batch deletes are rejected and current deletes succeed', async () => {
+  const { store, remaining } = fixture()
+  const conditionalRemove = vi.fn(async (id: string, userId: string, etag: string) => {
+    if (remaining()?._etag !== etag) return false
+    await store.remove(id, userId)
+    return true
+  })
+  await exerciseItemLifecycle({ ...store, conditionalRemove })
+  expect(conditionalRemove).toHaveBeenCalledTimes(2)
+  expect(remaining()).toBeNull()
+})
+
+it('fails the deployment probe when the service ignores the conditional delete ETag', async () => {
+  const { store, remaining } = fixture()
+  const conditionalRemove = vi.fn(async (id: string, userId: string) => {
+    await store.remove(id, userId)
+    return true
+  })
+  await expect(exerciseItemLifecycle({ ...store, conditionalRemove })).rejects.toThrow('stale delete ETag')
+  expect(remaining()).toBeNull()
 })

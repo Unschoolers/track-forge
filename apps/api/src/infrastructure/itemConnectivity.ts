@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
-import { isNotFoundError } from './cosmosErrors.js'
+import { conditionalBatchDelete } from './conditionalBatchDelete.js'
+import { isNotFoundError, isPreconditionFailedError } from './cosmosErrors.js'
 
 interface ProbeDocument {
   readonly id: string
@@ -14,6 +15,19 @@ interface ProbeStore {
   read(id: string, userId: string): Promise<(ProbeDocument & { _etag: string }) | null>
   replace(document: ProbeDocument, etag: string): Promise<void>
   remove(id: string, userId: string): Promise<void>
+  conditionalRemove?(id: string, userId: string, etag: string): Promise<boolean>
+}
+
+async function verifyConditionalDeletion(store: ProbeStore, id: string, userId: string, previous: string, current: string): Promise<void> {
+  if (!store.conditionalRemove) return
+  if (await store.conditionalRemove(id, userId, previous))
+    throw new Error('Synthetic batch accepted a stale delete ETag.')
+  const row = await store.read(id, userId)
+  if (row?.id !== id || row.userId !== userId || row.kind !== 'diagnostic-item' || row.value !== 2 || row._etag !== current)
+    throw new Error('Synthetic diagnostic item mismatch.')
+  if (!await store.conditionalRemove(id, userId, current))
+    throw new Error('Synthetic batch rejected the current delete ETag.')
+  if (await store.read(id, userId)) throw new Error('Synthetic batch deletion was not confirmed.')
 }
 
 /** Never operates on a Google subject or a progress document. Generated
@@ -35,6 +49,8 @@ export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
     await store.replace({ ...original, value: 2 }, first._etag)
     const second = validate(await store.read(id, userId), 2)
     if (first._etag === second._etag) throw new Error('Synthetic diagnostic ETag did not change.')
+    await verifyConditionalDeletion(store, id, userId, first._etag, second._etag)
+
   } catch (error) {
     failures.push(error)
   }
@@ -51,21 +67,52 @@ export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
   if (failures.length === 1) throw failures[0]
 }
 
-export function itemConnectivityContainers() {
-  return ['players', 'tracks', 'records', 'ghosts', ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? ['sessions'] : []), 'inbox']
+function probeContainers() {
+  const sessions = process.env.TRACKFORGE_SESSIONS_ENABLED === 'true'
+  return [
+    ['players', 'userId'], ['tracks', 'trackId'], ['records', 'leaderboardId'], ['ghosts', 'ghostId'],
+    ...(sessions ? [['sessions', 'id']] as const : []), ['inbox', 'userId'], ['cups', 'cupId'],
+  ] as const
 }
+
+export function itemConnectivityContainers() {
+  return probeContainers().map(([name]) => name)
+}
+
+export function validCupIndexing(policy: { readonly automatic?: boolean; readonly indexingMode?: string } | undefined): boolean {
+  return policy?.automatic === true && policy.indexingMode?.toLowerCase() === 'consistent'
+}
+
+function requiresItemTtl(name: string): boolean {
+  return name === 'sessions' || name === 'inbox' || name === 'cups'
+}
+
+async function conditionalProbeRemove(container: ReturnType<typeof cosmosContainer>, id: string, partition: string, etag: string): Promise<boolean> {
+  try {
+    const response = await container.items.batch([conditionalBatchDelete(id, etag)], partition)
+    const status = response.result?.[0]?.statusCode
+    if (status === 412) return false
+    if (status === 204 || status === 200) return true
+    throw new Error('Synthetic conditional batch returned an unexpected status.')
+  } catch (error) {
+    if (isPreconditionFailedError(error)) return false
+    throw error
+  }
+}
+
 export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
-  const containers = [['players', 'userId'], ['tracks', 'trackId'], ['records', 'leaderboardId'], ['ghosts', 'ghostId'], ['inbox', 'userId']] as const
-  const enabled = process.env.TRACKFORGE_SESSIONS_ENABLED === 'true'
-  for (const [name, partitionKey] of [...containers, ...(enabled ? [['sessions', 'id']] as const : [])]) {
+  for (const [name, partitionKey] of probeContainers()) {
     const container = cosmosContainer(config, name)
     const { resource } = await container.read()
-    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== `/${partitionKey}` || ((name === 'sessions' || name === 'inbox') && resource.defaultTtl !== -1)) {
+    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== `/${partitionKey}` || (requiresItemTtl(name) && resource.defaultTtl !== -1)) {
       throw new Error(`Unexpected Cosmos container configuration: ${name}`)
+    }
+    if (name === 'cups' && !validCupIndexing(resource.indexingPolicy)) {
+      throw new Error('Unexpected Cosmos cups indexing policy: consistent automatic indexing required.')
     }
     const item = (id: string, userId: string) => container.item(partitionKey === 'id' ? userId : id, userId)
     const documentBody = (document: ProbeDocument) => ({ ...document, [partitionKey]: document.userId,
-      ...(name === 'sessions' || name === 'inbox' ? { ttl: 600 } : {}) })
+      ...(requiresItemTtl(name) ? { ttl: 600 } : {}) })
     try {
       await exerciseItemLifecycle({
     async create(document) { await container.items.create(documentBody(document)) },
@@ -82,6 +129,9 @@ export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
       })
     },
     async remove(id, userId) { await item(id, userId).delete() },
+    ...((name === 'cups' || name === 'inbox') ? {
+      conditionalRemove: (id: string, userId: string, etag: string) => conditionalProbeRemove(container, id, userId, etag),
+    } : {}),
       })
     } catch (error) { throw new Error(`Cosmos item lifecycle failed for ${name}: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error }) }
   }

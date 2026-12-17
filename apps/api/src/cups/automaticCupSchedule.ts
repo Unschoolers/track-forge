@@ -5,6 +5,7 @@ import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { createFutureCupManifest, readCupManifest, type CupManifest } from './weeklyCupManifestStore.js'
 import { HttpError } from '../http/http.js'
 import { requireCupPublicationRelease } from './cupPublicationRelease.js'
+import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
 
 const ROLLOVER_BUFFER_MS = 5 * 60_000
@@ -12,6 +13,7 @@ const ROLLOVER_BUFFER_MS = 5 * 60_000
 /** Create only: a competing owner or scheduler may win, but its selection
  * must never be overwritten. Storage and validation failures propagate. */
 async function ensureFutureCup(config: ApiConfig, week: number, now: number): Promise<CupManifest> {
+  requireLegacyCupCompetition(week)
   const existing = await readCupManifest(config, week)
   if (existing) return existing
   const snapshot = weeklyCup(week)
@@ -44,11 +46,12 @@ export async function initializeAutomaticCup(config: ApiConfig, body: Record<str
 export async function maintainAutomaticCups(config: ApiConfig, clock = Date.now): Promise<number> {
   const now = clock()
   const current = await activeCupWeek(config, now)
-  if (!isWeeklyCupId(current)) return 0
+  if (!isWeeklyCupId(current) || usesCupPartition(current + 7)) return 0
   const [active, next] = await Promise.all([readCupManifest(config, current), readCupManifest(config, current + 7)])
   if ((!active || active.admission === 'closed') && (!next || next.admission === 'closed')) return 0
   let ensured = 0
   for (const week of [current + 7, current + 14]) {
+    if (usesCupPartition(week)) continue
     const time = clock()
     if (week * 86400000 <= time + ROLLOVER_BUFFER_MS) continue
     await ensureFutureCup(config, week, time)

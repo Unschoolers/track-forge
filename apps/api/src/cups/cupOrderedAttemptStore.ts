@@ -1,3 +1,4 @@
+import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -217,6 +218,7 @@ async function stageOrderedProof(config: ApiConfig, input: RoundSubmission, cloc
       requireExistingStagedProof(row, saved, input)
       return ref
     }
+    requireLegacyCupCompetition(input.week)
     const session = row.session
     if (!session || session.sessionId !== input.sessionId) conflict('Cup round session changed.')
     const job = newCupProofAdmission({ attempt: row.attempt, session, raw: input.raw, receivedAt: clock() })

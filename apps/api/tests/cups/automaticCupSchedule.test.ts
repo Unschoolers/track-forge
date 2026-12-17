@@ -1,3 +1,4 @@
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
@@ -14,7 +15,7 @@ vi.mock('@azure/functions', () => ({ app: { timer: vi.fn() } }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ archiveClosedLegacyCup: vi.fn(), createFutureCupManifest: vi.fn(), readCupManifest: vi.fn() }))
 const config = {} as ApiConfig
-const current = WEEKLY_CUP_START + 28
+const current = WEEKLY_CUP_START
 const now = current * 86400000 + 1000
 const next = current + 7
 const forecast = weeklyCup(next)
@@ -132,4 +133,19 @@ it('archives the final legacy gap after rollover and never changes the current o
   expect(archiveClosedLegacyCup).toHaveBeenCalledTimes(1)
   expect(rows.get(firstManaged)).toEqual(selected)
   expect(rows.has(firstManaged + 7)).toBe(false)
+})
+
+it('never initializes or recreates old-store weeks at the partition cutover', async () => {
+  const first = FIRST_PARTITIONED_CUP_WEEK
+  const lastLegacy = first - 7
+  const time = lastLegacy * 86400000 + 1000
+  rows.set(lastLegacy, row(lastLegacy))
+  rows.set(first, row(first))
+  expect(await maintainAutomaticCups(config, () => time)).toBe(0)
+  await expect(initializeAutomaticCup(config, { ...confirmation, week: first,
+    confirmed: cupSnapshotRevision(weeklyCup(first)) }, time)).rejects.toMatchObject({ status: 409 })
+  rows.delete(first)
+  expect(await maintainAutomaticCups(config, () => time)).toBe(0)
+  expect(await maintainAutomaticCups(config, () => first * 86400000)).toBe(0)
+  expect(createFutureCupManifest).not.toHaveBeenCalled()
 })
