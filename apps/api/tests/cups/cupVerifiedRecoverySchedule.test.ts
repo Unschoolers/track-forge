@@ -50,9 +50,10 @@ beforeEach(() => {
   vi.mocked(recoverCupProofs).mockResolvedValue(1)
   vi.mocked(finalizeVerifiedCup).mockResolvedValue([100, 200])
   vi.mocked(cosmosContainer).mockReturnValue({
-    items: { query: (spec: { query: string }) => ({
-      fetchAll: async () => ({ resources: candidates(spec.query.includes('AND IS_DEFINED(c.verifiedRecoveryCheckedAt)')) }),
-    }) },
+    items: { query: (spec: { query: string }, options: { consistencyLevel?: string }) => {
+      if (options.consistencyLevel === 'Strong') throw new Error('Strong reads are invalid on a Session account.')
+      return { fetchAll: async () => ({ resources: candidates(spec.query.includes('AND IS_DEFINED(c.verifiedRecoveryCheckedAt)')) }) }
+    } },
     item: () => ({ replace: async (row: Manifest) => {
       rows.set(row.snapshot.week, { ...row, _etag: 'checked' })
     } }),
@@ -90,6 +91,10 @@ it('processes the active Cup independently and rotates failed closed weeks durab
 it('never finalizes or runs proof recovery for legacy manifests', async () => {
   seed(active, false)
   seed(active - 7, false)
+  vi.mocked(readCupManifest).mockImplementation(async (_config, week, consistency) => {
+    if (consistency === 'Strong') throw new Error('Strong reads are invalid on a Session account.')
+    return rows.get(week)
+  })
   const report = vi.fn()
   await maintainVerifiedCupRecovery(config, report, () => now)
   expect(recoverCupProofs).not.toHaveBeenCalled()

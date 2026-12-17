@@ -68,7 +68,7 @@ export async function pruneVerifiedCupGhosts(config: ApiConfig, now = Date.now()
     query: 'SELECT TOP 1 VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.verifiedClosureComplete = true AND NOT IS_DEFINED(c.verifiedGhostRetentionComplete) AND c.snapshot.endsAt <= @cutoff ORDER BY c.snapshot.week ASC',
     parameters: [{ name: '@kind', value: 'weekly-cup-manifest' }, { name: '@scoring', value: VERIFIED_CUP_SCORING },
       { name: '@cutoff', value: now - RETENTION_MS }],
-  }, { maxItemCount: 1, consistencyLevel: 'Strong' }).fetchAll())
+  }, { maxItemCount: 1 }).fetchAll())
   const week = result.resources[0]
   if (week === undefined) return
   if (!isWeeklyCupId(week)) throw new Error('Invalid verified ghost retention week.')
