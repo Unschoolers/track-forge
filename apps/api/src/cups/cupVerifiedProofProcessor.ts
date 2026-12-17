@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
-import type { ReplayWorkerRequest, VerifiedProof } from '../verification/replayWorker.js'
+import type { ReplayWorkerRequest, VerifiedProof } from '../verification/replayVerifier.js'
 import { physicsVersion } from '../verification/replayVerification.js'
-import { remoteVerifier } from '../verification/remoteVerifier.js'
+import { raceVerifier } from '../verification/raceVerifier.js'
 import { digest } from '../tracks/trackBackup.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -85,5 +85,5 @@ async function frozenCourse(config: ApiConfig, job: CupProofAdmissionJob): Promi
 
 export function createCupVerifiedProofProcessor(config: ApiConfig): CupVerifiedProofProcessor {
   return new CupVerifiedProofProcessor({ config, course: job => frozenCourse(config, job),
-    verify: request => remoteVerifier.verify(request) })
+    verify: request => raceVerifier.verify(request) })
 }
