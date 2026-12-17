@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { cupDisplayTitle, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { VERIFIED_CUP_SCORING, cupDisplayTitle, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 const cup = weeklyCup(WEEKLY_CUP_START + 7)
 
@@ -59,4 +59,22 @@ it('keeps historical revision bytes and binds the exact configured round setting
   expect(decodeCupSnapshot({ ...configured, roundSettings: [] })).toBeUndefined()
   expect(decodeCupSnapshot({ ...configured, roundSettings: [{ ...settings[0], laps: 11 }] })).toBeUndefined()
   expect(decodeCupSnapshot({ ...configured, trackIds: Array.from({ length: 13 }, (_, index) => `official-${index}`) })).toBeUndefined()
+})
+
+
+it('binds verified scoring to a distinct immutable revision and rejects unknown contracts', () => {
+  const verified = { ...cup, scoring: VERIFIED_CUP_SCORING }
+  expect(decodeCupSnapshot(verified)).toEqual(verified)
+  expect(cupSnapshotRevisionPayload(verified)).not.toBe(cupSnapshotRevisionPayload(cup))
+  const settings = [{ laps: 2, lighting: 'day', weather: 'clear' }] as const
+  const configured = { ...verified, trackIds: ['official-one'], roundSettings: settings }
+  expect(decodeCupSnapshot(configured)).toEqual(configured)
+  expect(cupSnapshotRevisionPayload(configured)).not.toBe(cupSnapshotRevisionPayload({ ...configured, scoring: undefined }))
+  expect(cupSnapshotRevisionPayload(configured)).not.toBe(cupSnapshotRevisionPayload({ ...configured, roundSettings: [{ ...settings[0], laps: 3 }] }))
+  for (const scoring of ['legacy-v1', 'verified-v2', null, true, 1]) {
+    expect(decodeCupSnapshot({ ...cup, scoring })).toBeUndefined()
+  }
+  const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: verified }
+  expect(decodeWeeklyCupConfiguration(configuration)).toEqual(configuration)
+  expect(decodeWeeklyCupConfiguration({ ...configuration, source: 'bundled' })).toBeUndefined()
 })
