@@ -1,3 +1,5 @@
+import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
+import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { requireFixture } from '../fixtures/requireFixture'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 // @vitest-environment jsdom
@@ -818,4 +820,46 @@ describe('DomUiHost', () => {
       structure: 'overpass',
     })
   })
+})
+
+it('isolates pending reward history across a Garage account switch', async () => {
+  let account: CloudAccount = { userId: 'account-a', progress: { ledger: newQuestLedger(0), ownedOutfits: [], equippedOutfits: {}, revision: 1, legacyImported: false } }
+  let epoch = 1
+  let resolveOldPaint!: (page: PaintHistoryPage) => void
+  let resolveOldXp!: (history: ProgressionHistory) => void
+  const paintHistory = vi.fn((_before?: number, _signal?: AbortSignal): Promise<PaintHistoryPage> =>
+    account.userId === 'account-a' ? new Promise(resolve => { resolveOldPaint = resolve }) : Promise.resolve({ items: [] }))
+  const progressionHistory = vi.fn((_signal?: AbortSignal): Promise<ProgressionHistory> =>
+    account.userId === 'account-a' ? new Promise(resolve => { resolveOldXp = resolve }) : Promise.resolve({ races: [], cups: [] }))
+  const cloudProgress: CloudProgressPort = {
+    snapshot: () => account, accountEpoch: () => epoch, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
+    equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(), paintHistory, progressionHistory,
+  }
+  const { root, update, host } = setup('home', undefined, undefined, undefined, { cloudProgress })
+  const garage = (outfit: string): AppSnapshot => ({ ...snapshot('home'), overlay: { type: 'garage', returnTo: 'home' },
+    quests: { ledger: newQuestLedger(0), source: 'cloud', error: null, ownedOutfits: [outfit] } })
+  const openHistory = () => {
+    requireFixture(root.querySelector<HTMLButtonElement>('[data-action="garage-paint-tab"]')).click()
+    requireFixture(root.querySelector<HTMLButtonElement>('[data-action="garage-appearance-history"]')).click()
+  }
+  try {
+    update(garage('blue:account-a'))
+    openHistory()
+    expect(root.querySelector('[data-reward-id="outfit:blue:account-a"]')).not.toBeNull()
+    const first = root.querySelector('.garage-modal')
+    account = { ...account, userId: 'account-b' }
+    epoch++
+    update(garage('red:account-b'))
+    expect(root.querySelector('.garage-modal')).not.toBe(first)
+    expect(paintHistory.mock.calls[0]?.[1]?.aborted).toBe(true)
+    expect(progressionHistory.mock.calls[0]?.[0]?.aborted).toBe(true)
+    openHistory()
+    resolveOldPaint({ items: [{ id: 'paint:account-a', sequence: 1, timestamp: 500, kind: 'paint-transaction', schemaVersion: 1,
+      economyVersion: 1, type: 'inbox-gift', sourceId: 'gift:a', delta: { silver: 7 } }] })
+    resolveOldXp({ races: [{ raceId: '00000000-0000-0000-0000-000000000001', xp: 777, newStars: 1 }], cups: [] })
+    await vi.waitFor(() => expect(root.querySelector('[data-reward-id="outfit:red:account-b"]')).not.toBeNull())
+    expect(root.querySelector('[data-reward-id="outfit:blue:account-a"]')).toBeNull()
+    expect(root.querySelector('[data-transaction-id="paint:account-a"]')).toBeNull()
+    expect(root.textContent).not.toContain('+777 XP')
+  } finally { host.destroy() }
 })
