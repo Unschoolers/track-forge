@@ -1,7 +1,7 @@
 import { isDigest, object, personalHash } from '@/application/progression/cloudProgressWire'
 import { decodeReplaySetup } from '@/domain/race/replayContract'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
-import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { MAX_VERIFIED_CUP_RESTARTS, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { validCupName } from '@/domain/race/cupLeaderboard'
@@ -16,6 +16,8 @@ export interface OfficialAttempt {
   readonly status: Status
   readonly roundTimesMs: readonly number[]
   readonly remainingSessions: number
+  readonly remainingRestarts: number
+  readonly roundRestartRequired: boolean
   readonly session: unknown
 }
 
@@ -27,6 +29,15 @@ function validTimes(value: unknown, count: number): value is number[] {
   return Array.isArray(value) && value.length <= count && value.every(time => Number.isSafeInteger(time) && time > 0 && time <= 300_000)
 }
 
+function validRestartAllowance(row: Record<string, unknown>): row is Record<string, unknown> & { remainingRestarts: number; roundRestartRequired: boolean } {
+  return typeof row.remainingRestarts === 'number' && Number.isSafeInteger(row.remainingRestarts) &&
+    row.remainingRestarts >= 0 && row.remainingRestarts <= MAX_VERIFIED_CUP_RESTARTS && typeof row.roundRestartRequired === 'boolean'
+}
+
+export function officialAttemptSessionId(attempt: OfficialAttempt): string | undefined {
+  return object(attempt.session) && uuid(attempt.session.sessionId) ? attempt.session.sessionId : undefined
+}
+
 export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupConfiguration): OfficialAttempt | null {
   if (!object(value) || value.protocol !== 1) throw new Error('Invalid verified Cup response.')
   if (value.attempt === null) return null
@@ -36,9 +47,10 @@ export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupCo
       !uuid(row.attemptId) || !isDigest(row.physicsVersion) || !isStatus(row.status) ||
       row.roundCount !== cup.trackIds.length || !validTimes(row.roundTimesMs, cup.trackIds.length) ||
       typeof row.remainingSessions !== 'number' || !Number.isSafeInteger(row.remainingSessions) ||
-      row.remainingSessions < 0 || row.remainingSessions > 48) throw new Error('Invalid verified Cup attempt.')
+      row.remainingSessions < 0 || row.remainingSessions > 48 || !validRestartAllowance(row)) throw new Error('Invalid verified Cup attempt.')
   return { attemptId: row.attemptId, physicsVersion: row.physicsVersion, status: row.status,
-    roundTimesMs: row.roundTimesMs, remainingSessions: row.remainingSessions, session: row.session }
+    roundTimesMs: row.roundTimesMs, remainingSessions: row.remainingSessions, remainingRestarts: row.remainingRestarts,
+    roundRestartRequired: row.roundRestartRequired, session: row.session }
 }
 
 type OfficialSubmission = { readonly attempt: OfficialAttempt } & (
