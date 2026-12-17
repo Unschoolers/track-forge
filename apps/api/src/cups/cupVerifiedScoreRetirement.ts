@@ -1,4 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -29,9 +30,10 @@ export function verifiedCupScoreAddress(userId: string, week: number): ScoreAddr
 }
 
 async function readRecord(config: ApiConfig, address: ScoreAddress): Promise<StoredScore | undefined> {
+  const options = await authorityReadOptions(config, 'records', address.leaderboardId)
   try {
     const { resource, statusCode } = await withCosmosRetry(() => cosmosContainer(config, 'records')
-      .item(address.id, address.leaderboardId).read<StoredScore>({ consistencyLevel: 'Strong' }))
+      .item(address.id, address.leaderboardId).read<StoredScore>({ ...options }))
     if (statusCode === 404 && resource === undefined) return
     if (!resource?._etag || resource.id !== address.id || resource.leaderboardId !== address.leaderboardId)
       throw new Error('Invalid verified Cup record address.')
