@@ -71,7 +71,7 @@ function validSession(session: RaceProofSession, receivedAt: number, userId: str
     Number.isSafeInteger(receivedAt) && receivedAt >= session.issuedAt && receivedAt < session.expiresAt
 }
 
-function assertJob(job: CupProofAdmissionJob, ref: CupProofJobRef): void {
+export function assertCupProofJob(job: CupProofAdmissionJob, ref: CupProofJobRef): void {
   if (job.id !== ref.jobId || job.userId !== ref.userId || job.kind !== KIND ||
       job.schemaVersion !== 1 || job.ttl !== -1 || !isWeeklyCupId(job.week) ||
       !validSession(job.session, job.receivedAt, ref.userId) ||
@@ -107,7 +107,7 @@ export async function readStoredProof(config: ApiConfig, ref: CupProofJobRef): P
     if (response.statusCode === 404 && response.resource === undefined) return
     const job = response.resource
     if (!job?._etag) throw new Error('Missing Cup proof job resource or ETag.')
-    assertJob(job, ref)
+    assertCupProofJob(job, ref)
     const { id, kind, schemaVersion, ttl, userId, week, session, receivedAt, raw, fingerprint, verification, resolution } = job
     return { etag: job._etag, job: { id, kind, schemaVersion, ttl, userId, week, session, receivedAt, raw, fingerprint,
       ...(verification ? { verification } : {}), ...(resolution ? { resolution } : {}) } }
@@ -165,7 +165,7 @@ export function newCupProofAdmission(input: StageProof): CupProofAdmissionJob {
   authorizeSession(input)
   const job: CupProofAdmissionJob = { id: ref.jobId, kind: KIND, schemaVersion: 1, ttl: -1,
     userId: ref.userId, week: attempt.week, session, receivedAt, raw, fingerprint: digest(raw) }
-  assertJob(job, ref)
+  assertCupProofJob(job, ref)
   if (Buffer.byteLength(JSON.stringify(job), 'utf8') > MAX_JOB_BYTES) throw new Error('Cup proof item exceeds storage budget.')
   return job
 }
@@ -204,7 +204,7 @@ export async function changeCupProofVerification(config: ApiConfig, ref: CupProo
     if (!update) return stored.job
     const { verification: _verification, resolution: _resolution, ...immutable } = stored.job
     const next = { ...immutable, ...update }
-    assertJob(next, ref)
+    assertCupProofJob(next, ref)
     if (Buffer.byteLength(JSON.stringify(next), 'utf8') > MAX_JOB_BYTES) throw new Error('Cup proof item exceeds storage budget.')
     try {
       await withCosmosRetry(() => container.item(ref.jobId, ref.userId).replace(next,
