@@ -9,6 +9,7 @@ import { historicalCupManifest, cupSnapshotRevision } from '../../../src/cups/hi
 import { readCupManifest } from '../../../src/cups/weeklyCupManifestStore.js'
 import { adminCupCalendarHandler } from '../../../src/admin/cups/adminCupCalendarRoutes.js'
 import { HttpError } from '../../../src/http/http.js'
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../../src/cups/cupStorageLocation.js'
 import { readCupLifecycle } from '../../../src/cups/cupLifecycleStore.js'
 import { newCupLifecycle } from '../../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../../src/domain/race/cupEarlyAdvance.js'
@@ -40,7 +41,7 @@ it('shows eight ordered weeks including actual stored admission states instead o
   expect(calendar?.slots).toHaveLength(8)
   expect(calendar?.slots[0]).toMatchObject({ admission: 'legacy', configuration: { snapshot: weeklyCup(week) } })
   expect(calendar?.slots[1]).toMatchObject({ admission: 'open', configuration: { source: 'published', snapshot } })
-  expect(calendar?.slots[2]?.admission).toBe('automatic')
+  expect(calendar?.slots[2]?.admission).toBe('unpublished')
   expect(readCupManifest).toHaveBeenCalledTimes(8)
 })
 it('requires owner authorization and never exposes a write operation', async () => {
@@ -82,4 +83,23 @@ it('shows verified admission without allowing cancellation back to legacy scorin
   const slot = decodeAdminCupCalendar(result.jsonBody)?.slots[1]
   expect(slot?.verification).toEqual({ pending: 0, closure: 'open' })
   expect(slot?.cancelAvailable).toBeUndefined()
+})
+
+it('shows the projected adjusted new-epoch calendar without resolving an unpublished competition', async () => {
+  const activeWeek = FIRST_PARTITIONED_CUP_WEEK - 7
+  const anchor = { week: activeWeek, revision: cupSnapshotRevision(weeklyCup(activeWeek)),
+    startsAt: Date.parse('2026-12-14T04:59:42.366Z'), endsAt: Date.parse('2026-12-21T00:00:00Z') }
+  vi.setSystemTime(new Date('2026-12-17T16:00:00Z'))
+  vi.mocked(readCupLifecycle).mockImplementation(async (_config, id) => id === WEEKLY_CUP_START ?
+    { etag: 'calendar', state: { ...newCupLifecycle(id), calendarAdjustments: [anchor] } } : undefined)
+  const result = await adminCupCalendarHandler(request(), context)
+  expect(result.status).toBe(200)
+  const calendar = requireFixture(decodeAdminCupCalendar(result.jsonBody))
+  expect(calendar.currentWeek).toBe(activeWeek)
+  expect(calendar.slots[1]).toMatchObject({ admission: 'unpublished', configuration: {
+    source: 'bundled', snapshot: { week: FIRST_PARTITIONED_CUP_WEEK },
+    effectiveWindow: { startsAt: anchor.endsAt, endsAt: Date.parse('2026-12-28T00:00:00Z') }, calendarAdjusted: true } })
+  expect(calendar.endEditAvailable).toBeUndefined()
+  expect(vi.mocked(readCupLifecycle).mock.calls.every(([, id]) => id < FIRST_PARTITIONED_CUP_WEEK)).toBe(true)
+  expect(calendar.slots.slice(1).every(slot => slot.admission === 'unpublished' && !slot.cancelAvailable)).toBe(true)
 })
