@@ -12,6 +12,7 @@ import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { initializeAutomaticCup } from '../../cups/automaticCupSchedule.js'
 import { adminPublicationReadiness, mutateCupPublication } from './adminCupPublicationActions.js'
 import { privatePracticeCourse } from './adminCupPublicationPreview.js'
+import { cupTrackCatalog } from './adminCupTrackCatalog.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
 
 /** The client may request an active replacement, but only persisted admission
@@ -26,8 +27,10 @@ export async function canPrepareActiveReplacement(config: ApiConfig, draft: unkn
   return true
 }
 
-async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin: string) {
+async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin: string, context: InvocationContext) {
   const body = await readBody(request, MAX_CUP_DRAFT_BYTES + 4096)
+  if (body.action === 'track-list' || body.action === 'track-select')
+    return response(HTTP_STATUS.ok, await cupTrackCatalog(config, body, context), origin)
   if (body.action === 'initialize-automatic') {
     const manifest = await initializeAutomaticCup(config, body)
     return response(HTTP_STATUS.ok, { revision: manifest.revision, week: manifest.snapshot.week, title: manifest.snapshot.title }, origin)
@@ -69,7 +72,7 @@ export async function adminCupDraftHandler(request: HttpRequest, context: Invoca
     const config = getConfig()
     if (request.method === 'GET') return response(HTTP_STATUS.ok, { items: await listCupDrafts(config) }, origin)
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-    return await handleDraftAction(request, config, origin)
+    return await handleDraftAction(request, config, origin, context)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     logBackendException(context, 'Cup draft operation failed', error)

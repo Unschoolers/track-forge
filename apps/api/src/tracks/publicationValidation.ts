@@ -36,12 +36,23 @@ export interface PrivateTrackInspection {
 }
 
 interface ValidatorModule {
+  prepareOwnedCupTrack(content: string, key: string): Promise<OwnedCupTrack | undefined>
   prepareCupCourse(content: string, id: string): Promise<{ valid: true; content: string } | { valid: false; reason: string }>
   extractRetiredReplay(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<RetiredReplayExtraction>
   verifyPrivateTrackRetirement(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<InboxRetirementProof | undefined>
   resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>): Record<string, InboxRetirementProof>
   inspectPrivateTrack(content: string, key: string, owner: string): Promise<PrivateTrackInspection | undefined>
   validateTrack(content: string): Promise<PublicationValidation>
+}
+
+export interface OwnedCupTrack {
+  readonly content: string
+  readonly name: string
+  readonly preview: TrackCatalogPreview
+}
+
+export async function prepareOwnedCupTrack(content: string, key: string): Promise<OwnedCupTrack | undefined> {
+  return (await validator()).prepareOwnedCupTrack(content, key)
 }
 
 /** Lazy-load the server bundle only for the allowlisted validation route.
