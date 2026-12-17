@@ -28,7 +28,9 @@ describe('shared vehicle bitmap assets', () => {
       expect(loadVehicleBitmapArt()).toBe(loading)
       await loading
       expect(created).toHaveLength(6)
-      expect(seasonalVehicleBitmap('green:monster-truck')).toMatchObject({ car: 'green', bitmap: created[5], bounds: { x: -27, y: -(54 * 611 / 768) / 2, width: 54, height: 54 * 611 / 768 } })
+      const monsterLength = 36 * 1.4
+      const monsterHeight = monsterLength * 611 / 768
+      expect(seasonalVehicleBitmap('green:monster-truck')).toMatchObject({ car: 'green', bitmap: created[5], bounds: { x: -monsterLength / 2, y: -monsterHeight / 2, width: monsterLength, height: monsterHeight } })
       const drawImage = vi.fn()
       const ctx = { drawImage } as unknown as CanvasRenderingContext2D
       for (const car of CAR_IDS) {
