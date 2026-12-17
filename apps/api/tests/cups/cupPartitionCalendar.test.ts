@@ -60,7 +60,7 @@ it('requires a contiguous selected predecessor and refuses to overwrite an exist
 })
 
 it('uses the certified first gate for natural rollover without historical Strong reads', async () => {
-  vi.mocked(readPartitionedCupGate).mockResolvedValue(gate(first))
+  vi.mocked(readPartitionedCupGate).mockImplementation(async (_repository, week) => week === first ? gate(first) : undefined)
   await expect(partitionedNaturalWeekAt(config, start - 1)).resolves.toBeUndefined()
   expect(createCupRepository).not.toHaveBeenCalled()
   await expect(activeCupWeek(config, start)).resolves.toBe(first)
