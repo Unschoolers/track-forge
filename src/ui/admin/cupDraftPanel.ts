@@ -1,3 +1,4 @@
+import { VERIFIED_CUP_SCORING } from '@/domain/race/weeklyCupConfiguration'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
@@ -305,7 +306,7 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
   status.textContent = ''
   await run(async () => {
     const rounds = await lineup.read()
-    const draft = { title: title.value, eventId: eventId.value, date: date.value, car: car.value, ...rounds,
+    const draft = { title: title.value, eventId: eventId.value, date: date.value, car: car.value, scoring: VERIFIED_CUP_SCORING, ...rounds,
       ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
     const row = decodeCupSummary(await request({ action: 'preview', draft }))
     if (!current()) return
