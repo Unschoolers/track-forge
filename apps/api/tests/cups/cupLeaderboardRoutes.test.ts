@@ -1,3 +1,4 @@
+import { retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupCourseRaceRevision } from '../../../../src/domain/race/remoteCupCourse.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
@@ -24,6 +25,7 @@ import { createProgress, grantRacerCard } from '../../src/progression/progress.j
 import { awardOutfit } from '../../../../src/domain/progression/racerCards.js'
 import { CUP_RANKING, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('../../src/cups/cupOrderedAttemptRetirement.js', () => ({ retireOfficialCupAttempt: vi.fn() }))
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn(), changeCupLifecycle: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -552,4 +554,24 @@ it('blocks legacy weekly publication for verified scoring before records or rewa
   expect(lockCupForResult).not.toHaveBeenCalled()
   expect(registerPodiumCandidate).not.toHaveBeenCalled()
   expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
+})
+
+
+it('routes verified withdrawal to the durable attempt retirement instead of legacy record deletion', async () => {
+  const now = Date.UTC(2026, 11, 14) + 1000
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
+  const f = setup()
+  const week = weeklyCupId(now)
+  const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
+  vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot,
+    revision: cupSnapshotRevision(snapshot), admission: 'locked', _etag: '1' })
+  const result = await cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
+    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
+    text: async () => JSON.stringify({ action: 'withdraw' }),
+  } as unknown as HttpRequest, context)
+  expect(result.status).toBe(204)
+  expect(retireOfficialCupAttempt).toHaveBeenCalledWith(expect.anything(), { userId: '111', week })
+  expect(f.lifecycle.get(week)).toBeUndefined()
+  expect(settlePodium).not.toHaveBeenCalled()
 })
