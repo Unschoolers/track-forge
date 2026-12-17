@@ -661,3 +661,21 @@ it('erasure drains an earlier rejected round whose release acknowledgement was i
   expect((await eraseOfficialCupAttempt(config, ref))?.erasureComplete).toBe(true)
   expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
 })
+
+
+it('cannot create a first attempt from a progress ETag invalidated by account deletion', async () => {
+  const { attempt, ref, first } = orderedFixture(true)
+  const progress = createProgress(userId, receivedAt)
+  save('players', { ...progress })
+  const original = rows.get(address('players', userId, 'progress'))
+  if (!original) throw new Error('Missing progress fixture.')
+  const guard = { operationType: 'Patch' as const, id: 'progress', ifMatch: original._etag,
+    resourceBody: { condition: `FROM c WHERE c._etag = ${JSON.stringify(original._etag)}`,
+      operations: [{ op: 'set' as const, path: '/revision', value: progress.revision }] } }
+  beforeBatch = () => {
+    save('players', { ...progress, accountDeletionRequestedAt: receivedAt })
+  }
+  await expect(changeOrderedCupAttempt(config, ref, async () =>
+    issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt), guard)).rejects.toMatchObject({ status: 409 })
+  expect(await readOrderedCupAttempt(config, ref)).toBeUndefined()
+})
