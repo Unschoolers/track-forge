@@ -107,17 +107,17 @@ function practiceNextLabel(practice: PracticePresentation): string {
 export function createCupPracticeResults(state: AppSnapshot, result: RaceResult, actions: { retry: () => void; next: () => void; exit: () => void }): HTMLElement {
   const practice = state.cupPractice
   if (!practice) throw new Error('Missing practice presentation.')
-  const frame = createModalFrame(practice.title, practice.certifying ? `PRIVATE CERTIFICATION · Round ${practice.round} of ${practice.totalRounds ?? 3}` : `PRIVATE PRACTICE · Round ${practice.round} of ${practice.totalRounds ?? 3}`, undefined, 'results-modal')
+  const frame = createModalFrame(practice.title, practice.competitive ? `VERIFIED CUP · Round ${practice.round} of ${practice.totalRounds ?? 3}` : practice.certifying ? `PRIVATE CERTIFICATION · Round ${practice.round} of ${practice.totalRounds ?? 3}` : `PRIVATE PRACTICE · Round ${practice.round} of ${practice.totalRounds ?? 3}`, undefined, 'results-modal')
   frame.body.append(element('p', 'cup-format-note', result.trackName),
     element('h3', '', practiceTime(practice, result)),
-    element('p', 'cup-format-note', 'No ranked result, XP, record or reward saved.'))
+    element('p', 'cup-format-note', practice.competitive ? 'Only server-verified results count toward your Cup best and rewards.' : 'No ranked result, XP, record or reward saved.'))
   const status = element('p', '', practiceStatus(practice, state.notice))
   status.setAttribute('role', 'status')
   frame.body.append(status)
   const nextCertifiedRound = practice.certifying && practice.status === 'complete' && practice.round < (practice.totalRounds ?? 1)
   const done = practice.status === 'complete' && !nextCertifiedRound
   const finish = done && practice.certifying ? actions.next : actions.exit
-  frame.footer.append(button(done ? 'Done' : 'Exit practice', 'exit-cup-practice', finish, 'tf-menu-action'))
+  frame.footer.append(button(done ? 'Done' : practice.competitive ? 'Back to Cup' : 'Exit practice', 'exit-cup-practice', finish, 'tf-menu-action'))
   if (practice.status === 'retry' || (!practice.certifying && practice.status === 'ready'))
     frame.footer.append(button('Retry round', 'retry-cup-practice', actions.retry, 'tf-menu-action'))
   if (practice.status === 'ready') frame.footer.append(button(practiceNextLabel(practice),
