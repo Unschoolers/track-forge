@@ -126,7 +126,14 @@ beforeEach(() => {
         }
         return { result: operations.map(() => ({ statusCode: 200 })) }
       },
-      query: () => ({ fetchAll: standings }),
+      query: (spec: { parameters: { name: string; value: unknown }[] }) => ({
+        fetchAll: async () => {
+          const params = Object.fromEntries(spec.parameters.map(param => [param.name, param.value]))
+          if (params['@kind'] === 'official-cup-proof') return { resources: [...rows.values()].filter(row =>
+            row.kind === 'official-cup-proof' && row.userId === params['@user'] && row.week === params['@week']).map(row => row.id) }
+          return standings()
+        },
+      }),
     },
     item: (id: string, partition: string) => ({
       read: async () => {
