@@ -57,7 +57,7 @@ beforeEach(() => {
 it('initializes a verified selection, immutable revision and effective gate atomically in cups', async () => {
   const manifest = await initializePartitionedCupSchedule(config, snapshot, effectiveWindow, now)
   expect(batch).toHaveBeenCalledTimes(1)
-  expect(rows.get('manifest')).toMatchObject({ ...manifest, cupId })
+  expect(rows.get('manifest')).toMatchObject(JSON.parse(JSON.stringify({ ...manifest, cupId })))
   expect(rows.get(`revision:${manifest.revision}`)).toMatchObject({ revision: manifest.revision, cupId })
   expect(rows.get('lifecycle-v1')).toMatchObject({ revision: manifest.revision, effectiveWindow, state: newCupLifecycle(week), cupId })
   await expect(readCupManifest(config, week)).resolves.toMatchObject(manifest)
@@ -66,7 +66,7 @@ it('initializes a verified selection, immutable revision and effective gate atom
   expect(vi.mocked(cosmosContainer).mock.calls.every(([, name]) => name === 'cups')).toBe(true)
   await expect(initializePartitionedCupSchedule(config, { ...snapshot, title: 'Different Cup' }, effectiveWindow, now)).rejects.toMatchObject({ status: 409 })
   expect(rows.size).toBe(3)
-  expect(rows.get('manifest')).toMatchObject(manifest)
+  expect(rows.get('manifest')).toMatchObject(JSON.parse(JSON.stringify(manifest)))
 })
 
 it('never initializes a started effective week or a nonverified selection', async () => {
