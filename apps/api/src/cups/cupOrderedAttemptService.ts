@@ -10,6 +10,7 @@ import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguratio
 import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { readRemoteCupCourse } from './weeklyCupCourseStore.js'
+import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { issueOrderedCupSession, newOrderedCupAttempt, type OrderedAttemptRef } from './cupOrderedAttempt.js'
 import { changeOrderedCupAttempt, commitOrderedCupOutcome, readOrderedCupAttempt, restartCompletedCupAttempt, submitOrderedCupProof } from './cupOrderedAttemptStore.js'
@@ -19,6 +20,7 @@ import { admitStagedCupProof, cancelClosedStagedCupProof } from './cupProofGate.
 import { createCupVerifiedProofProcessor, type CupVerifiedProofProcessor } from './cupVerifiedProofProcessor.js'
 
 async function activeSelection(config: ApiConfig, week: number, now: number) {
+  requireLegacyCupCompetition(week)
   const manifest = await readCupManifest(config, week, 'Strong')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.admission === 'closed' || await activeCupWeek(config, now) !== week)
     throw new HttpError(HTTP_STATUS.conflict, 'Official Cup is not active.')
