@@ -13,7 +13,7 @@ import { issueOrderedCupSession, newOrderedCupAttempt, type OrderedAttemptRef } 
 import { changeOrderedCupAttempt, commitOrderedCupOutcome, readOrderedCupAttempt, restartCompletedCupAttempt } from './cupOrderedAttemptStore.js'
 import { abandonOfficialCupAttempt, retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { projectCompletedVerifiedAttempt } from './cupVerifiedScoreProjection.js'
-import { admitStagedCupProof } from './cupProofGate.js'
+import { admitStagedCupProof, cancelClosedStagedCupProof } from './cupProofGate.js'
 import { createCupVerifiedProofProcessor, type CupVerifiedProofProcessor } from './cupVerifiedProofProcessor.js'
 
 async function activeSelection(config: ApiConfig, week: number, now: number) {
@@ -76,8 +76,9 @@ export async function resumeOfficialCupRound(config: ApiConfig, ref: OrderedAtte
     return row
   }
   const jobRef = { userId: ref.userId, jobId: row.pendingJobId }
-  await admitStagedCupProof(config, jobRef, clock)
-  const job = await processor.process(jobRef)
+  const cancelled = await cancelClosedStagedCupProof(config, jobRef)
+  if (!cancelled) await admitStagedCupProof(config, jobRef, clock)
+  const job = cancelled ?? await processor.process(jobRef)
   if (job.resolution || job.verification?.kind === 'verified') {
     const updated = await commitOrderedCupOutcome(config, jobRef)
     if (updated.retired) return retireOfficialCupAttempt(config, ref)
