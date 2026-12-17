@@ -26,7 +26,8 @@ function decodePlan(value: unknown): Plan | undefined {
       typeof value.digest !== 'string' || !/^[a-f0-9]{64}$/.test(value.digest) ||
       typeof value.operations !== 'number' || !Number.isSafeInteger(value.operations) || value.operations < 0) throw new Error('Invalid migration plan.')
   if (value.diagnostics !== undefined && !object(value.diagnostics)) throw new Error('Invalid migration diagnostics.')
-  return { next: value.next, digest: value.digest, operations: value.operations, counts: counts(value.counts), diagnostics: value.diagnostics }
+  return { next: value.next, digest: value.digest, operations: value.operations, counts: counts(value.counts),
+    ...(value.diagnostics === undefined ? {} : { diagnostics: value.diagnostics }) }
 }
 
 export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTMLElement {
