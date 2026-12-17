@@ -59,7 +59,11 @@ export async function cupPracticeHandler(request: HttpRequest, context: Invocati
     const result = await practiceAction(config, body, user, Date.now())
     return response(result && 'status' in result && result.status === 'pending' ? HTTP_STATUS.accepted : HTTP_STATUS.ok, result, origin)
   } catch (error) {
-    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    if (error instanceof HttpError) {
+      if (error.status === HTTP_STATUS.serviceUnavailable && error.cause !== undefined)
+        logBackendException(context, 'Private Cup practice unavailable', error)
+      return response(error.status, { error: error.message }, origin)
+    }
     logBackendException(context, 'Private Cup practice unavailable', error)
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Private Cup practice unavailable.' }, origin)
   }

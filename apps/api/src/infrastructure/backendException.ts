@@ -14,6 +14,10 @@ export const MAX_DIAGNOSTIC_CHARS = 3000
 // Only reviewed, constant messages may be emitted verbatim. SDK messages can contain
 // credentials, request URLs, account IDs, document contents, or arbitrary input.
 const safeMessages = new Set([
+  'Race verification temporarily unavailable.', 'Verifier configuration invalid.',
+  'Verifier request exceeds size limit.', 'Verifier transport timed out.', 'Verifier transport failed.',
+  'Verifier upstream HTTP failure.', 'Verifier response malformed.', 'Verifier response validation failed.',
+  'Verifier circuit open.',
   'Invalid Cup result.', 'Invalid Cup standings counts.', 'Invalid podium candidate.',
   'Invalid Cup placement.', 'Invalid collectible outfit ID.', 'Invalid racer card collection.',
   'Invalid vehicle skin state.', 'Invalid reward entitlement.', 'Invalid Track Forge progress document.',
