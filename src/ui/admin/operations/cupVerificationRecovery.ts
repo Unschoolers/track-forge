@@ -55,7 +55,7 @@ function renderJobDetails(job: Job) {
   return detail
 }
 
-export function createCupVerificationRecovery(request: DetailRequest, isCurrent: () => boolean) {
+export function createCupVerificationRecovery(request: DetailRequest, isCurrent: () => boolean, draftId?: string) {
   const panel = createUiSurface('section', 'admin-case admin-operations-health', 'dense')
   const status = element('p', 'admin-muted', 'Checking private practice verification…')
   status.setAttribute('role', 'status')
@@ -69,7 +69,13 @@ export function createCupVerificationRecovery(request: DetailRequest, isCurrent:
     const job = data.job
     content.replaceChildren(element('p', 'admin-muted', `Current physics ${data.physicsVersion.slice(0, 12)}`))
     if (!job) { content.append(element('p', '', 'No private practice verification job.')); return }
+    if (draftId !== undefined && job.draftId !== draftId) {
+      content.append(element('p', '', 'Another draft owns the verification slot. Recover that draft first in Incidents & Health.'))
+      return
+    }
     content.append(renderJobDetails(job))
+    if (job.status === 'pending' || job.status === 'cooldown' || job.status === 'processing')
+      content.append(element('p', '', 'Proof saved. No new race is needed; refresh or retry verification when ready.'))
     const reference = { draftId: job.draftId, sessionId: job.sessionId }
     if (job.status === 'pending') content.append(button('Retry verification', 'admin-cup-verification-retry',
       () => { void load({ action: 'retry', ...reference }) }, 'tf-menu-action tf-menu-action--primary'))
@@ -84,7 +90,7 @@ export function createCupVerificationRecovery(request: DetailRequest, isCurrent:
   async function load(body: Record<string, unknown>) {
     if (!isCurrent() || refresh.disabled) return
     refresh.disabled = true
-    content.replaceChildren()
+    content.querySelectorAll('button').forEach(control => { control.disabled = true })
     status.textContent = body.action === 'read' ? 'Checking verification status…' : 'Processing recovery…'
     try {
       const result = decode(await request(body))
@@ -92,8 +98,17 @@ export function createCupVerificationRecovery(request: DetailRequest, isCurrent:
       render(result)
       status.textContent = 'Current durable verification status.'
     } catch (error) {
-      if (isCurrent()) status.textContent = error instanceof Error ? error.message : 'Verification recovery unavailable. Refresh to retry.'
+      if (isCurrent()) {
+        status.textContent = error instanceof Error ? error.message : 'Verification recovery unavailable. Refresh to retry.'
+        if (body.action !== 'read') await refreshAfterFailure()
+      }
     } finally { refresh.disabled = false }
+  }
+  async function refreshAfterFailure(): Promise<void> {
+    try {
+      const result = decode(await request({ action: 'read' }))
+      if (isCurrent()) render(result)
+    } catch { if (isCurrent()) status.textContent += ' Status could not be refreshed; use Refresh.' }
   }
   if (isCurrent()) void load({ action: 'read' })
   return panel
