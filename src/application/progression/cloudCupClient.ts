@@ -39,6 +39,11 @@ export class CloudCupClient {
     }, signal)
   }
 
+  officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return this.request('weekly-cup/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) }, response => response.json(), signal)
+  }
+
   cupPractice(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
     return this.request('weekly-cup/practice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body) }, response => response.json(), signal)
@@ -71,6 +76,12 @@ export class CloudCupClient {
       if (!leader) throw new Error('The leaderboard ghost is invalid.')
       return leader
     }, signal)
+  }
+
+  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown> {
+    const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week),
+      response: 'verified-leader-ghost', round: String(round), ...(projection ? { projection } : {}) })
+    return this.request(`cup-leaderboard?${query}`, { method: 'GET' }, response => response.json(), signal)
   }
 
   weeklyCupCourse(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse> {

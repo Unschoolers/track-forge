@@ -112,7 +112,7 @@ export interface AppSnapshot {
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
-  readonly cupPractice?: { readonly title: string; readonly round: number; readonly totalRounds?: number; readonly certifying?: true; readonly verifiedTimeMicros?: number; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
+  readonly cupPractice?: { readonly title: string; readonly round: number; readonly totalRounds?: number; readonly certifying?: true; readonly competitive?: true; readonly remainingRestarts?: number; readonly verifiedTimeMicros?: number; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
   readonly weeklyCupLoading?: boolean
   readonly weeklyCupMenu?: { readonly week: number; readonly status: 'loading' | 'unavailable' } |
     { readonly week: number; readonly status: 'ready'; readonly configuration: WeeklyCupConfiguration; readonly courses: readonly Track[]; readonly courseStatus?: 'loading' | 'unavailable' | undefined; readonly rank?: number | null | 'loading' | 'unavailable' | undefined } | undefined
@@ -216,6 +216,8 @@ export type AppCommand =
   | { readonly type: 'race-again' }
   | { readonly type: 'start-cup-practice'; readonly draftId: string; readonly certify?: true }
   | { readonly type: 'next-cup-practice' }
+  | { readonly type: 'restart-verified-cup'; readonly week: number; readonly attemptId: string }
+  | { readonly type: 'abandon-verified-cup'; readonly week: number; readonly attemptId: string }
   | { readonly type: 'open-cup' }
   | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
   | { readonly type: 'cup-refresh-weekly' }

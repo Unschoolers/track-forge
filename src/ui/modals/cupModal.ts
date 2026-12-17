@@ -9,7 +9,7 @@ import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_R
 import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
-import { cupDisplayTitle, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { isVerifiedCup, cupDisplayTitle, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
 import type { CarId, DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -18,6 +18,8 @@ import { CUP_DIFFICULTIES, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, isWeekl
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createTrackPreview } from './trackPreview'
+import { appendVerifiedCupActions } from './verifiedCupActions'
+import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
 export interface CupMenuActions {
   readonly close: () => void
@@ -30,6 +32,9 @@ export interface CupMenuActions {
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
   readonly startWeekly?: (week: number) => void
+  readonly readVerified?: (configuration: WeeklyCupConfiguration) => Promise<OfficialAttempt | null>
+  readonly restartVerified?: (week: number, attemptId: string) => void
+  readonly abandonVerified?: (week: number, attemptId: string) => void
   readonly racerCards?: () => void
   readonly resume: () => void
   readonly hostNearby?: () => void
@@ -481,8 +486,17 @@ function appendTrackLineup(context: CupDetailContext): void {
 }
 
 function appendStartControls(context: CupDetailContext): void {
-  const { frame, checkpoint, hosting, lineup, findTrack, actions, view, weekly, state, connected } = context
+  const { frame, checkpoint, hosting, view, menu } = context
   if (checkpoint && !hosting) frame.body.append(element('p', 'cup-checkpoint-note', 'Starting a new Cup replaces your unfinished championship.'))
+  if (view === 'weekly' && menu?.status === 'ready' && isVerifiedCup(menu.configuration.snapshot)) {
+    appendVerifiedControls(context, menu.configuration)
+    return
+  }
+  appendLegacyStartControls(context)
+}
+
+function appendLegacyStartControls(context: CupDetailContext): void {
+  const { frame, hosting, lineup, findTrack, actions, view, weekly, state, connected } = context
   const ready = lineup.length > 0 && lineup.every(id => Boolean(findTrack(id)))
   const start = hosting && actions.hostNearby
     ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
@@ -491,4 +505,19 @@ function appendStartControls(context: CupDetailContext): void {
       : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
   start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly || !connected || Boolean(state.weeklyCupLoading)))
   frame.footer.append(start)
+}
+
+function appendVerifiedControls(context: CupDetailContext, configuration: WeeklyCupConfiguration): void {
+  const { frame, actions, connected, state } = context
+  const week = configuration.snapshot.week
+  const read = actions.readVerified
+  frame.body.append(element('p', 'cup-format-note', 'Verified Cup · Stock car · Only server-verified times count.'))
+  appendVerifiedCupActions(frame, {
+    enabled: connected && !state.weeklyCupLoading,
+    rounds: configuration.snapshot.trackIds.length,
+    read: read ? () => read(configuration) : undefined,
+    continue: () => actions.startWeekly?.(week),
+    restart: attemptId => actions.restartVerified?.(week, attemptId),
+    abandon: attemptId => actions.abandonVerified?.(week, attemptId),
+  })
 }

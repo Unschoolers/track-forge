@@ -3,6 +3,7 @@ import { GarageFlow } from '@/application/race/garageFlow'
 import { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
 import { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoordinator'
+import { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
 import { CupFlow } from '@/application/race/cupFlow'
 import { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
@@ -223,6 +224,7 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
     raceSession: dependencies.raceSession,
     geometry: dependencies.geometry,
   })
+  const officialCup = new OfficialCupFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
   const cupPractice = new CupPracticeFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
   const nearbyFlow = new NearbyGameCoordinator({
     nearby: dependencies.nearby,
@@ -253,5 +255,5 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
     ...stateAccess,
     dispatch: wiring.dispatch,
   })
-  return { cupFlow, cupPractice, nearbyFlow, navigation }
+  return { cupFlow, cupPractice, officialCup, nearbyFlow, navigation }
 }

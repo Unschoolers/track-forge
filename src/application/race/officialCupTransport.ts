@@ -1,0 +1,126 @@
+import { isDigest, object, personalHash } from '@/application/progression/cloudProgressWire'
+import { decodeReplaySetup } from '@/domain/race/replayContract'
+import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
+import { MAX_VERIFIED_CUP_RESTARTS, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import type { RankedRaceSession } from '@/application/progression/rankedRaceTransport'
+import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
+import { validCupName } from '@/domain/race/cupLeaderboard'
+import type { Track } from '@/domain/model'
+
+const statuses = ['ready', 'issued', 'staged', 'pending', 'finalizing', 'complete', 'abandoning', 'withdrawn', 'closed'] as const
+type Status = typeof statuses[number]
+const uuid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)
+export interface OfficialAttempt {
+  readonly attemptId: string
+  readonly physicsVersion: string
+  readonly status: Status
+  readonly roundTimesMs: readonly number[]
+  readonly remainingSessions: number
+  readonly remainingRestarts: number
+  readonly roundRestartRequired: boolean
+  readonly session: unknown
+}
+
+function isStatus(value: unknown): value is Status {
+  return statuses.some(status => status === value)
+}
+
+function validTimes(value: unknown, count: number): value is number[] {
+  return Array.isArray(value) && value.length <= count && value.every(time => Number.isSafeInteger(time) && time > 0 && time <= 300_000)
+}
+
+function validRestartAllowance(row: Record<string, unknown>): row is Record<string, unknown> & { remainingRestarts: number; roundRestartRequired: boolean } {
+  return typeof row.remainingRestarts === 'number' && Number.isSafeInteger(row.remainingRestarts) &&
+    row.remainingRestarts >= 0 && row.remainingRestarts <= MAX_VERIFIED_CUP_RESTARTS && typeof row.roundRestartRequired === 'boolean'
+}
+
+export function officialAttemptSessionId(attempt: OfficialAttempt): string | undefined {
+  return object(attempt.session) && uuid(attempt.session.sessionId) ? attempt.session.sessionId : undefined
+}
+
+export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupConfiguration): OfficialAttempt | null {
+  if (!object(value) || value.protocol !== 1) throw new Error('Invalid verified Cup response.')
+  if (value.attempt === null) return null
+  const row = value.attempt
+  const cup = configuration.snapshot
+  if (!object(row) || row.week !== cup.week || row.revision !== configuration.revision ||
+      !uuid(row.attemptId) || !isDigest(row.physicsVersion) || !isStatus(row.status) ||
+      row.roundCount !== cup.trackIds.length || !validTimes(row.roundTimesMs, cup.trackIds.length) ||
+      typeof row.remainingSessions !== 'number' || !Number.isSafeInteger(row.remainingSessions) ||
+      row.remainingSessions < 0 || row.remainingSessions > 48 || !validRestartAllowance(row)) throw new Error('Invalid verified Cup attempt.')
+  return { attemptId: row.attemptId, physicsVersion: row.physicsVersion, status: row.status,
+    roundTimesMs: row.roundTimesMs, remainingSessions: row.remainingSessions, remainingRestarts: row.remainingRestarts,
+    roundRestartRequired: row.roundRestartRequired, session: row.session }
+}
+
+type OfficialSubmission = { readonly attempt: OfficialAttempt } & (
+  { readonly status: 'pending' | 'cancelled' | 'rejected' } |
+  { readonly status: 'verified'; readonly timeMs: number }
+)
+
+export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession): OfficialSubmission {
+  const attempt = decodeOfficialAttempt(value, configuration)
+  const cup = ticket.setup.cup
+  if (!attempt || !cup || attempt.attemptId !== cup.attemptId)
+    throw new Error('Cup attempt changed on another device. Reopen the Cup.')
+  const submission = object(value) ? value.submission : undefined
+  if (!object(submission) || submission.sessionId !== ticket.sessionId)
+    throw new Error('Invalid verified Cup submission identity.')
+  switch (submission.status) {
+    case 'pending': case 'cancelled': case 'rejected':
+      return { attempt, status: submission.status }
+    case 'verified': {
+      const index = cup.roundIndex
+      const timeMs = attempt.roundTimesMs[index]
+      if (timeMs === undefined || submission.timeMs !== timeMs)
+        throw new Error('Verified Cup submission time differs from the attempt.')
+      return { attempt, status: 'verified' as const, timeMs }
+    }
+    default: throw new Error('Invalid verified Cup submission status.')
+  }
+}
+
+export async function officialRoundTicket(attempt: OfficialAttempt, configuration: WeeklyCupConfiguration,
+  track: Track, contentDigest: string): Promise<RankedRaceSession> {
+  const round = attempt.roundTimesMs.length
+  const expectedTrack = await personalHash(JSON.stringify(['weekly-cup-course', track.id]))
+  const value = attempt.session
+  if (!object(value) || !uuid(value.sessionId) || value.trackId !== expectedTrack || value.revision !== contentDigest ||
+      value.physicsVersion !== attempt.physicsVersion || typeof value.issuedAt !== 'number' || !Number.isSafeInteger(value.issuedAt) ||
+      typeof value.expiresAt !== 'number' || value.expiresAt !== value.issuedAt + 900_000)
+    throw new Error('Invalid verified Cup session.')
+  const setup = decodeReplaySetup(value.setup)
+  const cup = configuration.snapshot
+  const settings = cupRoundRaceSettings(cup.roundSettings, round, track.lighting)
+  if (!setup?.cup || setup.car !== cup.car || setup.laps !== settings.laps || setup.cup.attemptId !== attempt.attemptId ||
+      setup.cup.revision !== configuration.revision || setup.cup.roundIndex !== round ||
+      setup.cup.lighting !== settings.lighting || setup.cup.weather !== settings.weather)
+    throw new Error('Verified Cup ticket differs from the frozen course.')
+  return { sessionId: value.sessionId, trackId: expectedTrack, revision: contentDigest, physicsVersion: attempt.physicsVersion,
+    issuedAt: value.issuedAt, expiresAt: value.expiresAt, setup }
+}
+
+
+/** Only the server-selected replay may be rendered. Its frames never enter
+ * the control tape or physics engine. Keep one projection pinned per run. */
+export function decodeOfficialLeader(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession, projection?: string) {
+  if (!object(value) || !Object.hasOwn(value, 'leader')) throw new Error('Invalid verified leader response.')
+  if (value.leader === null) return null
+  const leader = value.leader
+  const index = ticket.setup.cup?.roundIndex
+  if (!object(leader) || index === undefined || leader.roundIndex !== index ||
+      leader.trackId !== configuration.snapshot.trackIds[index] || leader.revision !== configuration.revision ||
+      !isDigest(leader.projectionId) || (projection !== undefined && leader.projectionId !== projection) ||
+      !validCupName(leader.name) || typeof leader.content !== 'string' || new TextEncoder().encode(leader.content).byteLength > 1_000_000)
+    throw new Error('Verified leader changed or is invalid.')
+  return { run: decodeLeaderFrames(leader.content, ticket), name: leader.name, projectionId: leader.projectionId }
+}
+
+function decodeLeaderFrames(raw: string, ticket: RankedRaceSession) {
+  const content: unknown = JSON.parse(raw)
+  if (!object(content) || content.version !== 1 || !isDigest(content.leaderboardId) || content.car !== ticket.setup.car)
+    throw new Error('Invalid verified leader replay.')
+  const run = decodeCreatorGhostChallenge({ ...content, laps: ticket.setup.laps })
+  if (!run || run.time > 300) throw new Error('Invalid verified leader frames.')
+  return run
+}

@@ -1,7 +1,7 @@
 import { validWeeklyCupLineup } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
-import { CUP_SNAPSHOT_VERSION, decodeCupSnapshot, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { CUP_SNAPSHOT_VERSION, decodeCupSnapshot, isVerifiedCup, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { podiumOutfit } from '../../../../../src/domain/progression/outfits.js'
 import { cupDraftRevision, requireCupLapLimit, type CupDraft } from './adminCupDrafts.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
@@ -25,18 +25,23 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
       definition.kind !== 'special') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid draft schedule.')
   const snapshot = decodeCupSnapshot({ week, startsAt, endsAt: startsAt + 7 * 86400000,
     car: definition.car, special: definition.id, title: definition.title, trackIds: definition.trackIds,
-    roundSettings: definition.roundSettings,
+    roundSettings: definition.roundSettings, scoring: definition.scoring,
     extraReward: definition.extraReward, reward: `${definition.car}:world-cup-racer`, podiumReward: podiumOutfit(definition.car) })
   if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid frozen Cup definition.')
   return snapshot
 }
 
-async function publicationTarget(config: ApiConfig, snapshot: CupSnapshot, now: number) {
+// Allow time for conditional writes and in-flight requests at rollover.
+export const PUBLICATION_BOUNDARY_MS = 5 * 60_000
+
+export async function publicationTarget(config: ApiConfig, snapshot: CupSnapshot, now: number) {
   if (snapshot.endsAt <= now) return { status: 'completed' as const }
   const manifest = await readCupManifest(config, snapshot.week)
-  if (!manifest) return { status: snapshot.week > weeklyCupId(now) ? 'future' as const : 'legacy-active' as const }
-  return { status: manifest.admission === 'open' ? 'replaceable' as const : 'locked' as const,
-    expectedRevision: manifest.revision }
+  if (!manifest) return { status: snapshot.week > weeklyCupId(now) && snapshot.startsAt > now + PUBLICATION_BOUNDARY_MS ?
+    'future' as const : 'legacy-active' as const }
+  const immutable = isVerifiedCup(manifest.snapshot) || (isVerifiedCup(snapshot) && snapshot.startsAt <= now)
+  const replaceable = !immutable && manifest.admission === 'open' && manifest.snapshot.endsAt > now + PUBLICATION_BOUNDARY_MS
+  return { status: replaceable ? 'replaceable' as const : 'locked' as const, expectedRevision: manifest.revision }
 }
 
 /** A preview is deliberately not a publication capability or test receipt. */

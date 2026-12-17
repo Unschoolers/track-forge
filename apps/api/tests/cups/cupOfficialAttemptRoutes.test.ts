@@ -86,3 +86,12 @@ it('binds a submitted tape to the authenticated owner and reports durable pendin
   expect(submitOfficialCupRound).toHaveBeenCalledWith(expect.anything(), { userId: '111', week, sessionId, raw: '{}' })
   expect(readCupManifest).toHaveBeenCalledWith(expect.anything(), week, 'Strong')
 })
+
+it('binds a round restart to the exact previous session and checks suspension', async () => {
+  const result = await cupOfficialAttemptHandler(request({ ...base, action: 'restart-round', sessionId }), context)
+  expect(result.status).toBe(200)
+  expect(issueOfficialCupRound).toHaveBeenCalledWith(expect.anything(), { userId: '111', week }, expect.any(Function), sessionId)
+  suspended.mockResolvedValue(true)
+  expect((await cupOfficialAttemptHandler(request({ ...base, action: 'restart-round', sessionId }), context)).status).toBe(403)
+  expect(issueOfficialCupRound).toHaveBeenCalledOnce()
+})

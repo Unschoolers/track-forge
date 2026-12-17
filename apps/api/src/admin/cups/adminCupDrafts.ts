@@ -1,3 +1,4 @@
+import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { MAX_CUP_ROUNDS } from '../../../../../src/domain/race/cupLineup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -23,7 +24,7 @@ export interface CupDraft {
   readonly userId: typeof partition
   readonly kind: 'admin-cup-draft'
   readonly state: 'draft'
-  readonly definition: WeeklyEventDefinition
+  readonly definition: WeeklyEventDefinition & { readonly scoring?: typeof VERIFIED_CUP_SCORING }
   readonly tracks: readonly DraftTrack[]
   readonly createdAt: number
   readonly ttl: -1
@@ -76,8 +77,14 @@ function validTitle(value: unknown): value is string {
   return typeof value === 'string' && Boolean(value.trim()) && value.trim().length <= 80
 }
 
-export function cupDraftRevision(definition: WeeklyEventDefinition, tracks: readonly DraftTrack[]): string {
+export function cupDraftRevision(definition: CupDraft['definition'], tracks: readonly DraftTrack[]): string {
   return hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
+}
+
+function draftScoring(value: unknown) {
+  if (value === undefined) return {}
+  if (value !== VERIFIED_CUP_SCORING) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
+  return { scoring: VERIFIED_CUP_SCORING }
 }
 
 export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication, activeReplacement = false): Promise<CupDraft> {
@@ -97,12 +104,13 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
     trackIds: exports.map((_, index) => `official-draft-${index + 1}`),
     ...(settings ? { roundSettings: settings } : {}),
+    ...draftScoring(body.scoring),
     ...(extraReward ? { extraReward } : {}) }
   try { compileWeeklyEvents([...WEEKLY_EVENTS.filter(event => !replacingCurrent || event.date !== date), candidate]) }
   catch (error) { throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
   const tracks = await prepareTracks(exports, validate, settings)
   const trackIds = tracks.map(track => `official-event-${track.revision}`)
-  const definition: WeeklyEventDefinition = { ...candidate, trackIds }
+  const definition: CupDraft['definition'] = { ...candidate, trackIds }
   const id = cupDraftRevision(definition, tracks)
   const draft: CupDraft = { id, userId: partition, kind: 'admin-cup-draft', state: 'draft', definition, tracks, createdAt: now, ttl: -1 }
   enforceDraftByteLimit(draft, 'Cup draft exceeds the storage limit.')

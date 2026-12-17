@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest'
+import { createPauseModal } from '@/ui/modals/pauseModal'
+import { createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
+import type { AppSnapshot } from '@/application/appState'
+import type { RaceResult } from '@/application/race/raceSession'
+import { appendVerifiedCupActions } from '@/ui/modals/verifiedCupActions'
+import type { OfficialAttempt } from '@/application/race/officialCupTransport'
+
+function fixture(status: OfficialAttempt['status'] | null, remainingRestarts = 3) {
+  const frame = { body: document.createElement('div'), footer: document.createElement('div') }
+  const attempt: OfficialAttempt | null = status === null ? null : { attemptId: '11111111-1111-4111-8111-111111111111',
+    physicsVersion: 'a'.repeat(64), status, roundTimesMs: [], remainingSessions: 10, remainingRestarts, roundRestartRequired: status === 'issued', session: undefined }
+  const actions = { enabled: true, rounds: 3, read: vi.fn(async () => attempt), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn() }
+  appendVerifiedCupActions(frame, actions)
+  const find = (action: string) => frame.footer.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  return { frame, actions, find }
+}
+
+it.each([
+  [null, true, false, false], ['issued', true, false, true], ['pending', true, false, true],
+  ['finalizing', true, false, false], ['complete', false, true, false], ['abandoning', false, true, false],
+  ['closed', false, false, false], ['withdrawn', false, false, false],
+] as const)('exposes only valid attempt actions for %s', async (status, resume, restart, abandon) => {
+  const { find, frame } = fixture(status)
+  await vi.waitFor(() => expect(frame.body.textContent).not.toContain('Loading attempt'))
+  expect(Boolean(find('prepare-weekly-cup'))).toBe(resume)
+  expect(Boolean(find('restart-verified-cup'))).toBe(restart)
+  expect(Boolean(find('abandon-verified-cup'))).toBe(abandon)
+})
+
+it('requires an explicit in-menu confirmation before abandoning an attempt', async () => {
+  const { find, actions } = fixture('issued')
+  await vi.waitFor(() => expect(find('abandon-verified-cup')).not.toBeNull())
+  find('abandon-verified-cup')?.click()
+  expect(actions.abandon).not.toHaveBeenCalled()
+  find('cancel-abandon-verified-cup')?.click()
+  find('abandon-verified-cup')?.click()
+  find('confirm-abandon-verified-cup')?.click()
+  expect(actions.abandon).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111')
+})
+
+it('shows zero remaining restarts and disables a replacement round', async () => {
+  const { find, frame } = fixture('issued', 0)
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')?.disabled).toBe(true))
+  expect(frame.body.textContent).toContain('0/3 restarts remaining')
+})
+
+it('disables pause restart at zero without preventing resume', () => {
+  const restart = vi.fn()
+  const modal = createPauseModal({ resume: vi.fn(), restart, options: vi.fn(), abandon: vi.fn(),
+    cupRestart: { remaining: 0, busy: false } })
+  const control = modal.querySelector<HTMLButtonElement>('[data-action="restart-race"]')
+  expect(control?.textContent).toContain('0 left')
+  expect(control?.disabled).toBe(true)
+  control?.click()
+  expect(restart).not.toHaveBeenCalled()
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="resume-race"]')?.disabled).toBe(false)
+})
+
+it('labels the competitive local time as provisional until an official receipt is available', () => {
+  const state = { cupPractice: { title: 'Cup', round: 1, totalRounds: 2, certifying: true, competitive: true,
+    remainingRestarts: 2, status: 'ready' }, notice: null } as unknown as AppSnapshot
+  const result = { trackName: 'Track', playerTime: 11 } as unknown as RaceResult
+  const actions = { retry: vi.fn(), next: vi.fn(), exit: vi.fn() }
+  expect(createCupPracticeResults(state, result, actions).textContent).toContain('Provisional')
+  if (!state.cupPractice) throw new Error('Missing fixture presentation.')
+  const verified = { ...state, cupPractice: { ...state.cupPractice, status: 'complete' as const, verifiedTimeMicros: 10_000_000 } }
+  const modal = createCupPracticeResults(verified, result, actions)
+  expect(modal.textContent).not.toContain('Provisional')
+  expect(modal.textContent).toContain('2 restarts remaining')
+})

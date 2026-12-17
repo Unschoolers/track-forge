@@ -1,0 +1,305 @@
+import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { RaceSessionPort, RaceSessionSnapshot } from './raceSession'
+import type { Track } from '@/domain/model'
+import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
+import { validatedCourse } from './remoteCupCourseCache'
+import { decodeOfficialAttempt, decodeOfficialLeader, decodeOfficialSubmission, officialAttemptSessionId, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
+
+interface Dependencies {
+  readonly cloud: CloudProgressPort | undefined
+  readonly race: RaceSessionPort
+  readonly snapshot: () => AppSnapshot
+  readonly update: (state: AppSnapshot) => void
+}
+interface Run {
+  readonly owner: string
+  readonly epoch: number | undefined
+  readonly abort: AbortController
+  readonly configuration: WeeklyCupConfiguration
+  readonly previousTrack: Track | null
+  attempt?: OfficialAttempt | undefined
+  ticket?: RankedRaceSession
+  track?: Track
+  runId?: number
+  raw?: string
+  leaderProjection?: string
+  ghostNotice?: string
+  busy: boolean
+}
+type Presentation = NonNullable<AppSnapshot['cupPractice']>
+type Begin = 'continue' | 'restart' | 'abandon'
+type EntryCommand = Extract<AppCommand, { type: 'prepare-weekly-cup' | 'start-weekly-cup' | 'restart-verified-cup' | 'abandon-verified-cup' }>
+const pending = (attempt: OfficialAttempt) => ['pending', 'staged', 'finalizing'].includes(attempt.status)
+
+export class OfficialCupFlow {
+  private run: Run | undefined
+  constructor(private readonly dependencies: Dependencies) {}
+  private get state() { return this.dependencies.snapshot() }
+  private current(run: Run): boolean {
+    const cloud = this.dependencies.cloud
+    return this.run === run && !run.abort.signal.aborted && cloud?.snapshot()?.userId === run.owner &&
+      cloud.accountEpoch?.() === run.epoch
+  }
+  destroy(): void {
+    this.run?.abort.abort()
+    this.run = undefined
+  }
+  dispatch(command: AppCommand): boolean {
+    switch (command.type) {
+      case 'prepare-weekly-cup':
+      case 'start-weekly-cup':
+      case 'restart-verified-cup':
+      case 'abandon-verified-cup':
+        return this.dispatchEntry(command)
+      default:
+        return this.run ? this.dispatchRun(this.run, command) : false
+    }
+  }
+  private dispatchEntry(command: EntryCommand): boolean {
+    const menu = this.state.weeklyCupMenu
+    if (menu?.status !== 'ready' || menu.week !== command.week || !isVerifiedCup(menu.configuration.snapshot)) return false
+    const action = command.type === 'restart-verified-cup' ? 'restart' : command.type === 'abandon-verified-cup' ? 'abandon' : 'continue'
+    const expectedId = 'attemptId' in command ? command.attemptId : undefined
+    if (!this.run) void this.begin(menu.configuration, action, expectedId)
+    return true
+  }
+  private dispatchRun(run: Run, command: AppCommand): boolean {
+    switch (command.type) {
+      case 'go-home':
+      case 'close-overlay':
+      case 'abandon-race':
+        this.leave()
+        return true
+      case 'restart-race':
+        if (this.state.overlay.type === 'pause') void this.restartPaused(run)
+        else void this.advance(run, true)
+        return true
+      case 'next-cup-practice':
+        void this.advance(run, false)
+        return true
+      case 'pause-race': return false
+      case 'resume-race': return run.busy
+      default: return true
+    }
+  }
+  private async request(run: Run, action: string, fields: Record<string, unknown> = {}): Promise<OfficialAttempt | null> {
+    return decodeOfficialAttempt(await this.requestPayload(run, action, fields), run.configuration)
+  }
+  private async requestPayload(run: Run, action: string, fields: Record<string, unknown>): Promise<unknown> {
+    const cloud = this.dependencies.cloud
+    if (!cloud?.officialCupAttempt || !this.current(run)) throw new Error('Verified Cup account changed.')
+    const result = await cloud.officialCupAttempt({ protocol: 1, action, week: run.configuration.snapshot.week,
+      revision: run.configuration.revision, ...fields }, run.abort.signal)
+    if (!this.current(run)) throw new Error('Verified Cup account changed.')
+    return result
+  }
+  private async begin(configuration: WeeklyCupConfiguration, action: Begin, expectedId?: string): Promise<void> {
+    const account = this.dependencies.cloud?.snapshot()
+    if (!account || !this.dependencies.race.startProofCapture || !this.dependencies.race.proofCaptureResult) {
+      this.dependencies.update({ ...this.state, notice: 'Sign in on a compatible device to race the verified Cup.' })
+      return
+    }
+    const run: Run = { owner: account.userId, epoch: this.dependencies.cloud?.accountEpoch?.(),
+      abort: new AbortController(), previousTrack: this.state.currentTrack, configuration, busy: true }
+    this.run = run
+    this.dependencies.update({ ...this.state, weeklyCupLoading: true, notice: null })
+    try {
+      const attempt = await this.request(run, 'read')
+      if (action !== 'continue' && attempt?.attemptId !== expectedId)
+        throw new Error('Cup attempt changed. Review the current attempt before continuing.')
+      run.attempt = await this.prepareAttempt(run, attempt, action) ?? undefined
+      if (this.run !== run) return
+      if (!this.current(run)) throw new Error('Verified Cup account changed.')
+      await this.nextRound(run)
+    } catch (error) { this.failed(run, error) }
+    finally { run.busy = false }
+  }
+  private async prepareAttempt(run: Run, attempt: OfficialAttempt | null, action: Begin): Promise<OfficialAttempt | null> {
+    if (action === 'abandon') {
+      if (!attempt || attempt.status === 'complete') throw new Error('No unfinished Cup to abandon.')
+      await this.request(run, 'abandon', { attemptId: attempt.attemptId })
+      this.leave('Attempt abandoned. Your published best is unchanged.')
+      return null
+    }
+    if (action === 'restart' && attempt) return this.request(run, 'restart', { attemptId: attempt.attemptId })
+    if (attempt && pending(attempt)) return this.request(run, 'resume')
+    return attempt
+  }
+  private presentation(run: Run, status: Presentation['status'], round = (run.attempt?.roundTimesMs.length ?? 0) + 1): Presentation {
+    return { title: run.configuration.snapshot.title, round, totalRounds: run.configuration.snapshot.trackIds.length,
+      certifying: true, competitive: true, remainingRestarts: run.attempt?.remainingRestarts ?? 0, status }
+  }
+  private async nextRound(run: Run): Promise<void> {
+    if (!this.current(run)) return
+    const attempt = run.attempt
+    if (attempt && pending(attempt)) { this.leave('Proof pending. Open the Cup to check verification again.'); return }
+    if (attempt?.status === 'complete') { this.leave('Cup verified. Your personal best and rewards are saved.'); return }
+    if (attempt && ['closed', 'withdrawn', 'abandoning'].includes(attempt.status)) {
+      this.leave(attempt.status === 'abandoning' ? 'Attempt abandoned. Choose Race again to restart.' : 'This attempt is closed.')
+      return
+    }
+    const previousSession = attempt?.status === 'issued' ? officialAttemptSessionId(attempt) : undefined
+    if (attempt?.status === 'issued' && !previousSession) throw new Error('Invalid issued Cup session.')
+    run.attempt = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue')) ?? undefined
+    if (run.attempt?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
+    this.assertIssuedRound(attempt, run.attempt, previousSession)
+    await this.launch(run, run.attempt)
+  }
+  private assertIssuedRound(previous: OfficialAttempt | undefined, issued: OfficialAttempt, replaced: string | undefined): void {
+    if (previous && (issued.attemptId !== previous.attemptId || issued.roundTimesMs.length !== previous.roundTimesMs.length))
+      throw new Error('Cup attempt changed. Reopen the Cup to continue.')
+    if (replaced !== undefined && officialAttemptSessionId(issued) === replaced)
+      throw new Error('Server did not replace the Cup session.')
+  }
+  private async launch(run: Run, attempt: OfficialAttempt): Promise<void> {
+    const cloud = this.dependencies.cloud
+    const configuration = run.configuration
+    const index = attempt.roundTimesMs.length
+    const id = configuration.snapshot.trackIds[index]
+    if (!id || !cloud?.weeklyCupCourse) throw new Error('Verified Cup course unavailable.')
+    const course = await cloud.weeklyCupCourse(configuration.snapshot.week, configuration.revision, id, run.abort.signal)
+    const track = await validatedCourse(course, id)
+    const ticket = await officialRoundTicket(attempt, configuration, track, course.contentDigest)
+    const ghost = await this.leaderGhost(run, ticket, index)
+    if (this.run !== run) return
+    if (!this.current(run)) throw new Error('Verified Cup account changed.')
+    const race = this.dependencies.race
+    run.track = track
+    run.ticket = ticket
+    delete run.raw
+    race.startProofCapture?.(track, ticket.setup, ghost ?? undefined)
+    const snapshot = race.snapshot()
+    if (race.proofCaptureResult?.()?.status !== 'recording' || snapshot.runId === undefined || snapshot.track !== track)
+      throw new Error('Verified input capture could not start.')
+    run.runId = snapshot.runId
+    this.dependencies.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },
+      weeklyCupLoading: false, cupPractice: this.presentation(run, 'racing'), notice: run.ghostNotice ?? null })
+  }
+  private async leaderGhost(run: Run, ticket: RankedRaceSession, index: number) {
+    const cloud = this.dependencies.cloud
+    if (!cloud?.verifiedCupLeaderRound) return null
+    delete run.ghostNotice
+    try {
+      const response = await cloud.verifiedCupLeaderRound(run.configuration.snapshot.week, index, run.leaderProjection, run.abort.signal)
+      const leader = decodeOfficialLeader(response, run.configuration, ticket, run.leaderProjection)
+      if (leader) run.leaderProjection = leader.projectionId
+      return leader
+    } catch (error) {
+      if (!this.current(run)) throw error
+      // A ghost is presentation only. Explicitly report its unavailability;
+      // no local or legacy replay can silently replace a verified opponent.
+      run.ghostNotice = 'Leader ghost unavailable. This round still counts when verified.'
+      return null
+    }
+  }
+  observe(snapshot: RaceSessionSnapshot): boolean {
+    const run = this.run
+    if (!run || !snapshot.setup?.cupPractice) return false
+    if (!this.current(run)) { this.leave(); return true }
+    if (!snapshot.result || this.state.cupPractice?.status !== 'racing') return true
+    const capture = this.dependencies.race.proofCaptureResult?.()
+    if (run.ticket && snapshot.runId === run.runId && snapshot.track === run.track &&
+        snapshot.result.outcome === 'finished' && capture?.status === 'complete') {
+      try { run.raw = encodeRankedProof(run.ticket, capture.controls) }
+      catch (error) { this.failed(run, error); return true }
+    }
+    this.dependencies.update({ ...this.state, paused: true, overlay: { type: 'results' },
+      cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry'),
+      notice: run.raw ? 'Submit captured controls for server verification.' : 'Round not completed. Retry the round.' })
+    return true
+  }
+  private async restartPaused(run: Run): Promise<void> {
+    if (!this.current(run) || run.busy || !run.attempt?.remainingRestarts) return
+    run.busy = true
+    this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'loading'), notice: null })
+    try { await this.nextRound(run) }
+    catch (error) { this.failed(run, error) }
+    finally { run.busy = false }
+  }
+  private reconcileFailedTape(run: Run, fresh: OfficialAttempt | null, ticket: RankedRaceSession): string | undefined {
+    if (!fresh || fresh.attemptId !== ticket.setup.cup?.attemptId) {
+      this.leave('Cup attempt changed. Reopen the Cup to continue.')
+      return
+    }
+    run.attempt = fresh
+    const index = ticket.setup.cup?.roundIndex ?? 0
+    if (['closed', 'withdrawn', 'abandoning'].includes(fresh.status) || fresh.roundTimesMs.length > index ||
+        (fresh.status === 'issued' && officialAttemptSessionId(fresh) !== ticket.sessionId)) {
+      this.leave('Cup attempt state changed. Reopen the Cup to continue.')
+      return
+    }
+    if (fresh.status !== 'ready') return
+    delete run.raw
+    return fresh.remainingRestarts ? 'Round session ended. Restart the round.' : 'Round session ended. No Cup restarts remaining.'
+  }
+  private async recoverSubmissionFailure(run: Run, error: unknown): Promise<void> {
+    if (!this.current(run)) return
+    const message = error instanceof Error ? error.message : 'Verification unavailable. Retry.'
+    const ticket = run.ticket
+    const round = (ticket?.setup.cup?.roundIndex ?? 0) + 1
+    let notice = message
+    if (run.raw && ticket) {
+      try {
+        const fresh = await this.request(run, 'read')
+        notice = this.reconcileFailedTape(run, fresh, ticket) ?? notice
+      } catch (readError) {
+        notice = `${message} · Could not confirm server state: ${readError instanceof Error ? readError.message : 'Unavailable'}`
+      }
+    }
+    if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry', round), notice })
+  }
+  private async advance(run: Run, retry: boolean): Promise<void> {
+    if (this.run !== run) return
+    if (!this.current(run)) { this.leave('Verified Cup account changed.'); return }
+    if (run.busy || this.state.overlay.type !== 'results') return
+    run.busy = true
+    try { await this.advanceRound(run, retry) }
+    catch (error) { await this.handleAdvanceFailure(run, error) }
+    finally { run.busy = false }
+  }
+  private async advanceRound(run: Run, retry: boolean): Promise<void> {
+    if (retry && !run.raw) {
+      if (run.attempt?.remainingRestarts) await this.nextRound(run)
+      return
+    }
+    if (this.state.cupPractice?.status === 'complete') { await this.nextRound(run); return }
+    if (run.raw && run.ticket) await this.submitRound(run, run.ticket, run.raw)
+  }
+  private async handleAdvanceFailure(run: Run, error: unknown): Promise<void> {
+    if (this.current(run)) {
+      if (run.raw) await this.recoverSubmissionFailure(run, error)
+      else this.failed(run, error)
+    }
+    if (!this.current(run) && this.run === run) this.leave('Verified Cup account changed.')
+  }
+  private async submitRound(run: Run, ticket: RankedRaceSession, raw: string): Promise<void> {
+    const round = (ticket.setup.cup?.roundIndex ?? 0) + 1
+    this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'saving', round), notice: null })
+    const response = await this.requestPayload(run, 'submit', { sessionId: ticket.sessionId, raw })
+    const result = decodeOfficialSubmission(response, run.configuration, ticket)
+    run.attempt = result.attempt
+    if (result.status === 'pending') { this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'ready', round), notice: 'Verification pending. Retry the same proof or reopen the Cup.' }); return }
+    if (result.status !== 'verified') {
+      delete run.raw
+      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'Round not accepted. Retry the round.' })
+      return
+    }
+    delete run.raw
+    this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'complete', round),
+      verifiedTimeMicros: result.timeMs * 1000 }, notice: 'Server verified.' })
+  }
+  private failed(run: Run, error: unknown): void {
+    if (this.current(run)) this.leave(error instanceof Error ? error.message : 'Verified Cup unavailable.')
+    else if (this.run === run) this.leave('Verified Cup account changed.')
+  }
+  private leave(notice: string | null = null): void {
+    const previousTrack = this.run?.previousTrack ?? null
+    const wasRacing = this.state.mode === 'race'
+    this.destroy()
+    if (wasRacing) this.dependencies.race.stop()
+    this.dependencies.update({ ...this.state, currentTrack: previousTrack, mode: 'home', paused: false,
+      cupPractice: undefined, weeklyCupLoading: false, overlay: { type: 'cup', view: 'weekly' }, notice })
+  }
+}

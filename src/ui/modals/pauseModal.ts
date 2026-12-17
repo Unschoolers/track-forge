@@ -1,7 +1,8 @@
-import { button } from '@/ui/dom'
+import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export function createPauseModal(actions: {
+  readonly cupRestart?: { readonly remaining: number; readonly busy: boolean; readonly notice?: string | null } | undefined
   readonly resume: () => void
   readonly restart: () => void
   readonly garage?: (() => void) | undefined
@@ -16,14 +17,18 @@ export function createPauseModal(actions: {
     'pause-modal',
   )
   frame.body.classList.add('menu-buttons')
+  const resume = button('RESUME', 'resume-race', actions.resume, 'button button-primary')
+  const restart = button(actions.cupRestart ? `Restart race · ${actions.cupRestart.remaining} left` : 'RESTART RACE', 'restart-race', actions.restart, 'button')
+  if (actions.cupRestart) {
+    resume.disabled = actions.cupRestart.busy
+    restart.disabled = actions.cupRestart.busy || actions.cupRestart.remaining === 0
+    const status = element('p', 'cup-format-note', actions.cupRestart.notice ?? (actions.cupRestart.busy ? 'Requesting a new Cup session…' : 'Restarts are shared across the weekly Cup.'))
+    status.setAttribute('role', 'status')
+    frame.body.append(status)
+  }
   frame.body.append(
-    button(
-      'RESUME',
-      'resume-race',
-      actions.resume,
-      'button button-primary',
-    ),
-    button('RESTART RACE', 'restart-race', actions.restart, 'button'),
+    resume,
+    restart,
     ...(actions.garage ? [button('RETURN TO GARAGE', 'pause-garage', actions.garage, 'button')] : []),
     button('OPTIONS', 'race-options', actions.options, 'button'),
     ...(actions.exportRace ? [button('EXPORT DIAGNOSTICS', 'export-race-diagnostics', actions.exportRace, 'button')] : []),

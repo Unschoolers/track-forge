@@ -18,6 +18,7 @@ interface GhostRow {
   readonly schemaVersion: 1
   readonly userId: string
   readonly jobId: string
+  readonly week: number
   readonly ttl: -1
   readonly digest: string
   readonly content: string
@@ -46,7 +47,7 @@ function verifiedRound(job: CupProofAdmissionJob, proof: VerifiedProof, verifica
   const id = ghostId(job, ghostDigest)
   const receipt = { timeMicros: proof.timeMicros, proofHash: proof.proofHash, ghostId: id, ghostDigest, verificationMs }
   if (!validCupRoundReceipt(receipt)) throw new Error('Invalid verified Cup round receipt.')
-  const row: GhostRow = { id, kind: KIND, schemaVersion: 1, userId: job.userId, jobId: job.id,
+  const row: GhostRow = { id, kind: KIND, schemaVersion: 1, userId: job.userId, jobId: job.id, week: job.week,
     ttl: -1, digest: ghostDigest, content: described.content }
   if (Buffer.byteLength(JSON.stringify(row), 'utf8') > MAX_GHOST_ITEM_BYTES)
     throw new Error('Verified Cup ghost item exceeds storage budget.')

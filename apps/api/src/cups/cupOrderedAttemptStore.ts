@@ -8,7 +8,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { cupRoundProjectionId, finalCupProjectionId } from './cupRoundProjectionIdentity.js'
-import { assertOrderedCupAttempt, orderedCupAttemptId, finishedAttemptIncludes, MAX_OFFICIAL_CUP_SESSIONS, bindOrderedCupProof, applyOrderedCupOutcome,
+import { assertOrderedCupAttempt, orderedCupAttemptId, finishedAttemptIncludes, consumeCupRestart, MAX_OFFICIAL_CUP_SESSIONS, bindOrderedCupProof, applyOrderedCupOutcome,
   type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { canonicalProof, cupProofJobId, newCupProofAdmission, readStoredProof, requireSameIntent,
   type CupProofAdmissionJob, type CupProofJobRef } from './cupProofAdmissionStore.js'
@@ -24,6 +24,36 @@ function body(value: OrderedCupAttempt | CupProofAdmissionJob): BatchBody {
   return JSON.parse(JSON.stringify(value)) as BatchBody
 }
 
+function roundFields(row: OrderedCupAttempt): Partial<OrderedCupAttempt> {
+  const { restartsUsed, roundIssued, replacedSessionId, session, pendingJobId } = row
+  return {
+    ...(restartsUsed === undefined ? {} : { restartsUsed }),
+    ...(roundIssued ? { roundIssued } : {}),
+    ...(replacedSessionId ? { replacedSessionId } : {}),
+    ...(session ? { session } : {}),
+    ...(pendingJobId === undefined ? {} : { pendingJobId }),
+  }
+}
+
+function lifecycleFields(row: OrderedCupAttempt): Partial<OrderedCupAttempt> {
+  const { retired, retirementComplete, erasing, erasureComplete, completedAttemptIds, abandonedAttemptIds, abandoning } = row
+  return {
+    ...(retired ? { retired } : {}),
+    ...(retirementComplete ? { retirementComplete } : {}),
+    ...(erasing ? { erasing } : {}),
+    ...(erasureComplete ? { erasureComplete } : {}),
+    ...(completedAttemptIds ? { completedAttemptIds } : {}),
+    ...(abandonedAttemptIds ? { abandonedAttemptIds } : {}),
+    ...(abandoning ? { abandoning } : {}),
+  }
+}
+
+function storedAttemptRow(row: OrderedCupAttempt): OrderedCupAttempt {
+  const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts } = row
+  return { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
+    ...roundFields(row), ...lifecycleFields(row) }
+}
+
 export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<StoredAttempt | undefined> {
   const item = cosmosContainer(config, 'players').item(orderedCupAttemptId(ref.week), ref.userId)
   try {
@@ -32,9 +62,7 @@ export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttem
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
     assertOrderedCupAttempt(resource, ref)
-    const { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts, session, pendingJobId, retired, retirementComplete, erasing, erasureComplete, completedAttemptIds, abandonedAttemptIds, abandoning } = resource
-    return { etag: resource._etag, row: { id, kind, schemaVersion, ttl, userId, attempt, issuedCount, receipts,
-      ...(session ? { session } : {}), ...(pendingJobId === undefined ? {} : { pendingJobId }), ...(retired ? { retired } : {}), ...(retirementComplete ? { retirementComplete } : {}), ...(erasing ? { erasing } : {}), ...(erasureComplete ? { erasureComplete } : {}), ...(completedAttemptIds ? { completedAttemptIds } : {}), ...(abandonedAttemptIds ? { abandonedAttemptIds } : {}), ...(abandoning ? { abandoning } : {}) } }
+    return { etag: resource._etag, row: storedAttemptRow(resource) }
   } catch (error) {
     if (isNotFoundError(error)) return
     throw error
@@ -132,7 +160,7 @@ function restartRow(previous: OrderedCupAttempt, next: OrderedCupAttempt, now: n
       next.attempt.id === previous.attempt.id || finishedAttemptIncludes(previous, next.attempt.id) ||
       now < next.attempt.issuedAt || now >= next.attempt.endsAt)
     conflict('Cup restart authorization changed.')
-  return { ...next, issuedCount: previous.issuedCount,
+  return { ...next, issuedCount: previous.issuedCount, restartsUsed: consumeCupRestart(previous),
     completedAttemptIds: [...(previous.completedAttemptIds ?? []), ...(previous.abandoning ? [] : [previous.attempt.id])],
     abandonedAttemptIds: [...(previous.abandonedAttemptIds ?? []), ...(previous.abandoning ? [previous.attempt.id] : [])] }
 }
@@ -147,6 +175,7 @@ export async function restartCompletedCupAttempt(config: ApiConfig, ref: Ordered
     if (row.retired) conflict('This Cup attempt was withdrawn.')
     if (finishedAttemptIncludes(row, expectedId)) return row
     if (row.attempt.id !== expectedId) conflict('Cup attempt changed.')
+    consumeCupRestart(row)
     await requireRestartable(config, row)
     const next = restartRow(row, await create(), clock())
     assertOrderedCupAttempt(next, ref)

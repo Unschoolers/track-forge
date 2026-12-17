@@ -6,6 +6,7 @@ import type { CloudGameCoordinator } from '@/application/progression/cloudGameCo
 import type { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
 import type { CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoordinator'
+import type { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import type { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
 import type { CupFlow } from '@/application/race/cupFlow'
 import type { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
@@ -43,6 +44,7 @@ export class AppController {
   private readonly editor: EditorGameCoordinator
   private readonly cupFlow: CupFlow
   private readonly cupPractice: CupPracticeFlow
+  private readonly officialCup: OfficialCupFlow
   private readonly transactions: TrackLibraryTransactions
   private destroyed = false
   private unsubscribeRace: (() => void) | undefined
@@ -87,12 +89,13 @@ export class AppController {
     const session = createSessionCoordinators(dependencies, wiring, library, player)
     this.cupFlow = session.cupFlow
     this.cupPractice = session.cupPractice
+    this.officialCup = session.officialCup
     this.nearbyFlow = session.nearbyFlow
     this.navigation = session.navigation
     this.nearbyFlow.connect()
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
       this.driver.observe(snapshot)
-      if (!this.cupPractice.observe(snapshot)) this.race.handleRaceSnapshot(snapshot)
+      if (!this.officialCup.observe(snapshot) && !this.cupPractice.observe(snapshot)) this.race.handleRaceSnapshot(snapshot)
     })
   }
 
@@ -152,7 +155,7 @@ export class AppController {
     // Do not let a second edit or navigation race an active commit.
     const mayCloseMarket = command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if (this.transactions.pending && !mayCloseMarket) return
-    if (!this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
+    if (!this.officialCup.dispatch(command) && !this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
   }
 
   private dispatchCup(command: AppCommand): boolean {
@@ -188,6 +191,7 @@ export class AppController {
     this.transactions.destroy()
     this.cupFlow.destroy()
     this.cupPractice.destroy()
+    this.officialCup.destroy()
     this.cloud.destroy()
     this.editor.discardPendingSave()
     this.events.clear()

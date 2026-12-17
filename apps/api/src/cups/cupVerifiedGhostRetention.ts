@@ -1,0 +1,78 @@
+import type { ApiConfig } from '../infrastructure/config.js'
+import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
+import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { isVerifiedCup, VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { isDigest } from '../tracks/trackBackup.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+import { readCupLifecycle } from './cupLifecycleStore.js'
+import { cupWeekPartition } from './historicalCupManifest.js'
+
+const RETENTION_MS = 30 * 86_400_000
+const PAGE = 20
+type Manifest = NonNullable<Awaited<ReturnType<typeof readCupManifest>>> & {
+  readonly verifiedClosureComplete?: true
+  readonly verifiedGhostRetentionComplete?: true
+}
+
+export async function mayPruneVerifiedGhosts(config: ApiConfig, manifest: Manifest, now: number): Promise<boolean> {
+  const { snapshot, revision } = manifest
+  if (!isVerifiedCup(snapshot) || manifest.verifiedClosureComplete !== true || now < snapshot.endsAt + RETENTION_MS) return false
+  const lifecycle = (await readCupLifecycle(config, snapshot.week, 'Strong'))?.state
+  if (!lifecycle || lifecycle.writers.some(writer => writer.week === snapshot.week)) return false
+  const closure = lifecycle.finalization ?? lifecycle.committed?.plan.previous
+  const times = lifecycle.finalization?.frozenTimes ?? lifecycle.committed?.frozenTimes
+  return closure?.week === snapshot.week && closure.revision === revision && times !== undefined
+}
+
+interface GhostRef {
+  readonly id: string
+  readonly userId: string
+  readonly week: number
+  readonly _etag: string
+}
+
+async function prunePage(config: ApiConfig, week: number): Promise<boolean> {
+  const players = cosmosContainer(config, 'players')
+  const result = await withCosmosRetry(() => players.items.query<GhostRef>({
+    query: `SELECT TOP ${PAGE} c.id,c.userId,c.week,c._etag FROM c WHERE c.kind = @kind AND c.week = @week`,
+    parameters: [{ name: '@kind', value: 'official-cup-round-ghost' }, { name: '@week', value: week }],
+  }, { maxItemCount: PAGE, consistencyLevel: 'Strong' }).fetchAll())
+  for (const row of result.resources) {
+    if (!isDigest(row.id) || !/^[0-9]{1,128}$/.test(row.userId) || row.week !== week || !row._etag)
+      throw new Error('Invalid verified ghost retention reference.')
+    try { await withCosmosRetry(() => players.item(row.id, row.userId).delete({ accessCondition: { type: 'IfMatch', condition: row._etag } })) }
+    catch (error) { if (!isNotFoundError(error) && !isPreconditionFailedError(error)) throw error }
+  }
+  // Re-read on the next sweep, even after a short page. Only an empty Strong
+  // page certifies completion; an interrupted deletion remains recoverable.
+  return result.resources.length === 0
+}
+
+async function markComplete(config: ApiConfig, original: Manifest): Promise<void> {
+  const week = original.snapshot.week
+  const fresh = await readCupManifest(config, week, 'Strong') as Manifest | undefined
+  if (!fresh || fresh.revision !== original.revision || fresh.verifiedClosureComplete !== true)
+    throw new Error('Verified ghost retention revision changed.')
+  const { _etag, ...document } = fresh
+  try {
+    await withCosmosRetry(() => cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week)).replace(
+      { ...document, verifiedGhostRetentionComplete: true }, { accessCondition: { type: 'IfMatch', condition: _etag } }))
+  } catch (error) { if (!isPreconditionFailedError(error)) throw error }
+}
+
+/** Bounded independent maintenance, with no TTL on accepted or unsettled
+ * proofs. Keep the compact score/receipt history and deletion authority. */
+export async function pruneVerifiedCupGhosts(config: ApiConfig, now = Date.now()): Promise<void> {
+  const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<number>({
+    query: 'SELECT TOP 1 VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.verifiedClosureComplete = true AND NOT IS_DEFINED(c.verifiedGhostRetentionComplete) AND c.snapshot.endsAt <= @cutoff ORDER BY c.snapshot.week ASC',
+    parameters: [{ name: '@kind', value: 'weekly-cup-manifest' }, { name: '@scoring', value: VERIFIED_CUP_SCORING },
+      { name: '@cutoff', value: now - RETENTION_MS }],
+  }, { maxItemCount: 1, consistencyLevel: 'Strong' }).fetchAll())
+  const week = result.resources[0]
+  if (week === undefined) return
+  if (!isWeeklyCupId(week)) throw new Error('Invalid verified ghost retention week.')
+  const manifest = await readCupManifest(config, week, 'Strong') as Manifest | undefined
+  if (!manifest || !await mayPruneVerifiedGhosts(config, manifest, now)) return
+  if (await prunePage(config, week)) await markComplete(config, manifest)
+}

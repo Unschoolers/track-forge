@@ -69,3 +69,18 @@ export function requireCupRoundRulesRelease(body: Record<string, unknown>): void
   if (!cupRoundRulesReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release and enforce the configurable-Cup-compatible clients before publishing this draft.')
   requireCupPublicationRelease(body)
 }
+
+
+/** The protected release promotion certifies the exact verified-racing client
+ * contract. This is an enforced version floor, not a runtime feature toggle. */
+export function cupVerifiedReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupRoundRulesReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_VERIFIED_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_VERIFIED_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupVerifiedRelease(body: Record<string, unknown>): void {
+  if (!cupVerifiedReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release and certify the verified Cup-compatible clients first.')
+  requireCupPublicationRelease(body)
+}

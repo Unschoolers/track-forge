@@ -3,7 +3,7 @@ import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { hasCupProofReservation } from './cupProofGate.js'
 import { finalCupProofRef, finalCupProjectionId, verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
-import { MAX_OFFICIAL_CUP_SESSIONS, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
+import { MAX_OFFICIAL_CUP_SESSIONS, remainingCupRestarts, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
 
 function publicSession(session: RaceProofSession) {
@@ -55,5 +55,6 @@ export async function readOfficialAttemptView(config: ApiConfig, ref: OrderedAtt
     physicsVersion: attempt.physicsVersion, endsAt: Math.min(endsAt, attempt.endsAt),
     roundCount: attempt.rounds.length, roundTimesMs: row.receipts.map(entry => verifiedCupRoundTimeMs(entry.receipt.timeMicros)),
     remainingSessions: MAX_OFFICIAL_CUP_SESSIONS - row.issuedCount,
+    remainingRestarts: remainingCupRestarts(row), roundRestartRequired: Boolean(row.roundIssued || row.session),
     ...(status === 'issued' && row.session ? { session: publicSession(row.session) } : {}) }
 }

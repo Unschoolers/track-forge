@@ -31,7 +31,7 @@ async function activeSelection(config: ApiConfig, week: number, now: number) {
 
 /** Internal issuance; never accept a client-created attempt, seed, setup or
  * round index. One slot per owner/week, including an unresolved older Cup. */
-export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttemptRef, clock = Date.now) {
+export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttemptRef, clock = Date.now, replaceSessionId?: string) {
   const progress = await readProgress(config, ref.userId)
   if (!progress?._etag) throw new HttpError(HTTP_STATUS.conflict, 'Initialize your inventory first.')
   const createFence: OperationInput = { operationType: 'Patch', id: 'progress', ifMatch: progress._etag,
@@ -49,7 +49,7 @@ export async function issueOfficialCupRound(config: ApiConfig, ref: OrderedAttem
     if (now >= (selection.effectiveWindow ?? selection.snapshot).endsAt)
       throw new HttpError(HTTP_STATUS.conflict, 'Official Cup has ended.')
     const session = await createRaceProofSession(ref.userId, authorization.trackId, authorization.revision, authorization.race, now)
-    return issueOrderedCupSession(row, session, now)
+    return issueOrderedCupSession(row, session, now, replaceSessionId)
   }, createFence)
 }
 

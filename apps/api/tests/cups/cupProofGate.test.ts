@@ -396,6 +396,7 @@ it('atomically binds a staged tape, resumes an intermediate receipt and preserve
   const completed = await commitOrderedCupOutcome(config, { userId, jobId: finalJob.id })
   expect(completed.receipts.map(receipt => receipt.jobId)).toEqual([jobId, finalJob.id])
   expect(completed.issuedCount).toBe(2)
+  expect(completed.restartsUsed).toBe(0)
   expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
   expect((await readCupProofAdmission(config, { userId, jobId: finalJob.id }))?.resolution).toBeUndefined()
   await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(0)
@@ -416,6 +417,30 @@ it('enforces a persistent weekly session quota and forbids skipping the next ord
   expect((await readOrderedCupAttempt(config, ref))?.row.issuedCount).toBe(MAX_OFFICIAL_CUP_SESSIONS)
 })
 
+
+it('persists the three-restart allowance and fences replaced sessions', async () => {
+  const { attempt, ref, first, second, rawFor, processor } = orderedFixture()
+  let row = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
+  for (let index = 1; index <= 3; index++) {
+    const replacement = { ...first, sessionId: `11111111-1111-4111-8111-11111111111${index}` }
+    const previous = row.session?.sessionId
+    row = issueOrderedCupSession(row, replacement, first.issuedAt, previous)
+    expect(row.restartsUsed).toBe(index)
+    expect(issueOrderedCupSession(row, first, first.issuedAt, previous)).toBe(row)
+    await changeOrderedCupAttempt(config, ref, async () => row)
+    expect((await readOrderedCupAttempt(config, ref))?.row.restartsUsed).toBe(index)
+  }
+  expect(() => issueOrderedCupSession(row, first, first.issuedAt, row.session?.sessionId)).toThrow('No Cup restarts remaining')
+  expect(() => issueOrderedCupSession(row, first, first.issuedAt, '22222222-2222-4222-8222-222222222222')).toThrow('session changed')
+  const current = row.session
+  if (!current) throw new Error('Missing replacement session.')
+  await submitOrderedCupProof(config, { ...ref, sessionId: current.sessionId, raw: rawFor(current) }, () => receivedAt)
+  const verified = await resumeOfficialCupRound(config, ref, processor, () => receivedAt)
+  if (!verified) throw new Error('Missing verified attempt.')
+  const next = issueOrderedCupSession(verified, second, receivedAt)
+  expect(next.restartsUsed).toBe(3)
+  expect(next.session?.sessionId).toBe(second.sessionId)
+})
 
 it('recovers a rejected ordered round after a crash without losing the discovery fence', async () => {
   const { attempt, ref, first, rawFor } = orderedFixture()
@@ -476,6 +501,22 @@ it('projects only ordered server receipts after cutoff and recovers lost score a
   expect(await projectVerifiedCupScore(config, final)).toMatchObject({ timeMs: 200 })
   expect(awardWeeklyCupCompletion).toHaveBeenCalledOnce()
   expect([...rows.keys()].filter(key => key.startsWith('records:'))).toHaveLength(1)
+})
+
+it('replays a terminal score after exact frozen closure and ghost retention without granting rewards again', async () => {
+  const { final, completed } = await completedVerifiedAttempt()
+  const published = await projectVerifiedCupScore(config, final)
+  await finalizeVerifiedCup(config, week, completed.attempt.revision, () => snapshot.endsAt + 1000)
+  const selected = await readCupManifest(config, week)
+  if (!selected) throw new Error('Missing verified manifest.')
+  const closed = { ...selected, verifiedClosureComplete: true as const }
+  vi.mocked(readCupManifest).mockResolvedValue(closed)
+  for (const entry of completed.receipts) rows.delete(address('players', userId, entry.receipt.ghostId))
+  const now = vi.spyOn(Date, 'now').mockReturnValue(snapshot.endsAt + 30 * 86_400_000)
+  try {
+    expect(await projectVerifiedCupScore(config, final)).toMatchObject({ projectionId: published.projectionId, timeMs: published.timeMs })
+    expect(awardWeeklyCupCompletion).toHaveBeenCalledOnce()
+  } finally { now.mockRestore() }
 })
 
 it('retains the final fence if any ordered ghost is missing', async () => {
@@ -746,6 +787,7 @@ it('rejects restart before final projection and recovers the same restart after 
   const next = await restart()
   expect(next.attempt.id).toBe(attempt.id)
   expect(next.issuedCount).toBe(2)
+  expect(next.restartsUsed).toBe(1)
   expect(create).toHaveBeenCalledOnce()
   expect(await readArchivedCupAttempt(config, initial.ref, initial.completed.attempt.id)).toEqual(initial.completed)
 })
@@ -773,6 +815,7 @@ it('abandons a pending round without withdrawing an existing best or resetting t
   const restarted = await restartCompletedCupAttempt(config, ref, attempt.id,
     async () => newOrderedCupAttempt(fresh), () => receivedAt)
   expect(restarted.issuedCount).toBe(3)
+  expect(restarted.restartsUsed).toBe(2)
   expect(restarted.completedAttemptIds).toEqual([previous.completed.attempt.id])
   expect(restarted.abandonedAttemptIds).toEqual([attempt.id])
   expect(rows.get(address('records', score.leaderboardId, score.id))).toEqual(best)

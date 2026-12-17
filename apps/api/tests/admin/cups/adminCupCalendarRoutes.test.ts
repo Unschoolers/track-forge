@@ -2,6 +2,7 @@ import { requireFixture } from '../../../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../../src/domain/race/cupLeaderboard.js'
+import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { decodeAdminCupCalendar } from '../../../../../src/domain/race/adminCupCalendar.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../../src/admin/adminIdentity.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../../src/cups/historicalCupManifest.js'
@@ -69,4 +70,16 @@ it('shows the advanced Cup as current and prevents cancellation or replacement',
   expect(calendar?.slots[0]).toMatchObject({ admission: 'locked', configuration: { snapshot: next.snapshot, effectiveWindow: { startsAt: cutoff, endsAt: next.snapshot.endsAt } } })
   expect(calendar?.slots[0]?.cancelAvailable).toBeUndefined()
   expect(calendar?.slots[1]?.configuration.snapshot.week).toBe(week + 14)
+})
+
+
+it('shows verified admission without allowing cancellation back to legacy scoring', async () => {
+  const snapshot = { ...weeklyCup(week + 7), scoring: VERIFIED_CUP_SCORING }
+  vi.mocked(readCupManifest).mockImplementation(async (_config, id) => id === week + 7 ?
+    { ...historicalCupManifest(id), snapshot, revision: cupSnapshotRevision(snapshot), admission: 'open', _etag: '1' } : undefined)
+  const result = await adminCupCalendarHandler(request(), context)
+  expect(result.status).toBe(200)
+  const slot = decodeAdminCupCalendar(result.jsonBody)?.slots[1]
+  expect(slot?.verification).toEqual({ pending: 0, closure: 'open' })
+  expect(slot?.cancelAvailable).toBeUndefined()
 })

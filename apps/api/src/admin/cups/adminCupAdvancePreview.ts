@@ -1,3 +1,4 @@
+import { isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { weeklyCup, weeklyCupId, isWeeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { reapUnstartedCupWriters } from '../../../../../src/domain/race/cupLifecycle.js'
@@ -31,7 +32,10 @@ export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
   const previous = { snapshot, revision: current?.revision ?? cupSnapshotRevision(snapshot) }
   const plan = planEarlyCupAdvance(previous, next, now)
   if (!plan) throw new HttpError(HTTP_STATUS.conflict, 'The next Cup cannot be advanced at this time.')
+  const writers = lifecycle ? reapUnstartedCupWriters(lifecycle.state, now).writers : []
+  const canAdvance = isVerifiedCup(snapshot) ? writers.every(writer => writer.week === week && writer.proof &&
+    writer.proof.revision === previous.revision && writer.proof.receivedAt < plan.previous.endsAt) : writers.length === 0
   return { plan, previousTitle: current?.displayTitle ?? snapshot.title, nextTitle: next.displayTitle ?? next.snapshot.title,
     previousCar: snapshot.car, nextCar: next.snapshot.car, rewards: 'normal-podium' as const,
-    releasePolicy: cupAdvanceReleasePolicy(), ready: (!lifecycle || !reapUnstartedCupWriters(lifecycle.state, now).writers.length) && now < snapshot.endsAt - 300000 }
+    releasePolicy: cupAdvanceReleasePolicy(), ready: canAdvance && now < snapshot.endsAt - 300000 }
 }

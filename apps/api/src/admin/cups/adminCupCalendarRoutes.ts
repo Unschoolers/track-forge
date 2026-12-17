@@ -4,7 +4,8 @@ import { HTTP_STATUS } from '../../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
-import { CUP_SNAPSHOT_VERSION } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
+import { CUP_SNAPSHOT_VERSION, isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
 import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
@@ -13,6 +14,15 @@ import { cupCalendarReleasePolicy, cupPublicationReleasePolicy } from '../../cup
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { activeCupWeek, isAdvancedSelection, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
 
+async function verifiedStatus(config: ApiConfig, week: number, revision: string): Promise<NonNullable<AdminCupCalendarSlot['verification']>> {
+  const state = (await readCupLifecycle(config, week, 'Strong'))?.state
+  const identity = state?.finalization ?? state?.committed?.plan.previous
+  const frozen = state?.finalization?.frozenTimes ?? state?.committed?.frozenTimes
+  if (identity && identity.revision !== revision) throw new Error('Verified Cup closure revision changed.')
+  return { pending: state?.writers.filter(writer => writer.week === week && writer.proof).length ?? 0,
+    closure: frozen !== undefined ? 'frozen' : identity ? 'finalizing' : 'open' }
+}
+
 async function calendarSlot(config: ApiConfig, week: number, current: number): Promise<AdminCupCalendarSlot> {
   const manifest = await readCupManifest(config, week)
   if (manifest) {
@@ -20,7 +30,9 @@ async function calendarSlot(config: ApiConfig, week: number, current: number): P
       revision: manifest.revision, snapshot: manifest.snapshot,
       ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
     const admission = (week === current && await isAdvancedSelection(config, week)) && manifest.admission === 'open' ? 'locked' : manifest.admission
-    return { admission, cancelAvailable: week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration }
+    const verification = isVerifiedCup(manifest.snapshot) ? await verifiedStatus(config, week, manifest.revision) : undefined
+    return { admission, cancelAvailable: !isVerifiedCup(manifest.snapshot) && week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration,
+      ...(verification ? { verification } : {}) }
   }
   const snapshot = weeklyCup(week)
   return { admission: week === current ? 'legacy' : 'automatic',

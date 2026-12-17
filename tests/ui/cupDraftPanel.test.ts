@@ -124,7 +124,7 @@ it('reuses the exact saved track exports when changing the featured vehicle', as
   car.dispatchEvent(new Event('change'))
   panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'preview', draft: {
-    title: 'Green Monster', eventId: 'green-monster', date: '2026-12-21', car: 'red', tracks: files,
+    title: 'Green Monster', eventId: 'green-monster', date: '2026-12-21', car: 'red', scoring: 'verified-v1', tracks: files,
     roundSettings: Array.from({ length: 3 }, () => ({ laps: 1, lighting: 'day', weather: 'clear' })),
   } }))
   expect(panel.element.textContent).toContain('Actual test races have not been completed.')
