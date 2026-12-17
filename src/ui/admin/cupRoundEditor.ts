@@ -4,9 +4,12 @@ import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { LIGHTING_MODES } from '@/domain/race/ghostRaceConditions'
 import { WEATHER_IDS, WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createCupTrackPicker, type CupTrackRequest } from './cupTrackPicker'
 
 interface Round {
   file: HTMLInputElement
+  picker: ReturnType<typeof createCupTrackPicker>
+  importDetails: HTMLDetailsElement
   laps: HTMLSelectElement
   lighting: HTMLSelectElement
   weather: HTMLSelectElement
@@ -29,18 +32,21 @@ function field(label: string, control: HTMLElement) {
   wrapper.append(control)
   return wrapper
 }
-function createRound(changed: () => void, settings?: CupRoundSettings): Round {
+function createRound(changed: () => void, request: CupTrackRequest, settings?: CupRoundSettings): Round {
   const file = element('input', 'admin-announcement-input')
   file.type = 'file'
   file.accept = '.json,.trackforge'
-  file.addEventListener('change', changed)
+  const importDetails = element('details', 'admin-cup-track-import')
+  importDetails.append(element('summary', 'admin-muted', 'Import a track file instead'), field('Track Forge export', file))
+  const picker = createCupTrackPicker(request, changed, () => { file.value = ''; importDetails.open = false })
+  file.addEventListener('change', () => { if (file.files?.[0]) picker.clear(); changed() })
   const laps = select('Laps', RACE_LAP_COUNTS.filter(count => count <= MAX_CUP_ROUND_LAPS).map(count => [String(count), String(count)] as const), changed)
   const lighting = select('Lighting', LIGHTING_MODES.map(mode => [mode, mode === 'day' ? 'Day' : 'Night'] as const), changed)
   const weather = select('Weather', WEATHER_IDS.map(id => [id, WEATHER_DEFINITIONS[id].label] as const), changed)
   laps.value = String(settings?.laps ?? 1)
   lighting.value = settings?.lighting ?? 'day'
   weather.value = settings?.weather ?? 'clear'
-  return { file, laps, lighting, weather }
+  return { file, picker, importDetails, laps, lighting, weather }
 }
 const MAX_DRAFT_BYTES = 1_500_000
 
@@ -48,12 +54,9 @@ interface RoundControls { busy: boolean; count: number; move: (index: number, di
 function renderRound(round: Round, index: number, { busy, count, move, remove }: RoundControls) {
   const card = createUiSurface('section', 'admin-cup-round-card', 'dense')
   card.append(element('p', 'admin-kicker', `ROUND ${index + 1}`))
-  const track = field('Track Forge export', round.file)
-  if (round.frozen !== undefined) {
-    card.append(element('strong', '', round.name ?? 'Frozen track'))
-    track.hidden = true
-  }
-  card.append(track)
+  if (round.frozen !== undefined) card.append(element('strong', '', round.name ?? 'Frozen track'))
+  else card.append(round.picker.root, round.importDetails)
+  round.picker.setBusy(busy)
   const settings = element('div', 'admin-cup-round-settings')
   settings.append(field('Laps', round.laps), field('Lighting', round.lighting), field('Weather', round.weather))
   const actions = element('div', 'admin-actions')
@@ -71,7 +74,8 @@ function renderRound(round: Round, index: number, { busy, count, move, remove }:
 
 function validateRounds(rounds: readonly Round[]): string | undefined {
   if (rounds.some(round => !round.laps.value || Number(round.laps.value) > MAX_CUP_ROUND_LAPS)) return 'Select 1–5 laps for every round.'
-  return rounds.some(round => round.frozen === undefined && !round.file.files?.[0]) ? 'Choose a track export for each round.' : undefined
+  if (rounds.some(round => round.picker.pending())) return 'Wait for the selected track to finish validating.'
+  return rounds.some(round => round.frozen === undefined && !round.picker.content() && !round.file.files?.[0]) ? 'Choose a track export or catalog track for each round.' : undefined
 }
 async function readRounds(rounds: readonly Round[]) {
   const problem = validateRounds(rounds)
@@ -82,6 +86,8 @@ async function readRounds(rounds: readonly Round[]) {
   if (!settings) throw new Error('Invalid race conditions.')
   const tracks = await Promise.all(rounds.map(round => {
     if (round.frozen !== undefined) return round.frozen
+    const selected = round.picker.content()
+    if (selected !== undefined) return selected
     const file = round.file.files?.[0]
     if (!file || file.size > MAX_DRAFT_BYTES) throw new Error('Track export exceeds the upload limit.')
     return file.text()
@@ -91,15 +97,15 @@ async function readRounds(rounds: readonly Round[]) {
   return { tracks, roundSettings: settings }
 }
 
-export function createCupRoundEditor(changed: () => void) {
-  let rounds = Array.from({ length: 3 }, () => createRound(changed))
+export function createCupRoundEditor(changed: () => void, request: CupTrackRequest) {
+  let rounds = Array.from({ length: 3 }, () => createRound(changed, request))
   let busy = false
   const root = element('div', 'admin-cup-lineup')
   const count = element('p', 'admin-muted')
   const list = element('div', 'admin-cup-round-list')
   const add = button('+ Add round', 'admin-cup-add-round', () => {
     if (busy || rounds.length >= MAX_CUP_ROUNDS) return
-    rounds.push(createRound(changed))
+    rounds.push(createRound(changed, request))
     update()
   }, 'tf-menu-action')
   const status = element('p', 'admin-muted')
@@ -115,6 +121,7 @@ export function createCupRoundEditor(changed: () => void) {
   function remove(index: number) {
     const next = removeCupTrack(rounds, index)
     if (busy || rounds.length <= 1 || !next) return
+    rounds[index]?.picker.dispose()
     rounds = next
     update()
   }
@@ -126,12 +133,14 @@ export function createCupRoundEditor(changed: () => void) {
     clear.hidden = !rounds.some(round => round.frozen !== undefined)
   }
   function reset() {
-    rounds = Array.from({ length: 3 }, () => createRound(changed))
+    for (const round of rounds) round.picker.dispose()
+    rounds = Array.from({ length: 3 }, () => createRound(changed, request))
     status.textContent = ''
     update()
   }
   function loadFrozen(exports: readonly string[], names: readonly string[], settings?: readonly CupRoundSettings[]) {
-    rounds = exports.map((content, index) => ({ ...createRound(changed, settings?.[index]), frozen: content, name: names[index] ?? 'Frozen track' }))
+    for (const round of rounds) round.picker.dispose()
+    rounds = exports.map((content, index) => ({ ...createRound(changed, request, settings?.[index]), frozen: content, name: names[index] ?? 'Frozen track' }))
     status.textContent = `Reusing frozen rounds: ${names.join(' · ')}${settings ? '' : '. Review race conditions: legacy rounds used their original track lighting.'}`
     update()
   }

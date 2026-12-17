@@ -3,6 +3,7 @@ import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { createCupRoundEditor } from './cupRoundEditor'
+import { createCupEventIdSuffix, cupEventId } from './cupEventId'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupCalendarPanel } from './cupCalendarPanel'
@@ -88,13 +89,17 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   const state: CupDraftState = { busy: false, prepared: undefined }
   const composer = createCupDraftComposer(state, status, review, {
     validate: () => validateCupDraft(context), save: () => saveCupDraft(context),
-  })
+  }, request)
   const { form, title, car, date, lineup, resetReview, wizard } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
     if (state.busy || !current()) return
-    if (lineup.hasFrozen()) lineup.reset()
+    if (lineup.hasFrozen()) {
+      lineup.reset()
+      delete composer.eventId.dataset.reused
+      composer.eventId.value = cupEventId(title.value, createCupEventIdSuffix())
+    }
     date.value = value
     resetReview()
     navigation.show(0)
@@ -152,6 +157,8 @@ function createCupDraftFields() {
   title.maxLength = 80
   const eventId = element('input', 'admin-announcement-input')
   eventId.maxLength = 64
+  eventId.readOnly = true
+  eventId.placeholder = 'Generated from the Cup title'
   const date = element('input', 'admin-announcement-input')
   date.type = 'date'
   const car = element('select', 'admin-announcement-input')
@@ -187,7 +194,7 @@ function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>) 
   return { includedRewards, legendaryPreview, extraRewardHelp, updateSkins }
 }
 
-function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }) {
+function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }, request: Request) {
   const fields = createCupDraftFields()
   const { form, title, eventId, date, car, skin, rank } = fields
   const { includedRewards, legendaryPreview, extraRewardHelp, updateSkins } = createCupDraftRewards(fields)
@@ -202,14 +209,18 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   const save = button('Confirm & save private draft', 'admin-cup-save', () => { void actions.save() }, 'tf-menu-action tf-menu-action--primary')
   save.hidden = true
   for (const control of controls) control.addEventListener('change', resetReview)
-  for (const control of [title, eventId]) control.addEventListener('input', resetReview)
+  const suffix = createCupEventIdSuffix()
+  title.addEventListener('input', () => {
+    if (eventId.dataset.reused !== 'true') eventId.value = cupEventId(title.value, suffix)
+    resetReview()
+  })
   car.addEventListener('change', updateSkins)
   skin.addEventListener('change', () => { rank.disabled = !skin.value })
   updateSkins()
-  const lineup = createCupRoundEditor(resetReview)
+  const lineup = createCupRoundEditor(resetReview, request)
   const wizard = createCupWizard([
     { title: 'Define your Cup', description: 'Give the event an identity, schedule and featured vehicle.',
-      content: [field('Cup title', title), field('Unique event ID (lowercase, hyphens)', eventId),
+      content: [field('Cup title', title), field('Event ID (automatic)', eventId),
         field('Start date (Monday UTC)', date), field('Featured vehicle', car)],
       validate: () => !title.value.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId.value) || !date.value
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
@@ -281,6 +292,7 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
       throw new Error('Missing frozen track exports.')
     lineup.loadFrozen(exports as string[], source.tracks.map(track => track.name), source.definition.roundSettings)
     title.value = source.definition.title
+    eventId.dataset.reused = 'true'
     eventId.value = source.definition.id
     date.value = source.definition.date
     car.value = source.definition.car
