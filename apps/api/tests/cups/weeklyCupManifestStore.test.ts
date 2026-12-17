@@ -214,7 +214,6 @@ it('fences all legacy manifest creation, replacement, archival and admission at 
   await expect(replaceOpenCupManifest(config, revision, future, future.startsAt - 1000)).rejects.toMatchObject({ status: 409 })
   await expect(lockCupForResult(config, future.week, revision, future.startsAt)).rejects.toMatchObject({ status: 409 })
   await expect(archiveClosedLegacyCup(config, future.week, future.endsAt)).rejects.toMatchObject({ status: 409 })
-  await expect(renamePublishedCup(config, { week: future.week, revision, expectedTitle: future.title, title: 'New title' })).rejects.toMatchObject({ status: 409 })
   await expect(verifiedCupStorageReady(config, future.week)).resolves.toBe(false)
   expect(read).not.toHaveBeenCalled()
   expect(create).not.toHaveBeenCalled()

@@ -1,4 +1,4 @@
-import { VERIFIED_CUP_SCORING } from '@/domain/race/weeklyCupConfiguration'
+import { VERIFIED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
@@ -370,6 +370,33 @@ function draftRecovery(context: CupDraftContext, draftId: string, detail: HTMLEl
   return host
 }
 
+function draftMetadataEditor(context: CupDraftContext, row: Summary): HTMLElement {
+  const details = element('details')
+  const title = element('input', 'admin-announcement-input')
+  title.value = row.definition.title
+  title.maxLength = 80
+  const date = element('input', 'admin-announcement-input')
+  date.type = 'date'
+  date.value = row.definition.date
+  const save = button('Save metadata copy', 'admin-cup-save-metadata', () => {
+    const nextTitle = title.value.trim(), nextDate = date.value
+    if (context.state.busy || !context.current() || !validCupDisplayTitle(nextTitle) || !nextDate) return
+    if (!window.confirm('Save a private copy with this title and date? Valid certification evidence is retained.')) return
+    void context.run(async () => {
+      const result = decodeCupSummary(await context.request({ action: 'edit-draft-metadata', id: row.id, confirmed: row.id,
+        title: nextTitle, date: nextDate }))
+      if (!context.current()) return
+      if (result.definition.title !== nextTitle || result.definition.date !== nextDate)
+        throw new Error('The metadata update could not be verified.')
+      context.status.textContent = 'Private draft copy saved. Check publication readiness for retained certificates.'
+      await context.load()
+    })
+  }, 'tf-menu-action')
+  details.append(element('summary', '', 'Edit title or date'), field('Cup title', title), field('Nominal Monday UTC', date),
+    element('p', 'admin-muted', 'Keeps the original draft. Unchanged race rules can reuse valid certification. The live schedule is not changed.'), save)
+  return details
+}
+
 function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   const { state, request, current, status, run, load } = context
   const detail = draftDetails(row)
@@ -419,6 +446,6 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
     legacyPractice.textContent = `Legacy practice: recorded ${new Date(value.receipt.recordedAt).toLocaleString()} (not server-certified).`
   }) }, 'tf-menu-action'))
   const recovery = draftRecovery(context, row.id, detail, actions)
-  detail.append(actions, recovery, preflight, exports)
+  detail.append(draftMetadataEditor(context, row), actions, recovery, preflight, exports)
   return detail
 }

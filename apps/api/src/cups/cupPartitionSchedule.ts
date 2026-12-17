@@ -1,17 +1,19 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { decodeWeeklyCupConfiguration, isVerifiedCup, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeWeeklyCupConfiguration, isVerifiedCup, cupDisplayTitle, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { cupPartitionId } from './cupStorageLocation.js'
 import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
 import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest } from './cupManifestRecord.js'
 import { isDigest } from '../tracks/trackBackup.js'
+import { CUP_SCHEDULE_LOCK_ID } from './cupScheduleLock.js'
 import { decodeCupHandoff, sameCupHandoff, type CupHandoff } from './cupHandoffIdentity.js'
 
 const GATE_ID = 'lifecycle-v1'
 const GATE_KIND = 'weekly-cup-lifecycle'
 const PUBLICATION_BUFFER_MS = 300_000
+const WEEK_MS = 7 * 86_400_000
 
 interface PartitionGate {
   readonly cupId: string
@@ -26,6 +28,7 @@ interface PartitionGate {
   readonly outgoingHandoff?: CupHandoff
   readonly incomingHandoff?: CupHandoff
   readonly handoffAcknowledged?: true
+  readonly artifactRetentionComplete?: true
 }
 
 export interface ObservedCupGate {
@@ -54,6 +57,14 @@ function handoffMetadata(raw: PartitionGate, week: number) {
     ...(raw.handoffAcknowledged ? { handoffAcknowledged: true as const } : {}) }
 }
 
+/** Retention may use only the exact, fully drained dedicated closure. */
+export function partitionedCupArtifactsFrozen(gate: Pick<PartitionGate, 'state' | 'revision' | 'effectiveWindow'>): boolean {
+  const { state, revision, effectiveWindow } = gate
+  const closure = state.finalization
+  return !!closure && closure.frozenTimes !== undefined && closure.week === state.week &&
+    closure.revision === revision && closure.endsAt === effectiveWindow.endsAt && state.writers.length === 0
+}
+
 function validateGate(raw: PartitionGate, week: number): PartitionGate {
   const state = decodeCupLifecycle(raw.state)
   const recoveryCheckedAt = raw.recoveryCheckedAt
@@ -62,8 +73,12 @@ function validateGate(raw: PartitionGate, week: number): PartitionGate {
   if (raw.cupId !== cupPartitionId(week) || raw.id !== GATE_ID || raw.kind !== GATE_KIND || raw.schemaVersion !== 1 || raw.ttl !== -1 ||
       !isDigest(raw.revision) || !validWindow(raw.effectiveWindow) || !state || state.week !== week)
     throw new Error('Invalid partitioned Cup gate.')
+  if (raw.artifactRetentionComplete !== undefined && (raw.artifactRetentionComplete !== true ||
+      !partitionedCupArtifactsFrozen({ ...raw, state }))) throw new Error('Invalid Cup artifact retention marker.')
   return { cupId: raw.cupId, id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
-    effectiveWindow: raw.effectiveWindow, state, ...handoffMetadata(raw, week), ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
+    effectiveWindow: raw.effectiveWindow, state, ...handoffMetadata(raw, week),
+    ...(raw.artifactRetentionComplete ? { artifactRetentionComplete: true as const } : {}),
+    ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
 }
 
 export async function readPartitionedCupGate(repository: CupRepository, week: number, sessionToken?: string): Promise<ObservedCupGate | undefined> {
@@ -82,6 +97,40 @@ export async function readPartitionedCupManifest(config: ApiConfig, week: number
   if (!gate || gate.document.revision !== manifest.revision || !selectionWindow(manifest, gate.document.effectiveWindow))
     throw new Error('Partitioned Cup selection and gate disagree.')
   return manifest
+}
+
+interface CupTitleCorrection {
+  readonly week: number
+  readonly revision: string
+  readonly expectedTitle: string
+  readonly title: string
+}
+
+/** A title is presentation metadata, never part of the certified revision. */
+export async function renamePartitionedCup(config: ApiConfig, correction: CupTitleCorrection, now: number): Promise<CupManifest> {
+  const { week, revision, expectedTitle, title } = correction
+  const repository = createCupRepository(config, week)
+  const gate = await readPartitionedCupGate(repository, week)
+  if (!gate || gate.document.revision !== revision)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
+  const { startsAt, endsAt } = gate.document.effectiveWindow
+  if (now >= startsAt && now < endsAt)
+    throw new HttpError(HTTP_STATUS.conflict, 'The active Cup cannot be renamed.')
+  const observed = await repository.read<CupManifest>('manifest', gate.sessionToken)
+  if (!observed) throw new Error('Missing partitioned Cup selection.')
+  const previous = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
+  if (previous.revision !== revision || !selectionWindow(previous, gate.document.effectiveWindow))
+    throw new Error('Partitioned Cup selection and gate disagree.')
+  if (cupDisplayTitle(previous) !== expectedTitle)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup title changed. Refresh the calendar.')
+  if (title === expectedTitle) return previous
+  const { _etag: _, ...manifest } = previous
+  const next = { ...manifest, displayTitle: title }
+  if (!await repository.commit([
+    { kind: 'replace', document: gate.document, etag: gate.etag },
+    { kind: 'replace', document: next, etag: observed.etag },
+  ])) throw new HttpError(HTTP_STATUS.conflict, 'Cup changed concurrently. Refresh and retry.')
+  return next
 }
 
 /** Internal create-only primitive. The future publication service must certify
@@ -123,17 +172,30 @@ type CalendarChange = Partial<Pick<PartitionGate, 'effectiveWindow' | 'outgoingH
 export function commitPartitionedCalendarChange(repository: CupRepository, observed: ObservedCupGate, change: CalendarChange) {
   const previous = observed.document
   const next = validateGate({ ...previous, ...change }, previous.state.week)
+  const shifted = isIncomingCascade(previous, next)
   if ((previous.outgoingHandoff && !sameCupHandoff(next.outgoingHandoff, previous.outgoingHandoff)) ||
-      (previous.incomingHandoff && !sameCupHandoff(next.incomingHandoff, previous.incomingHandoff)) ||
+      (previous.incomingHandoff && !sameCupHandoff(next.incomingHandoff, previous.incomingHandoff) && !shifted) ||
       (previous.handoffAcknowledged && !next.handoffAcknowledged))
     throw new Error('Cannot revoke a committed Cup handoff.')
   if (next.effectiveWindow.startsAt !== previous.effectiveWindow.startsAt &&
       next.incomingHandoff?.originalEnd !== previous.effectiveWindow.startsAt)
     throw new Error('Cup start change requires predecessor authorization.')
-  if (next.effectiveWindow.endsAt !== previous.effectiveWindow.endsAt &&
+  if (next.effectiveWindow.endsAt !== previous.effectiveWindow.endsAt && !shifted &&
       next.outgoingHandoff?.originalEnd !== previous.effectiveWindow.endsAt)
     throw new Error('Cup cutoff change requires durable successor identity.')
   return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }])
+}
+
+/** Only a full future window can inherit a new predecessor cutoff. A
+ * shortened or finalized gate must never be rewritten by propagation. */
+function isIncomingCascade(previous: PartitionGate, next: PartitionGate): boolean {
+  const incoming = next.incomingHandoff
+  return !!incoming?.cascade && !previous.outgoingHandoff && !previous.state.finalization &&
+    !previous.state.committed && previous.state.advanceToken === null && previous.state.writers.length === 0 &&
+    incoming.originalEnd === previous.effectiveWindow.startsAt &&
+    next.effectiveWindow.startsAt === incoming.cutoff &&
+    next.effectiveWindow.endsAt === incoming.cutoff + WEEK_MS &&
+    next.effectiveWindow.endsAt < previous.effectiveWindow.endsAt
 }
 
 function selectionWindow(manifest: CupManifest, effectiveWindow: CupEffectiveWindow) {
@@ -142,5 +204,5 @@ function selectionWindow(manifest: CupManifest, effectiveWindow: CupEffectiveWin
 }
 
 function protectedIdentity(id: string): boolean {
-  return id === GATE_ID || id === 'manifest' || id.startsWith('revision:')
+  return id === GATE_ID || id === CUP_SCHEDULE_LOCK_ID || id === 'manifest' || id.startsWith('revision:')
 }

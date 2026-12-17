@@ -5,13 +5,16 @@ import { cupRevision } from '../../src/cups/cupContentSafety.js'
 import { readReportedCupContent, hideReportedCupContent, readReportedCupReviewMetadata } from '../../src/cups/cupReportedContent.js'
 import { erasePartitionedCupStep } from '../../src/cups/cupPartitionErasure.js'
 import { readPartitionedPlacement } from '../../src/cups/cupPartitionRewards.js'
+import { prunePartitionedCupArtifactStep } from '../../src/cups/cupPartitionArtifactRetention.js'
+import { CUP_REPLAY_RETENTION_MS } from '../../src/cups/cupReplayRetentionPolicy.js'
 import { markCupOwnerErasure } from '../../src/cups/cupOwnerInventory.js'
 import { readOfficialAttemptView, publicProofStatus } from '../../src/cups/cupOfficialAttemptView.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { randomUUID } from 'node:crypto'
 import { admitPartitionedCupProof, issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
 import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
-import { withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
+import { settlePodium } from '../../src/cups/cupPodium.js'
+import { activeCupWeek, withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
 import { finalizePartitionedCup } from '../../src/cups/cupPartitionClosure.js'
 import { participantWrite, participantId } from '../../src/cups/cupPartitionParticipant.js'
 import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
@@ -31,7 +34,7 @@ import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/c
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { createCupRepository } from '../../src/cups/cupPartitionRepository.js'
 import { commitPartitionedCupMutation, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
-import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
+import { readCupManifest, renamePublishedCup } from '../../src/cups/weeklyCupManifestStore.js'
 import { changeCupLifecycle, readCupLifecycle, readLegacyCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
@@ -47,6 +50,7 @@ vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/cups/cupEffectiveSchedule.js')>(),
   activeCupWeek: vi.fn(async () => week),
 }))
+vi.mock('../../src/cups/cupPodium.js', { spy: true })
 vi.mock('../../src/cups/cupLeaderboardAvatars.js', () => ({ cupLeaderboardAvatars: vi.fn(async () => new Map()) }))
 vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ registerCupOwner: vi.fn(async () => {}), markCupOwnerErasure: vi.fn(async () => {}) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -133,6 +137,9 @@ beforeEach(() => {
       expect(options.partitionKey).toBe(cupId)
       expect(options.sessionToken).toEqual(expect.any(String))
       const param = (name: string) => spec.parameters.find(parameter => parameter.name === name)?.value
+      if (param('@ghost') !== undefined) return { resources: [...rows.values()].filter(row =>
+        row.kind === param('@ghost') || (row.kind === param('@proof') && row.resolution !== undefined && row.tapePruned === undefined))
+        .slice(0, options.maxItemCount) }
       if (spec.query.includes('c.userId = @user')) return { resources: [...rows.values()].filter(row => row.userId === param('@user')).slice(0, options.maxItemCount) }
       const selected = [...rows.values()].filter(row => (row.kind === 'casual-cup-best' || (param('@withdrawn') && row.kind === 'casual-cup-withdrawn-rank')) &&
         (param('@id') === undefined || row.id === param('@id')) &&
@@ -416,4 +423,67 @@ it('fences an owner whose first attempt never committed and rejects a stale issu
   await expect(erasePartitionedCupStep(config, ref)).resolves.toBe(true)
   await expect(commitPartitionedCupMutation(repository, stale, stale.document.state, [])).resolves.toBe(false)
   await expect(issuePartitionedCupRound(config, ref, () => effectiveWindow.startsAt + 1000)).rejects.toMatchObject({ status: 410 })
+})
+
+it('routes closed dedicated Cup claims through the existing settlement and preserves both response contracts', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const claim = (mode?: string) => cupLeaderboardHandler(boardRequest('POST', mode, { action: 'claim-reward' }), boardContext)
+  expect((await claim('ack')).status).toBe(409)
+  expect(settlePodium).not.toHaveBeenCalled()
+  vi.mocked(activeCupWeek).mockResolvedValue(week + 7)
+  vi.mocked(settlePodium).mockResolvedValue(null)
+  expect((await claim('ack')).status).toBe(409)
+  vi.mocked(settlePodium).mockResolvedValue('red:s1-common')
+  const ack = await claim('ack')
+  expect(ack.status).toBe(200)
+  expect(ack.jsonBody).toEqual({ accepted: true, action: 'claim-reward', weeklyReward: 'red:s1-common' })
+  expect(settlePodium).toHaveBeenLastCalledWith(config, '222', week, 'normal', expect.any(Number))
+  const combined = await claim()
+  expect(combined.status).toBe(200)
+  expect(combined.jsonBody).toMatchObject({ entries: [], weeklyReward: 'red:s1-common' })
+})
+
+it('prunes only mature frozen replay artifacts and retains terminal retries and reward evidence', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const first = await finishRound('111', 100_000, effectiveWindow.startsAt + 10000)
+  const { proofRef } = first
+  const mature = effectiveWindow.endsAt + CUP_REPLAY_RETENTION_MS
+  const job = requireFixture(rows.get(proofRef.jobId))
+  const ghosts = () => [...rows.values()].filter(row => row.kind === 'official-cup-round-ghost')
+  await expect(prunePartitionedCupArtifactStep(config, week, mature)).resolves.toBe(false)
+  expect(rows.get(proofRef.jobId)?.raw).toBe(job.raw)
+  expect(ghosts()).toHaveLength(1)
+  await commitPartitionedCupOutcome(config, proofRef)
+  await finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)
+  await expect(prunePartitionedCupArtifactStep(config, week, mature - 1)).resolves.toBe(false)
+  expect(ghosts()).toHaveLength(1)
+  await expect(prunePartitionedCupArtifactStep(config, week, mature)).resolves.toBe(false)
+  expect(ghosts()).toHaveLength(0)
+  expect(rows.get(proofRef.jobId)).toMatchObject({ raw: '', tapePruned: true, fingerprint: job.fingerprint,
+    resolution: { kind: 'projected' } })
+  await expect(prunePartitionedCupArtifactStep(config, week, mature)).resolves.toBe(true)
+  expect(rows.get('lifecycle-v1')).toMatchObject({ artifactRetentionComplete: true })
+  const { sessionId } = requireFixture(first.issued.session)
+  const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const retry = await submitPartitionedCupRound(config, { ...proofRef, sessionId, raw }, () => mature)
+  expect(publicProofStatus(retry)).toEqual({ sessionId, status: 'verified', timeMs: 100 })
+  await expect(admitPartitionedCupProof(config, { ...proofRef, sessionId, raw: raw.replace('[[60,', '[[61,') },
+    () => mature)).rejects.toMatchObject({ status: 409 })
+  await expect(readPartitionedPlacement(config, proofRef, mature)).resolves.toMatchObject({ timeMs: 100, frozenTimes: [100] })
+  await expect(erasePartitionedCupStep(config, proofRef)).resolves.toBe(false)
+  await expect(erasePartitionedCupStep(config, proofRef)).resolves.toBe(true)
+  expect(rows.has(proofRef.jobId)).toBe(false)
+  expect(rows.get('lifecycle-v1')).toMatchObject({ artifactRetentionComplete: true })
+})
+
+it('corrects a dedicated Cup display title without changing the certified selection or active window', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const revisionRow = structuredClone(rows.get(`revision:${manifest.revision}`))
+  const command = { week, revision: manifest.revision, expectedTitle: manifest.snapshot.title, title: 'Corrected Cup' }
+  await expect(renamePublishedCup(config, command, effectiveWindow.startsAt)).rejects.toMatchObject({ status: 409 })
+  await expect(renamePublishedCup(config, command, now)).resolves.toMatchObject({ revision: manifest.revision, snapshot: manifest.snapshot, displayTitle: 'Corrected Cup' })
+  expect(rows.get(`revision:${manifest.revision}`)).toEqual(revisionRow)
+  expect(rows.get('lifecycle-v1')).toMatchObject({ revision: manifest.revision, effectiveWindow })
+  await expect(renamePublishedCup(config, command, now)).rejects.toMatchObject({ status: 409 })
+  await expect(readCupManifest(config, week)).resolves.toMatchObject({ displayTitle: 'Corrected Cup' })
 })

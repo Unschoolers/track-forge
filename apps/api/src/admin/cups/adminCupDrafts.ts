@@ -18,6 +18,11 @@ const DAY = 86400000
 const hash = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 const validRevision = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
+export interface DraftCertificationSource {
+  readonly draftId: string
+  readonly title: string
+  readonly date: string
+}
 interface DraftTrack { readonly content: string; readonly revision: string; readonly name: string }
 export interface CupDraft {
   readonly id: string
@@ -27,6 +32,7 @@ export interface CupDraft {
   readonly definition: WeeklyEventDefinition & { readonly scoring?: typeof VERIFIED_CUP_SCORING }
   readonly tracks: readonly DraftTrack[]
   readonly createdAt: number
+  readonly certificationSources?: readonly DraftCertificationSource[]
   readonly ttl: -1
 }
 type Validator = typeof validatePublication

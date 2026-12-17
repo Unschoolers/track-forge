@@ -9,6 +9,7 @@ import { digest, isDigest } from '../tracks/trackBackup.js'
 import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../verification/replayVerification.js'
 import { MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup } from '../verification/replayContract.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { usesCupPartition } from './cupStorageLocation.js'
 import { decodeCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
 import { cupRoundAuthorization, type CupAttempt } from './cupAttempt.js'
 
@@ -41,6 +42,7 @@ export interface CupProofAdmissionJob {
   readonly receivedAt: number
   readonly raw: string
   readonly fingerprint: string
+  readonly tapePruned?: true
   readonly verification?: CupProofVerification
   readonly resolution?: CupProofResolution
 }
@@ -77,11 +79,17 @@ export function assertCupProofJob(job: CupProofAdmissionJob, ref: CupProofJobRef
       !validSession(job.session, job.receivedAt, ref.userId) ||
       job.id !== cupProofJobId(ref.userId, job.session.sessionId) || !validResolution(job.resolution))
     throw new Error('Invalid stored Cup proof admission job.')
-  if (typeof job.raw !== 'string' || Buffer.byteLength(job.raw, 'utf8') > MAX_REPLAY_BYTES ||
-      digest(job.raw) !== job.fingerprint || !isDigest(job.fingerprint))
-    throw new Error('Invalid stored Cup proof tape.')
+  if (!validStoredTape(job)) throw new Error('Invalid stored Cup proof tape.')
   cupProofReservation(job)
   assertVerification(job)
+}
+
+function validStoredTape(job: CupProofAdmissionJob): boolean {
+  if (!isDigest(job.fingerprint)) return false
+  if (job.tapePruned !== undefined)
+    return job.tapePruned === true && usesCupPartition(job.week) && !!job.resolution && job.raw === ''
+  return typeof job.raw === 'string' && Buffer.byteLength(job.raw, 'utf8') <= MAX_REPLAY_BYTES &&
+    digest(job.raw) === job.fingerprint
 }
 
 function assertVerification(job: CupProofAdmissionJob): void {

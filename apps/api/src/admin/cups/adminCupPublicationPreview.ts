@@ -32,6 +32,25 @@ export function snapshotFromDraft(draft: CupDraft): CupSnapshot {
   return snapshot
 }
 
+/** Reconstruct the original immutable definition with only its original title and date.
+ * The digest proves the ordered courses, car, event identity, rules and rewards
+ * were unchanged. Never accept a certificate identity supplied by the client. */
+export const MAX_DRAFT_CERTIFICATION_SOURCES = 16
+export function draftCertificationSources(draft: CupDraft) {
+  snapshotFromDraft(draft)
+  const sources = draft.certificationSources ?? []
+  if (!Array.isArray(sources) || sources.length > MAX_DRAFT_CERTIFICATION_SOURCES)
+    throw new Error('Invalid draft certification sources.')
+  return sources.map(source => {
+    if (!source || typeof source.title !== 'string' || typeof source.date !== 'string' || typeof source.draftId !== 'string')
+      throw new Error('Invalid draft certification source.')
+    const definition = { ...draft.definition, title: source.title, date: source.date }
+    const original = { ...draft, definition, id: source.draftId }
+    const snapshot = snapshotFromDraft(original)
+    return { draftId: original.id, revision: cupSnapshotRevision(snapshot) }
+  })
+}
+
 // Allow time for conditional writes and in-flight requests at rollover.
 export const PUBLICATION_BOUNDARY_MS = 5 * 60_000
 

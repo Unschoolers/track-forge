@@ -12,6 +12,7 @@ import { readCupPracticeReceipt } from './adminCupPracticeReceipt.js'
 import { initializeAutomaticCup } from '../../cups/automaticCupSchedule.js'
 import { adminPublicationReadiness, mutateCupPublication } from './adminCupPublicationActions.js'
 import { privatePracticeCourse } from './adminCupPublicationPreview.js'
+import { editCupDraftMetadata } from './adminCupDraftMetadata.js'
 import { cupTrackCatalog } from './adminCupTrackCatalog.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
 
@@ -47,6 +48,8 @@ async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin
   if (body.action === 'practice-receipt') {
     return response(HTTP_STATUS.ok, { receipt: await readCupPracticeReceipt(config, await readCupDraft(config, body.id)) }, origin)
   }
+  if (body.action === 'edit-draft-metadata')
+    return response(HTTP_STATUS.ok, await editCupDraftMetadata(config, body), origin)
   if (body.action === 'open') {
     const draft = await readCupDraft(config, body.id)
     return response(HTTP_STATUS.ok, { ...draftSummary(draft), files: draft.tracks.map(track => track.content) }, origin)

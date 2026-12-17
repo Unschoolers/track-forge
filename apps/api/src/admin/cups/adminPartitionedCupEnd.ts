@@ -1,0 +1,32 @@
+import type { ApiConfig } from '../../infrastructure/config.js'
+import { createCupRepository } from '../../cups/cupPartitionRepository.js'
+import { requirePartitionGate, cupConflict } from '../../cups/cupPartitionParticipant.js'
+import { withCupScheduleLock } from '../../cups/cupScheduleLock.js'
+import { preparePartitionedHandoff } from '../../cups/cupPartitionHandoff.js'
+
+interface EndEdit {
+  readonly week: number
+  readonly revision: string
+  readonly expectedEnd: number
+  readonly endsAt: number
+}
+
+/** Only a selected adjacent competition may inherit an earlier start.
+ * An exact retry reconciles the same durable cutoff, including after rollover. */
+export async function editPartitionedCupEnd(config: ApiConfig, command: EndEdit, clock = Date.now) {
+  return withCupScheduleLock(config, { action: 'end-edit', week: command.week }, beforeWrite =>
+    applyEndEdit(config, command, clock, beforeWrite))
+}
+
+async function applyEndEdit(config: ApiConfig, command: EndEdit, clock: () => number, beforeWrite: () => void) {
+  const { week, revision, expectedEnd, endsAt } = command
+  const current = await requirePartitionGate(createCupRepository(config, week), week)
+  const { effectiveWindow, outgoingHandoff } = current.document
+  if (current.document.revision !== revision) return cupConflict('Cup revision changed. Refresh the calendar.')
+  const originalEnd = outgoingHandoff?.originalEnd ?? effectiveWindow.endsAt
+  if (originalEnd !== expectedEnd) return cupConflict('Cup end date changed. Refresh the calendar.')
+  const next = await requirePartitionGate(createCupRepository(config, week + 7), week + 7)
+  const confirmed = { week, revision, originalEnd, cutoff: endsAt, nextRevision: next.document.revision, cascade: true as const }
+  await preparePartitionedHandoff(config, confirmed, clock, beforeWrite)
+  return { week, revision, startsAt: effectiveWindow.startsAt, endsAt }
+}

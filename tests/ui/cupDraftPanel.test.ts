@@ -234,3 +234,27 @@ it('keeps certification readiness and optional legacy practice status independen
   expect(root.textContent).toContain('Legacy practice: recorded')
   expect(root.textContent).toContain('3 frozen exports validated · certification: see preflight below')
 })
+
+it('copies draft metadata with explicit confirmation and refreshes the saved drafts', async () => {
+  const id = 'a'.repeat(64)
+  const row = { id, definition: { title: 'Winter Cup', id: 'winter', date: '2027-01-04', car: 'green' },
+    tracks: ['one', 'two', 'three'].map(name => ({ name, revision: id })) }
+  const next = { ...row, id: 'b'.repeat(64), definition: { ...row.definition, title: 'Winter Sprint', date: '2027-01-11' } }
+  const request = vi.fn(async (body?: Record<string, unknown>) => body?.action === 'edit-draft-metadata' ? next : { items: [row] })
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = createCupDraftPanel(request, () => true)
+    await panel.refresh()
+    const card = panel.element.querySelector('.admin-cup-draft')
+    const title = card?.querySelector<HTMLInputElement>('input:not([type=date])')
+    const date = card?.querySelector<HTMLInputElement>('input[type=date]')
+    if (!title || !date) throw new Error('Missing metadata controls.')
+    title.value = next.definition.title
+    date.value = next.definition.date
+    card?.querySelector<HTMLButtonElement>('[data-action="admin-cup-save-metadata"]')?.click()
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'edit-draft-metadata', id, confirmed: id,
+      title: next.definition.title, date: next.definition.date }))
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Private draft copy saved.'))
+    expect(confirmation).toHaveBeenCalledOnce()
+  } finally { confirmation.mockRestore() }
+})

@@ -241,7 +241,7 @@ async function withdrawCup(store: CupStore) {
   })
 }
 
-async function claimCupReward(store: CupStore) {
+async function claimCupReward(store: CupReadStore) {
   const { week, currentWeek, board, config, userId, difficulty, now } = store
   if (week === undefined) throw new HttpError(HTTP_STATUS.conflict, 'Weekly Cup required.')
   if (week === currentWeek) throw new HttpError(HTTP_STATUS.conflict, 'Weekly Cup reward unlocks after the season ends.')
@@ -380,12 +380,19 @@ function serveCupGet(store: CupReadStore, request: HttpRequest, origin: string |
   return listLeaderboard(store, origin)
 }
 
+async function servePartitionedRewardClaim(store: CupReadStore, request: HttpRequest, origin: string | undefined) {
+  const weeklyReward = await claimCupReward(store)
+  if (request.query.get('response') === 'ack')
+    return response(HTTP_STATUS.ok, { accepted: true, action: 'claim-reward', weeklyReward }, origin)
+  return listLeaderboard(store, origin, weeklyReward)
+}
+
 async function servePartitionedCupRequest(store: CupReadStore, category: CupCategory, request: HttpRequest, origin: string | undefined) {
   if (request.method === 'GET') return serveCupGet(store, request, origin)
   const body = await readBody(request, MAX_WEEKLY_GHOST_JSON + 16384)
   const moderation = await reportOrBlock(store, body, origin)
   if (moderation) return moderation
-  if (body.action === 'claim-reward') throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup reward delivery is not available yet.')
+  if (body.action === 'claim-reward') return servePartitionedRewardClaim(store, request, origin)
   if (body.action !== 'withdraw') throw new HttpError(HTTP_STATUS.upgradeRequired, 'This Cup requires server-verified race proofs.')
   const { config, userId, week, now } = store
   if (week === undefined) throw new Error('Missing partitioned Cup week.')

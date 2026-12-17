@@ -8,7 +8,7 @@ import { readCupManifest } from './weeklyCupManifestStore.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { cupWeekPartition } from './historicalCupManifest.js'
 
-const RETENTION_MS = 30 * 86_400_000
+import { CUP_REPLAY_RETENTION_MS } from './cupReplayRetentionPolicy.js'
 const PAGE = 20
 type Manifest = NonNullable<Awaited<ReturnType<typeof readCupManifest>>> & {
   readonly verifiedClosureComplete?: true
@@ -17,7 +17,7 @@ type Manifest = NonNullable<Awaited<ReturnType<typeof readCupManifest>>> & {
 
 export async function mayPruneVerifiedGhosts(config: ApiConfig, manifest: Manifest, now: number): Promise<boolean> {
   const { snapshot, revision } = manifest
-  if (!isVerifiedCup(snapshot) || manifest.verifiedClosureComplete !== true || now < snapshot.endsAt + RETENTION_MS) return false
+  if (!isVerifiedCup(snapshot) || manifest.verifiedClosureComplete !== true || now < snapshot.endsAt + CUP_REPLAY_RETENTION_MS) return false
   const lifecycle = (await readCupLifecycle(config, snapshot.week, 'Strong'))?.state
   if (!lifecycle || lifecycle.writers.some(writer => writer.week === snapshot.week)) return false
   const closure = lifecycle.finalization ?? lifecycle.committed?.plan.previous
@@ -67,7 +67,7 @@ export async function pruneVerifiedCupGhosts(config: ApiConfig, now = Date.now()
   const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<number>({
     query: 'SELECT TOP 1 VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.verifiedClosureComplete = true AND NOT IS_DEFINED(c.verifiedGhostRetentionComplete) AND c.snapshot.endsAt <= @cutoff ORDER BY c.snapshot.week ASC',
     parameters: [{ name: '@kind', value: 'weekly-cup-manifest' }, { name: '@scoring', value: VERIFIED_CUP_SCORING },
-      { name: '@cutoff', value: now - RETENTION_MS }],
+      { name: '@cutoff', value: now - CUP_REPLAY_RETENTION_MS }],
   }, { maxItemCount: 1 }).fetchAll())
   const week = result.resources[0]
   if (week === undefined) return

@@ -4,8 +4,9 @@ import { createCupRepository, type CupRepository, type CupWrite } from '../../sr
 import { readPartitionedCupGate, commitPartitionedCupMutation, type ObservedCupGate } from '../../src/cups/cupPartitionSchedule.js'
 import { requireOpenGate } from '../../src/cups/cupPartitionParticipant.js'
 import { preparePartitionedHandoff, recoverPartitionedHandoff } from '../../src/cups/cupPartitionHandoff.js'
-import { naturalPartitionedWindow, partitionedNaturalWeekAt } from '../../src/cups/cupPartitionCalendar.js'
+import { naturalPartitionedWindow, partitionedNaturalWeekAt, projectedPartitionedWindow } from '../../src/cups/cupPartitionCalendar.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
+import { editPartitionedCupEnd } from '../../src/admin/cups/adminPartitionedCupEnd.js'
 import { openManifest } from '../../src/cups/cupManifestRecord.js'
 import { newCupLifecycle, reserveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -33,21 +34,25 @@ function partition(week: number) {
 function repository(week: number): CupRepository {
   return {
     async read<T extends { id: string; kind: string }>(id: string) {
-      const row = partition(week).get(id)
+      const row = partitions.get(week)?.get(id)
       return row ? { document: structuredClone(row) as unknown as T, etag: row._etag, sessionToken: String(version) } : undefined
     },
     query: vi.fn(),
     async commit(writes: readonly CupWrite[]) {
       const rows = partition(week)
-      if (writes.some(write => write.kind !== 'replace' || rows.get(write.document.id)?._etag !== write.etag)) return false
+      if (writes.some(write => write.kind === 'create' ? rows.has(write.document.id) :
+        write.kind === 'replace' ? rows.get(write.document.id)?._etag !== write.etag :
+        write.kind === 'delete' ? rows.get(write.id)?._etag !== write.etag : true)) return false
       const failure = fault?.week === week ? fault : undefined
       if (failure) {
         fault = undefined
         if (!failure.afterCommit) throw new Error('Synthetic transport failure')
       }
       for (const write of writes) {
-        if (write.kind !== 'replace') throw new Error('Unexpected handoff write')
-        rows.set(write.document.id, { ...structuredClone(write.document), _etag: String(++version) })
+        if (write.kind === 'delete') rows.delete(write.id)
+        else if (write.kind === 'replace' || write.kind === 'create')
+          rows.set(write.document.id, { ...structuredClone(write.document), _etag: String(++version) })
+        else throw new Error('Unexpected handoff write')
       }
       if (failure) throw new Error('Synthetic lost acknowledgement')
       return true
@@ -154,4 +159,61 @@ it('resumes a successor transport failure from the irreversible predecessor cuto
   await recoverPartitionedHandoff(config, week)
   expect((await gate(nextWeek)).document.effectiveWindow.startsAt).toBe(cutoff)
   expect((await gate(week)).document.handoffAcknowledged).toBe(true)
+})
+
+it('cascades a shorter current Cup through every selected successor and future forecasts', async () => {
+  const thirdWeek = nextWeek + 7
+  seed(thirdWeek)
+  const originalThird = naturalPartitionedWindow(thirdWeek)
+  const shift = { ...command, cascade: true as const }
+  await expect(preparePartitionedHandoff(config, shift, () => now)).resolves.toEqual(shift)
+  expect((await gate(nextWeek)).document.effectiveWindow).toEqual({ startsAt: cutoff, endsAt: cutoff + 7 * 86_400_000 })
+  expect((await gate(thirdWeek)).document.effectiveWindow).toEqual({
+    startsAt: originalThird.startsAt - 86_400_000, endsAt: originalThird.endsAt - 86_400_000,
+  })
+  await expect(partitionedNaturalWeekAt(config, cutoff)).resolves.toBe(nextWeek)
+  await expect(partitionedNaturalWeekAt(config, cutoff + 7 * 86_400_000)).resolves.toBe(thirdWeek)
+  await expect(partitionedNaturalWeekAt(config, cutoff + 14 * 86_400_000)).resolves.toBe(thirdWeek + 7)
+})
+
+it('recovers a partial cascade without overlapping adjacent admission windows', async () => {
+  const thirdWeek = nextWeek + 7
+  seed(thirdWeek)
+  fault = { week: thirdWeek, afterCommit: false }
+  const shift = { ...command, cascade: true as const }
+  await expect(preparePartitionedHandoff(config, shift, () => now)).rejects.toThrow('transport failure')
+  const second = await gate(nextWeek), third = await gate(thirdWeek)
+  const boundary = second.document.effectiveWindow.endsAt
+  expect(() => requireOpenGate(second, boundary)).toThrow('not active')
+  expect(() => requireOpenGate(third, boundary)).toThrow('not active')
+  await recoverPartitionedHandoff(config, week, () => now)
+  expect((await gate(thirdWeek)).document.effectiveWindow.startsAt).toBe(boundary)
+  expect((await gate(week)).document.handoffAcknowledged).toBe(true)
+})
+
+it('projects unpublished weeks and exposes the exact admin end-date acknowledgement', async () => {
+  const result = await editPartitionedCupEnd(config, { week, revision: command.revision,
+    expectedEnd: command.originalEnd, endsAt: cutoff }, () => now)
+  expect(result).toEqual({ week, revision: command.revision, startsAt: currentWindow.startsAt, endsAt: cutoff })
+  await expect(projectedPartitionedWindow(config, nextWeek + 7)).resolves.toEqual({
+    startsAt: cutoff + 7 * 86_400_000, endsAt: cutoff + 14 * 86_400_000,
+  })
+  await expect(editPartitionedCupEnd(config, { week, revision: command.revision, expectedEnd: command.originalEnd,
+    endsAt: cutoff }, () => cutoff + 1000)).resolves.toEqual(result)
+})
+
+it('allows another active Cup to shorten only after the originating cascade is acknowledged', async () => {
+  const thirdWeek = nextWeek + 7
+  const thirdRevision = seed(thirdWeek)
+  fault = { week: thirdWeek, afterCommit: false }
+  const firstShift = { ...command, cascade: true as const }
+  await expect(preparePartitionedHandoff(config, firstShift, () => now)).rejects.toThrow('transport failure')
+  const secondShift = { week: nextWeek, revision: command.nextRevision, nextRevision: thirdRevision,
+    cutoff: cutoff + 6 * 86_400_000, originalEnd: cutoff + 7 * 86_400_000, cascade: true as const }
+  await expect(preparePartitionedHandoff(config, secondShift, () => cutoff + 1000)).rejects.toThrow('still recovering')
+  await recoverPartitionedHandoff(config, week, () => now)
+  await expect(preparePartitionedHandoff(config, secondShift, () => cutoff + 1000)).resolves.toEqual(secondShift)
+  expect((await gate(thirdWeek)).document.effectiveWindow).toEqual({
+    startsAt: secondShift.cutoff, endsAt: secondShift.cutoff + 7 * 86_400_000,
+  })
 })

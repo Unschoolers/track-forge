@@ -11,6 +11,7 @@ import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupC
 import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
 import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
+import { withCupScheduleLock } from '../../cups/cupScheduleLock.js'
 import { initializePartitionedCupSchedule } from '../../cups/cupPartitionSchedule.js'
 import { isDigest } from '../../tracks/trackBackup.js'
 import { HttpError } from '../../http/http.js'
@@ -56,9 +57,11 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
     throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact future draft and configuration revision.')
   await requireNaturalPublicationWindow(config, snapshot.week, clock())
   await certifyDraftCourses(config, draft, snapshot.trackIds)
-  const now = clock()
-  const window = await requireNaturalPublicationWindow(config, snapshot.week, now)
-  return initializePartitionedCupSchedule(config, snapshot, window, clock())
+  return withCupScheduleLock(config, { action: 'publish', week: snapshot.week }, async beforeWrite => {
+    const window = await requireNaturalPublicationWindow(config, snapshot.week, clock())
+    beforeWrite()
+    return initializePartitionedCupSchedule(config, snapshot, window, clock())
+  })
 }
 
 /** Internal operation. The owner route must enforce compatible release

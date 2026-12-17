@@ -5,7 +5,8 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import type { CupDraft } from '../admin/cups/adminCupDrafts.js'
 import { privatePracticeCourse, snapshotFromDraft } from '../admin/cups/adminCupPublicationPreview.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
-import { certificateIdentity, readPracticeCertificate } from './cupPracticeCertificate.js'
+import { certificateIdentity } from './cupPracticeCertificate.js'
+import { readDraftRoundCertificate } from '../admin/cups/adminCupCertification.js'
 import { frozenCupAttemptRound } from './cupAttempt.js'
 import { createRaceProofSession, decodeRaceProof, physicsVersion, type RaceProofSession } from '../verification/replayVerification.js'
 import { REPLAY_VERSION } from '../verification/replayContract.js'
@@ -128,7 +129,7 @@ function service(config: ApiConfig) {
 }
 export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number, roundIndex = 0) {
   const { session, content } = await sessionForDraft(draft, userId, now, roundIndex)
-  const certificate = await readPracticeCertificate(config, certificateIdentity(draft.id, session))
+  const certificate = await readDraftRoundCertificate(config, draft, certificateIdentity(draft.id, session))
   if (certificate) return { status: 'verified' as const, timeMicros: certificate.timeMicros, proofHash: certificate.proofHash, physicsVersion: certificate.physicsVersion }
   return service(config).start(draft.id, session, content)
 }
