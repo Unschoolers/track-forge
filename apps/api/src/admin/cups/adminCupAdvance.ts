@@ -1,7 +1,8 @@
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCup, weeklyCupId } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { planEarlyCupAdvance, type EarlyCupAdvance } from '../../../../../src/domain/race/cupEarlyAdvance.js'
-import { commitCupAdvance, newCupLifecycle, reapUnstartedCupWriters, reserveCupAdvance } from '../../../../../src/domain/race/cupLifecycle.js'
+import { isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { advanceVerifiedCup, commitCupAdvance, newCupLifecycle, reapUnstartedCupWriters, reserveCupAdvance } from '../../../../../src/domain/race/cupLifecycle.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
 import { readCupLifecycle, commitCupLifecycleSnapshot } from '../../cups/cupLifecycleStore.js'
 import { requireCupAdvanceRelease } from '../../cups/cupPublicationRelease.js'
@@ -44,10 +45,20 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
   requireCupAdvanceRelease(body)
   if ((await readCalendarAdjustments(config)).length) throw new HttpError(HTTP_STATUS.conflict, 'Use Edit end date on the adjusted calendar.')
   ensureEarlyWindow(week, clock())
+  const { previous, next, legacy } = await confirmedSelections(config, expected)
+  if (isVerifiedCup(previous.snapshot)) {
+    const cutoff = clock()
+    ensureEarlyWindow(week, cutoff)
+    const plan = planEarlyCupAdvance(previous, next, cutoff)
+    const initial = observed?.state ?? newCupLifecycle(week)
+    const committed = plan && advanceVerifiedCup(reapUnstartedCupWriters(initial, cutoff), token, plan)
+    if (!committed) throw new HttpError(HTTP_STATUS.conflict, 'Cup schedule writes are in progress or the selection changed.')
+    await commitCupLifecycleSnapshot(config, observed, committed)
+    return readCommittedPlan(config, week, token)
+  }
   const initial = observed?.state ?? newCupLifecycle(week)
   const reserved = reserveCupAdvance(reapUnstartedCupWriters(initial, clock()), token)
   if (!reserved) throw new HttpError(HTTP_STATUS.conflict, 'Cup writes are in progress or the Cup already advanced.')
-  const { previous, next, legacy } = await confirmedSelections(config, expected)
   const times = await freezeCupStandings(config, week, previous.snapshot.car)
   const cutoff = clock()
   ensureEarlyWindow(week, cutoff)
@@ -56,6 +67,10 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
   const committed = commitCupAdvance(reserved, token, plan, times)
   if (!committed) throw new Error('Invalid Cup advance plan.')
   await commitCupLifecycleSnapshot(config, observed, committed, legacy)
+  return readCommittedPlan(config, week, token)
+}
+
+async function readCommittedPlan(config: ApiConfig, week: number, token: string): Promise<EarlyCupAdvance> {
   const stored = (await readCupLifecycle(config, week, 'Strong'))?.state.committed
   if (stored?.token !== token) throw new Error('Cup closure could not be verified.')
   return stored.plan
