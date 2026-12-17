@@ -202,7 +202,7 @@ export function applyOrderedCupOutcome(row: OrderedCupAttempt, job: CupProofAdmi
   if (row.pendingJobId !== job.id || row.session?.sessionId !== job.session.sessionId)
     conflict('Cup round proof changed.')
   const { session: _session, pendingJobId: _pending, replacedSessionId: _replacement, ...rest } = row
-  if (job.resolution?.kind === 'rejected' || job.resolution?.kind === 'cancelled') return rest
+  if (job.resolution?.kind === 'rejected' || job.resolution?.kind === 'cancelled') return { ...rest, roundIssued: true }
   if (job.verification?.kind !== 'verified') conflict('Cup round verification is pending.')
   const { roundIssued: _issued, ...verified } = rest
   const next = { ...verified, receipts: [...row.receipts, { jobId: job.id, receipt: job.verification.receipt }] }
