@@ -7,6 +7,8 @@ import { readCupManifest } from './weeklyCupManifestStore.js'
 import { cupWeekPartition } from './historicalCupManifest.js'
 import { activeCupWeek, CupFinalizingError, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { finalizeVerifiedCup } from './cupFinalization.js'
+import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition } from './cupStorageLocation.js'
+import { maintainPartitionedCupRecovery } from './cupPartitionRecoverySchedule.js'
 import { recoverCupProofs } from './cupVerifiedProofRecovery.js'
 
 const CLOSED_WEEK_BUDGET = 2
@@ -93,7 +95,10 @@ async function maintainWeek(config: ApiConfig, week: number, active: number, clo
 export async function maintainVerifiedCupRecovery(config: ApiConfig, report: FailureReporter, clock = Date.now): Promise<void> {
   const active = await activeCupWeek(config, clock())
   if (!isWeeklyCupId(active)) return
-  await maintainWeek(config, active, active, clock, report)
-  const weeks = await olderWeeks(config, active)
+  if (usesCupPartition(active)) {
+    try { await maintainPartitionedCupRecovery(config, active, report, clock) }
+    catch (error) { report(active, error) }
+  } else await maintainWeek(config, active, active, clock, report)
+  const weeks = await olderWeeks(config, Math.min(active, FIRST_PARTITIONED_CUP_WEEK))
   for (const week of new Set(weeks)) await maintainWeek(config, week, active, clock, report)
 }
