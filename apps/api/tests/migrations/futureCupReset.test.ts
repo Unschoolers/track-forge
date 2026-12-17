@@ -27,7 +27,8 @@ const scoreHits = vi.fn()
 const queries = vi.fn()
 
 function manifest(week = first): ResetRow {
-  return { ...historicalCupManifest(week), admission: 'open', _etag: 'manifest-etag' }
+  // Cosmos returns JSON documents, not in-memory objects containing undefined fields.
+  return JSON.parse(JSON.stringify({ ...historicalCupManifest(week), admission: 'open', _etag: 'manifest-etag' })) as ResetRow
 }
 function revision(week = first): ResetRow {
   const row = manifest(week)
