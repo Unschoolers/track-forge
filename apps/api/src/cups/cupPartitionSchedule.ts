@@ -88,7 +88,7 @@ export async function initializePartitionedCupSchedule(config: ApiConfig, snapsh
 export function commitPartitionedCupMutation(repository: CupRepository, observed: ObservedCupGate,
   state: CupLifecycle, writes: readonly CupWrite[]): Promise<boolean> {
   const next = validateGate({ ...observed.document, state }, observed.document.state.week)
-  if (writes.some(write => protectedIdentity(write.kind === 'delete' ? write.id : write.document.id)))
+  if (writes.some(write => protectedIdentity(write.kind === 'delete' || write.kind === 'patch' ? write.id : write.document.id)))
     throw new Error('Participant transaction cannot modify Cup selection or gate.')
   return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }, ...writes])
 }
