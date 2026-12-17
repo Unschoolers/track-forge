@@ -25,7 +25,7 @@ import type { RaceProofSession } from '../../src/verification/replayVerification
 import { publicTrackVoteId } from '../../src/marketplace/trackMarketplace.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
-vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn(), cosmosAccountTopology: async () => ({ consistency: 'Strong', singleRegion: true }) }))
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
 const clientId = '123-example.apps.googleusercontent.com'
 const origin = 'https://game.example'
