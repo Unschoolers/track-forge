@@ -61,6 +61,34 @@ const standings = vi.fn(async () => ({ resources: [100, 200] }))
 function save(container: string, row: Row) {
   rows.set(address(container, container === 'records' ? String(row.leaderboardId) : row.userId, row.id), structuredClone({ ...row, _etag: String(++version) }))
 }
+type BatchResult = { statusCode: number } | { row: Row; verifiesReceipt: boolean }
+function preparePatch(previous: Row, op: Extract<BatchOperation, { operationType: 'Patch' }>): BatchResult {
+  const patch = op.resourceBody.operations[0]
+  if (patch?.op !== 'set') throw new Error('Unexpected owner patch.')
+  const field = patch.path.slice(1)
+  let verifiesReceipt = false
+  if (field === 'verification') {
+    const kind = (previous.verification as { kind?: string } | undefined)?.kind
+    const expectedKind = op.resourceBody.condition?.includes('kind = "leased"') ? 'leased' : 'verified'
+    if (previous.resolution || kind !== expectedKind) return { statusCode: 412 }
+    verifiesReceipt = expectedKind === 'leased'
+  } else if (field !== 'revision' && field !== 'issuedCount') throw new Error('Unexpected owner patch field.')
+  return { row: { ...previous, [field]: patch.value }, verifiesReceipt }
+}
+
+function prepareBatchOperation(name: string, owner: string, op: BatchOperation): BatchResult {
+  const id = op.operationType === 'Create' ? op.resourceBody.id : op.id
+  const previous = rows.get(address(name, owner, id))
+  if (op.operationType === 'Create') {
+    if (previous) return { statusCode: 409 }
+  } else {
+    if (!previous || previous._etag !== op.ifMatch) return { statusCode: 412 }
+    if (op.operationType === 'Patch') return preparePatch(previous, op)
+  }
+  if (op.resourceBody.userId !== owner) throw new Error('Cross-partition batch.')
+  return { row: op.resourceBody, verifiesReceipt: false }
+}
+
 beforeEach(() => {
   rows.clear()
   version = 0
@@ -93,30 +121,10 @@ beforeEach(() => {
         const replacements: Row[] = []
         let verifiesReceipt = false
         for (const op of operations) {
-          const id = op.operationType === 'Create' ? op.resourceBody.id : op.id
-          const previous = rows.get(address(name, owner, id))
-          if (op.operationType === 'Create') {
-            if (previous) return { result: [{ statusCode: 409 }] }
-            if (op.resourceBody.userId !== owner) throw new Error('Cross-partition batch.')
-            replacements.push(op.resourceBody)
-          } else {
-            if (!previous || previous._etag !== op.ifMatch) return { result: [{ statusCode: 412 }] }
-            if (op.operationType === 'Patch') {
-              const patch = op.resourceBody.operations[0]
-              if (!patch || patch.op !== 'set') throw new Error('Unexpected owner patch.')
-              const field = patch.path.slice(1)
-              if (field === 'verification') {
-                const kind = (previous.verification as { kind?: string } | undefined)?.kind
-                const expectedKind = op.resourceBody.condition?.includes('kind = "leased"') ? 'leased' : 'verified'
-                if (previous.resolution || kind !== expectedKind) return { result: [{ statusCode: 412 }] }
-                verifiesReceipt ||= expectedKind === 'leased'
-              } else if (field !== 'revision' && field !== 'issuedCount') throw new Error('Unexpected owner patch field.')
-              replacements.push({ ...previous, [field]: patch.value })
-            } else {
-              if (op.resourceBody.userId !== owner) throw new Error('Cross-partition batch.')
-              replacements.push(op.resourceBody)
-            }
-          }
+          const result = prepareBatchOperation(name, owner, op)
+          if ('statusCode' in result) return { result: [result] }
+          replacements.push(result.row)
+          verifiesReceipt ||= result.verifiesReceipt
         }
         for (const row of replacements) save(name, row)
         if (loseBatch) { loseBatch = false; throw new Error('Lost batch acknowledgement') }
