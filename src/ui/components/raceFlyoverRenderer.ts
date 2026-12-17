@@ -90,7 +90,7 @@ export function createRaceFlyoverRenderer(
   const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
   const drawLandmarks = createFlyoverLandmarkPainter(geometry, environmentId, night, pointAt)
   function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, { elapsedSeconds, car, ghost, vintage = false, skin }: {
-    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined
+    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined; skin?: VehicleSkinId | undefined
   }): void {
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
