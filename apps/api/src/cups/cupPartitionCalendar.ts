@@ -46,7 +46,7 @@ function validNaturalGate(gate: ObservedCupGate, week: number): boolean {
  * calendar is not the mutation authority for dedicated Cup weeks. */
 async function validateLegacyBoundary(config: ApiConfig, now: number) {
   const priorWeek = FIRST_PARTITIONED_CUP_WEEK - 7
-  const calendar = await readLegacyCupLifecycle(config, WEEKLY_CUP_START)
+  const calendar = await readLegacyCupLifecycle(config, WEEKLY_CUP_START, 'current')
   const adjustments = calendar?.state.calendarAdjustments ?? []
   const firstWindow = naturalPartitionedWindow(FIRST_PARTITIONED_CUP_WEEK)
   const priorWindow = adjustedCupWindow(adjustments, priorWeek)

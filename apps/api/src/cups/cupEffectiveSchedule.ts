@@ -31,8 +31,8 @@ export class CupFinalizingError extends HttpError {
   constructor() { super(HTTP_STATUS.conflict, 'Weekly standings are being finalized. Try again shortly.') }
 }
 
-async function settlementLifecycle(config: ApiConfig, week: number, now: number, verified: boolean): Promise<CupLifecycle | undefined> {
-  const observed = (await readCupLifecycle(config, week, verified ? 'current' : undefined))?.state
+async function settlementLifecycle(config: ApiConfig, week: number, now: number): Promise<CupLifecycle | undefined> {
+  const observed = (await readCupLifecycle(config, week, 'current'))?.state
   if (!observed || reapUnstartedCupWriters(observed, now) === observed) return observed
   return changeCupLifecycle(config, week, current => reapUnstartedCupWriters(current, now))
 }
@@ -50,7 +50,7 @@ function settlementClosure(state: CupLifecycle | undefined, revision: string) {
 /** Settlement never uses a changed ruleset or an unresolved result mutation. */
 export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<readonly number[] | undefined> {
   const { week, endsAt } = selection.snapshot
-  const state = await settlementLifecycle(config, week, now, isVerifiedCup(selection.snapshot))
+  const state = await settlementLifecycle(config, week, now)
   const closure = settlementClosure(state, selection.revision)
   if (isVerifiedCup(selection.snapshot) && closure.frozenTimes === undefined) throw new CupFinalizingError()
   const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)

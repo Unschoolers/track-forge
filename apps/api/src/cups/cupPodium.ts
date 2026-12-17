@@ -12,6 +12,7 @@ import { grantWeeklyCupXp } from './weeklyCupXp.js'
 import { placementRewardForCup } from '../../../../src/domain/progression/weeklyPlacementReward.js'
 import { resolveCupConfiguration } from './weeklyCupResolution.js'
 import { closedCupCandidateWeek, CupFinalizingError, requireCupSettlementReady } from './cupEffectiveSchedule.js'
+import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -87,13 +88,13 @@ export function frozenCupCounts(times: readonly number[], timeMs: number): Podiu
 }
 
 /** Return denominator and strict-faster count from one partition query snapshot. */
-async function readPodiumCounts(config: ApiConfig, board: string, car: string, timeMs: number): Promise<PodiumCounts> {
+async function readPodiumCounts(config: ApiConfig, board: string, car: string, timeMs: number, sessionToken: string): Promise<PodiumCounts> {
   const response = await withCosmosRetry(() => cosmosContainer(config, 'records').items.query<PodiumCounts>({
     query: 'SELECT VALUE { "entrants": COUNT(1), "faster": SUM(IIF(c.timeMs < @time, 1, 0)) } ' +
       'FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car',
     parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK },
       { name: '@car', value: car }, { name: '@time', value: timeMs }],
-  }, { partitionKey: board }).fetchAll())
+  }, { partitionKey: board, sessionToken }).fetchAll())
   const counts = response.resources[0]
   if (!counts || !Number.isSafeInteger(counts.entrants) || counts.entrants < 1 ||
       !Number.isSafeInteger(counts.faster) || counts.faster < 0 || counts.faster >= counts.entrants) {
@@ -113,14 +114,15 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   const board = weeklyBoardPartition(week, difficulty)
   const id = playerRecord(board, userId)
   const records = cosmosContainer(config, 'records')
-  const result = await readOptional(() => records.item(id, board).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string; erased?: true }>())
+  const sessionToken = await requirePartitionSession(records, 'leaderboardId', board)
+  const result = await readOptional(() => records.item(id, board).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string; erased?: true }>({ sessionToken }))
   if (!result) return null
   if (result.kind === UNRANKED_CUP_RETIREMENT && result.id === id && result.leaderboardId === board) return null
   if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
   if (result.car !== cup.car || result.erased === true) return null
   const { entrants, faster } = frozenTimes === undefined ?
-    await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs)) : frozenCupCounts(frozenTimes, result.timeMs)
+    await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs, sessionToken)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
   await grantPodiumProgress(config, userId, configuration, reward)
   return reward.cardOutfitId

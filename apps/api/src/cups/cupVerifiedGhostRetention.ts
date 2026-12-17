@@ -60,15 +60,20 @@ async function markChecked(config: ApiConfig, original: Manifest, now: number): 
   } catch (error) { if (!isPreconditionFailedError(error)) throw error }
 }
 
-/** Bounded independent maintenance, with no TTL on accepted or unsettled
- * proofs. Keep the compact score/receipt history and deletion authority. */
-export async function pruneVerifiedCupGhosts(config: ApiConfig, now = Date.now()): Promise<void> {
+async function retentionWeek(config: ApiConfig, now: number, checked: boolean): Promise<number | undefined> {
+  const order = checked ? 'IS_DEFINED(c.verifiedGhostRetentionCheckedAt) ORDER BY c.verifiedGhostRetentionCheckedAt ASC' :
+    'NOT IS_DEFINED(c.verifiedGhostRetentionCheckedAt) ORDER BY c.snapshot.week ASC'
   const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<number>({
-    query: 'SELECT TOP 1 VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.verifiedClosureComplete = true AND NOT IS_DEFINED(c.verifiedGhostRetentionComplete) AND c.snapshot.endsAt <= @cutoff ORDER BY c.verifiedGhostRetentionCheckedAt ASC',
+    query: `SELECT TOP 1 VALUE c.snapshot.week FROM c WHERE c.kind = @kind AND c.snapshot.scoring = @scoring AND c.verifiedClosureComplete = true AND NOT IS_DEFINED(c.verifiedGhostRetentionComplete) AND c.snapshot.endsAt <= @cutoff AND ${order}`,
     parameters: [{ name: '@kind', value: 'weekly-cup-manifest' }, { name: '@scoring', value: VERIFIED_CUP_SCORING },
       { name: '@cutoff', value: now - CUP_REPLAY_RETENTION_MS }],
   }, { maxItemCount: 1 }).fetchAll())
-  const week = result.resources[0]
+  return result.resources[0]
+}
+
+/** Rotate discovery across historical weeks. Never certify global absence from a Session query. */
+export async function pruneVerifiedCupGhosts(config: ApiConfig, now = Date.now()): Promise<void> {
+  const week = await retentionWeek(config, now, false) ?? await retentionWeek(config, now, true)
   if (week === undefined) return
   if (!isWeeklyCupId(week)) throw new Error('Invalid verified ghost retention week.')
   const manifest = await readCupManifest(config, week, 'current') as Manifest | undefined

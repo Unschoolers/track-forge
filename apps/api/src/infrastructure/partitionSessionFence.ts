@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Container, ItemDefinition, OperationInput } from '@azure/cosmos'
-import { isConflictError, withCosmosRetry } from './cosmosErrors.js'
+import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 
 /** A create/delete pair is committed atomically in the write region. No probe
@@ -18,12 +18,13 @@ export async function observePartitionSession(container: Container, partitionFie
     response = await withCosmosRetry(() => container.items.batch(transientPartitionFence(partitionField, partition, identity), partition))
   } catch (error) {
     if (isConflictError(error)) return
+    if (isNotFoundError(error)) throw new Error('Partition observation unavailable.', { cause: error })
     throw error
   }
   const statuses = response.result?.map(item => item.statusCode) ?? []
   if (statuses[0] === HTTP_STATUS.conflict) return
   if (statuses.length !== 2 || !statuses.every(isHttpSuccess)) throw new Error('Partition observation transaction failed.')
-  const token = response.headers['x-ms-session-token']
+  const token = response.headers?.['x-ms-session-token']
   if (typeof token !== 'string' || !token) throw new Error('Partition observation returned no Session token.')
   return token
 }
