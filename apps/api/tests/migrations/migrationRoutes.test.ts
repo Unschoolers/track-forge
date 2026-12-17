@@ -111,7 +111,7 @@ it('lists the historical Cup migration as retired and refuses owner writes', asy
   const catalog = { method: 'GET', params: {}, headers: new Headers({ origin: ADMIN_ORIGIN }) } as unknown as HttpRequest
   const result = await adminMigrationHandler(catalog, context, undefined, allow)
   expect(result.status).toBe(200)
-  expect(result.jsonBody).toMatchObject({ available: ['track-library-audit-v1'],
+  expect(result.jsonBody).toMatchObject({ available: ['track-library-audit-v1', 'future-cup-reset-v1'],
     completed: expect.arrayContaining(['weekly-cup-history-v1']) })
   const retired = await adminMigrationHandler(request({ mode: 'apply', digest: 'b'.repeat(64) }, 'weekly-cup-history-v1', ADMIN_ORIGIN), context, undefined, allow)
   expect(retired.status).toBe(410)
