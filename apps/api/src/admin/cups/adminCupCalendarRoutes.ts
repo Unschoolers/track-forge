@@ -5,6 +5,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_CUP_CALENDAR_WEEKS, type AdminCupCalendar, type AdminCupCalendarSlot } from '../../../../../src/domain/race/adminCupCalendar.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
+import { adjustedCupWindow } from '../../../../../src/domain/race/cupCalendarAdjustment.js'
 import { CUP_SNAPSHOT_VERSION, isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
 import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
@@ -12,10 +13,14 @@ import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError, response } from '../../http/http.js'
 import { cupCalendarReleasePolicy, cupPublicationReleasePolicy } from '../../cups/cupPublicationRelease.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
-import { activeCupWeek, isAdvancedSelection, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
+import { usesCupPartition } from '../../cups/cupStorageLocation.js'
+import { activeCupWeek, isAdvancedSelection, readCalendarAdjustments, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
 
 async function verifiedStatus(config: ApiConfig, week: number, revision: string): Promise<NonNullable<AdminCupCalendarSlot['verification']>> {
-  const state = (await readCupLifecycle(config, week, 'Strong'))?.state
+  // Read-only operator status is not a settlement or mutation authority.
+  const partitioned = usesCupPartition(week)
+  const state = (await readCupLifecycle(config, week, partitioned ? undefined : 'Strong'))?.state
+  if (partitioned && !state) throw new Error('Missing partitioned Cup lifecycle.')
   const identity = state?.finalization ?? state?.committed?.plan.previous
   const frozen = state?.finalization?.frozenTimes ?? state?.committed?.frozenTimes
   if (identity && identity.revision !== revision) throw new Error('Verified Cup closure revision changed.')
@@ -29,14 +34,25 @@ async function calendarSlot(config: ApiConfig, week: number, current: number): P
     const configuration = await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
       revision: manifest.revision, snapshot: manifest.snapshot,
       ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
-    const admission = (week === current && await isAdvancedSelection(config, week)) && manifest.admission === 'open' ? 'locked' : manifest.admission
+    const activeLocked = week === current && (usesCupPartition(week) || await isAdvancedSelection(config, week))
+    const admission = activeLocked && manifest.admission === 'open' ? 'locked' : manifest.admission
     const verification = isVerifiedCup(manifest.snapshot) ? await verifiedStatus(config, week, manifest.revision) : undefined
-    return { admission, cancelAvailable: !isVerifiedCup(manifest.snapshot) && week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration,
+    return { admission, cancelAvailable: !usesCupPartition(week) && !isVerifiedCup(manifest.snapshot) && week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration,
       ...(verification ? { verification } : {}) }
   }
+  if (usesCupPartition(week)) return unpublishedForecast(config, week)
   const snapshot = weeklyCup(week)
   return { admission: week === current ? 'legacy' : 'automatic',
     configuration: await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'bundled', revision: cupSnapshotRevision(snapshot), snapshot }) }
+}
+
+/** Forecasts are admin-only projections, never selected competition manifests. */
+async function unpublishedForecast(config: ApiConfig, week: number): Promise<AdminCupCalendarSlot> {
+  const snapshot = weeklyCup(week)
+  const window = adjustedCupWindow(await readCalendarAdjustments(config), week)
+  return { admission: 'unpublished', configuration: { schemaVersion: CUP_SNAPSHOT_VERSION,
+    source: 'bundled', revision: cupSnapshotRevision(snapshot), snapshot,
+    ...(window ? { effectiveWindow: window, calendarAdjusted: true as const } : {}) } }
 }
 
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
@@ -45,7 +61,7 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
   const slots = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek)))
   const active = slots[0]
-  const endEditAvailable = Boolean(active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
+  const endEditAvailable = Boolean(!usesCupPartition(currentWeek + 7) && active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
     (active.configuration.calendarAdjusted || now < active.configuration.snapshot.startsAt))
   return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy(),
     ...(endEditAvailable ? { endEditAvailable, endEditPolicy: cupCalendarReleasePolicy() } : {}) }
