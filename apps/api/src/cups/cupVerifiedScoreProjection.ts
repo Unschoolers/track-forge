@@ -1,4 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
+import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { isDigest } from '../tracks/trackBackup.js'
@@ -55,8 +56,7 @@ function sameScore(stored: VerifiedCupRecord, expected: VerifiedCupRecord): bool
 
 async function readScore(config: ApiConfig, candidate: VerifiedCupRecord): Promise<VerifiedCupRecord | undefined> {
   try {
-    const { resource, statusCode } = await withCosmosRetry(() => cosmosContainer(config, 'records')
-      .item(candidate.id, candidate.leaderboardId).read<VerifiedCupRecord>({ consistencyLevel: 'Strong' }))
+    const { resource, statusCode } = await readCurrentPartitionItem<VerifiedCupRecord>(cosmosContainer(config, 'records'), 'leaderboardId', candidate.leaderboardId, candidate.id)
     if (statusCode === 404 && resource === undefined) return
     if (!resource) throw new Error('Missing official Cup score resource.')
     return resource
@@ -164,7 +164,7 @@ export async function projectVerifiedCupScore(config: ApiConfig, ref: CupProofJo
 
 /** Legacy internal test/practice attempts are not competitive projections. */
 export async function hasVerifiedScoring(config: ApiConfig, row: OrderedCupAttempt): Promise<boolean> {
-  const manifest = await readCupManifest(config, row.attempt.week, 'Strong')
+  const manifest = await readCupManifest(config, row.attempt.week, 'current')
   if (!manifest || manifest.revision !== row.attempt.revision)
     throw new Error('Ordered Cup attempt revision differs from its manifest.')
   return isVerifiedCup(manifest.snapshot)

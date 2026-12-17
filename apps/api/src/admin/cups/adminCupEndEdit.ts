@@ -26,7 +26,7 @@ function conflict(): never {
 
 async function activeSelection(config: ApiConfig, command: ReturnType<typeof decodeCommand>, now: number) {
   if (await activeCupWeek(config, now) !== command.week) conflict()
-  const manifest = await readCupManifest(config, command.week, 'Strong')
+  const manifest = await readCupManifest(config, command.week, 'current')
   if (!manifest || manifest.revision !== command.revision || manifest.admission === 'closed') conflict()
   const selected = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
     snapshot: manifest.snapshot, revision: manifest.revision })
@@ -63,7 +63,7 @@ async function applyEndEdit(config: ApiConfig, command: ReturnType<typeof decode
   const now = clock()
   const history = await readCalendarAdjustments(config)
   if (!shortenCupWindow(history, current, command.endsAt, now)) conflict()
-  const next = await readCupManifest(config, current.week + 7, 'Strong')
+  const next = await readCupManifest(config, current.week + 7, 'current')
   if (next?.admission !== 'open') throw new HttpError(HTTP_STATUS.conflict, 'Initialize or publish the next Cup before shortening this Cup.')
   // Freeze the active ruleset, even if no score has been published yet.
   await lockCupForResult(config, current.week, current.revision, clock())

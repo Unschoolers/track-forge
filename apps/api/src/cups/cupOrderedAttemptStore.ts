@@ -1,8 +1,9 @@
 import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
-import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isNotFoundError } from '../infrastructure/cosmosErrors.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -56,9 +57,9 @@ function storedAttemptRow(row: OrderedCupAttempt): OrderedCupAttempt {
 }
 
 export async function readOrderedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<StoredAttempt | undefined> {
-  const item = cosmosContainer(config, 'players').item(orderedCupAttemptId(ref.week), ref.userId)
   try {
-    const response = await withCosmosRetry(() => item.read<OrderedCupAttempt & { _etag: string }>({ consistencyLevel: 'Strong' }))
+    const response = await readCurrentPartitionItem<OrderedCupAttempt & { _etag: string }>(
+      cosmosContainer(config, 'players'), 'userId', ref.userId, orderedCupAttemptId(ref.week))
     if (response.statusCode === HTTP_STATUS.notFound && response.resource === undefined) return
     const resource = response.resource
     if (!resource?._etag) throw new Error('Missing official Cup attempt or ETag.')
@@ -108,8 +109,7 @@ interface ArchivedAttempt {
 export async function readArchivedCupAttempt(config: ApiConfig, ref: OrderedAttemptRef, attemptId: string): Promise<OrderedCupAttempt | undefined> {
   const id = archiveId(ref, attemptId)
   try {
-    const { resource, statusCode } = await withCosmosRetry(() => cosmosContainer(config, 'players')
-      .item(id, ref.userId).read<ArchivedAttempt>({ consistencyLevel: 'Strong' }))
+    const { resource, statusCode } = await readCurrentPartitionItem<ArchivedAttempt>(cosmosContainer(config, 'players'), 'userId', ref.userId, id)
     if (!resource && statusCode === HTTP_STATUS.notFound) return
     if (!resource || resource.id !== id || resource.kind !== ARCHIVE_KIND || resource.userId !== ref.userId ||
         resource.row.attempt.id !== attemptId) throw new Error('Invalid archived Cup attempt.')
@@ -122,7 +122,7 @@ export async function readArchivedCupAttempt(config: ApiConfig, ref: OrderedAtte
 }
 
 async function requireDrainedGeneration(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
-  const state = (await readCupLifecycle(config, row.attempt.week, 'Strong'))?.state
+  const state = (await readCupLifecycle(config, row.attempt.week, 'current'))?.state
   if (state?.writers.some(writer => writer.week === row.attempt.week && writer.proof?.userId === row.userId))
     conflict('Recover pending Cup proof reservations before restarting.')
 }

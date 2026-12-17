@@ -7,7 +7,7 @@ import { sameCupClosingIdentity, type CupClosingIdentity } from '../../../../src
 import { freezeCupStandings } from './cupFrozenStandings.js'
 
 async function closingSelection(config: ApiConfig, week: number, revision: string) {
-  const manifest = await readCupManifest(config, week, 'Strong')
+  const manifest = await readCupManifest(config, week, 'current')
   if (!manifest || manifest.revision !== revision) throw new Error('Cup closure revision changed.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
     revision, snapshot: manifest.snapshot })
@@ -47,7 +47,7 @@ export async function finalizeVerifiedCup(config: ApiConfig, week: number, revis
   const frozen = state.committed?.frozenTimes ?? state.finalization?.frozenTimes
   if (frozen !== undefined) return frozen
   if (state.writers.some(writer => writer.week === week)) throw new CupFinalizingError()
-  const observed = await readCupLifecycle(config, week, 'Strong')
+  const observed = await readCupLifecycle(config, week, 'current')
   if (!observed || !readyToFreeze(observed.state, identity)) throw new CupFinalizingError()
   const saved = observed.state.finalization?.frozenTimes ?? observed.state.committed?.frozenTimes
   if (saved !== undefined) return saved

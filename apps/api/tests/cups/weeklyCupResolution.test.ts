@@ -66,7 +66,7 @@ it('rejects a stale bundled fallback when the strong admission read finds a veri
   const snapshot = { ...changed, scoring: VERIFIED_CUP_SCORING }
   vi.mocked(readCupManifest).mockResolvedValue({ ...manifest, snapshot, revision: cupSnapshotRevision(snapshot) })
   await expect(admitConfiguredCupResult(config, selected, undefined, bundled.startsAt)).rejects.toMatchObject({ status: 426 })
-  expect(readCupManifest).toHaveBeenLastCalledWith(config, week, 'Strong')
+  expect(readCupManifest).toHaveBeenLastCalledWith(config, week, 'current')
   expect(lockCupForResult).not.toHaveBeenCalled()
 })
 

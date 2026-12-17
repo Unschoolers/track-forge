@@ -12,7 +12,7 @@ import { readPartitionedCupGate } from './cupPartitionSchedule.js'
 import { partitionedNaturalWeekAt } from './cupPartitionCalendar.js'
 
 export async function readCalendarAdjustments(config: ApiConfig) {
-  return (await readCupLifecycle(config, WEEKLY_CUP_START, 'Strong'))?.state.calendarAdjustments ?? []
+  return (await readCupLifecycle(config, WEEKLY_CUP_START))?.state.calendarAdjustments ?? []
 }
 
 /** Competition identity is distinct from the nominal UTC week. */
@@ -31,8 +31,8 @@ export class CupFinalizingError extends HttpError {
   constructor() { super(HTTP_STATUS.conflict, 'Weekly standings are being finalized. Try again shortly.') }
 }
 
-async function settlementLifecycle(config: ApiConfig, week: number, now: number, verified: boolean): Promise<CupLifecycle | undefined> {
-  const observed = (await readCupLifecycle(config, week, verified ? 'Strong' : undefined))?.state
+async function settlementLifecycle(config: ApiConfig, week: number, now: number): Promise<CupLifecycle | undefined> {
+  const observed = (await readCupLifecycle(config, week, 'current'))?.state
   if (!observed || reapUnstartedCupWriters(observed, now) === observed) return observed
   return changeCupLifecycle(config, week, current => reapUnstartedCupWriters(current, now))
 }
@@ -50,7 +50,7 @@ function settlementClosure(state: CupLifecycle | undefined, revision: string) {
 /** Settlement never uses a changed ruleset or an unresolved result mutation. */
 export async function requireCupSettlementReady(config: ApiConfig, selection: WeeklyCupConfiguration, now: number): Promise<readonly number[] | undefined> {
   const { week, endsAt } = selection.snapshot
-  const state = await settlementLifecycle(config, week, now, isVerifiedCup(selection.snapshot))
+  const state = await settlementLifecycle(config, week, now)
   const closure = settlementClosure(state, selection.revision)
   if (isVerifiedCup(selection.snapshot) && closure.frozenTimes === undefined) throw new CupFinalizingError()
   const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)
@@ -95,7 +95,7 @@ async function resolveEffectiveCupWindow(config: ApiConfig, selection: WeeklyCup
 
 async function legacyEffectiveWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
   const { week, startsAt, endsAt } = selection.snapshot
-  const consistency = isVerifiedCup(selection.snapshot) ? 'Strong' : undefined
+  const consistency = isVerifiedCup(selection.snapshot) ? 'current' : undefined
   const [own, preceding] = await Promise.all([readCupLifecycle(config, week, consistency),
     isWeeklyCupId(week - 7) ? readCupLifecycle(config, week - 7, consistency) : undefined])
   const closed = own?.state.committed?.plan.previous

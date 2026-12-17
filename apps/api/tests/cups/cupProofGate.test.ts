@@ -116,13 +116,22 @@ beforeEach(() => {
           throw new Error('Lost acknowledgement')
         }
       },
-      batch: async (operations: BatchOperation[], owner: string) => {
+      batch: async (operations: (BatchOperation | { operationType: 'Delete'; id: string })[], owner: string) => {
+        const [first, second] = operations
+        if (first?.operationType === 'Create' && first.resourceBody.kind === 'session-observation') {
+          expect(operations).toHaveLength(2)
+          expect(second).toEqual({ operationType: 'Delete', id: first.resourceBody.id })
+          expect(name === 'records' ? first.resourceBody.leaderboardId : first.resourceBody.userId).toBe(owner)
+          if (rows.has(address(name, owner, first.resourceBody.id))) return { result: [{ statusCode: 409 }, { statusCode: 424 }] }
+          return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': String(++version) } }
+        }
         const interrupt = beforeBatch
         beforeBatch = undefined
         interrupt?.()
         const replacements: Row[] = []
         let verifiesReceipt = false
         for (const op of operations) {
+          if (op.operationType === 'Delete') throw new Error('Unexpected delete.')
           const result = prepareBatchOperation(name, owner, op)
           if ('statusCode' in result) return { result: [result] }
           replacements.push(result.row)
@@ -868,7 +877,7 @@ it('returns one pinned verified leader round without exposing owner proof identi
   if (!stored) throw new Error('Missing verified leader fixture.')
   const { moderated: _moderated, ...publicRecord } = stored
   save('records', { ...publicRecord, name: 'Public racer' })
-  const selected = await readCupManifest(config, week, 'Strong')
+  const selected = await readCupManifest(config, week, 'current')
   if (!selected) throw new Error('Missing verified Cup manifest.')
   const configuration = { source: 'published' as const, schemaVersion: 1 as const, snapshot: selected.snapshot, revision: selected.revision }
   const input = { viewer: '222', configuration, roundIndex: 0, expectedProjectionId: published.projectionId }

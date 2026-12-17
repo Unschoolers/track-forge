@@ -8,6 +8,7 @@ import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/infrastructure/partitionSessionFence.js', () => ({ requirePartitionSession: async () => 'legacy-gate-session' }))
 const config = {} as ApiConfig
 const week = WEEKLY_CUP_START + 14
 const owner = 'a'.repeat(32)
@@ -103,12 +104,12 @@ it('rejects a stale natural closure snapshot and returns only the first durable 
 
 it('recovers the first immutable early-advance distribution after a lost write acknowledgement', async () => {
   await changeCupLifecycle(config, week, state => advanceVerifiedCup(state, owner, plan))
-  const observed = requireFixture(await readCupLifecycle(config, week, 'Strong'))
+  const observed = requireFixture(await readCupLifecycle(config, week, 'current'))
   replace.mockImplementationOnce(async (row: Record<string, unknown>) => {
     persist(row)
     throw new Error('Lost acknowledgement')
   })
   await expect(commitCupFinalizationSnapshot(config, observed, plan.previous, [100, 200])).resolves.toEqual([100, 200])
   await expect(commitCupFinalizationSnapshot(config, observed, plan.previous, [999])).resolves.toEqual([100, 200])
-  expect((await readCupLifecycle(config, week, 'Strong'))?.state.committed?.verifiedPending).toBeUndefined()
+  expect((await readCupLifecycle(config, week, 'current'))?.state.committed?.verifiedPending).toBeUndefined()
 })

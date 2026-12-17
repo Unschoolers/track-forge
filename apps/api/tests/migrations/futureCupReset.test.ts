@@ -12,6 +12,8 @@ import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
 vi.mock('../../src/cups/cupCutoverEvidence.js', () => ({ readDedicatedCupCutover: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionSchedule.js', () => ({ readPartitionedCupGate: vi.fn() }))
+vi.mock('../../src/cups/cupScheduleLock.js', () => ({ withCupScheduleLock: async (_config: unknown, _operation: unknown, work: (mark: () => void, guard: object) => unknown) => work(() => {}, {}) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readLegacyCupLifecycle: vi.fn() }))
 const config = {} as ApiConfig

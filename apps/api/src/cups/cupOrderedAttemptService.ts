@@ -21,7 +21,7 @@ import { createCupVerifiedProofProcessor, type CupVerifiedProofProcessor } from 
 
 async function activeSelection(config: ApiConfig, week: number, now: number) {
   requireLegacyCupCompetition(week)
-  const manifest = await readCupManifest(config, week, 'Strong')
+  const manifest = await readCupManifest(config, week, 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.admission === 'closed' || await activeCupWeek(config, now) !== week)
     throw new HttpError(HTTP_STATUS.conflict, 'Official Cup is not active.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',

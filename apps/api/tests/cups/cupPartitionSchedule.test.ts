@@ -201,8 +201,8 @@ it('fails closed on a missing or mismatched selection gate and never falls back 
 
 it('leaves legacy writes fenced, preserves explicit legacy migration reads and does not weaken Strong requests', async () => {
   await expect(changeCupLifecycle(config, week, state => state)).rejects.toMatchObject({ status: 409 })
-  await expect(readCupLifecycle(config, week, 'Strong')).rejects.toMatchObject({ status: 409 })
-  await expect(readCupManifest(config, week, 'Strong')).rejects.toMatchObject({ status: 409 })
+  await expect(readCupLifecycle(config, week, 'current')).rejects.toMatchObject({ status: 409 })
+  await expect(readCupManifest(config, week, 'current')).rejects.toMatchObject({ status: 409 })
   expect(cosmosContainer).not.toHaveBeenCalled()
   await expect(readLegacyCupLifecycle(config, week)).resolves.toBeUndefined()
   expect(cosmosContainer).toHaveBeenCalledWith(config, 'inbox')

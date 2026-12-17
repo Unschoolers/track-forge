@@ -8,8 +8,8 @@ import type { CupDraft } from './adminCupDrafts.js'
 import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from './adminCupPublicationPreview.js'
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
-import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
-import { requireDedicatedCupCutover } from '../../cups/cupCutoverEvidence.js'
+import { createFutureCupManifest, readCupManifest, replaceOpenCupManifest } from '../../cups/weeklyCupManifestStore.js'
+import { checkDedicatedCupStorage } from '../../cups/cupStorageReadiness.js'
 import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition, requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
 import { withCupScheduleLock } from '../../cups/cupScheduleLock.js'
@@ -47,8 +47,7 @@ async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: read
   await assertStoredCourses(config, ids, certification.courseDigests)
 }
 
-/** Certified dedicated publication. The owner entrypoint requires recorded
- * live cutover evidence first. The selected manifest and gate commit together. */
+/** Certified dedicated publication. The selected manifest and gate commit together. */
 export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (!isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Only certified verified Cups may use dedicated storage.')
@@ -74,14 +73,11 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (usesCupPartition(snapshot.week)) {
-    await requireDedicatedCupCutover(config)
+    if (!await checkDedicatedCupStorage(config)) throw new HttpError(HTTP_STATUS.conflict, 'Dedicated Cup storage has an invalid partition key.')
     return publishCertifiedPartitionedDraft(config, draft, body, clock)
   }
-  if (isVerifiedCup(snapshot)) {
-    requireCupVerifiedRelease(body)
-    await requireVerifiedCupStorage(config, snapshot.week)
-  }
-  else if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
+  if (isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup publication is retired in legacy storage. Use a dedicated Cup.')
+  if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
   const revision = cupSnapshotRevision(snapshot)
   const expected = expectedRevision(body.expectedRevision)
   if (body.confirmed !== draft.id || body.revision !== revision)
@@ -90,7 +86,6 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
   await certifyDraftCourses(config, draft, snapshot.trackIds)
   const now = clock()
   await assertTarget(config, snapshot, expected, now)
-  if (isVerifiedCup(snapshot)) return publishCertifiedVerifiedManifest(config, snapshot, expected, now, body)
   return expected === null ? createFutureCupManifest(config, snapshot, now) :
     replaceOpenCupManifest(config, expected, snapshot, now)
 }

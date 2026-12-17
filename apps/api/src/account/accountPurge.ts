@@ -1,4 +1,5 @@
 import type { Container, FeedOptions, QueryIterator, SqlQuerySpec } from '@azure/cosmos'
+import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -32,10 +33,10 @@ if (sweep.length !== DELETION_STAGE_COUNT) throw new Error('Account deletion sta
 function query(container: Container, where: string, parameters: SqlQuerySpec['parameters'], options: FeedOptions = {}) {
   return container.items.query<Row>({ query: projection + where, parameters }, options)
 }
-function readOwner(container: Container, userId: string, partitionKey?: string, excludeJob = false) {
-  return query(container, `c.userId = @user${excludeJob ? ' AND c.id != @job' : ''}`, [
-    { name: '@user', value: userId }, ...(excludeJob ? [{ name: '@job', value: deletionJobId }] : []),
-  ], { ...(partitionKey ? { partitionKey } : {}), maxItemCount: PAGE_SIZE })
+function readOwner(container: Container, userId: string, scope: OwnerQueryScope = {}) {
+  return query(container, `c.userId = @user${scope.excludeJob ? ' AND c.id != @job' : ''}`, [
+    { name: '@user', value: userId }, ...(scope.excludeJob ? [{ name: '@job', value: deletionJobId }] : []),
+  ], { ...(scope.partition ? { partitionKey: scope.partition } : {}), ...(scope.sessionToken ? { sessionToken: scope.sessionToken } : {}), maxItemCount: PAGE_SIZE })
 }
 async function deleteOwned(container: Container, row: Row, partition: string) {
   if (typeof row.id !== 'string' || !row.id || typeof row._etag !== 'string' || !row._etag || !partition) throw new Error('Invalid account data address.')
@@ -76,16 +77,16 @@ async function drainPages(budget: Budget, read: () => QueryIterator<Row>, remove
   return false
 }
 
-type OwnerQueryScope = { partition?: string; excludeJob?: boolean }
+type OwnerQueryScope = { partition?: string; excludeJob?: boolean; sessionToken?: string }
 
 function drainOwner(container: Container, userId: string, budget: Budget,
   scope: OwnerQueryScope, remove: (row: Row) => Promise<void>): Promise<boolean> {
-  return drainPages(budget, () => readOwner(container, userId, scope.partition, scope.excludeJob), remove)
+  return drainPages(budget, () => readOwner(container, userId, scope), remove)
 }
 
 type PurgeContext = {
   config: ApiConfig; userId: string; players: Container; tracks: Container; records: Container; ghosts: Container; sessions: Container; inbox: Container
-  registry: string; syncPartition: string; budget: Budget; cursor: string | undefined; recordBoard: string | undefined
+  registry: string; syncPartition: string; playerSession: string; budget: Budget; cursor: string | undefined; recordBoard: string | undefined
 }
 
 function checkpointFor(context: PurgeContext, stage: number): DeletionCheckpoint {
@@ -109,7 +110,7 @@ async function purgeOfficialCupAttempts(context: PurgeContext): Promise<boolean>
   const { config, players, userId, budget } = context
   const read = () => query(players, 'c.userId = @user AND c.kind = @kind AND NOT IS_DEFINED(c.erasureComplete)', [
     { name: '@user', value: userId }, { name: '@kind', value: 'official-cup-attempt' },
-  ], { partitionKey: userId, maxItemCount: PAGE_SIZE, consistencyLevel: 'Strong' })
+  ], { partitionKey: userId, maxItemCount: PAGE_SIZE, sessionToken: context.playerSession })
   return drainPages(budget, read, async row => {
     const week = Number(row.id.split(':').at(-1))
     if (row.userId !== userId || row.kind !== 'official-cup-attempt' || !isWeeklyCupId(week) || row.id !== orderedCupAttemptId(week))
@@ -127,7 +128,7 @@ async function purgeDedicatedCupInventory(context: PurgeContext): Promise<boolea
   if (budget.used >= MAX_WORK) return false
   const read = () => query(players, 'c.userId = @user AND c.kind = @kind AND NOT IS_DEFINED(c.erasureComplete)', [
     { name: '@user', value: userId }, { name: '@kind', value: 'cup-owner-inventory' },
-  ], { partitionKey: userId, maxItemCount: 1, consistencyLevel: 'Strong' })
+  ], { partitionKey: userId, maxItemCount: 1, sessionToken: context.playerSession })
   const page = await nextPage(read(), budget)
   if (!page) return false
   if (!page.rows.length) return page.exhausted
@@ -309,7 +310,7 @@ async function purgeNameRegistry(context: PurgeContext): Promise<boolean> {
 async function purgePlayerData(context: PurgeContext): Promise<boolean> {
   if (!await purgeDedicatedCupInventory(context) || !await purgeOfficialCupAttempts(context)) return false
   const { players, userId, budget } = context
-  return drainOwner(players, userId, budget, { partition: userId, excludeJob: true }, async row => {
+  return drainOwner(players, userId, budget, { partition: userId, excludeJob: true, sessionToken: context.playerSession }, async row => {
     if (row.userId !== userId) throw new Error('Invalid account item.')
     await deleteOwned(players, row, userId)
   })
@@ -367,6 +368,7 @@ export async function purgeAccountData(config: ApiConfig, userId: string, checkp
   const context: PurgeContext = {
     config, userId,
     players: cosmosContainer(config, 'players'),
+    playerSession: await requirePartitionSession(cosmosContainer(config, 'players'), 'userId', userId),
     tracks: cosmosContainer(config, 'tracks'),
     records: cosmosContainer(config, 'records'),
     ghosts: cosmosContainer(config, 'ghosts'),

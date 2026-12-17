@@ -33,6 +33,8 @@ function apply(operations: OperationInput[]) {
       if (operation.operationType === 'Patch' && (current.erased || current.accountDeletionRequestedAt)) return false
       const document = operation.operationType === 'Replace' ? operation.resourceBody as unknown as Row : current
       staged.set(operation.id, { ...document, _etag: String(++version) })
+    } else if (operation.operationType === 'Delete') {
+      if (!staged.delete(operation.id)) return false
     } else throw new Error('Unexpected owner operation')
   }
   rows.clear()
@@ -83,4 +85,10 @@ it('revokes reward authority before erasure and makes completion acknowledgement
   await expect(registerCupOwner(config, ref)).rejects.toMatchObject({ status: 410 })
   await markCupOwnerErasure(config, ref, true)
   expect(await readCupOwnerInventory(config, ref)).toMatchObject({ erased: true, erasureComplete: true })
+})
+
+it('cannot create a dedicated owner inventory when a deletion marker was created after admission', async () => {
+  rows.set('account-deletion-v1', { id: 'account-deletion-v1', _etag: 'deleting' })
+  await expect(registerCupOwner(config, ref)).rejects.toMatchObject({ status: 409 })
+  expect(rows.has(id)).toBe(false)
 })

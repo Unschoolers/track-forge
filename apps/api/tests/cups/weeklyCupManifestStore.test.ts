@@ -10,7 +10,7 @@ import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/histo
 import { changeCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { reserveCupAdvance, commitCupAdvance } from '../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
-import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, renamePublishedCup, replaceOpenCupManifest, requireVerifiedCupStorage, verifiedCupStorageReady, type CupManifest } from '../../src/cups/weeklyCupManifestStore.js'
+import { archiveClosedLegacyCup, createFutureCupManifest, lockCupForResult, readCupManifest, renamePublishedCup, replaceOpenCupManifest, type CupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 const config = {} as ApiConfig
@@ -195,15 +195,9 @@ it('prevents the legacy manifest writer from activating or downgrading verified 
   expect(await readCupManifest(config, week)).toMatchObject(verified)
 })
 
-it('blocks verified publication when Cosmos rejects Strong but propagates unrelated failures', async () => {
-  const unsupported = Object.assign(new Error('ConsistencyLevel Strong specified in the request is invalid when service is configured with consistency level Session.'), { code: 400 })
-  read.mockRejectedValueOnce(unsupported)
-  await expect(verifiedCupStorageReady(config, week)).resolves.toBe(false)
-  read.mockRejectedValueOnce(unsupported)
-  await expect(requireVerifiedCupStorage(config, week)).rejects.toMatchObject({ status: 409 })
-  read.mockRejectedValueOnce({ code: 400, message: 'Unrelated malformed request.' })
-  await expect(verifiedCupStorageReady(config, week)).rejects.toMatchObject({ code: 400 })
-  await expect(verifiedCupStorageReady(config, week)).resolves.toBe(true)
+it('retires new verified legacy publication without issuing any unsupported consistency request', async () => {
+  await expect(createFutureCupManifest(config, { ...cup, scoring: VERIFIED_CUP_SCORING }, before)).rejects.toMatchObject({ status: 409 })
+  expect(read).not.toHaveBeenCalled()
   expect(create).not.toHaveBeenCalled()
 })
 
@@ -214,7 +208,6 @@ it('fences all legacy manifest creation, replacement, archival and admission at 
   await expect(replaceOpenCupManifest(config, revision, future, future.startsAt - 1000)).rejects.toMatchObject({ status: 409 })
   await expect(lockCupForResult(config, future.week, revision, future.startsAt)).rejects.toMatchObject({ status: 409 })
   await expect(archiveClosedLegacyCup(config, future.week, future.endsAt)).rejects.toMatchObject({ status: 409 })
-  await expect(verifiedCupStorageReady(config, future.week)).resolves.toBe(false)
   expect(read).not.toHaveBeenCalled()
   expect(create).not.toHaveBeenCalled()
   expect(replace).not.toHaveBeenCalled()

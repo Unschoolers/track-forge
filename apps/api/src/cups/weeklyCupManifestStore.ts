@@ -1,13 +1,13 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest } from './historicalCupManifest.js'
 import { HttpError } from '../http/http.js'
 import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
-import { requireCupVerifiedRelease } from './cupPublicationRelease.js'
 import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
 import { withCupScheduleWriter } from './cupScoreWriter.js'
 import { readPartitionedCupManifest, renamePartitionedCup } from './cupPartitionSchedule.js'
@@ -20,16 +20,17 @@ function manifestItem(config: ApiConfig, week: number) {
   return cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week))
 }
 
-export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
+export async function readCupManifest(config: ApiConfig, week: number, observation?: 'current'): Promise<StoredManifest | undefined> {
   if (!isWeeklyCupId(week)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup week.')
   if (usesCupPartition(week)) {
-    if (consistencyLevel) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
+    if (observation) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
     return readPartitionedCupManifest(config, week)
   }
   const item = manifestItem(config, week)
   let row: StoredManifest | undefined
   try {
-    const response = await withCosmosRetry(() => item.read<StoredManifest>(consistencyLevel ? { consistencyLevel } : undefined))
+    const sessionToken = observation ? await requirePartitionSession(cosmosContainer(config, 'inbox'), 'userId', cupWeekPartition(week)) : undefined
+    const response = await withCosmosRetry(() => item.read<StoredManifest>(sessionToken ? { sessionToken } : undefined))
     // The Cosmos SDK returns an empty ItemResponse for a point-read 404.
     if (response.statusCode === 404 && response.resource === undefined) return undefined
     row = response.resource
@@ -37,28 +38,6 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
   catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
   return decodeStoredCupManifest(row, week)
 }
-
-/** Probe the actual account capability rather than silently weakening settlement reads. */
-export async function verifiedCupStorageReady(config: ApiConfig, week: number): Promise<boolean> {
-  if (usesCupPartition(week)) return false
-  try {
-    await readCupManifest(config, week, 'Strong')
-    return true
-  } catch (error) {
-    const details = error as { code?: unknown; statusCode?: unknown; message?: unknown } | null
-    if (Number(details?.statusCode ?? details?.code) === 400 && typeof details?.message === 'string' &&
-        /consistency\s*level\s+strong.*invalid.*consistency\s*level/i.test(details.message)) return false
-    throw error
-  }
-}
-
-export async function requireVerifiedCupStorage(config: ApiConfig, week: number): Promise<void> {
-  requireLegacyCupCompetition(week)
-  if (!await verifiedCupStorageReady(config, week))
-    throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup scoring requires Strong Cosmos consistency. Publication is blocked.')
-}
-
-
 
 /** Keep immutable revision content, including replaced definitions. A revision
  * record alone is not evidence of activation; the manifest is authoritative. */
@@ -77,11 +56,7 @@ async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promi
 /** No implicit initialization of an active legacy week: it may already contain
  * scores. The coordinated migration must establish that admission boundary. */
 export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
-  return createFutureManifest(config, snapshot, now, false)
-}
-
-async function createFutureManifest(config: ApiConfig, snapshot: CupSnapshot, now: number, certified: boolean): Promise<CupManifest> {
-  const manifest = openManifest(snapshot, certified)
+  const manifest = openManifest(snapshot)
   requireLegacyCupCompetition(manifest.snapshot.week)
   if (manifest.snapshot.startsAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Only future Cups can be initialized.')
   return withCupScheduleWriter(config, manifest.snapshot.week, async write => {
@@ -126,13 +101,8 @@ async function compareAndSet(config: ApiConfig, previous: StoredManifest, next: 
 /** Internal persistence primitive only. The caller must authorize, verify track
  * availability and test receipts, and enforce the compatible-client cutover. */
 export async function replaceOpenCupManifest(config: ApiConfig, revision: string, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
-  return replaceOpenManifest(config, revision, snapshot, now, false)
-}
-
-async function replaceOpenManifest(config: ApiConfig, revision: string, snapshot: CupSnapshot, now: number, certified: boolean): Promise<CupManifest> {
-  const next = openManifest(snapshot, certified)
+  const next = openManifest(snapshot)
   requireLegacyCupCompetition(next.snapshot.week)
-  if (certified && next.snapshot.startsAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Only future verified Cups may be scheduled.')
   const previous = await requireRevision(config, next.snapshot.week, revision)
   if (isVerifiedCup(previous.snapshot) || previous.admission !== 'open' || previous.snapshot.endsAt <= now)
     throw new HttpError(HTTP_STATUS.conflict, 'This Cup is locked or completed.')
@@ -174,17 +144,4 @@ export async function renamePublishedCup(config: ApiConfig, body: Record<string,
   const next = { ...manifest, displayTitle: title }
   await compareAndSet(config, previous, next)
   return next
-}
-
-
-/** Only the certified Studio publication caller can select verified scoring.
- * Ordinary legacy/automatic writers cannot select or downgrade that contract. */
-export async function publishCertifiedVerifiedManifest(config: ApiConfig, snapshot: CupSnapshot,
-  expected: string | null, now: number, release: Record<string, unknown>): Promise<CupManifest> {
-  requireCupVerifiedRelease(release)
-  if (!isVerifiedCup(snapshot) || snapshot.startsAt <= now)
-    throw new HttpError(HTTP_STATUS.conflict, 'Only future verified Cups can be published.')
-  await requireVerifiedCupStorage(config, snapshot.week)
-  return expected === null ? createFutureManifest(config, snapshot, now, true) :
-    replaceOpenManifest(config, expected, snapshot, now, true)
 }

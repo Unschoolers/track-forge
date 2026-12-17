@@ -76,6 +76,15 @@ beforeEach(() => {
         },
       }),
       items: {
+        batch: async (operations: { operationType: string; id?: string; resourceBody?: Row }[], partition: string) => {
+          const [first, second] = operations
+          expect(first?.operationType).toBe('Create')
+          expect(first?.resourceBody?.kind).toBe('session-observation')
+          expect(first?.resourceBody?.leaderboardId ?? first?.resourceBody?.userId).toBe(partition)
+          expect(second).toEqual({ operationType: 'Delete', id: first?.resourceBody?.id })
+          expect(operations).toHaveLength(2)
+          return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'board-session' } }
+        },
         create: async (row: Row) => {
           const k = key(String(row.leaderboardId ?? row.userId), row.id)
           if (rows.has(k)) throw { statusCode: 409 }

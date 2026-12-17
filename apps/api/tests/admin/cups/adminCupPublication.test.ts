@@ -12,11 +12,11 @@ import { digest } from '../../../src/tracks/trackBackup.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireNaturalPublicationWindow } from '../../../src/cups/cupPartitionCalendar.js'
 import { initializePartitionedCupSchedule } from '../../../src/cups/cupPartitionSchedule.js'
-import { requireDedicatedCupCutover } from '../../../src/cups/cupCutoverEvidence.js'
+import { checkDedicatedCupStorage } from '../../../src/cups/cupStorageReadiness.js'
 import { withCupScheduleLock } from '../../../src/cups/cupScheduleLock.js'
 import { requireCupVerifiedRelease } from '../../../src/cups/cupPublicationRelease.js'
 
-vi.mock('../../../src/cups/cupCutoverEvidence.js', () => ({ requireDedicatedCupCutover: vi.fn() }))
+vi.mock('../../../src/cups/cupStorageReadiness.js', () => ({ checkDedicatedCupStorage: vi.fn() }))
 vi.mock('../../../src/cups/cupScheduleLock.js', () => ({ withCupScheduleLock: vi.fn() }))
 vi.mock('../../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/cups/cupPartitionCalendar.js')>(),
@@ -145,9 +145,10 @@ it('prepares a certified dedicated selection only after exact confirmation, rele
   const commit = vi.mocked(initializePartitionedCupSchedule).mock.invocationCallOrder[0] ?? 0
   expect(Math.max(...vi.mocked(readRemoteCupCourse).mock.invocationCallOrder)).toBeLessThan(commit)
   expect(createFutureCupManifest).not.toHaveBeenCalled()
-  vi.mocked(requireDedicatedCupCutover).mockRejectedValueOnce(new Error('Rehearsal missing'))
-  await expect(publishCupDraft(config, verified, command, () => time)).rejects.toThrow('Rehearsal missing')
+  vi.mocked(checkDedicatedCupStorage).mockResolvedValueOnce(false)
+  await expect(publishCupDraft(config, verified, command, () => time)).rejects.toMatchObject({ status: 409 })
   expect(initializePartitionedCupSchedule).toHaveBeenCalledTimes(1)
+  vi.mocked(checkDedicatedCupStorage).mockResolvedValueOnce(true)
   await expect(publishCupDraft(config, verified, command, () => time)).resolves.toEqual(result)
   expect(initializePartitionedCupSchedule).toHaveBeenCalledTimes(2)
 })

@@ -3,6 +3,9 @@ import { adjustedCupWindow } from '../../../../src/domain/race/cupCalendarAdjust
 import { CUP_DIFFICULTIES, isWeeklyCupId, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { readLegacyCupLifecycle as readCupLifecycle } from '../cups/cupLifecycleStore.js'
 import { readDedicatedCupCutover } from '../cups/cupCutoverEvidence.js'
+import { withCupScheduleLock } from '../cups/cupScheduleLock.js'
+import { createCupRepository } from '../cups/cupPartitionRepository.js'
+import { readPartitionedCupGate } from '../cups/cupPartitionSchedule.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../cups/cupStorageLocation.js'
 import { cupWeekPartition } from '../cups/historicalCupManifest.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -156,7 +159,8 @@ async function commitReset(config: ApiConfig, plan: MigrationPlan, clock: () => 
 }
 
 async function requireResetPending(config: ApiConfig): Promise<void> {
-  if (await readDedicatedCupCutover(config)) throw new HttpError(HTTP_STATUS.gone, 'Future Cup reset completed and retired.')
+  if (await readDedicatedCupCutover(config) || await readPartitionedCupGate(createCupRepository(config, FIRST_PARTITIONED_CUP_WEEK), FIRST_PARTITIONED_CUP_WEEK))
+    throw new HttpError(HTTP_STATUS.gone, 'Future Cup reset retired after dedicated selection.')
 }
 
 export function createFutureCupReset(config: () => ApiConfig = getConfig, clock = Date.now): DatabaseMigration {
@@ -170,12 +174,16 @@ export function createFutureCupReset(config: () => ApiConfig = getConfig, clock 
     },
     async apply(plan, phase) {
       const settings = config()
-      await requireResetPending(settings)
-      const current = await planWeek(settings, plan.next, clock, phase)
-      if (!current.operations || JSON.stringify(current) !== JSON.stringify(plan))
-        throw new HttpError(HTTP_STATUS.conflict, 'Cup reset changed; rerun the dry run.')
-      phase('commit-cup-reset')
-      return commitReset(settings, current, clock)
+      return withCupScheduleLock(settings, { action: 'reset', week: partitionWeek(plan.next) }, async (beforeWrite, guard) => {
+        if (guard.tail) throw new HttpError(HTTP_STATUS.gone, 'Future Cup reset retired after dedicated selection.')
+        await requireResetPending(settings)
+        const current = await planWeek(settings, plan.next, clock, phase)
+        if (!current.operations || JSON.stringify(current) !== JSON.stringify(plan))
+          throw new HttpError(HTTP_STATUS.conflict, 'Cup reset changed; rerun the dry run.')
+        phase('commit-cup-reset')
+        beforeWrite()
+        return commitReset(settings, current, clock)
+      })
     },
   }
 }

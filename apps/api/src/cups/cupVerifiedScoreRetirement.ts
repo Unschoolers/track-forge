@@ -1,4 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
+import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { isCarId, type CarId } from '../../../../src/domain/carId.js'
@@ -21,8 +22,7 @@ export type StoredScore = ScoreAddress & { readonly kind: string; readonly userI
 
 async function readRecord(config: ApiConfig, address: ScoreAddress): Promise<StoredScore | undefined> {
   try {
-    const { resource, statusCode } = await withCosmosRetry(() => cosmosContainer(config, 'records')
-      .item(address.id, address.leaderboardId).read<StoredScore>({ consistencyLevel: 'Strong' }))
+    const { resource, statusCode } = await readCurrentPartitionItem<StoredScore>(cosmosContainer(config, 'records'), 'leaderboardId', address.leaderboardId, address.id)
     if (statusCode === 404 && resource === undefined) return
     if (!resource?._etag || resource.id !== address.id || resource.leaderboardId !== address.leaderboardId)
       throw new Error('Invalid verified Cup record address.')
@@ -82,7 +82,7 @@ export function nextRetirement(address: ScoreAddress, current: StoredScore | und
 /** The exact board record prevents stale publication, and rank facts remain
  * stable after withdrawal or erasure. Erased ranks cannot authorize rewards. */
 export async function retireVerifiedCupScore(config: ApiConfig, userId: string, week: number, revision: string, erase = false): Promise<void> {
-  const manifest = await readCupManifest(config, week, 'Strong')
+  const manifest = await readCupManifest(config, week, 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== revision)
     throw new Error('Verified Cup retirement revision changed.')
   const address = verifiedCupScoreAddress(userId, week)

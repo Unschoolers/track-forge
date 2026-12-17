@@ -56,7 +56,7 @@ function decodeCommand(body: Record<string, unknown>): Command {
 }
 
 async function requireVerifiedSelection(config: ApiConfig, command: Command) {
-  const manifest = await readCupManifest(config, command.week, usesCupPartition(command.week) ? undefined : 'Strong')
+  const manifest = await readCupManifest(config, command.week, usesCupPartition(command.week) ? undefined : 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== command.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup revision unavailable. Refresh the Cup.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',

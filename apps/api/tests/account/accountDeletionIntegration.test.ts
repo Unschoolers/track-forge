@@ -54,7 +54,7 @@ function request(token: string | undefined, body: unknown, urlOrigin?: string, m
 
 type Item = Record<string, unknown> & { id: string; _etag?: string }
 type AccountBatchOperation = { operationType: 'Create'; resourceBody: Item } |
-  { operationType: 'Delete'; id: string; ifMatch: string } |
+  { operationType: 'Delete'; id: string; ifMatch?: string } |
   { operationType: 'Replace'; id: string; ifMatch: string; resourceBody: Item } |
   { operationType: 'Patch'; id: string; ifMatch: string; resourceBody: { operations: { op: string; path: string; value: unknown }[] } }
 
@@ -64,7 +64,7 @@ function batchReplacement(op: AccountBatchOperation, current: Item | undefined):
     return op.resourceBody
   }
   if (!current) throw { statusCode: 404 }
-  if (current._etag !== op.ifMatch) throw { statusCode: 412 }
+  if (op.ifMatch !== undefined && current._etag !== op.ifMatch) throw { statusCode: 412 }
   if (op.operationType === 'Delete') return
   if (op.operationType === 'Replace') return op.resourceBody
   const patch = op.resourceBody.operations[0]
@@ -142,16 +142,17 @@ function setup() {
         }
       },
       batch: async (operations: AccountBatchOperation[], partition: string) => {
-        const replacements = operations.map(op => {
+        const staged = new Map(rows[name])
+        for (const op of operations) {
           const id = op.operationType === 'Create' ? op.resourceBody.id : op.id
-          return { id, row: batchReplacement(op, rows[name].get(mapKey(partition, id))) }
-        })
-        for (const { id, row } of replacements) {
-          if (row) seed(name, row)
-          else rows[name].delete(mapKey(partition, id))
+          const address = mapKey(partition, id)
+          const row = batchReplacement(op, staged.get(address))
+          if (row) staged.set(address, { ...row, _etag: String(++revision) })
+          else staged.delete(address)
         }
-        mutations++
-        return { result: operations.map(() => ({ statusCode: 200 })) }
+        rows[name] = staged
+        if (!operations.some(op => op.operationType === 'Create' && op.resourceBody.kind === 'session-observation')) mutations++
+        return { result: operations.map(() => ({ statusCode: 200 })), headers: { 'x-ms-session-token': String(revision) } }
       },
     },
     item: (id: string, partition: string) => ({
@@ -481,7 +482,7 @@ it('retires an admitted official Cup before deleting owner proofs and ghosts', a
   expect(context.error).not.toHaveBeenCalled()
   expect(marker()?.releaseAfter).not.toBeNull()
   expect(marker()?.failures).toBe(0)
-  expect((await readCupLifecycle(getConfig(), week, 'Strong'))?.state.writers).toEqual([])
+  expect((await readCupLifecycle(getConfig(), week, 'current'))?.state.writers).toEqual([])
   const score = verifiedCupScoreAddress(owner, week)
   expect(rows.records.get(`${score.leaderboardId}:${score.id}`)).toMatchObject({ kind: 'official-cup-retired' })
   expect([...rows.players.values()].filter(row => row.userId === owner).map(row => row.id)).toEqual([deletionJobId])

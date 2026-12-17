@@ -15,6 +15,7 @@ vi.mock('../../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
 vi.mock('../../../src/cups/cupPublicationRelease.js', () => ({ requireCupAdvanceRelease: vi.fn() }))
 vi.mock('../../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../../src/infrastructure/partitionSessionFence.js', () => ({ requirePartitionSession: async () => 'legacy-board-session' }))
 const config = {} as ApiConfig
 const week = WEEKLY_CUP_START + 7
 const previous = historicalCupManifest(week)
@@ -41,9 +42,9 @@ it('archives a legacy selection, preserves its exact revision and advances once 
   expect(result.previous).toMatchObject({ week, revision: previous.revision, endsAt: cutoff })
   expect(result.next).toMatchObject({ week: week + 7, revision: next.revision, startsAt: cutoff, endsAt: snapshot.endsAt })
   expect(state.committed?.frozenTimes).toEqual([100, 200, 200])
-  expect(readCupLifecycle).toHaveBeenCalledWith(config, week, 'Strong')
-  expect(readCupManifest).toHaveBeenCalledWith(config, week + 7, 'Strong')
-  expect(query).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ consistencyLevel: 'Strong' }))
+  expect(readCupLifecycle).toHaveBeenCalledWith(config, week, 'current')
+  expect(readCupManifest).toHaveBeenCalledWith(config, week + 7, 'current')
+  expect(query).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sessionToken: 'legacy-board-session' }))
   expect(commitCupLifecycleSnapshot).toHaveBeenCalledWith(config, { state: newCupLifecycle(week), etag: 'gate' }, state, previous)
   expect(await executeEarlyCupAdvance(config, body, () => cutoff + 10000)).toEqual(result)
   expect(commitCupLifecycleSnapshot).toHaveBeenCalledTimes(1)

@@ -42,11 +42,11 @@ function validNaturalGate(gate: ObservedCupGate, week: number): boolean {
 }
 
 /** Validate the explicit cutover boundary against observed historical evidence.
- * This is read-only validation of the owner-confirmed schedule, not a Strong
- * read substitute for historical score settlement or a new calendar writer. */
+ * This is read-only validation of the owner-confirmed schedule. The old
+ * calendar is not the mutation authority for dedicated Cup weeks. */
 async function validateLegacyBoundary(config: ApiConfig, now: number) {
   const priorWeek = FIRST_PARTITIONED_CUP_WEEK - 7
-  const calendar = await readLegacyCupLifecycle(config, WEEKLY_CUP_START)
+  const calendar = await readLegacyCupLifecycle(config, WEEKLY_CUP_START, 'current')
   const adjustments = calendar?.state.calendarAdjustments ?? []
   const firstWindow = naturalPartitionedWindow(FIRST_PARTITIONED_CUP_WEEK)
   const priorWindow = adjustedCupWindow(adjustments, priorWeek)
@@ -124,7 +124,7 @@ export async function projectedPartitionedWindow(config: ApiConfig, week: number
 }
 
 /** Once the certified first gate exists, natural weekly identity no longer
- * needs a Strong read of legacy calendar state. No bundled selection is
+ * depends on legacy calendar state. No bundled selection is
  * created here, including when a later week has not been published. */
 export async function partitionedNaturalWeekAt(config: ApiConfig, now: number): Promise<number | undefined> {
   if (now < FIRST_PARTITIONED_CUP_START) return
