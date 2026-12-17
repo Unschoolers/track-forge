@@ -1,7 +1,9 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
-import { hasCupProofReservation } from './cupProofGate.js'
+import { usesCupPartition } from './cupStorageLocation.js'
+import { observeParticipant, readPartitionProof } from './cupPartitionParticipant.js'
+import { hasCupProofReservation, matchingCupProofWriter } from './cupProofGate.js'
 import { finalCupProofRef, finalCupProjectionId, verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
 import { MAX_OFFICIAL_CUP_SESSIONS, remainingCupRestarts, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
@@ -22,20 +24,25 @@ export function publicProofStatus(job: CupProofAdmissionJob) {
 
 type AttemptStatus = 'ready' | 'issued' | 'staged' | 'pending' | 'finalizing' | 'complete' | 'abandoning' | 'withdrawn' | 'closed'
 
-async function pendingStatus(config: ApiConfig, row: OrderedCupAttempt, jobId: string): Promise<AttemptStatus> {
-  const job = await readCupProofAdmission(config, { userId: row.userId, jobId })
-  if (!job || job.week !== row.attempt.week || job.session.setup.cup?.attemptId !== row.attempt.id)
-    throw new Error('Official Cup pending proof identity changed.')
-  return job.resolution || await hasCupProofReservation(config, job) ? 'pending' : 'staged'
+interface ProofReader {
+  read(jobId: string): Promise<CupProofAdmissionJob | undefined>
+  admitted(job: CupProofAdmissionJob): Promise<boolean>
 }
 
-async function attemptStatus(config: ApiConfig, row: OrderedCupAttempt, now: number, endsAt: number): Promise<AttemptStatus> {
+async function pendingStatus(proofs: ProofReader, row: OrderedCupAttempt, jobId: string): Promise<AttemptStatus> {
+  const job = await proofs.read(jobId)
+  if (!job || job.week !== row.attempt.week || job.session.setup.cup?.attemptId !== row.attempt.id)
+    throw new Error('Official Cup pending proof identity changed.')
+  return job.resolution || await proofs.admitted(job) ? 'pending' : 'staged'
+}
+
+async function attemptStatus(proofs: ProofReader, row: OrderedCupAttempt, now: number, endsAt: number): Promise<AttemptStatus> {
   if (row.retired) return 'withdrawn'
   if (row.abandoning) return 'abandoning'
-  if (row.pendingJobId) return pendingStatus(config, row, row.pendingJobId)
+  if (row.pendingJobId) return pendingStatus(proofs, row, row.pendingJobId)
   const final = finalCupProofRef(row)
   if (final) {
-    const job = await readCupProofAdmission(config, final)
+    const job = await proofs.read(final.jobId)
     if (!job || job.week !== row.attempt.week || job.session.setup.cup?.attemptId !== row.attempt.id)
       throw new Error('Official Cup final proof is missing or changed.')
     if (job.resolution?.kind !== 'projected') return 'finalizing'
@@ -46,10 +53,27 @@ async function attemptStatus(config: ApiConfig, row: OrderedCupAttempt, now: num
   return row.session && row.session.expiresAt > now ? 'issued' : 'ready'
 }
 
+async function observeAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<{ row: OrderedCupAttempt | undefined; proofs: ProofReader }> {
+  if (usesCupPartition(ref.week)) {
+    const { repository, gate, participant } = await observeParticipant(config, ref)
+    return { row: participant?.row, proofs: {
+      read: async jobId => (await readPartitionProof(repository, ref, jobId, gate.sessionToken))?.job,
+      admitted: async job => {
+        if (!matchingCupProofWriter(gate.document.state, job)) throw new Error('Partitioned Cup proof is missing its admission.')
+        return true
+      },
+    } }
+  }
+  return { row: (await readOrderedCupAttempt(config, ref))?.row, proofs: {
+    read: jobId => readCupProofAdmission(config, { userId: ref.userId, jobId }),
+    admitted: job => hasCupProofReservation(config, job),
+  } }
+}
+
 export async function readOfficialAttemptView(config: ApiConfig, ref: OrderedAttemptRef, now: number, endsAt: number) {
-  const row = (await readOrderedCupAttempt(config, ref))?.row
+  const { row, proofs } = await observeAttempt(config, ref)
   if (!row) return null
-  const status = await attemptStatus(config, row, now, endsAt)
+  const status = await attemptStatus(proofs, row, now, endsAt)
   const { attempt } = row
   return { status, week: attempt.week, revision: attempt.revision, attemptId: attempt.id,
     physicsVersion: attempt.physicsVersion, endsAt: Math.min(endsAt, attempt.endsAt),

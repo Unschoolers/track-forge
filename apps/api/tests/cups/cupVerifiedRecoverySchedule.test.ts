@@ -8,10 +8,13 @@ import { finalizeVerifiedCup } from '../../src/cups/cupFinalization.js'
 import { recoverCupProofs } from '../../src/cups/cupVerifiedProofRecovery.js'
 import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
 import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
+import { maintainPartitionedCupRecovery } from '../../src/cups/cupPartitionRecoverySchedule.js'
 import { maintainVerifiedCupRecovery } from '../../src/cups/cupVerifiedRecoverySchedule.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
+vi.mock('../../src/cups/cupPartitionRecoverySchedule.js', () => ({ maintainPartitionedCupRecovery: vi.fn() }))
 vi.mock('../../src/cups/cupFinalization.js', () => ({ finalizeVerifiedCup: vi.fn() }))
 vi.mock('../../src/cups/cupVerifiedProofRecovery.js', () => ({ recoverCupProofs: vi.fn() }))
 vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => ({
@@ -20,7 +23,7 @@ vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => ({
 }))
 
 const config = {} as ApiConfig
-const active = WEEKLY_CUP_START + 28
+const active = WEEKLY_CUP_START + 21
 const now = weeklyCup(active).startsAt + 1000
 type Manifest = NonNullable<Awaited<ReturnType<typeof readCupManifest>>> & {
   verifiedRecoveryCheckedAt?: number; verifiedClosureComplete?: true
@@ -100,4 +103,20 @@ it('never finalizes or runs proof recovery for legacy manifests', async () => {
   expect(recoverCupProofs).not.toHaveBeenCalled()
   expect(finalizeVerifiedCup).not.toHaveBeenCalled()
   expect(report).not.toHaveBeenCalled()
+})
+
+it('dispatches new-epoch recovery to cups and continues legacy maintenance if that discovery fails', async () => {
+  const current = FIRST_PARTITIONED_CUP_WEEK
+  seed(active - 7)
+  vi.mocked(activeCupWeek).mockResolvedValue(current)
+  const failure = new Error('Partition discovery unavailable')
+  vi.mocked(maintainPartitionedCupRecovery).mockRejectedValueOnce(failure)
+  const report = vi.fn()
+  const clock = () => weeklyCup(current).startsAt + 1000
+  await maintainVerifiedCupRecovery(config, report, clock)
+  expect(maintainPartitionedCupRecovery).toHaveBeenCalledExactlyOnceWith(config, current, report, clock)
+  expect(report).toHaveBeenCalledWith(current, failure)
+  expect(finalizeVerifiedCup).toHaveBeenCalledWith(config, active - 7, expect.any(String), clock)
+  expect(readCupManifest).not.toHaveBeenCalledWith(config, current)
+  expect(rows.get(active - 7)?.verifiedClosureComplete).toBe(true)
 })

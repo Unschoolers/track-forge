@@ -14,6 +14,10 @@ import { readCupManifest } from './weeklyCupManifestStore.js'
 import { withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { issueOfficialCupRound, resumeOfficialCupRound, restartOfficialCup, submitOfficialCupRound } from './cupOrderedAttemptService.js'
 import { abandonOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
+import { usesCupPartition } from './cupStorageLocation.js'
+import { issuePartitionedCupRound, restartPartitionedCup } from './cupPartitionAdmission.js'
+import { abandonPartitionedCup } from './cupPartitionOutcome.js'
+import { resumePartitionedCupRound, submitPartitionedCupRound } from './cupPartitionAttemptService.js'
 import { publicProofStatus, readOfficialAttemptView } from './cupOfficialAttemptView.js'
 import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
 
@@ -52,7 +56,7 @@ function decodeCommand(body: Record<string, unknown>): Command {
 }
 
 async function requireVerifiedSelection(config: ApiConfig, command: Command) {
-  const manifest = await readCupManifest(config, command.week, 'Strong')
+  const manifest = await readCupManifest(config, command.week, usesCupPartition(command.week) ? undefined : 'Strong')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== command.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup revision unavailable. Refresh the Cup.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
@@ -60,15 +64,26 @@ async function requireVerifiedSelection(config: ApiConfig, command: Command) {
   return selection.effectiveWindow ?? selection.snapshot
 }
 
+function attemptCommands(week: number) {
+  return usesCupPartition(week) ? {
+    issue: issuePartitionedCupRound, resume: resumePartitionedCupRound, restart: restartPartitionedCup,
+    abandon: abandonPartitionedCup, submit: submitPartitionedCupRound,
+  } : {
+    issue: issueOfficialCupRound, resume: resumeOfficialCupRound, restart: restartOfficialCup,
+    abandon: abandonOfficialCupAttempt, submit: submitOfficialCupRound,
+  }
+}
+
 async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command: Command) {
+  const commands = attemptCommands(ref.week)
   switch (command.action) {
     case 'read': return
-    case 'issue': await issueOfficialCupRound(config, ref); return
-    case 'restart-round': await issueOfficialCupRound(config, ref, Date.now, command.sessionId); return
-    case 'resume': await resumeOfficialCupRound(config, ref); return
-    case 'restart': await restartOfficialCup(config, ref, command.attemptId); return
-    case 'abandon': await abandonOfficialCupAttempt(config, ref, command.attemptId); return
-    case 'submit': return publicProofStatus(await submitOfficialCupRound(config, {
+    case 'issue': await commands.issue(config, ref); return
+    case 'restart-round': await commands.issue(config, ref, Date.now, command.sessionId); return
+    case 'resume': await commands.resume(config, ref); return
+    case 'restart': await commands.restart(config, ref, command.attemptId); return
+    case 'abandon': await commands.abandon(config, ref, command.attemptId); return
+    case 'submit': return publicProofStatus(await commands.submit(config, {
       ...ref, sessionId: command.sessionId, raw: command.raw,
     }))
   }
