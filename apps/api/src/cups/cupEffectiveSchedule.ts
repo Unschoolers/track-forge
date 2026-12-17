@@ -32,7 +32,7 @@ export class CupFinalizingError extends HttpError {
 }
 
 async function settlementLifecycle(config: ApiConfig, week: number, now: number, verified: boolean): Promise<CupLifecycle | undefined> {
-  const observed = (await readCupLifecycle(config, week, verified ? 'Strong' : undefined))?.state
+  const observed = (await readCupLifecycle(config, week, verified ? 'current' : undefined))?.state
   if (!observed || reapUnstartedCupWriters(observed, now) === observed) return observed
   return changeCupLifecycle(config, week, current => reapUnstartedCupWriters(current, now))
 }
@@ -95,7 +95,7 @@ async function resolveEffectiveCupWindow(config: ApiConfig, selection: WeeklyCup
 
 async function legacyEffectiveWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
   const { week, startsAt, endsAt } = selection.snapshot
-  const consistency = isVerifiedCup(selection.snapshot) ? 'Strong' : undefined
+  const consistency = isVerifiedCup(selection.snapshot) ? 'current' : undefined
   const [own, preceding] = await Promise.all([readCupLifecycle(config, week, consistency),
     isWeeklyCupId(week - 7) ? readCupLifecycle(config, week - 7, consistency) : undefined])
   const closed = own?.state.committed?.plan.previous

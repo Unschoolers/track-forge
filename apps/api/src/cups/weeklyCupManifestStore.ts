@@ -1,6 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -20,16 +21,17 @@ function manifestItem(config: ApiConfig, week: number) {
   return cosmosContainer(config, 'inbox').item('manifest', cupWeekPartition(week))
 }
 
-export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
+export async function readCupManifest(config: ApiConfig, week: number, observation?: 'current'): Promise<StoredManifest | undefined> {
   if (!isWeeklyCupId(week)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup week.')
   if (usesCupPartition(week)) {
-    if (consistencyLevel) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
+    if (observation) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
     return readPartitionedCupManifest(config, week)
   }
   const item = manifestItem(config, week)
   let row: StoredManifest | undefined
   try {
-    const response = await withCosmosRetry(() => item.read<StoredManifest>(consistencyLevel ? { consistencyLevel } : undefined))
+    const sessionToken = observation ? await requirePartitionSession(cosmosContainer(config, 'inbox'), 'userId', cupWeekPartition(week)) : undefined
+    const response = await withCosmosRetry(() => item.read<StoredManifest>(sessionToken ? { sessionToken } : undefined))
     // The Cosmos SDK returns an empty ItemResponse for a point-read 404.
     if (response.statusCode === 404 && response.resource === undefined) return undefined
     row = response.resource
@@ -38,27 +40,17 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
   return decodeStoredCupManifest(row, week)
 }
 
-/** Probe the actual account capability rather than silently weakening settlement reads. */
-export async function verifiedCupStorageReady(config: ApiConfig, week: number): Promise<boolean> {
-  if (usesCupPartition(week)) return false
-  try {
-    await readCupManifest(config, week, 'Strong')
-    return true
-  } catch (error) {
-    const details = error as { code?: unknown; statusCode?: unknown; message?: unknown } | null
-    if (Number(details?.statusCode ?? details?.code) === 400 && typeof details?.message === 'string' &&
-        /consistency\s*level\s+strong.*invalid.*consistency\s*level/i.test(details.message)) return false
-    throw error
-  }
+/** New verified selections belong exclusively to dedicated Cup storage.
+ * Historical selections remain readable and recoverable. */
+export async function verifiedCupStorageReady(_config: ApiConfig, _week: number): Promise<boolean> {
+  return false
 }
 
 export async function requireVerifiedCupStorage(config: ApiConfig, week: number): Promise<void> {
   requireLegacyCupCompetition(week)
   if (!await verifiedCupStorageReady(config, week))
-    throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup scoring requires Strong Cosmos consistency. Publication is blocked.')
+    throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup publication is retired in legacy storage. Use a dedicated Cup.')
 }
-
-
 
 /** Keep immutable revision content, including replaced definitions. A revision
  * record alone is not evidence of activation; the manifest is authoritative. */

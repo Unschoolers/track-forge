@@ -42,7 +42,7 @@ export async function admitConfiguredCupResult(config: ApiConfig, configuration:
   requireLegacyCupPublication(configuration)
   // The caller holds the week score writer. Do not trust an earlier bundled
   // fallback if the immutable verified selection has since become visible.
-  const current = await readCupManifest(config, configuration.snapshot.week, 'Strong')
+  const current = await readCupManifest(config, configuration.snapshot.week, 'current')
   if (isVerifiedCup(current?.snapshot))
     throw new HttpError(HTTP_STATUS.upgradeRequired, 'This Cup requires server-verified race proofs.')
   if (current && current.revision !== configuration.revision)

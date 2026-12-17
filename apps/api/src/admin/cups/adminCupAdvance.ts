@@ -23,7 +23,7 @@ function confirmation(body: Record<string, unknown>) {
 }
 async function confirmedSelections(config: ApiConfig, expected: ReturnType<typeof confirmation>) {
   const { week } = expected
-  const [current, next] = await Promise.all([readCupManifest(config, week, 'Strong'), readCupManifest(config, week + 7, 'Strong')])
+  const [current, next] = await Promise.all([readCupManifest(config, week, 'current'), readCupManifest(config, week + 7, 'current')])
   const legacy = current ? undefined : historicalCupManifest(week)
   const previous = current ?? legacy
   if (!previous || current?.admission === 'closed' || next?.admission !== 'open' ||
@@ -44,7 +44,7 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
   const { week, token } = expected
   if (usesCupPartition(week)) return executePartitionedCupAdvance(config, expected, body, clock)
   requireLegacyCupCompetition(week + 7)
-  const observed = await readCupLifecycle(config, week, 'Strong')
+  const observed = await readCupLifecycle(config, week, 'current')
   if (observed?.state.committed?.token === token) return observed.state.committed.plan
   requireCupAdvanceRelease(body)
   if ((await readCalendarAdjustments(config)).length) throw new HttpError(HTTP_STATUS.conflict, 'Use Edit end date on the adjusted calendar.')
@@ -75,7 +75,7 @@ export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<str
 }
 
 async function readCommittedPlan(config: ApiConfig, week: number, token: string): Promise<EarlyCupAdvance> {
-  const stored = (await readCupLifecycle(config, week, 'Strong'))?.state.committed
+  const stored = (await readCupLifecycle(config, week, 'current'))?.state.committed
   if (stored?.token !== token) throw new Error('Cup closure could not be verified.')
   return stored.plan
 }

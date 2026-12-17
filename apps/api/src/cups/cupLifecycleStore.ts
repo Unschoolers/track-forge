@@ -1,6 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/httpError.js'
@@ -28,23 +29,25 @@ function row(week: number, state: CupLifecycle): LifecycleRow {
   return { id: ID, userId: cupWeekPartition(week), kind: KIND, schemaVersion: 1, ttl: -1, state }
 }
 
-export async function readCupLifecycle(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredCupLifecycle | undefined> {
+export async function readCupLifecycle(config: ApiConfig, week: number, observation?: 'current'): Promise<StoredCupLifecycle | undefined> {
   if (usesCupPartition(week)) {
-    if (consistencyLevel) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
+    if (observation) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
     const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
     return gate ? { state: gate.document.state, etag: gate.etag } : undefined
   }
-  return readLegacyCupLifecycle(config, week, consistencyLevel)
+  return readLegacyCupLifecycle(config, week, observation)
 }
 
 /** The reset migration must inspect actual legacy data even after cutover. */
-export async function readLegacyCupLifecycle(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredCupLifecycle | undefined> {
+export async function readLegacyCupLifecycle(config: ApiConfig, week: number, observation?: 'current'): Promise<StoredCupLifecycle | undefined> {
   newCupLifecycle(week) // Validate the partition before reading.
   const partition = cupWeekPartition(week)
-  const item = cosmosContainer(config, 'inbox').item(ID, partition)
+  const container = cosmosContainer(config, 'inbox')
+  const item = container.item(ID, partition)
   let raw: (LifecycleRow & { _etag?: string }) | undefined
   try {
-    const result = await withCosmosRetry(() => item.read<LifecycleRow & { _etag?: string }>(consistencyLevel ? { consistencyLevel } : undefined))
+    const sessionToken = observation ? await requirePartitionSession(container, 'userId', partition) : undefined
+    const result = await withCosmosRetry(() => item.read<LifecycleRow & { _etag?: string }>(sessionToken ? { sessionToken } : undefined))
     if (result.statusCode === 404 && result.resource === undefined) return
     raw = result.resource
   } catch (error) {
@@ -81,21 +84,21 @@ export function changeCupLifecycle(config: ApiConfig, week: number, change: Chan
 
 /** Read cross-partition evidence after observing the gate ETag on every CAS attempt. */
 export function changeCupLifecycleChecked(config: ApiConfig, week: number, change: CheckedChange): Promise<CupLifecycle> {
-  return changeLifecycle(config, week, change, 'Strong')
+  return changeLifecycle(config, week, change, 'current')
 }
 
-async function changeLifecycle(config: ApiConfig, week: number, change: Change | CheckedChange, consistencyLevel?: 'Strong'): Promise<CupLifecycle> {
+async function changeLifecycle(config: ApiConfig, week: number, change: Change | CheckedChange, observation?: 'current'): Promise<CupLifecycle> {
   requireLegacyCupCompetition(week)
   const container = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 5; attempt++) {
-    const previous = await readCupLifecycle(config, week, consistencyLevel)
+    const previous = await readCupLifecycle(config, week, observation)
     const current = previous?.state ?? newCupLifecycle(week)
     const next = await change(current)
     if (!next) throw new HttpError(HTTP_STATUS.conflict, 'Cup lifecycle changed or a write is in progress. Refresh and retry.')
     if (next.week !== week || !decodeCupLifecycle(next)) throw new Error('Invalid Cup lifecycle change.')
     if (next === current) return current
     try {
-      await writeLifecycle(container, week, next, previous, consistencyLevel === 'Strong')
+      await writeLifecycle(container, week, next, previous, observation === 'current')
       return next
     } catch (error) {
       if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
@@ -133,11 +136,11 @@ export async function commitCupLifecycleSnapshot(config: ApiConfig, observed: St
     if (successfulClosureBatch(result.result?.map(item => item.statusCode) ?? [], operations.length)) return
   } catch (error) {
     // A lost acknowledgement can leave a successful committed transaction.
-    const saved = await readCupLifecycle(config, state.week, 'Strong')
+    const saved = await readCupLifecycle(config, state.week, 'current')
     if (saved?.state.committed?.token === state.committed.token) return
     if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
   }
-  const saved = await readCupLifecycle(config, state.week, 'Strong')
+  const saved = await readCupLifecycle(config, state.week, 'current')
   if (saved?.state.committed?.token === state.committed.token) return
   throw new HttpError(HTTP_STATUS.conflict, 'Cup changed while closing. Refresh and confirm again.')
 }
@@ -155,7 +158,7 @@ export async function commitCupFinalizationSnapshot(config: ApiConfig, observed:
     await writeLifecycle(cosmosContainer(config, 'inbox'), identity.week, next, observed)
     return frozenTimes
   } catch (error) {
-    const saved = matchingFinalTimes((await readCupLifecycle(config, identity.week, 'Strong'))?.state, identity)
+    const saved = matchingFinalTimes((await readCupLifecycle(config, identity.week, 'current'))?.state, identity)
     if (saved !== undefined) return saved
     if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
     throw new HttpError(HTTP_STATUS.conflict, 'Cup changed while finalizing. Retry with fresh standings.')
