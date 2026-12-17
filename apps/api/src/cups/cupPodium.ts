@@ -1,3 +1,6 @@
+import type { OperationInput } from '@azure/cosmos'
+import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { rewardStep } from '../progression/rewardFailure.js'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '../../../../src/domain/progression/weeklyCupXp.js'
@@ -106,24 +109,45 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   const board = weeklyBoardPartition(week, difficulty)
   const id = playerRecord(board, userId)
   const records = cosmosContainer(config, 'records')
-  const result = await readOptional(() => records.item(id, board).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string }>())
+  const result = await readOptional(() => records.item(id, board).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string; erased?: true }>())
   if (!result) return null
   if (result.kind === UNRANKED_CUP_RETIREMENT && result.id === id && result.leaderboardId === board) return null
   if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
-  if (result.car !== cup.car) return null
+  if (result.car !== cup.car || result.erased === true) return null
   const { entrants, faster } = frozenTimes === undefined ?
     await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
-  // Re-read progress after an ambiguous write. The week and permanent ownership keys make replay idempotent.
+  await grantPodiumProgress(config, userId, configuration, reward)
+  return reward.cardOutfitId
+}
+
+async function verifiedPodiumFence(config: ApiConfig, userId: string,
+  configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>): Promise<OperationInput> {
+  const stored = await readOrderedCupAttempt(config, { userId, week: configuration.snapshot.week })
+  if (!stored || stored.row.erasing || stored.row.attempt.revision !== configuration.revision ||
+      stored.row.receipts.length !== stored.row.attempt.rounds.length)
+    throw new Error('Verified Cup attempt no longer authorizes settlement.')
+  return { operationType: 'Patch', id: stored.row.id, ifMatch: stored.etag, resourceBody: {
+    condition: `FROM c WHERE c._etag = ${JSON.stringify(stored.etag)} AND NOT IS_DEFINED(c.erasing)`,
+    operations: [{ op: 'set', path: '/issuedCount', value: stored.row.issuedCount }],
+  } }
+}
+
+async function grantPodiumProgress(config: ApiConfig, userId: string,
+  configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>, reward: ReturnType<typeof placementRewardForCup>): Promise<void> {
+  const week = configuration.snapshot.week
+  // The week and permanent ownership keys make replay idempotent.
   const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
   const updateProgress = (current: PlayerProgress): PlayerProgress => {
     const placement = current.racerCards?.find(card => card.week === week) ?? award
     const next = grantRacerCard(grantWeeklyCupXp(current, week, placement), award)
     return reward.skinId ? skinGrants[reward.skinId](next) : next
   }
-  await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, updateProgress)))
-  return reward.cardOutfitId
+  if (isVerifiedCup(configuration.snapshot)) {
+    await rewardStep('inventory', () => changeFencedProgress(config, userId, updateProgress,
+      () => verifiedPodiumFence(config, userId, configuration)))
+  } else await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, updateProgress)))
 }
 
 const PODIUM_RECONCILE_LIMIT = 25
