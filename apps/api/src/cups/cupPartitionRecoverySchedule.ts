@@ -46,12 +46,14 @@ async function tryFinalize(config: ApiConfig, week: number, clock: () => number)
   }
 }
 
-async function recoverWeek(config: ApiConfig, week: number, clock: () => number, required: boolean) {
+async function recoverWeek(config: ApiConfig, week: number, clock: () => number, required: boolean, report: FailureReporter) {
   const manifest = await readCupManifest(config, week)
   if (!manifest && !required) return
   if (!manifest || !isVerifiedCup(manifest.snapshot)) throw new Error('Missing verified partitioned Cup manifest.')
   const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
   if (!gate || gate.document.revision !== manifest.revision) throw new Error('Partitioned Cup recovery selection changed.')
+  try { await recoverPartitionedHandoff(config, week) }
+  catch (error) { report(week, error) }
   const closed = clock() >= gate.document.effectiveWindow.endsAt
   if (closed && await tryFinalize(config, week, clock)) return
   await recoverPartitionedCup(config, week, clock)
@@ -73,9 +75,7 @@ async function markChecked(config: ApiConfig, week: number, now: number) {
 }
 
 async function maintainWeek(config: ApiConfig, week: number, active: number, clock: () => number, report: FailureReporter) {
-  try { await recoverPartitionedHandoff(config, week) }
-  catch (error) { report(week, error) }
-  try { await recoverWeek(config, week, clock, week !== active) }
+  try { await recoverWeek(config, week, clock, week !== active, report) }
   catch (error) { report(week, error) }
   if (week === active) return
   try { await markChecked(config, week, clock()) }
