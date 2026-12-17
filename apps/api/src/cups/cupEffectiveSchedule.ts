@@ -1,7 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { adjustedCupWeekAt, adjustedCupWindow } from '../../../../src/domain/race/cupCalendarAdjustment.js'
 import { isWeeklyCupId, weeklyCupId, WEEKLY_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
-import { isVerifiedCup, type CupEffectiveWindow, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeWeeklyCupConfiguration, isVerifiedCup, type CupEffectiveWindow, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { reapUnstartedCupWriters, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
@@ -74,13 +74,17 @@ async function partitionedEffectiveWindow(config: ApiConfig, selection: WeeklyCu
   const { week } = selection.snapshot
   const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
   if (!gate || gate.document.revision !== selection.revision) throw new Error('Partitioned Cup selection and gate disagree.')
-  return { window: gate.document.effectiveWindow, adjusted: true }
+  const decoded = decodeWeeklyCupConfiguration({ ...selection, effectiveWindow: gate.document.effectiveWindow, calendarAdjusted: true })
+  if (!decoded?.effectiveWindow) throw new Error('Invalid partitioned Cup effective window.')
+  return { window: decoded.effectiveWindow, adjusted: true }
 }
 
 /** The nominal snapshot remains the revision payload; lifecycle only changes its time window. */
 async function resolveEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
-  if (usesCupPartition(selection.snapshot.week) && selection.source === 'published')
+  if (usesCupPartition(selection.snapshot.week)) {
+    if (selection.source !== 'published') throw new Error('Partitioned Cup requires a published selection.')
     return partitionedEffectiveWindow(config, selection)
+  }
   return legacyEffectiveWindow(config, selection)
 }
 
