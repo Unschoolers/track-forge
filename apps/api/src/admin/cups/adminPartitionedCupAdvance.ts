@@ -5,7 +5,7 @@ import { requirePartitionGate, partitionSelection, cupConflict } from '../../cup
 import { preparePartitionedHandoff } from '../../cups/cupPartitionHandoff.js'
 import { PARTITION_PUBLICATION_BUFFER_MS } from '../../cups/cupPartitionCalendar.js'
 import { cupShiftedAdvanceReleasePolicy, requireCupShiftedAdvanceRelease } from '../../cups/cupPublicationRelease.js'
-import { withCupScheduleLock } from '../../cups/cupScheduleLock.js'
+import { withCupScheduleLock, type CupScheduleGuard } from '../../cups/cupScheduleLock.js'
 
 const WEEK_MS = 7 * 86_400_000
 
@@ -46,11 +46,11 @@ interface AdvanceCommand {
 }
 export async function executePartitionedCupAdvance(config: ApiConfig, command: AdvanceCommand, body: Record<string, unknown>, clock = Date.now) {
   requireCupShiftedAdvanceRelease(body)
-  return withCupScheduleLock(config, { action: 'advance', week: command.week }, beforeWrite =>
-    applyAdvance(config, command, clock, beforeWrite))
+  return withCupScheduleLock(config, { action: 'advance', week: command.week }, (beforeWrite, guard) =>
+    applyAdvance(config, command, clock, beforeWrite, guard))
 }
 
-async function applyAdvance(config: ApiConfig, command: AdvanceCommand, clock: () => number, beforeWrite: () => void) {
+async function applyAdvance(config: ApiConfig, command: AdvanceCommand, clock: () => number, beforeWrite: () => void, guard: CupScheduleGuard) {
   const [current, next] = await Promise.all([selection(config, command.week), selection(config, command.week + 7)])
   const a = current.gate.document, b = next.gate.document
   if (a.revision !== command.previousRevision || b.revision !== command.nextRevision)
@@ -59,6 +59,6 @@ async function applyAdvance(config: ApiConfig, command: AdvanceCommand, clock: (
   if (!existing && !ready(current, next, clock())) return cupConflict('Cup is not ready to advance.')
   const handoff = await preparePartitionedHandoff(config, { week: command.week, revision: a.revision, nextRevision: b.revision,
     originalEnd: existing?.originalEnd ?? a.effectiveWindow.endsAt, cutoff: existing?.cutoff ?? clock() + 1,
-    cascade: true, immediate: true }, clock, beforeWrite)
+    cascade: true, immediate: true }, clock, beforeWrite, guard)
   return plan(current, next, handoff.cutoff)
 }

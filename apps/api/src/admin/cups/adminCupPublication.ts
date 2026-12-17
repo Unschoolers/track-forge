@@ -9,7 +9,7 @@ import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from '.
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
-import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
+import { FIRST_PARTITIONED_CUP_WEEK, requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
 import { withCupScheduleLock } from '../../cups/cupScheduleLock.js'
 import { initializePartitionedCupSchedule } from '../../cups/cupPartitionSchedule.js'
@@ -57,10 +57,15 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
     throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact future draft and configuration revision.')
   await requireNaturalPublicationWindow(config, snapshot.week, clock())
   await certifyDraftCourses(config, draft, snapshot.trackIds)
-  return withCupScheduleLock(config, { action: 'publish', week: snapshot.week }, async beforeWrite => {
+  return withCupScheduleLock(config, { action: 'publish', week: snapshot.week }, async (beforeWrite, guard) => {
     const window = await requireNaturalPublicationWindow(config, snapshot.week, clock())
+    if (snapshot.week !== (guard.tail ? guard.tail.week + 7 : FIRST_PARTITIONED_CUP_WEEK) ||
+        (guard.tail && window.startsAt !== guard.tail.endsAt))
+      throw new HttpError(HTTP_STATUS.conflict, 'The committed calendar boundary changed. Refresh publication readiness.')
     beforeWrite()
-    return initializePartitionedCupSchedule(config, snapshot, window, clock())
+    const result = await initializePartitionedCupSchedule(config, snapshot, window, clock())
+    guard.setTail({ week: snapshot.week, endsAt: window.endsAt })
+    return result
   })
 }
 

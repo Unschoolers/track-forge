@@ -50,7 +50,7 @@ const selected = { ...previous, snapshot, revision }
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.mocked(withCupScheduleLock).mockImplementation(async (_config, _operation, work) => work(() => {}))
+  vi.mocked(withCupScheduleLock).mockImplementation(async (_config, _operation, work) => work(() => {}, { setTail: vi.fn() }))
   vi.mocked(readCupManifest).mockResolvedValue(undefined)
   vi.mocked(readDraftCertification).mockResolvedValue(certification)
   vi.mocked(readRemoteCupCourse).mockImplementation(async (_config, trackId) => ({
