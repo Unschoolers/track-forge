@@ -1,4 +1,5 @@
 import type { ApiConfig } from '../infrastructure/config.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { isDigest } from '../tracks/trackBackup.js'
@@ -54,9 +55,10 @@ function sameScore(stored: VerifiedCupRecord, expected: VerifiedCupRecord): bool
 }
 
 async function readScore(config: ApiConfig, candidate: VerifiedCupRecord): Promise<VerifiedCupRecord | undefined> {
+  const options = await authorityReadOptions(config, 'records', candidate.leaderboardId)
   try {
     const { resource, statusCode } = await withCosmosRetry(() => cosmosContainer(config, 'records')
-      .item(candidate.id, candidate.leaderboardId).read<VerifiedCupRecord>({ consistencyLevel: 'Strong' }))
+      .item(candidate.id, candidate.leaderboardId).read<VerifiedCupRecord>({ ...options }))
     if (statusCode === 404 && resource === undefined) return
     if (!resource) throw new Error('Missing official Cup score resource.')
     return resource
