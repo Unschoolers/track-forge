@@ -17,6 +17,7 @@ const FILTERS: Readonly<Record<Filter, string>> = { all: 'All', paint: 'Paint', 
 
 function createProgressionSection(load: HistorySources['progression'], onSources: (sources: CollectibleHistoryMetadata) => void) {
   const root = createUiSurface('section', 'paint-history', 'dense')
+  const feedback = element('div', 'reward-history-feedback')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const group = createHistoryGroup([], 'No progression receipts yet.', 'reward-history-progression-more')
@@ -29,7 +30,7 @@ function createProgressionSection(load: HistorySources['progression'], onSources
     if (!load || pending || disposed) return
     const controller = new AbortController()
     pending = controller
-    status.textContent = 'Loading progression…'
+    status.textContent = 'Loading reward receipts…'
     retry.hidden = true
     try {
       const history = await load(controller.signal)
@@ -40,7 +41,7 @@ function createProgressionSection(load: HistorySources['progression'], onSources
       status.textContent = ''
     } catch (error) {
       if (disposed || controller.signal.aborted) return
-      status.textContent = error instanceof Error ? error.message : 'Could not load progression history.'
+      status.textContent = error instanceof Error ? error.message : 'Could not load reward receipts.'
       retry.hidden = false
     } finally {
       if (pending === controller) pending = undefined
@@ -48,10 +49,11 @@ function createProgressionSection(load: HistorySources['progression'], onSources
   }
   root.append(element('h3', 'setup-label', 'XP & stars'),
     element('p', 'modal-subtitle', `Up to ${MAX_HISTORY_RACES} recent Career race receipts and recorded Weekly Cup XP totals. Older race receipts may no longer be available.`),
-    group.root, status, retry)
+    group.root)
+  feedback.append(status, retry)
   if (load) void refresh()
-  else status.textContent = 'Progression history is unavailable.'
-  return { root, refresh: () => {
+  else status.textContent = 'Additional reward receipts are unavailable.'
+  return { root, feedback, refresh: () => {
     pending?.abort()
     pending = undefined
     void refresh()
@@ -85,13 +87,14 @@ export function createRewardHistory(sources: HistorySources, close: () => void, 
   function select(filter: Filter): void {
     for (const [key, control] of filters) control.setAttribute('aria-pressed', String(key === filter))
     for (const [key, panel] of Object.entries(panels)) panel.hidden = filter !== 'all' && key !== filter
+    progression.feedback.hidden = filter === 'paint'
   }
   for (const filter of Object.keys(FILTERS) as Filter[]) {
     const control = createMenuAction(FILTERS[filter], `reward-history-filter-${filter}`, () => select(filter))
     filters.set(filter, control)
     filterBar.append(control)
   }
-  root.append(back, element('h3', 'setup-label', 'Reward history'), filterBar,
+  root.append(back, element('h3', 'setup-label', 'Reward history'), filterBar, progression.feedback,
     panels.paint, panels.collectibles, panels.progression)
   select('all')
   return { root, refresh: (next: QuestSnapshot) => {
