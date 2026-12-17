@@ -1,3 +1,5 @@
+import { readOfficialAttemptView, publicProofStatus } from '../../src/cups/cupOfficialAttemptView.js'
+import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { randomUUID } from 'node:crypto'
 import { admitPartitionedCupProof, issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
 import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
@@ -269,4 +271,28 @@ it('resolves the authoritative shifted window without touching legacy storage an
   rows.delete(gate.id)
   await expect(withEffectiveCupWindow(config, selection)).rejects.toThrow('selection and gate disagree')
   expect(vi.mocked(cosmosContainer).mock.calls.every(([, name]) => name === 'cups')).toBe(true)
+})
+
+it('uses the same owner-only attempt response and reconciles verified work after cutoff', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.endsAt - 5000
+  const ref = { week, userId: '111' }
+  await expect(readOfficialAttemptView(config, ref, time, effectiveWindow.endsAt)).resolves.toBeNull()
+  const issued = await issuePartitionedCupRound(config, ref, () => time)
+  const session = requireFixture(issued.session)
+  const before = await readOfficialAttemptView(config, ref, time, effectiveWindow.endsAt)
+  expect(before).toMatchObject({ status: 'issued', attemptId: issued.attempt.id, session: { sessionId: session.sessionId } })
+  expect(before?.session).not.toHaveProperty('userId')
+  const raw = JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const job = await admitPartitionedCupProof(config, { ...ref, sessionId: session.sessionId, raw }, () => time + 1000)
+  await expect(readOfficialAttemptView(config, ref, effectiveWindow.endsAt, effectiveWindow.endsAt)).resolves.toMatchObject({ status: 'pending' })
+  await processPartitionedCupProof(config, { ...ref, jobId: job.id }, () => time + 2000, async request => verifiedResult(request, 200_000))
+  await resumePartitionedCupRound(config, ref, () => effectiveWindow.endsAt)
+  const complete = await readOfficialAttemptView(config, ref, effectiveWindow.endsAt, effectiveWindow.endsAt)
+  expect(complete).toMatchObject({ status: 'complete', roundTimesMs: [200] })
+  expect(complete).not.toHaveProperty('session')
+  expect(complete).not.toHaveProperty('userId')
+  const retry = await submitPartitionedCupRound(config, { ...ref, sessionId: session.sessionId, raw }, () => effectiveWindow.endsAt + 1000)
+  expect(publicProofStatus(retry)).toEqual({ sessionId: session.sessionId, status: 'verified', timeMs: 200 })
+  await expect(readOfficialAttemptView(config, { ...ref, userId: '222' }, time, effectiveWindow.endsAt)).resolves.toBeNull()
 })
