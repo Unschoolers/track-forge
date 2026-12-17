@@ -128,7 +128,14 @@ export class OfficialCupFlow {
     if (attempt?.status === 'issued' && !previousSession) throw new Error('Invalid issued Cup session.')
     run.attempt = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue')) ?? undefined
     if (run.attempt?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
+    this.assertIssuedRound(attempt, run.attempt, previousSession)
     await this.launch(run, run.attempt)
+  }
+  private assertIssuedRound(previous: OfficialAttempt | undefined, issued: OfficialAttempt, replaced: string | undefined): void {
+    if (previous && (issued.attemptId !== previous.attemptId || issued.roundTimesMs.length !== previous.roundTimesMs.length))
+      throw new Error('Cup attempt changed. Reopen the Cup to continue.')
+    if (replaced !== undefined && officialAttemptSessionId(issued) === replaced)
+      throw new Error('Server did not replace the Cup session.')
   }
   private async launch(run: Run, attempt: OfficialAttempt): Promise<void> {
     const cloud = this.dependencies.cloud
@@ -196,7 +203,10 @@ export class OfficialCupFlow {
     finally { run.busy = false }
   }
   private reconcileFailedTape(run: Run, fresh: OfficialAttempt | null, ticket: RankedRaceSession): string | undefined {
-    if (!fresh || fresh.attemptId !== ticket.setup.cup?.attemptId) return
+    if (!fresh || fresh.attemptId !== ticket.setup.cup?.attemptId) {
+      this.leave('Cup attempt changed. Reopen the Cup to continue.')
+      return
+    }
     run.attempt = fresh
     const index = ticket.setup.cup?.roundIndex ?? 0
     if (['closed', 'withdrawn', 'abandoning'].includes(fresh.status) || fresh.roundTimesMs.length > index ||
