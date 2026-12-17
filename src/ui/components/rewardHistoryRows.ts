@@ -48,7 +48,7 @@ export function progressionHistoryRows(history: ProgressionHistory): RewardHisto
     title: race.mode === 'ghost' ? 'Ghost race' : race.mode === 'time-trial' ? 'Time trial' : 'Career race',
     detail: [race.car ? CAR_SPECS[race.car].name : undefined,
       race.at === undefined ? 'Receipt date unavailable' : new Date(race.at).toLocaleString()].filter(Boolean).join(' · '),
-    amount: `+${race.xp} XP · +${race.newStars} stars`,
+    amount: `+${race.xp} XP · +${race.newStars} ${race.newStars === 1 ? 'star' : 'stars'}`,
   }))
   const cups = history.cups.map(cup => ({
     id: `cup-xp:${cup.week}`, title: 'Weekly Cup XP',
