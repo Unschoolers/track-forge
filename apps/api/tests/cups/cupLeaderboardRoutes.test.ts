@@ -30,7 +30,7 @@ vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn(
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/moderation/publicContentSafety.js', { spy: true })
-vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn(), cosmosAccountTopology: async () => ({ consistency: 'Strong', singleRegion: true }) }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('../../src/auth/playerNames.js', () => ({ cupPlayerName: async (_config: unknown, _owner: string, name: string) => name, resolveChallengeRecipient: vi.fn() }))
