@@ -127,6 +127,12 @@ export function commitPartitionedCalendarChange(repository: CupRepository, obser
       (previous.incomingHandoff && !sameCupHandoff(next.incomingHandoff, previous.incomingHandoff)) ||
       (previous.handoffAcknowledged && !next.handoffAcknowledged))
     throw new Error('Cannot revoke a committed Cup handoff.')
+  if (next.effectiveWindow.startsAt !== previous.effectiveWindow.startsAt &&
+      next.incomingHandoff?.originalEnd !== previous.effectiveWindow.startsAt)
+    throw new Error('Cup start change requires predecessor authorization.')
+  if (next.effectiveWindow.endsAt !== previous.effectiveWindow.endsAt &&
+      next.outgoingHandoff?.originalEnd !== previous.effectiveWindow.endsAt)
+    throw new Error('Cup cutoff change requires durable successor identity.')
   return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }])
 }
 
