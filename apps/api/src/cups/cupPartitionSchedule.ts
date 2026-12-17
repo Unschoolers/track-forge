@@ -13,6 +13,7 @@ const GATE_KIND = 'weekly-cup-lifecycle'
 const PUBLICATION_BUFFER_MS = 300_000
 
 interface PartitionGate {
+  readonly cupId: string
   readonly id: typeof GATE_ID
   readonly kind: typeof GATE_KIND
   readonly schemaVersion: 1
@@ -35,10 +36,10 @@ function validWindow(window: CupEffectiveWindow): boolean {
 
 function validateGate(raw: PartitionGate, week: number): PartitionGate {
   const state = decodeCupLifecycle(raw.state)
-  if (raw.id !== GATE_ID || raw.kind !== GATE_KIND || raw.schemaVersion !== 1 || raw.ttl !== -1 ||
+  if (raw.cupId !== cupPartitionId(week) || raw.id !== GATE_ID || raw.kind !== GATE_KIND || raw.schemaVersion !== 1 || raw.ttl !== -1 ||
       !isDigest(raw.revision) || !validWindow(raw.effectiveWindow) || !state || state.week !== week)
     throw new Error('Invalid partitioned Cup gate.')
-  return { id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
+  return { cupId: raw.cupId, id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
     effectiveWindow: raw.effectiveWindow, state }
 }
 
@@ -71,7 +72,7 @@ export async function initializePartitionedCupSchedule(config: ApiConfig, snapsh
       effectiveWindow.startsAt > manifest.snapshot.startsAt || effectiveWindow.endsAt > manifest.snapshot.endsAt ||
       effectiveWindow.startsAt <= now + PUBLICATION_BUFFER_MS)
     throw new HttpError(HTTP_STATUS.conflict, 'Only a future certified Cup can initialize partitioned storage.')
-  const gate: PartitionGate = { id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1,
+  const gate: PartitionGate = { cupId: cupPartitionId(week), id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1,
     revision: manifest.revision, effectiveWindow, state: newCupLifecycle(week) }
   const repository = createCupRepository(config, week)
   if (!await repository.commit([
@@ -87,7 +88,11 @@ export async function initializePartitionedCupSchedule(config: ApiConfig, snapsh
 export function commitPartitionedCupMutation(repository: CupRepository, observed: ObservedCupGate,
   state: CupLifecycle, writes: readonly CupWrite[]): Promise<boolean> {
   const next = validateGate({ ...observed.document, state }, observed.document.state.week)
-  if (writes.some(write => (write.kind === 'delete' ? write.id : write.document.id) === GATE_ID))
-    throw new Error('Duplicate Cup gate operation.')
+  if (writes.some(write => protectedIdentity(write.kind === 'delete' ? write.id : write.document.id)))
+    throw new Error('Participant transaction cannot modify Cup selection or gate.')
   return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }, ...writes])
+}
+
+function protectedIdentity(id: string): boolean {
+  return id === GATE_ID || id === 'manifest' || id.startsWith('revision:')
 }
