@@ -58,9 +58,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   }, 'tf-menu-action tf-menu-action--primary')
   const cancel = button('Cancel apply', 'migration-cancel', () => { confirmed = false; status.textContent = 'No changes applied.'; update() }, 'tf-menu-action')
   select.addEventListener('change', reset)
-  function update() {
-    updateControls({ select, dry, next, apply, cancel }, { busy, confirmed, plan, after })
-  }
+  const update = () => updateControls({ select, dry, next, apply, cancel }, { busy, confirmed, plan, after })
   async function run(work: () => Promise<void>) {
     if (busy || !isCurrent()) return
     busy = true
@@ -74,9 +72,7 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
       }
     } finally { busy = false; if (isCurrent()) update() }
   }
-  function request(body: Record<string, unknown>) {
-    return send(`migrations/${encodeURIComponent(select.value)}`, { ...body, ...(after === undefined ? {} : { after }) })
-  }
+  const request = (body: Record<string, unknown>) => send(`migrations/${encodeURIComponent(select.value)}`, { ...body, ...(after === undefined ? {} : { after }) })
   async function loadPlan() {
     plan = undefined
     confirmed = false
@@ -100,10 +96,8 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
       confirmed = false
       const raw = await request({ mode: 'apply', digest: approved.digest })
       if (!isCurrent()) return
-      if (!object(raw) || raw.done !== false || typeof raw.applied !== 'number' || !Number.isSafeInteger(raw.applied) || raw.applied < 0)
-        throw new Error('Invalid apply response.')
-      const applied = raw.applied
-      summary.applied(applied, counts(raw.counts))
+      const { applied, changes } = decodeApply(raw, approved)
+      summary.applied(applied, changes)
       await loadPlan()
       if (isCurrent()) status.textContent = `${applied} operations applied. ${status.textContent}`
     })
@@ -114,6 +108,12 @@ export function createMigrationsPanel(send: Send, isCurrent: () => boolean): HTM
   update()
   void run(() => loadCatalog(send, isCurrent, view))
   return root
+}
+
+function decodeApply(raw: unknown, approved: Plan) {
+  if (!object(raw) || raw.done !== false || raw.next !== approved.next || typeof raw.applied !== 'number' ||
+      !Number.isSafeInteger(raw.applied) || raw.applied <= 0) throw new Error('Invalid apply response or no migration progress.')
+  return { applied: raw.applied, changes: counts(raw.counts) }
 }
 
 function migrationView() {
