@@ -92,13 +92,14 @@ function decodePreview(value: unknown, draftId: string) {
   // A legacy receipt is neither necessary nor sufficient to authorize publication.
   if (value.storageReady !== undefined && typeof value.storageReady !== 'boolean') throw new Error('Invalid storage readiness.')
   const storageReady = value.storageReady !== false
+  const storageBlocker = typeof value.storageBlocker === 'string' ? value.storageBlocker : undefined
   if (value.publicationAvailable && (!policy || !certification.complete || !target.eligible || !storageReady))
     throw new Error('Invalid publication preview.')
-  return { configuration, ...target, policy, practice, certification, storageReady, available: value.publicationAvailable }
+  return { configuration, ...target, policy, practice, certification, storageReady, storageBlocker, available: value.publicationAvailable }
 }
 
 export function publicationPreview(value: unknown, draftId: string, publish?: Publish): HTMLElement {
-  const { configuration, status, expectedRevision, policy, practice, certification, storageReady, available } = decodePreview(value, draftId)
+  const { configuration, status, expectedRevision, policy, practice, certification, storageReady, storageBlocker, available } = decodePreview(value, draftId)
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   panel.append(element('h3', '', 'Publication preflight'),
     element('p', 'admin-muted', isVerifiedCup(configuration.snapshot) ? 'Scoring: server-verified control tapes' : 'Scoring: legacy client result'),
@@ -108,7 +109,7 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
   appendCertification(panel, certification)
   panel.append(element('p', 'admin-muted', policy ? `Enforced release policy: ${releasePolicyLabel(policy)}` :
     'Publishing is not available until compatible minimum versions are enforced for released clients.'))
-  if (!storageReady) panel.append(element('p', 'admin-muted', 'Publication blocked: the database does not support the Strong consistency required by verified standings. Private certification is still available.'))
+  if (!storageReady) panel.append(element('p', 'admin-muted', `Publication blocked: ${storageBlocker ?? 'the database does not support the Strong consistency required by verified standings.'} Private certification is still available.`))
   if (available && policy && publish) {
     const label = status === 'replaceable' ? 'Replace Cup' : 'Publish scheduled Cup'
     panel.append(button(label, 'admin-cup-publish', () => {

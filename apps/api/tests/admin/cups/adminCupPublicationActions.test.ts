@@ -20,7 +20,7 @@ vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ renamePublishedC
 
 const config = {} as ApiConfig
 const draft = { id: 'a'.repeat(64) } as CupDraft
-const snapshot = weeklyCup(WEEKLY_CUP_START + 28)
+const snapshot = weeklyCup(WEEKLY_CUP_START + 14)
 const revision = 'b'.repeat(64)
 const rounds = snapshot.trackIds.map(trackId => ({ trackId, contentDigest: 'c'.repeat(64) }))
 const preview = { draftId: draft.id, configuration: { schemaVersion: 1 as const, source: 'published' as const, revision, snapshot },
@@ -81,4 +81,12 @@ it('reports storage incompatibility independently of private certificates', asyn
   vi.mocked(verifiedCupStorageReady).mockResolvedValue(false)
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: false, publicationAvailable: false, certification })
   expect(verifiedCupStorageReady).toHaveBeenCalledWith(config, snapshot.week)
+})
+
+it('reports the dedicated cutover blocker without demanding historical Strong consistency', async () => {
+  const dedicated = { ...snapshot, week: WEEKLY_CUP_START + 28, scoring: VERIFIED_CUP_SCORING }
+  vi.mocked(previewCupPublication).mockResolvedValueOnce({ ...preview, configuration: { ...preview.configuration, snapshot: dedicated } })
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: false, publicationAvailable: false,
+    storageBlocker: 'Dedicated Cup cutover requires live Session validation.' })
+  expect(verifiedCupStorageReady).not.toHaveBeenCalled()
 })
