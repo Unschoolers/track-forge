@@ -51,12 +51,15 @@ type CheckedChange = (state: CupLifecycle) => Promise<CupLifecycle | undefined>
 /** CAS the single lifecycle record. All participating callers must share the
  * same nominal-week partition and hold reservations until writes are resolved.
  * No public mutation route may invoke this until all writers are integrated. */
-async function writeLifecycle(container: ReturnType<typeof cosmosContainer>, week: number, next: CupLifecycle, previous: StoredCupLifecycle | undefined) {
+async function writeLifecycle(container: ReturnType<typeof cosmosContainer>, week: number, next: CupLifecycle, previous: StoredCupLifecycle | undefined, checked = false) {
   const document = row(week, next)
   if (previous) {
     const item = container.item(ID, document.userId)
-    await withCosmosRetry(() => item.replace(document, { accessCondition: { type: 'IfMatch', condition: previous.etag } }))
-  } else await withCosmosRetry(() => container.items.create(document))
+    const write = () => item.replace(document, { accessCondition: { type: 'IfMatch', condition: previous.etag } })
+    if (checked) await write()
+    else await withCosmosRetry(write)
+  } else if (checked) await container.items.create(document)
+  else await withCosmosRetry(() => container.items.create(document))
 }
 
 export function changeCupLifecycle(config: ApiConfig, week: number, change: Change): Promise<CupLifecycle> {
@@ -78,7 +81,7 @@ async function changeLifecycle(config: ApiConfig, week: number, change: Change |
     if (next.week !== week || !decodeCupLifecycle(next)) throw new Error('Invalid Cup lifecycle change.')
     if (next === current) return current
     try {
-      await writeLifecycle(container, week, next, previous)
+      await writeLifecycle(container, week, next, previous, consistencyLevel === 'Strong')
       return next
     } catch (error) {
       if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
@@ -130,14 +133,21 @@ export async function commitCupFinalizationSnapshot(config: ApiConfig, observed:
   identity: CupClosingIdentity, frozenTimes: readonly number[]): Promise<readonly number[]> {
   const next = commitCupFinalization(observed.state, identity, frozenTimes)
   if (!next || !decodeCupLifecycle(next)) throw new HttpError(HTTP_STATUS.conflict, 'Cup proofs or writes are still pending.')
-  if (next === observed.state && next.finalization?.frozenTimes !== undefined) return next.finalization.frozenTimes
+  const existing = matchingFinalTimes(observed.state, identity)
+  if (next === observed.state && existing !== undefined) return existing
   try {
     await writeLifecycle(cosmosContainer(config, 'inbox'), identity.week, next, observed)
     return frozenTimes
   } catch (error) {
-    const saved = (await readCupLifecycle(config, identity.week, 'Strong'))?.state.finalization
-    if (saved && sameCupClosingIdentity(saved, identity) && saved.frozenTimes !== undefined) return saved.frozenTimes
+    const saved = matchingFinalTimes((await readCupLifecycle(config, identity.week, 'Strong'))?.state, identity)
+    if (saved !== undefined) return saved
     if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
     throw new HttpError(HTTP_STATUS.conflict, 'Cup changed while finalizing. Retry with fresh standings.')
   }
+}
+
+
+function matchingFinalTimes(state: CupLifecycle | undefined, identity: CupClosingIdentity): readonly number[] | undefined {
+  if (state?.finalization && sameCupClosingIdentity(state.finalization, identity)) return state.finalization.frozenTimes
+  if (state?.committed && sameCupClosingIdentity(state.committed.plan.previous, identity)) return state.committed.frozenTimes
 }
