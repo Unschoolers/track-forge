@@ -7,7 +7,7 @@ import { changeCupLifecycle, readCupLifecycle, commitCupFinalizationSnapshot, co
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
-vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn(), cosmosAccountTopology: async () => ({ consistency: 'Strong', singleRegion: true }) }))
 const config = {} as ApiConfig
 const week = WEEKLY_CUP_START + 14
 const owner = 'a'.repeat(32)
