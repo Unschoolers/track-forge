@@ -94,9 +94,14 @@ it('explains included Legendary rewards independently of the optional body skin 
   car.value = 'green'
   car.dispatchEvent(new Event('change'))
   expect(panel.element.textContent).toContain('Top 3 Legendary cards')
-  expect(panel.element.textContent).toContain('Legendary racer rewards are already included.')
+  expect(panel.element.textContent).toContain('Optional body skin from the registered vehicle catalog.')
+  expect(skin.disabled).toBe(false)
+  expect(skin.textContent).toContain('Monster Truck 1980')
+  car.value = 'blue'
+  car.dispatchEvent(new Event('change'))
   expect(skin.disabled).toBe(true)
-  expect(panel.element.querySelector('.admin-cup-legendary-preview')?.getAttribute('src')).toContain('s1-green-legendary.webp')
+  expect(panel.element.textContent).toContain('Legendary racer rewards are already included.')
+  expect(panel.element.querySelector('.admin-cup-legendary-preview')?.getAttribute('src')).toContain('s1-blue-legendary.webp')
   expect(panel.element.textContent).not.toContain('podium avatars')
   car.value = 'yellow'
   car.dispatchEvent(new Event('change'))
