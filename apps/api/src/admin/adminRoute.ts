@@ -22,7 +22,11 @@ export function createAdminRouteHandler(options: AdminRouteOptions) {
       if (!options.methods.includes(request.method)) throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
       return await options.handle(request, context, origin)
     } catch (error) {
-      if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+      if (error instanceof HttpError) {
+        if (error.status === HTTP_STATUS.serviceUnavailable && error.cause !== undefined)
+          logBackendException(context, options.errorMessage, error)
+        return response(error.status, { error: error.message }, origin)
+      }
       logBackendException(context, options.errorMessage, error)
       return response(HTTP_STATUS.serviceUnavailable, { error: options.errorMessage }, origin)
     }
