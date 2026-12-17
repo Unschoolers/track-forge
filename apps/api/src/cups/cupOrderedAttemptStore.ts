@@ -92,21 +92,37 @@ export async function readArchivedCupAttempt(config: ApiConfig, ref: OrderedAtte
   }
 }
 
-async function requireRestartable(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
+async function requireDrainedGeneration(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
+  const state = (await readCupLifecycle(config, row.attempt.week, 'Strong'))?.state
+  if (state?.writers.some(writer => writer.week === row.attempt.week && writer.proof?.userId === row.userId))
+    conflict('Recover pending Cup proof reservations before restarting.')
+}
+
+async function requireCompletedGeneration(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
   const last = row.receipts.at(-1)
-  if (row.retired || row.pendingJobId || row.session || !last || row.receipts.length !== row.attempt.rounds.length)
+  if (row.pendingJobId || row.session || !last || row.receipts.length !== row.attempt.rounds.length)
     conflict('Complete the current Cup attempt before restarting.')
-  if (row.issuedCount + row.attempt.rounds.length > MAX_OFFICIAL_CUP_SESSIONS)
-    throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
   const ref = { userId: row.userId, jobId: last.jobId }
   const final = (await readStoredProof(config, ref))?.job
   if (final?.resolution?.kind !== 'projected' || final.resolution.projectionId !== finalCupProjectionId(row) ||
       final.week !== row.attempt.week || final.session.setup.cup?.attemptId !== row.attempt.id)
     conflict('Finish publishing the current Cup result before restarting.')
   await releaseResolvedCupProof(config, ref)
-  const state = (await readCupLifecycle(config, row.attempt.week, 'Strong'))?.state
-  if (state?.writers.some(writer => writer.week === row.attempt.week && writer.proof?.userId === row.userId))
-    conflict('Recover pending Cup proof reservations before restarting.')
+}
+
+async function requireRestartable(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
+  if (row.retired) conflict('This Cup attempt was withdrawn.')
+  if (row.issuedCount + row.attempt.rounds.length > MAX_OFFICIAL_CUP_SESSIONS)
+    throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
+  if (row.abandoning) {
+    if (row.pendingJobId) {
+      const job = (await readStoredProof(config, { userId: row.userId, jobId: row.pendingJobId }))?.job
+      if (!job?.resolution) conflict('Finish abandoning the current Cup attempt before restarting.')
+      // Also fences a stale admission CAS for a never-admitted cancelled tape.
+      await releaseResolvedCupProof(config, { userId: row.userId, jobId: row.pendingJobId })
+    }
+  } else await requireCompletedGeneration(config, row)
+  await requireDrainedGeneration(config, row)
 }
 
 function restartRow(previous: OrderedCupAttempt, next: OrderedCupAttempt, now: number): OrderedCupAttempt {
@@ -117,8 +133,8 @@ function restartRow(previous: OrderedCupAttempt, next: OrderedCupAttempt, now: n
       now < next.attempt.issuedAt || now >= next.attempt.endsAt)
     conflict('Cup restart authorization changed.')
   return { ...next, issuedCount: previous.issuedCount,
-    completedAttemptIds: [...(previous.completedAttemptIds ?? []), previous.attempt.id],
-    ...(previous.abandonedAttemptIds ? { abandonedAttemptIds: previous.abandonedAttemptIds } : {}) }
+    completedAttemptIds: [...(previous.completedAttemptIds ?? []), ...(previous.abandoning ? [] : [previous.attempt.id])],
+    abandonedAttemptIds: [...(previous.abandonedAttemptIds ?? []), ...(previous.abandoning ? [previous.attempt.id] : [])] }
 }
 
 /** Archive the completed generation and replace the current slot in one
@@ -134,9 +150,12 @@ export async function restartCompletedCupAttempt(config: ApiConfig, ref: Ordered
     await requireRestartable(config, row)
     const next = restartRow(row, await create(), clock())
     assertOrderedCupAttempt(next, ref)
-    const archive: ArchivedAttempt = { id: archiveId(ref, expectedId), userId: ref.userId, kind: ARCHIVE_KIND, ttl: -1, row }
-    if (await writePlayerOwnerBatch(config, ref.userId, [attemptOperation(next, etag),
-      { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(archive)) }])) return next
+    const operations = [attemptOperation(next, etag)]
+    if (!row.abandoning) {
+      const archive: ArchivedAttempt = { id: archiveId(ref, expectedId), userId: ref.userId, kind: ARCHIVE_KIND, ttl: -1, row }
+      operations.push({ operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(archive)) })
+    }
+    if (await writePlayerOwnerBatch(config, ref.userId, operations)) return next
   }
   return conflict('Cup restart changed. Retry.')
 }
