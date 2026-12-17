@@ -229,7 +229,8 @@ export class CupPracticeFlow {
       if (!this.current(run)) return
       if (result.status === 'issued') throw new Error('Server did not accept the proof.')
       const verified = result.status === 'verified'
-      this.update({ ...this.state, cupPractice: { ...presentation,
+      const { proofState: _proofState, ...roundPresentation } = presentation
+      this.update({ ...this.state, cupPractice: { ...roundPresentation,
         status: verified ? 'complete' : result.status === 'pending' ? 'ready' : 'retry',
         ...(verified ? { verifiedTimeMicros: result.timeMicros } : {}),
         ...(result.status === 'pending' ? { proofState: 'accepted' as const } : {}) }, notice: this.certificationMessage(result, run.index === run.tracks.length - 1) })
