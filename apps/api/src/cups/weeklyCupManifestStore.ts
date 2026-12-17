@@ -8,7 +8,6 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest } from './historicalCupManifest.js'
 import { HttpError } from '../http/http.js'
 import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
-import { requireCupVerifiedRelease } from './cupPublicationRelease.js'
 import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
 import { withCupScheduleWriter } from './cupScoreWriter.js'
 import { readPartitionedCupManifest, renamePartitionedCup } from './cupPartitionSchedule.js'
@@ -40,18 +39,6 @@ export async function readCupManifest(config: ApiConfig, week: number, observati
   return decodeStoredCupManifest(row, week)
 }
 
-/** New verified selections belong exclusively to dedicated Cup storage.
- * Historical selections remain readable and recoverable. */
-export async function verifiedCupStorageReady(_config: ApiConfig, _week: number): Promise<boolean> {
-  return false
-}
-
-export async function requireVerifiedCupStorage(config: ApiConfig, week: number): Promise<void> {
-  requireLegacyCupCompetition(week)
-  if (!await verifiedCupStorageReady(config, week))
-    throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup publication is retired in legacy storage. Use a dedicated Cup.')
-}
-
 /** Keep immutable revision content, including replaced definitions. A revision
  * record alone is not evidence of activation; the manifest is authoritative. */
 async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promise<void> {
@@ -69,11 +56,7 @@ async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promi
 /** No implicit initialization of an active legacy week: it may already contain
  * scores. The coordinated migration must establish that admission boundary. */
 export async function createFutureCupManifest(config: ApiConfig, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
-  return createFutureManifest(config, snapshot, now, false)
-}
-
-async function createFutureManifest(config: ApiConfig, snapshot: CupSnapshot, now: number, certified: boolean): Promise<CupManifest> {
-  const manifest = openManifest(snapshot, certified)
+  const manifest = openManifest(snapshot)
   requireLegacyCupCompetition(manifest.snapshot.week)
   if (manifest.snapshot.startsAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Only future Cups can be initialized.')
   return withCupScheduleWriter(config, manifest.snapshot.week, async write => {
@@ -118,13 +101,8 @@ async function compareAndSet(config: ApiConfig, previous: StoredManifest, next: 
 /** Internal persistence primitive only. The caller must authorize, verify track
  * availability and test receipts, and enforce the compatible-client cutover. */
 export async function replaceOpenCupManifest(config: ApiConfig, revision: string, snapshot: CupSnapshot, now: number): Promise<CupManifest> {
-  return replaceOpenManifest(config, revision, snapshot, now, false)
-}
-
-async function replaceOpenManifest(config: ApiConfig, revision: string, snapshot: CupSnapshot, now: number, certified: boolean): Promise<CupManifest> {
-  const next = openManifest(snapshot, certified)
+  const next = openManifest(snapshot)
   requireLegacyCupCompetition(next.snapshot.week)
-  if (certified && next.snapshot.startsAt <= now) throw new HttpError(HTTP_STATUS.conflict, 'Only future verified Cups may be scheduled.')
   const previous = await requireRevision(config, next.snapshot.week, revision)
   if (isVerifiedCup(previous.snapshot) || previous.admission !== 'open' || previous.snapshot.endsAt <= now)
     throw new HttpError(HTTP_STATUS.conflict, 'This Cup is locked or completed.')
@@ -166,17 +144,4 @@ export async function renamePublishedCup(config: ApiConfig, body: Record<string,
   const next = { ...manifest, displayTitle: title }
   await compareAndSet(config, previous, next)
   return next
-}
-
-
-/** Only the certified Studio publication caller can select verified scoring.
- * Ordinary legacy/automatic writers cannot select or downgrade that contract. */
-export async function publishCertifiedVerifiedManifest(config: ApiConfig, snapshot: CupSnapshot,
-  expected: string | null, now: number, release: Record<string, unknown>): Promise<CupManifest> {
-  requireCupVerifiedRelease(release)
-  if (!isVerifiedCup(snapshot) || snapshot.startsAt <= now)
-    throw new HttpError(HTTP_STATUS.conflict, 'Only future verified Cups can be published.')
-  await requireVerifiedCupStorage(config, snapshot.week)
-  return expected === null ? createFutureManifest(config, snapshot, now, true) :
-    replaceOpenManifest(config, expected, snapshot, now, true)
 }

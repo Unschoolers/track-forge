@@ -8,7 +8,7 @@ import type { CupDraft } from './adminCupDrafts.js'
 import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from './adminCupPublicationPreview.js'
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
-import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
+import { createFutureCupManifest, readCupManifest, replaceOpenCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { checkDedicatedCupStorage } from '../../cups/cupStorageReadiness.js'
 import { FIRST_PARTITIONED_CUP_WEEK, usesCupPartition, requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
@@ -76,11 +76,8 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
     if (!await checkDedicatedCupStorage(config)) throw new HttpError(HTTP_STATUS.conflict, 'Dedicated Cup storage has an invalid partition key.')
     return publishCertifiedPartitionedDraft(config, draft, body, clock)
   }
-  if (isVerifiedCup(snapshot)) {
-    requireCupVerifiedRelease(body)
-    await requireVerifiedCupStorage(config, snapshot.week)
-  }
-  else if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
+  if (isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup publication is retired in legacy storage. Use a dedicated Cup.')
+  if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
   const revision = cupSnapshotRevision(snapshot)
   const expected = expectedRevision(body.expectedRevision)
   if (body.confirmed !== draft.id || body.revision !== revision)
@@ -89,7 +86,6 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
   await certifyDraftCourses(config, draft, snapshot.trackIds)
   const now = clock()
   await assertTarget(config, snapshot, expected, now)
-  if (isVerifiedCup(snapshot)) return publishCertifiedVerifiedManifest(config, snapshot, expected, now, body)
   return expected === null ? createFutureCupManifest(config, snapshot, now) :
     replaceOpenCupManifest(config, expected, snapshot, now)
 }
