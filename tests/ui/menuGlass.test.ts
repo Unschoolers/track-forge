@@ -476,6 +476,30 @@ describe('LiquidGlass.dev menu adapter', () => {
     cleanup()
   })
 
+  it('uses static session artwork for Friends without adding lenses to dense rows', async () => {
+    const { root } = setup()
+    const frame = createModalFrame('Friends', '', vi.fn(), 'friends-modal')
+    const tabs = createUiSurface('div', 'friends-tabs')
+    tabs.append(uiButton('Friends', 'friends-tab-friends', vi.fn(), 'setup-choice'))
+    const row = createUiSurface('article', 'friends-row', 'dense')
+    row.textContent = 'Racer'
+    frame.body.append(tabs, row)
+    root.append(frame.overlay)
+    const cleanup = attachMenuGlass(root, frame.overlay, loadGlass)
+    await vi.waitFor(() => expect(tabs.querySelector(':scope > lg-panel')).not.toBeNull())
+    expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(2)
+    for (const panel of frame.overlay.querySelectorAll('lg-panel')) {
+      expect(panel.getAttribute('backdrop')).toBe('.friends-modal')
+    }
+    expect(row.querySelector('lg-panel')).toBeNull()
+    cleanup()
+    expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(0)
+    root.dataset.graphicsQuality = 'low'
+    const load = vi.fn(loadGlass)
+    attachMenuGlass(root, frame.overlay, load)()
+    expect(load).not.toHaveBeenCalled()
+  })
+
   it('automatically lenses a new shared modal without registering its class', async () => {
     const { root } = setup()
     const frame = createModalFrame('Future dialog', '', vi.fn(), 'future-dialog')

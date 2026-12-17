@@ -13,8 +13,13 @@
 #app .cup-modal { --destination-scrim: linear-gradient(145deg, #261c1a67, #09111b73 48%, #080d1679); }
 #app .nearby-static-modal { --destination-scrim: linear-gradient(140deg, #11233665, #060e1874 65%); }
 #app .quests-modal { --destination-scrim: linear-gradient(#0b192868, #08111a74 38%, #08111a7b); }
-#app .modal-overlay:is(.track-library-modal, .race-setup-modal, .garage-modal, .cup-modal, .nearby-static-modal, .quests-modal) {
+#app .friends-modal { --destination-scrim: linear-gradient(155deg, #09121a9c, #08111aa6 55%, #08111a80); }
+#app .modal-overlay:is(.track-library-modal, .race-setup-modal, .garage-modal, .cup-modal, .nearby-static-modal, .quests-modal, .friends-modal) {
   background-image: var(--destination-scrim), var(--session-artwork-image, none);
+}
+#app[data-graphics-quality='low'] .friends-modal {
+  --session-artwork-image: none;
+  --destination-scrim: linear-gradient(#09121a, #09121a);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   #app .modal-overlay[data-menu-material='static'] { --session-artwork-image: none; --destination-scrim: linear-gradient(#09121a, #09121a); }
@@ -279,7 +284,7 @@
   border-color: rgb(219 234 254 / 14%);
 }
 /* Generic compact dialogs refract their own static card, never the game canvas. */
-#app .modal-overlay[data-ui-material='glass'][data-menu-material='static']:not(:is(.cup-modal, .options-modal, .results-modal, .race-setup-modal, .track-library-modal, .garage-modal, .quests-modal, .nearby-static-modal, .home-screen)):has([data-liquid-glass]) > .modal-card {
+#app .modal-overlay[data-ui-material='glass'][data-menu-material='static']:not(:is(.cup-modal, .options-modal, .results-modal, .race-setup-modal, .track-library-modal, .garage-modal, .quests-modal, .nearby-static-modal, .friends-modal, .home-screen)):has([data-liquid-glass]) > .modal-card {
   background: radial-gradient(ellipse at 15% 8%, #385264, transparent 55%),
     radial-gradient(ellipse at 94% 88%, #334552, transparent 54%),
     linear-gradient(150deg, #192631, #111923 52%, #17232e);
