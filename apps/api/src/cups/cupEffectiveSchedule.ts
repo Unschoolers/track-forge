@@ -6,6 +6,9 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { reapUnstartedCupWriters, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
 import { HttpError } from '../http/httpError.js'
+import { usesCupPartition } from './cupStorageLocation.js'
+import { createCupRepository } from './cupPartitionRepository.js'
+import { readPartitionedCupGate } from './cupPartitionSchedule.js'
 
 export async function readCalendarAdjustments(config: ApiConfig) {
   return (await readCupLifecycle(config, WEEKLY_CUP_START, 'Strong'))?.state.calendarAdjustments ?? []
@@ -70,6 +73,11 @@ export async function closedCupCandidateWeek(config: ApiConfig, now: number): Pr
 /** The nominal snapshot remains the revision payload; lifecycle only changes its time window. */
 async function resolveEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
   const { week, startsAt, endsAt } = selection.snapshot
+  if (usesCupPartition(week) && selection.source === 'published') {
+    const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
+    if (!gate || gate.document.revision !== selection.revision) throw new Error('Partitioned Cup selection and gate disagree.')
+    return { window: gate.document.effectiveWindow, adjusted: true }
+  }
   const consistency = isVerifiedCup(selection.snapshot) ? 'Strong' : undefined
   const [own, preceding] = await Promise.all([readCupLifecycle(config, week, consistency),
     isWeeklyCupId(week - 7) ? readCupLifecycle(config, week - 7, consistency) : undefined])
