@@ -15,25 +15,16 @@ import { retireOfficialCupAttempt } from '../cups/cupOrderedAttemptRetirement.js
 import { orderedCupAttemptId } from '../cups/cupOrderedAttempt.js'
 import { withCupScoreWriter } from '../cups/cupScoreWriter.js'
 
-export type DeletionCheckpoint = { stage: number; cursor?: string; recordBoard?: string }
+import { CUP_STAGE, RECORD_STAGE, DELETION_STAGE_COUNT, validDeletionCheckpoint, type DeletionCheckpoint } from './accountDeletionCheckpoint.js'
+export { validDeletionCheckpoint, type DeletionCheckpoint } from './accountDeletionCheckpoint.js'
 type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string; code?: string; ownerTrackId?: string; projectionId?: string }
 const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.leaderboardId,c.ghostId,c.code,c.ownerTrackId,c.projectionId FROM c WHERE '
 const MAX_WORK = 32
 const PAGE_SIZE = 12
 // The numeric positions are persisted in active deletion jobs.
 const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox, purgeAnnouncementAudience, purgeSentChallenges, purgeFriends] as const
-const CUP_STAGE = 1
-const RECORD_STAGE = 2
+if (sweep.length !== DELETION_STAGE_COUNT) throw new Error('Account deletion stage contract changed.')
 
-export function validDeletionCheckpoint(value: unknown): value is DeletionCheckpoint {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const { stage, cursor, recordBoard } = value as Record<string, unknown>
-  if (typeof stage !== 'number' || !Number.isSafeInteger(stage) || stage < 0 || stage >= sweep.length) return false
-  if (stage === CUP_STAGE) return recordBoard === undefined &&
-    (cursor === undefined || typeof cursor === 'string' && cursor.length > 0 && cursor.length <= 1023)
-  if (stage === RECORD_STAGE) return cursor === undefined && (recordBoard === undefined || isDigest(recordBoard))
-  return cursor === undefined && recordBoard === undefined
-}
 
 function query(container: Container, where: string, parameters: SqlQuerySpec['parameters'], options: FeedOptions = {}) {
   return container.items.query<Row>({ query: projection + where, parameters }, options)
