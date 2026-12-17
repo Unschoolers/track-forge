@@ -52,7 +52,7 @@ async function recoverWeek(config: ApiConfig, week: number, clock: () => number,
   if (!manifest || !isVerifiedCup(manifest.snapshot)) throw new Error('Missing verified partitioned Cup manifest.')
   const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
   if (!gate || gate.document.revision !== manifest.revision) throw new Error('Partitioned Cup recovery selection changed.')
-  try { await recoverPartitionedHandoff(config, week) }
+  try { await recoverPartitionedHandoff(config, week, clock) }
   catch (error) { report(week, error) }
   const closed = clock() >= gate.document.effectiveWindow.endsAt
   if (closed && await tryFinalize(config, week, clock)) return

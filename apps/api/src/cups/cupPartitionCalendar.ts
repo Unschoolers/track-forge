@@ -75,9 +75,21 @@ export async function requireNaturalPublicationWindow(config: ApiConfig, week: n
   if (!predecessor || !validNaturalGate(predecessor, previousWeek) ||
       (predecessor.document.outgoingHandoff && !predecessor.document.handoffAcknowledged))
     scheduleConflict('The preceding Cup schedule is unavailable or has changed.')
+  await requireCompletedIncomingCascade(config, predecessor)
   const window = followingWindow(predecessor, week)
   assertFutureWindow(window, now)
   return window
+}
+
+/** Later edits and publication must wait for the originating cascade, not just
+ * the immediate predecessor (which may itself have been moved). */
+export async function requireCompletedIncomingCascade(config: ApiConfig, gate: ObservedCupGate): Promise<void> {
+  const incoming = gate.document.incomingHandoff
+  if (!incoming?.cascade) return
+  const week = incoming.cascadeOrigin ?? incoming.week
+  const root = await readPartitionedCupGate(createCupRepository(config, week), week)
+  if (!root?.document.outgoingHandoff?.cascade || !root.document.handoffAcknowledged)
+    scheduleConflict('Previous calendar shift is still recovering.')
 }
 
 function assertFutureWindow(window: CupEffectiveWindow, now: number) {

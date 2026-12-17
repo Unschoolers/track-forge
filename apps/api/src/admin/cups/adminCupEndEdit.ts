@@ -8,7 +8,8 @@ import { HttpError } from '../../http/http.js'
 import { activeCupWeek, readCalendarAdjustments, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
 import { changeCupLifecycle } from '../../cups/cupLifecycleStore.js'
 import { lockCupForResult, readCupManifest } from '../../cups/weeklyCupManifestStore.js'
-import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
+import { editPartitionedCupEnd } from './adminPartitionedCupEnd.js'
+import { requireLegacyCupCompetition, usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { requireCupCalendarRelease } from '../../cups/cupPublicationRelease.js'
 
 function decodeCommand(body: Record<string, unknown>) {
@@ -41,6 +42,7 @@ async function activeSelection(config: ApiConfig, command: ReturnType<typeof dec
 export async function editActiveCupEnd(config: ApiConfig, body: Record<string, unknown>, clock = Date.now) {
   const command = decodeCommand(body)
   requireCupCalendarRelease(body)
+  if (usesCupPartition(command.week)) return editPartitionedCupEnd(config, command, clock)
   const now = clock()
   const { current, verified } = await activeSelection(config, command, now)
   if (current.endsAt === command.endsAt) return current

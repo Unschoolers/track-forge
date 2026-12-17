@@ -3,7 +3,7 @@ import { createCupRepository } from './cupPartitionRepository.js'
 import { commitPartitionedCalendarChange, readPartitionedCupGate } from './cupPartitionSchedule.js'
 import { cupConflict, PARTITION_RETRIES, partitionSelection, requirePartitionGate } from './cupPartitionParticipant.js'
 import { decodeCupHandoff, sameCupHandoff, type CupHandoff } from './cupHandoffIdentity.js'
-import { naturalPartitionedWindow, PARTITION_PUBLICATION_BUFFER_MS } from './cupPartitionCalendar.js'
+import { naturalPartitionedWindow, PARTITION_PUBLICATION_BUFFER_MS, requireCompletedIncomingCascade } from './cupPartitionCalendar.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 
 async function observe(config: ApiConfig, week: number) {
@@ -85,7 +85,7 @@ async function propagateCascade(config: ApiConfig, root: CupHandoff, clock: () =
     const next = await readPartitionedCupGate(createCupRepository(config, week + 7), week + 7)
     if (!next) return
     command = { week, revision: command.nextRevision, nextRevision: next.document.revision,
-      cutoff: command.cutoff + WEEK_MS, originalEnd: command.originalEnd + WEEK_MS, cascade: true }
+      cutoff: command.cutoff + WEEK_MS, originalEnd: command.originalEnd + WEEK_MS, cascade: true, cascadeOrigin: root.week }
   }
   cupConflict('Cup calendar cascade exceeds its bounded publication horizon.')
 }
@@ -99,11 +99,11 @@ async function finishHandoff(config: ApiConfig, handoff: CupHandoff, clock: () =
 
 /** Internal operator service; public end-edit and advance routes stay fenced.
  * The predecessor shortens first, with the same ETag as proof admission.
- * Previously admitted work survives; the successor retains its original end.
+ * Previously admitted work survives. Cascading corrections preserve all later durations.
  * Never roll back a committed cutoff, even after a lost acknowledgement. */
 export async function preparePartitionedHandoff(config: ApiConfig, command: CupHandoff, clock = Date.now) {
   const handoff = decodeCupHandoff(command)
-  if (!handoff) return cupConflict('Invalid Cup handoff confirmation.')
+  if (!handoff || handoff.cascadeOrigin !== undefined) return cupConflict('Invalid Cup handoff confirmation.')
   for (let retry = 0; retry < PARTITION_RETRIES; retry++) {
     const current = await observe(config, handoff.week)
     const { repository, gate } = current
@@ -113,12 +113,7 @@ export async function preparePartitionedHandoff(config: ApiConfig, command: CupH
       if (gate.document.handoffAcknowledged) return existing
       return finishHandoff(config, existing, clock)
     }
-    if (handoff.cascade && gate.document.incomingHandoff?.cascade) {
-      // A later shortening must wait for the previous cascade to finish.
-      const preceding = await observe(config, handoff.week - 7)
-      if (preceding.gate.document.outgoingHandoff && !preceding.gate.document.handoffAcknowledged)
-        return cupConflict('Previous calendar shift is still recovering.')
-    }
+    await requireCompletedIncomingCascade(config, gate)
     validatePredecessor(current, handoff, clock())
     await requireVerifiedGate(current)
     await validateSuccessor(config, handoff)
