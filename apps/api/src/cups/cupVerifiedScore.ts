@@ -12,6 +12,10 @@ import type { CupRoundReceipt } from './cupProofVerification.js'
 
 const MICROS_PER_MS = 1000
 
+export function verifiedCupRoundTimeMs(timeMicros: number): number {
+  return Math.max(1, Math.round(timeMicros / MICROS_PER_MS))
+}
+
 export interface VerifiedCupScore {
   readonly attemptId: string
   readonly revision: string
@@ -81,7 +85,7 @@ export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofA
   for (const [index, entry] of row.receipts.entries()) await validateRound(config, row, entry, index)
   const score = cupScore({ board: SOLO_WEEKLY_BOARD, week: final.week, difficulty: SOLO_CUP_DIFFICULTY,
     car: attempt.car, rounds: row.receipts.map(({ receipt }) => ({
-      points: 10, timeMs: Math.max(1, Math.round(receipt.timeMicros / MICROS_PER_MS)),
+      points: 10, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros),
     })) })
   return { ...score, attemptId: attempt.id, revision: attempt.revision, physicsVersion: attempt.physicsVersion,
     projectionId: finalCupProjectionId(row), rounds: row.receipts, car: attempt.car }
