@@ -5,7 +5,7 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
-import { digest } from '../tracks/trackBackup.js'
+import { cupRoundProjectionId } from './cupRoundProjectionIdentity.js'
 import { assertOrderedCupAttempt, orderedCupAttemptId, bindOrderedCupProof, applyOrderedCupOutcome,
   type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { canonicalProof, cupProofJobId, newCupProofAdmission, readStoredProof, requireSameIntent,
@@ -115,7 +115,7 @@ export async function submitOrderedCupProof(config: ApiConfig, input: RoundSubmi
 function intermediateResolution(job: CupProofAdmissionJob, row: OrderedCupAttempt): CupProofAdmissionJob | undefined {
   if (job.verification?.kind !== 'verified' || row.receipts.length === row.attempt.rounds.length) return
   return { ...job, resolution: { kind: 'projected', proofHash: job.verification.receipt.proofHash,
-    projectionId: digest(JSON.stringify(['official-cup-round-receipt', row.id, row.attempt.id, job.id])) } }
+    projectionId: cupRoundProjectionId(row, job.id) } }
 }
 
 async function reconcileOrderedOutcome(config: ApiConfig, ref: CupProofJobRef,
