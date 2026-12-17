@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
+import { createPauseModal } from '@/ui/modals/pauseModal'
+import { createCupPracticeResults } from '@/ui/modals/cupPracticeModal'
+import type { AppSnapshot } from '@/application/appState'
+import type { RaceResult } from '@/application/race/raceSession'
 import { appendVerifiedCupActions } from '@/ui/modals/verifiedCupActions'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
@@ -40,4 +44,28 @@ it('shows zero remaining restarts and disables a replacement round', async () =>
   const { find, frame } = fixture('issued', 0)
   await vi.waitFor(() => expect(find('prepare-weekly-cup')?.disabled).toBe(true))
   expect(frame.body.textContent).toContain('0/3 restarts remaining')
+})
+
+it('disables pause restart at zero without preventing resume', () => {
+  const restart = vi.fn()
+  const modal = createPauseModal({ resume: vi.fn(), restart, options: vi.fn(), abandon: vi.fn(),
+    cupRestart: { remaining: 0, busy: false } })
+  const control = modal.querySelector<HTMLButtonElement>('[data-action="restart-race"]')
+  expect(control?.textContent).toContain('0 left')
+  expect(control?.disabled).toBe(true)
+  control?.click()
+  expect(restart).not.toHaveBeenCalled()
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="resume-race"]')?.disabled).toBe(false)
+})
+
+it('labels the competitive local time as provisional until an official receipt is available', () => {
+  const state = { cupPractice: { title: 'Cup', round: 1, totalRounds: 2, certifying: true, competitive: true,
+    remainingRestarts: 2, status: 'ready' }, notice: null } as unknown as AppSnapshot
+  const result = { trackName: 'Track', playerTime: 11 } as unknown as RaceResult
+  const actions = { retry: vi.fn(), next: vi.fn(), exit: vi.fn() }
+  expect(createCupPracticeResults(state, result, actions).textContent).toContain('Provisional')
+  const verified = { ...state, cupPractice: { ...state.cupPractice!, status: 'complete' as const, verifiedTimeMicros: 10_000_000 } }
+  const modal = createCupPracticeResults(verified, result, actions)
+  expect(modal.textContent).not.toContain('Provisional')
+  expect(modal.textContent).toContain('2 restarts remaining')
 })
