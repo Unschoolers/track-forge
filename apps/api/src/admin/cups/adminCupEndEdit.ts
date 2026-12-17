@@ -8,6 +8,7 @@ import { HttpError } from '../../http/http.js'
 import { activeCupWeek, readCalendarAdjustments, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
 import { changeCupLifecycle } from '../../cups/cupLifecycleStore.js'
 import { lockCupForResult, readCupManifest } from '../../cups/weeklyCupManifestStore.js'
+import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { requireCupCalendarRelease } from '../../cups/cupPublicationRelease.js'
 
 function decodeCommand(body: Record<string, unknown>) {
@@ -44,6 +45,7 @@ export async function editActiveCupEnd(config: ApiConfig, body: Record<string, u
   const { current, verified } = await activeSelection(config, command, now)
   if (current.endsAt === command.endsAt) return current
   if (current.endsAt !== command.expectedEnd) conflict()
+  requireLegacyCupCompetition(current.week + 7)
   if (verified) return withVerifiedCalendarWriter(config, current.week, async write => {
     const fresh = await activeSelection(config, command, clock())
     if (!fresh.verified) conflict()
