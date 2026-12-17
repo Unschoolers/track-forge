@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
 
+// Stylized cycle length avoids strobing at normal race speeds.
 const TREAD_CYCLE_DISTANCE = 12
 const MAX_FRAME_SECONDS = .1
 const BLUR_SPEED = 180
@@ -27,7 +28,7 @@ float band(float value, float lo, float hi, float feather) {
 
 vec3 tread(vec2 p, float start, float offset) {
   // Wrap within a central, repeating strip of the source tire.
-  float local = mod(p.x - start - offset, 192.0);
+  float local = mod(p.x - start - offset, 48.0);
   float x = start + local;
   vec3 a = texture2D(artwork, vec2(x / 768.0, 1.0 - p.y / 611.0)).rgb;
   // Blend the wrap seam over a short distance rather than cutting a hard line.
@@ -42,15 +43,15 @@ void main() {
   float vertical = band(p.y, 12.0, 137.0, 20.0) + band(p.y, 474.0, 599.0, 20.0);
   float mask = (left + right) * vertical;
   if (mask < .001) { gl_FragColor = vec4(0.0); return; }
-  float start = p.x < 384.0 ? 72.0 : 485.0;
+  float start = p.x < 384.0 ? 120.0 : 535.0;
   float offset = phase * 192.0;
   vec3 color = tread(p, start, offset);
   if (blur > .001) {
-    vec3 before = tread(p, start, offset - blur * 18.0);
+    vec3 before = tread(p, start, offset - blur * 10.0);
     vec3 after = tread(p, start, offset + blur * 18.0);
     color = mix(color, (before + after) * .5, blur * .65);
   }
-  float alpha = texture2D(artwork, outTexCoord).a * mask * .78;
+  float alpha = texture2D(artwork, outTexCoord).a * mask * .90;
   gl_FragColor = vec4(color * alpha, alpha);
 }`
 
