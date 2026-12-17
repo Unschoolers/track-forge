@@ -2,18 +2,20 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { createCupRepository, type CupRepository, type CupWrite } from '../../src/cups/cupPartitionRepository.js'
 import { readPartitionedCupGate, commitPartitionedCupMutation, type ObservedCupGate } from '../../src/cups/cupPartitionSchedule.js'
-import { requireOpenGate } from '../../src/cups/cupPartitionParticipant.js'
+import { requireOpenGate, partitionSelection } from '../../src/cups/cupPartitionParticipant.js'
 import { preparePartitionedHandoff, recoverPartitionedHandoff } from '../../src/cups/cupPartitionHandoff.js'
 import { naturalPartitionedWindow, partitionedNaturalWeekAt, projectedPartitionedWindow } from '../../src/cups/cupPartitionCalendar.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
+import { executePartitionedCupAdvance, previewPartitionedCupAdvance } from '../../src/admin/cups/adminPartitionedCupAdvance.js'
 import { editPartitionedCupEnd } from '../../src/admin/cups/adminPartitionedCupEnd.js'
 import { openManifest } from '../../src/cups/cupManifestRecord.js'
-import { newCupLifecycle, reserveCupProofWriter } from '../../../../src/domain/race/cupLifecycle.js'
+import { newCupLifecycle, reserveCupProofWriter, decodeAdminEarlyAdvance, decodeEarlyAdvance } from '../../../../src/domain/race/cupLifecycle.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
-import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { VERIFIED_CUP_SCORING, decodeWeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 
 vi.mock('../../src/cups/cupPartitionRepository.js', () => ({ createCupRepository: vi.fn() }))
+vi.mock('../../src/cups/cupPublicationRelease.js', () => ({ requireCupShiftedAdvanceRelease: vi.fn(), cupShiftedAdvanceReleasePolicy: () => ({ github: '5000.1', play: null }) }))
 
 const config = {} as ApiConfig
 const week = FIRST_PARTITIONED_CUP_WEEK
@@ -216,4 +218,26 @@ it('allows another active Cup to shorten only after the originating cascade is a
   expect((await gate(thirdWeek)).document.effectiveWindow).toEqual({
     startsAt: secondShift.cutoff, endsAt: secondShift.cutoff + 7 * 86_400_000,
   })
+})
+
+it('advances immediately at the server cutoff and shifts every later Cup by the exact duration', async () => {
+  const thirdWeek = nextWeek + 7
+  seed(thirdWeek)
+  const clock = () => now + 1234
+  const expected = { week, previousRevision: command.revision, nextRevision: command.nextRevision }
+  const preview = await previewPartitionedCupAdvance(config, week, clock())
+  expect(preview.ready).toBe(true)
+  expect(decodeAdminEarlyAdvance(preview.plan, week)).toEqual(preview.plan)
+  expect(decodeEarlyAdvance(preview.plan, week)).toBeUndefined()
+  const result = await executePartitionedCupAdvance(config, expected, {}, clock)
+  expect(result.previous.endsAt).toBe(clock() + 1)
+  expect(result.next.endsAt - result.next.startsAt).toBe(7 * 86_400_000)
+  const successor = await gate(nextWeek)
+  const selection = await partitionSelection(repository(nextWeek), successor)
+  expect(decodeWeeklyCupConfiguration(selection)).toEqual(selection)
+  const previous = await gate(week)
+  expect(() => requireOpenGate(previous, result.previous.endsAt)).toThrow('not active')
+  expect(() => requireOpenGate(successor, result.next.startsAt)).not.toThrow()
+  expect((await gate(thirdWeek)).document.effectiveWindow.startsAt).toBe(result.next.endsAt)
+  await expect(executePartitionedCupAdvance(config, expected, {}, () => clock() + 1000)).resolves.toEqual(result)
 })

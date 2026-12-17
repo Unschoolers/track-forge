@@ -73,3 +73,7 @@ Operator recovery is intentionally manual for an abandoned lock: stop/drain API 
 ### Final cutover preflight
 
 Dedicated admin preflight now reports the actual future effective window or a schedule conflict, separately from certificate readiness. It never labels a Session-only dedicated Cup as requiring historical Strong consistency. The existing public mutation remains blocked pending live independent-client evidence; a green CI is not that evidence.
+
+### Immediate dedicated advance
+
+The dedicated admin action uses the same schedule guard and cutoff-first handoff. The cutoff is the server clock plus one millisecond at the conditional commit attempt, not the preview timestamp; all following windows keep seven-day duration. Accepted proofs earlier than the cutoff remain admitted. Exact revision retries return the stored cutoff. A new verified client contract (v2) supports non-midnight adjusted effective ends; protected promotion records the matching shifted-calendar build for each released channel. Historical advance lifecycle decoding and its Strong requirements are unchanged. Do not promote an incompatible client.

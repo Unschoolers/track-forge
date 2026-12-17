@@ -8,9 +8,8 @@ import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError } from '../../http/http.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { cupAdvanceReleasePolicy } from '../../cups/cupPublicationRelease.js'
-import { readCalendarAdjustments } from '../../cups/cupEffectiveSchedule.js'
+import { readCalendarAdjustments, activeCupWeek } from '../../cups/cupEffectiveSchedule.js'
 import { previewPartitionedCupAdvance } from './adminPartitionedCupAdvance.js'
-import { activeCupWeek } from '../../cups/cupEffectiveSchedule.js'
 import { requireLegacyCupCompetition, usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { FIRST_PARTITIONED_CUP_START } from '../../cups/cupPartitionCalendar.js'
 import { readCupLifecycle } from '../../cups/cupLifecycleStore.js'
@@ -30,6 +29,10 @@ export async function previewEarlyCupAdvance(config: ApiConfig, now: number) {
     const current = await activeCupWeek(config, now)
     if (usesCupPartition(current)) return previewPartitionedCupAdvance(config, current, now)
   }
+  return previewLegacyCupAdvance(config, now)
+}
+
+async function previewLegacyCupAdvance(config: ApiConfig, now: number) {
   const week = await unadjustedAdvanceWeek(config, now)
   requireLegacyCupCompetition(week + 7)
   const lifecycle = await readCupLifecycle(config, week)
