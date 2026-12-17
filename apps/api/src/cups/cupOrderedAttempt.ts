@@ -32,6 +32,7 @@ export interface OrderedCupAttempt {
   readonly issuedCount: number
   readonly restartsUsed?: number
   readonly roundIssued?: true
+  readonly replacedSessionId?: string
   readonly completedAttemptIds?: readonly string[]
   readonly abandonedAttemptIds?: readonly string[]
   readonly abandoning?: true
@@ -128,7 +129,12 @@ function validRetirement(row: OrderedCupAttempt): boolean {
 function validRestartState(row: OrderedCupAttempt): boolean {
   const used = row.restartsUsed ?? 0
   return Number.isSafeInteger(used) && used >= 0 && used <= MAX_VERIFIED_CUP_RESTARTS &&
-    used <= row.issuedCount && (row.roundIssued === undefined || row.roundIssued === true)
+    used <= row.issuedCount && (row.roundIssued === undefined || row.roundIssued === true) && validReplacement(row)
+}
+
+function validReplacement(row: OrderedCupAttempt): boolean {
+  const id = row.replacedSessionId
+  return id === undefined || Boolean(row.session && uuidPattern.test(id) && id !== row.session.sessionId && (row.restartsUsed ?? 0) > 0)
 }
 
 export function assertOrderedCupAttempt(row: OrderedCupAttempt, ref: OrderedAttemptRef): void {
@@ -150,6 +156,13 @@ export function consumeCupRestart(row: OrderedCupAttempt): number {
   return (row.restartsUsed ?? 0) + 1
 }
 
+function existingCupSession(row: OrderedCupAttempt, now: number, replaceSessionId?: string): boolean {
+  if (replaceSessionId === undefined) return Boolean(row.session && row.session.expiresAt > now)
+  if (row.replacedSessionId === replaceSessionId && row.session && row.session.expiresAt > now) return true
+  if (row.session?.sessionId !== replaceSessionId) conflict('Cup round session changed. Reopen the Cup.')
+  return false
+}
+
 /** Only the next ordered round may issue a session. Expired unsubmitted
  * sessions can be replaced but every fresh issue consumes the same quota. */
 export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProofSession, now: number, replaceSessionId?: string): OrderedCupAttempt {
@@ -158,15 +171,16 @@ export function issueOrderedCupSession(row: OrderedCupAttempt, session: RaceProo
   if (row.pendingJobId) conflict('Recover the pending Cup round first.')
   if (row.receipts.length === row.attempt.rounds.length) conflict('Cup attempt is complete.')
   if (now < row.attempt.issuedAt || now >= row.attempt.endsAt) conflict('Cup attempt is no longer active.')
-  if (replaceSessionId !== undefined && row.session?.sessionId !== replaceSessionId) conflict('Cup round session changed. Reopen the Cup.')
-  if (replaceSessionId === undefined && row.session && row.session.expiresAt > now) return row
+  if (existingCupSession(row, now, replaceSessionId)) return row
   if (row.issuedCount >= MAX_OFFICIAL_CUP_SESSIONS)
     throw new HttpError(HTTP_STATUS.tooManyRequests, 'Weekly Cup session quota reached.')
   cupRoundAuthorization(row.attempt, { userId: row.userId, roundIndex: row.receipts.length,
     activeWeek: row.attempt.week, activeRevision: row.attempt.revision, physicsVersion: session.physicsVersion, now })
   if (session.issuedAt !== now) conflict('Cup session clock changed.')
   const restartsUsed = row.roundIssued || row.session ? consumeCupRestart(row) : row.restartsUsed ?? 0
-  const next = { ...row, session, issuedCount: row.issuedCount + 1, restartsUsed, roundIssued: true as const }
+  const { replacedSessionId: _previous, ...rest } = row
+  const next = { ...rest, session, issuedCount: row.issuedCount + 1, restartsUsed, roundIssued: true as const,
+    ...(row.session ? { replacedSessionId: row.session.sessionId } : {}) }
   assertOrderedCupAttempt(next, { userId: row.userId, week: row.attempt.week })
   return next
 }
@@ -187,7 +201,7 @@ export function bindOrderedCupProof(row: OrderedCupAttempt, job: CupProofAdmissi
 export function applyOrderedCupOutcome(row: OrderedCupAttempt, job: CupProofAdmissionJob): OrderedCupAttempt {
   if (row.pendingJobId !== job.id || row.session?.sessionId !== job.session.sessionId)
     conflict('Cup round proof changed.')
-  const { session: _session, pendingJobId: _pending, ...rest } = row
+  const { session: _session, pendingJobId: _pending, replacedSessionId: _replacement, ...rest } = row
   if (job.resolution?.kind === 'rejected' || job.resolution?.kind === 'cancelled') return rest
   if (job.verification?.kind !== 'verified') conflict('Cup round verification is pending.')
   const { roundIssued: _issued, ...verified } = rest
