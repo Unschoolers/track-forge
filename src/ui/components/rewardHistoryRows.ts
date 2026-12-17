@@ -2,7 +2,7 @@ import { CAR_SPECS } from '@/domain/config'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { canonicalOwnedOutfits, isCollectibleOutfit, outfitCar } from '@/domain/progression/outfits'
 import { awardOutfit, racerCardRarity } from '@/domain/progression/racerCards'
-import { VEHICLE_SKINS, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
+import { VEHICLE_SKINS, VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import type { CollectibleHistoryMetadata, OutfitHistorySource, ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { racerCardWeek } from '@/ui/components/racerReveal'
 import { createUiSurface, element } from '@/ui/dom'
@@ -47,6 +47,8 @@ export function collectibleHistoryRows(snapshot: QuestSnapshot, metadata: Collec
     detail: metadata.vintageCup
       ? `Vehicle skin · Qualifying ${metadata.vintageCup.title} · ${racerCardWeek(metadata.vintageCup.week)} · Acquisition date unavailable`
       : 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
+  if (snapshot.monsterTruckSkin) rows.push({ id: `skin:${MONSTER_TRUCK_SKIN_ID}`, title: VEHICLE_SKINS[MONSTER_TRUCK_SKIN_ID].label,
+    detail: 'Vehicle skin · Weekly Cup podium reward · Acquisition date unavailable' })
   for (const grant of metadata.legacyCupGrants ?? []) {
     const car = outfitCar(grant.outfitId)
     if (!car) continue
