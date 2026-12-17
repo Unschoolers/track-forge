@@ -4,7 +4,7 @@ import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { changeFencedProgress, changeProgress } from '../../src/progression/repository.js'
-import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin } from '../../src/progression/progress.js'
+import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin, grantVehicleSkin } from '../../src/progression/progress.js'
 import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, frozenCupCounts, WITHDRAWN_CUP_RANK } from '../../src/cups/cupPodium.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
@@ -103,6 +103,7 @@ beforeEach(() => {
       },
     } as unknown as ReturnType<typeof cosmosContainer>
   })
+  vi.mocked(grantVehicleSkin).mockImplementation((progress, id) => { grants.add(`${progress.userId}:${id}`); return progress })
   vi.mocked(grantVintageSkin).mockImplementation(progress => { grants.add(`${progress.userId}:vintage`); return progress })
   vi.mocked(grantRacerCard).mockImplementation((progress, award) => { awards.set(progress.userId, award); grants.add(`${progress.userId}:${awardOutfit(award)}`); return progress })
   vi.mocked(grantCollectibleOutfit).mockImplementation((progress, id) => { grants.add(`${progress.userId}:${id}`); return progress })
@@ -197,6 +198,18 @@ it('settles the persisted featured car and records the published revision on the
   expect(await settlePodium(config, 'remote-winner', week, 'normal', close)).toBe('green:s1-legendary')
   expect(awards.get('remote-winner')).toMatchObject({ car: 'green', week, rank: 1, entrants: 1, cupRevision: manifest.revision })
   expect(await settlePodium(config, 'bundled-car', week, 'normal', close)).toBeNull()
+})
+
+it('settles a configured Monster Truck reward only for eligible podium finishers', async () => {
+  const snapshot = { ...weeklyCup(week), car: 'green' as const,
+    reward: 'green:world-cup-racer', podiumReward: 'green:podium-racer',
+    extraReward: { skinId: 'green:monster-truck' as const, topRank: 3 as const } }
+  vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot, revision: cupSnapshotRevision(snapshot), _etag: '1' })
+  for (const [index, owner] of ['one', 'two', 'three', 'four'].entries()) addResult(owner, (index + 1) * 100, 'green')
+  for (const owner of ['one', 'two', 'three', 'four']) await settlePodium(config, owner, week, 'normal', close)
+  expect(grantVehicleSkin).toHaveBeenCalledTimes(3)
+  expect(grants.has('one:green:monster-truck')).toBe(true)
+  expect(grants.has('four:green:monster-truck')).toBe(false)
 })
 
 it('recovers a lost Vintage grant acknowledgement without duplicating the podium rewards when no manifest exists', async () => {
