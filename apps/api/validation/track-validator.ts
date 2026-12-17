@@ -3,7 +3,7 @@ import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { decodeTrack } from '@/domain/track/trackCodec'
+import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { challengeCourseLayout, hashCourseLayout, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
@@ -34,6 +34,20 @@ export async function validateTrack(content: string) {
     creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
 }
 
+
+/** Convert a current, authored cloud track to the ordinary export contract.
+ * Imported/inbox courses are not the account's own creations. */
+export async function prepareOwnedCupTrack(content: string, key: string) {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  if (!track || track.id !== key || isSeededTrack(track) || track.origin === 'imported' ||
+      track.inboxCourse || track.inboxChallengeOrigin || track.signedSource || track.signedChallengeSource) return undefined
+  const payload = { ...track }
+  delete payload.creatorChallenge
+  const exported = JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(payload), track: payload })
+  const result = await validateTrack(exported)
+  if (!result.valid) return undefined
+  return { content: exported, name: result.name, preview: result.preview }
+}
 
 /** Audit all stored tracks, not just migration-eligible inbox copies. */
 export async function inspectPrivateTrack(content: string, key: string, owner: string) {

@@ -52,7 +52,7 @@ async function findVersion(store: SyncStore, id: string, key: string | null) {
   return row
 }
 
-async function getItem(store: SyncStore, id: string, key: string | null, origin: string | undefined) {
+export async function readPersonalSyncItem(store: SyncStore, id: string, key: string | null) {
   const { userId, kind, maximum } = store
   const row = await findVersion(store, id, key)
   if (!row || row.retirement) throw new HttpError(HTTP_STATUS.notFound, 'Sync item not found.')
@@ -60,7 +60,7 @@ async function getItem(store: SyncStore, id: string, key: string | null, origin:
   if (info.id !== id || (key !== null && info.key !== key)) throw new HttpError(HTTP_STATUS.notFound, 'Sync version changed; retry synchronization.')
   const content = decodeContent(row.payload, maximum)
   if (digest(content) !== info.hash) throw new Error('Corrupted sync item.')
-  return response(HTTP_STATUS.ok, { ...info, content }, origin)
+  return { ...info, content }
 }
 
 const encodeListingCursor = (key: string) => `latest:${key}`
@@ -169,7 +169,7 @@ Promise<{ rows: SyncRow[]; after: string | null; more: boolean; legacyLookups: n
   return { rows, after, legacyLookups, more: current.more || legacy.more || currentIndex < current.rows.length || legacyIndex < legacy.rows.length }
 }
 
-async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize: number, context: InvocationContext) {
+export async function listPersonalSyncItems(store: SyncStore, cursor: string | null, pageSize: number, context: InvocationContext) {
   const { userId, kind } = store
   const after = decodeListingCursor(cursor)
   const metrics: ListingMetrics = { requestCharge: 0, queryCount: 0, retrievedRows: 0 }
@@ -186,8 +186,8 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   context.log?.('Personal sync listing metrics', { kind, pageSize, currentCandidates: current.rows.length, legacyKeys: legacy.rows.length,
     legacyLookups: merged.legacyLookups, retrievedRows: metrics.retrievedRows, returnedKeys: merged.rows.length,
     queryCount: metrics.queryCount, requestCharge: metrics.requestCharge, durationMs: Math.round(performance.now() - started) })
-  return response(HTTP_STATUS.ok, { items, ...(retirements.length ? { retirements } : {}),
-    ...(merged.more && merged.after ? { cursor: encodeListingCursor(merged.after) } : {}) }, origin)
+  return { items, ...(retirements.length ? { retirements } : {}),
+    ...(merged.more && merged.after ? { cursor: encodeListingCursor(merged.after) } : {}) }
 }
 
 function validateSyncWrite(current: SyncDocument | null, previous: SyncRow | undefined,
@@ -252,8 +252,9 @@ async function readSyncRequest(request: HttpRequest, store: SyncStore, origin: s
   }
   if (request.query.has('action')) throw new HttpError(HTTP_STATUS.badRequest, 'Unknown private sync action.')
   const id = request.query.get('id')
-  return await (id ? getItem(store, id, request.query.get('key'), origin)
-    : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25, context))
+  const result = id ? await readPersonalSyncItem(store, id, request.query.get('key'))
+    : await listPersonalSyncItems(store, request.query.get('cursor'), request.query.get('pageSize') === '100' ? 100 : 25, context)
+  return response(HTTP_STATUS.ok, result, origin)
 }
 
 export async function personalSyncHandler(request: HttpRequest, context: InvocationContext) {

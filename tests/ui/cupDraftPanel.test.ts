@@ -82,7 +82,7 @@ it('updates artwork and invalidates a reviewed draft when the featured car chang
   expect(image.src).not.toBe(original)
   expect(save.hidden).toBe(true)
   expect(element.querySelector('.admin-cup-review')?.childElementCount).toBe(0)
-  expect(element.querySelector('[role=status]')?.textContent).toBe('')
+  expect(element.querySelector('[aria-label="Cup Studio status"]')?.textContent).toBe('')
   expect(request).toHaveBeenCalledTimes(1)
 })
 
@@ -142,8 +142,10 @@ it('guides creation through sequential steps and preserves inputs on Back', () =
   const inputs = panels[0]?.querySelectorAll('input')
   if (!inputs?.[0] || !inputs[1] || !inputs[2]) throw new Error('Missing event fields')
   inputs[0].value = 'Winter Sprint'
-  inputs[1].value = 'winter-sprint'
+  inputs[0].dispatchEvent(new Event('input'))
   inputs[2].value = '2027-01-04'
+  inputs[2].dispatchEvent(new Event('change'))
+  expect(inputs[1].value).toMatch(/^winter-sprint-2027-01-04-[a-f0-9]{16}$/)
   next.click()
   expect(panels.map(panel => panel.hidden)).toEqual([true, false, true, true])
   next.click()
