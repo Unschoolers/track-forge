@@ -5,10 +5,11 @@ import { SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.
 import { isCarId, type CarId } from '../../../../src/domain/carId.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
-import { weeklyBoardPartition, WITHDRAWN_CUP_RANK } from './cupPodium.js'
+import { weeklyBoardPartition } from './cupPodium.js'
+import { isRetiredCupScore, UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 
-export const UNRANKED_CUP_RETIREMENT = 'official-cup-retired' as const
+export { UNRANKED_CUP_RETIREMENT } from './cupScoreRecordKinds.js'
 const MAX_ATTEMPTS = 5
 
 interface ScoreAddress {
@@ -25,10 +26,6 @@ type StoredScore = ScoreAddress & { readonly kind: string; readonly userId?: str
 export function verifiedCupScoreAddress(userId: string, week: number): ScoreAddress {
   const leaderboardId = weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY)
   return { leaderboardId, id: digest(JSON.stringify(['casual-cup-best', leaderboardId, userId])) }
-}
-
-export function isRetiredCupScore(row: { readonly kind: string } | undefined): boolean {
-  return row?.kind === UNRANKED_CUP_RETIREMENT || row?.kind === WITHDRAWN_CUP_RANK
 }
 
 async function readRecord(config: ApiConfig, address: ScoreAddress): Promise<StoredScore | undefined> {
@@ -90,7 +87,10 @@ export async function retireVerifiedCupScore(config: ApiConfig, userId: string, 
   const address = verifiedCupScoreAddress(userId, week)
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const current = await readRecord(config, address)
-    if (isRetiredCupScore(current)) return
+    if (current && isRetiredCupScore(current)) {
+      if (current.userId !== undefined) throw new Error('Retired Cup score retains an owner.')
+      return
+    }
     const next = retirementRecord(address, current, userId, revision)
     if (await writeRetirement(config, current, next)) return
   }
