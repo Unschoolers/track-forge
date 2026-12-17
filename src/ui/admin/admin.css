@@ -188,10 +188,11 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-migration-counts dt, .admin-migration-counts dd { margin: 0; padding: .4rem; border-bottom: 1px solid #b7d2eb33; }
 .admin-migration-counts dd { text-align: right; font-variant-numeric: tabular-nums; }
 .admin-migration-summary, .admin-migration-diagnostics { min-width: 0; }
-.admin-migration-summary > * + * { margin-top: .65rem; }
+.admin-migration-summary { display: grid; gap: .65rem; }
+.admin-migration-summary[hidden] { display: none; }
 .admin-migration-summary h4 { margin-bottom: .25rem; }
 .admin-migration-steps { margin: 0; padding-inline-start: 1.25rem; }
 .admin-migration-step { margin-block: .5rem; }
-.admin-migration-step summary { min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.admin-migration-step { overflow-wrap: anywhere; }
 .admin-migration-json { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: .75rem 0; font-size: .85rem; }
 .admin-migration-history { margin: 0; padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
