@@ -70,14 +70,22 @@ export async function closedCupCandidateWeek(config: ApiConfig, now: number): Pr
   return normal
 }
 
+async function partitionedEffectiveWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
+  const { week } = selection.snapshot
+  const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
+  if (!gate || gate.document.revision !== selection.revision) throw new Error('Partitioned Cup selection and gate disagree.')
+  return { window: gate.document.effectiveWindow, adjusted: true }
+}
+
 /** The nominal snapshot remains the revision payload; lifecycle only changes its time window. */
 async function resolveEffectiveCupWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
+  if (usesCupPartition(selection.snapshot.week) && selection.source === 'published')
+    return partitionedEffectiveWindow(config, selection)
+  return legacyEffectiveWindow(config, selection)
+}
+
+async function legacyEffectiveWindow(config: ApiConfig, selection: WeeklyCupConfiguration) {
   const { week, startsAt, endsAt } = selection.snapshot
-  if (usesCupPartition(week) && selection.source === 'published') {
-    const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
-    if (!gate || gate.document.revision !== selection.revision) throw new Error('Partitioned Cup selection and gate disagree.')
-    return { window: gate.document.effectiveWindow, adjusted: true }
-  }
   const consistency = isVerifiedCup(selection.snapshot) ? 'Strong' : undefined
   const [own, preceding] = await Promise.all([readCupLifecycle(config, week, consistency),
     isWeeklyCupId(week - 7) ? readCupLifecycle(config, week - 7, consistency) : undefined])
