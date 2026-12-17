@@ -1,10 +1,11 @@
-import { VEHICLE_SKINS, VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { MONSTER_TRUCK_SKIN_ID, VEHICLE_SKIN_FEATURES, VINTAGE_SKIN_ID, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import blueUrl from '@/assets/vehicles/blue.webp?url&no-inline'
 import redUrl from '@/assets/vehicles/red.webp?url&no-inline'
 import greenUrl from '@/assets/vehicles/green.webp?url&no-inline'
 import yellowUrl from '@/assets/vehicles/yellow.webp?url&no-inline'
 import vintageUrl from '@/assets/vehicles/yellow-vintage.webp?url&no-inline'
+import monsterTruckUrl from '@/assets/vehicles/green-monster-truck.webp?url&no-inline'
 export const VINTAGE_BITMAP_URL = vintageUrl
 
 /** Cropped transparent source pixels; the original world-space length is retained. */
@@ -27,36 +28,37 @@ export function vehicleBitmapBounds(car: CarId, vintage = false): { x: number; y
 
 let artwork: ReadonlyMap<CarId, HTMLImageElement> | undefined
 let loading: Promise<void> | undefined
-let vintageBitmap: HTMLImageElement | undefined
-export function getVintageBitmap(): HTMLImageElement | undefined { return vintageBitmap }
-function loadVintageBitmap(): Promise<void> {
+const seasonalArtwork = new Map<VehiclePreviewSkinId, HTMLImageElement>()
+export function getVintageBitmap(): HTMLImageElement | undefined { return seasonalArtwork.get(VINTAGE_SKIN_ID) }
+/** Shared image decoding contract for stock and seasonal artwork. */
+function decodeVehicleBitmap(url: string, pixels: readonly [number, number], label: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
+    const [width, height] = pixels
     image.onload = () => {
-      if (image.naturalWidth !== 256 || image.naturalHeight !== 116) { reject(new Error('Unexpected Vintage vehicle artwork dimensions')); return }
-      vintageBitmap = image
-      resolve()
+      if (image.naturalWidth !== width || image.naturalHeight !== height) {
+        reject(new Error(`Unexpected vehicle artwork dimensions for ${label}`))
+        return
+      }
+      resolve(image)
     }
-    image.onerror = () => reject(new Error('Could not load Vintage vehicle artwork'))
-    image.src = vintageUrl
+    image.onerror = () => reject(new Error(`Could not load vehicle artwork for ${label}`))
+    image.src = url
   })
+}
+
+async function loadSeasonalBitmaps(): Promise<void> {
+  for (const id of Object.keys(SEASONAL_VEHICLE_ART) as VehiclePreviewSkinId[]) {
+    const { url, pixels } = SEASONAL_VEHICLE_ART[id]
+    seasonalArtwork.set(id, await decodeVehicleBitmap(url, pixels, id))
+  }
 }
 
 /** Decode and validate once at startup, before either presentation can paint. */
 export function loadVehicleBitmapArt(): Promise<void> {
-  loading ??= Promise.all(CAR_IDS.map(car => new Promise<readonly [CarId, HTMLImageElement]>((resolve, reject) => {
-    const image = new Image()
-    const [width, height] = ART[car].pixels
-    image.onload = () => {
-      if (image.naturalWidth !== width || image.naturalHeight !== height) {
-        reject(new Error(`Unexpected vehicle artwork dimensions for ${car}`))
-        return
-      }
-      resolve([car, image])
-    }
-    image.onerror = () => reject(new Error(`Could not load vehicle artwork for ${car}`))
-    image.src = vehicleBitmapUrl(car)
-  }))).then(async images => { await loadVintageBitmap(); artwork = new Map(images) })
+  loading ??= Promise.all(CAR_IDS.map(async (car): Promise<readonly [CarId, HTMLImageElement]> =>
+    [car, await decodeVehicleBitmap(ART[car].url, ART[car].pixels, car)],
+  )).then(async images => { await loadSeasonalBitmaps(); artwork = new Map(images) })
   return loading
 }
 
@@ -69,25 +71,33 @@ export function getVehicleBitmap(car: CarId): HTMLImageElement | undefined {
 }
 
 export interface SeasonalVehicleBitmap {
-  readonly id: VehicleSkinId
+  readonly id: VehiclePreviewSkinId
   readonly car: CarId
   readonly bitmap: HTMLImageElement
   readonly bounds: ReturnType<typeof vehicleBitmapBounds>
 }
 
+/** Skin artwork keeps the stock vehicle's authored length and center. */
+function seasonalBounds(id: VehiclePreviewSkinId, pixels: readonly [number, number]): ReturnType<typeof vehicleBitmapBounds> {
+  const stock = vehicleBitmapBounds(VEHICLE_SKIN_FEATURES[id].definition.car)
+  const height = stock.width * pixels[1] / pixels[0]
+  return { ...stock, y: -height / 2, height }
+}
+
+function seasonalAdapter(id: VehiclePreviewSkinId, url: string, pixels: readonly [number, number]) {
+  return { url, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(id, pixels) }
+}
+
 /** One exhaustive artwork adapter map shared by real and preview rendering. */
 export const SEASONAL_VEHICLE_ART = {
-  [VINTAGE_SKIN_ID]: { url: VINTAGE_BITMAP_URL, bitmap: getVintageBitmap, bounds: () => vehicleBitmapBounds('yellow', true) },
-} satisfies Record<VehicleSkinId, {
-  readonly url: string
-  readonly bitmap: () => HTMLImageElement | undefined
-  readonly bounds: () => ReturnType<typeof vehicleBitmapBounds>
-}>
+  [VINTAGE_SKIN_ID]: seasonalAdapter(VINTAGE_SKIN_ID, VINTAGE_BITMAP_URL, [256, 116]),
+  [MONSTER_TRUCK_SKIN_ID]: seasonalAdapter(MONSTER_TRUCK_SKIN_ID, monsterTruckUrl, [768, 611]),
+} satisfies Record<VehiclePreviewSkinId, ReturnType<typeof seasonalAdapter>>
 
-export function seasonalVehicleBitmap(id: VehicleSkinId | undefined): SeasonalVehicleBitmap | undefined {
+export function seasonalVehicleBitmap(id: VehiclePreviewSkinId | undefined): SeasonalVehicleBitmap | undefined {
   if (id === undefined) return undefined
   const adapter = SEASONAL_VEHICLE_ART[id]
   const bitmap = adapter.bitmap()
   if (!bitmap) throw new Error(`Seasonal vehicle artwork is not loaded: ${id}`)
-  return { id, car: VEHICLE_SKINS[id].car, bitmap, bounds: adapter.bounds() }
+  return { id, car: VEHICLE_SKIN_FEATURES[id].definition.car, bitmap, bounds: adapter.bounds() }
 }

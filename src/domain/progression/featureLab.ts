@@ -1,7 +1,7 @@
 import { WEEKLY_PAINT_BOOST_FEATURE } from './carPaint.js'
 import { CAR_IDS } from '../carId.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, racerCardOutfit } from './racerCards.js'
-import { VEHICLE_SKIN_FEATURES, type VehicleSkinId } from './vehicleSkins.js'
+import { VEHICLE_SKIN_FEATURES, type VehiclePreviewSkinId } from './vehicleSkins.js'
 import { WEEKLY_EVENT_FEATURES, WEEKLY_ROTATION_FEATURE } from '../race/weeklyEvents.js'
 import { RED_FURY_CHALLENGE, RED_FURY_CHALLENGE_ID } from './liveChallenge.js'
 import type { SeasonalFeature, SeasonalFeatureKind } from './seasonalFeature.js'
@@ -36,14 +36,14 @@ export function featureLabCatalog() {
     cards: CAR_IDS.flatMap(car => RACER_CARD_RARITIES.map(rarity => ({
       id: racerCardOutfit(car, rarity), car, rarity, ...RACER_CARD_FEATURES[rarity].preview,
     }))),
-    skins: (Object.keys(VEHICLE_SKIN_FEATURES) as VehicleSkinId[]).map(id => ({
-      id: id as VehicleSkinId, ...VEHICLE_SKIN_FEATURES[id].definition, ...VEHICLE_SKIN_FEATURES[id].preview,
+    skins: (Object.keys(VEHICLE_SKIN_FEATURES) as VehiclePreviewSkinId[]).map(id => ({
+      id: id as VehiclePreviewSkinId, ...VEHICLE_SKIN_FEATURES[id].definition, ...VEHICLE_SKIN_FEATURES[id].preview,
     })),
     weeklyEvents: WEEKLY_EVENT_FEATURES.map(feature => feature.definition),
     liveChallenges: LIVE_CHALLENGE_FEATURES.map(feature => feature.definition),
   }
 }
 
-export function isFeatureLabSkin(value: unknown): value is VehicleSkinId {
+export function isFeatureLabSkin(value: unknown): value is VehiclePreviewSkinId {
   return typeof value === 'string' && Object.hasOwn(VEHICLE_SKIN_FEATURES, value)
 }

@@ -13,7 +13,7 @@ export type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
 
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
-  readonly previewSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinId
+  readonly previewSkin?: import('@/domain/progression/vehicleSkins').VehiclePreviewSkinId
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
   readonly showBestGhost?: boolean

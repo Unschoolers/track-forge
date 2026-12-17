@@ -11,7 +11,7 @@ import { RED_FURY_CHALLENGE } from '@/domain/progression/liveChallenge'
 import { CAR_IDS } from '@/domain/carId'
 import { addRandomCans, CAR_PALETTE, PAINT_COLORS, convertPaintCans, createPaintInventory, nextPaintRarity, paintRarity } from '@/domain/progression/carPaint'
 import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit, decodeRacerCardAwards } from '@/domain/progression/racerCards'
-import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, VEHICLE_SKIN_FEATURES } from '@/domain/progression/vehicleSkins'
 import { WEEKLY_EVENTS, compileWeeklyEvents, weeklyCalendar } from '@/domain/race/weeklyEvents'
 import { createFeatureLabPanel } from '@/ui/admin/featureLabPanel'
 import { menuRacer, racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
@@ -20,9 +20,12 @@ it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
   const catalog = featureLabCatalog()
   expect(catalog.cards.map(card => card.id)).toEqual(CAR_IDS.flatMap(car => RACER_CARD_RARITIES.map(rarity => racerCardOutfit(car, rarity))))
   for (const card of catalog.cards) expect(racerCardRarity(card.rank, card.entrants)).toBe(card.rarity)
-  expect(catalog.skins.map(skin => skin.id).sort()).toEqual(Object.keys(VEHICLE_SKINS).sort())
+  expect(catalog.skins.map(skin => skin.id).sort()).toEqual(Object.keys(VEHICLE_SKIN_FEATURES).sort())
   expect(isFeatureLabSkin('fake')).toBe(false)
+  expect(isFeatureLabSkin(MONSTER_TRUCK_SKIN_ID)).toBe(true)
+  expect(Object.hasOwn(VEHICLE_SKINS, MONSTER_TRUCK_SKIN_ID)).toBe(false)
   const panel = createFeatureLabPanel([])
+  expect(panel.textContent).toContain('Monster Truck 1980')
   expect(panel.querySelectorAll('[data-action^="lab-reveal-"]')).toHaveLength(catalog.cards.length)
   for (const event of WEEKLY_EVENTS) {
     expect(panel.textContent).toContain(event.title)

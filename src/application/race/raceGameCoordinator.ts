@@ -11,7 +11,7 @@ import type { RankedGameCoordinator } from './rankedGameCoordinator'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { questEventForRace } from '@/application/progression/questService'
 import { isFeatureLabSkin } from '@/domain/progression/featureLab'
-import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { VEHICLE_SKIN_FEATURES, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkins'
 import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { createEditorState } from '@/domain/editor/editorState'
@@ -290,10 +290,10 @@ export class RaceGameCoordinator {
     return { race, track }
   }
 
-  private soloSetup(track: Track, previewSkin?: VehicleSkinId, ghostOpponent?: RaceSetup['ghostOpponent']): RaceSetup {
+  private soloSetup(track: Track, previewSkin?: VehiclePreviewSkinId, ghostOpponent?: RaceSetup['ghostOpponent']): RaceSetup {
     const { overlay, preferences, raceLighting, raceWeather } = this.state
     const preparing = overlay.type === 'race-setup'
-    const selected = previewSkin ? { ...preferences, car: VEHICLE_SKINS[previewSkin].car, raceMode: 'normal' as const } : preferences
+    const selected = previewSkin ? { ...preferences, car: VEHICLE_SKIN_FEATURES[previewSkin].definition.car, raceMode: 'normal' as const } : preferences
     const setup = raceSetupFromPreferences(track, selected, preparing ? raceLighting ?? track.lighting : track.lighting,
       Math.random, preparing ? raceWeather : DEFAULT_WEATHER)
     if (previewSkin) return { ...setup, previewSkin, showBestGhost: false }
@@ -301,7 +301,7 @@ export class RaceGameCoordinator {
     return setup
   }
 
-  private startRace(previewSkin?: VehicleSkinId, ghostOpponent?: 'personal' | 'creator'): void {
+  private startRace(previewSkin?: VehiclePreviewSkinId, ghostOpponent?: 'personal' | 'creator'): void {
     this.dependencies.ranked.cancel()
     const track = this.state.currentTrack
     if (!track) {
