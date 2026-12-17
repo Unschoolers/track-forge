@@ -1,5 +1,5 @@
 import type Phaser from 'phaser'
-import type { CarId, Vector2 } from '@/domain/model'
+import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import grass from '@/assets/normal-maps/environments/meadow/ground.png?url&no-inline'
 import desert from '@/assets/normal-maps/environments/desert/ground.png?url&no-inline'
@@ -10,11 +10,14 @@ import red from '@/assets/normal-maps/vehicles/red.png?url&no-inline'
 import green from '@/assets/normal-maps/vehicles/green.png?url&no-inline'
 import yellow from '@/assets/normal-maps/vehicles/yellow.png?url&no-inline'
 import vintage from '@/assets/normal-maps/vehicles/yellow-vintage.png?url&no-inline'
+import monsterTruck from '@/assets/normal-maps/vehicles/green-monster-truck.png?url&no-inline'
+import { MONSTER_TRUCK_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { WORLD_LIGHTING } from './lighting'
 import { bakeGroundSun } from './groundSunBake'
 
 const groundMaps = { grass, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
-const carMaps = { blue, red, green, yellow, vintage } satisfies Record<CarId | 'vintage', string>
+const carMaps = { blue, red, green, yellow, vintage, [MONSTER_TRUCK_SKIN_ID]: monsterTruck }
+type VehicleNormalKey = keyof typeof carMaps
 export const RACE_SUN_DEFAULTS = { intensity: 1.3, ambient: .50, color: 0xffffff } as const
 const mapKey = (name: string): string => `race-sun-normal-${name}`
 
@@ -106,7 +109,7 @@ export class RaceSun {
     image.setSelfShadow(this.config.selfShadow)
   }
 
-  texture(base: string, normal: 'ground' | CarId | 'vintage'): string {
+  texture(base: string, normal: 'ground' | VehicleNormalKey): string {
     const key = `race-sun-lit-${base}`
     if (this.litKeys.has(key)) return key
     const source = this.scene.textures.get(base).getSourceImage()

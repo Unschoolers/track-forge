@@ -314,3 +314,20 @@ it('uses recorded paint or skin and restores full opacity when a pooled ghost sp
   expect(images[1]?.visible).toBe(false)
   renderer.destroy()
 })
+
+it('uses the monster truck texture and Legendary effects only for the preview player', () => {
+  const { scene, images } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const monster = { id: 'green:monster-truck' as const, car: 'green' as const, bitmap: image, bounds: SEASONAL_VEHICLE_ART['green:monster-truck'].bounds() }
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { skin: monster, rarityEffects: effects as never })
+  renderer.beginFrame(.1, true)
+  const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+  renderer.drawPlayer('green', 0, 0, pose)
+  renderer.draw('green', 10, 0, pose)
+  renderer.endFrame()
+  expect(images.map(sprite => sprite.texture.key)).toEqual(['trackforge-vehicle-green-monster-truck', 'trackforge-vehicle-green'])
+  expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(monster.bounds.width, monster.bounds.height)
+  expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(1)
+  renderer.destroy()
+})

@@ -8,7 +8,7 @@ import { VehicleMetallicReflections, type MetallicReflectionLight } from './vehi
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { getVehicleBitmap, vehicleBitmapBounds, type SeasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
 import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
-import { VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { VINTAGE_SKIN_ID, type VehiclePreviewSkinId, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 
 export const REPLAY_GHOST_ALPHA = .65
 
@@ -27,6 +27,7 @@ export interface VehicleBodyPainter {
   drawPlayer?(car: CarId, x: number, y: number, options: { angle: number; scaleX: number; scaleY: number; depth: number; moving?: boolean | undefined }): boolean
 }
 
+const skinNormalKey = (skin: SeasonalVehicleBitmap) => skin.id === VINTAGE_SKIN_ID ? 'vintage' as const : skin.id
 const skinTextureKey = (skin: SeasonalVehicleBitmap): string => `trackforge-vehicle-${skin.id.replace(':', '-')}`
 const textureKey = (car: CarId): string => `trackforge-vehicle-${car}`
 const paintTextureKey = (car: CarId, paint: PaintChoice): string => `trackforge-player-paint-${car}-${paint}`
@@ -40,7 +41,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private readonly playerPaintKeys = new Map<CarId, string>()
   private readonly playerPaints = new Map<CarId, PaintChoice>()
   private readonly paintKeys = new Set<string>()
-  private readonly skins = new Map<VehicleSkinId, SeasonalVehicleBitmap>()
+  private readonly skins = new Map<VehiclePreviewSkinId, SeasonalVehicleBitmap>()
   private readonly skinByTexture = new Map<string, SeasonalVehicleBitmap>()
   private readonly metallic: VehicleMetallicReflections | undefined
 
@@ -92,7 +93,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       if (vehicleSkin.car !== car) continue
       const key = skinTextureKey(vehicleSkin)
       if (!scene.textures.exists(key) && !scene.textures.addImage(key, vehicleSkin.bitmap)) throw new Error(`Could not register seasonal vehicle artwork: ${vehicleSkin.id}`)
-      this.sun?.texture(key, 'vintage')
+      this.sun?.texture(key, skinNormalKey(vehicleSkin))
     }
   }
 
@@ -179,7 +180,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const renderedSkin = this.skinByTexture.get(key)
     const bounds = renderedSkin?.bounds ?? this.bounds.get(car)
     if (!bounds) throw new Error(`Missing vehicle bounds for ${car}`)
-    const renderedKey = this.sun?.texture(key, renderedSkin ? 'vintage' : car) ?? key
+    const renderedKey = this.sun?.texture(key, renderedSkin ? skinNormalKey(renderedSkin) : car) ?? key
     const sprite = this.acquireSprite(x, y, renderedKey, depth, alpha)
     sprite.setOrigin(-bounds.x / bounds.width, 0.5)
       .setPosition(x, y).setRotation(angle)
@@ -211,10 +212,10 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     moving: boolean
     neonColor: PaintColor | undefined
     alpha: number
-    skin: VehicleSkinId | undefined
+    skin: VehiclePreviewSkinId | undefined
   }): void {
     if (!this.rarityEffects) return
-    if (skin === VINTAGE_SKIN_ID) this.rarityEffects.drawLegendarySkin(pose, moving && alpha === 1)
+    if (skin !== undefined) this.rarityEffects.drawLegendarySkin(pose, moving && alpha === 1)
     else if (alpha < 1) this.rarityEffects.draw(car, paint, pose, { moving: false, neonColor, alpha })
     else this.rarityEffects.draw(car, paint, pose, { moving, neonColor })
   }

@@ -197,7 +197,7 @@ export type AppCommand =
   | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator' }
   | { readonly type: 'start-ranked-race' }
   | { readonly type: 'submit-ranked-race' }
-  | { readonly type: 'start-feature-lab-race'; readonly skinId: import('@/domain/progression/vehicleSkins').VehicleSkinId }
+  | { readonly type: 'start-feature-lab-race'; readonly skinId: import('@/domain/progression/vehicleSkins').VehiclePreviewSkinId }
   | { readonly type: 'open-nearby' }
   | { readonly type: 'open-track-market' }
   | { readonly type: 'open-track-publication'; readonly track: Track }

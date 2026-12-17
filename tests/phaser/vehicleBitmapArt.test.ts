@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS, type CarId } from '@/domain/model'
-import { getVehicleBitmap, loadVehicleBitmapArt, vehicleBitmapBounds, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { getVehicleBitmap, loadVehicleBitmapArt, vehicleBitmapBounds, vehicleBitmapUrl, SEASONAL_VEHICLE_ART, seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
 import { drawVehicleArtworkOnCanvas } from '@/presentation/vehicleArtwork'
 
 describe('shared vehicle bitmap assets', () => {
@@ -15,6 +15,7 @@ describe('shared vehicle bitmap assets', () => {
       constructor() { created.push(this) }
       set src(url: string) {
         if (url === vehicleBitmapUrl('yellow', true)) { this.naturalWidth = 256; this.naturalHeight = 116; this.onload?.(); return }
+        if (url === SEASONAL_VEHICLE_ART['green:monster-truck'].url) { this.naturalHeight = 611; this.onload?.(); return }
         const car = CAR_IDS.find(id => vehicleBitmapUrl(id) === url)
         if (!car) throw new Error('Unexpected image URL')
         this.naturalHeight = dimensions[car]
@@ -26,7 +27,8 @@ describe('shared vehicle bitmap assets', () => {
       const loading = loadVehicleBitmapArt()
       expect(loadVehicleBitmapArt()).toBe(loading)
       await loading
-      expect(created).toHaveLength(5)
+      expect(created).toHaveLength(6)
+      expect(seasonalVehicleBitmap('green:monster-truck')).toMatchObject({ car: 'green', bitmap: created[5], bounds: { width: 36, height: 36 * 611 / 768 } })
       const drawImage = vi.fn()
       const ctx = { drawImage } as unknown as CanvasRenderingContext2D
       for (const car of CAR_IDS) {

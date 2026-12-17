@@ -6,7 +6,7 @@ import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/race
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
 import { featureLabCatalog } from '@/domain/progression/featureLab'
-import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import type { VehiclePreviewSkinId } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
@@ -31,7 +31,7 @@ type Actions = {
   readonly options: () => void
   readonly garage?: () => void
   readonly masteryEligible?: boolean
-  readonly previewSkin?: (id: VehicleSkinId) => void
+  readonly previewSkin?: (id: VehiclePreviewSkinId) => void
 }
 
 type Update = (state: AppSnapshot, availability: GhostAvailability | number | null, flyover?: HTMLElement, setups?: readonly GhostSetup[]) => void
