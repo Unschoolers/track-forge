@@ -27,7 +27,7 @@ export interface CupLifecycle {
   readonly finalization?: CupFinalization
   /** Calendar authority, stored only on the fixed inaugural-week lifecycle row. */
   readonly calendarAdjustments?: readonly CupCalendarAdjustment[]
-  readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance; readonly frozenTimes?: readonly number[] } | null
+  readonly committed: { readonly token: string; readonly plan: EarlyCupAdvance; readonly verifiedPending?: true; readonly frozenTimes?: readonly number[] } | null
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -78,7 +78,9 @@ function decodeCommit(value: unknown, week: number): CupLifecycle['committed'] |
   if (!object(value) || !validToken(value.token)) return
   const plan = decodeEarlyAdvance(value.plan, week)
   if (!plan || (value.frozenTimes !== undefined && !validFrozenCupTimes(value.frozenTimes))) return undefined
-  return { token: value.token, plan, ...(value.frozenTimes === undefined ? {} : { frozenTimes: value.frozenTimes }) }
+  if (value.verifiedPending !== undefined && (value.verifiedPending !== true || value.frozenTimes !== undefined)) return
+  return { token: value.token, plan, ...(value.verifiedPending ? { verifiedPending: true as const } : {}),
+    ...(value.frozenTimes === undefined ? {} : { frozenTimes: value.frozenTimes }) }
 }
 export function newCupLifecycle(week: number): CupLifecycle {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Cup lifecycle week.')
@@ -111,11 +113,17 @@ function validFinalization(state: CupLifecycle): boolean {
     writer.proof.receivedAt < finalization.endsAt)
 }
 
+function validCommittedWriter(committed: NonNullable<CupLifecycle['committed']>, writer: CupWriter): boolean {
+  if (writer.token === committed.token) return false
+  if (writer.week === committed.plan.next.week) return writer.purpose === 'score'
+  return committed.verifiedPending === true && writer.week === committed.plan.previous.week &&
+    writer.proof?.revision === committed.plan.previous.revision && writer.proof.receivedAt < committed.plan.previous.endsAt
+}
+
 function validLegacyClosure(state: CupLifecycle): boolean {
   const { committed, advanceToken, writers } = state
   if (advanceToken !== null && (writers.length > 0 || committed)) return false
-  return !committed || writers.every(writer => writer.week === committed.plan.next.week &&
-    writer.purpose === 'score' && writer.token !== committed.token)
+  return !committed || writers.every(writer => validCommittedWriter(committed, writer))
 }
 
 export function decodeCupLifecycle(value: unknown): CupLifecycle | undefined {
@@ -206,12 +214,33 @@ export function beginCupFinalization(state: CupLifecycle, identity: CupClosingId
 }
 
 export function commitCupFinalization(state: CupLifecycle, identity: CupClosingIdentity, frozenTimes: readonly number[]): CupLifecycle | undefined {
+  if (state.committed) return commitAdvancedFinalization(state, identity, frozenTimes)
   const current = state.finalization
   if (!current || !sameCupClosingIdentity(current, identity) || !validFrozenCupTimes(frozenTimes)) return
   if (current.frozenTimes !== undefined) return state
   if (state.writers.some(writer => writer.week === state.week)) return
   return { ...state, finalization: { ...current, frozenTimes: [...frozenTimes] } }
 }
+function commitAdvancedFinalization(state: CupLifecycle, identity: CupClosingIdentity,
+  frozenTimes: readonly number[]): CupLifecycle | undefined {
+  const committed = state.committed
+  if (!committed || !sameCupClosingIdentity(committed.plan.previous, identity) || !validFrozenCupTimes(frozenTimes)) return
+  if (committed.frozenTimes !== undefined) return state
+  if (!committed.verifiedPending || state.writers.some(writer => writer.week === state.week)) return
+  const { verifiedPending: _pending, ...closed } = committed
+  return { ...state, committed: { ...closed, frozenTimes: [...frozenTimes] } }
+}
+
+/** Atomic early rollover of a verified event. Accepted proofs survive, but
+ * no new previous-week writers may enter after this transition. */
+export function advanceVerifiedCup(state: CupLifecycle, token: string, plan: EarlyCupAdvance): CupLifecycle | undefined {
+  if (state.committed) return state.committed.token === token ? state : undefined
+  if (!validToken(token) || state.advanceToken !== null || state.finalization || !decodeEarlyAdvance(plan, state.week)) return
+  const committed = { token, plan, verifiedPending: true as const }
+  if (state.writers.some(writer => writer.week !== state.week || !writer.proof || !validCommittedWriter(committed, writer))) return
+  return { ...state, committed }
+}
+
 export function releaseCupWriter(state: CupLifecycle, token: string): CupLifecycle {
   if (state.writers.some(writer => writer.token === token && writer.proof))
     throw new Error('Proof writers require durable terminal resolution.')
