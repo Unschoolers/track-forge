@@ -6,6 +6,7 @@ import { HttpError, readBody, response } from '../http/http.js'
 import { migrationFailure } from './migrationDiagnostics.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../admin/adminIdentity.js'
+import { futureCupReset } from './futureCupReset.js'
 import { trackLibraryAudit } from './trackLibraryAudit.js'
 
 import type { DatabaseMigration } from './migrationContract.js'
@@ -14,6 +15,7 @@ import type { DatabaseMigration } from './migrationContract.js'
 // removed from the deployment; their history remains in Git.
 const migrations: ReadonlyMap<string, DatabaseMigration> = new Map([
   ['track-library-audit-v1', trackLibraryAudit],
+  ['future-cup-reset-v1', futureCupReset],
 ])
 const completed = new Set(['inbox-challenges-v1', 'track-library-repair-v2', 'track-archives-v1', 'weekly-cup-history-v1'])
 
