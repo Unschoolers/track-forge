@@ -2,7 +2,7 @@ import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
-import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
+import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
@@ -40,7 +40,10 @@ export interface CupMenuActions {
   readonly hostNearby?: () => void
 }
 
-const skinArtwork: Record<VehicleSkinId, string> = { 'yellow:vintage': VINTAGE_BITMAP_URL }
+const skinArtwork: Record<VehicleSkinId, string> = {
+  'yellow:vintage': SEASONAL_VEHICLE_ART['yellow:vintage'].url,
+  'green:monster-truck': SEASONAL_VEHICLE_ART['green:monster-truck'].url,
+}
 
 function createCupProgress(checkpoint: CircuitCup, resume: () => void): HTMLElement {
   const progress = createUiSurface('section', 'cup-progress-card')
