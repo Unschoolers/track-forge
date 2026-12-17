@@ -1,0 +1,56 @@
+import type { ApiConfig } from '../infrastructure/config.js'
+import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
+import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
+import { hasCupProofReservation } from './cupProofGate.js'
+import { finalCupProofRef, verifiedCupRoundTimeMs } from './cupVerifiedScore.js'
+import { MAX_OFFICIAL_CUP_SESSIONS, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
+import type { RaceProofSession } from '../verification/replayVerification.js'
+
+function publicSession(session: RaceProofSession) {
+  const { sessionId, trackId, revision, physicsVersion, setup, issuedAt, expiresAt } = session
+  return { sessionId, trackId, revision, physicsVersion, setup, issuedAt, expiresAt }
+}
+
+export function publicProofStatus(job: CupProofAdmissionJob) {
+  const sessionId = job.session.sessionId
+  if (job.resolution?.kind === 'projected' && job.verification?.kind === 'verified')
+    return { sessionId, status: 'verified' as const, timeMs: verifiedCupRoundTimeMs(job.verification.receipt.timeMicros) }
+  if (job.resolution?.kind === 'cancelled') return { sessionId, status: 'cancelled' as const }
+  if (job.resolution?.kind === 'rejected') return { sessionId, status: 'rejected' as const }
+  return { sessionId, status: 'pending' as const }
+}
+
+type AttemptStatus = 'ready' | 'issued' | 'staged' | 'pending' | 'finalizing' | 'complete' | 'abandoning' | 'withdrawn' | 'closed'
+
+async function pendingStatus(config: ApiConfig, row: OrderedCupAttempt, jobId: string): Promise<AttemptStatus> {
+  const job = await readCupProofAdmission(config, { userId: row.userId, jobId })
+  if (!job || job.week !== row.attempt.week || job.session.setup.cup?.attemptId !== row.attempt.id)
+    throw new Error('Official Cup pending proof identity changed.')
+  return job.resolution || await hasCupProofReservation(config, job) ? 'pending' : 'staged'
+}
+
+async function attemptStatus(config: ApiConfig, row: OrderedCupAttempt, now: number, endsAt: number): Promise<AttemptStatus> {
+  if (row.retired) return 'withdrawn'
+  if (row.abandoning) return 'abandoning'
+  if (row.pendingJobId) return pendingStatus(config, row, row.pendingJobId)
+  const final = finalCupProofRef(row)
+  if (final) {
+    const job = await readCupProofAdmission(config, final)
+    if (!job) throw new Error('Official Cup final proof is missing.')
+    return job.resolution?.kind === 'projected' ? 'complete' : 'finalizing'
+  }
+  if (now >= Math.min(endsAt, row.attempt.endsAt)) return 'closed'
+  return row.session && row.session.expiresAt > now ? 'issued' : 'ready'
+}
+
+export async function readOfficialAttemptView(config: ApiConfig, ref: OrderedAttemptRef, now: number, endsAt: number) {
+  const row = (await readOrderedCupAttempt(config, ref))?.row
+  if (!row) return null
+  const status = await attemptStatus(config, row, now, endsAt)
+  const { attempt } = row
+  return { status, week: attempt.week, revision: attempt.revision, attemptId: attempt.id,
+    physicsVersion: attempt.physicsVersion, endsAt: Math.min(endsAt, attempt.endsAt),
+    roundCount: attempt.rounds.length, roundTimesMs: row.receipts.map(entry => verifiedCupRoundTimeMs(entry.receipt.timeMicros)),
+    remainingSessions: MAX_OFFICIAL_CUP_SESSIONS - row.issuedCount,
+    ...(status === 'issued' && row.session ? { session: publicSession(row.session) } : {}) }
+}
