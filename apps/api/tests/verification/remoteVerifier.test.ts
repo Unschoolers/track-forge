@@ -6,6 +6,7 @@ import { raceProofHash } from '../../src/verification/replayVerification.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { VerifierCircuit } from '../../src/verification/verifierCircuit.js'
+import { backendExceptionDetails } from '../../src/infrastructure/backendException.js'
 
 const now = 1_800_000_000_000
 const content = '{}'
@@ -84,4 +85,27 @@ it('allows a single half-open probe and ignores stale success after opening', as
   release('probe')
   expect(await probe).toBe('probe')
   expect(await circuit.run(operation)).toBe('ok')
+})
+
+it('preserves safe failure stages and upstream status without changing the public response', async () => {
+  const secret = 'private-key-and-response'
+  const scenarios = [
+    { send: vi.fn<typeof fetch>().mockResolvedValue(new Response(secret, { status: 401 })), message: 'Verifier upstream HTTP failure.', status: 401 },
+    { send: vi.fn<typeof fetch>().mockRejectedValue(new DOMException(secret, 'TimeoutError')), message: 'Verifier transport timed out.' },
+    { send: vi.fn<typeof fetch>().mockRejectedValue(new Error(secret)), message: 'Verifier transport failed.' },
+    { send: vi.fn<typeof fetch>().mockResolvedValue(new Response(secret)), message: 'Verifier response malformed.' },
+    { send: vi.fn<typeof fetch>().mockResolvedValue(Response.json({ kind: 'verified', result: { ...result, frames: [] } })), message: 'Verifier response validation failed.' },
+  ]
+  for (const scenario of scenarios) {
+    const client = new RemoteVerifier(config, scenario.send)
+    const error = await client.verify(input).catch((failure: unknown) => failure)
+    expect(error).toMatchObject({ status: 503, message: 'Race verification temporarily unavailable.' })
+    const details = backendExceptionDetails(error)
+    expect(details.causes?.[0]).toMatchObject({ message: scenario.message })
+    expect(details.causes?.[0]?.status).toBe(scenario.status)
+    expect(JSON.stringify(details)).not.toContain(secret)
+    await expect(client.verify(input)).rejects.toMatchObject({ cause: { message: 'Verifier circuit open.' } })
+  }
+  const unconfigured = new RemoteVerifier(() => { throw new Error(secret) }, vi.fn<typeof fetch>())
+  await expect(unconfigured.verify(input)).rejects.toMatchObject({ cause: { message: 'Verifier configuration invalid.' } })
 })
