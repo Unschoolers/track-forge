@@ -83,35 +83,55 @@ it('allows cancellation of a future override only with a confirmed release polic
   } finally { confirmation.mockRestore() }
 })
 
+function openRotationDialog(panel: HTMLElement): HTMLDialogElement {
+  const dialog = requireFixture(panel.querySelector('dialog'))
+  // jsdom does not implement the browser's modal top layer.
+  dialog.showModal = () => dialog.setAttribute('open', '')
+  dialog.close = () => dialog.removeAttribute('open')
+  requireFixture(panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize"]')).click()
+  return dialog
+}
+
 it('initializes the exact next automatic forecast only after explicit release confirmation', async () => {
   const initial = calendar()
   const releasePolicy = { github: '4031.1', play: '1250600' }
   const mutate = vi.fn()
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
-  try {
-    const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy }), () => true, vi.fn(), mutate)
-    await panel.refresh()
-    const action = panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize"]')
-    expect(action).not.toBeNull()
-    action?.click()
-    expect(mutate).not.toHaveBeenCalled()
-    action?.click()
-    expect(mutate).toHaveBeenCalledWith({ action: 'initialize-automatic', week: week + 7,
-      confirmed: initial.slots[1]?.configuration.revision, releasePolicy, releaseVerified: true })
-  } finally { confirmation.mockRestore() }
+  const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy }), () => true, vi.fn(), mutate)
+  await panel.refresh()
+  const action = requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize"]'))
+  expect(action.classList.contains('button-danger')).toBe(true)
+  expect(panel.element.querySelector('details.admin-calendar-operations')?.hasAttribute('open')).toBe(false)
+  const dialog = openRotationDialog(panel.element)
+  expect(dialog.open).toBe(true)
+  expect(dialog.textContent).toContain('4031.1')
+  expect(dialog.textContent).toContain('1250600')
+  expect(mutate).not.toHaveBeenCalled()
+  requireFixture(dialog.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize-back"]')).click()
+  expect(dialog.open).toBe(false)
+  expect(mutate).not.toHaveBeenCalled()
+  action.click()
+  const confirm = requireFixture(dialog.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize-confirm"]'))
+  confirm.click()
+  confirm.click()
+  expect(mutate).toHaveBeenCalledTimes(1)
+  expect(mutate).toHaveBeenCalledWith({ action: 'initialize-automatic', week: week + 7,
+    confirmed: initial.slots[1]?.configuration.revision, releasePolicy, releaseVerified: true })
 })
 
-it('offers automatic initialization with an unreleased Play channel', async () => {
+it('offers automatic initialization with an unreleased Play channel and rejects a stale dialog', async () => {
   const initial = calendar()
   const releasePolicy = { github: '4040.1', play: null }
   const mutate = vi.fn()
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
-  try {
-    const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy }), () => true, vi.fn(), mutate)
-    await panel.refresh()
-    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize"]')?.click()
-    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ action: 'initialize-automatic', releasePolicy, releaseVerified: true }))
-  } finally { confirmation.mockRestore() }
+  const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy }), () => true, vi.fn(), mutate)
+  await panel.refresh()
+  const stale = openRotationDialog(panel.element)
+  expect(stale.textContent).toContain('Google Play not released')
+  await panel.refresh()
+  requireFixture(stale.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize-confirm"]')).click()
+  expect(mutate).not.toHaveBeenCalled()
+  const dialog = openRotationDialog(panel.element)
+  requireFixture(dialog.querySelector<HTMLButtonElement>('[data-action="admin-cup-initialize-confirm"]')).click()
+  expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ action: 'initialize-automatic', releasePolicy, releaseVerified: true }))
 })
 
 it('reviews the actual next Cup and confirms exactly its revisions before advancing', async () => {
