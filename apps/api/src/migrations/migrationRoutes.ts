@@ -4,6 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext, HttpFunctionOptions } from '@azure/functions'
 import { HttpError, readBody, response } from '../http/http.js'
 import { migrationFailure } from './migrationDiagnostics.js'
+import { createMigrationExecution, validateBatchReport, validateMigrationPlan } from './migrationExecution.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../admin/adminIdentity.js'
 import { futureCupReset } from './futureCupReset.js'
@@ -40,9 +41,8 @@ export async function databaseMigrationHandler(request: HttpRequest, context: In
 
 async function executeMigration(request: HttpRequest, context: InvocationContext,
   registry: ReadonlyMap<string, DatabaseMigration>, origin?: string) {
-  const started = Date.now()
-  let phase = 'validate-request'
-  const advance = (name: string) => { phase = name }
+  const execution = createMigrationExecution(context.invocationId)
+  const { advance } = execution
   try {
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const input = parseMigrationInput(await readBody(request, 1024))
@@ -55,20 +55,24 @@ async function executeMigration(request: HttpRequest, context: InvocationContext
     const plan = await migration.plan(input.after, advance)
     if (!plan) {
       if (input.mode === 'apply') throw new HttpError(HTTP_STATUS.conflict, 'Migration scope changed; rerun the dry run.')
-      return response(HTTP_STATUS.ok, { done: true }, origin)
+      return response(HTTP_STATUS.ok, { done: true, execution: execution.snapshot() }, origin)
     }
     advance('validate-plan')
+    validateMigrationPlan(plan)
     const approved = digest(JSON.stringify([id, input.after ?? null, plan]))
     if (input.mode === 'dry-run') return response(HTTP_STATUS.ok, { done: false, next: plan.next, digest: approved,
-      operations: plan.operations, counts: plan.counts, ...(plan.diagnostics ? { diagnostics: plan.diagnostics } : {}) }, origin)
+      operations: plan.operations, counts: plan.counts, outcome: plan.outcome, diagnostics: plan.diagnostics, execution: execution.snapshot() }, origin)
     if (approved !== input.digest || plan.operations === 0) throw new HttpError(HTTP_STATUS.conflict, 'Migration plan changed; rerun the dry run.')
     advance('apply-batch')
     const applied = await migration.apply(plan, advance)
-    return response(HTTP_STATUS.ok, { done: false, next: plan.next, ...applied }, origin)
+    validateBatchReport(applied)
+    return response(HTTP_STATUS.ok, { done: false, next: plan.next, applied: applied.applied, counts: applied.counts,
+      diagnostics: applied.diagnostics, execution: execution.snapshot() }, origin)
   } catch (error) {
-    const diagnostic = migrationFailure(error, phase, context.invocationId, Date.now() - started)
+    const trace = execution.snapshot()
+    const diagnostic = migrationFailure(error, trace.phase, context.invocationId, trace.elapsedMs)
     context.error('Database migration stopped', backendExceptionRecord({ ...diagnostic, ...backendExceptionDetails(error) }))
-    return response(error instanceof HttpError ? error.status : 503, { error: diagnostic.reason, diagnostic }, origin)
+    return response(error instanceof HttpError ? error.status : 503, { error: diagnostic.reason, diagnostic, execution: trace }, origin)
   }
 }
 

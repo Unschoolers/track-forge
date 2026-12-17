@@ -86,7 +86,7 @@ it('plans one partition, binds exact ETags and creates rollback evidence atomica
   expect(plan).toMatchObject({ next: partition, operations: 3, counts: { eligibleDocuments: 3, blockedWeeks: 0 } })
   expect(await migration.plan(skipped.next, phase)).toEqual(plan)
   expect(batch).not.toHaveBeenCalled()
-  expect(await migration.apply(plan, phase)).toEqual({ applied: 3, counts: { deletedDocuments: 3, rollbackReceipts: 1 } })
+  expect(await migration.apply(plan, phase)).toEqual({ applied: 3, counts: { deletedDocuments: 3, rollbackReceipts: 1 }, diagnostics: { week: first, rollbackReceiptCreated: true } })
   expect(batch).toHaveBeenCalledTimes(1)
   const receipt = requireFixture(partitions.get(partition)?.[0])
   expect(receipt).toMatchObject({ id: RESET_RECEIPT_ID, documents: [lifecycle(), manifest(), revision()] })

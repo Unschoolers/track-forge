@@ -261,11 +261,15 @@ async function invalidateSession(message: string): Promise<void> {
     googleSlot.hidden = true
   }
 }
-async function decodeAdminResponse(response: Response): Promise<unknown> {
+async function decodeAdminResponse(response: Response, route: string): Promise<unknown> {
   if (response.status === 401 || response.status === 403) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
   if (response.status === 204) return undefined
-  const result = await response.json() as { error?: string }
-  if (!response.ok) throw new Error(result.error ?? 'Request failed.')
+  const result = await response.json() as { error?: string; diagnostic?: unknown; execution?: unknown }
+  if (!response.ok) {
+    const error = new Error(result.error ?? 'Request failed.')
+    if (route.startsWith('migrations/')) Object.assign(error, { migrationReport: { status: response.status, diagnostic: result.diagnostic, execution: result.execution } })
+    throw error
+  }
   return result
 }
 
@@ -281,7 +285,7 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
       credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
     })
     if (session !== epoch) throw new Error('Account changed.')
-    return await decodeAdminResponse(response)
+    return await decodeAdminResponse(response, route)
   } catch (error) {
     if (session === epoch && error instanceof AdminSessionError && (error.status === 401 || error.status === 403)) {
       await invalidateSession(error.message)
