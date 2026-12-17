@@ -3,10 +3,10 @@ import { expect, it, vi } from 'vitest'
 import { appendVerifiedCupActions } from '@/ui/modals/verifiedCupActions'
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
 
-function fixture(status: OfficialAttempt['status'] | null) {
+function fixture(status: OfficialAttempt['status'] | null, remainingRestarts = 3) {
   const frame = { body: document.createElement('div'), footer: document.createElement('div') }
   const attempt: OfficialAttempt | null = status === null ? null : { attemptId: '11111111-1111-4111-8111-111111111111',
-    physicsVersion: 'a'.repeat(64), status, roundTimesMs: [], remainingSessions: 10, session: undefined }
+    physicsVersion: 'a'.repeat(64), status, roundTimesMs: [], remainingSessions: 10, remainingRestarts, roundRestartRequired: status === 'issued', session: undefined }
   const actions = { enabled: true, rounds: 3, read: vi.fn(async () => attempt), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn() }
   appendVerifiedCupActions(frame, actions)
   const find = (action: string) => frame.footer.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
@@ -34,4 +34,10 @@ it('requires an explicit in-menu confirmation before abandoning an attempt', asy
   find('abandon-verified-cup')?.click()
   find('confirm-abandon-verified-cup')?.click()
   expect(actions.abandon).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111')
+})
+
+it('shows zero remaining restarts and disables a replacement round', async () => {
+  const { find, frame } = fixture('issued', 0)
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')?.disabled).toBe(true))
+  expect(frame.body.textContent).toContain('0/3 restarts remaining')
 })
