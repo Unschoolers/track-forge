@@ -15,7 +15,7 @@ import { observeAdmittedProof, proofChange, type PartitionProofRef } from './cup
 import { commitParticipant, cupConflict, observeParticipant, participantWrite, partitionSelection, readPartitionProof, PARTITION_RETRIES, type ParticipantContext } from './cupPartitionParticipant.js'
 import type { CupWrite } from './cupPartitionRepository.js'
 
-interface CompletionIntent {
+export interface CompletionIntent {
   readonly id: string
   readonly kind: 'cup-completion-intent'
   readonly ttl: -1
@@ -25,7 +25,7 @@ interface CompletionIntent {
   readonly projectionId: string
 }
 
-function completionId(ref: OrderedAttemptRef) {
+export function completionId(ref: OrderedAttemptRef) {
   return digest(JSON.stringify(['cup-completion-intent-v1', ref.week, ref.userId]))
 }
 
