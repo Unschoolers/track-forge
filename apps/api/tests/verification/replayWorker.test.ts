@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { ReplayWorkerPool, type ReplayWorkerRequest, type VerifiedProof } from '../../src/verification/replayWorker.js'
 import { MAX_REPLAY_BYTES } from '../../src/verification/replayContract.js'
 import { digest } from '../../src/tracks/trackBackup.js'
@@ -43,6 +43,13 @@ it('runs the actual packaged verifier in an isolated worker and returns its auth
   const raw = JSON.stringify({ version: 1, sessionId: issued.sessionId, controls: [[simulated.ticks, 0, 1, 0, 0]] })
   const pool = new CompiledPool()
   const input = { ...request, session: issued, raw }
+  const composition = new URL('../../dist/apps/api/src/verification/raceVerifier.js', import.meta.url).href
+  const { raceVerifier } = await import(composition)
+  vi.stubEnv('TRACKFORGE_VERIFIER_URL', '')
+  vi.stubEnv('TRACKFORGE_VERIFIER_KEY', '')
+  try {
+    expect(await raceVerifier.verify(input)).toEqual(await verifyRaceProof(issued, '111', track, raw, input.receivedAt))
+  } finally { vi.unstubAllEnvs() }
   expect(await pool.verify(input)).toEqual(await verifyRaceProof(issued, '111', track, raw, input.receivedAt))
   // A rejected proof must not leak state into the next legitimate job.
   const invalid = JSON.stringify({ version: 1, sessionId: issued.sessionId, controls: [[1, 0, 0, 0, 0]] })
