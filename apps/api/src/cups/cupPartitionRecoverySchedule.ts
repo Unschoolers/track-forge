@@ -9,6 +9,7 @@ import { readPartitionedCupGate } from './cupPartitionSchedule.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import { CupFinalizingError } from './cupEffectiveSchedule.js'
 import { finalizePartitionedCup, recoverPartitionedCup } from './cupPartitionClosure.js'
+import { recoverPartitionedHandoff } from './cupPartitionHandoff.js'
 
 const CLOSED_WEEK_BUDGET = 2
 type FailureReporter = (week: number, error: unknown) => void
@@ -19,7 +20,7 @@ async function olderPage(config: ApiConfig, active: number, checked: boolean, li
   const order = checked ? 'IS_DEFINED(c.recoveryCheckedAt) ORDER BY c.recoveryCheckedAt ASC' :
     'NOT IS_DEFINED(c.recoveryCheckedAt) ORDER BY c.state.week ASC'
   const result = await withCosmosRetry(() => cosmosContainer(config, 'cups').items.query<number>({
-    query: `SELECT TOP ${limit} VALUE c.state.week FROM c WHERE c.id = @gate AND c.kind = @kind AND c.state.week >= @epoch AND c.state.week < @active AND NOT IS_DEFINED(c.state.finalization.frozenTimes) AND NOT IS_DEFINED(c.state.committed.frozenTimes) AND ${order}`,
+    query: `SELECT TOP ${limit} VALUE c.state.week FROM c WHERE c.id = @gate AND c.kind = @kind AND c.state.week >= @epoch AND c.state.week < @active AND ((NOT IS_DEFINED(c.state.finalization.frozenTimes) AND NOT IS_DEFINED(c.state.committed.frozenTimes)) OR (IS_DEFINED(c.outgoingHandoff) AND NOT IS_DEFINED(c.handoffAcknowledged))) AND ${order}`,
     parameters: [{ name: '@gate', value: 'lifecycle-v1' }, { name: '@kind', value: 'weekly-cup-lifecycle' },
       { name: '@epoch', value: FIRST_PARTITIONED_CUP_WEEK }, { name: '@active', value: active }],
   }, { maxItemCount: limit }).fetchAll())
@@ -62,7 +63,8 @@ async function markChecked(config: ApiConfig, week: number, now: number) {
   const gate = await readPartitionedCupGate(repository, week)
   if (!gate) throw new Error('Partitioned Cup recovery gate disappeared.')
   const { document, etag } = gate
-  if (document.state.finalization?.frozenTimes !== undefined || document.state.committed?.frozenTimes !== undefined) return
+  const frozen = document.state.finalization?.frozenTimes !== undefined || document.state.committed?.frozenTimes !== undefined
+  if (frozen && (!document.outgoingHandoff || document.handoffAcknowledged)) return
   const recoveryCheckedAt = Math.max(now, (document.recoveryCheckedAt ?? 0) + 1)
   // A definitive CAS conflict leaves discovery eligible for the next pass.
   // The marker certifies neither closure nor the absence of outstanding work.
@@ -71,6 +73,8 @@ async function markChecked(config: ApiConfig, week: number, now: number) {
 }
 
 async function maintainWeek(config: ApiConfig, week: number, active: number, clock: () => number, report: FailureReporter) {
+  try { await recoverPartitionedHandoff(config, week) }
+  catch (error) { report(week, error) }
   try { await recoverWeek(config, week, clock, week !== active) }
   catch (error) { report(week, error) }
   if (week === active) return
