@@ -14,6 +14,7 @@ import type { CarId } from '../../../src/domain/carId.js'
 import { resolveFeaturedPaintCar } from './cups/featuredPaintResolution.js'
 import { claimDriverLevel } from './progression/driverProgressRepository.js'
 import { progressionHistory } from './progression/progressionHistory.js'
+import { readOutfitHistory } from './progression/outfitHistory.js'
 import './account/accountDeletionRoutes.js'
 import { accountDeletionEnabled } from './account/accountDeletionStore.js'
 import './auth/deviceSessionRoutes.js'
@@ -135,7 +136,8 @@ export function handler(action: Action) {
         return response(HTTP_STATUS.ok, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
       if (action === 'progression-history') {
-        return response(HTTP_STATUS.ok, progressionHistory(await readProgress(config, userId)), origin)
+        const progress = await readProgress(config, userId)
+        return response(HTTP_STATUS.ok, progressionHistory(progress, await readOutfitHistory(config, progress)), origin)
       }
       const featured = await resolveFeaturedPaintCar(config, now)
       const { progress, transaction } = await resolveProgress(action, request, config, userId, { now, featured })
