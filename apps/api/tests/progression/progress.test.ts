@@ -2,7 +2,7 @@ import { PODIUM_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLead
 import { awardOutfit, type RacerCardAward } from '../../../../src/domain/progression/racerCards.js';
 import { describe, expect, it } from "vitest";
 import { createPaintInventory } from "../../../../src/domain/progression/carPaint.js";
-import { grantVintageSkin, createProgress, grantRacerCard, acknowledgeRacerCard, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "../../src/progression/progress.js";
+import { grantVehicleSkin, grantVintageSkin, createProgress, grantRacerCard, acknowledgeRacerCard, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "../../src/progression/progress.js";
 
 const now = Date.UTC(2026, 10, 29, 12);
 describe("Track Forge cloud progression", () => {
@@ -132,4 +132,19 @@ it('consolidates old podium ownership into Legendary without inventing card hist
   expect(result.racerCards).toBeUndefined()
   expect(equipOutfit(old, { car: 'blue', outfitId: 'blue:s1-legendary' }).equippedOutfits?.blue).toBe('blue:s1-legendary')
   expect(() => equipOutfit(old, { car: 'red', outfitId: 'red:s1-legendary' })).toThrow('not owned')
+})
+
+it('grants the Monster Truck once, independently of Vintage, and requires ownership to equip', () => {
+  const initial = createProgress('truck-owner', Date.now())
+  const equip = { car: 'green', outfitId: 'green:monster-truck' }
+  expect(() => equipOutfit(initial, equip)).toThrow()
+  const owned = grantVehicleSkin(grantVintageSkin(initial), 'green:monster-truck')
+  expect(owned.monsterTruckSkin).toBe('owned')
+  expect(grantVehicleSkin(owned, 'green:monster-truck')).toBe(owned)
+  expect(() => equipOutfit(owned, { ...equip, car: 'yellow' })).toThrow()
+  const equipped = equipOutfit(owned, equip)
+  expect(publicProgress(equipped).monsterTruckSkin).toBe('equipped')
+  expect(equipped.vintageSkin).toBe('owned')
+  expect(grantVehicleSkin(equipped, 'green:monster-truck')).toBe(equipped)
+  expect(equipOutfit(equipped, { car: 'green', outfitId: 'green:stock-vehicle' }).monsterTruckSkin).toBe('owned')
 })
