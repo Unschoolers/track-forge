@@ -33,6 +33,7 @@ export interface OrderedCupAttempt {
   readonly session?: RaceProofSession
   readonly pendingJobId?: string
   readonly retired?: true
+  readonly retirementComplete?: true
 }
 export interface OrderedAttemptRef { readonly userId: string; readonly week: number }
 
@@ -88,12 +89,17 @@ function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
     s.trackId === digest(JSON.stringify(['weekly-cup-course', round.courseId])) &&
     (row.pendingJobId === undefined || row.pendingJobId === cupProofJobId(row.userId, s.sessionId))
 }
+function validRetirement(row: OrderedCupAttempt): boolean {
+  return (row.retired === undefined || row.retired === true) &&
+    (row.retirementComplete === undefined || row.retirementComplete === true && row.retired === true)
+}
+
 export function assertOrderedCupAttempt(row: OrderedCupAttempt, ref: OrderedAttemptRef): void {
   if (row.id !== orderedCupAttemptId(ref.week) || row.kind !== KIND || row.schemaVersion !== 1 ||
       row.ttl !== -1 || row.userId !== ref.userId || !validAttemptIdentity(row.attempt, ref) ||
       !validRounds(row.attempt) || !Number.isSafeInteger(row.issuedCount) ||
       row.issuedCount < 0 || row.issuedCount > MAX_OFFICIAL_CUP_SESSIONS ||
-      (row.retired !== undefined && row.retired !== true) || !validReceipts(row) || !validSession(row)) throw new Error('Invalid stored official Cup attempt.')
+      !validRetirement(row) || !validReceipts(row) || !validSession(row)) throw new Error('Invalid stored official Cup attempt.')
 }
 
 function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conflict, message) }
