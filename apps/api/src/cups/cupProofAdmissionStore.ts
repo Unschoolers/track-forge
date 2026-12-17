@@ -1,5 +1,6 @@
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
@@ -101,9 +102,10 @@ export async function readCupProofAdmission(config: ApiConfig, ref: CupProofJobR
 
 export async function readStoredProof(config: ApiConfig, ref: CupProofJobRef): Promise<StoredProofJob | undefined> {
   if (!/^[0-9]{1,128}$/.test(ref.userId) || !isDigest(ref.jobId)) throw new Error('Invalid Cup proof job address.')
+  const options = await authorityReadOptions(config, 'players', ref.userId)
   try {
     const response = await withCosmosRetry(() => cosmosContainer(config, 'players').item(ref.jobId, ref.userId)
-      .read<CupProofAdmissionJob & { _etag: string }>({ consistencyLevel: 'Strong' }))
+      .read<CupProofAdmissionJob & { _etag: string }>({ ...options }))
     if (response.statusCode === 404 && response.resource === undefined) return
     const job = response.resource
     if (!job?._etag) throw new Error('Missing Cup proof job resource or ETag.')
