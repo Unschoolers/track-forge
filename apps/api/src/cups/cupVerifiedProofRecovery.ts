@@ -2,7 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { sameCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
-import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
+import { abandonOfficialCupAttempt, retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { hasVerifiedScoring, projectCompletedVerifiedAttempt } from './cupVerifiedScoreProjection.js'
 import { cupVerificationAvailable } from './cupProofVerification.js'
 import { commitOrderedCupOutcome, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
@@ -23,7 +23,7 @@ async function recoverableJob(config: ApiConfig, week: number, proof: CupProofRe
   if (!job || job.week !== week || !sameCupProofReservation(cupProofReservation(job), proof))
     throw new Error('Admitted Cup proof recovery identity is missing or changed.')
   const attempt = (await readOrderedCupAttempt(config, { userId: job.userId, week }))?.row
-  if (attempt?.retired || job.resolution || cupVerificationAvailable(job.verification, now)) return job
+  if (attempt?.retired || attempt?.abandoning || job.resolution || cupVerificationAvailable(job.verification, now)) return job
   if (job.verification?.kind !== 'verified') return
   if (!attempt || attempt.attempt.id !== job.session.setup.cup?.attemptId)
     throw new Error('Verified Cup attempt is missing or changed.')
@@ -42,11 +42,16 @@ async function recoverJob(config: ApiConfig, job: CupProofAdmissionJob, processo
     await retireOfficialCupAttempt(config, attemptRef)
     return
   }
+  if (attempt?.abandoning) {
+    await abandonOfficialCupAttempt(config, attemptRef, attempt.attempt.id)
+    return
+  }
   const ref = { userId: job.userId, jobId: job.id }
   const outcome = await processor.process(ref)
   if (!outcome.resolution && outcome.verification?.kind !== 'verified') return
   const updated = await commitOrderedCupOutcome(config, ref)
   if (updated.retired) await retireOfficialCupAttempt(config, attemptRef)
+  else if (updated.abandoning) await abandonOfficialCupAttempt(config, attemptRef, updated.attempt.id)
   else await projectCompletedVerifiedAttempt(config, updated)
 }
 
