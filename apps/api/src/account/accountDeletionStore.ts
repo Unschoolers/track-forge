@@ -1,7 +1,9 @@
+import type { OperationInput } from '@azure/cosmos'
+import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-import { isConflictError, isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { DELETION_FENCE_MS, DELETION_GRACE_MS, deletionJobId } from './accountDeletionContract.js'
 import { HttpError } from '../http/http.js'
 import { type DeletionCheckpoint, validDeletionCheckpoint } from './accountDeletionCheckpoint.js'
@@ -22,29 +24,57 @@ function valid(job: Job, userId = job.userId): boolean {
     (job.checkpoint === undefined || validDeletionCheckpoint(job.checkpoint))
 }
 
-export async function requireAccountNotDeleting(config: ApiConfig, userId: string) {
-  if (!accountDeletionEnabled()) return
+async function readDeletionJob(config: ApiConfig, userId: string): Promise<Job | undefined> {
   try {
-    const row = (await withCosmosRetry(() => jobItem(config, userId).read<Job>())).resource
-    if (row) {
-      if (!valid(row, userId)) throw new Error('Invalid account deletion job.')
-      throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted. Sign out on this device.')
-    }
+    const row = (await withCosmosRetry(() => jobItem(config, userId).read<Job>({ consistencyLevel: 'Strong' }))).resource
+    if (!row) return
+    if (!valid(row, userId)) throw new Error('Invalid account deletion job.')
+    return row
   } catch (error) {
     if (!isNotFoundError(error)) throw error
   }
 }
 
-/** Persist the job before acknowledging it. No credentials or email addresses are retained. */
+export async function requireAccountNotDeleting(config: ApiConfig, userId: string) {
+  if (!accountDeletionEnabled()) return
+  if (await readDeletionJob(config, userId))
+    throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted. Sign out on this device.')
+}
+
+async function progressDeletionFence(config: ApiConfig, userId: string, now: number): Promise<OperationInput | undefined> {
+  try {
+    const item = cosmosContainer(config, 'players').item('progress', userId)
+    const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; _etag?: string }>({ consistencyLevel: 'Strong' }))
+    if (!resource) return
+    if (resource.id !== 'progress' || resource.userId !== userId || !resource._etag)
+      throw new Error('Invalid account progress fence.')
+    return { operationType: 'Patch', id: 'progress', ifMatch: resource._etag, resourceBody: {
+      condition: `FROM c WHERE c._etag = ${JSON.stringify(resource._etag)}`,
+      operations: [{ op: 'set', path: '/accountDeletionRequestedAt', value: now }],
+    } }
+  } catch (error) {
+    if (!isNotFoundError(error)) throw error
+  }
+}
+
+/** Persist the deletion marker and invalidate any previously observed progress
+ * ETag together. Initial Cup issuance requires that exact originating ETag. */
 export async function requestAccountDeletion(config: ApiConfig, userId: string, now = Date.now()) {
   if (!/^[0-9]{1,128}$/.test(userId)) throw new Error('Invalid account owner.')
   const document: Job = { id: deletionJobId, userId, kind: 'account-deletion-job', purgeAfter: now + DELETION_GRACE_MS, releaseAfter: null, nextAttempt: now + DELETION_GRACE_MS, failures: 0 }
-  try { await withCosmosRetry(() => cosmosContainer(config, 'players').items.create(document)) }
-  catch (error) {
-    if (!isConflictError(error)) throw error
-    const existing = (await withCosmosRetry(() => jobItem(config, userId).read<Job>())).resource
-    if (!existing || !valid(existing, userId)) throw new Error('Account deletion already in an inconsistent state.')
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (await readDeletionJob(config, userId)) return
+    const guard = await progressDeletionFence(config, userId, now)
+    const operations: OperationInput[] = [{ operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(document)) }]
+    if (guard) operations.unshift(guard)
+    try {
+      if (await writePlayerOwnerBatch(config, userId, operations)) return
+    } catch (error) {
+      if (await readDeletionJob(config, userId)) return
+      throw error
+    }
   }
+  throw new HttpError(HTTP_STATUS.conflict, 'Account changed while requesting deletion. Retry.')
 }
 
 export async function readyAccountDeletions(config: ApiConfig, now: number) {
