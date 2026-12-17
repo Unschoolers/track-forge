@@ -40,7 +40,7 @@ function requireVerifiedIdentity(job: CupProofAdmissionJob, proof: VerifiedProof
     throw new Error('Verified Cup result differs from the admitted proof.')
 }
 
-function verifiedRound(job: CupProofAdmissionJob, proof: VerifiedProof, verificationMs: number) {
+export function verifiedRound(job: CupProofAdmissionJob, proof: VerifiedProof, verificationMs: number) {
   requireVerifiedIdentity(job, proof)
   const described = describeVerifiedRace(proof, job.receivedAt)
   const ghostDigest = described.record.ghostDigest
