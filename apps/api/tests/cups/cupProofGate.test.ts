@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { readVerifiedLeaderGhost } from '../../src/cups/cupVerifiedLeaderGhost.js'
 import { projectVerifiedCupScore } from '../../src/cups/cupVerifiedScoreProjection.js'
 import { abandonOfficialCupAttempt, eraseOfficialCupAttempt, retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
 import { UNRANKED_CUP_RETIREMENT, verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
@@ -140,6 +141,9 @@ beforeEach(() => {
           const params = Object.fromEntries(spec.parameters.map(param => [param.name, param.value]))
           if (params['@kind'] === 'official-cup-proof') return { resources: [...rows.values()].filter(row =>
             row.kind === 'official-cup-proof' && row.userId === params['@user'] && row.week === params['@week']).map(row => row.id) }
+          if (params['@kind'] === 'public-content-suspension') return { resources: [] }
+          if (params['@kind'] === 'casual-cup-best') return { resources: [...rows.values()].filter(row =>
+            row.kind === 'casual-cup-best' && row.car === params['@car']).sort((a, b) => Number(a.timeMs) - Number(b.timeMs)).slice(0, 1) }
           return standings()
         },
       }),
@@ -810,4 +814,27 @@ it('resolves a never-admitted staged tape after durable closure without counting
   expect(process).not.toHaveBeenCalled()
   expect((await readCupProofAdmission(config, { userId, jobId: cupProofJobId(userId, first.sessionId) }))?.resolution).toEqual({ kind: 'cancelled' })
   expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+})
+
+
+it('returns one pinned verified leader round without exposing owner proof identifiers and respects moderation', async () => {
+  const { final } = await completedVerifiedAttempt()
+  const published = await projectVerifiedCupScore(config, final)
+  const score = verifiedCupScoreAddress(userId, week)
+  const stored = rows.get(address('records', score.leaderboardId, score.id))
+  if (!stored) throw new Error('Missing verified leader fixture.')
+  const { moderated: _moderated, ...publicRecord } = stored
+  save('records', { ...publicRecord, name: 'Public racer' })
+  const selected = await readCupManifest(config, week, 'Strong')
+  if (!selected) throw new Error('Missing verified Cup manifest.')
+  const configuration = { source: 'published' as const, schemaVersion: 1 as const, snapshot: selected.snapshot, revision: selected.revision }
+  const input = { viewer: '222', configuration, roundIndex: 0, expectedProjectionId: published.projectionId }
+  const leader = await readVerifiedLeaderGhost(config, input)
+  expect(leader).toMatchObject({ name: 'Public racer', projectionId: published.projectionId, roundIndex: 0, timeMs: 200 })
+  expect(leader).not.toHaveProperty('userId')
+  expect(leader).not.toHaveProperty('jobId')
+  expect(JSON.parse(leader?.content ?? '{}')).toMatchObject({ time: 0.1 })
+  await expect(readVerifiedLeaderGhost(config, { ...input, expectedProjectionId: digest('other projection') })).rejects.toMatchObject({ status: 409 })
+  save('records', { ...publicRecord, moderated: true })
+  await expect(readVerifiedLeaderGhost(config, input)).resolves.toBeNull()
 })
