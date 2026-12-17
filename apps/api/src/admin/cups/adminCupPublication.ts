@@ -10,6 +10,8 @@ import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
 import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
+import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
+import { initializePartitionedCupSchedule } from '../../cups/cupPartitionSchedule.js'
 import { isDigest } from '../../tracks/trackBackup.js'
 import { HttpError } from '../../http/http.js'
 
@@ -35,6 +37,30 @@ async function assertStoredCourses(config: ApiConfig, ids: readonly string[], di
   }
 }
 
+async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: readonly string[]) {
+  const certification = await readDraftCertification(config, draft)
+  if (!certification.complete)
+    throw new HttpError(HTTP_STATUS.conflict, 'Server-certify every round of this exact draft first.')
+  await storeDraftCupCourses(config, draft)
+  await assertStoredCourses(config, ids, certification.courseDigests)
+}
+
+/** Dedicated publication service for Phase 3 wiring only. The existing owner
+ * route remains fenced until deletion, rewards and live Cosmos validation
+ * are complete. The selected manifest and gate commit together. */
+export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
+  const snapshot = snapshotFromDraft(draft)
+  if (!isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Only certified verified Cups may use dedicated storage.')
+  requireCupVerifiedRelease(body)
+  if (expectedRevision(body.expectedRevision) !== null || body.confirmed !== draft.id || body.revision !== cupSnapshotRevision(snapshot))
+    throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact future draft and configuration revision.')
+  await requireNaturalPublicationWindow(config, snapshot.week, clock())
+  await certifyDraftCourses(config, draft, snapshot.trackIds)
+  const now = clock()
+  const window = await requireNaturalPublicationWindow(config, snapshot.week, now)
+  return initializePartitionedCupSchedule(config, snapshot, window, clock())
+}
+
 /** Internal operation. The owner route must enforce compatible release
  * cutover before exposing this mutation. The manifest is the only commit point. */
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
@@ -50,11 +76,7 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
   if (body.confirmed !== draft.id || body.revision !== revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact validated draft and configuration revision.')
   await assertTarget(config, snapshot, expected, clock())
-  const certification = await readDraftCertification(config, draft)
-  if (!certification.complete)
-    throw new HttpError(HTTP_STATUS.conflict, 'Server-certify every round of this exact draft first.')
-  await storeDraftCupCourses(config, draft)
-  await assertStoredCourses(config, snapshot.trackIds, certification.courseDigests)
+  await certifyDraftCourses(config, draft, snapshot.trackIds)
   const now = clock()
   await assertTarget(config, snapshot, expected, now)
   if (isVerifiedCup(snapshot)) return publishCertifiedVerifiedManifest(config, snapshot, expected, now, body)

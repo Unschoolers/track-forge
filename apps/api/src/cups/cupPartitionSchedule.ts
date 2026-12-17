@@ -7,6 +7,7 @@ import { cupPartitionId } from './cupStorageLocation.js'
 import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
 import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest } from './cupManifestRecord.js'
 import { isDigest } from '../tracks/trackBackup.js'
+import { decodeCupHandoff, sameCupHandoff, type CupHandoff } from './cupHandoffIdentity.js'
 
 const GATE_ID = 'lifecycle-v1'
 const GATE_KIND = 'weekly-cup-lifecycle'
@@ -22,6 +23,9 @@ interface PartitionGate {
   readonly effectiveWindow: CupEffectiveWindow
   readonly state: CupLifecycle
   readonly recoveryCheckedAt?: number
+  readonly outgoingHandoff?: CupHandoff
+  readonly incomingHandoff?: CupHandoff
+  readonly handoffAcknowledged?: true
 }
 
 export interface ObservedCupGate {
@@ -35,6 +39,21 @@ function validWindow(window: CupEffectiveWindow): boolean {
     window.startsAt > 0 && window.startsAt < window.endsAt
 }
 
+function handoffMetadata(raw: PartitionGate, week: number) {
+  const outgoing = decodeCupHandoff(raw.outgoingHandoff)
+  const incoming = decodeCupHandoff(raw.incomingHandoff)
+  if (raw.outgoingHandoff !== undefined && (!outgoing || outgoing.week !== week ||
+      outgoing.revision !== raw.revision || outgoing.cutoff !== raw.effectiveWindow.endsAt))
+    throw new Error('Invalid outgoing Cup handoff.')
+  if (raw.incomingHandoff !== undefined && (!incoming || incoming.week + 7 !== week ||
+      incoming.nextRevision !== raw.revision || incoming.cutoff !== raw.effectiveWindow.startsAt))
+    throw new Error('Invalid incoming Cup handoff.')
+  if (raw.handoffAcknowledged !== undefined && (raw.handoffAcknowledged !== true || !outgoing))
+    throw new Error('Invalid Cup handoff acknowledgement.')
+  return { ...(outgoing ? { outgoingHandoff: outgoing } : {}), ...(incoming ? { incomingHandoff: incoming } : {}),
+    ...(raw.handoffAcknowledged ? { handoffAcknowledged: true as const } : {}) }
+}
+
 function validateGate(raw: PartitionGate, week: number): PartitionGate {
   const state = decodeCupLifecycle(raw.state)
   const recoveryCheckedAt = raw.recoveryCheckedAt
@@ -44,7 +63,7 @@ function validateGate(raw: PartitionGate, week: number): PartitionGate {
       !isDigest(raw.revision) || !validWindow(raw.effectiveWindow) || !state || state.week !== week)
     throw new Error('Invalid partitioned Cup gate.')
   return { cupId: raw.cupId, id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
-    effectiveWindow: raw.effectiveWindow, state, ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
+    effectiveWindow: raw.effectiveWindow, state, ...handoffMetadata(raw, week), ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
 }
 
 export async function readPartitionedCupGate(repository: CupRepository, week: number, sessionToken?: string): Promise<ObservedCupGate | undefined> {
@@ -95,6 +114,26 @@ export function commitPartitionedCupMutation(repository: CupRepository, observed
   if (writes.some(write => protectedIdentity(write.kind === 'delete' || write.kind === 'patch' ? write.id : write.document.id)))
     throw new Error('Participant transaction cannot modify Cup selection or gate.')
   return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }, ...writes])
+}
+
+type CalendarChange = Partial<Pick<PartitionGate, 'effectiveWindow' | 'outgoingHandoff' | 'incomingHandoff' | 'handoffAcknowledged'>>
+
+/** Calendar edits share the same gate CAS as proof admission. Authorization
+ * is irreversible; later participant/closure writes retain both handoffs. */
+export function commitPartitionedCalendarChange(repository: CupRepository, observed: ObservedCupGate, change: CalendarChange) {
+  const previous = observed.document
+  const next = validateGate({ ...previous, ...change }, previous.state.week)
+  if ((previous.outgoingHandoff && !sameCupHandoff(next.outgoingHandoff, previous.outgoingHandoff)) ||
+      (previous.incomingHandoff && !sameCupHandoff(next.incomingHandoff, previous.incomingHandoff)) ||
+      (previous.handoffAcknowledged && !next.handoffAcknowledged))
+    throw new Error('Cannot revoke a committed Cup handoff.')
+  if (next.effectiveWindow.startsAt !== previous.effectiveWindow.startsAt &&
+      next.incomingHandoff?.originalEnd !== previous.effectiveWindow.startsAt)
+    throw new Error('Cup start change requires predecessor authorization.')
+  if (next.effectiveWindow.endsAt !== previous.effectiveWindow.endsAt &&
+      next.outgoingHandoff?.originalEnd !== previous.effectiveWindow.endsAt)
+    throw new Error('Cup cutoff change requires durable successor identity.')
+  return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }])
 }
 
 function selectionWindow(manifest: CupManifest, effectiveWindow: CupEffectiveWindow) {

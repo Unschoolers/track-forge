@@ -11,6 +11,10 @@ import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { newCupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
 
+vi.mock('../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/cups/cupPartitionCalendar.js')>(),
+  partitionedNaturalWeekAt: vi.fn(async () => undefined),
+}))
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupResolution.js', () => ({ resolveCupConfiguration: vi.fn() }))
 const config = {} as ApiConfig
