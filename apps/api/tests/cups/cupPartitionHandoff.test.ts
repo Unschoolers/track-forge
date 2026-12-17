@@ -61,7 +61,7 @@ function seed(week: number) {
     id: 'lifecycle-v1', kind: 'weekly-cup-lifecycle', schemaVersion: 1, ttl: -1, cupId: cupPartitionId(week),
     revision: manifest.revision, effectiveWindow: naturalPartitionedWindow(week), state: newCupLifecycle(week),
   }
-  partitions.set(week, new Map([
+  partitions.set(week, new Map<string, Row>([
     ['manifest', { ...manifest, _etag: String(++version) }],
     [document.id, { ...document, _etag: String(++version) }],
   ]))
