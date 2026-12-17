@@ -66,7 +66,8 @@ async function markChecked(config: ApiConfig, week: number, now: number) {
   const recoveryCheckedAt = Math.max(now, (document.recoveryCheckedAt ?? 0) + 1)
   // A definitive CAS conflict leaves discovery eligible for the next pass.
   // The marker certifies neither closure nor the absence of outstanding work.
-  await repository.commit([{ kind: 'replace', document: { ...document, recoveryCheckedAt }, etag }])
+  const next = { ...document, recoveryCheckedAt }
+  await repository.commit([{ kind: 'replace', document: next, etag }])
 }
 
 async function maintainWeek(config: ApiConfig, week: number, active: number, clock: () => number, report: FailureReporter) {
