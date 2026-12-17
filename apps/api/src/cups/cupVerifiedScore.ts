@@ -25,7 +25,7 @@ export interface VerifiedCupScore {
   readonly rankKey: number
 }
 
-function sameReceipt(left: CupRoundReceipt, right: CupRoundReceipt): boolean {
+export function sameCupRoundReceipt(left: CupRoundReceipt, right: CupRoundReceipt): boolean {
   return left.timeMicros === right.timeMicros && left.proofHash === right.proofHash &&
     left.ghostId === right.ghostId && left.ghostDigest === right.ghostDigest &&
     left.verificationMs === right.verificationMs
@@ -46,7 +46,7 @@ function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissionJob, 
 
 async function validateRound(config: ApiConfig, row: OrderedCupAttempt, entry: OrderedCupReceipt, index: number): Promise<void> {
   const job = await readCupProofAdmission(config, { userId: row.userId, jobId: entry.jobId })
-  if (job?.verification?.kind !== 'verified' || !sameReceipt(job.verification.receipt, entry.receipt))
+  if (job?.verification?.kind !== 'verified' || !sameCupRoundReceipt(job.verification.receipt, entry.receipt))
     throw new Error('Ordered Cup receipt is missing or changed.')
   assertRoundIdentity(row, job, index)
   if (index < row.receipts.length - 1 &&
