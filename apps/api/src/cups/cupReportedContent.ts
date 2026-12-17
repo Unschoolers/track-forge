@@ -25,7 +25,7 @@ function reportedBoard(address: Address): string {
 
 async function partitionContent(repository: CupRepository, address: Address, token: string, revision: string) {
   const observed = await repository.read<PartitionContent>(address.trackId, token)
-  if (!observed || observed.document.kind !== 'casual-cup-best') return
+  if (observed?.document.kind !== 'casual-cup-best') return
   if (observed.document.leaderboardId !== reportedBoard(address) || observed.document.revision !== revision)
     throw new Error('Reported Cup entry belongs to another selection.')
   return observed
