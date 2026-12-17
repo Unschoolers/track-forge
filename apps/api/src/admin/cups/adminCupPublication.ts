@@ -1,7 +1,7 @@
 import { isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
-import { weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
+import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
 import type { CupDraft } from './adminCupDrafts.js'
@@ -9,6 +9,7 @@ import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from '.
 import { readDraftCertification } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, publishCertifiedVerifiedManifest, readCupManifest, replaceOpenCupManifest, requireVerifiedCupStorage } from '../../cups/weeklyCupManifestStore.js'
+import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
 import { isDigest } from '../../tracks/trackBackup.js'
 import { HttpError } from '../../http/http.js'
 
@@ -38,6 +39,7 @@ async function assertStoredCourses(config: ApiConfig, ids: readonly string[], di
  * cutover before exposing this mutation. The manifest is the only commit point. */
 export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
+  requireLegacyCupCompetition(snapshot.week)
   if (isVerifiedCup(snapshot)) {
     requireCupVerifiedRelease(body)
     await requireVerifiedCupStorage(config, snapshot.week)
@@ -64,8 +66,9 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
  * selected revision. Never delete history or reopen a locked Cup. */
 export async function cancelScheduledCup(config: ApiConfig, body: Record<string, unknown>, clock = Date.now) {
   const { week, revision, confirmed } = body
-  if (typeof week !== 'number' || !isDigest(revision) || confirmed !== revision)
+  if (!isWeeklyCupId(week) || !isDigest(revision) || confirmed !== revision)
     throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the exact scheduled Cup revision.')
+  requireLegacyCupCompetition(week)
   const now = clock()
   const previous = await readCupManifest(config, week)
   if (!previous || previous.revision !== revision || isVerifiedCup(previous.snapshot) || previous.admission !== 'open' ||
