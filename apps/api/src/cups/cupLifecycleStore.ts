@@ -1,6 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/httpError.js'
@@ -29,9 +30,10 @@ export async function readCupLifecycle(config: ApiConfig, week: number, consiste
   newCupLifecycle(week) // Validate the partition before reading.
   const partition = cupWeekPartition(week)
   const item = cosmosContainer(config, 'inbox').item(ID, partition)
+  const options = consistencyLevel ? await authorityReadOptions(config, 'inbox', partition) : undefined
   let raw: (LifecycleRow & { _etag?: string }) | undefined
   try {
-    const result = await withCosmosRetry(() => item.read<LifecycleRow & { _etag?: string }>(consistencyLevel ? { consistencyLevel } : undefined))
+    const result = await withCosmosRetry(() => item.read<LifecycleRow & { _etag?: string }>(options))
     if (result.statusCode === 404 && result.resource === undefined) return
     raw = result.resource
   } catch (error) {
