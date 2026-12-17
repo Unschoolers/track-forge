@@ -49,3 +49,7 @@ The migration-specific planner and writer are retired after the owner's reported
 4. Restart the dry run from the beginning and confirm eligibleDocuments=0 and blockedWeeks=0 (the rollback receipt is not eligible). Preserve receipts until the owner confirms successful cutover; any restore requires a separately reviewed recovery procedure and must not reopen competitive legacy admission. The migration itself does not publish any Cup. Keep Red Fury certification intact and do not merge the superseded PR #1017.
 
 The final cutover evidence record retires `future-cup-reset-v1` automatically (HTTP 410 on plan or apply) after the operator confirms the final zero-count dry run and live rehearsal. Do not delete rollback receipts. Remove the now-unused implementation from deployment only after real retirement is confirmed.
+
+## Session-only Cup cutover
+
+The owner-approved direct publication no longer requires a rehearsal receipt. A dedicated selection retires the legacy future-reset apply path under the scheduling guard, as does an existing validated cutover receipt. This is a safety fence, not a claim that a production reset was applied or that all old data was removed. Preserve historical records and rollback evidence; only retire the implementation after an operator-confirmed final scan.
