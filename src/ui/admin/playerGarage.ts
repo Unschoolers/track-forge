@@ -1,8 +1,8 @@
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { isPaintColor, PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
-import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
-import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createUiSurface, element } from '@/ui/dom'
 import './playerGarage.css'
 import { playerRecord as record } from './playerData'
@@ -28,7 +28,8 @@ export function playerGarage(progress: Record<string, unknown>): HTMLElement {
     }
   }
   if (inventory) appendInventory(root, inventory)
-  appendSkin(root, progress.vintageSkin)
+  appendSkin(root, progress.vintageSkin, VINTAGE_SKIN_ID)
+  appendSkin(root, progress.monsterTruckSkin, MONSTER_TRUCK_SKIN_ID)
   if (!root.childElementCount) root.append(element('p', 'admin-muted', 'No garage data available.'))
   return root
 }
@@ -100,18 +101,18 @@ function carCard(car: CarId, paint: PlayerPaint, inventory: Record<string, unkno
   return card
 }
 
-function appendSkin(root: HTMLElement, value: unknown): void {
+function appendSkin(root: HTMLElement, value: unknown, id: VehicleSkinId): void {
   if (value !== 'owned' && value !== 'equipped') return
   const skin = createUiSurface('article', 'admin-player-garage__skin', 'dense')
-  skin.dataset.skinId = VINTAGE_SKIN_ID
+  skin.dataset.skinId = id
   const art = createUiSurface('div', 'admin-player-garage__art admin-player-garage__art--skin', 'artwork')
   const image = element('img', 'admin-player-garage__vehicle')
-  image.src = vehicleBitmapUrl('yellow', true)
-  image.alt = 'Vintage 1920 yellow car skin'
+  image.src = SEASONAL_VEHICLE_ART[id].url
+  image.alt = `${VEHICLE_SKINS[id].label} ${VEHICLE_SKINS[id].car} car skin`
   image.loading = 'lazy'
   art.append(image)
   const info = element('div')
-  info.append(element('p', 'admin-player-garage__eyebrow', 'VEHICLE SKIN'), element('h4', 'admin-player-garage__car-name', 'Vintage 1920'))
+  info.append(element('p', 'admin-player-garage__eyebrow', 'VEHICLE SKIN'), element('h4', 'admin-player-garage__car-name', VEHICLE_SKINS[id].label))
   info.append(element('span', 'admin-player-garage__tag', value === 'equipped' ? 'Equipped' : 'Owned'))
   skin.append(art, info)
   root.append(skin)
