@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
+import { serviceErrorDetails } from './serviceErrorDetails.js'
 import { conditionalBatchDelete } from './conditionalBatchDelete.js'
 import { isNotFoundError, isPreconditionFailedError } from './cosmosErrors.js'
 
@@ -100,16 +101,43 @@ async function conditionalProbeRemove(container: ReturnType<typeof cosmosContain
   }
 }
 
+export class ItemConnectivityFailure extends Error {
+  constructor(readonly container: string, readonly stage: string, readonly checks: Readonly<Record<string, unknown>>, cause?: unknown) {
+    super('Synthetic Cosmos item probe failed.', { cause })
+  }
+  diagnostics() {
+    return { container: this.container, stage: this.stage, checks: this.checks, ...serviceErrorDetails(this.cause) }
+  }
+}
+
+const probeFailureReasons = new Set([
+  'Synthetic batch accepted a stale delete ETag.', 'Synthetic batch rejected the current delete ETag.',
+  'Synthetic diagnostic item mismatch.', 'Synthetic batch deletion was not confirmed.',
+  'Synthetic diagnostic ETag did not change.', 'Synthetic conditional batch returned an unexpected status.',
+  'Synthetic diagnostic deletion was not confirmed.', 'Synthetic session probe ID mismatch.',
+])
+
+function probeFailureReason(error: unknown): string {
+  if (error instanceof AggregateError) return 'operationAndCleanupFailed'
+  if (error instanceof Error && probeFailureReasons.has(error.message)) return error.message
+  return 'inspectCosmosStatus'
+}
+
 export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
   for (const [name, partitionKey] of probeContainers()) {
     const container = cosmosContainer(config, name)
-    const { resource } = await container.read()
-    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== `/${partitionKey}` || (requiresItemTtl(name) && resource.defaultTtl !== -1)) {
-      throw new Error(`Unexpected Cosmos container configuration: ${name}`)
+    const resource = await container.read().then(result => result.resource, error => {
+      throw new ItemConnectivityFailure(name, 'readMetadata', {}, error)
+    })
+    const checks = {
+      containerMatches: resource?.id === name,
+      partitionKeyMatches: resource?.partitionKey?.paths?.length === 1 && resource.partitionKey.paths[0] === `/${partitionKey}`,
+      ttlMatches: !requiresItemTtl(name) || resource?.defaultTtl === -1,
+      actualTtl: resource?.defaultTtl ?? null,
+      indexingMatches: name !== 'cups' || validCupIndexing(resource?.indexingPolicy),
     }
-    if (name === 'cups' && !validCupIndexing(resource.indexingPolicy)) {
-      throw new Error('Unexpected Cosmos cups indexing policy: consistent automatic indexing required.')
-    }
+    if (!checks.containerMatches || !checks.partitionKeyMatches || !checks.ttlMatches || !checks.indexingMatches)
+      throw new ItemConnectivityFailure(name, 'validateMetadata', checks)
     const item = (id: string, userId: string) => container.item(partitionKey === 'id' ? userId : id, userId)
     const documentBody = (document: ProbeDocument) => ({ ...document, [partitionKey]: document.userId,
       ...(requiresItemTtl(name) ? { ttl: 600 } : {}) })
@@ -133,6 +161,6 @@ export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
       conditionalRemove: (id: string, userId: string, etag: string) => conditionalProbeRemove(container, id, userId, etag),
     } : {}),
       })
-    } catch (error) { throw new Error(`Cosmos item lifecycle failed for ${name}: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error }) }
+    } catch (error) { throw new ItemConnectivityFailure(name, 'itemLifecycle', { reason: probeFailureReason(error) }, error) }
   }
 }
