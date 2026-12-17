@@ -29,6 +29,7 @@ export interface OrderedCupAttempt {
   readonly userId: string
   readonly attempt: CupAttempt
   readonly issuedCount: number
+  readonly completedAttemptIds?: readonly string[]
   readonly receipts: readonly OrderedCupReceipt[]
   readonly session?: RaceProofSession
   readonly pendingJobId?: string
@@ -91,6 +92,17 @@ function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
     s.trackId === digest(JSON.stringify(['weekly-cup-course', round.courseId])) &&
     (row.pendingJobId === undefined || row.pendingJobId === cupProofJobId(row.userId, s.sessionId))
 }
+function validCompletedAttempts(row: OrderedCupAttempt): boolean {
+  const ids = row.completedAttemptIds
+  return ids === undefined || Array.isArray(ids) && ids.length <= row.issuedCount &&
+    ids.every(id => typeof id === 'string' && uuidPattern.test(id) && id !== row.attempt.id) &&
+    new Set(ids).size === ids.length
+}
+
+export function completedAttemptIncludes(row: OrderedCupAttempt, attemptId: string | undefined): boolean {
+  return attemptId !== undefined && (row.completedAttemptIds?.includes(attemptId) ?? false)
+}
+
 function validRetirement(row: OrderedCupAttempt): boolean {
   return (row.retired === undefined || row.retired === true) &&
     (row.retirementComplete === undefined || row.retirementComplete === true && row.retired === true) &&
@@ -103,7 +115,7 @@ export function assertOrderedCupAttempt(row: OrderedCupAttempt, ref: OrderedAtte
       row.ttl !== -1 || row.userId !== ref.userId || !validAttemptIdentity(row.attempt, ref) ||
       !validRounds(row.attempt) || !Number.isSafeInteger(row.issuedCount) ||
       row.issuedCount < 0 || row.issuedCount > MAX_OFFICIAL_CUP_SESSIONS ||
-      !validRetirement(row) || !validReceipts(row) || !validSession(row)) throw new Error('Invalid stored official Cup attempt.')
+      !validCompletedAttempts(row) || !validRetirement(row) || !validReceipts(row) || !validSession(row)) throw new Error('Invalid stored official Cup attempt.')
 }
 
 function conflict(message: string): never { throw new HttpError(HTTP_STATUS.conflict, message) }
