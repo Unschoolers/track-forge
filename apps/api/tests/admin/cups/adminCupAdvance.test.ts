@@ -8,13 +8,13 @@ import { executeEarlyCupAdvance } from '../../../src/admin/cups/adminCupAdvance.
 import { readCupLifecycle, commitCupLifecycleSnapshot } from '../../../src/cups/cupLifecycleStore.js'
 import { readCupManifest } from '../../../src/cups/weeklyCupManifestStore.js'
 import { requireCupAdvanceRelease } from '../../../src/cups/cupPublicationRelease.js'
-import { cosmosContainer } from '../../../src/infrastructure/cloudCosmos.js'
+import { cosmosAccountTopology, cosmosContainer } from '../../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 
 vi.mock('../../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn(), commitCupLifecycleSnapshot: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
 vi.mock('../../../src/cups/cupPublicationRelease.js', () => ({ requireCupAdvanceRelease: vi.fn() }))
-vi.mock('../../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn(), cosmosAccountTopology: vi.fn() }))
 const config = {} as ApiConfig
 const week = WEEKLY_CUP_START + 14
 const previous = historicalCupManifest(week)
@@ -28,6 +28,7 @@ let state = newCupLifecycle(week)
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(cosmosAccountTopology).mockResolvedValue({ consistency: 'Strong', singleRegion: true })
   state = newCupLifecycle(week)
   vi.mocked(readCupLifecycle).mockImplementation(async () => ({ state, etag: 'gate' }))
   vi.mocked(readCupManifest).mockImplementation(async (_config, id) => id === week + 7 ? next : undefined)
