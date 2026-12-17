@@ -58,7 +58,10 @@ async function observeAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promis
     const { repository, gate, participant } = await observeParticipant(config, ref)
     return { row: participant?.row, proofs: {
       read: async jobId => (await readPartitionProof(repository, ref, jobId, gate.sessionToken))?.job,
-      admitted: async job => Boolean(matchingCupProofWriter(gate.document.state, job)),
+      admitted: async job => {
+        if (!matchingCupProofWriter(gate.document.state, job)) throw new Error('Partitioned Cup proof is missing its admission.')
+        return true
+      },
     } }
   }
   return { row: (await readOrderedCupAttempt(config, ref))?.row, proofs: {
