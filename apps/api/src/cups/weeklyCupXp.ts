@@ -1,3 +1,4 @@
+import { MAX_HISTORY_CUPS } from '../../../../src/domain/progression/progressionHistory.js'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible, weeklyCupXpTotal } from '../../../../src/domain/progression/weeklyCupXp.js'
 import type { RacerCardAward } from '../../../../src/domain/progression/racerCards.js'
 import { emptyDriverProgress, preserveLegacyReactions } from '../progression/driverProgress.js'
@@ -5,7 +6,7 @@ import type { PlayerProgress } from '../progression/progress.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/httpError.js'
 
-const MAX_CUP_XP_RECEIPTS = 4096
+const MAX_CUP_XP_RECEIPTS = MAX_HISTORY_CUPS
 
 function validReceipt(key: string, value: unknown): boolean {
   const week = Number(key)
