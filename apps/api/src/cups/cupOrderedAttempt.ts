@@ -34,6 +34,8 @@ export interface OrderedCupAttempt {
   readonly pendingJobId?: string
   readonly retired?: true
   readonly retirementComplete?: true
+  readonly erasing?: true
+  readonly erasureComplete?: true
 }
 export interface OrderedAttemptRef { readonly userId: string; readonly week: number }
 
@@ -91,7 +93,9 @@ function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
 }
 function validRetirement(row: OrderedCupAttempt): boolean {
   return (row.retired === undefined || row.retired === true) &&
-    (row.retirementComplete === undefined || row.retirementComplete === true && row.retired === true)
+    (row.retirementComplete === undefined || row.retirementComplete === true && row.retired === true) &&
+    (row.erasing === undefined || row.erasing === true && row.retired === true) &&
+    (row.erasureComplete === undefined || row.erasureComplete === true && row.erasing === true && row.retirementComplete === true)
 }
 
 export function assertOrderedCupAttempt(row: OrderedCupAttempt, ref: OrderedAttemptRef): void {
