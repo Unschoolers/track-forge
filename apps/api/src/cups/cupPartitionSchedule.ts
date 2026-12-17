@@ -21,6 +21,7 @@ interface PartitionGate {
   readonly revision: string
   readonly effectiveWindow: CupEffectiveWindow
   readonly state: CupLifecycle
+  readonly recoveryCheckedAt?: number
 }
 
 export interface ObservedCupGate {
@@ -36,11 +37,14 @@ function validWindow(window: CupEffectiveWindow): boolean {
 
 function validateGate(raw: PartitionGate, week: number): PartitionGate {
   const state = decodeCupLifecycle(raw.state)
+  const recoveryCheckedAt = raw.recoveryCheckedAt
+  if (recoveryCheckedAt !== undefined && (!Number.isSafeInteger(recoveryCheckedAt) || recoveryCheckedAt < 0))
+    throw new Error('Invalid partitioned Cup recovery marker.')
   if (raw.cupId !== cupPartitionId(week) || raw.id !== GATE_ID || raw.kind !== GATE_KIND || raw.schemaVersion !== 1 || raw.ttl !== -1 ||
       !isDigest(raw.revision) || !validWindow(raw.effectiveWindow) || !state || state.week !== week)
     throw new Error('Invalid partitioned Cup gate.')
   return { cupId: raw.cupId, id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
-    effectiveWindow: raw.effectiveWindow, state }
+    effectiveWindow: raw.effectiveWindow, state, ...(recoveryCheckedAt === undefined ? {} : { recoveryCheckedAt }) }
 }
 
 export async function readPartitionedCupGate(repository: CupRepository, week: number, sessionToken?: string): Promise<ObservedCupGate | undefined> {
