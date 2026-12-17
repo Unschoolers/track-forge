@@ -3,7 +3,7 @@ import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { MAX_HISTORY_RACES, type CollectibleHistoryMetadata, type ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import { collectibleHistoryRows, createHistoryGroup, progressionHistoryRows } from '@/ui/components/rewardHistoryRows'
-import { element } from '@/ui/dom'
+import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 interface HistorySources {
@@ -16,7 +16,7 @@ type Filter = 'all' | 'paint' | 'collectibles' | 'progression'
 const FILTERS: Readonly<Record<Filter, string>> = { all: 'All', paint: 'Paint', collectibles: 'Collectibles', progression: 'XP & stars' }
 
 function createProgressionSection(load: HistorySources['progression'], onSources: (sources: CollectibleHistoryMetadata) => void) {
-  const root = element('section', 'paint-history')
+  const root = createUiSurface('section', 'paint-history', 'dense')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const group = createHistoryGroup([], 'No progression receipts yet.', 'reward-history-progression-more')
@@ -60,7 +60,7 @@ function createProgressionSection(load: HistorySources['progression'], onSources
 
 /** Open on demand. Keep the existing paint cursor and group records by their real date semantics. */
 export function createRewardHistory(sources: HistorySources, close: () => void, backLabel: string) {
-  const root = element('section', 'paint-history')
+  const root = createUiSurface('section', 'paint-history', 'dense')
   root.setAttribute('aria-label', 'Reward history')
   const back = createMenuAction(backLabel, 'paint-history-back', close)
   const filterBar = element('nav', 'garage-collection-toolbar')
@@ -73,7 +73,7 @@ export function createRewardHistory(sources: HistorySources, close: () => void, 
     metadata = next
     collection.update(collectibleHistoryRows(snapshot, metadata))
   })
-  const collectibles = element('section', 'paint-history')
+  const collectibles = createUiSurface('section', 'paint-history', 'dense')
   collectibles.append(element('h3', 'setup-label', 'Collectibles'),
     element('p', 'modal-subtitle', 'Cup awards and owned collectibles. Dates are shown when a committed receipt is available.'),
     collection.root)
