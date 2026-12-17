@@ -1,7 +1,7 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { isVerifiedCup, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeWeeklyCupConfiguration, isVerifiedCup, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { cupPartitionId } from './cupStorageLocation.js'
 import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
@@ -56,7 +56,8 @@ export async function readPartitionedCupManifest(config: ApiConfig, week: number
   if (!observed) return
   const manifest = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
   const gate = await readPartitionedCupGate(repository, week, observed.sessionToken)
-  if (!gate || gate.document.revision !== manifest.revision) throw new Error('Partitioned Cup selection and gate disagree.')
+  if (!gate || gate.document.revision !== manifest.revision || !selectionWindow(manifest, gate.document.effectiveWindow))
+    throw new Error('Partitioned Cup selection and gate disagree.')
   return manifest
 }
 
@@ -68,8 +69,7 @@ export async function initializePartitionedCupSchedule(config: ApiConfig, snapsh
   const manifest = openManifest(snapshot, true)
   const week = manifest.snapshot.week
   cupPartitionId(week)
-  if (!isVerifiedCup(manifest.snapshot) || !validWindow(effectiveWindow) || !Number.isSafeInteger(now) ||
-      effectiveWindow.startsAt > manifest.snapshot.startsAt || effectiveWindow.endsAt > manifest.snapshot.endsAt ||
+  if (!isVerifiedCup(manifest.snapshot) || !selectionWindow(manifest, effectiveWindow) || !Number.isSafeInteger(now) ||
       effectiveWindow.startsAt <= now + PUBLICATION_BUFFER_MS)
     throw new HttpError(HTTP_STATUS.conflict, 'Only a future certified Cup can initialize partitioned storage.')
   const gate: PartitionGate = { cupId: cupPartitionId(week), id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1,
@@ -91,6 +91,11 @@ export function commitPartitionedCupMutation(repository: CupRepository, observed
   if (writes.some(write => protectedIdentity(write.kind === 'delete' ? write.id : write.document.id)))
     throw new Error('Participant transaction cannot modify Cup selection or gate.')
   return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }, ...writes])
+}
+
+function selectionWindow(manifest: CupManifest, effectiveWindow: CupEffectiveWindow) {
+  return decodeWeeklyCupConfiguration({ schemaVersion: 1, source: 'published', revision: manifest.revision,
+    snapshot: manifest.snapshot, effectiveWindow, calendarAdjusted: true })?.effectiveWindow
 }
 
 function protectedIdentity(id: string): boolean {
