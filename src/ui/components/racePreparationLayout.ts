@@ -1,3 +1,4 @@
+import type { VehicleSkinOwnership } from '@/domain/progression/vehicleSkins'
 import type { CarId } from '@/domain/model'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import type { PaintChoice } from '@/domain/progression/carPaint'
@@ -9,6 +10,7 @@ interface RacePreparationOptions {
   readonly selectCar: (car: CarId) => void
   readonly carLocked?: boolean
   readonly vintage?: boolean
+  readonly ownership?: VehicleSkinOwnership | undefined
   readonly paints?: Partial<Record<CarId, PaintChoice>>
   readonly ghostSetups?: readonly GhostSetup[] | undefined
   readonly preview?: HTMLElement | undefined
@@ -22,7 +24,7 @@ export function populateRacePreparation(body: HTMLElement, options: RacePreparat
   if (options.preview) body.append(options.preview)
   body.append(element('p', 'modal-subtitle race-preparation-meta', options.metadata))
   const columns = element('div', 'race-preparation-columns')
-  const picker = createCarPicker(options.car, options.selectCar, { disabled: options.carLocked ?? false, ghostSetups: options.ghostSetups, vintage: options.vintage, paints: options.paints })
+  const picker = createCarPicker(options.car, options.selectCar, { disabled: options.carLocked ?? false, ghostSetups: options.ghostSetups, vintage: options.vintage, ownership: options.ownership, paints: options.paints })
   picker.classList.add('race-preparation-picker')
   const sections = element('div', 'race-preparation-sections')
   sections.append(...options.sections)
