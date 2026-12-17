@@ -15,13 +15,14 @@ import { closedCupCandidateWeek, CupFinalizingError, requireCupSettlementReady }
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
-import { digest } from '../tracks/trackBackup.js'
+import { candidateId, weeklyBoardPartition, playerRecord } from './cupBoardIdentity.js'
+export { weeklyBoardPartition } from './cupBoardIdentity.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { pendingCupProofFence, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { changeFencedProgress, changeProgress } from '../progression/repository.js'
 import { grantRacerCard, grantVintageSkin, type PlayerProgress } from '../progression/progress.js'
 import type { VehicleSkinId } from '../../../../src/domain/progression/vehicleSkins.js'
-import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../../src/domain/race/cupLeaderboard.js'
+import { PODIUM_CUP_START, weeklyCup, isWeeklyCupId, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../../src/domain/race/cupLeaderboard.js'
 
 const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProgress> = {
   'yellow:vintage': grantVintageSkin,
@@ -29,9 +30,6 @@ const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProg
 
 type Difficulty = CupSubmission['difficulty']
 type Candidate = { id: string; userId: string; kind: 'cup-podium-candidate'; week: number; difficulty: Difficulty; status: 'pending' | 'settled'; lastCheckedAt?: number; _etag?: string }
-const candidateId = (week: number, difficulty: Difficulty) => `cup-podium:${week}:${difficulty}`
-export const weeklyBoardPartition = (week: number, difficulty: Difficulty) => digest(JSON.stringify(['casual-cup', SOLO_WEEKLY_BOARD, difficulty, week]))
-const playerRecord = (board: string, owner: string) => digest(JSON.stringify(['casual-cup-best', board, owner]))
 
 /** Register discovery, not entitlement. A failed or withdrawn publication wins nothing. */
 export async function registerPodiumCandidate(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, proof?: CupProofJobRef): Promise<void> {
