@@ -116,13 +116,22 @@ beforeEach(() => {
           throw new Error('Lost acknowledgement')
         }
       },
-      batch: async (operations: BatchOperation[], owner: string) => {
+      batch: async (operations: (BatchOperation | { operationType: 'Delete'; id: string })[], owner: string) => {
+        const [first, second] = operations
+        if (first?.operationType === 'Create' && first.resourceBody.kind === 'session-observation') {
+          expect(operations).toHaveLength(2)
+          expect(second).toEqual({ operationType: 'Delete', id: first.resourceBody.id })
+          expect(name === 'records' ? first.resourceBody.leaderboardId : first.resourceBody.userId).toBe(owner)
+          if (rows.has(address(name, owner, first.resourceBody.id))) return { result: [{ statusCode: 409 }, { statusCode: 424 }] }
+          return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': String(++version) } }
+        }
         const interrupt = beforeBatch
         beforeBatch = undefined
         interrupt?.()
         const replacements: Row[] = []
         let verifiesReceipt = false
         for (const op of operations) {
+          if (op.operationType === 'Delete') throw new Error('Unexpected delete.')
           const result = prepareBatchOperation(name, owner, op)
           if ('statusCode' in result) return { result: [result] }
           replacements.push(result.row)

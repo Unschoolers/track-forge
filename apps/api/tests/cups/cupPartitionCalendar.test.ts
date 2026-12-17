@@ -33,7 +33,7 @@ beforeEach(() => {
 it('uses the confirmed shifted boundary and never permits retroactive publication', async () => {
   expect(naturalPartitionedWindow(first)).toEqual({ startsAt: start, endsAt: Date.parse('2026-12-28T00:00:00Z') })
   await expect(requireNaturalPublicationWindow(config, first, now)).resolves.toEqual(naturalPartitionedWindow(first))
-  expect(readLegacyCupLifecycle).toHaveBeenCalledExactlyOnceWith(config, WEEKLY_CUP_START)
+  expect(readLegacyCupLifecycle).toHaveBeenCalledExactlyOnceWith(config, WEEKLY_CUP_START, 'current')
   await expect(requireNaturalPublicationWindow(config, first, start - 300_000)).rejects.toMatchObject({ status: 409 })
   await expect(requireNaturalPublicationWindow(config, first, start)).rejects.toMatchObject({ status: 409 })
 })
