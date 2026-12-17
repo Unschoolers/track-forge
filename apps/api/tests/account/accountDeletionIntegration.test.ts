@@ -98,6 +98,7 @@ function setup() {
         else if (params['@id']) items = items.filter(row => row.ghostId === params['@id'] && row.kind === params['@kind'])
         else items = items.filter(row => row.userId === params['@user'] && (params['@kind'] === undefined || row.kind === params['@kind']))
         if (spec.query.includes('NOT IS_DEFINED(c.erasureComplete)')) items = items.filter(row => row.erasureComplete === undefined)
+        if (params['@week'] !== undefined) items = items.filter(row => row.week === params['@week'])
         const excludedId = spec.query.match(/c\.id\s*(?:!=|<>)\s*(@\w+)/)?.[1]
         if (excludedId) items = items.filter(row => row.id !== params[excludedId])
         const after = params['@after']
@@ -106,7 +107,7 @@ function setup() {
         let offset = 0
         let empty = emptyPageBeforeResults && items.length > 0
         return {
-          fetchAll: async () => ({ resources: structuredClone(items) }),
+          fetchAll: async () => ({ resources: spec.query.includes('VALUE c.id') ? items.map(row => row.id) : structuredClone(items) }),
           fetchNext: async () => {
             const limit = options.maxItemCount ?? items.length
             queries.push({ name, after, limit })
