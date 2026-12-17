@@ -22,12 +22,29 @@ export interface CupRewardHistory {
   readonly settled: boolean
 }
 
-export type OutfitHistorySource =
-  | { readonly outfitId: string; readonly source: 'weekly-cup'; readonly week: number; readonly at: number }
-  | { readonly outfitId: string; readonly source: 'seasonal-quest'; readonly eventId: string }
+export interface OutfitHistorySource {
+  readonly outfitId: string
+  readonly eventId: string
+}
 
-export interface ProgressionHistory {
+export interface LegacyCupGrantHistory {
+  readonly week: number
+  readonly outfitId: string
+  readonly at: number
+}
+
+export interface VintageCupHistory {
+  readonly week: number
+  readonly title: string
+}
+
+export interface CollectibleHistoryMetadata {
   readonly outfits?: readonly OutfitHistorySource[]
+  readonly legacyCupGrants?: readonly LegacyCupGrantHistory[]
+  readonly vintageCup?: VintageCupHistory
+}
+
+export interface ProgressionHistory extends CollectibleHistoryMetadata {
   readonly races: readonly RaceRewardHistory[]
   readonly cups: readonly CupRewardHistory[]
 }
@@ -63,13 +80,25 @@ function decodeCup(value: unknown): CupRewardHistory | undefined {
 
 function decodeOutfit(value: unknown): OutfitHistorySource | undefined {
   if (!record(value)) return undefined
-  const { outfitId, source, week, at, eventId } = value
+  const { outfitId, eventId } = value
   if (!isCollectibleOutfit(outfitId) || isRetiredParticipationOutfit(outfitId) || canonicalOutfit(outfitId) !== outfitId) return undefined
-  if (source === 'weekly-cup' && typeof week === 'number' && isWeeklyCupId(week) &&
-      nonnegative(at) && Number.isFinite(new Date(at).getTime())) return { outfitId, source, week, at }
-  if (source === 'seasonal-quest' && typeof eventId === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId))
-    return { outfitId, source, eventId }
-  return undefined
+  if (typeof eventId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId)) return undefined
+  return { outfitId, eventId }
+}
+
+function decodeLegacyGrant(value: unknown): LegacyCupGrantHistory | undefined {
+  if (!record(value)) return undefined
+  const { week, outfitId, at } = value
+  if (typeof week !== 'number' || !isWeeklyCupId(week) || typeof outfitId !== 'string' ||
+      !isRetiredParticipationOutfit(outfitId) || !nonnegative(at) || !Number.isFinite(new Date(at).getTime())) return undefined
+  return { week, outfitId, at }
+}
+
+function decodeVintageCup(value: unknown): VintageCupHistory | undefined {
+  if (!record(value)) return undefined
+  const { week, title } = value
+  if (typeof week !== 'number' || !isWeeklyCupId(week) || typeof title !== 'string' || !title.trim() || title.length > 128) return undefined
+  return { week, title }
 }
 
 function decodeUnique<T>(values: unknown, limit: number, decode: (value: unknown) => T | undefined, key: (item: T) => string | number): T[] | undefined {
@@ -85,11 +114,19 @@ function decodeUnique<T>(values: unknown, limit: number, decode: (value: unknown
   return result
 }
 
+function decodeCollectibleMetadata(value: Record<string, unknown>): CollectibleHistoryMetadata | undefined {
+  const outfits = value.outfits === undefined ? undefined : decodeUnique(value.outfits, MAX_COLLECTIBLE_OUTFITS, decodeOutfit, item => item.outfitId)
+  const legacyCupGrants = value.legacyCupGrants === undefined ? undefined : decodeUnique(value.legacyCupGrants, MAX_HISTORY_CUPS, decodeLegacyGrant, item => item.week)
+  const vintageCup = value.vintageCup === undefined ? undefined : decodeVintageCup(value.vintageCup)
+  if ((value.outfits !== undefined && !outfits) || (value.legacyCupGrants !== undefined && !legacyCupGrants) ||
+      (value.vintageCup !== undefined && !vintageCup)) return undefined
+  return { ...(outfits ? { outfits } : {}), ...(legacyCupGrants ? { legacyCupGrants } : {}), ...(vintageCup ? { vintageCup } : {}) }
+}
+
 export function decodeProgressionHistory(value: unknown): ProgressionHistory | undefined {
   if (!record(value)) return undefined
   const races = decodeUnique(value.races, MAX_HISTORY_RACES, decodeRace, item => item.raceId)
   const cups = decodeUnique(value.cups, MAX_HISTORY_CUPS, decodeCup, item => item.week)
-  const outfits = value.outfits === undefined ? undefined : decodeUnique(value.outfits, MAX_COLLECTIBLE_OUTFITS, decodeOutfit, item => item.outfitId)
-  if (value.outfits !== undefined && !outfits) return undefined
-  return races && cups ? { races, cups, ...(outfits ? { outfits } : {}) } : undefined
+  const metadata = decodeCollectibleMetadata(value)
+  return races && cups && metadata ? { races, cups, ...metadata } : undefined
 }
