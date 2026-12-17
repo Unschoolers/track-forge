@@ -11,11 +11,13 @@ import { purgeFriendStep } from '../social/friendRepository.js'
 import { isWeeklyCupId, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
 import { weeklyBoardPartition } from '../cups/cupPodium.js'
 import { activeCupWeek } from '../cups/cupEffectiveSchedule.js'
+import { retireOfficialCupAttempt } from '../cups/cupOrderedAttemptRetirement.js'
+import { orderedCupAttemptId } from '../cups/cupOrderedAttempt.js'
 import { withCupScoreWriter } from '../cups/cupScoreWriter.js'
 
 export type DeletionCheckpoint = { stage: number; cursor?: string; recordBoard?: string }
-type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string; code?: string; ownerTrackId?: string }
-const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.leaderboardId,c.ghostId,c.code,c.ownerTrackId FROM c WHERE '
+type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string; code?: string; ownerTrackId?: string; projectionId?: string }
+const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.leaderboardId,c.ghostId,c.code,c.ownerTrackId,c.projectionId FROM c WHERE '
 const MAX_WORK = 32
 const PAGE_SIZE = 12
 // The numeric positions are persisted in active deletion jobs.
@@ -106,7 +108,25 @@ async function purgeSessions(context: PurgeContext): Promise<boolean> {
   })
 }
 
+/** Retire all owner attempts before deleting scores or any proof/ghost rows.
+ * The completion marker shrinks this bounded query across worker retries;
+ * preserve existing deletion checkpoint stage numbers. */
+async function purgeOfficialCupAttempts(context: PurgeContext): Promise<boolean> {
+  const { config, players, userId, budget } = context
+  const read = () => query(players, 'c.userId = @user AND c.kind = @kind AND NOT IS_DEFINED(c.retirementComplete)', [
+    { name: '@user', value: userId }, { name: '@kind', value: 'official-cup-attempt' },
+  ], { partitionKey: userId, maxItemCount: PAGE_SIZE, consistencyLevel: 'Strong' })
+  return drainPages(budget, read, async row => {
+    const week = Number(row.id.split(':').at(-1))
+    if (row.userId !== userId || row.kind !== 'official-cup-attempt' || !isWeeklyCupId(week) || row.id !== orderedCupAttemptId(week))
+      throw new Error('Invalid account Cup attempt.')
+    const retired = await retireOfficialCupAttempt(config, { userId, week })
+    if (!retired?.retirementComplete) throw new Error('Cup attempt retirement is not complete.')
+  })
+}
+
 async function purgeLegacyCup(context: PurgeContext): Promise<boolean> {
+  if (!await purgeOfficialCupAttempts(context)) return false
   const { records, userId, budget } = context
   while (budget.used < MAX_WORK) {
     const where = `c.kind = @kind AND (c.userId = @user OR NOT IS_DEFINED(c.userId))${context.cursor ? ' AND c.id > @after' : ''}`
@@ -139,6 +159,7 @@ async function purgeLegacyCupPage(context: PurgeContext, rows: readonly Row[]): 
     if (budget.used >= MAX_WORK) return false
     if (row.userId !== undefined && row.userId !== userId) throw new Error('Invalid account Cup record owner.')
     if (row.leaderboardId && ownsCupRecord({ ...row, kind: row.kind ?? '', leaderboardId: row.leaderboardId }, userId)) {
+      if (row.projectionId !== undefined) throw new Error('Verified Cup score must be retired before account erasure.')
       await eraseCupRank(context, row, row.leaderboardId)
       budget.used++
     }
@@ -270,6 +291,7 @@ async function purgeNameRegistry(context: PurgeContext): Promise<boolean> {
 }
 
 async function purgePlayerData(context: PurgeContext): Promise<boolean> {
+  if (!await purgeOfficialCupAttempts(context)) return false
   const { players, userId, budget } = context
   return drainOwner(players, userId, budget, { partition: userId, excludeJob: true }, async row => {
     if (row.userId !== userId) throw new Error('Invalid account item.')
