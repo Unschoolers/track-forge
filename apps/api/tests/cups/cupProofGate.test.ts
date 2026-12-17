@@ -439,3 +439,25 @@ it('does not overwrite an unrelated existing score or release the final proof', 
   expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
   expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
 })
+
+
+it('recovers a completed official score after completion grant failure without re-verification', async () => {
+  const { final } = await completedVerifiedAttempt()
+  vi.mocked(awardWeeklyCupCompletion).mockRejectedValueOnce(new Error('Inventory temporarily unavailable'))
+  await expect(projectVerifiedCupScore(config, final)).rejects.toThrow('Inventory temporarily unavailable')
+  expect((await readCupProofAdmission(config, final))?.resolution).toBeUndefined()
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  const process = vi.fn(async (ref: typeof final) => {
+    const saved = await requireAdmittedCupProof(config, ref)
+    expect(saved.verification?.kind).toBe('verified')
+    return saved
+  })
+  await expect(recoverCupProofs(config, week, { process }, snapshot.endsAt + 1000)).resolves.toBe(1)
+  expect(process).toHaveBeenCalledOnce()
+  expect((await readCupProofAdmission(config, final))?.resolution).toMatchObject({ kind: 'projected' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  expect([...rows.keys()].filter(key => key.startsWith('records:'))).toHaveLength(1)
+  // The existing grant is idempotent; a failed response can require another invocation.
+  expect(awardWeeklyCupCompletion).toHaveBeenCalledTimes(2)
+  await expect(recoverCupProofs(config, week, { process }, snapshot.endsAt + 1000)).resolves.toBe(0)
+})
