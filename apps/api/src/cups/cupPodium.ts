@@ -1,4 +1,7 @@
 import type { OperationInput } from '@azure/cosmos'
+import { usesCupPartition } from './cupStorageLocation.js'
+import { readPartitionedPlacement, reconcilePartitionedCompletions } from './cupPartitionRewards.js'
+import { cupOwnerRewardFence } from './cupOwnerInventory.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
@@ -103,6 +106,7 @@ async function readPodiumCounts(config: ApiConfig, board: string, car: string, t
 export async function settlePodium(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, now: number): Promise<string | null> {
   if (week < PODIUM_CUP_START) return null
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
+  if (usesCupPartition(week)) return settlePartitionedPodium(config, { userId, week }, now)
   const configuration = await resolveCupConfiguration(config, week)
   const cup = configuration.snapshot
   const frozenTimes = await requireCupSettlementReady(config, configuration, now)
@@ -119,6 +123,16 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
     await rewardStep('standings', () => readPodiumCounts(config, board, cup.car, result.timeMs)) : frozenCupCounts(frozenTimes, result.timeMs)
   const reward = placementRewardForCup(cup, faster + 1, entrants)
   await grantPodiumProgress(config, userId, configuration, reward)
+  return reward.cardOutfitId
+}
+
+async function settlePartitionedPodium(config: ApiConfig, ref: { userId: string; week: number }, now: number) {
+  const placement = await readPartitionedPlacement(config, ref, now)
+  if (!placement) return null
+  const { configuration, frozenTimes, timeMs } = placement
+  const { entrants, faster } = frozenCupCounts(frozenTimes, timeMs)
+  const reward = placementRewardForCup(configuration.snapshot, faster + 1, entrants)
+  await grantPodiumProgress(config, ref.userId, configuration, reward)
   return reward.cardOutfitId
 }
 
@@ -148,7 +162,10 @@ async function grantPodiumProgress(config: ApiConfig, userId: string,
     const next = grantRacerCard(grantWeeklyCupXp(current, week, placement), award)
     return reward.skinId ? skinGrants[reward.skinId](next) : next
   }
-  if (isVerifiedCup(configuration.snapshot)) {
+  if (usesCupPartition(week)) {
+    await rewardStep('inventory', () => changeFencedProgress(config, userId, updateProgress,
+      () => cupOwnerRewardFence(config, { userId, week })))
+  } else if (isVerifiedCup(configuration.snapshot)) {
     await rewardStep('inventory', () => changeFencedProgress(config, userId, updateProgress,
       () => verifiedPodiumFence(config, userId, configuration)))
   } else await rewardStep('inventory', () => withCosmosRetry(() => changeProgress(config, userId, updateProgress)))
@@ -178,7 +195,8 @@ export async function reconcilePodiumCandidates(config: ApiConfig, userId: strin
     if (!settled) finalizingWeeks.push(row.week)
     if (outcome === 'rewarded') recovered++
   }
-  return { recovered, finalizingWeeks, more: pending.length > PODIUM_RECONCILE_LIMIT }
+  const completion = await reconcilePartitionedCompletions(config, userId, now)
+  return { recovered: recovered + completion.recovered, finalizingWeeks, more: pending.length > PODIUM_RECONCILE_LIMIT || completion.more }
 }
 
 type CandidateContainer = ReturnType<typeof cosmosContainer>
