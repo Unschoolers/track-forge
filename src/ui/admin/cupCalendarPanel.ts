@@ -1,5 +1,6 @@
 import { decodeAdminCupCalendar, type AdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { createCupRescheduleEditor } from './cupRescheduleEditor'
 import { createCupEndEditor } from './cupEndEditor'
 import { confirmCupRelease, releasePolicyLabel } from './cupPublicationPreview'
 import { createCupAdvancePanel, type CupAdvanceRequest } from './cupAdvancePanel'
@@ -180,8 +181,11 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       const cards = calendar.slots.map((slot, index) => {
         const card = slotCard(slot, index === 0, calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car,
           selectDate, cancellationAction(slot, calendar.releasePolicy, cancel))
-        const rename = renameEditor(slot, cancel)
+        const rename = index === 0 && slot.verification && slot.configuration.calendarAdjusted ? undefined : renameEditor(slot, cancel)
         if (rename) card.append(rename)
+        const previous = calendar.slots[index - 1]
+        if (slot.rescheduleAvailable && previous && calendar.endEditPolicy && advance)
+          card.append(createCupRescheduleEditor(slot, previous, calendar.endEditPolicy, advance, completed))
         return card
       })
       grid.replaceChildren(...cards)

@@ -21,7 +21,7 @@ if (record) {
 }
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 assert.match(revision, /^[a-f0-9]{40}$/)
-const createClient = () => new CosmosClient({ endpoint: endpoint.href, aadCredentials: new AzureCliCredential() })
+const createClient = () => new CosmosClient({ endpoint: endpoint.href, aadCredentials: new AzureCliCredential(), consistencyLevel: 'Session' })
 const a = createClient(), b = createClient()
 const first = a.database(REHEARSAL_DB).container('cups')
 const second = b.database(REHEARSAL_DB).container('cups')
@@ -75,8 +75,8 @@ async function verifyErasureFence(gate) {
   await conflict(() => first.items.batch([replace('gate', stale, row('gate', { generation: 3 })), create(row('late-grant'))], cupId))
   successful(await first.items.batch([create(row('reward-receipt'))], cupId), 1)
   await conflict(() => second.items.batch([create(row('reward-receipt'))], cupId))
-  const fresh = await observe(second, 'gate')
-  const result = await first.items.query('SELECT VALUE c.id FROM c', {
+  const fresh = await observe(first, 'gate')
+  const result = await second.items.query('SELECT VALUE c.id FROM c', {
     partitionKey: cupId, sessionToken: fresh.headers['x-ms-session-token'],
   }).fetchAll()
   assert.ok(result.resources.includes('tombstone'))
@@ -103,10 +103,15 @@ try {
     console.log('Recorded permanent cutover evidence; publication still requires the exact certified draft and compatible release.')
   }
 } finally {
-  // Scoped synthetic data only. TTL is a secondary cleanup safeguard.
+  await cleanup()
+}
+
+// Scoped synthetic data only. TTL is a secondary cleanup safeguard.
+async function cleanup() {
   const result = await first.items.query('SELECT VALUE c.id FROM c', { partitionKey: cupId }).fetchAll()
-  for (const id of result.resources) {
-    try { await first.item(id, cupId).delete() }
-    catch (error) { if (Number(error.statusCode ?? error.code) !== 404) throw error }
-  }
+  for (const id of result.resources) await deleteSynthetic(id)
+}
+async function deleteSynthetic(id) {
+  try { await first.item(id, cupId).delete() }
+  catch (error) { if (Number(error.statusCode ?? error.code) !== 404) throw error }
 }

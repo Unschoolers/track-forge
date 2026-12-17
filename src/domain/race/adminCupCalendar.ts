@@ -7,6 +7,7 @@ export interface AdminCupCalendarSlot {
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
   readonly cancelAvailable?: boolean
+  readonly rescheduleAvailable?: boolean
   readonly verification?: { readonly pending: number; readonly closure: 'open' | 'finalizing' | 'frozen' }
 }
 export interface AdminCupCalendar {
@@ -33,9 +34,11 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'unpublished' && admission !== 'open' &&
       admission !== 'locked' && admission !== 'closed')) return undefined
   if (value.cancelAvailable !== undefined && typeof value.cancelAvailable !== 'boolean') return undefined
+  if (value.rescheduleAvailable !== undefined && typeof value.rescheduleAvailable !== 'boolean') return undefined
   const verification = decodeVerification(value.verification)
   if (value.verification !== undefined && !verification) return undefined
-  return { configuration, admission, ...(verification ? { verification } : {}), ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}) }
+  return { configuration, admission, ...(verification ? { verification } : {}), ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}),
+    ...(value.rescheduleAvailable === true ? { rescheduleAvailable: true } : {}) }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||

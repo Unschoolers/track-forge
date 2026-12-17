@@ -218,3 +218,9 @@ it('preserves the early-advanced legacy Cup and resets the next nominal week onl
   expect(partitions.get(previous)).toEqual([active, lifecycle(previousWeek)])
   expect(batch).not.toHaveBeenCalled()
 })
+
+it('retires the reset after recorded cutover validation without touching legacy rows', async () => {
+  vi.mocked(readDedicatedCupCutover).mockResolvedValueOnce({} as NonNullable<Awaited<ReturnType<typeof readDedicatedCupCutover>>>)
+  await expect(migration.plan(undefined, phase)).rejects.toMatchObject({ status: 410 })
+  expect(batch).not.toHaveBeenCalled()
+})

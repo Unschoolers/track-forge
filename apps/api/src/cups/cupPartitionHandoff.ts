@@ -20,11 +20,16 @@ function validatePredecessor(current: Observation, handoff: CupHandoff, now: num
   const natural = naturalPartitionedWindow(handoff.week)
   if (revision !== handoff.revision || effectiveWindow.endsAt !== handoff.originalEnd ||
       (!handoff.cascade && (handoff.originalEnd !== natural.endsAt || now < natural.startsAt)) ||
-      now < effectiveWindow.startsAt || !validHandoffTime(handoff, now) ||
+      !editableWindow(handoff, effectiveWindow.startsAt, now) || !validHandoffTime(handoff, now) ||
       state.committed || state.finalization || state.advanceToken !== null)
     cupConflict('Cup schedule changed or the cutoff is too close.')
+  if (handoff.futureCorrection && state.writers.length) cupConflict('A future Cup already has accepted work.')
   if (state.writers.some(writer => !writer.proof || writer.proof.receivedAt >= handoff.cutoff))
     cupConflict('Cup has an incompatible admission reservation.')
+}
+
+function editableWindow(handoff: CupHandoff, startsAt: number, now: number): boolean {
+  return handoff.futureCorrection ? now + PARTITION_PUBLICATION_BUFFER_MS < startsAt && handoff.cutoff > startsAt : now >= startsAt
 }
 
 function validHandoffTime(handoff: CupHandoff, now: number): boolean {
