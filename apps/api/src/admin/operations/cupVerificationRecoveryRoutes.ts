@@ -1,3 +1,6 @@
+import { VerifierUnavailable } from '../../verification/verifierFailure.js'
+import { logBackendException } from '../../infrastructure/backendException.js'
+import { logOperationFailure } from '../../infrastructure/operationFailureTelemetry.js'
 import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { getConfig } from '../../infrastructure/config.js'
 import { HttpError, readBody, response } from '../../http/http.js'
@@ -40,7 +43,13 @@ export const adminCupVerificationRecoveryHandler = createAdminRouteHandler({
     if (body.action === 'retry') {
       assertPracticeRetry(job, version, Date.now())
       context.log('Admin private practice retry', { sessionId: ref.sessionId, draftId: ref.draftId })
-      await createPracticeProofProcessor(config, store).process(ref)
+      try { await createPracticeProofProcessor(config, store).process(ref) }
+      catch (error) {
+        if (!(error instanceof VerifierUnavailable)) throw error
+        logBackendException(context, 'Private practice recovery unavailable.', error)
+        logOperationFailure(context, 'request', error)
+        return response(error.status, { error: error.adminMessage() }, origin)
+      }
     } else {
       await retireObsoletePractice(store, ref, version, Date.now())
       context.log('Admin private practice retirement', { sessionId: ref.sessionId, draftId: ref.draftId })
