@@ -207,7 +207,7 @@ it('renders Legendary star trails for both local and nearby Vintage skins', () =
   expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(2)
   renderer.drawGhost({ car: 'yellow', t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
     appearance: { paint: 'factory', skin: 'yellow:vintage' } }, 1, 5)
-  expect(effects.drawLegendarySkin).toHaveBeenLastCalledWith(expect.any(Object), false)
+  expect(effects.drawLegendarySkin).toHaveBeenLastCalledWith(expect.any(Object), false, 'yellow:vintage')
   expect(effects.draw).not.toHaveBeenCalled()
   renderer.destroy()
 })
@@ -332,6 +332,6 @@ it('uses the monster truck texture and Legendary effects only for the preview pl
   expect(images[0]?.originX).toBe(0.5)
   const stock = vehicleBitmapBounds('green')
   expect(images[1]?.setDisplaySize).toHaveBeenCalledWith(stock.width, stock.height)
-  expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(1)
+  expect(effects.drawLegendarySkin).toHaveBeenCalledExactlyOnceWith(expect.any(Object), true, 'green:monster-truck')
   renderer.destroy()
 })
