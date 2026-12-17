@@ -112,7 +112,7 @@ export interface AppSnapshot {
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
-  readonly cupPractice?: { readonly title: string; readonly round: number; readonly totalRounds?: number; readonly certifying?: true; readonly competitive?: true; readonly verifiedTimeMicros?: number; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
+  readonly cupPractice?: { readonly title: string; readonly round: number; readonly totalRounds?: number; readonly certifying?: true; readonly competitive?: true; readonly remainingRestarts?: number; readonly verifiedTimeMicros?: number; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
   readonly weeklyCupLoading?: boolean
   readonly weeklyCupMenu?: { readonly week: number; readonly status: 'loading' | 'unavailable' } |
     { readonly week: number; readonly status: 'ready'; readonly configuration: WeeklyCupConfiguration; readonly courses: readonly Track[]; readonly courseStatus?: 'loading' | 'unavailable' | undefined; readonly rank?: number | null | 'loading' | 'unavailable' | undefined } | undefined
