@@ -1,4 +1,5 @@
 import type { OfficialAttempt } from '@/application/race/officialCupTransport'
+import { MAX_VERIFIED_CUP_RESTARTS } from '@/domain/race/weeklyCupConfiguration'
 import { button, element } from '@/ui/dom'
 
 interface Actions {
@@ -29,16 +30,21 @@ function renderActions(frame: Frame, status: HTMLElement, actions: Actions, atte
   const primary = (label: string, action: string, run: () => void) =>
     button(label, action, run, 'button button-primary')
   if (!attempt) {
-    status.textContent = 'Ready to race.'
+    status.textContent = `Ready to race. · ${MAX_VERIFIED_CUP_RESTARTS} restarts remaining`
     frame.footer.append(primary('Race Cup', 'prepare-weekly-cup', actions.continue))
     return
   }
-  status.textContent = `${attempt.roundTimesMs.length}/${actions.rounds} rounds verified · ${attempt.remainingSessions} sessions remaining`
+  status.textContent = `${attempt.roundTimesMs.length}/${actions.rounds} rounds verified · ${attempt.remainingRestarts}/${MAX_VERIFIED_CUP_RESTARTS} restarts remaining`
   const label = continueLabel(attempt)
-  if (label) frame.footer.append(primary(label, 'prepare-weekly-cup', actions.continue))
+  if (label) {
+    const restart = attempt.status === 'issued' || (attempt.status === 'ready' && attempt.roundRestartRequired)
+    const control = primary(restart ? 'Restart round' : label, 'prepare-weekly-cup', actions.continue)
+    control.disabled = restart && attempt.remainingRestarts === 0
+    frame.footer.append(control)
+  }
   if (attempt.status === 'complete' || attempt.status === 'abandoning') {
-    if (attempt.remainingSessions >= actions.rounds) frame.footer.append(primary('Race again', 'restart-verified-cup', () => actions.restart(attempt.attemptId)))
-    else status.textContent += ' · Session quota reached.'
+    if (attempt.remainingRestarts > 0 && attempt.remainingSessions >= actions.rounds) frame.footer.append(primary('Race again', 'restart-verified-cup', () => actions.restart(attempt.attemptId)))
+    else status.textContent += attempt.remainingRestarts === 0 ? ' · No restarts left.' : ' · Session quota reached.'
   }
   if (canAbandon(attempt)) {
     frame.footer.append(button('Abandon attempt', 'abandon-verified-cup', () => confirmAbandon(frame, status, actions, attempt), 'tf-menu-action'))
