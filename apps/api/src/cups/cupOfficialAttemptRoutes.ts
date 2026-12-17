@@ -24,6 +24,7 @@ const uuid = (value: unknown): value is string =>
 type Command = { readonly week: number; readonly revision: string } & (
   { readonly action: 'read' | 'issue' | 'resume' } |
   { readonly action: 'restart' | 'abandon'; readonly attemptId: string } |
+  { readonly action: 'restart-round'; readonly sessionId: string } |
   { readonly action: 'submit'; readonly sessionId: string; readonly raw: string }
 )
 
@@ -40,6 +41,8 @@ function decodeCommand(body: Record<string, unknown>): Command {
       return size === 4 ? { ...base, action: body.action } : badCommand()
     case 'restart': case 'abandon':
       return size === 5 && uuid(body.attemptId) ? { ...base, action: body.action, attemptId: body.attemptId } : badCommand()
+    case 'restart-round':
+      return size === 5 && uuid(body.sessionId) ? { ...base, action: body.action, sessionId: body.sessionId } : badCommand()
     case 'submit':
       return size === 6 && uuid(body.sessionId) && typeof body.raw === 'string' &&
         Buffer.byteLength(body.raw, 'utf8') <= MAX_REPLAY_BYTES
@@ -61,6 +64,7 @@ async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command:
   switch (command.action) {
     case 'read': return
     case 'issue': await issueOfficialCupRound(config, ref); return
+    case 'restart-round': await issueOfficialCupRound(config, ref, Date.now, command.sessionId); return
     case 'resume': await resumeOfficialCupRound(config, ref); return
     case 'restart': await restartOfficialCup(config, ref, command.attemptId); return
     case 'abandon': await abandonOfficialCupAttempt(config, ref, command.attemptId); return
@@ -75,7 +79,7 @@ async function officialAttemptAction(config: ApiConfig, userId: string, command:
   const ref = { userId, week: command.week }
   // Restrict new competition, but do not block reading, abandonment or
   // recovery of already accepted work if the account is later suspended.
-  if (command.action === 'issue' || command.action === 'restart') {
+  if (command.action === 'issue' || command.action === 'restart' || command.action === 'restart-round') {
     if (await cosmosPublicContentSafety(config).suspended(creatorSafetyKey(userId)))
       throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
   }
