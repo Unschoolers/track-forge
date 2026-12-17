@@ -40,6 +40,7 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
 function validateStoredCollections(resource: StoredProgress): void {
   if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+  if (resource.monsterTruckSkin !== undefined && resource.monsterTruckSkin !== 'owned' && resource.monsterTruckSkin !== 'equipped') throw new Error('Invalid Monster Truck skin state.');
   if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
   if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
   if (resource.racerCards !== undefined) {
@@ -323,6 +324,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
+    ...(next.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: next.monsterTruckSkin }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }),
     ...(current.accountDeletionRequestedAt === undefined ? {} : { accountDeletionRequestedAt: current.accountDeletionRequestedAt }) };
 }
