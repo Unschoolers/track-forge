@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest'
+import { newQuestLedger } from '@/domain/progression/quests'
+import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { awardOutfit } from '@/domain/progression/racerCards'
+import { WEEKLY_CUP_XP_START } from '@/domain/progression/weeklyCupXp'
+import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
+import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
+import { createRewardHistory } from '@/ui/components/rewardHistory'
+import { collectibleHistoryRows } from '@/ui/components/rewardHistoryRows'
+import { requireFixture } from '../fixtures/requireFixture'
+
+const raceId = '00000000-0000-0000-0000-000000000001'
+const snapshot = { ledger: newQuestLedger(0), error: null }
+
+it('shows a single card per earned Cup and does not duplicate its avatar entitlement', () => {
+  const card = { week: PODIUM_CUP_START, car: weeklyCup(PODIUM_CUP_START).car, rank: 1, entrants: 100, revealed: true }
+  const outfit = awardOutfit(card)
+  const rows = collectibleHistoryRows({ ...snapshot, racerCards: [card],
+    ownedOutfits: [outfit, `${card.car}:podium-racer`, 'blue:seasonal-foo'],
+    avatarRewards: [{ outfitId: outfit, label: 'Cup avatar', rarity: 'Legendary' },
+      { outfitId: 'blue:seasonal-foo', label: 'Seasonal racer', rarity: 'Rare' }], vintageSkin: 'owned' })
+  expect(rows.map(row => row.id)).toEqual([`card:${card.week}`, 'outfit:blue:seasonal-foo', 'skin:vintage-1920'])
+  expect(rows[0]?.title).toContain('Legendary')
+  expect(rows[0]?.detail).toContain('World #1')
+  expect(rows[1]?.title).toContain('Rare avatar')
+  expect(rows[1]?.detail).toContain('Acquisition date unavailable')
+  expect(rows[2]?.detail).toContain('Acquisition date unavailable')
+})
+
+it('filters paint, collectibles and confirmed progression independently without fetching again', async () => {
+  const paint = vi.fn(async (): Promise<PaintHistoryPage> => ({ items: [{
+    id: 'paint:test:1', sequence: 1, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1,
+    type: 'inbox-gift', sourceId: 'test:1', timestamp: 500, delta: { silver: 1 },
+  }] }))
+  const progression = vi.fn(async (): Promise<ProgressionHistory> => ({
+    races: [{ raceId, xp: 120, newStars: 1, mode: 'ghost', car: 'red', at: 500 }],
+    cups: [{ week: WEEKLY_CUP_XP_START, xp: 750, settled: true }],
+  }))
+  const { root, dispose } = createRewardHistory({ paint, progression, snapshot }, vi.fn(), 'Back to racers')
+  await vi.waitFor(() => expect(root.textContent).toContain('+120 XP · +1 stars'))
+  expect(root.textContent).toContain('Silver +1')
+  expect(root.textContent).toContain('+750 XP')
+  expect(root.textContent).toContain('Final total')
+  const filter = (id: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="reward-history-filter-${id}"]`))
+  filter('progression').click()
+  expect(filter('progression').getAttribute('aria-pressed')).toBe('true')
+  expect(root.querySelector('[data-transaction-id]')?.closest('[hidden]')).not.toBeNull()
+  expect(root.querySelector('[data-reward-id^="race:"]')?.closest('[hidden]')).toBeNull()
+  filter('all').click()
+  expect(root.querySelector('[data-transaction-id]')?.closest('[hidden]')).toBeNull()
+  expect(paint).toHaveBeenCalledOnce()
+  expect(progression).toHaveBeenCalledOnce()
+  dispose()
+})
+
+it('aborts both reads and rejects results delivered after disposal', async () => {
+  let finishPaint!: (page: PaintHistoryPage) => void
+  let finishProgression!: (page: ProgressionHistory) => void
+  const paint = vi.fn((_before?: number, _signal?: AbortSignal) => new Promise<PaintHistoryPage>(resolve => { finishPaint = resolve }))
+  const progression = vi.fn((_signal?: AbortSignal) => new Promise<ProgressionHistory>(resolve => { finishProgression = resolve }))
+  const { root, dispose } = createRewardHistory({ paint, progression, snapshot }, vi.fn(), 'Back')
+  dispose()
+  expect(paint.mock.calls[0]?.[1]?.aborted).toBe(true)
+  expect(progression.mock.calls[0]?.[0]?.aborted).toBe(true)
+  finishPaint({ items: [] })
+  finishProgression({ races: [{ raceId, xp: 50, newStars: 0 }], cups: [] })
+  await Promise.resolve()
+  expect(root.querySelector('[data-reward-id^="race:"]')).toBeNull()
+})
