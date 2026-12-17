@@ -7,7 +7,7 @@ import { UNRANKED_CUP_RETIREMENT, verifiedCupScoreAddress } from '../../src/cups
 import { awardWeeklyCupCompletion, registerPodiumCandidate, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
-import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
+import { cosmosAccountTopology, cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { cupSnapshotRevision, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
@@ -32,7 +32,7 @@ import { grantWeeklyCupXp } from '../../src/cups/weeklyCupXp.js'
 import { resumeOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
 
 vi.mock('../../src/cups/cupPodium.js', { spy: true })
-vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn(), cosmosAccountTopology: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(), lockCupForResult: vi.fn() }))
 const config = {} as ApiConfig
@@ -101,6 +101,7 @@ beforeEach(() => {
   loseScore = false
   beforeBatch = undefined
   vi.resetAllMocks()
+  vi.mocked(cosmosAccountTopology).mockResolvedValue({ consistency: 'Strong', singleRegion: true })
   vi.mocked(awardWeeklyCupCompletion).mockResolvedValue(100)
   standings.mockResolvedValue({ resources: [100, 200] })
   vi.mocked(readCupManifest).mockResolvedValue(manifest)
