@@ -1,5 +1,5 @@
 import type { Container, FeedOptions, QueryIterator, SqlQuerySpec } from '@azure/cosmos'
-import { authorityReadOptions } from '../infrastructure/cosmosAuthority.js'
+import { authorityQueryOptions } from '../infrastructure/cosmosAuthority.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -105,10 +105,10 @@ async function purgeSessions(context: PurgeContext): Promise<boolean> {
  * preserve existing deletion checkpoint stage numbers. */
 async function purgeOfficialCupAttempts(context: PurgeContext): Promise<boolean> {
   const { config, players, userId, budget } = context
-  const options = await authorityReadOptions(config, 'players', userId)
+  const options = await authorityQueryOptions(config, 'players', userId)
   const read = () => query(players, 'c.userId = @user AND c.kind = @kind AND NOT IS_DEFINED(c.erasureComplete)', [
     { name: '@user', value: userId }, { name: '@kind', value: 'official-cup-attempt' },
-  ], { ...options, partitionKey: userId, maxItemCount: PAGE_SIZE })
+  ], { ...options, maxItemCount: PAGE_SIZE })
   return drainPages(budget, read, async row => {
     const week = Number(row.id.split(':').at(-1))
     if (row.userId !== userId || row.kind !== 'official-cup-attempt' || !isWeeklyCupId(week) || row.id !== orderedCupAttemptId(week))
