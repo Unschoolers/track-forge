@@ -13,6 +13,7 @@ import './auth/clientVersionRoutes.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import { resolveFeaturedPaintCar } from './cups/featuredPaintResolution.js'
 import { claimDriverLevel } from './progression/driverProgressRepository.js'
+import { progressionHistory } from './progression/progressionHistory.js'
 import './account/accountDeletionRoutes.js'
 import { accountDeletionEnabled } from './account/accountDeletionStore.js'
 import './auth/deviceSessionRoutes.js'
@@ -56,10 +57,10 @@ import { readSeasonalCatalog, seasonalStatus } from './progression/seasonal.js'
 import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
 import { liveEventStatus } from './progression/liveChallengeProgress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy'
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
 
-async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history'>, request: HttpRequest,
+async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
   config: ApiConfig, userId: string, context: { now: number; featured: CarId }): Promise<ProgressResponse> {
   const { now, featured } = context
   if (action === 'inventory') return { progress: await ensurePaintLedger(config, userId, now) }
@@ -133,6 +134,9 @@ export function handler(action: Action) {
       if (action === 'paint-history') {
         return response(HTTP_STATUS.ok, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
+      if (action === 'progression-history') {
+        return response(HTTP_STATUS.ok, progressionHistory(await readProgress(config, userId)), origin)
+      }
       const featured = await resolveFeaturedPaintCar(config, now)
       const { progress, transaction } = await resolveProgress(action, request, config, userId, { now, featured })
       return response(HTTP_STATUS.ok, progressionResponse(userId, progress, transaction, now, featured), origin)
@@ -144,9 +148,9 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
   registerHttp(`trackForge${action}`, {
-    methods: [action === 'inventory' || action === 'events' || action === 'paint-history' ? 'GET' : 'POST', 'OPTIONS'],
+    methods: [action === 'inventory' || action === 'events' || action === 'paint-history' || action === 'progression-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),
   })
 }
