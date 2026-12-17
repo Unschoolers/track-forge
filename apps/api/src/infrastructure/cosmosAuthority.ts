@@ -30,8 +30,12 @@ async function ownerWatermark(container: Container, userId: string): Promise<str
   return requireToken(result.headers)
 }
 
+export function competitionFenceId(name: 'inbox' | 'records'): string {
+  return name === 'records' ? BOARD_FENCE_ID : FENCE_KIND
+}
+
 async function competitionWatermark(container: Container, name: 'inbox' | 'records', partition: string): Promise<string> {
-  const id = name === 'records' ? BOARD_FENCE_ID : FENCE_KIND
+  const id = competitionFenceId(name)
   const address = name === 'records' ? { leaderboardId: partition } : { userId: partition }
   const { headers } = await withCosmosRetry(() => container.items.upsert({
     id, ...address, kind: id, nonce: randomUUID(),
