@@ -105,12 +105,12 @@ export async function projectVerifiedCupScore(config: ApiConfig, ref: CupProofJo
   await requireAccountNotDeleting(config, ref.userId)
   const candidate = await candidateRecord(config, ref, final.week, score)
   // Discovery first; after any failure the final proof remains discoverable.
-  await registerPodiumCandidate(config, ref.userId, final.week, SOLO_CUP_DIFFICULTY)
+  await registerPodiumCandidate(config, ref.userId, final.week, SOLO_CUP_DIFFICULTY, ref)
   await persistScore(config, candidate)
   await requireAccountNotDeleting(config, ref.userId)
   const current = await requireAdmittedCupProof(config, ref)
   if (current.resolution?.kind === 'cancelled') throw new Error('Cup attempt was withdrawn.')
-  await awardWeeklyCupCompletion(config, ref.userId, final.week)
+  await awardWeeklyCupCompletion(config, ref.userId, final.week, ref)
   await acknowledgeScore(config, ref, score)
   return score
 }
