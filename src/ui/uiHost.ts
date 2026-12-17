@@ -598,7 +598,7 @@ export class DomUiHost implements UiHost {
     const cloud = this.runtime.cloudProgress
     const account = cloud?.snapshot()
     if (!cloud?.friends || !cloud.findFriend || !cloud.requestFriend || !cloud.actOnFriend || !account?.friendsAllowed)
-      return createModalFrame('Friends', 'Connect your account to see friends.', close).overlay
+      return createModalFrame('Friends', 'Connect your account to see friends.', close, 'friends-modal').overlay
     const epoch = cloud.accountEpoch?.()
     const track = this.controller.snapshot().currentTrack
     const challengeAllowed = Boolean(account.trackChallengesAllowed && cloud.sendTrackChallenge)
