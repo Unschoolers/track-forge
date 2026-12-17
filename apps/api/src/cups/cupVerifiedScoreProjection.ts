@@ -8,7 +8,7 @@ import { SOLO_CUP_DIFFICULTY, validCupName } from '../../../../src/domain/race/c
 import { awardWeeklyCupCompletion, registerPodiumCandidate, weeklyBoardPartition } from './cupPodium.js'
 import { changeCupProofVerification, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { requireAdmittedCupProof, releaseResolvedCupProof } from './cupProofGate.js'
-import { deriveVerifiedCupScore, type VerifiedCupScore } from './cupVerifiedScore.js'
+import { deriveVerifiedCupScore, sameCupRoundReceipt, type VerifiedCupScore } from './cupVerifiedScore.js'
 
 interface VerifiedCupRecord extends VerifiedCupScore {
   readonly id: string
@@ -31,13 +31,20 @@ async function candidateRecord(config: ApiConfig, ref: CupProofJobRef, week: num
     ...(validCupName(name) ? { name } : { name: 'Hidden racer', moderated: true }) }
 }
 
+function sameRounds(stored: VerifiedCupScore['rounds'], expected: VerifiedCupScore['rounds']): boolean {
+  return Array.isArray(stored) && stored.length === expected.length && expected.every((entry, index) => {
+    const saved = stored[index]
+    return !!saved && saved.jobId === entry.jobId && !!saved.receipt && sameCupRoundReceipt(saved.receipt, entry.receipt)
+  })
+}
+
 function sameScore(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
   return stored.kind === expected.kind && stored.id === expected.id && stored.leaderboardId === expected.leaderboardId &&
     stored.userId === expected.userId && stored.projectionId === expected.projectionId &&
     stored.attemptId === expected.attemptId && stored.revision === expected.revision &&
     stored.physicsVersion === expected.physicsVersion && stored.car === expected.car &&
     stored.points === expected.points && stored.timeMs === expected.timeMs && stored.rankKey === expected.rankKey &&
-    JSON.stringify(stored.rounds) === JSON.stringify(expected.rounds)
+    sameRounds(stored.rounds, expected.rounds)
 }
 
 async function readScore(config: ApiConfig, candidate: VerifiedCupRecord): Promise<VerifiedCupRecord | undefined> {
