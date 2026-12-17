@@ -9,6 +9,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { matchesRemoteCupGhostRevisions } from '../../../../src/domain/race/cupPractice.js'
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { SqlQuerySpec } from '@azure/cosmos'
 import { gameUser } from '../auth/auth.js'
 import { admitConfiguredCupResult, cupConfigurationResolver, requireLegacyCupPublication, resolveCupConfiguration } from './weeklyCupResolution.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -25,7 +26,10 @@ import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty
 import { isCarId } from '../../../../src/domain/carId.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
-import { requireLegacyCupCompetition } from './cupStorageLocation.js'
+import { usesCupPartition } from './cupStorageLocation.js'
+import { createCupRepository } from './cupPartitionRepository.js'
+import { requirePartitionGate } from './cupPartitionParticipant.js'
+import { withdrawPartitionedCup } from './cupPartitionOutcome.js'
 import { withCupScoreWriter, type CupRecordWrite } from './cupScoreWriter.js'
 
 interface CupRecord extends CupContent {
@@ -63,15 +67,26 @@ async function readCupCategory(config: ReturnType<typeof getConfig>, query: Http
   return { board, difficulty, currentWeek, week, requiredCar, configuration }
 }
 
-function createCupStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: Awaited<ReturnType<typeof readCupCategory>>) {
+type CupCategory = Awaited<ReturnType<typeof readCupCategory>>
+type RawCupRecord = Omit<CupRecord, 'kind'> & { kind: string }
+interface BoardReader {
+  queryRows<T>(spec: SqlQuerySpec, maxItemCount?: number): Promise<readonly T[]>
+  readRaw(id: string): Promise<RawCupRecord | null>
+  readContent(id: string): Promise<CupContent | undefined>
+}
+
+function boardAddress(category: CupCategory, userId: string) {
+  const { board, difficulty, week } = category
+  const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
+  return { leaderboardId, id: digest(JSON.stringify(['casual-cup-best', leaderboardId, userId])) }
+}
+
+function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: CupCategory, reader: BoardReader) {
   const { board, difficulty, currentWeek, week, requiredCar, configuration } = category
   const eligible = <T extends { car: CupSubmission['car'] }>(row: T | null): row is T => row !== null && (requiredCar === undefined || row.car === requiredCar)
   const eligibilityClause = requiredCar === undefined ? '' : ' AND c.car = @car'
   const eligibilityParameters = requiredCar === undefined ? [] : [{ name: '@car', value: requiredCar }]
-  const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
-  const id = digest(JSON.stringify(['casual-cup-best', leaderboardId, userId]))
-  const container = cosmosContainer(config, 'records')
-  const item = container.item(id, leaderboardId)
+  const { leaderboardId, id } = boardAddress(category, userId)
   const safety = cosmosPublicContentSafety(config)
   const hiddenForViewer = async (rows: readonly CupRecord[]) => {
     const keys = [...new Set(rows.flatMap(row => row.creatorKey ? [row.creatorKey] : []))]
@@ -80,20 +95,17 @@ function createCupStore(config: ReturnType<typeof getConfig>, userId: string, no
     return (row: CupRecord) => cupIdentityHidden(row, blocked, suspended)
   }
   const read = async () => {
-    try {
-      const row = (await withCosmosRetry(() => item.read<Omit<CupRecord, 'kind'> & { kind: string }>())).resource ?? null
-      if (isRetiredCupScore(row)) return null
-      if (row && (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag)) throw new Error('Invalid Cup record.')
-      return row as CupRecord | null
-    } catch (error) { if (isNotFoundError(error)) return null; throw error }
+    const row = await reader.readRaw(id)
+    if (isRetiredCupScore(row)) return null
+    if (row && (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag)) throw new Error('Invalid Cup record.')
+    return row as CupRecord | null
   }
   const readRankRecord = async (): Promise<CupRankRecord | null> => {
-    const result = await withCosmosRetry(() => container.items.query<CupRankRecord>({
+    const [row] = await reader.queryRows<CupRankRecord>({
       query: `SELECT TOP 1 c.id, c.leaderboardId, c.kind, c._etag, c.car, c.timeMs FROM c WHERE c.id = @id AND (c.kind = @kind OR c.kind = @withdrawnKind)${eligibilityClause}`,
       parameters: [{ name: '@id', value: id }, { name: '@kind', value: 'casual-cup-best' },
         { name: '@withdrawnKind', value: WITHDRAWN_CUP_RANK }, ...eligibilityParameters],
-    }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
-    const row = result.resources[0]
+    }, 1)
     if (!row || row.kind === WITHDRAWN_CUP_RANK) return null
     if (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag ||
         !isCarId(row.car) || !Number.isSafeInteger(row.timeMs) || row.timeMs < 1 || row.timeMs > MAX_CUP_ROUNDS * 3_600_000) {
@@ -102,41 +114,77 @@ function createCupStore(config: ReturnType<typeof getConfig>, userId: string, no
     return row
   }
   const count = async (before?: number): Promise<number> => {
-    const result = await withCosmosRetry(() => container.items.query<number>({
+    const [total] = await reader.queryRows<number>({
       query: `SELECT VALUE COUNT(1) FROM c WHERE c.kind = @kind${eligibilityClause}${before === undefined ? '' : ' AND c.timeMs < @time'}`,
       parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, ...(before === undefined ? [] : [{ name: '@time', value: before }])],
-    }, { partitionKey: leaderboardId }).fetchAll())
-    const total = result.resources[0]
+    })
     if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
     return total
   }
-  return { config, userId, now, board, difficulty, currentWeek, week, configuration, eligible, eligibilityClause, eligibilityParameters, leaderboardId, id, container, item, safety, hiddenForViewer, read, readRankRecord, count }
+  return { config, userId, now, board, difficulty, currentWeek, week, configuration, eligible, eligibilityClause, eligibilityParameters,
+    leaderboardId, id, safety, hiddenForViewer, read, readRankRecord, count, queryRows: reader.queryRows, readContent: reader.readContent }
+}
+
+function createCupStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: CupCategory) {
+  const { leaderboardId, id } = boardAddress(category, userId)
+  const container = cosmosContainer(config, 'records')
+  const item = container.item(id, leaderboardId)
+  const reader: BoardReader = {
+    queryRows: async <T>(spec: SqlQuerySpec, maxItemCount?: number) =>
+      (await withCosmosRetry(() => container.items.query<T>(spec, { partitionKey: leaderboardId, ...(maxItemCount === undefined ? {} : { maxItemCount }) }).fetchAll())).resources,
+    readRaw: async () => {
+      try { return (await withCosmosRetry(() => item.read<RawCupRecord>())).resource ?? null }
+      catch (error) { if (isNotFoundError(error)) return null; throw error }
+    },
+    readContent: entryId => readCupContent(container, leaderboardId, entryId),
+  }
+  return { ...createCupReadStore(config, userId, now, category, reader), container, item }
+}
+
+async function createPartitionedCupReadStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: CupCategory) {
+  const { week, board, configuration } = category
+  if (week === undefined || board !== SOLO_WEEKLY_BOARD || !configuration || !isVerifiedCup(configuration.snapshot))
+    throw new HttpError(HTTP_STATUS.conflict, 'Verified solo Cup required.')
+  const repository = createCupRepository(config, week)
+  const gate = await requirePartitionGate(repository, week)
+  if (gate.document.revision !== configuration.revision) throw new HttpError(HTTP_STATUS.conflict, 'Cup selection changed.')
+  const token = gate.sessionToken
+  const reader: BoardReader = {
+    queryRows: <T>(spec: SqlQuerySpec, maxItemCount?: number) => repository.query<T>(spec, { sessionToken: token, ...(maxItemCount === undefined ? {} : { maxItemCount }) }),
+    readRaw: async id => (await repository.read<RawCupRecord>(id, token))?.document ?? null,
+    readContent: async id => {
+      const row = (await repository.read<CupContent>(id, token))?.document
+      return row?.kind === 'casual-cup-best' ? row : undefined
+    },
+  }
+  return createCupReadStore(config, userId, now, category, reader)
 }
 type CupStore = ReturnType<typeof createCupStore>
+type CupReadStore = ReturnType<typeof createCupReadStore>
 
-async function readRank(store: CupStore, origin: string | undefined) {
+async function readRank(store: CupReadStore, origin: string | undefined) {
   const { eligible, readRankRecord, count } = store
   const mine = await readRankRecord()
   const rank = eligible(mine) ? (await count(mine.timeMs)) + 1 : null
   return response(HTTP_STATUS.ok, { ranking: CUP_RANKING, rank }, origin)
 }
 
-async function readLeaderGhost(store: CupStore, origin: string | undefined) {
-  const { board, week, currentWeek, container, eligibilityClause, eligibilityParameters, leaderboardId, hiddenForViewer, configuration } = store
+async function readLeaderGhost(store: CupReadStore, origin: string | undefined) {
+  const { board, week, currentWeek, queryRows, eligibilityClause, eligibilityParameters, hiddenForViewer, configuration } = store
   if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(HTTP_STATUS.badRequest, 'Current Weekly Cup required.')
   if (isVerifiedCup(configuration?.snapshot)) return response(HTTP_STATUS.ok, { leader: null }, origin)
-  const top = await withCosmosRetry(() => container.items.query<CupRecord>({
+  const top = await queryRows<CupRecord>({
     query: `SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
-  }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
-  const row = top.resources[0]
+  }, 1)
+  const row = top[0]
   if (row?.ghosts && (await hiddenForViewer([row]))(row)) return response(HTTP_STATUS.ok, { leader: null }, origin)
   const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week, cupConfigurationResolver(configuration)) : null
   if (row?.ghosts && (!leader || !matchesRemoteCupGhostRevisions(leader.rounds))) throw new Error('Invalid stored leader replay.')
   return response(HTTP_STATUS.ok, { leader }, origin)
 }
 
-async function readVerifiedGhostRound(store: CupStore, query: HttpRequest['query'], origin: string | undefined) {
+async function readVerifiedGhostRound(store: CupReadStore, query: HttpRequest['query'], origin: string | undefined) {
   const { board, week, currentWeek, configuration, config, userId } = store
   const rawRound = query.get('round')
   const roundIndex = Number(rawRound)
@@ -149,17 +197,18 @@ async function readVerifiedGhostRound(store: CupStore, query: HttpRequest['query
   return response(HTTP_STATUS.ok, { leader }, origin)
 }
 
-async function reportOrBlock(store: CupStore, body: Record<string, unknown>, origin: string | undefined) {
-  const { id, container, leaderboardId, safety, userId, now } = store
+async function reportOrBlock(store: CupReadStore, body: Record<string, unknown>, origin: string | undefined) {
+  const { id, readContent, leaderboardId, safety, userId, now, week } = store
   if (body.action !== 'report' && body.action !== 'block') return undefined
   if (!isDigest(body.entryId) || body.entryId === id || !isDigest(body.revision)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup entry.')
-  const target = await readCupContent(container, leaderboardId, body.entryId)
+  const target = await readContent(body.entryId)
   if (!target || target.moderated || cupRevision(target) !== body.revision) throw new HttpError(HTTP_STATUS.conflict, 'This Cup entry changed. Refresh the leaderboard.')
   const creatorKey = target.creatorKey ?? legacyCupCreator(target)
   if (body.action === 'block') await safety.setBlock(userId, { key: creatorKey, name: target.name })
   else await safety.report(userId, target.id, creatorKey, {
     ...reportSubmission({ kind: body.kind, reason: body.reason, revision: body.revision }, 'cup-entry'),
-    cupBoardId: leaderboardId, ...(target.creatorKey ? {} : { cupLegacy: true }),
+    cupBoardId: leaderboardId, ...(week !== undefined && usesCupPartition(week) ? { cupWeek: week } : {}),
+    ...(target.creatorKey ? {} : { cupLegacy: true }),
   }, now)
   return response(HTTP_STATUS.noContent, undefined, origin)
 }
@@ -268,28 +317,28 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   return board === SOLO_WEEKLY_BOARD && week !== undefined ? awardWeeklyCupCompletion(config, userId, week) : undefined
 }
 
-async function listLeaderboard(store: CupStore, origin: string | undefined, weeklyReward?: string) {
-  const { container, eligibilityClause, eligibilityParameters, leaderboardId, read, eligible, count, hiddenForViewer, config, userId, id } = store
+async function listLeaderboard(store: CupReadStore, origin: string | undefined, weeklyReward?: string) {
+  const { queryRows, eligibilityClause, eligibilityParameters, leaderboardId, read, eligible, count, hiddenForViewer, config, userId, id } = store
   const [top, mine] = await Promise.all([
-    container.items.query<CupRecord>({
+    queryRows<CupRecord>({
       query: `SELECT TOP 25 ${projection} FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
       parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
-    }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
+    }, 25),
     read().then(row => eligible(row) ? row : null),
   ])
   const [totalPlayers, faster] = await Promise.all([count(), mine ? count(mine.timeMs) : Promise.resolve(null)])
   const personalRank = faster === null ? null : faster + 1
   let nearby: CupRecord[] = []
   if (mine && personalRank !== null && personalRank > 3) {
-    const adjacent = (fasterSide: boolean) => withCosmosRetry(() => container.items.query<CupRecord>({
+    const adjacent = (fasterSide: boolean) => queryRows<CupRecord>({
       query: 'SELECT TOP 2 ' + projection + ' FROM c WHERE c.kind = @kind' + eligibilityClause + ' AND c.timeMs ' +
         (fasterSide ? '<' : '>') + ' @time ORDER BY c.timeMs ' + (fasterSide ? 'DESC' : 'ASC'),
       parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, { name: '@time', value: mine.timeMs }],
-    }, { partitionKey: leaderboardId, maxItemCount: 2 }).fetchAll())
+    }, 2)
     const [before, after] = await Promise.all([adjacent(true), adjacent(false)])
-    nearby = [...before.resources.reverse(), ...after.resources]
+    nearby = [...before].reverse().concat(after)
   }
-  const visibleRows = [...top.resources, ...nearby, ...(mine ? [mine] : [])]
+  const visibleRows = [...top, ...nearby, ...(mine ? [mine] : [])]
   const hidden = await hiddenForViewer(visibleRows)
   const avatars = await cupLeaderboardAvatars(config, visibleRows.filter(row => !hidden(row)), leaderboardId, userId)
   const publicEntry = (row: CupRecord) => entry(row, id, hidden(row), avatars.get(row.id))
@@ -300,7 +349,7 @@ async function listLeaderboard(store: CupStore, origin: string | undefined, week
     if (!rank) throw new Error('Missing leaderboard rank.')
     return { ...publicEntry(row), rank: (await rank) + 1 }
   }))
-  return response(HTTP_STATUS.ok, { ranking: CUP_RANKING, entries: top.resources.map(publicEntry), personalBest: mine ? publicEntry(mine) : null,
+  return response(HTTP_STATUS.ok, { ranking: CUP_RANKING, entries: top.map(publicEntry), personalBest: mine ? publicEntry(mine) : null,
     personalRank, totalPlayers, neighbors, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
 }
 
@@ -323,14 +372,31 @@ async function processCupPost(store: CupStore, request: HttpRequest, origin: str
   return { action: 'publish', ...(cupXp === undefined ? {} : { cupXp }) }
 }
 
+function serveCupGet(store: CupReadStore, request: HttpRequest, origin: string | undefined) {
+  const mode = request.query.get('response')
+  if (mode === 'rank') return readRank(store, origin)
+  if (mode === 'leader-ghost') return readLeaderGhost(store, origin)
+  if (mode === 'verified-leader-ghost') return readVerifiedGhostRound(store, request.query, origin)
+  return listLeaderboard(store, origin)
+}
+
+async function servePartitionedCupRequest(store: CupReadStore, category: CupCategory, request: HttpRequest, origin: string | undefined) {
+  if (request.method === 'GET') return serveCupGet(store, request, origin)
+  const body = await readBody(request, MAX_WEEKLY_GHOST_JSON + 16384)
+  const moderation = await reportOrBlock(store, body, origin)
+  if (moderation) return moderation
+  if (body.action === 'claim-reward') throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup reward delivery is not available yet.')
+  if (body.action !== 'withdraw') throw new HttpError(HTTP_STATUS.upgradeRequired, 'This Cup requires server-verified race proofs.')
+  const { config, userId, week, now } = store
+  if (week === undefined) throw new Error('Missing partitioned Cup week.')
+  const retired = await withdrawPartitionedCup(config, { userId, week })
+  if (!retired && await store.read()) throw new Error('Verified Cup score has no ordered attempt.')
+  if (request.query.get('response') === 'ack') return response(HTTP_STATUS.ok, { accepted: true, action: 'withdraw' }, origin)
+  return listLeaderboard(await createPartitionedCupReadStore(config, userId, now, category), origin)
+}
+
 async function serveCupRequest(store: CupStore, request: HttpRequest, origin: string | undefined) {
-  if (request.method === 'GET') {
-    const mode = request.query.get('response')
-    if (mode === 'rank') return readRank(store, origin)
-    if (mode === 'leader-ghost') return readLeaderGhost(store, origin)
-    if (mode === 'verified-leader-ghost') return readVerifiedGhostRound(store, request.query, origin)
-    return listLeaderboard(store, origin)
-  }
+  if (request.method === 'GET') return serveCupGet(store, request, origin)
   const mutation = await processCupPost(store, request, origin)
   if ('response' in mutation) return mutation.response
   const weeklyReward = 'weeklyReward' in mutation ? mutation.weeklyReward : undefined
@@ -353,9 +419,8 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const userId = await gameUser(request, config.googleClientId)
     const now = Date.now()
     const category = await readCupCategory(config, request.query, now)
-    // Until the dedicated board adapter is integrated, never read or mutate
-    // legacy records for a selected new-epoch Cup.
-    if (category.week !== undefined) requireLegacyCupCompetition(category.week)
+    if (category.week !== undefined && usesCupPartition(category.week))
+      return await servePartitionedCupRequest(await createPartitionedCupReadStore(config, userId, now, category), category, request, origin)
     const store = createCupStore(config, userId, now, category)
     return await serveCupRequest(store, request, origin)
   } catch (error) {
