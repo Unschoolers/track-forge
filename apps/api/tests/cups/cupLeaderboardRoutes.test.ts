@@ -1,3 +1,4 @@
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupCourseRaceRevision } from '../../../../src/domain/race/remoteCupCourse.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -523,4 +524,32 @@ it('rejects late legacy publication and withdraws early-closed scores through no
   expect((await send('withdraw')).status).toBe(200)
   expect(settlePodium).toHaveBeenCalledWith(expect.anything(), '111', week, 'normal', expect.any(Number))
   expect([...f.rows.values()][0]?.kind).toBe(WITHDRAWN_CUP_RANK)
+})
+
+
+it('blocks legacy weekly publication for verified scoring before records or reward mutations', async () => {
+  const now = Date.UTC(2026, 11, 14) + 1000
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
+  const f = setup()
+  const week = weeklyCupId(now)
+  const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
+  const revision = cupSnapshotRevision(snapshot)
+  vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot, revision,
+    admission: 'open', _etag: '1' })
+  for (const board of [SOLO_WEEKLY_BOARD, 'weekly-v1']) {
+    for (const cupRevision of [undefined, revision]) {
+      const result = await cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
+        query: new URLSearchParams({ board, difficulty: 'normal', week: String(week), response: 'ack' }),
+        text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION,
+          cupRevision, name: 'Legacy Racer', run: { board, week, difficulty: 'normal', car: snapshot.car,
+            rounds: snapshot.trackIds.map(() => ({ points: 10, timeMs: 20000 })) } }),
+      } as unknown as HttpRequest, context)
+      expect(result.status).toBe(426)
+    }
+  }
+  expect(f.rows.size).toBe(0)
+  expect(lockCupForResult).not.toHaveBeenCalled()
+  expect(registerPodiumCandidate).not.toHaveBeenCalled()
+  expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
 })
