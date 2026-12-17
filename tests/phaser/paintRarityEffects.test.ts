@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
 import { describe, expect, it, vi } from 'vitest'
+import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkinId'
 import { CAR_IDS } from '@/domain/model'
 import { CAR_PALETTE } from '@/domain/progression/carPaint'
 import { PaintRarityEffects, paintEffectTier } from '@/phaser/rendering/paintRarityEffects'
@@ -12,8 +13,10 @@ function fixture() {
     createRadialGradient: () => ({ addColorStop: vi.fn() }),
     fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
     closePath: vi.fn(), fill: vi.fn(), stroke: vi.fn(),
+    createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+    putImageData: vi.fn(),
   }
-  const pools: { depth: number; births: { x: number; y: number; scale: number }[]; preUpdate: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
+  const pools: { depth: number; births: { x: number; y: number; scale: number; particle: { velocityX: number; velocityY: number } }[]; preUpdate: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
   const images: { depth: number; visible: boolean; destroy: ReturnType<typeof vi.fn> }[] = []
   const scene = {
     textures: {
@@ -33,14 +36,18 @@ function fixture() {
         images.push(sprite)
         return sprite
       }),
-      particles: vi.fn((_x: number, _y: number, _key: string, config: { scale: () => number }) => {
-        const births: { x: number; y: number; scale: number }[] = []
+      particles: vi.fn((_x: number, _y: number, _key: string, config: { scale: (() => number) | { start: number; end: number } }) => {
+        const births: { x: number; y: number; scale: number; particle: { velocityX: number; velocityY: number } }[] = []
         const emitter = {
           depth: 0, births,
           setDepth(depth: number) { this.depth = depth; return this },
           setActive: () => emitter,
           getAliveParticleCount: () => births.length,
-          emitParticleAt: (x: number, y: number) => { births.push({ x, y, scale: config.scale() }); return { velocityX: 0, velocityY: 0 } },
+          emitParticleAt: (x: number, y: number) => {
+            const particle = { velocityX: 0, velocityY: 0 }
+            births.push({ x, y, scale: typeof config.scale === 'function' ? config.scale() : config.scale.start, particle })
+            return particle
+          },
           preUpdate: vi.fn(), destroy: vi.fn(),
         }
         pools.push(emitter)
@@ -124,10 +131,10 @@ describe('equipped paint effects', () => {
     const { phaser, images, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'medium', false, false, true)
     fx.beginFrame(.12, true)
-    fx.drawLegendarySkin(pose, true)
+    fx.drawLegendarySkin(pose, true, VINTAGE_SKIN_ID)
     expect(pools).toHaveLength(0)
     fx.beginFrame(.12, true)
-    fx.drawLegendarySkin(pose, true)
+    fx.drawLegendarySkin(pose, true, VINTAGE_SKIN_ID)
     expect(images).toHaveLength(0)
     expect(pools).toHaveLength(1)
     expect(pools[0]?.births[0]?.x).toBeLessThan(78)
@@ -138,7 +145,7 @@ describe('equipped paint effects', () => {
     expect(pools[0]?.births[1]?.y).toBeGreaterThan(pose.y)
     expect(pools[0]?.births.every(birth => birth.scale * 24 >= pose.height * .6)).toBe(true)
     fx.beginFrame(.12, false)
-    fx.drawLegendarySkin(pose, true)
+    fx.drawLegendarySkin(pose, true, VINTAGE_SKIN_ID)
     expect(pools[0]?.births).toHaveLength(2)
     fx.destroy()
   })
@@ -148,7 +155,7 @@ describe('equipped paint effects', () => {
     const fx = new PaintRarityEffects(phaser, quality, false, false, true)
     for (let i = 0; i < 40; i++) {
       fx.beginFrame(.1, true)
-      fx.drawLegendarySkin(pose, true)
+      fx.drawLegendarySkin(pose, true, VINTAGE_SKIN_ID)
       fx.draw('red', 'gold', { ...pose, depth: 15 }, { moving: true })
       fx.endFrame()
     }
@@ -158,12 +165,53 @@ describe('equipped paint effects', () => {
     fx.destroy()
   })
 
+  it('emits dark smoke from both side outlets, rotated with the Monster Truck, without stars', () => {
+    const { scene, phaser, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'high', false, false, true)
+    fx.beginFrame(.1, true)
+    fx.drawLegendarySkin(pose, true, MONSTER_TRUCK_SKIN_ID)
+    expect(scene.textures.createCanvas).toHaveBeenCalledWith('trackforge-particle-cloud-v1', 64, 64)
+    expect(scene.add.particles).toHaveBeenCalledWith(0, 0, 'trackforge-particle-cloud-v1', expect.objectContaining({ tint: 0x595b60, scale: expect.objectContaining({ start: .12, end: .34 }) }))
+    const births = pools[0]?.births ?? []
+    expect(births).toHaveLength(2)
+    expect(births[0]).toMatchObject({ x: 98.4, y: 45.2, particle: { velocityX: -18, velocityY: -14 } })
+    expect(births[1]).toMatchObject({ x: 98.4, y: 54.8, particle: { velocityX: -18, velocityY: 14 } })
+    fx.beginFrame(.1, true)
+    fx.drawLegendarySkin({ ...pose, angle: Math.PI / 2 }, true, MONSTER_TRUCK_SKIN_ID)
+    expect(births[2]?.x).toBeCloseTo(104.8)
+    expect(births[2]?.y).toBeCloseTo(48.4)
+    expect(births[2]?.particle.velocityX).toBeCloseTo(14)
+    expect(births[2]?.particle.velocityY).toBeCloseTo(-18)
+    expect(scene.textures.createCanvas).toHaveBeenCalledTimes(1)
+    fx.beginFrame(0, false)
+    fx.drawLegendarySkin(pose, true, MONSTER_TRUCK_SKIN_ID)
+    expect(births).toHaveLength(4)
+    fx.destroy()
+    expect(pools[0]?.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('alternates side outlets on low quality and shares the cap with stars across elevations', () => {
+    const { phaser, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'low', false, false, true)
+    for (let i = 0; i < 20; i++) {
+      fx.beginFrame(.1, true)
+      fx.drawLegendarySkin(pose, true, MONSTER_TRUCK_SKIN_ID)
+      fx.drawLegendarySkin({ ...pose, depth: 15 }, true, VINTAGE_SKIN_ID)
+    }
+    expect(pools.map(pool => pool.depth)).toEqual([6.03, 16.03])
+    expect(pools.flatMap(pool => pool.births)).toHaveLength(8)
+    expect(pools[0]?.births.map(birth => birth.y)).toEqual([45.2, 54.8, 45.2, 54.8])
+    expect(pools[1]?.births.every(birth => birth.x < 78)).toBe(true)
+    fx.destroy()
+  })
+
   it.each([[true, true], [false, false]])('retains neon but omits animation for reduced motion or unavailable native particles', (reducedMotion, nativeParticles) => {
     const { phaser, images, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'high', false, reducedMotion, nativeParticles)
     fx.beginFrame(.1, true)
     fx.draw('red', 'gold', pose, { moving: true })
-    fx.drawLegendarySkin(pose, true)
+    fx.drawLegendarySkin(pose, true, VINTAGE_SKIN_ID)
+    fx.drawLegendarySkin(pose, true, MONSTER_TRUCK_SKIN_ID)
     fx.endFrame()
     expect(images).toHaveLength(1)
     expect(pools).toHaveLength(0)
