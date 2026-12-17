@@ -1,4 +1,4 @@
-import { PAINT_COLORS, PAINT_IDS } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity } from '@/domain/progression/carPaint'
 import type { PaintHistoryPage, PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { button, element } from '@/ui/dom'
@@ -32,7 +32,7 @@ function transactionRow(tx: PaintTransaction): HTMLElement {
     const count = tx.delta[color]
     if (!count) continue
     const chip = element('span', 'paint-history-color')
-    chip.append(createSprayCanIcon(color), element('span', undefined, `${PAINT_COLORS[color].label} ${count > 0 ? '+' : ''}${count}`))
+    chip.append(createSprayCanIcon(color), element('span', undefined, `${PAINT_COLORS[color].label} ${count > 0 ? '+' : ''}${count} · ${paintRarity(paintOwner(color), color)}`))
     colors.append(chip)
   }
   row.append(heading, date, colors)
@@ -40,7 +40,7 @@ function transactionRow(tx: PaintTransaction): HTMLElement {
 }
 
 /** Fetch only when opened, with one request at a time and a bounded page. */
-export function createPaintHistory(load: LoadHistory, close: () => void, backLabel = 'Back to collection'): { root: HTMLElement; dispose: () => void } {
+export function createPaintHistory(load: LoadHistory, close: () => void, backLabel = 'Back to collection', embedded = false): { root: HTMLElement; dispose: () => void } {
   const root = element('section', 'paint-history')
   root.setAttribute('aria-label', 'Paint transaction history')
   const list = element('div', 'paint-history-list')
@@ -77,8 +77,9 @@ export function createPaintHistory(load: LoadHistory, close: () => void, backLab
       if (!disposed) more.disabled = false
     }
   }
-  root.append(back, element('h3', 'setup-label', 'Transaction history'),
-    element('p', 'modal-subtitle', 'Every committed reward, paint purchase and conversion, newest first.'), list, status, more)
+  if (!embedded) root.append(back)
+  root.append(element('h3', 'setup-label', embedded ? 'Paint transactions' : 'Transaction history'),
+    element('p', 'modal-subtitle', 'Committed paint rewards, purchases and conversions, newest first.'), list, status, more)
   void next()
   return { root, dispose: () => { disposed = true; pending?.abort() } }
 }
