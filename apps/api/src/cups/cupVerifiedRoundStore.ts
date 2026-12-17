@@ -5,8 +5,9 @@ import { describeVerifiedRace, MAX_GHOST_BYTES } from '../racing/raceRecords.js'
 import { digest } from '../tracks/trackBackup.js'
 import { decodeRaceProof, raceProofHash } from '../verification/replayVerification.js'
 import type { VerifiedProof } from '../verification/replayWorker.js'
-import type { CupProofAdmissionJob } from './cupProofAdmissionStore.js'
-import { validCupRoundReceipt, type CupRoundReceipt } from './cupProofVerification.js'
+import { readStoredProof, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
+import { writeCupOwnerBatch } from './cupOwnerBatch.js'
+import { ownsCupVerificationLease, validCupRoundReceipt, type CupRoundReceipt } from './cupProofVerification.js'
 
 const KIND = 'official-cup-round-ghost' as const
 const MAX_GHOST_ITEM_BYTES = 1_800_000
@@ -38,10 +39,7 @@ function requireVerifiedIdentity(job: CupProofAdmissionJob, proof: VerifiedProof
     throw new Error('Verified Cup result differs from the admitted proof.')
 }
 
-/** Called only with a result from the isolated verifier. A ghost is immutable
- * content, not a public best; the fenced receipt CAS publishes its pointer. */
-export async function persistVerifiedCupRound(config: ApiConfig, job: CupProofAdmissionJob,
-  proof: VerifiedProof, verificationMs: number): Promise<CupRoundReceipt> {
+function verifiedRound(job: CupProofAdmissionJob, proof: VerifiedProof, verificationMs: number) {
   requireVerifiedIdentity(job, proof)
   const described = describeVerifiedRace(proof, job.receivedAt)
   const ghostDigest = described.record.ghostDigest
@@ -52,12 +50,34 @@ export async function persistVerifiedCupRound(config: ApiConfig, job: CupProofAd
     ttl: -1, digest: ghostDigest, content: described.content }
   if (Buffer.byteLength(JSON.stringify(row), 'utf8') > MAX_GHOST_ITEM_BYTES)
     throw new Error('Verified Cup ghost item exceeds storage budget.')
-  try { await withCosmosRetry(() => cosmosContainer(config, 'players').items.create(row)) }
-  catch (error) {
-    // An ambiguous acknowledgement may have committed this exact immutable item.
-    if (await readVerifiedCupRoundGhost(config, job, receipt) !== row.content) throw error
+  return { row, receipt }
+}
+
+/** Ghost and verified receipt commit in one owner transaction. A stale worker
+ * cannot create a ghost after cancellation or proof deletion. Patch avoids
+ * resending the potentially large canonical tape in the batch. */
+export async function persistVerifiedCupRound(config: ApiConfig, job: CupProofAdmissionJob,
+  proof: VerifiedProof, verificationMs: number, clock = Date.now): Promise<CupProofAdmissionJob> {
+  if (job.verification?.kind !== 'leased') throw new Error('Missing verification lease.')
+  const leaseId = job.verification.leaseId
+  const { row, receipt } = verifiedRound(job, proof, verificationMs)
+  const ref = { userId: job.userId, jobId: job.id }
+  const verification = { kind: 'verified', receipt } as const
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const current = await readStoredProof(config, ref)
+    if (!current) throw new Error('Durable Cup proof job is missing.')
+    const now = clock()
+    if (!ownsCupVerificationLease(current.job.verification, leaseId, now)) return current.job
+    const committed = await writeCupOwnerBatch(config, ref.userId, [
+      { operationType: 'Patch', id: ref.jobId, ifMatch: current.etag, resourceBody: {
+        condition: `FROM c WHERE NOT IS_DEFINED(c.resolution) AND c.verification.kind = "leased" AND c.verification.leaseId = ${JSON.stringify(leaseId)} AND c.verification.until > ${now}`,
+        operations: [{ op: 'set', path: '/verification', value: verification }],
+      } },
+      { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(row)) },
+    ])
+    if (committed) return { ...current.job, verification }
   }
-  return receipt
+  throw new Error('Cup round receipt changed repeatedly during persistence.')
 }
 
 export async function readVerifiedCupRoundGhost(config: ApiConfig, job: CupProofAdmissionJob,
