@@ -2,7 +2,7 @@ import { decodeCupPublicationPolicy, type CupPublicationPolicy } from './cupPubl
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from './weeklyCupConfiguration.js'
 
 export const ADMIN_CUP_CALENDAR_WEEKS = 8
-export type AdminCupAdmission = 'legacy' | 'automatic' | 'open' | 'locked' | 'closed'
+export type AdminCupAdmission = 'legacy' | 'automatic' | 'unpublished' | 'open' | 'locked' | 'closed'
 export interface AdminCupCalendarSlot {
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
@@ -29,7 +29,7 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!object(value)) return undefined
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
   const admission = value.admission
-  if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'open' &&
+  if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'unpublished' && admission !== 'open' &&
       admission !== 'locked' && admission !== 'closed')) return undefined
   if (value.cancelAvailable !== undefined && typeof value.cancelAvailable !== 'boolean') return undefined
   const verification = decodeVerification(value.verification)

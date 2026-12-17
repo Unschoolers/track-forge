@@ -6,12 +6,12 @@ import { createFutureCupReset } from '../../src/migrations/futureCupReset.js'
 import { RESET_RECEIPT_ID, RESET_ROW_LIMIT, type ResetRow } from '../../src/migrations/futureCupResetPolicy.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
 import { cupWeekPartition, historicalCupManifest } from '../../src/cups/historicalCupManifest.js'
-import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
+import { readLegacyCupLifecycle as readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
-vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
+vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readLegacyCupLifecycle: vi.fn() }))
 const config = {} as ApiConfig
 const first = FIRST_PARTITIONED_CUP_WEEK
 const partition = cupWeekPartition(first)

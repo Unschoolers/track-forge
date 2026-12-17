@@ -25,6 +25,7 @@ import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty
 import { isCarId } from '../../../../src/domain/carId.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
+import { requireLegacyCupCompetition } from './cupStorageLocation.js'
 import { withCupScoreWriter, type CupRecordWrite } from './cupScoreWriter.js'
 
 interface CupRecord extends CupContent {
@@ -351,7 +352,11 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const now = Date.now()
-    const store = createCupStore(config, userId, now, await readCupCategory(config, request.query, now))
+    const category = await readCupCategory(config, request.query, now)
+    // Until the dedicated board adapter is integrated, never read or mutate
+    // legacy records for a selected new-epoch Cup.
+    if (category.week !== undefined) requireLegacyCupCompetition(category.week)
+    const store = createCupStore(config, userId, now, category)
     return await serveCupRequest(store, request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

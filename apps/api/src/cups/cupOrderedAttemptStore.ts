@@ -154,7 +154,7 @@ async function requireRestartable(config: ApiConfig, row: OrderedCupAttempt): Pr
   await requireDrainedGeneration(config, row)
 }
 
-function restartRow(previous: OrderedCupAttempt, next: OrderedCupAttempt, now: number): OrderedCupAttempt {
+export function restartCupAttemptRow(previous: OrderedCupAttempt, next: OrderedCupAttempt, now: number): OrderedCupAttempt {
   if (next.issuedCount !== 0 || next.receipts.length !== 0 || next.session || next.pendingJobId || next.retired)
     throw new Error('Restart must begin with a fresh attempt.')
   if (next.attempt.revision !== previous.attempt.revision || next.attempt.physicsVersion !== previous.attempt.physicsVersion ||
@@ -178,7 +178,7 @@ export async function restartCompletedCupAttempt(config: ApiConfig, ref: Ordered
     if (row.attempt.id !== expectedId) conflict('Cup attempt changed.')
     consumeCupRestart(row)
     await requireRestartable(config, row)
-    const next = restartRow(row, await create(), clock())
+    const next = restartCupAttemptRow(row, await create(), clock())
     assertOrderedCupAttempt(next, ref)
     const operations = [attemptOperation(next, etag)]
     if (!row.abandoning) {
@@ -237,7 +237,7 @@ export async function submitOrderedCupProof(config: ApiConfig, input: RoundSubmi
   return admitStagedCupProof(config, ref, clock)
 }
 
-function intermediateResolution(job: CupProofAdmissionJob, row: OrderedCupAttempt): CupProofAdmissionJob | undefined {
+export function intermediateCupResolution(job: CupProofAdmissionJob, row: OrderedCupAttempt): CupProofAdmissionJob | undefined {
   if (job.verification?.kind !== 'verified' || row.receipts.length === row.attempt.rounds.length) return
   return { ...job, resolution: { kind: 'projected', proofHash: job.verification.receipt.proofHash,
     projectionId: cupRoundProjectionId(row, job.id) } }
@@ -263,7 +263,7 @@ async function reconcileOrderedOutcome(config: ApiConfig, ref: CupProofJobRef,
     return row
   }
   const next = applyOrderedCupOutcome(row, job)
-  const resolved = intermediateResolution(job, next)
+  const resolved = intermediateCupResolution(job, next)
   const operations = [attemptOperation(next, etag)]
   if (resolved) operations.push({ operationType: 'Replace', id: job.id, ifMatch: stored.etag, resourceBody: body(resolved) })
   if (!await writePlayerOwnerBatch(config, ref.userId, operations)) return undefined

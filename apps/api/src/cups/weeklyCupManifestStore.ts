@@ -4,20 +4,16 @@ import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, cupDisplayTitle
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
-import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest, type HistoricalCupManifest } from './historicalCupManifest.js'
+import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest } from './historicalCupManifest.js'
 import { HttpError } from '../http/http.js'
 import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
 import { requireCupVerifiedRelease } from './cupPublicationRelease.js'
 import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
 import { withCupScheduleWriter } from './cupScoreWriter.js'
+import { readPartitionedCupManifest } from './cupPartitionSchedule.js'
 
-type Admission = 'open' | 'locked' | 'closed'
-export type CupManifest = Omit<HistoricalCupManifest, 'admission'> & { readonly admission: Admission }
-type StoredManifest = CupManifest & { readonly _etag: string }
-type RevisionRecord = Omit<CupManifest, 'id' | 'kind' | 'admission'> & {
-  readonly id: string
-  readonly kind: 'weekly-cup-revision'
-}
+import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest, type RevisionRecord } from './cupManifestRecord.js'
+export type { CupManifest } from './cupManifestRecord.js'
 
 function manifestItem(config: ApiConfig, week: number) {
   if (!isWeeklyCupId(week)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup week.')
@@ -25,6 +21,11 @@ function manifestItem(config: ApiConfig, week: number) {
 }
 
 export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
+  if (!isWeeklyCupId(week)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup week.')
+  if (usesCupPartition(week)) {
+    if (consistencyLevel) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
+    return readPartitionedCupManifest(config, week)
+  }
   const item = manifestItem(config, week)
   let row: StoredManifest | undefined
   try {
@@ -34,14 +35,7 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
     row = response.resource
   }
   catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
-  if (!row) throw new Error('Missing Cup manifest resource.')
-  const snapshot = decodeCupSnapshot(row.snapshot)
-  if (!snapshot || snapshot.week !== week || row.id !== 'manifest' || row.userId !== cupWeekPartition(week) ||
-      row.kind !== 'weekly-cup-manifest' || row.schemaVersion !== 1 || row.ttl !== -1 ||
-      !['open', 'locked', 'closed'].includes(row.admission) || !row._etag || row.revision !== cupSnapshotRevision(snapshot))
-    throw new Error('Invalid stored Cup manifest.')
-  if (row.displayTitle !== undefined && !validCupDisplayTitle(row.displayTitle)) throw new Error('Invalid stored Cup display title.')
-  return { ...row, snapshot }
+  return decodeStoredCupManifest(row, week)
 }
 
 /** Probe the actual account capability rather than silently weakening settlement reads. */
@@ -64,19 +58,12 @@ export async function requireVerifiedCupStorage(config: ApiConfig, week: number)
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup scoring requires Strong Cosmos consistency. Publication is blocked.')
 }
 
-function openManifest(value: CupSnapshot, certified = false): CupManifest {
-  const snapshot = decodeCupSnapshot(value)
-  if (!snapshot) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup configuration.')
-  if (isVerifiedCup(snapshot) && !certified) throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup publication requires the completed scoring pipeline.')
-  return { id: 'manifest', userId: cupWeekPartition(snapshot.week), kind: 'weekly-cup-manifest',
-    schemaVersion: 1, revision: cupSnapshotRevision(snapshot), snapshot, admission: 'open', ttl: -1 }
-}
+
 
 /** Keep immutable revision content, including replaced definitions. A revision
  * record alone is not evidence of activation; the manifest is authoritative. */
 async function preserveRevision(config: ApiConfig, manifest: CupManifest): Promise<void> {
-  const row: RevisionRecord = { id: `revision:${manifest.revision}`, userId: manifest.userId,
-    kind: 'weekly-cup-revision', schemaVersion: 1, revision: manifest.revision, snapshot: manifest.snapshot, ttl: -1 }
+  const row = cupRevisionRecord(manifest)
   const container = cosmosContainer(config, 'inbox')
   try { await withCosmosRetry(() => container.items.create(row)) }
   catch (error) { if (!isConflictError(error)) throw error }

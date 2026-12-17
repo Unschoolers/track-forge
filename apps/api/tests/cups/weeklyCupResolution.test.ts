@@ -70,13 +70,13 @@ it('rejects a stale bundled fallback when the strong admission read finds a veri
   expect(lockCupForResult).not.toHaveBeenCalled()
 })
 
-it('blocks new-epoch resolution and result admission without reading a legacy manifest', async () => {
+it('blocks unpublished new-epoch resolution and legacy result admission without a bundled fallback', async () => {
   const future = weeklyCup(FIRST_PARTITIONED_CUP_WEEK)
   const configuration = { schemaVersion: 1 as const, source: 'bundled' as const,
     revision: cupSnapshotRevision(future), snapshot: future }
   await expect(resolveCupConfiguration(config, future.week)).rejects.toMatchObject({ status: 409 })
   await expect(admitConfiguredCupResult(config, configuration, configuration.revision, future.startsAt)).rejects.toMatchObject({ status: 409 })
-  expect(readCupManifest).not.toHaveBeenCalled()
+  expect(readCupManifest).toHaveBeenCalledExactlyOnceWith(config, future.week)
   expect(lockCupForResult).not.toHaveBeenCalled()
 })
 
@@ -88,4 +88,15 @@ it('keeps the early-advanced current Cup on legacy storage after the boundary co
   const now = Date.parse('2026-12-17T16:00:00Z')
   await admitConfiguredCupResult(config, selected, active.revision, now)
   expect(lockCupForResult).toHaveBeenCalledWith(config, 20808, active.revision, now)
+})
+
+it('resolves a verified new-epoch manifest without allowing legacy score submission', async () => {
+  const week = FIRST_PARTITIONED_CUP_WEEK
+  const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
+  const selected = { ...historicalCupManifest(week), snapshot, revision: cupSnapshotRevision(snapshot), admission: 'open' as const, _etag: 'new' }
+  vi.mocked(readCupManifest).mockResolvedValue(selected)
+  const resolved = await resolveCupConfiguration(config, week)
+  expect(resolved).toMatchObject({ source: 'published', snapshot, revision: selected.revision })
+  await expect(admitConfiguredCupResult(config, resolved, resolved.revision, snapshot.startsAt)).rejects.toMatchObject({ status: 426 })
+  expect(lockCupForResult).not.toHaveBeenCalled()
 })

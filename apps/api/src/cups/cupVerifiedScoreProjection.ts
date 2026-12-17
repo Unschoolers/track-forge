@@ -16,7 +16,7 @@ import { changeCupProofVerification, type CupProofJobRef } from './cupProofAdmis
 import { requireAdmittedCupProof, releaseResolvedCupProof } from './cupProofGate.js'
 import { deriveVerifiedCupScore, finalCupProofRef, sameCupRoundReceipt, type VerifiedCupScore } from './cupVerifiedScore.js'
 
-interface VerifiedCupRecord extends VerifiedCupScore {
+export interface VerifiedCupRecord extends VerifiedCupScore {
   readonly id: string
   readonly leaderboardId: string
   readonly userId: string
@@ -29,7 +29,7 @@ interface VerifiedCupRecord extends VerifiedCupScore {
 
 /** Same deterministic board/record identity used by the historical readers.
  * Ghosts remain separate bounded owner documents; only references are stored. */
-async function candidateRecord(config: ApiConfig, ref: CupProofJobRef, week: number,
+export async function candidateRecord(config: ApiConfig, ref: CupProofJobRef, week: number,
   score: VerifiedCupScore): Promise<VerifiedCupRecord> {
   const address = verifiedCupScoreAddress(ref.userId, week)
   const name = await registeredPlayerName(config, ref.userId)
@@ -76,7 +76,7 @@ function comparableBest(existing: VerifiedCupRecord, candidate: VerifiedCupRecor
     existing.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt))
 }
 
-function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
+export function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
   if (existing.projectionId === candidate.projectionId) {
     if (!sameScore(existing, candidate)) throw new Error('Official Cup score conflicts with existing publication.')
     return true
@@ -88,6 +88,11 @@ function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: VerifiedCu
   return existing.timeMs <= candidate.timeMs
 }
 
+export function improvedCupBest(candidate: VerifiedCupRecord, existing: VerifiedCupRecord): VerifiedCupRecord {
+  const { moderated: _candidateModeration, ...score } = candidate
+  return { ...score, name: existing.name, creatorKey: existing.creatorKey, ...(existing.moderated ? { moderated: true } : {}) }
+}
+
 async function writeBest(config: ApiConfig, candidate: VerifiedCupRecord, existing: VerifiedCupRecord | undefined): Promise<boolean> {
   const container = cosmosContainer(config, 'records')
   try {
@@ -96,8 +101,7 @@ async function writeBest(config: ApiConfig, candidate: VerifiedCupRecord, existi
       if (!existing._etag) throw new Error('Missing official Cup best ETag.')
       const condition = existing._etag
       // Keep the stored public identity and moderation state on improvement.
-      const { moderated: _candidateModeration, ...score } = candidate
-      const next = { ...score, name: existing.name, creatorKey: existing.creatorKey, ...(existing.moderated ? { moderated: true } : {}) }
+      const next = improvedCupBest(candidate, existing)
       await withCosmosRetry(() => container.item(candidate.id, candidate.leaderboardId).replace(next,
         { accessCondition: { type: 'IfMatch', condition } }))
     }

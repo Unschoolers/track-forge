@@ -1,0 +1,103 @@
+import type { ApiConfig } from '../infrastructure/config.js'
+import { HttpError } from '../http/httpError.js'
+import { HTTP_STATUS } from '../http/httpStatus.js'
+import { decodeWeeklyCupConfiguration, isVerifiedCup, type CupSnapshot, type CupEffectiveWindow } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeCupLifecycle, newCupLifecycle, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
+import { cupPartitionId } from './cupStorageLocation.js'
+import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
+import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest } from './cupManifestRecord.js'
+import { isDigest } from '../tracks/trackBackup.js'
+
+const GATE_ID = 'lifecycle-v1'
+const GATE_KIND = 'weekly-cup-lifecycle'
+const PUBLICATION_BUFFER_MS = 300_000
+
+interface PartitionGate {
+  readonly cupId: string
+  readonly id: typeof GATE_ID
+  readonly kind: typeof GATE_KIND
+  readonly schemaVersion: 1
+  readonly ttl: -1
+  readonly revision: string
+  readonly effectiveWindow: CupEffectiveWindow
+  readonly state: CupLifecycle
+}
+
+export interface ObservedCupGate {
+  readonly document: PartitionGate
+  readonly etag: string
+  readonly sessionToken: string
+}
+
+function validWindow(window: CupEffectiveWindow): boolean {
+  return !!window && Number.isSafeInteger(window.startsAt) && Number.isSafeInteger(window.endsAt) &&
+    window.startsAt > 0 && window.startsAt < window.endsAt
+}
+
+function validateGate(raw: PartitionGate, week: number): PartitionGate {
+  const state = decodeCupLifecycle(raw.state)
+  if (raw.cupId !== cupPartitionId(week) || raw.id !== GATE_ID || raw.kind !== GATE_KIND || raw.schemaVersion !== 1 || raw.ttl !== -1 ||
+      !isDigest(raw.revision) || !validWindow(raw.effectiveWindow) || !state || state.week !== week)
+    throw new Error('Invalid partitioned Cup gate.')
+  return { cupId: raw.cupId, id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1, revision: raw.revision,
+    effectiveWindow: raw.effectiveWindow, state }
+}
+
+export async function readPartitionedCupGate(repository: CupRepository, week: number, sessionToken?: string): Promise<ObservedCupGate | undefined> {
+  cupPartitionId(week)
+  const observed = await repository.read<PartitionGate>(GATE_ID, sessionToken)
+  if (!observed) return
+  return { ...observed, document: validateGate(observed.document, week) }
+}
+
+export async function readPartitionedCupManifest(config: ApiConfig, week: number): Promise<StoredManifest | undefined> {
+  const repository = createCupRepository(config, week)
+  const observed = await repository.read<CupManifest>('manifest')
+  if (!observed) return
+  const manifest = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
+  const gate = await readPartitionedCupGate(repository, week, observed.sessionToken)
+  if (!gate || gate.document.revision !== manifest.revision || !selectionWindow(manifest, gate.document.effectiveWindow))
+    throw new Error('Partitioned Cup selection and gate disagree.')
+  return manifest
+}
+
+/** Internal create-only primitive. The future publication service must certify
+ * courses and supply the authoritative effective window. No public caller is
+ * enabled until competitive persistence and account deletion are integrated. */
+export async function initializePartitionedCupSchedule(config: ApiConfig, snapshot: CupSnapshot,
+  effectiveWindow: CupEffectiveWindow, now: number): Promise<CupManifest> {
+  const manifest = openManifest(snapshot, true)
+  const week = manifest.snapshot.week
+  cupPartitionId(week)
+  if (!isVerifiedCup(manifest.snapshot) || !selectionWindow(manifest, effectiveWindow) || !Number.isSafeInteger(now) ||
+      effectiveWindow.startsAt <= now + PUBLICATION_BUFFER_MS)
+    throw new HttpError(HTTP_STATUS.conflict, 'Only a future certified Cup can initialize partitioned storage.')
+  const gate: PartitionGate = { cupId: cupPartitionId(week), id: GATE_ID, kind: GATE_KIND, schemaVersion: 1, ttl: -1,
+    revision: manifest.revision, effectiveWindow, state: newCupLifecycle(week) }
+  const repository = createCupRepository(config, week)
+  if (!await repository.commit([
+    { kind: 'create', document: manifest },
+    { kind: 'create', document: cupRevisionRecord(manifest) },
+    { kind: 'create', document: gate },
+  ])) throw new HttpError(HTTP_STATUS.conflict, 'Partitioned Cup already exists. Reload its selection.')
+  return manifest
+}
+
+/** One gate CAS fences every participant mutation in the same transaction.
+ * Only a definitive conflict may be replanned; ambiguous commits propagate. */
+export function commitPartitionedCupMutation(repository: CupRepository, observed: ObservedCupGate,
+  state: CupLifecycle, writes: readonly CupWrite[]): Promise<boolean> {
+  const next = validateGate({ ...observed.document, state }, observed.document.state.week)
+  if (writes.some(write => protectedIdentity(write.kind === 'delete' || write.kind === 'patch' ? write.id : write.document.id)))
+    throw new Error('Participant transaction cannot modify Cup selection or gate.')
+  return repository.commit([{ kind: 'replace', document: next, etag: observed.etag }, ...writes])
+}
+
+function selectionWindow(manifest: CupManifest, effectiveWindow: CupEffectiveWindow) {
+  return decodeWeeklyCupConfiguration({ schemaVersion: 1, source: 'published', revision: manifest.revision,
+    snapshot: manifest.snapshot, effectiveWindow, calendarAdjusted: true })?.effectiveWindow
+}
+
+function protectedIdentity(id: string): boolean {
+  return id === GATE_ID || id === 'manifest' || id.startsWith('revision:')
+}

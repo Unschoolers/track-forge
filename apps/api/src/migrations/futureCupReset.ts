@@ -1,7 +1,7 @@
 import type { OperationInput } from '@azure/cosmos'
 import { adjustedCupWindow } from '../../../../src/domain/race/cupCalendarAdjustment.js'
 import { CUP_DIFFICULTIES, isWeeklyCupId, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
-import { readCupLifecycle } from '../cups/cupLifecycleStore.js'
+import { readLegacyCupLifecycle as readCupLifecycle } from '../cups/cupLifecycleStore.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../cups/cupStorageLocation.js'
 import { cupWeekPartition } from '../cups/historicalCupManifest.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
