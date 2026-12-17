@@ -21,7 +21,8 @@ export function response(status: number, body?: unknown, origin?: string): HttpR
       ...(origin ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client', Vary: 'Origin' } : {}),
     },
-    ...(body === undefined ? {} : { jsonBody: body }),
+    // Azure Functions treats a top-level jsonBody: null as an absent body (SDK issue #325).
+    ...(body === null && status === HTTP_STATUS.ok ? { body: 'null' } : body === undefined ? {} : { jsonBody: body }),
   }
 }
 
