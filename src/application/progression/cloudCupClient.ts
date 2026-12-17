@@ -78,6 +78,12 @@ export class CloudCupClient {
     }, signal)
   }
 
+  verifiedCupLeaderRound(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown> {
+    const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week),
+      response: 'verified-leader-ghost', round: String(round), ...(projection ? { projection } : {}) })
+    return this.request(`cup-leaderboard?${query}`, { method: 'GET' }, response => response.json(), signal)
+  }
+
   weeklyCupCourse(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse> {
     const query = new URLSearchParams({ week: String(week), revision, trackId })
     return this.request(`weekly-cup/course?${query}`, { method: 'GET' }, async response => {
