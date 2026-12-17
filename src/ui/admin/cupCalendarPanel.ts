@@ -32,9 +32,14 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
     element('p', 'admin-muted', `Starts ${new Date(configuration.effectiveWindow?.startsAt ?? cup.startsAt).toISOString().slice(0, 16).replace('T', ' · ')} UTC`),
     element('p', 'admin-muted', `Ends ${new Date(configuration.effectiveWindow?.endsAt ?? cup.endsAt).toISOString().slice(0, 16).replace('T', ' · ')} UTC`),
     element('p', 'admin-muted', `Racer cards · Top 3 Legendary${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
+  if (slot.verification) {
+    const { pending, closure } = slot.verification
+    card.append(adminStatus(closure === 'frozen' ? 'Standings frozen' : closure === 'finalizing' ? 'Finalizing verified results' : 'Verified admission',
+      pending > 0 ? 'attention' : 'neutral'), element('p', 'admin-muted', `${pending} accepted proof${pending === 1 ? '' : 's'} awaiting resolution`))
+  }
   if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   if (admission === 'legacy') card.append(element('p', 'admin-muted', 'Active legacy event cannot be safely replaced yet.'))
-  if (admission === 'open' || (!active && admission === 'automatic')) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
+  if ((admission === 'open' && !slot.verification) || (!active && admission === 'automatic')) card.append(button(active ? 'Prepare replacement draft' : 'Prepare private draft', 'admin-cup-calendar-draft', () => selectDate(date), 'tf-menu-action'))
   if (cancel) card.append(button('Cancel scheduled Cup', 'admin-cup-cancel', cancel, 'tf-menu-action button-danger'))
   return card
 }
