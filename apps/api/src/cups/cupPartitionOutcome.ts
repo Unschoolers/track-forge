@@ -77,6 +77,27 @@ function releasedState(context: ParticipantContext, job: CupProofAdmissionJob) {
   return state
 }
 
+async function outcomeWrites(config: ApiConfig, context: ParticipantContext, row: OrderedCupAttempt, stored: Parameters<typeof proofChange>[0]): Promise<CupWrite[]> {
+  const job = stored.job
+  const writes: CupWrite[] = [participantWrite(row, context.participant?.etag)]
+  if (job.verification?.kind !== 'verified') return writes
+  const complete = row.receipts.length === row.attempt.rounds.length
+  const projectionId = complete ? finalCupProjectionId(row) : cupRoundProjectionId(row, job.id)
+  if (complete) {
+    await requireAccountNotDeleting(config, row.userId)
+    writes.push(...await bestWrites(config, context, row, job), ...await completionWrite(context, row))
+  }
+  writes.push(proofChange(stored, { verification: job.verification, resolution: {
+    kind: 'projected', projectionId, proofHash: job.verification.receipt.proofHash,
+  } }).write)
+  return writes
+}
+
+function outcomeAlreadyReconciled(row: OrderedCupAttempt, job: CupProofAdmissionJob): boolean {
+  return job.resolution?.kind === 'projected' || Boolean(job.resolution && row.pendingJobId !== job.id) ||
+    Boolean(row.retired || row.abandoning) || (!job.resolution && job.verification?.kind !== 'verified')
+}
+
 /** Atomically reconcile the ordered receipt, terminal job, gate and, for a
  * completed Cup, monotonic best plus one durable completion intent. */
 export async function commitPartitionedCupOutcome(config: ApiConfig, ref: PartitionProofRef): Promise<OrderedCupAttempt> {
@@ -85,23 +106,10 @@ export async function commitPartitionedCupOutcome(config: ApiConfig, ref: Partit
     const row = context.participant?.row
     if (!row) throw new Error('Admitted proof has no participant.')
     const job = stored.job
-    if (job.resolution?.kind === 'projected' || (job.resolution && row.pendingJobId !== job.id)) return row
-    if (row.retired || row.abandoning) return row
+    if (outcomeAlreadyReconciled(row, job)) return row
     if (!matchingCupProofWriter(context.gate.document.state, job)) throw new Error('Missing proof reservation.')
-    if (!job.resolution && job.verification?.kind !== 'verified') return row
     const next = applyOrderedCupOutcome(row, job)
-    const writes: CupWrite[] = [participantWrite(next, context.participant?.etag)]
-    if (job.verification?.kind === 'verified') {
-      const complete = next.receipts.length === next.attempt.rounds.length
-      const projectionId = complete ? finalCupProjectionId(next) : cupRoundProjectionId(next, job.id)
-      if (complete) {
-        await requireAccountNotDeleting(config, ref.userId)
-        writes.push(...await bestWrites(config, context, next, job), ...await completionWrite(context, next))
-      }
-      writes.push(proofChange(stored, { verification: job.verification, resolution: {
-        kind: 'projected', projectionId, proofHash: job.verification.receipt.proofHash,
-      } }).write)
-    }
+    const writes = await outcomeWrites(config, context, next, stored)
     if (await commitParticipant(context, releasedState(context, job), writes)) return next
   }
   return cupConflict('Cup outcome changed. Retry.')
