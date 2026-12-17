@@ -1,7 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, cupDisplayTitle, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
+import { cosmosAccountTopology, cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { cupSnapshotRevision, cupWeekPartition, historicalCupManifest, type HistoricalCupManifest } from './historicalCupManifest.js'
@@ -43,10 +43,15 @@ export async function readCupManifest(config: ApiConfig, week: number, consisten
   return { ...row, snapshot }
 }
 
-/** Probe the actual account capability rather than silently weakening settlement reads. */
+/** Until all competitive authority reads are migrated, require actual Strong
+ * account metadata and a real query-plan probe, never a point-read override. */
 export async function verifiedCupStorageReady(config: ApiConfig, week: number): Promise<boolean> {
   try {
-    await readCupManifest(config, week, 'Strong')
+    if ((await cosmosAccountTopology(config)).consistency !== 'Strong') return false
+    await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<string>({
+      query: 'SELECT TOP 1 VALUE c.id FROM c WHERE c.userId = @partition AND c.id = "manifest"',
+      parameters: [{ name: '@partition', value: cupWeekPartition(week) }],
+    }, { consistencyLevel: 'Strong', forceQueryPlan: true }).fetchAll())
     return true
   } catch (error) {
     const details = error as { code?: unknown; statusCode?: unknown; message?: unknown } | null
