@@ -281,7 +281,7 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
   settings.append(...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), mode)
 
   populateRacePreparation(frame.body, {
-    car: state.preferences.car, selectCar, preview: flyover, metadata: '', vintage: state.quests?.vintageSkin === 'equipped',
+    car: state.preferences.car, selectCar, preview: flyover, metadata: '', ownership: state.quests,
     paints: Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped])),
     sections: [settings, lightingSection],
   })
@@ -390,14 +390,14 @@ function createSetupMasteryUpdater(actions: Actions) {
 function createSetupCarPickerUpdater(frame: SetupFrame, selectCar: (car: AppSnapshot['preferences']['car']) => void) {
   let previousPickerKey: string | undefined
   function updateCarPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
-  const vintage = state.quests?.vintageSkin === 'equipped'
+  const ownership = state.quests
   const paints = Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped]))
   const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
-  const pickerKey = `${JSON.stringify(masteredCars ?? [])}:${state.preferences.car}:${vintage}:${JSON.stringify(savedSetups)}:${JSON.stringify(paints)}`
+  const pickerKey = `${JSON.stringify(masteredCars ?? [])}:${state.preferences.car}:${ownership?.vintageSkin}:${ownership?.monsterTruckSkin}:${JSON.stringify(savedSetups)}:${JSON.stringify(paints)}`
   if (pickerKey !== previousPickerKey) {
     previousPickerKey = pickerKey
     const picker = frame.body.querySelector('.race-preparation-picker')
-    const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, vintage, paints, masteredCars })
+    const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, ownership, paints, masteredCars })
     // Retain buttons, images and focus; update selection, replay badges and summary only.
     for (const choice of picker?.querySelectorAll<HTMLButtonElement>('.car-choice') ?? []) {
       const next = fresh.querySelector<HTMLButtonElement>(`[data-car="${choice.dataset.car}"]`)
