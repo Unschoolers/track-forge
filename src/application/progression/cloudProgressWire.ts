@@ -251,6 +251,7 @@ export interface CloudProgressPort {
   cupPractice?(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   weeklyCupConfiguration?(week: number, signal?: AbortSignal): Promise<WeeklyCupConfiguration>
   currentWeeklyCupConfiguration?(signal?: AbortSignal): Promise<WeeklyCupConfiguration>
+  verifiedCupLeaderRound?(week: number, round: number, projection?: string, signal?: AbortSignal): Promise<unknown>
   weeklyCupCourse?(week: number, revision: string, trackId: string, signal?: AbortSignal): Promise<RemoteCupCourse>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
