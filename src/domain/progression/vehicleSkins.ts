@@ -15,7 +15,7 @@ export const VEHICLE_SKIN_FEATURES = {
     preview: { description: 'Legendary body for Green; identical physics and performance.' },
   },
 } as const satisfies Record<VehiclePreviewSkinId, SeasonalFeature<'vehicle-skin'>>
-/** Only released, grantable skins enter persistence, ghosts and Cup reward validation. */
+/** Only registered, grantable skins enter persistence, ghosts and Cup reward validation. */
 export const VEHICLE_SKINS = {
   [VINTAGE_SKIN_ID]: VEHICLE_SKIN_FEATURES[VINTAGE_SKIN_ID].definition,
   [MONSTER_TRUCK_SKIN_ID]: VEHICLE_SKIN_FEATURES[MONSTER_TRUCK_SKIN_ID].definition,
