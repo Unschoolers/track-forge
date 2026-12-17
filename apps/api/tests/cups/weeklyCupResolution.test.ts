@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
@@ -43,4 +44,16 @@ it('rejects stale and revisionless published results before touching the admissi
   expect(lockCupForResult).not.toHaveBeenCalled()
   await admitConfiguredCupResult(config, resolved, manifest.revision, bundled.startsAt)
   expect(lockCupForResult).toHaveBeenCalledWith(config, week, manifest.revision, bundled.startsAt)
+})
+
+
+it('refuses local-time publication for a verified manifest with or without the exact revision', async () => {
+  const snapshot = { ...changed, scoring: VERIFIED_CUP_SCORING }
+  const verified = { ...manifest, snapshot, revision: cupSnapshotRevision(snapshot) }
+  vi.mocked(readCupManifest).mockResolvedValue(verified)
+  const selected = await resolveCupConfiguration(config, week)
+  for (const revision of [undefined, manifest.revision, verified.revision]) {
+    await expect(admitConfiguredCupResult(config, selected, revision, bundled.startsAt)).rejects.toMatchObject({ status: 426 })
+  }
+  expect(lockCupForResult).not.toHaveBeenCalled()
 })
