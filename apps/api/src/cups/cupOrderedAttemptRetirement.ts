@@ -1,0 +1,48 @@
+import type { ApiConfig } from '../infrastructure/config.js'
+import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { readCupManifest } from './weeklyCupManifestStore.js'
+import { changeOrderedCupAttempt, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
+import type { OrderedAttemptRef, OrderedCupAttempt } from './cupOrderedAttempt.js'
+import { changeCupProofVerification, type CupProofJobRef } from './cupProofAdmissionStore.js'
+import { releaseResolvedCupProof } from './cupProofGate.js'
+import { retireVerifiedCupScore } from './cupVerifiedScoreRetirement.js'
+
+async function requireRetirableManifest(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
+  const manifest = await readCupManifest(config, row.attempt.week, 'Strong')
+  if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== row.attempt.revision)
+    throw new Error('Cannot retire an attempt outside its verified Cup revision.')
+}
+
+async function cancelAttemptProof(config: ApiConfig, row: OrderedCupAttempt, ref: CupProofJobRef): Promise<void> {
+  const saved = await changeCupProofVerification(config, ref, current => {
+    if (current.week !== row.attempt.week || current.session.setup.cup?.attemptId !== row.attempt.id ||
+        current.session.setup.cup.revision !== row.attempt.revision)
+      throw new Error('Cup retirement proof belongs to another attempt.')
+    return { resolution: { kind: 'cancelled' } }
+  })
+  // changeCupProofVerification also returns existing terminal jobs unchanged.
+  if (saved.week !== row.attempt.week || saved.session.setup.cup?.attemptId !== row.attempt.id ||
+      saved.session.setup.cup.revision !== row.attempt.revision || !saved.resolution)
+    throw new Error('Cup retirement proof identity or resolution conflicts.')
+  await releaseResolvedCupProof(config, ref)
+}
+
+/** Retryable internal withdrawal. First block further owner-partition staging
+ * using its ETag. Then establish the board barrier before removing any
+ * accepted proof reservations. Retain exact job references for recovery.
+ * Account erasure must not delete these rows until this operation completes. */
+export async function retireOfficialCupAttempt(config: ApiConfig, ref: OrderedAttemptRef): Promise<OrderedCupAttempt | undefined> {
+  const observed = (await readOrderedCupAttempt(config, ref))?.row
+  if (!observed) return
+  await requireRetirableManifest(config, observed)
+  const retired = await changeOrderedCupAttempt(config, ref, async current => {
+    if (!current || current.attempt.id !== observed.attempt.id || current.attempt.revision !== observed.attempt.revision)
+      throw new Error('Cup attempt changed during retirement.')
+    return current.retired ? current : { ...current, retired: true }
+  })
+  await retireVerifiedCupScore(config, retired.userId, retired.attempt.week, retired.attempt.revision)
+  const jobs = new Set(retired.receipts.map(entry => entry.jobId))
+  if (retired.pendingJobId) jobs.add(retired.pendingJobId)
+  for (const jobId of jobs) await cancelAttemptProof(config, retired, { userId: retired.userId, jobId })
+  return retired
+}

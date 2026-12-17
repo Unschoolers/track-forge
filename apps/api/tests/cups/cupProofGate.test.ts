@@ -1,5 +1,7 @@
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { projectVerifiedCupScore } from '../../src/cups/cupVerifiedScoreProjection.js'
+import { retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
+import { UNRANKED_CUP_RETIREMENT, verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
 import { awardWeeklyCupCompletion, weeklyBoardPartition } from '../../src/cups/cupPodium.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -460,4 +462,68 @@ it('recovers a completed official score after completion grant failure without r
   // The existing grant is idempotent; a failed response can require another invocation.
   expect(awardWeeklyCupCompletion).toHaveBeenCalledTimes(2)
   await expect(recoverCupProofs(config, week, { process }, snapshot.endsAt + 1000)).resolves.toBe(0)
+})
+
+
+it('withdraws a completed but unpublished attempt without creating a ranked score or granting XP', async () => {
+  const { final, completed, ref } = await completedVerifiedAttempt()
+  const score = verifiedCupScoreAddress(userId, week)
+  loseScore = true
+  await expect(retireOfficialCupAttempt(config, ref)).resolves.toMatchObject({ retired: true })
+  expect(rows.get(address('records', score.leaderboardId, score.id))).toEqual({
+    ...score, kind: UNRANKED_CUP_RETIREMENT, _etag: expect.any(String),
+  })
+  expect((await readCupProofAdmission(config, final))?.resolution).toEqual({ kind: 'cancelled' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  await expect(projectVerifiedCupScore(config, final)).rejects.toThrow('attempt is not complete')
+  expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
+  expect((await retireOfficialCupAttempt(config, ref))?.receipts).toEqual(completed.receipts)
+})
+
+it('anonymizes a published verified score while preserving its exact ranking facts', async () => {
+  const { final, ref, completed } = await completedVerifiedAttempt()
+  const score = verifiedCupScoreAddress(userId, week)
+  await projectVerifiedCupScore(config, final)
+  await retireOfficialCupAttempt(config, ref)
+  expect(rows.get(address('records', score.leaderboardId, score.id))).toEqual({
+    ...score, kind: 'casual-cup-withdrawn-rank', car: completed.attempt.car, timeMs: 200, _etag: expect.any(String),
+  })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  await expect(projectVerifiedCupScore(config, final)).rejects.toThrow('attempt is not complete')
+  expect(awardWeeklyCupCompletion).toHaveBeenCalledOnce()
+})
+
+it('recovers withdrawal when the attempt retirement committed but its acknowledgement was lost', async () => {
+  const { final, ref } = await completedVerifiedAttempt()
+  loseBatch = true
+  await expect(retireOfficialCupAttempt(config, ref)).rejects.toThrow('Lost batch acknowledgement')
+  expect((await readOrderedCupAttempt(config, ref))?.row.retired).toBe(true)
+  expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
+  const process = vi.fn(async () => { throw new Error('Retired proof must not verify.') })
+  await expect(recoverCupProofs(config, week, { process }, snapshot.endsAt + 1000)).resolves.toBe(1)
+  expect(process).not.toHaveBeenCalled()
+  expect((await readCupProofAdmission(config, final))?.resolution).toEqual({ kind: 'cancelled' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+})
+
+it('invalidates an in-flight admission CAS even when retirement observed no reservation', async () => {
+  const { attempt, ref, first, rawFor } = orderedFixture(true)
+  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
+  await changeOrderedCupAttempt(config, ref, async () => initial)
+  let entered!: () => void
+  let resume!: () => void
+  const inside = new Promise<void>(resolve => { entered = resolve })
+  const paused = new Promise<void>(resolve => { resume = resolve })
+  vi.mocked(lockCupForResult).mockImplementationOnce(async () => { entered(); await paused })
+  const submission = submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
+  await inside
+  try {
+    await retireOfficialCupAttempt(config, ref)
+    expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  } finally { resume() }
+  const job = await submission
+  expect(job.resolution).toEqual({ kind: 'cancelled' })
+  expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
+  await expect(submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt))
+    .rejects.toThrow('withdrawn')
 })

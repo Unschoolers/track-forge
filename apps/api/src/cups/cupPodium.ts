@@ -1,3 +1,4 @@
+import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { rewardStep } from '../progression/rewardFailure.js'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '../../../../src/domain/progression/weeklyCupXp.js'
 import { grantWeeklyCupXp } from './weeklyCupXp.js'
@@ -44,7 +45,7 @@ async function readOptional<T>(read: () => Promise<{ resource?: T }>): Promise<T
   catch (error) { if (isNotFoundError(error)) return undefined; throw error }
 }
 
-export const WITHDRAWN_CUP_RANK = 'casual-cup-withdrawn-rank'
+export { WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 
 interface PodiumCounts { readonly entrants: number; readonly faster: number }
 
@@ -82,6 +83,7 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   const records = cosmosContainer(config, 'records')
   const result = await readOptional(() => records.item(id, board).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string }>())
   if (!result) return null
+  if (result.kind === UNRANKED_CUP_RETIREMENT && result.id === id && result.leaderboardId === board) return null
   if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
       result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
   if (result.car !== cup.car) return null

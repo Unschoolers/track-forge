@@ -65,7 +65,7 @@ export function finalCupProjectionId(row: OrderedCupAttempt): string {
 export async function deriveVerifiedCupScore(config: ApiConfig, final: CupProofAdmissionJob): Promise<VerifiedCupScore> {
   const stored = await readOrderedCupAttempt(config, { userId: final.userId, week: final.week })
   const row = stored?.row
-  if (!row || row.pendingJobId || row.session || row.receipts.length !== row.attempt.rounds.length ||
+  if (!row || row.retired || row.pendingJobId || row.session || row.receipts.length !== row.attempt.rounds.length ||
       row.receipts.at(-1)?.jobId !== final.id) throw new Error('Verified Cup attempt is not complete.')
   const attempt = row.attempt
   const manifest = await readCupManifest(config, final.week, 'Strong')

@@ -104,6 +104,10 @@ export async function releaseResolvedCupProof(config: ApiConfig, ref: CupProofJo
   await changeCupLifecycleChecked(config, original.week, async state => {
     const job = await sameJob(config, original)
     if (!job.resolution) conflict('Cup proof projection is still pending.')
-    return resolveCupProofWriter(state, cupProofWriterToken(job), cupProofReservation(job))
+    const next = resolveCupProofWriter(state, cupProofWriterToken(job), cupProofReservation(job))
+    // A cancelled staged intent may have been observed by an admission CAS
+    // which has not committed yet. Even absence of a writer must change the
+    // observed ETag so that CAS cannot resurrect the cancelled reservation.
+    return job.resolution.kind === 'cancelled' && next === state ? { ...state } : next
   })
 }

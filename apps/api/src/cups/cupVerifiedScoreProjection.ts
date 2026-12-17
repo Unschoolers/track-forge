@@ -3,12 +3,13 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
 import { creatorSafetyKey } from '../moderation/publicContentSafety.js'
-import { digest } from '../tracks/trackBackup.js'
+import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
+import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import type { OrderedCupAttempt } from './cupOrderedAttempt.js'
 import { SOLO_CUP_DIFFICULTY, validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
-import { awardWeeklyCupCompletion, registerPodiumCandidate, weeklyBoardPartition } from './cupPodium.js'
+import { awardWeeklyCupCompletion, registerPodiumCandidate } from './cupPodium.js'
 import { changeCupProofVerification, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { requireAdmittedCupProof, releaseResolvedCupProof } from './cupProofGate.js'
 import { deriveVerifiedCupScore, finalCupProofRef, sameCupRoundReceipt, type VerifiedCupScore } from './cupVerifiedScore.js'
@@ -27,10 +28,9 @@ interface VerifiedCupRecord extends VerifiedCupScore {
  * Ghosts remain separate bounded owner documents; only references are stored. */
 async function candidateRecord(config: ApiConfig, ref: CupProofJobRef, week: number,
   score: VerifiedCupScore): Promise<VerifiedCupRecord> {
-  const leaderboardId = weeklyBoardPartition(week, SOLO_CUP_DIFFICULTY)
+  const address = verifiedCupScoreAddress(ref.userId, week)
   const name = await registeredPlayerName(config, ref.userId)
-  return { ...score, id: digest(JSON.stringify(['casual-cup-best', leaderboardId, ref.userId])),
-    leaderboardId, userId: ref.userId, kind: 'casual-cup-best', creatorKey: creatorSafetyKey(ref.userId),
+  return { ...score, ...address, userId: ref.userId, kind: 'casual-cup-best', creatorKey: creatorSafetyKey(ref.userId),
     ...(validCupName(name) ? { name } : { name: 'Hidden racer', moderated: true }) }
 }
 
@@ -102,10 +102,14 @@ export async function projectVerifiedCupScore(config: ApiConfig, ref: CupProofJo
     await releaseResolvedCupProof(config, ref)
     return score
   }
+  await requireAccountNotDeleting(config, ref.userId)
   const candidate = await candidateRecord(config, ref, final.week, score)
   // Discovery first; after any failure the final proof remains discoverable.
   await registerPodiumCandidate(config, ref.userId, final.week, SOLO_CUP_DIFFICULTY)
   await persistScore(config, candidate)
+  await requireAccountNotDeleting(config, ref.userId)
+  const current = await requireAdmittedCupProof(config, ref)
+  if (current.resolution?.kind === 'cancelled') throw new Error('Cup attempt was withdrawn.')
   await awardWeeklyCupCompletion(config, ref.userId, final.week)
   await acknowledgeScore(config, ref, score)
   return score
@@ -122,5 +126,5 @@ export async function hasVerifiedScoring(config: ApiConfig, row: OrderedCupAttem
 
 export async function projectCompletedVerifiedAttempt(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
   const final = finalCupProofRef(row)
-  if (final && await hasVerifiedScoring(config, row)) await projectVerifiedCupScore(config, final)
+  if (!row.retired && final && await hasVerifiedScoring(config, row)) await projectVerifiedCupScore(config, final)
 }

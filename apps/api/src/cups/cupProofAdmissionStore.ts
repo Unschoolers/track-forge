@@ -23,6 +23,7 @@ export interface CupProofJobRef {
 
 export type CupProofResolution =
   | { readonly kind: 'rejected' }
+  | { readonly kind: 'cancelled' }
   | { readonly kind: 'projected'; readonly proofHash: string; readonly projectionId: string }
 
 /** A staged proof is NOT yet accepted. The exact lifecycle reservation is the
@@ -56,7 +57,7 @@ export function cupProofReservation(job: CupProofAdmissionJob): CupProofReservat
 
 function validResolution(value: CupProofResolution | undefined): boolean {
   if (value === undefined) return true
-  return !!value && (value.kind === 'rejected' || value.kind === 'projected' &&
+  return !!value && (value.kind === 'rejected' || value.kind === 'cancelled' || value.kind === 'projected' &&
     isDigest(value.proofHash) && isDigest(value.projectionId))
 }
 
@@ -87,8 +88,8 @@ function assertVerification(job: CupProofAdmissionJob): void {
   if (job.resolution?.kind === 'projected' &&
       (job.verification?.kind !== 'verified' || job.resolution.proofHash !== job.verification.receipt.proofHash))
     throw new Error('Projection does not match the verified Cup receipt.')
-  if (job.resolution?.kind === 'rejected' && job.verification)
-    throw new Error('Rejected proof retains an active verification state.')
+  if (job.resolution && job.resolution.kind !== 'projected' && job.verification)
+    throw new Error('Terminal unprojected proof retains an active verification state.')
 }
 
 type StoredProofJob = { readonly job: CupProofAdmissionJob; readonly etag: string }
