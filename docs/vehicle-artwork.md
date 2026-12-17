@@ -105,7 +105,7 @@ factory paint before expanding the effect to a real-time bloom filter.
 
 ## Monster Truck preview artwork
 
-The Green Monster Truck skin uses a 1.5× visual length multiplier (54 world
+The Green Monster Truck skin uses a 1.4× visual length multiplier (50.4 world
 units instead of the stock Green's 36), preserving its source aspect ratio
 and stock center. Only this skin's bitmap bounds and associated Legendary
 trail footprint grow; stock cars, Vintage, physics and preview isolation
