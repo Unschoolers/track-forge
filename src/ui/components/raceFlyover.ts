@@ -1,3 +1,4 @@
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { appendTrackMarker } from '@/ui/components/trackSummary'
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -20,7 +21,7 @@ export function createRaceFlyover(
   track: Track,
   geometry: TrackGeometry,
   car: CarId,
-  { lighting, ghost, playback, vintage = false }: { lighting: LightingMode; ghost: boolean; playback: RaceFlyoverPlayback; vintage?: boolean | undefined },
+  { lighting, ghost, playback, vintage = false, skin }: { lighting: LightingMode; ghost: boolean; playback: RaceFlyoverPlayback; vintage?: boolean | undefined; skin?: VehicleSkinId | undefined },
 ) {
   const panel = createUiSurface('div', 'race-flyover-panel', 'live')
   const canvas = element('canvas', 'race-flyover')
@@ -52,7 +53,7 @@ export function createRaceFlyover(
   const animation = createFlyoverAnimation(canvas, playback, {
     live: () => live,
     speed: () => speed,
-    paint: (context, width, height) => renderers.get(lighting)(context, width, height, { elapsedSeconds: playback.elapsedSeconds, car, ghost, vintage }),
+    paint: (context, width, height) => renderers.get(lighting)(context, width, height, { elapsedSeconds: playback.elapsedSeconds, car, ghost, vintage, skin }),
   })
   const refresh = animation.refresh
 
@@ -76,11 +77,12 @@ export function createRaceFlyover(
   setSpeed(speed)
   return {
     element: panel,
-    setPresentation(nextCar: CarId, nextLighting: LightingMode, nextGhost: boolean, nextVintage = false): void {
+    setPresentation(nextCar: CarId, nextLighting: LightingMode, nextGhost: boolean, nextVintage = false, nextSkin?: VehicleSkinId): void {
       car = nextCar
       lighting = nextLighting
       ghost = nextGhost
       vintage = nextVintage
+      skin = nextSkin
       setFlyoverCanvasPresentation(canvas, track, car, lighting)
       // Keep existing pixels visible until the next frame is ready.
       refresh()
@@ -99,7 +101,7 @@ export class RaceFlyoverLifecycle {
   private key: string | undefined
   private playback: RaceFlyoverPlayback = { elapsedSeconds: 0 }
   private current: {
-    track: Track; geometry: TrackGeometry; car: CarId; lighting: LightingMode; ghost: boolean; vintage: boolean
+    track: Track; geometry: TrackGeometry; car: CarId; lighting: LightingMode; ghost: boolean; vintage: boolean; skin: VehicleSkinId | undefined
     view: ReturnType<typeof createRaceFlyover>
   } | undefined
   private used = false
@@ -113,26 +115,27 @@ export class RaceFlyoverLifecycle {
     }
   }
 
-  get(track: Track, geometry: TrackGeometry, car: CarId, { lighting, ghost, retainCanvas = false, vintage = false }: {
+  get(track: Track, geometry: TrackGeometry, car: CarId, { lighting, ghost, retainCanvas = false, vintage = false, skin }: {
     lighting: LightingMode
     ghost: boolean
     retainCanvas?: boolean | undefined
     vintage?: boolean | undefined
+    skin?: VehicleSkinId | undefined
   }): HTMLElement {
     this.used = true
     const current = this.current
     if (current && current.track === track && current.geometry === geometry &&
-        current.car === car && current.lighting === lighting && current.ghost === ghost && current.vintage === vintage) {
+        current.car === car && current.lighting === lighting && current.ghost === ghost && current.vintage === vintage && current.skin === skin) {
       return current.view.element
     }
     if (retainCanvas && current && current.track === track && current.geometry === geometry) {
-      current.view.setPresentation(car, lighting, ghost, vintage)
-      this.current = { ...current, car, lighting, ghost, vintage }
+      current.view.setPresentation(car, lighting, ghost, vintage, skin)
+      this.current = { ...current, car, lighting, ghost, vintage, skin }
       return current.view.element
     }
     this.release()
-    const view = createRaceFlyover(track, geometry, car, { lighting, ghost, playback: this.playback, vintage })
-    this.current = { track, geometry, car, lighting, ghost, vintage, view }
+    const view = createRaceFlyover(track, geometry, car, { lighting, ghost, playback: this.playback, vintage, skin })
+    this.current = { track, geometry, car, lighting, ghost, vintage, skin, view }
     return view.element
   }
 
