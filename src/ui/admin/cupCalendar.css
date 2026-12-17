@@ -54,7 +54,8 @@
   background: var(--color-panel);
 }
 .admin-calendar-confirm::backdrop { background: rgb(0 0 0 / 70%); }
-.admin-calendar-confirm[open] { display: grid; gap: .75rem; }
+.admin-calendar-confirm-content { display: grid; gap: .75rem; }
+.admin-calendar-confirm-content h3, .admin-calendar-confirm-content p { margin: 0; }
 .admin-calendar-confirm-actions { display: grid; gap: .5rem; }
 @media (min-width: 720px) {
   .admin-calendar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
