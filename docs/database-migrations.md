@@ -6,6 +6,8 @@ The existing **Database migrations** GitHub Actions workflow on main remains the
 
 No new Azure roles, repository secrets or credentials are needed. The protected production job reuses Azure OIDC, retrieves and masks the function-specific default key, and verifies anonymous access is rejected. It shares the production API deployment concurrency group.
 
+The Admin migration panel retains scan-wide counts and blocker details when the last page returns exhaustion. Totals reflect the latest observed plan per scan position; a replan after an apply replaces that position's counts instead of double-counting it. Applied operations and change counts are separate. Partial scans are explicitly marked; use Copy scan summary JSON to preserve the result, and start a fresh dry run for independent post-apply verification. No scan history persists after restarting or leaving the panel.
+
 ## Implementing a migration
 
 - Add a narrowly scoped, versioned implementation of DatabaseMigration (defined in migrations/migrationContract.ts) in apps/api/src/migrations and register its ID in `apps/api/src/migrations/migrationRoutes.ts`. Unknown IDs fail closed. Never accept arbitrary queries, code, or database commands from the workflow.
