@@ -5,7 +5,7 @@ import type { Track } from '@/domain/model'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { validatedCourse } from './remoteCupCourseCache'
-import { decodeOfficialAttempt, decodeOfficialLeader, decodeOfficialSubmission, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
+import { decodeOfficialAttempt, decodeOfficialLeader, decodeOfficialSubmission, officialAttemptSessionId, officialRoundTicket, type OfficialAttempt } from './officialCupTransport'
 
 interface Dependencies {
   readonly cloud: CloudProgressPort | undefined
@@ -61,9 +61,11 @@ export class OfficialCupFlow {
       return true
     }
     if (command.type === 'next-cup-practice' || command.type === 'restart-race') {
-      void this.advance(this.run, command.type === 'restart-race')
+      if (command.type === 'restart-race' && this.state.overlay.type === 'pause') void this.restartPaused(this.run)
+      else void this.advance(this.run, command.type === 'restart-race')
       return true
     }
+    if (this.run.busy && command.type === 'resume-race') return true
     return !['pause-race', 'resume-race'].includes(command.type)
   }
   private async request(run: Run, action: string, fields: Record<string, unknown> = {}): Promise<OfficialAttempt | null> {
@@ -111,7 +113,7 @@ export class OfficialCupFlow {
   }
   private presentation(run: Run, status: Presentation['status'], round = (run.attempt?.roundTimesMs.length ?? 0) + 1): Presentation {
     return { title: run.configuration.snapshot.title, round, totalRounds: run.configuration.snapshot.trackIds.length,
-      certifying: true, competitive: true, status }
+      certifying: true, competitive: true, remainingRestarts: run.attempt?.remainingRestarts ?? 0, status }
   }
   private async nextRound(run: Run): Promise<void> {
     if (!this.current(run)) return
@@ -122,7 +124,9 @@ export class OfficialCupFlow {
       this.leave(attempt.status === 'abandoning' ? 'Attempt abandoned. Choose Race again to restart.' : 'This attempt is closed.')
       return
     }
-    run.attempt = await this.request(run, 'issue') ?? undefined
+    const previousSession = attempt?.status === 'issued' ? officialAttemptSessionId(attempt) : undefined
+    if (attempt?.status === 'issued' && !previousSession) throw new Error('Invalid issued Cup session.')
+    run.attempt = await (previousSession ? this.request(run, 'restart-round', { sessionId: previousSession }) : this.request(run, 'issue')) ?? undefined
     if (run.attempt?.status !== 'issued') throw new Error('No verified round issued. Reopen the Cup to retry.')
     await this.launch(run, run.attempt)
   }
@@ -183,20 +187,55 @@ export class OfficialCupFlow {
       notice: run.raw ? 'Submit captured controls for server verification.' : 'Round not completed. Retry the round.' })
     return true
   }
+  private async restartPaused(run: Run): Promise<void> {
+    if (!this.current(run) || run.busy || !run.attempt?.remainingRestarts) return
+    run.busy = true
+    this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'loading'), notice: null })
+    try { await this.nextRound(run) }
+    catch (error) { this.failed(run, error) }
+    finally { run.busy = false }
+  }
+  private async recoverSubmissionFailure(run: Run, error: unknown): Promise<void> {
+    if (!this.current(run)) return
+    const message = error instanceof Error ? error.message : 'Verification unavailable. Retry.'
+    const ticket = run.ticket
+    const round = (ticket?.setup.cup?.roundIndex ?? 0) + 1
+    let notice = message
+    if (run.raw && ticket) {
+      try {
+        const fresh = await this.request(run, 'read')
+        if (fresh && fresh.attemptId === ticket.setup.cup?.attemptId) {
+          run.attempt = fresh
+          if (fresh.status === 'closed' || fresh.status === 'withdrawn' || fresh.status === 'abandoning' ||
+              fresh.roundTimesMs.length >= round ||
+              (fresh.status === 'issued' && officialAttemptSessionId(fresh) !== ticket.sessionId)) {
+            this.leave('Cup attempt state changed. Reopen the Cup to continue.')
+            return
+          }
+          if (fresh.status === 'ready') {
+            delete run.raw
+            notice = fresh.remainingRestarts ? 'Round session ended. Restart the round.' : 'Round session ended. No Cup restarts remaining.'
+          }
+        }
+      } catch (readError) {
+        notice = message + ' · Could not confirm server state: ' + (readError instanceof Error ? readError.message : 'Unavailable')
+      }
+    }
+    if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry', round), notice })
+  }
   private async advance(run: Run, retry: boolean): Promise<void> {
     if (this.run !== run) return
     if (!this.current(run)) { this.leave('Verified Cup account changed.'); return }
     if (run.busy || this.state.overlay.type !== 'results') return
     run.busy = true
     try {
-      if (retry && !run.raw) { await this.nextRound(run); return }
+      if (retry && !run.raw) { if (run.attempt?.remainingRestarts) await this.nextRound(run); return }
       if (this.state.cupPractice?.status === 'complete') { await this.nextRound(run); return }
       if (!run.raw || !run.ticket) return
       await this.submitRound(run, run.ticket, run.raw)
     } catch (error) {
-      if (this.current(run)) this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry', (run.ticket?.setup.cup?.roundIndex ?? 0) + 1),
-        notice: error instanceof Error ? error.message : 'Verification unavailable. Retry.' })
-      else if (this.run === run) this.leave('Verified Cup account changed.')
+      if (this.current(run)) await this.recoverSubmissionFailure(run, error)
+      if (!this.current(run) && this.run === run) this.leave('Verified Cup account changed.')
     } finally { run.busy = false }
   }
   private async submitRound(run: Run, ticket: RankedRaceSession, raw: string): Promise<void> {
