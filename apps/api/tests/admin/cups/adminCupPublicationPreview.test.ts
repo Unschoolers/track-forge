@@ -6,6 +6,7 @@ import { cupSnapshotRevision, historicalCupManifest } from '../../../src/cups/hi
 import { readCupManifest } from '../../../src/cups/weeklyCupManifestStore.js'
 import { prepareDraftCupCourses } from '../../../src/cups/weeklyCupCourseStore.js'
 import { digest } from '../../../src/tracks/trackBackup.js'
+import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupCourseStore.js', () => ({ prepareDraftCupCourses: vi.fn() }))
@@ -25,7 +26,7 @@ beforeEach(() => {
 })
 
 it('previews a future event without exposing private exports or implying practice completion', async () => {
-  const result = await previewCupPublication(config, draft, snapshot.startsAt - 1)
+  const result = await previewCupPublication(config, draft, snapshot.startsAt - 300_001)
   expect(result).toMatchObject({ draftId: draft.id, configuration: { revision, snapshot }, target: { status: 'future' },
     practiceRequired: true, publicationAvailable: false })
   expect(result.rounds).toEqual(courses.map(({ trackId, contentDigest }) => ({ trackId, contentDigest })))
@@ -47,4 +48,16 @@ it('rejects changed private bytes and stale practice revisions before course pre
   await expect(privatePracticeCourse(draft, revision, 3)).rejects.toMatchObject({ status: 400 })
   expect(prepareDraftCupCourses).not.toHaveBeenCalled()
   expect(await privatePracticeCourse(draft, revision, 1)).toEqual(courses[1])
+})
+
+it('blocks replacing a verified manifest and publishing verified scoring into an active legacy manifest', async () => {
+  const verifiedDefinition = { ...definition, scoring: VERIFIED_CUP_SCORING }
+  const verifiedDraft = { ...draft, definition: verifiedDefinition, id: cupDraftRevision(verifiedDefinition, tracks) }
+  const verifiedSnapshot = snapshotFromDraft(verifiedDraft)
+  const row = { ...historicalCupManifest(snapshot.week), admission: 'open' as const, _etag: '1' }
+  vi.mocked(readCupManifest).mockResolvedValue({ ...row, snapshot: verifiedSnapshot, revision: cupSnapshotRevision(verifiedSnapshot) })
+  expect((await previewCupPublication(config, draft, snapshot.startsAt - 86400000)).target.status).toBe('locked')
+  vi.mocked(readCupManifest).mockResolvedValue(row)
+  expect((await previewCupPublication(config, verifiedDraft, snapshot.startsAt)).target.status).toBe('locked')
+  expect((await previewCupPublication(config, verifiedDraft, snapshot.startsAt - 86400000)).target.status).toBe('replaceable')
 })
