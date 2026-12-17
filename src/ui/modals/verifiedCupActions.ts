@@ -14,7 +14,7 @@ type Frame = { readonly body: HTMLElement; readonly footer: HTMLElement }
 
 function canAbandon(attempt: OfficialAttempt): boolean {
   return ['issued', 'staged', 'pending'].includes(attempt.status) ||
-    (attempt.status === 'ready' && attempt.roundTimesMs.length > 0)
+    (attempt.status === 'ready' && (attempt.roundTimesMs.length > 0 || attempt.roundRestartRequired))
 }
 
 function continueLabel(attempt: OfficialAttempt): string | undefined {
@@ -38,12 +38,12 @@ function renderActions(frame: Frame, status: HTMLElement, actions: Actions, atte
   const label = continueLabel(attempt)
   if (label) {
     const restart = attempt.status === 'issued' || (attempt.status === 'ready' && attempt.roundRestartRequired)
-    const control = primary(restart ? 'Restart round' : label, 'prepare-weekly-cup', actions.continue)
+    const control = primary(restart ? 'Restart round · uses 1' : label, 'prepare-weekly-cup', actions.continue)
     control.disabled = restart && attempt.remainingRestarts === 0
     frame.footer.append(control)
   }
   if (attempt.status === 'complete' || attempt.status === 'abandoning') {
-    if (attempt.remainingRestarts > 0 && attempt.remainingSessions >= actions.rounds) frame.footer.append(primary('Race again', 'restart-verified-cup', () => actions.restart(attempt.attemptId)))
+    if (attempt.remainingRestarts > 0 && attempt.remainingSessions >= actions.rounds) frame.footer.append(primary('Race again · uses 1', 'restart-verified-cup', () => actions.restart(attempt.attemptId)))
     else status.textContent += attempt.remainingRestarts === 0 ? ' · No restarts left.' : ' · Session quota reached.'
   }
   if (canAbandon(attempt)) {
