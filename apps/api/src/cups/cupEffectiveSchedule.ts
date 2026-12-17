@@ -1,7 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { adjustedCupWeekAt, adjustedCupWindow } from '../../../../src/domain/race/cupCalendarAdjustment.js'
 import { isWeeklyCupId, weeklyCupId, WEEKLY_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
-import type { CupEffectiveWindow, WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { isVerifiedCup, type CupEffectiveWindow, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { reapUnstartedCupWriters, type CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { changeCupLifecycle, readCupLifecycle } from './cupLifecycleStore.js'
@@ -46,6 +46,7 @@ export async function requireCupSettlementReady(config: ApiConfig, selection: We
   const { week, endsAt } = selection.snapshot
   const state = await settlementLifecycle(config, week, now)
   const closure = settlementClosure(state, selection.revision)
+  if (isVerifiedCup(selection.snapshot) && closure.frozenTimes === undefined) throw new CupFinalizingError()
   const shifted = adjustedCupWindow(await readCalendarAdjustments(config), week)
   if (state?.writers.some(writer => writer.week === week && writer.purpose === 'score') ||
       now < (closure.endsAt ?? shifted?.endsAt ?? endsAt) + PODIUM_SETTLEMENT_GRACE_MS)
