@@ -38,7 +38,7 @@ async function olderWeeks(config: ApiConfig, active: number): Promise<number[]> 
 
 async function markChecked(config: ApiConfig, original: Manifest, now: number, complete: boolean): Promise<void> {
   const week = original.snapshot.week
-  const fresh = await readCupManifest(config, week, 'Strong') as (Manifest & RecoveryMarker) | undefined
+  const fresh = await readCupManifest(config, week, 'current') as (Manifest & RecoveryMarker) | undefined
   if (!fresh || fresh.revision !== original.revision) throw new Error('Verified Cup recovery revision changed.')
   if (fresh.verifiedClosureComplete) return
   const { _etag, ...document } = fresh

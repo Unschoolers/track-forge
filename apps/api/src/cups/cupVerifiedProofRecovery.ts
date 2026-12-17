@@ -66,7 +66,7 @@ async function recoverJob(config: ApiConfig, job: CupProofAdmissionJob, processo
  * The caller receives failures after other eligible work has been attempted. */
 export async function recoverCupProofs(config: ApiConfig, week: number,
   processor: Pick<CupVerifiedProofProcessor, 'process'> = createCupVerifiedProofProcessor(config), now = Date.now()): Promise<number> {
-  const state = (await readCupLifecycle(config, week, 'Strong'))?.state
+  const state = (await readCupLifecycle(config, week, 'current'))?.state
   if (!state) return 0
   const pending: CupProofAdmissionJob[] = []
   const failures: unknown[] = []

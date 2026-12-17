@@ -20,7 +20,7 @@ import { activeCupWeek, isAdvancedSelection, readCalendarAdjustments, withEffect
 async function verifiedStatus(config: ApiConfig, week: number, revision: string): Promise<NonNullable<AdminCupCalendarSlot['verification']>> {
   // Read-only operator status is not a settlement or mutation authority.
   const partitioned = usesCupPartition(week)
-  const state = (await readCupLifecycle(config, week, partitioned ? undefined : 'Strong'))?.state
+  const state = (await readCupLifecycle(config, week, partitioned ? undefined : 'current'))?.state
   if (partitioned && !state) throw new Error('Missing partitioned Cup lifecycle.')
   const identity = state?.finalization ?? state?.committed?.plan.previous
   const frozen = state?.finalization?.frozenTimes ?? state?.committed?.frozenTimes

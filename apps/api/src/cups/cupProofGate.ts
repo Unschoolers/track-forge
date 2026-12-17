@@ -43,7 +43,7 @@ async function sameJob(config: ApiConfig, original: CupProofAdmissionJob): Promi
 
 async function admissionIdentity(config: ApiConfig, job: CupProofAdmissionJob, clock: () => number): Promise<CupClosingIdentity> {
   const proof = cupProofReservation(job)
-  const manifest = await readCupManifest(config, job.week, 'Strong')
+  const manifest = await readCupManifest(config, job.week, 'current')
   if (!manifest || manifest.revision !== proof.revision || manifest.admission === 'closed')
     conflict('Cup revision changed or closed.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
@@ -82,7 +82,7 @@ export async function admitStagedCupProof(config: ApiConfig, ref: CupProofJobRef
   } catch (error) {
     // An ambiguous CAS acknowledgement can have committed the reservation.
     // Only the exact durable identity, or a terminal job, proves success.
-    const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
+    const state = (await readCupLifecycle(config, original.week, 'current'))?.state
     const saved = await sameJob(config, original)
     if (saved.resolution || state && matchingCupProofWriter(state, saved)) return saved
     throw error
@@ -94,7 +94,7 @@ export async function admitStagedCupProof(config: ApiConfig, ref: CupProofJobRef
  * deliberately irrelevant to work already accepted under the exact gate. */
 export async function requireAdmittedCupProof(config: ApiConfig, ref: CupProofJobRef): Promise<CupProofAdmissionJob> {
   const original = await requireJob(config, ref)
-  const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
+  const state = (await readCupLifecycle(config, original.week, 'current'))?.state
   const job = await sameJob(config, original)
   if (job.resolution) return job
   if (!state || !matchingCupProofWriter(state, job)) conflict('Cup proof was not admitted.')
@@ -121,7 +121,7 @@ export async function releaseResolvedCupProof(config: ApiConfig, ref: CupProofJo
  * infer non-admission from a timeout or an infrastructure error. */
 export async function cancelClosedStagedCupProof(config: ApiConfig, ref: CupProofJobRef): Promise<CupProofAdmissionJob | undefined> {
   const original = await requireJob(config, ref)
-  const state = (await readCupLifecycle(config, original.week, 'Strong'))?.state
+  const state = (await readCupLifecycle(config, original.week, 'current'))?.state
   if (!state) return
   const closure = state.finalization ?? state.committed?.plan.previous
   if (!closure || closure.revision !== cupProofReservation(original).revision || matchingCupProofWriter(state, original)) return
@@ -137,6 +137,6 @@ export async function cancelClosedStagedCupProof(config: ApiConfig, ref: CupProo
 
 /** Read-only acceptance check: a staged owner row is not a reservation. */
 export async function hasCupProofReservation(config: ApiConfig, job: CupProofAdmissionJob): Promise<boolean> {
-  const state = (await readCupLifecycle(config, job.week, 'Strong'))?.state
+  const state = (await readCupLifecycle(config, job.week, 'current'))?.state
   return !!state && matchingCupProofWriter(state, job)
 }
