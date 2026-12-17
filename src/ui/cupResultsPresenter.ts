@@ -179,6 +179,11 @@ export class CupResultsPresenter {
       start: () => this.controller.dispatch({ type: 'start-cup' }),
       racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
       startWeekly: week => this.controller.dispatch({ type: 'prepare-weekly-cup', week }),
+      restartVerified: week => this.controller.dispatch({ type: 'restart-verified-cup', week }),
+      abandonVerified: week => {
+        if (window.confirm('Abandon the unfinished attempt? Your published personal best will be kept.'))
+          this.controller.dispatch({ type: 'abandon-verified-cup', week })
+      },
       resume: () => this.controller.dispatch({ type: 'resume-cup' }),
       ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
     }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
