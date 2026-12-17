@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { weeklyCup, type ResolveWeeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
-import { CUP_SNAPSHOT_VERSION, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { CUP_SNAPSHOT_VERSION, isVerifiedCup, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { readCupManifest, lockCupForResult } from './weeklyCupManifestStore.js'
@@ -29,7 +29,13 @@ export function cupConfigurationResolver(configuration: WeeklyCupConfiguration |
   }
 }
 
+export function requireLegacyCupPublication(configuration: WeeklyCupConfiguration | undefined): void {
+  if (isVerifiedCup(configuration?.snapshot))
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'This Cup requires server-verified race proofs.')
+}
+
 export async function admitConfiguredCupResult(config: ApiConfig, configuration: WeeklyCupConfiguration, revision: unknown, now: number): Promise<void> {
+  requireLegacyCupPublication(configuration)
   if (revision !== undefined && revision !== configuration.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
   if (configuration.source === 'published') {
