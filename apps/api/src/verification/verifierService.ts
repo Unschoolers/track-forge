@@ -5,7 +5,8 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { HttpError, response } from '../http/http.js'
 import { RankedAdmission } from '../racing/rankedAdmission.js'
 import { ReplayProofRejected } from './replayErrors.js'
-import { replayWorkers, type ReplayWorkerPool } from './replayWorker.js'
+import { replayWorkers } from './replayWorker.js'
+import type { ReplayVerifier } from './replayVerifier.js'
 import { decodeVerifierRequest, MAX_VERIFIER_REQUEST_BYTES } from './verifierServiceContract.js'
 
 const admission = new RankedAdmission(2)
@@ -40,7 +41,7 @@ async function readRequest(request: HttpRequest): Promise<string> {
 
 /** Registered ONLY by the separate verifier entrypoint with function-level
  * authentication. No player auth, Cosmos access, scoring or reward writes. */
-export function verifierServiceHandler(workers: Pick<ReplayWorkerPool, 'verify'> = replayWorkers) {
+export function verifierServiceHandler(workers: ReplayVerifier = replayWorkers) {
   return async (request: HttpRequest, context: InvocationContext) => {
     try {
       if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
