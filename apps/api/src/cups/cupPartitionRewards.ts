@@ -6,7 +6,7 @@ import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguratio
 import { createCupRepository } from './cupPartitionRepository.js'
 import { partitionSelection, requirePartitionGate } from './cupPartitionParticipant.js'
 import { completionId, type CompletionIntent } from './cupCompletionIntent.js'
-import { verifiedCupScoreAddress } from './cupBoardIdentity.js'
+import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
 import type { StoredScore } from './cupVerifiedScoreRetirement.js'
 import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { CupFinalizingError } from './cupEffectiveSchedule.js'
@@ -42,12 +42,19 @@ export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAt
   const address = verifiedCupScoreAddress(ref.userId, ref.week)
   const score = (await repository.read<StoredScore>(address.id, gate.sessionToken))?.document
   if (!score || score.kind === UNRANKED_CUP_RETIREMENT || score.erased) return null
-  if (!intent || score.id !== address.id || score.leaderboardId !== address.leaderboardId ||
+  if (!intent) throw new Error('Missing Cup completion entitlement.')
+  const timeMs = placementTime(score, address, ref, selection)
+  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes }
+}
+
+function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAttemptRef,
+  selection: Awaited<ReturnType<typeof partitionSelection>>): number {
+  if (score.id !== address.id || score.leaderboardId !== address.leaderboardId ||
       (score.kind !== 'casual-cup-best' && score.kind !== WITHDRAWN_CUP_RANK) ||
       (score.kind === 'casual-cup-best' && (score.userId !== ref.userId || score.revision !== selection.revision)) ||
       score.car !== selection.snapshot.car || typeof score.timeMs !== 'number' ||
       !Number.isSafeInteger(score.timeMs) || score.timeMs <= 0) throw new Error('Invalid Cup placement entitlement.')
-  return { configuration: selection, timeMs: score.timeMs, frozenTimes: finalization.frozenTimes }
+  return score.timeMs
 }
 
 async function reconcileCompletion(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
