@@ -96,7 +96,8 @@ function automaticRotationControl(slot: AdminCupCalendarSlot, policy: CupPublica
   apply: (body: Record<string, unknown>) => void): HTMLElement {
   const container = element('div', 'admin-calendar-rotation')
   const { snapshot, revision } = slot.configuration
-  const dialog = createUiSurface('dialog', 'admin-calendar-confirm', 'dense')
+  const dialog = element('dialog', 'admin-calendar-confirm')
+  const content = createUiSurface('div', 'admin-calendar-confirm-content', 'dense')
   dialog.setAttribute('aria-label', 'Enable automatic Cup scheduling')
   const open = button('Enable automatic Cup scheduling', 'admin-cup-initialize', () => {
     if (!current()) return
@@ -113,12 +114,13 @@ function automaticRotationControl(slot: AdminCupCalendarSlot, policy: CupPublica
   dialog.addEventListener('close', () => { if (current()) open.focus() })
   const actions = element('div', 'admin-calendar-confirm-actions')
   actions.append(back, confirm)
-  dialog.append(element('h3', '', 'Enable automatic Cup scheduling?'),
+  content.append(element('h3', '', 'Enable automatic Cup scheduling?'),
     element('p', '', `${cupDisplayTitle(slot.configuration)} · ${dateLabel(slot.configuration.effectiveWindow?.startsAt ?? snapshot.startsAt)}`),
     element('p', '', 'This saves the next forecast to the live calendar and allows the server to prepare future Cups automatically. Existing Cup results and scheduled selections are preserved.'),
     element('p', 'admin-muted', `Required client versions: ${releasePolicyLabel(policy)}.`),
     element('p', 'admin-muted', 'By confirming, you verify that historical migration and compatible-device testing are complete.'),
     actions)
+  dialog.append(content)
   container.append(element('h3', '', 'Automatic rotation'),
     element('p', 'admin-muted', 'The next Cup is a forecast. Enable server-managed scheduling only after release and migration checks are complete.'), open, dialog)
   return container
