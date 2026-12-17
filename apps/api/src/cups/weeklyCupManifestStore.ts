@@ -10,6 +10,7 @@ import { activeCupWeek, isAdvancedSelection } from './cupEffectiveSchedule.js'
 import { requireCupVerifiedRelease } from './cupPublicationRelease.js'
 import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocation.js'
 import { withCupScheduleWriter } from './cupScoreWriter.js'
+import { readPartitionedCupManifest } from './cupPartitionSchedule.js'
 
 import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest, type RevisionRecord } from './cupManifestRecord.js'
 export type { CupManifest } from './cupManifestRecord.js'
@@ -20,6 +21,10 @@ function manifestItem(config: ApiConfig, week: number) {
 }
 
 export async function readCupManifest(config: ApiConfig, week: number, consistencyLevel?: 'Strong'): Promise<StoredManifest | undefined> {
+  if (usesCupPartition(week)) {
+    if (consistencyLevel) throw new HttpError(HTTP_STATUS.conflict, 'Use the partitioned Cup transaction path.')
+    return readPartitionedCupManifest(config, week)
+  }
   const item = manifestItem(config, week)
   let row: StoredManifest | undefined
   try {
