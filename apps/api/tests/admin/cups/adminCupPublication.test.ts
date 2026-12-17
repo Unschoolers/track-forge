@@ -12,8 +12,10 @@ import { digest } from '../../../src/tracks/trackBackup.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireNaturalPublicationWindow } from '../../../src/cups/cupPartitionCalendar.js'
 import { initializePartitionedCupSchedule } from '../../../src/cups/cupPartitionSchedule.js'
+import { withCupScheduleLock } from '../../../src/cups/cupScheduleLock.js'
 import { requireCupVerifiedRelease } from '../../../src/cups/cupPublicationRelease.js'
 
+vi.mock('../../../src/cups/cupScheduleLock.js', () => ({ withCupScheduleLock: vi.fn() }))
 vi.mock('../../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/cups/cupPartitionCalendar.js')>(),
   requireNaturalPublicationWindow: vi.fn(),
@@ -48,6 +50,7 @@ const selected = { ...previous, snapshot, revision }
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(withCupScheduleLock).mockImplementation(async (_config, _operation, work) => work(() => {}))
   vi.mocked(readCupManifest).mockResolvedValue(undefined)
   vi.mocked(readDraftCertification).mockResolvedValue(certification)
   vi.mocked(readRemoteCupCourse).mockImplementation(async (_config, trackId) => ({
@@ -157,5 +160,12 @@ it('does not select a new Cup if certification, the effective schedule or immuta
   vi.mocked(requireNaturalPublicationWindow).mockResolvedValueOnce({ startsAt: time + 86400000, endsAt: time + 8 * 86400000 })
     .mockRejectedValueOnce(new Error('Calendar changed'))
   await expect(publishCertifiedPartitionedDraft(config, verified, command, () => time)).rejects.toThrow('Calendar changed')
+  expect(initializePartitionedCupSchedule).not.toHaveBeenCalled()
+})
+
+it('does not create a selection if the scheduling lock is already held', async () => {
+  const { verified, command } = verifiedDraft()
+  vi.mocked(withCupScheduleLock).mockRejectedValueOnce(new Error('Scheduling busy'))
+  await expect(publishCertifiedPartitionedDraft(config, verified, command, () => before)).rejects.toThrow('Scheduling busy')
   expect(initializePartitionedCupSchedule).not.toHaveBeenCalled()
 })

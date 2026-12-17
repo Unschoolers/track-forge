@@ -23,9 +23,13 @@ export function decodeCupHandoff(value: unknown): CupHandoff | undefined {
       typeof originalEnd !== 'number' || !Number.isSafeInteger(originalEnd) ||
       !validCutoff(cutoff, originalEnd)) return
   if (cascade !== undefined && cascade !== true) return
-  if (cascadeOrigin !== undefined && (cascade !== true || !isWeeklyCupId(cascadeOrigin) || cascadeOrigin >= week)) return
+  if (cascadeOrigin !== undefined && !validCascadeOrigin(cascadeOrigin, cascade, week)) return
   return { week, revision, nextRevision, cutoff, originalEnd, ...(cascade ? { cascade: true as const } : {}),
     ...(cascadeOrigin === undefined ? {} : { cascadeOrigin }) }
+}
+
+function validCascadeOrigin(origin: unknown, cascade: unknown, week: number): origin is number {
+  return cascade === true && isWeeklyCupId(origin) && origin < week
 }
 
 function validCutoff(cutoff: number, originalEnd: number): boolean {

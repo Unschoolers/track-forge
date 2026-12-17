@@ -126,7 +126,7 @@ it('recovers an interrupted handoff even after its predecessor standings are fro
   })
   const report = vi.fn()
   await maintainPartitionedCupRecovery(config, active, report, () => now)
-  expect(recoverPartitionedHandoff).toHaveBeenCalledWith(config, week)
+  expect(recoverPartitionedHandoff).toHaveBeenCalledWith(config, week, expect.any(Function))
   expect(report).toHaveBeenCalledWith(week, failure)
   expect(gates.get(week)?.document.recoveryCheckedAt).toBe(now)
   expect(gates.get(week)?.document.state.finalization?.frozenTimes).toEqual([100])

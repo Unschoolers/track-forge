@@ -40,15 +40,19 @@ function repository(week: number): CupRepository {
     query: vi.fn(),
     async commit(writes: readonly CupWrite[]) {
       const rows = partition(week)
-      if (writes.some(write => write.kind !== 'replace' || rows.get(write.document.id)?._etag !== write.etag)) return false
+      if (writes.some(write => write.kind === 'create' ? rows.has(write.document.id) :
+        write.kind === 'replace' ? rows.get(write.document.id)?._etag !== write.etag :
+        write.kind === 'delete' ? rows.get(write.id)?._etag !== write.etag : true)) return false
       const failure = fault?.week === week ? fault : undefined
       if (failure) {
         fault = undefined
         if (!failure.afterCommit) throw new Error('Synthetic transport failure')
       }
       for (const write of writes) {
-        if (write.kind !== 'replace') throw new Error('Unexpected handoff write')
-        rows.set(write.document.id, { ...structuredClone(write.document), _etag: String(++version) })
+        if (write.kind === 'delete') rows.delete(write.id)
+        else if (write.kind === 'replace' || write.kind === 'create')
+          rows.set(write.document.id, { ...structuredClone(write.document), _etag: String(++version) })
+        else throw new Error('Unexpected handoff write')
       }
       if (failure) throw new Error('Synthetic lost acknowledgement')
       return true
