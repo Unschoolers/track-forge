@@ -75,11 +75,21 @@ async function writeRetirement(config: ApiConfig, current: StoredScore | undefin
   }
 }
 
-/** Internal board-side barrier. A create racing retirement loses to the same
- * deterministic ID, or is anonymized by the next ETag attempt. Rank facts
- * are preserved if a score committed first; an empty retirement adds no rank.
- * Owner-job cancellation and lifecycle reconciliation must surround this
- * primitive before it is connected to deletion or public withdrawal. */
+function nextRetirement(address: ScoreAddress, current: StoredScore | undefined, userId: string,
+  revision: string, erase: boolean): Retirement | undefined {
+  if (current && isRetiredCupScore(current)) {
+    if (current.userId !== undefined) throw new Error('Retired Cup score retains an owner.')
+    if (!erase || current.kind === UNRANKED_CUP_RETIREMENT || current.erased === true) return
+    if (!isCarId(current.car) || typeof current.timeMs !== 'number' || !Number.isSafeInteger(current.timeMs) || current.timeMs < 1)
+      throw new Error('Invalid retired Cup rank.')
+    return { ...address, kind: WITHDRAWN_CUP_RANK, car: current.car, timeMs: current.timeMs, erased: true }
+  }
+  const retired = retirementRecord(address, current, userId, revision)
+  return erase && retired.kind === WITHDRAWN_CUP_RANK ? { ...retired, erased: true } : retired
+}
+
+/** The exact board record prevents stale publication, and rank facts remain
+ * stable after withdrawal or erasure. Erased ranks cannot authorize rewards. */
 export async function retireVerifiedCupScore(config: ApiConfig, userId: string, week: number, revision: string, erase = false): Promise<void> {
   const manifest = await readCupManifest(config, week, 'Strong')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== revision)
@@ -87,17 +97,8 @@ export async function retireVerifiedCupScore(config: ApiConfig, userId: string, 
   const address = verifiedCupScoreAddress(userId, week)
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const current = await readRecord(config, address)
-    if (current && isRetiredCupScore(current)) {
-      if (current.userId !== undefined) throw new Error('Retired Cup score retains an owner.')
-      if (!erase || current.kind === UNRANKED_CUP_RETIREMENT || current.erased === true) return
-      if (!isCarId(current.car) || typeof current.timeMs !== 'number' || !Number.isSafeInteger(current.timeMs) || current.timeMs < 1)
-        throw new Error('Invalid retired Cup rank.')
-      if (await writeRetirement(config, current, { ...address, kind: WITHDRAWN_CUP_RANK, car: current.car, timeMs: current.timeMs, erased: true })) return
-      continue
-    }
-    const retired = retirementRecord(address, current, userId, revision)
-    const next: Retirement = erase && retired.kind === WITHDRAWN_CUP_RANK ? { ...retired, erased: true } : retired
-    if (await writeRetirement(config, current, next)) return
+    const next = nextRetirement(address, current, userId, revision, erase)
+    if (!next || await writeRetirement(config, current, next)) return
   }
   throw new Error('Verified Cup score changed repeatedly during retirement.')
 }
