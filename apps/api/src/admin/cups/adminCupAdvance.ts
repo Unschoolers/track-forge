@@ -10,7 +10,8 @@ import { freezeCupStandings } from '../../cups/cupFrozenStandings.js'
 import { historicalCupManifest } from '../../cups/historicalCupManifest.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { digest, isDigest } from '../../tracks/trackBackup.js'
-import { requireLegacyCupCompetition } from '../../cups/cupStorageLocation.js'
+import { executePartitionedCupAdvance } from './adminPartitionedCupAdvance.js'
+import { requireLegacyCupCompetition, usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { readCalendarAdjustments } from '../../cups/cupEffectiveSchedule.js'
 import { HttpError } from '../../http/http.js'
 
@@ -41,6 +42,7 @@ function ensureEarlyWindow(week: number, now: number): void {
 export async function executeEarlyCupAdvance(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<EarlyCupAdvance> {
   const expected = confirmation(body)
   const { week, token } = expected
+  if (usesCupPartition(week)) return executePartitionedCupAdvance(config, expected, body, clock)
   requireLegacyCupCompetition(week + 7)
   const observed = await readCupLifecycle(config, week, 'Strong')
   if (observed?.state.committed?.token === token) return observed.state.committed.plan

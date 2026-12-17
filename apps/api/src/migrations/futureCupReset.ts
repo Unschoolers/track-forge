@@ -2,6 +2,7 @@ import type { OperationInput } from '@azure/cosmos'
 import { adjustedCupWindow } from '../../../../src/domain/race/cupCalendarAdjustment.js'
 import { CUP_DIFFICULTIES, isWeeklyCupId, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { readLegacyCupLifecycle as readCupLifecycle } from '../cups/cupLifecycleStore.js'
+import { readDedicatedCupCutover } from '../cups/cupCutoverEvidence.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../cups/cupStorageLocation.js'
 import { cupWeekPartition } from '../cups/historicalCupManifest.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -154,16 +155,22 @@ async function commitReset(config: ApiConfig, plan: MigrationPlan, clock: () => 
   }
 }
 
+async function requireResetPending(config: ApiConfig): Promise<void> {
+  if (await readDedicatedCupCutover(config)) throw new HttpError(HTTP_STATUS.gone, 'Future Cup reset completed and retired.')
+}
+
 export function createFutureCupReset(config: () => ApiConfig = getConfig, clock = Date.now): DatabaseMigration {
   return {
     async plan(after, phase) {
       phase('discover-cup-partition')
       const settings = config()
+      await requireResetPending(settings)
       const next = await nextPartition(settings, after)
       return next === undefined ? undefined : planWeek(settings, next, clock, phase)
     },
     async apply(plan, phase) {
       const settings = config()
+      await requireResetPending(settings)
       const current = await planWeek(settings, plan.next, clock, phase)
       if (!current.operations || JSON.stringify(current) !== JSON.stringify(plan))
         throw new HttpError(HTTP_STATUS.conflict, 'Cup reset changed; rerun the dry run.')

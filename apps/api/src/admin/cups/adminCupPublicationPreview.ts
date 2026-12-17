@@ -7,6 +7,7 @@ import { cupDraftRevision, requireCupLapLimit, type CupDraft } from './adminCupD
 import type { ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError } from '../../http/http.js'
+import { requireNaturalPublicationWindow } from '../../cups/cupPartitionCalendar.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { prepareDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
@@ -55,7 +56,7 @@ export function draftCertificationSources(draft: CupDraft) {
 export const PUBLICATION_BOUNDARY_MS = 5 * 60_000
 
 export async function publicationTarget(config: ApiConfig, snapshot: CupSnapshot, now: number) {
-  if (usesCupPartition(snapshot.week)) return { status: 'locked' as const }
+  if (usesCupPartition(snapshot.week)) return dedicatedPublicationTarget(config, snapshot, now)
   if (snapshot.endsAt <= now) return { status: 'completed' as const }
   const manifest = await readCupManifest(config, snapshot.week)
   if (!manifest) return { status: snapshot.week > weeklyCupId(now) && snapshot.startsAt > now + PUBLICATION_BOUNDARY_MS ?
@@ -65,13 +66,27 @@ export async function publicationTarget(config: ApiConfig, snapshot: CupSnapshot
   return { status: replaceable ? 'replaceable' as const : 'locked' as const, expectedRevision: manifest.revision }
 }
 
+async function dedicatedPublicationTarget(config: ApiConfig, snapshot: CupSnapshot, now: number) {
+  if (!isVerifiedCup(snapshot)) return { status: 'locked' as const }
+  const manifest = await readCupManifest(config, snapshot.week)
+  if (manifest) return { status: 'locked' as const, expectedRevision: manifest.revision }
+  try {
+    const effectiveWindow = await requireNaturalPublicationWindow(config, snapshot.week, now)
+    return { status: 'future' as const, effectiveWindow }
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== HTTP_STATUS.conflict) throw error
+    return { status: 'locked' as const, reason: error.message }
+  }
+}
+
 /** A preview is deliberately not a publication capability or test receipt. */
 export async function previewCupPublication(config: ApiConfig, draft: CupDraft, now: number) {
   const snapshot = snapshotFromDraft(draft)
   const target = await publicationTarget(config, snapshot, now)
   const courses = await prepareDraftCupCourses(draft)
   return { draftId: draft.id, configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published' as const,
-    revision: cupSnapshotRevision(snapshot), snapshot }, target,
+    revision: cupSnapshotRevision(snapshot), snapshot,
+    ...('effectiveWindow' in target && target.effectiveWindow ? { effectiveWindow: target.effectiveWindow, calendarAdjusted: true as const } : {}) }, target,
     rounds: courses.map(({ trackId, contentDigest }) => ({ trackId, contentDigest })),
     practiceRequired: true as const, publicationAvailable: false as const }
 }

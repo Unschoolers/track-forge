@@ -7,12 +7,14 @@ export interface AdminCupCalendarSlot {
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
   readonly cancelAvailable?: boolean
+  readonly rescheduleAvailable?: boolean
   readonly verification?: { readonly pending: number; readonly closure: 'open' | 'finalizing' | 'frozen' }
 }
 export interface AdminCupCalendar {
   readonly currentWeek: number
   readonly slots: readonly AdminCupCalendarSlot[]
   readonly releasePolicy?: CupPublicationPolicy | null
+  readonly advanceAvailable?: boolean
   readonly endEditAvailable?: boolean
   readonly endEditPolicy?: CupPublicationPolicy | null
 }
@@ -32,9 +34,11 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'unpublished' && admission !== 'open' &&
       admission !== 'locked' && admission !== 'closed')) return undefined
   if (value.cancelAvailable !== undefined && typeof value.cancelAvailable !== 'boolean') return undefined
+  if (value.rescheduleAvailable !== undefined && typeof value.rescheduleAvailable !== 'boolean') return undefined
   const verification = decodeVerification(value.verification)
   if (value.verification !== undefined && !verification) return undefined
-  return { configuration, admission, ...(verification ? { verification } : {}), ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}) }
+  return { configuration, admission, ...(verification ? { verification } : {}), ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}),
+    ...(value.rescheduleAvailable === true ? { rescheduleAvailable: true } : {}) }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||
@@ -49,8 +53,9 @@ export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undef
   const releasePolicy = value.releasePolicy == null ? null : decodeCupPublicationPolicy(value.releasePolicy)
   const endEditPolicy = value.endEditPolicy == null ? null : decodeCupPublicationPolicy(value.endEditPolicy)
   if (releasePolicy === undefined || endEditPolicy === undefined ||
-      (value.endEditAvailable !== undefined && typeof value.endEditAvailable !== 'boolean')) return undefined
+      (value.endEditAvailable !== undefined && typeof value.endEditAvailable !== 'boolean') ||
+      (value.advanceAvailable !== undefined && typeof value.advanceAvailable !== 'boolean')) return undefined
   return { currentWeek, slots, ...(value.releasePolicy === undefined ? {} : { releasePolicy }),
-    ...(value.endEditAvailable === true ? { endEditAvailable: true } : {}),
+    ...(value.advanceAvailable === true ? { advanceAvailable: true } : {}), ...(value.endEditAvailable === true ? { endEditAvailable: true } : {}),
     ...(value.endEditPolicy === undefined ? {} : { endEditPolicy }) }
 }

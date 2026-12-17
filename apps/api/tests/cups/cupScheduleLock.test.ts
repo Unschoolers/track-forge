@@ -24,6 +24,11 @@ function fixture(): CupRepository {
         version++
         return true
       }
+      if (write?.kind === 'replace' && saved?.id === write.document.id && write.etag === String(version)) {
+        saved = write.document
+        version++
+        return true
+      }
       if (write?.kind === 'delete' && saved?.id === write.id && write.etag === String(version)) {
         saved = undefined
         version++
@@ -60,4 +65,18 @@ it('releases on preflight failure but preserves an uncertain live write for oper
   })).rejects.toThrow('lost acknowledgement')
   expect(saved).toMatchObject({ id: CUP_SCHEDULE_LOCK_ID, action: 'publish', ttl: -1 })
   await expect(withCupScheduleLock(config, { ...operation, action: 'recover' }, async () => {})).rejects.toMatchObject({ status: 409 })
+})
+
+it('persists the latest published boundary atomically when releasing the guard', async () => {
+  const tail = { week: operation.week, endsAt: Date.UTC(2026, 11, 28) }
+  await withCupScheduleLock(config, operation, async (mark, guard) => {
+    mark()
+    guard.setTail(tail)
+  })
+  expect(saved).toMatchObject({ id: CUP_SCHEDULE_LOCK_ID, tail })
+  expect(saved).not.toHaveProperty('token')
+  await withCupScheduleLock(config, { ...operation, action: 'end-edit' }, async (_mark, guard) => {
+    expect(guard.tail).toEqual(tail)
+  })
+  expect(saved).toMatchObject({ tail })
 })

@@ -1,4 +1,4 @@
-import { decodeEarlyAdvance } from '@/domain/race/cupLifecycle'
+import { decodeAdminEarlyAdvance } from '@/domain/race/cupLifecycle'
 import { decodeCupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { confirmCupRelease } from './cupPublicationPreview'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -10,7 +10,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function decodePreview(value: unknown, week: number) {
   if (!record(value) || typeof value.previousTitle !== 'string' || typeof value.nextTitle !== 'string' ||
       typeof value.ready !== 'boolean' || value.rewards !== 'normal-podium') throw new Error('Invalid advance preview.')
-  const plan = decodeEarlyAdvance(value.plan, week)
+  const plan = decodeAdminEarlyAdvance(value.plan, week)
   const policy = value.releasePolicy === null ? null : decodeCupPublicationPolicy(value.releasePolicy)
   if (!plan || policy === undefined) throw new Error('Invalid advance preview.')
   return { plan, policy, ready: value.ready, previousTitle: value.previousTitle, nextTitle: value.nextTitle }
@@ -44,8 +44,8 @@ export function createCupAdvancePanel(request: CupAdvanceRequest, current: () =>
     status.textContent = policy ? (ready ? 'Ready for confirmation.' : 'Cup writes in progress or scheduled rollover is too close. Refresh later.') :
       'Release and enforce the compatible APK / EXE before advancing.'
     details.append(element('p', '', `End ${previousTitle} now · Start ${nextTitle} immediately`),
-      element('p', 'admin-muted', `Next Cup retains its original end: ${utc(plan.next.endsAt)}`),
-      element('p', '', 'Existing results and normal rewards are preserved. Subsequent Cups are unchanged. This cannot be undone.'))
+      element('p', 'admin-muted', plan.calendarShifted ? 'Next Cup lasts seven days from confirmation.' : `Next Cup retains its original end: ${utc(plan.next.endsAt)}`),
+      element('p', '', plan.calendarShifted ? 'Existing results and normal rewards are preserved. All later Cups shift earlier. This cannot be undone.' : 'Existing results and normal rewards are preserved. Subsequent Cups are unchanged. This cannot be undone.'))
     if (!policy || !ready) return
     const commit = button('Confirm end & start next Cup', 'admin-cup-advance-confirm', () => { void apply() }, 'tf-menu-action button-danger')
     details.append(commit)
@@ -55,10 +55,10 @@ export function createCupAdvancePanel(request: CupAdvanceRequest, current: () =>
       busy = review.disabled = commit.disabled = true
       status.textContent = 'Closing the current Cup…'
       try {
-        const result = decodeEarlyAdvance(await request({ action: 'advance', confirmed: true, week,
+        const result = decodeAdminEarlyAdvance(await request({ action: 'advance', confirmed: true, week,
           previousRevision: plan.previous.revision, nextRevision: plan.next.revision, releasePolicy: policy, releaseVerified: true }), week)
         if (!result || result.previous.revision !== plan.previous.revision || result.next.revision !== plan.next.revision ||
-            result.next.endsAt !== plan.next.endsAt) throw new Error('Advance response could not be verified.')
+            result.calendarShifted !== plan.calendarShifted || (!plan.calendarShifted && result.next.endsAt !== plan.next.endsAt)) throw new Error('Advance response could not be verified.')
         if (current()) await completed(`${nextTitle} is active. Previous Cup rewards settle after the grace period.`)
       } catch (error) {
         if (current()) await completed(`${error instanceof Error ? error.message : 'Cup advance unavailable.'} Calendar refreshed; verify the current Cup before trying again.`)

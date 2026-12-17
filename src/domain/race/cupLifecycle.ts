@@ -50,6 +50,19 @@ export function decodeEarlyAdvance(value: unknown, week: number): EarlyCupAdvanc
       next.startsAt >= (week + 7) * DAY || next.endsAt !== (week + 14) * DAY) return
   return { schemaVersion: 1, previous, next }
 }
+/** The dedicated admin wire contract carries effective, not nominal, dates.
+ * Keep the historical lifecycle decoder above unchanged. */
+export function decodeAdminEarlyAdvance(value: unknown, week: number): (EarlyCupAdvance & { calendarShifted?: true }) | undefined {
+  if (!object(value) || value.calendarShifted !== true) return decodeEarlyAdvance(value, week)
+  if (value.schemaVersion !== 1) return
+  const previous = decodeSlot(value.previous), next = decodeSlot(value.next)
+  if (!previous || !next || previous.week !== week || next.week !== week + 7 ||
+      previous.startsAt <= 0 || previous.startsAt > week * DAY ||
+      previous.endsAt !== next.startsAt || next.endsAt - next.startsAt !== 7 * DAY ||
+      next.endsAt > (week + 14) * DAY || previous.endsAt - previous.startsAt > 7 * DAY) return
+  return { schemaVersion: 1, previous, next, calendarShifted: true }
+}
+
 function validProofWriter(value: Record<string, unknown>, week: number, proof: CupProofReservation | undefined): boolean {
   return !!proof && value.week === week && value.purpose === 'score' &&
     value.writing === true && value.reservedAt === proof.receivedAt

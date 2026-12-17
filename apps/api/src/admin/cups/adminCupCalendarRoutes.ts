@@ -11,7 +11,7 @@ import { ADMIN_ORIGIN, authorizeModerator } from '../adminIdentity.js'
 import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError, response } from '../../http/http.js'
-import { cupCalendarReleasePolicy, cupPublicationReleasePolicy } from '../../cups/cupPublicationRelease.js'
+import { cupCalendarReleasePolicy, cupPublicationReleasePolicy, cupShiftedAdvanceReleasePolicy } from '../../cups/cupPublicationRelease.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { naturalPartitionedWindow, projectedPartitionedWindow } from '../../cups/cupPartitionCalendar.js'
@@ -62,18 +62,28 @@ function canEditDedicatedEnd(active: AdminCupCalendarSlot | undefined, next: Adm
   return !!window && now >= window.startsAt && now < window.endsAt && active?.verification?.closure === 'open' && next?.admission === 'open'
 }
 
+function canReschedule(slot: AdminCupCalendarSlot, previous: AdminCupCalendarSlot | undefined, now: number, index: number): boolean {
+  const start = previous?.configuration.effectiveWindow?.startsAt
+  return index >= 2 && usesCupPartition(slot.configuration.snapshot.week - 7) && slot.admission === 'open' &&
+    previous?.admission === 'open' && slot.verification?.closure === 'open' && previous.verification?.closure === 'open' &&
+    start !== undefined && start > now + 300_000
+}
+
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
   const currentWeek = await activeCupWeek(config, now)
   if (!isWeeklyCupId(currentWeek)) throw new HttpError(HTTP_STATUS.notFound, 'Weekly Cup calendar unavailable.')
   const adjustments = usesCupPartition(currentWeek) ? [] : await readCalendarAdjustments(config)
-  const slots = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
+  const selected = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek, adjustments)))
+  const slots = selected.map((slot, index) => canReschedule(slot, selected[index - 1], now, index) ? { ...slot, rescheduleAvailable: true } : slot)
   const active = slots[0]
   const endEditAvailable = usesCupPartition(currentWeek) ? canEditDedicatedEnd(active, slots[1], now) :
     Boolean(!usesCupPartition(currentWeek + 7) && active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
       (active.configuration.calendarAdjusted || now < active.configuration.snapshot.startsAt))
-  return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy(),
-    ...(endEditAvailable ? { endEditAvailable, endEditPolicy: cupCalendarReleasePolicy() } : {}) }
+  const advanceAvailable = usesCupPartition(currentWeek) && canEditDedicatedEnd(active, slots[1], now) && !!cupShiftedAdvanceReleasePolicy()
+  return { currentWeek, slots, releasePolicy: cupPublicationReleasePolicy(), ...(advanceAvailable ? { advanceAvailable } : {}),
+    ...(endEditAvailable ? { endEditAvailable } : {}),
+    ...(endEditAvailable || slots.some(slot => slot.rescheduleAvailable) ? { endEditPolicy: cupCalendarReleasePolicy() } : {}) }
 }
 
 export async function adminCupCalendarHandler(request: HttpRequest, context: InvocationContext) {

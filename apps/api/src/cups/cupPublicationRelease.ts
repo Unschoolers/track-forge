@@ -84,3 +84,16 @@ export function requireCupVerifiedRelease(body: Record<string, unknown>): void {
   if (!cupVerifiedReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release and certify the verified Cup-compatible clients first.')
   requireCupPublicationRelease(body)
 }
+
+/** A non-midnight cascading cutoff requires the updated effective-window client. */
+export function cupShiftedAdvanceReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupVerifiedReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_SHIFTED_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_SHIFTED_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupShiftedAdvanceRelease(body: Record<string, unknown>): void {
+  if (!cupShiftedAdvanceReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release the shifted-calendar compatible clients before advancing.')
+  requireCupPublicationRelease(body)
+}

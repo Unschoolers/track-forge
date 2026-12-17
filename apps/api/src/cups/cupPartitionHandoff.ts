@@ -4,7 +4,7 @@ import { commitPartitionedCalendarChange, readPartitionedCupGate } from './cupPa
 import { cupConflict, PARTITION_RETRIES, partitionSelection, requirePartitionGate } from './cupPartitionParticipant.js'
 import { decodeCupHandoff, sameCupHandoff, type CupHandoff } from './cupHandoffIdentity.js'
 import { naturalPartitionedWindow, PARTITION_PUBLICATION_BUFFER_MS, requireCompletedIncomingCascade } from './cupPartitionCalendar.js'
-import { CupScheduleBusyError, withCupScheduleLock } from './cupScheduleLock.js'
+import { CupScheduleBusyError, withCupScheduleLock, type CupScheduleGuard } from './cupScheduleLock.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 
 async function observe(config: ApiConfig, week: number) {
@@ -20,11 +20,20 @@ function validatePredecessor(current: Observation, handoff: CupHandoff, now: num
   const natural = naturalPartitionedWindow(handoff.week)
   if (revision !== handoff.revision || effectiveWindow.endsAt !== handoff.originalEnd ||
       (!handoff.cascade && (handoff.originalEnd !== natural.endsAt || now < natural.startsAt)) ||
-      now < effectiveWindow.startsAt || handoff.cutoff <= now + PARTITION_PUBLICATION_BUFFER_MS ||
+      !editableWindow(handoff, effectiveWindow.startsAt, now) || !validHandoffTime(handoff, now) ||
       state.committed || state.finalization || state.advanceToken !== null)
     cupConflict('Cup schedule changed or the cutoff is too close.')
+  if (handoff.futureCorrection && state.writers.length) cupConflict('A future Cup already has accepted work.')
   if (state.writers.some(writer => !writer.proof || writer.proof.receivedAt >= handoff.cutoff))
     cupConflict('Cup has an incompatible admission reservation.')
+}
+
+function editableWindow(handoff: CupHandoff, startsAt: number, now: number): boolean {
+  return handoff.futureCorrection ? now + PARTITION_PUBLICATION_BUFFER_MS < startsAt && handoff.cutoff > startsAt : now >= startsAt
+}
+
+function validHandoffTime(handoff: CupHandoff, now: number): boolean {
+  return handoff.immediate ? now < handoff.originalEnd - PARTITION_PUBLICATION_BUFFER_MS : handoff.cutoff > now + PARTITION_PUBLICATION_BUFFER_MS
 }
 
 async function requireVerifiedGate(observed: Observation) {
@@ -78,23 +87,29 @@ async function acknowledge(config: ApiConfig, handoff: CupHandoff): Promise<void
 /** Propagate through the contiguous selected schedule. Each step reduces the
  * prior end before moving the next start. A missing selection is a forecast,
  * not a manifest to create. A later publication uses the shifted predecessor. */
-async function propagateCascade(config: ApiConfig, root: CupHandoff, clock: () => number) {
+async function propagateCascade(config: ApiConfig, root: CupHandoff, clock: () => number, tailWeek?: number) {
   let command = root
   for (let step = 0; step < MAX_CASCADE_STEPS; step++) {
     await applySuccessor(config, command, clock)
     const week = command.week + 7
+    if (week === tailWeek) return
     const next = await readPartitionedCupGate(createCupRepository(config, week + 7), week + 7)
-    if (!next) return
+    if (!next) {
+      if (tailWeek !== undefined) throw new Error('Selected Cup missing within the committed calendar tail.')
+      return
+    }
     command = { week, revision: command.nextRevision, nextRevision: next.document.revision,
       cutoff: command.cutoff + WEEK_MS, originalEnd: command.originalEnd + WEEK_MS, cascade: true, cascadeOrigin: root.week }
   }
   cupConflict('Cup calendar cascade exceeds its bounded publication horizon.')
 }
 
-async function finishHandoff(config: ApiConfig, handoff: CupHandoff, clock: () => number) {
-  if (handoff.cascade) await propagateCascade(config, handoff, clock)
+async function finishHandoff(config: ApiConfig, handoff: CupHandoff, clock: () => number, guard?: CupScheduleGuard) {
+  if (handoff.cascade) await propagateCascade(config, handoff, clock, guard?.tail?.week)
   else await applySuccessor(config, handoff, clock)
   await acknowledge(config, handoff)
+  if (handoff.cascade && guard?.tail) guard.setTail({ week: guard.tail.week,
+    endsAt: handoff.cutoff + ((guard.tail.week - handoff.week) / 7) * WEEK_MS })
   return handoff
 }
 
@@ -102,30 +117,42 @@ async function finishHandoff(config: ApiConfig, handoff: CupHandoff, clock: () =
  * The predecessor shortens first, with the same ETag as proof admission.
  * Previously admitted work survives. Cascading corrections preserve all later durations.
  * Never roll back a committed cutoff, even after a lost acknowledgement. */
-export async function preparePartitionedHandoff(config: ApiConfig, command: CupHandoff, clock = Date.now, beforeWrite = () => {}) {
+export async function preparePartitionedHandoff(config: ApiConfig, command: CupHandoff, clock = Date.now, beforeWrite = () => {}, guard?: CupScheduleGuard) {
   const handoff = decodeCupHandoff(command)
   if (!handoff || handoff.cascadeOrigin !== undefined) return cupConflict('Invalid Cup handoff confirmation.')
+  if (guard?.tail && guard.tail.week < handoff.week + 7) return cupConflict('The successor is outside the published calendar.')
   for (let retry = 0; retry < PARTITION_RETRIES; retry++) {
     const current = await observe(config, handoff.week)
     const { repository, gate } = current
     const existing = gate.document.outgoingHandoff
     if (existing) {
-      if (!sameCupHandoff(existing, handoff)) return cupConflict('Cup has a different committed handoff.')
+      if (!sameRootCommand(existing, handoff)) return cupConflict('Cup has a different committed handoff.')
       if (gate.document.handoffAcknowledged) return existing
       beforeWrite()
-      return finishHandoff(config, existing, clock)
+      return finishHandoff(config, existing, clock, guard)
     }
     await requireCompletedIncomingCascade(config, gate)
-    validatePredecessor(current, handoff, clock())
-    await requireVerifiedGate(current)
-    await validateSuccessor(config, handoff)
-    validatePredecessor(current, handoff, clock())
+    const planned = await planHandoff(config, current, handoff, clock)
     beforeWrite()
     if (await commitPartitionedCalendarChange(repository, gate, {
-      effectiveWindow: { ...gate.document.effectiveWindow, endsAt: handoff.cutoff }, outgoingHandoff: handoff,
-    })) return finishHandoff(config, handoff, clock)
+      effectiveWindow: { ...gate.document.effectiveWindow, endsAt: planned.cutoff }, outgoingHandoff: planned,
+    })) return finishHandoff(config, planned, clock, guard)
   }
   return cupConflict('Cup changed during handoff. Retry.')
+}
+
+function sameRootCommand(existing: CupHandoff, requested: CupHandoff): boolean {
+  return sameCupHandoff(existing, requested.immediate ? { ...requested, cutoff: existing.cutoff } : requested)
+}
+
+async function planHandoff(config: ApiConfig, current: Observation, command: CupHandoff, clock: () => number) {
+  await requireVerifiedGate(current)
+  await validateSuccessor(config, command)
+  const now = clock()
+  const planned = command.immediate ? { ...command, cutoff: now + 1 } : command
+  if (!decodeCupHandoff(planned)) return cupConflict('Invalid Cup cutoff.')
+  validatePredecessor(current, planned, now)
+  return planned
 }
 
 /** Recovery may resume an exact committed authorization after cutoff. A
@@ -134,11 +161,11 @@ export async function recoverPartitionedHandoff(config: ApiConfig, week: number,
   const gate = await readPartitionedCupGate(createCupRepository(config, week), week)
   if (!gate?.document.outgoingHandoff || gate.document.handoffAcknowledged) return
   try {
-    await withCupScheduleLock(config, { action: 'recover', week }, async beforeWrite => {
+    await withCupScheduleLock(config, { action: 'recover', week }, async (beforeWrite, guard) => {
       const fresh = await readPartitionedCupGate(createCupRepository(config, week), week)
       if (!fresh?.document.outgoingHandoff || fresh.document.handoffAcknowledged) return
       beforeWrite()
-      await finishHandoff(config, fresh.document.outgoingHandoff, clock)
+      await finishHandoff(config, fresh.document.outgoingHandoff, clock, guard)
     })
   } catch (error) {
     if (!(error instanceof CupScheduleBusyError)) throw error
