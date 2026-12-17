@@ -24,6 +24,7 @@ function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readPr
     ownedOutfits: progress.ownedOutfits,
     equippedOutfits: progress.equippedOutfits ?? {},
     vintageSkin: progress.vintageSkin ?? null,
+    monsterTruckSkin: progress.monsterTruckSkin ?? null,
     seasonalProgress: progress.seasonalProgress ?? [],
     racerCards: progress.racerCards ?? [],
     driverProgress: progress.driverProgress ?? null,
