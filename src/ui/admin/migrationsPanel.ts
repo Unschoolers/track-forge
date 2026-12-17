@@ -121,7 +121,7 @@ function migrationView() {
   status.setAttribute('role', 'status')
   const description = element('p', 'admin-muted', 'Inspect a reviewed migration before applying a batch. A fresh dry run is required after every write.')
   const controls = element('div', 'admin-actions')
-  const diagnostics = element('section', 'admin-migration-diagnostics')
+  const diagnostics = createUiSurface('section', 'admin-migration-diagnostics', 'dense')
   diagnostics.hidden = true
   return { root, select, history, output, status, description, controls, diagnostics }
 }
