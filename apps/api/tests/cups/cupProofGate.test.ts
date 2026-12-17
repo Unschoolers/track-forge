@@ -419,7 +419,7 @@ it('enforces a persistent weekly session quota and forbids skipping the next ord
 
 
 it('persists the three-restart allowance and fences replaced sessions', async () => {
-  const { attempt, ref, first } = orderedFixture()
+  const { attempt, ref, first, second, rawFor, processor } = orderedFixture()
   let row = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
   for (let index = 1; index <= 3; index++) {
     const replacement = { ...first, sessionId: `11111111-1111-4111-8111-11111111111${index}` }
@@ -432,6 +432,14 @@ it('persists the three-restart allowance and fences replaced sessions', async ()
   }
   expect(() => issueOrderedCupSession(row, first, first.issuedAt, row.session?.sessionId)).toThrow('No Cup restarts remaining')
   expect(() => issueOrderedCupSession(row, first, first.issuedAt, '22222222-2222-4222-8222-222222222222')).toThrow('session changed')
+  const current = row.session
+  if (!current) throw new Error('Missing replacement session.')
+  await submitOrderedCupProof(config, { ...ref, sessionId: current.sessionId, raw: rawFor(current) }, () => receivedAt)
+  const verified = await resumeOfficialCupRound(config, ref, processor, () => receivedAt)
+  if (!verified) throw new Error('Missing verified attempt.')
+  const next = issueOrderedCupSession(verified, second, receivedAt)
+  expect(next.restartsUsed).toBe(3)
+  expect(next.session?.sessionId).toBe(second.sessionId)
 })
 
 it('recovers a rejected ordered round after a crash without losing the discovery fence', async () => {
