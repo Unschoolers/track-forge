@@ -199,8 +199,8 @@ jobs:
           fi
           status=$(curl --silent --show-error --max-time 60 -X POST -H "x-functions-key: $key" -o "$RUNNER_TEMP/item-probe.json" -w '%{http_code}' "$endpoint")
           session_flag=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_SESSIONS_ENABLED'].value | [0]" -o tsv --only-show-errors)
-          expected='["players","tracks","records","ghosts","inbox"]'
-          if [[ "$session_flag" == true ]]; then expected='["players","tracks","records","ghosts","sessions","inbox"]'; fi
+          expected='["players","tracks","records","ghosts","inbox","cups"]'
+          if [[ "$session_flag" == true ]]; then expected='["players","tracks","records","ghosts","sessions","inbox","cups"]'; fi
           if [[ "$status" != 200 ]] || ! jq -e --argjson expected "$expected" '.cosmos == "ok" and .itemLifecycle == "ok" and .containers == $expected' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
             echo "::error::Synthetic Cosmos item lifecycle failed (HTTP $status); inspect protected function logs for cleanup status."
             exit 1
