@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js';
-import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID, type VintageSkinState } from '../../../../src/domain/progression/vehicleSkins.js';
+import { VINTAGE_SKIN_ID, VEHICLE_SKINS, VEHICLE_SKIN_SLOTS, vehicleSkinSelection, type VehicleSkinId, type VintageSkinState } from '../../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../../src/domain/progression/racerCards.js';
 import { randomInt } from "node:crypto";
 import { CAR_IDS, isCarId, type CarId } from "../../../../src/domain/carId.js";
@@ -22,6 +22,7 @@ export interface PlayerProgress {
   ownedOutfits: string[];
   equippedOutfits?: OutfitSelection;
   vintageSkin?: VintageSkinState;
+  monsterTruckSkin?: VintageSkinState;
   legacyImported: boolean;
   revision: number;
   activityWeek: number;
@@ -113,16 +114,27 @@ export function requireRevision(current: PlayerProgress, body: unknown): void {
   if (current.revision !== body.expectedRevision) throw new HttpError(HTTP_STATUS.conflict, "Inventory changed; refresh before retrying.");
 }
 
+export function grantVehicleSkin(current: PlayerProgress, id: VehicleSkinId): PlayerProgress {
+  const { field } = VEHICLE_SKIN_SLOTS[id];
+  return current[field] ? current : { ...current, [field]: 'owned' };
+}
+
 export function grantVintageSkin(current: PlayerProgress): PlayerProgress {
-  return current.vintageSkin ? current : { ...current, vintageSkin: 'owned' };
+  return grantVehicleSkin(current, VINTAGE_SKIN_ID);
+}
+
+function equipVehicleSkin(current: PlayerProgress, body: Record<string, unknown>, skin: VehicleSkinId): PlayerProgress {
+  const { field } = VEHICLE_SKIN_SLOTS[skin];
+  if (body.car !== VEHICLE_SKINS[skin].car || body.revealWeek !== undefined || !current[field]) throw new HttpError(HTTP_STATUS.badRequest, 'Vehicle skin is not owned for this car.');
+  const state = body.outfitId === skin ? 'equipped' : 'owned';
+  return current[field] === state ? current : { ...current, [field]: state };
 }
 
 export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgress {
   // Reuse the revision-checked cosmetic endpoint, but keep vehicle and racer selections independent.
-  if (object(body) && (body.outfitId === VINTAGE_SKIN_ID || body.outfitId === STOCK_VEHICLE_ID)) {
-    if (body.car !== 'yellow' || body.revealWeek !== undefined || !current.vintageSkin) throw new HttpError(HTTP_STATUS.badRequest, 'Vehicle skin is not owned for this car.');
-    const vintageSkin = body.outfitId === VINTAGE_SKIN_ID ? 'equipped' : 'owned';
-    return current.vintageSkin === vintageSkin ? current : { ...current, vintageSkin };
+  if (object(body)) {
+    const skin = vehicleSkinSelection(body.outfitId);
+    if (skin) return equipVehicleSkin(current, body, skin);
   }
   if (!object(body) || !isCarId(body.car) || !canEquipOutfit(body.car, body.outfitId, current.ownedOutfits)) {
     throw new HttpError(HTTP_STATUS.badRequest, "Outfit is not owned for this car.");
@@ -185,6 +197,7 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
   return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
+    ...(current.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: current.monsterTruckSkin }),
     driverProgress: publicDriverProgress(current.driverProgress ?? emptyDriverProgress()),
     legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}) };
