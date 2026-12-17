@@ -2,6 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { sameCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
 import { readCupLifecycle } from './cupLifecycleStore.js'
 import { cupProofReservation, readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
+import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { hasVerifiedScoring, projectCompletedVerifiedAttempt } from './cupVerifiedScoreProjection.js'
 import { cupVerificationAvailable } from './cupProofVerification.js'
 import { commitOrderedCupOutcome, readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
@@ -21,9 +22,9 @@ async function recoverableJob(config: ApiConfig, week: number, proof: CupProofRe
   const job = await readCupProofAdmission(config, { userId: proof.userId, jobId: proof.jobId })
   if (!job || job.week !== week || !sameCupProofReservation(cupProofReservation(job), proof))
     throw new Error('Admitted Cup proof recovery identity is missing or changed.')
-  if (job.resolution || cupVerificationAvailable(job.verification, now)) return job
-  if (job.verification?.kind !== 'verified') return
   const attempt = (await readOrderedCupAttempt(config, { userId: job.userId, week }))?.row
+  if (attempt?.retired || job.resolution || cupVerificationAvailable(job.verification, now)) return job
+  if (job.verification?.kind !== 'verified') return
   if (!attempt || attempt.attempt.id !== job.session.setup.cup?.attemptId)
     throw new Error('Verified Cup attempt is missing or changed.')
   if (attempt.pendingJobId === job.id) return job
@@ -32,6 +33,21 @@ async function recoverableJob(config: ApiConfig, week: number, proof: CupProofRe
   // A completed final round is recoverable without invoking the verifier again.
   return attempt.receipts.at(-1)?.jobId === job.id && attempt.receipts.length === attempt.attempt.rounds.length &&
     await hasVerifiedScoring(config, attempt) ? job : undefined
+}
+
+async function recoverJob(config: ApiConfig, job: CupProofAdmissionJob, processor: Pick<CupVerifiedProofProcessor, 'process'>): Promise<void> {
+  const attemptRef = { userId: job.userId, week: job.week }
+  const attempt = (await readOrderedCupAttempt(config, attemptRef))?.row
+  if (attempt?.retired) {
+    await retireOfficialCupAttempt(config, attemptRef)
+    return
+  }
+  const ref = { userId: job.userId, jobId: job.id }
+  const outcome = await processor.process(ref)
+  if (!outcome.resolution && outcome.verification?.kind !== 'verified') return
+  const updated = await commitOrderedCupOutcome(config, ref)
+  if (updated.retired) await retireOfficialCupAttempt(config, attemptRef)
+  else await projectCompletedVerifiedAttempt(config, updated)
 }
 
 /** Bounded exact discovery, not a cross-partition zero-count query. Verified
@@ -55,12 +71,7 @@ export async function recoverCupProofs(config: ApiConfig, week: number,
   let attempted = 0
   for (const job of pending.slice(0, MAX_RECOVERY_JOBS)) {
     try {
-      const ref = { userId: job.userId, jobId: job.id }
-      const outcome = await processor.process(ref)
-      if (outcome.resolution || outcome.verification?.kind === 'verified') {
-        const updated = await commitOrderedCupOutcome(config, ref)
-        await projectCompletedVerifiedAttempt(config, updated)
-      }
+      await recoverJob(config, job, processor)
       attempted++
     } catch (error) { failures.push(error) }
   }
