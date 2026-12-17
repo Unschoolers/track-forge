@@ -1,4 +1,5 @@
 import type { OperationInput } from '@azure/cosmos'
+import { FIRST_PARTITIONED_CUP_START } from './cupPartitionCalendar.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import { readPartitionedPlacement, reconcilePartitionedCompletions } from './cupPartitionRewards.js'
 import { cupOwnerRewardFence } from './cupOwnerInventory.js'
@@ -195,7 +196,7 @@ export async function reconcilePodiumCandidates(config: ApiConfig, userId: strin
     if (!settled) finalizingWeeks.push(row.week)
     if (outcome === 'rewarded') recovered++
   }
-  const completion = await reconcilePartitionedCompletions(config, userId, now)
+  const completion = now >= FIRST_PARTITIONED_CUP_START ? await reconcilePartitionedCompletions(config, userId, now) : { recovered: 0, more: false }
   return { recovered: recovered + completion.recovered, finalizingWeeks, more: pending.length > PODIUM_RECONCILE_LIMIT || completion.more }
 }
 
