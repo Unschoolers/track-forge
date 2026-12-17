@@ -70,3 +70,20 @@ it('labels the competitive local time as provisional until an official receipt i
   expect(modal.textContent).not.toContain('Provisional')
   expect(modal.textContent).toContain('2 restarts remaining')
 })
+
+it('distinguishes private verification retry from a new race and never claims uncertain acceptance', () => {
+  const practice = { title: 'Cup', round: 1, totalRounds: 2, certifying: true, status: 'ready' } as const
+  const result = { trackName: 'Track', playerTime: 11 } as unknown as RaceResult
+  const actions = { retry: vi.fn(), next: vi.fn(), exit: vi.fn() }
+  const render = (proofState?: 'accepted' | 'unconfirmed') => createCupPracticeResults({
+    cupPractice: { ...practice, ...(proofState ? { proofState } : {}) }, notice: null,
+  } as unknown as AppSnapshot, result, actions)
+  expect(render().textContent).toContain('Verify round')
+  const uncertain = render('unconfirmed')
+  expect(uncertain.textContent).toContain('Proof acceptance not confirmed')
+  expect(uncertain.textContent).not.toContain('Save and exit')
+  const accepted = render('accepted')
+  expect(accepted.textContent).toContain('Retry verification')
+  expect(accepted.textContent).toContain('Save and exit')
+  expect(accepted.querySelector('[data-action="retry-cup-practice"]')).toBeNull()
+})
