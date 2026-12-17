@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
-import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { VERIFIED_CUP_SCORING, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { createCupRepository } from '../../src/cups/cupPartitionRepository.js'
@@ -15,7 +15,7 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.
 const config = {} as ApiConfig
 const week = FIRST_PARTITIONED_CUP_WEEK
 const cupId = cupPartitionId(week)
-const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
+const snapshot: CupSnapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
 const effectiveWindow = { startsAt: Date.parse('2026-12-21T00:00:00Z'), endsAt: Date.parse('2026-12-28T00:00:00Z') }
 const now = Date.parse('2026-12-17T16:00:00Z')
 const read = vi.fn()
