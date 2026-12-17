@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { admitPartitionedCupProof, issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
 import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
+import { withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
 import { finalizePartitionedCup } from '../../src/cups/cupPartitionClosure.js'
 import { participantWrite, participantId } from '../../src/cups/cupPartitionParticipant.js'
 import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
@@ -253,4 +254,19 @@ it('commits best, terminal proof and one completion intent together; restarts im
   await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([100, 100])
   await withdrawPartitionedCup(config, other.proofRef)
   await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt + 1)).resolves.toEqual([100, 100])
+})
+
+it('resolves the authoritative shifted window without touching legacy storage and rejects inconsistent gate data', async () => {
+  const manifest = await initializePartitionedCupSchedule(config, snapshot, effectiveWindow, now)
+  const selection = { schemaVersion: 1 as const, source: 'published' as const, revision: manifest.revision, snapshot: manifest.snapshot }
+  await expect(withEffectiveCupWindow(config, selection)).resolves.toMatchObject({ ...selection, effectiveWindow, calendarAdjusted: true })
+  await expect(withEffectiveCupWindow(config, { ...selection, source: 'bundled' })).rejects.toThrow('requires a published selection')
+  const gate = requireFixture(rows.get('lifecycle-v1'))
+  rows.set(gate.id, { ...gate, effectiveWindow: { startsAt: snapshot.startsAt, endsAt: snapshot.endsAt + 86400000 } })
+  await expect(withEffectiveCupWindow(config, selection)).rejects.toThrow('Invalid partitioned Cup effective window')
+  rows.set(gate.id, { ...gate, revision: digest('different-selection') })
+  await expect(withEffectiveCupWindow(config, selection)).rejects.toThrow('selection and gate disagree')
+  rows.delete(gate.id)
+  await expect(withEffectiveCupWindow(config, selection)).rejects.toThrow('selection and gate disagree')
+  expect(vi.mocked(cosmosContainer).mock.calls.every(([, name]) => name === 'cups')).toBe(true)
 })
