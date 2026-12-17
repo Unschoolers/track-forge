@@ -69,3 +69,25 @@ it('aborts both reads and rejects results delivered after disposal', async () =>
   await Promise.resolve()
   expect(root.querySelector('[data-reward-id^="race:"]')).toBeNull()
 })
+
+it('refreshes the same history view and selected filter with new authoritative sources', async () => {
+  const paint = vi.fn(async (): Promise<PaintHistoryPage> => ({ items: [] }))
+  const progression = vi.fn(async (): Promise<ProgressionHistory> => ({ races: [], cups: [] }))
+  const { root, refresh, dispose } = createRewardHistory({ paint, progression, snapshot }, vi.fn(), 'Back')
+  const filter = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="reward-history-filter-collectibles"]'))
+  filter.click()
+  await vi.waitFor(() => expect(progression).toHaveBeenCalledOnce())
+  const at = 500
+  const week = PODIUM_CUP_START
+  progression.mockResolvedValueOnce({ races: [], cups: [], outfits: [{ outfitId: 'blue:seasonal-foo', eventId: 'winter-quest' }],
+    legacyCupGrants: [{ week, outfitId: weeklyCup(week).reward, at }], vintageCup: { week, title: 'Vintage Cup' } })
+  refresh({ ...snapshot, ownedOutfits: ['blue:seasonal-foo'], vintageSkin: 'owned' })
+  await vi.waitFor(() => expect(root.textContent).toContain('winter-quest'))
+  expect(root.textContent).toContain('Retired participation reward')
+  expect(root.textContent).toContain(new Date(at).toLocaleString())
+  expect(root.textContent).toContain('Qualifying Vintage Cup')
+  expect(filter.getAttribute('aria-pressed')).toBe('true')
+  expect(paint).toHaveBeenCalledTimes(2)
+  expect(progression).toHaveBeenCalledTimes(2)
+  dispose()
+})
