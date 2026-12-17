@@ -32,7 +32,7 @@ vec3 tread(vec2 p, float start, float offset) {
   float x = start + local;
   vec3 a = texture2D(artwork, vec2(x / 768.0, 1.0 - p.y / 611.0)).rgb;
   // Blend the wrap seam over a short distance rather than cutting a hard line.
-  vec3 b = texture2D(artwork, vec2((x + 192.0) / 768.0, 1.0 - p.y / 611.0)).rgb;
+  vec3 b = texture2D(artwork, vec2((x + 48.0) / 768.0, 1.0 - p.y / 611.0)).rgb;
   return mix(b, a, smoothstep(0.0, 12.0, local));
 }
 
@@ -44,11 +44,11 @@ void main() {
   float mask = (left + right) * vertical;
   if (mask < .001) { gl_FragColor = vec4(0.0); return; }
   float start = p.x < 384.0 ? 120.0 : 535.0;
-  float offset = phase * 192.0;
+  float offset = phase * 48.0;
   vec3 color = tread(p, start, offset);
   if (blur > .001) {
     vec3 before = tread(p, start, offset - blur * 10.0);
-    vec3 after = tread(p, start, offset + blur * 18.0);
+    vec3 after = tread(p, start, offset + blur * 10.0);
     color = mix(color, (before + after) * .5, blur * .65);
   }
   float alpha = texture2D(artwork, outTexCoord).a * mask * .90;
