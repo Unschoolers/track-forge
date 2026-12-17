@@ -53,6 +53,25 @@ function request(token: string | undefined, body: unknown, urlOrigin?: string, m
 }
 
 type Item = Record<string, unknown> & { id: string; _etag?: string }
+type AccountBatchOperation = { operationType: 'Create'; resourceBody: Item } |
+  { operationType: 'Delete'; id: string; ifMatch: string } |
+  { operationType: 'Replace'; id: string; ifMatch: string; resourceBody: Item } |
+  { operationType: 'Patch'; id: string; ifMatch: string; resourceBody: { operations: { op: string; path: string; value: unknown }[] } }
+
+function batchReplacement(op: AccountBatchOperation, current: Item | undefined): Item | undefined {
+  if (op.operationType === 'Create') {
+    if (current) throw { statusCode: 409 }
+    return op.resourceBody
+  }
+  if (!current) throw { statusCode: 404 }
+  if (current._etag !== op.ifMatch) throw { statusCode: 412 }
+  if (op.operationType === 'Delete') return
+  if (op.operationType === 'Replace') return op.resourceBody
+  const patch = op.resourceBody.operations[0]
+  if (patch?.op !== 'set' || patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
+  return { ...current, accountDeletionRequestedAt: patch.value }
+}
+
 const fields = { players: 'userId', tracks: 'trackId', records: 'leaderboardId', ghosts: 'ghostId', sessions: 'id', inbox: 'userId' } as const
 type Name = keyof typeof fields
 
@@ -122,12 +141,14 @@ function setup() {
           hasMoreResults: () => empty || offset < items.length,
         }
       },
-      batch: async (operations: { operationType: 'Delete' | 'Replace'; id: string; resourceBody?: Item; ifMatch: string }[], partition: string) => {
-        if (!operations.every(operation => rows[name].get(mapKey(partition, operation.id))?._etag === operation.ifMatch)) throw { statusCode: 412 }
-        for (const operation of operations) {
-          if (operation.operationType === 'Delete') rows[name].delete(mapKey(partition, operation.id))
-          else if (operation.resourceBody) seed(name, operation.resourceBody)
-          else throw new Error('Missing replacement body.')
+      batch: async (operations: AccountBatchOperation[], partition: string) => {
+        const replacements = operations.map(op => {
+          const id = op.operationType === 'Create' ? op.resourceBody.id : op.id
+          return { id, row: batchReplacement(op, rows[name].get(mapKey(partition, id))) }
+        })
+        for (const { id, row } of replacements) {
+          if (row) seed(name, row)
+          else rows[name].delete(mapKey(partition, id))
         }
         mutations++
         return { result: operations.map(() => ({ statusCode: 200 })) }
@@ -462,4 +483,20 @@ it('retires an admitted official Cup before deleting owner proofs and ghosts', a
   expect(rows.records.get(`${score.leaderboardId}:${score.id}`)).toMatchObject({ kind: 'official-cup-retired' })
   expect([...rows.players.values()].filter(row => row.userId === owner).map(row => row.id)).toEqual([deletionJobId])
   expect(rows.players.has(`${other}:${digest('unrelated ghost')}`)).toBe(true)
+})
+
+
+it('invalidates the originating progress ETag in the same transaction as the deletion marker', async () => {
+  const { rows, seed, marker } = setup()
+  seed('players', { id: 'progress', userId: owner, revision: 1 })
+  const oldEtag = rows.players.get(`${owner}:progress`)?._etag
+  const token = googleToken(owner)
+  expect((await accountDeletionHandler(request(token, { confirm: true }, origin), context)).status).toBe(202)
+  expect(marker()).toBeDefined()
+  const progress = rows.players.get(`${owner}:progress`)
+  expect(progress?._etag).not.toBe(oldEtag)
+  expect(progress?.revision).toBe(1)
+  expect(progress?.accountDeletionRequestedAt).toEqual(expect.any(Number))
+  expect((await accountDeletionHandler(request(token, { confirm: true }, origin), context)).status).toBe(202)
+  expect(rows.players.get(`${owner}:progress`)?._etag).toBe(progress?._etag)
 })
