@@ -1,3 +1,4 @@
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { featuredPaintCar, CAR_PALETTE, paintTotal } from '../../../../src/domain/progression/carPaint.js'
@@ -51,4 +52,10 @@ it('changes featured paint at the exact cutoff without changing quest period ide
   expect(await resolveFeaturedPaintCar(config, now - 1)).toBe(previous.snapshot.car)
   expect(await resolveFeaturedPaintCar(config, now)).toBe('green')
   expect(periodIds(now).weekly).toBe(periodIds(now - 1).weekly)
+})
+
+it('keeps weekly paint rotation independent of the unavailable partitioned Cup', async () => {
+  const first = FIRST_PARTITIONED_CUP_WEEK
+  await expect(resolveFeaturedPaintCar(config, first * 86400000)).resolves.toBe(featuredPaintCar(first))
+  expect(resolveCupConfiguration).not.toHaveBeenCalled()
 })
