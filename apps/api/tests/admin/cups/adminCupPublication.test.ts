@@ -6,10 +6,26 @@ import { cupSnapshotRevision, historicalCupManifest } from '../../../src/cups/hi
 import { readDraftCertification } from '../../../src/admin/cups/adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../../src/cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, readCupManifest, replaceOpenCupManifest } from '../../../src/cups/weeklyCupManifestStore.js'
-import { publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
+import { publishCertifiedPartitionedDraft, publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import { digest } from '../../../src/tracks/trackBackup.js'
+import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { requireNaturalPublicationWindow } from '../../../src/cups/cupPartitionCalendar.js'
+import { initializePartitionedCupSchedule } from '../../../src/cups/cupPartitionSchedule.js'
+import { requireCupVerifiedRelease } from '../../../src/cups/cupPublicationRelease.js'
 
+vi.mock('../../../src/cups/cupPartitionCalendar.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/cups/cupPartitionCalendar.js')>(),
+  requireNaturalPublicationWindow: vi.fn(),
+}))
+vi.mock('../../../src/cups/cupPartitionSchedule.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/cups/cupPartitionSchedule.js')>(),
+  initializePartitionedCupSchedule: vi.fn(),
+}))
+vi.mock('../../../src/cups/cupPublicationRelease.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/cups/cupPublicationRelease.js')>(),
+  requireCupVerifiedRelease: vi.fn(),
+}))
 vi.mock('../../../src/admin/cups/adminCupCertification.js', () => ({ readDraftCertification: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupCourseStore.js', () => ({ readRemoteCupCourse: vi.fn(), storeDraftCupCourses: vi.fn() }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ createFutureCupManifest: vi.fn(), readCupManifest: vi.fn(), replaceOpenCupManifest: vi.fn() }))
@@ -99,4 +115,47 @@ it('cancels a future override by conditionally restoring the bundled week withou
   expect(replaceOpenCupManifest).not.toHaveBeenCalled()
   await cancelScheduledCup(config, cancel, () => before)
   expect(replaceOpenCupManifest).toHaveBeenCalledWith(config, revision, weeklyCup(snapshot.week), before)
+})
+
+function verifiedDraft() {
+  const definition: CupDraft['definition'] = { ...draft.definition, date: '2026-12-28', scoring: VERIFIED_CUP_SCORING,
+    roundSettings: tracks.map(() => ({ laps: 1, lighting: 'day', weather: 'clear' })) }
+  const verified = { ...draft, definition, id: cupDraftRevision(definition, tracks) }
+  const snapshot = snapshotFromDraft(verified)
+  const command = { confirmed: verified.id, revision: cupSnapshotRevision(snapshot), expectedRevision: null }
+  const window = { startsAt: Date.parse('2026-12-21T00:00:00Z'), endsAt: Date.parse('2026-12-28T00:00:00Z') }
+  vi.mocked(requireNaturalPublicationWindow).mockResolvedValue(window)
+  return { verified, snapshot, command, window }
+}
+
+it('prepares a certified dedicated selection only after exact confirmation, release and immutable course verification', async () => {
+  const { verified, snapshot, command, window } = verifiedDraft()
+  const time = Date.parse('2026-12-17T16:00:00Z')
+  const result = { ...historicalCupManifest(snapshot.week), snapshot, revision: command.revision, admission: 'open' as const }
+  vi.mocked(initializePartitionedCupSchedule).mockResolvedValue(result)
+  await expect(publishCertifiedPartitionedDraft(config, verified, command, () => time)).resolves.toEqual(result)
+  expect(requireCupVerifiedRelease).toHaveBeenCalledWith(command)
+  expect(requireNaturalPublicationWindow).toHaveBeenCalledTimes(2)
+  expect(initializePartitionedCupSchedule).toHaveBeenCalledExactlyOnceWith(config, snapshot, window, time)
+  const commit = vi.mocked(initializePartitionedCupSchedule).mock.invocationCallOrder[0] ?? 0
+  expect(Math.max(...vi.mocked(readRemoteCupCourse).mock.invocationCallOrder)).toBeLessThan(commit)
+  expect(createFutureCupManifest).not.toHaveBeenCalled()
+  // The production owner route still cannot invoke the new publication service.
+  await expect(publishCupDraft(config, verified, command, () => time)).rejects.toMatchObject({ status: 409 })
+  expect(initializePartitionedCupSchedule).toHaveBeenCalledTimes(1)
+})
+
+it('does not select a new Cup if certification, the effective schedule or immutable course content changes', async () => {
+  const { verified, command } = verifiedDraft()
+  const time = Date.parse('2026-12-17T16:00:00Z')
+  await expect(publishCertifiedPartitionedDraft(config, verified, { ...command, revision: digest('wrong') }, () => time)).rejects.toMatchObject({ status: 409 })
+  expect(storeDraftCupCourses).not.toHaveBeenCalled()
+  vi.mocked(readDraftCertification).mockResolvedValueOnce({ ...certification, complete: false })
+  await expect(publishCertifiedPartitionedDraft(config, verified, command, () => time)).rejects.toMatchObject({ status: 409 })
+  vi.mocked(readRemoteCupCourse).mockResolvedValueOnce({ trackId: definition.trackIds[0] ?? '', content: '{}', contentDigest: digest('wrong') })
+  await expect(publishCertifiedPartitionedDraft(config, verified, command, () => time)).rejects.toMatchObject({ status: 409 })
+  vi.mocked(requireNaturalPublicationWindow).mockResolvedValueOnce({ startsAt: time + 86400000, endsAt: time + 8 * 86400000 })
+    .mockRejectedValueOnce(new Error('Calendar changed'))
+  await expect(publishCertifiedPartitionedDraft(config, verified, command, () => time)).rejects.toThrow('Calendar changed')
+  expect(initializePartitionedCupSchedule).not.toHaveBeenCalled()
 })
