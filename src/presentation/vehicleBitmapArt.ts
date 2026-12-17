@@ -77,21 +77,24 @@ export interface SeasonalVehicleBitmap {
   readonly bounds: ReturnType<typeof vehicleBitmapBounds>
 }
 
-/** Skin artwork keeps the stock vehicle's authored length and center. */
-function seasonalBounds(id: VehiclePreviewSkinId, pixels: readonly [number, number]): ReturnType<typeof vehicleBitmapBounds> {
+/** Skin artwork preserves the stock center and the source image's aspect ratio. */
+function seasonalBounds(id: VehiclePreviewSkinId, pixels: readonly [number, number], visualScale: number): ReturnType<typeof vehicleBitmapBounds> {
   const stock = vehicleBitmapBounds(VEHICLE_SKIN_FEATURES[id].definition.car)
-  const height = stock.width * pixels[1] / pixels[0]
-  return { ...stock, y: -height / 2, height }
+  const width = stock.width * visualScale
+  const height = width * pixels[1] / pixels[0]
+  return { x: stock.x + (stock.width - width) / 2, y: -height / 2, width, height }
 }
 
-function seasonalAdapter(id: VehiclePreviewSkinId, url: string, pixels: readonly [number, number]) {
-  return { url, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(id, pixels) }
+function seasonalAdapter(id: VehiclePreviewSkinId, url: string, pixels: readonly [number, number], visualScale = 1) {
+  return { url, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(id, pixels, visualScale) }
 }
+
+const MONSTER_TRUCK_VISUAL_SCALE = 1.5
 
 /** One exhaustive artwork adapter map shared by real and preview rendering. */
 export const SEASONAL_VEHICLE_ART = {
   [VINTAGE_SKIN_ID]: seasonalAdapter(VINTAGE_SKIN_ID, VINTAGE_BITMAP_URL, [256, 116]),
-  [MONSTER_TRUCK_SKIN_ID]: seasonalAdapter(MONSTER_TRUCK_SKIN_ID, monsterTruckUrl, [768, 611]),
+  [MONSTER_TRUCK_SKIN_ID]: seasonalAdapter(MONSTER_TRUCK_SKIN_ID, monsterTruckUrl, [768, 611], MONSTER_TRUCK_VISUAL_SCALE),
 } satisfies Record<VehiclePreviewSkinId, ReturnType<typeof seasonalAdapter>>
 
 export function seasonalVehicleBitmap(id: VehiclePreviewSkinId | undefined): SeasonalVehicleBitmap | undefined {
