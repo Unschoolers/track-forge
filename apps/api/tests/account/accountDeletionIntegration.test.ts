@@ -441,7 +441,9 @@ it('exposes bounded refresh timings to allowed origins without changing rotation
 
 
 it('retires an admitted official Cup before deleting owner proofs and ghosts', async () => {
-  const { rows, seed, timer, marker } = setup()
+  const { rows, seed, timer, marker, return404ForMissingPointReads } = setup()
+  return404ForMissingPointReads()
+  vi.mocked(context.error).mockClear()
   const week = WEEKLY_CUP_START + 14
   const courseId = `official-event-${digest('deletion course')}`
   const content = JSON.stringify({ id: courseId, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
@@ -476,6 +478,7 @@ it('retires an admitted official Cup before deleting owner proofs and ghosts', a
   now = Math.max(now + DELETION_GRACE_MS, snapshot.endsAt + 1000)
   await timer()
   await advanceDeletionUntil(timer, () => { now += timerInterval }, () => marker()?.releaseAfter != null, 10)
+  expect(context.error).not.toHaveBeenCalled()
   expect(marker()?.releaseAfter).not.toBeNull()
   expect(marker()?.failures).toBe(0)
   expect((await readCupLifecycle(getConfig(), week, 'Strong'))?.state.writers).toEqual([])
