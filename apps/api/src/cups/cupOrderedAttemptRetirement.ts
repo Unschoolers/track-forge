@@ -1,3 +1,4 @@
+import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { isDigest } from '../tracks/trackBackup.js'
@@ -14,7 +15,7 @@ import { releaseResolvedCupProof } from './cupProofGate.js'
 import { retireVerifiedCupScore } from './cupVerifiedScoreRetirement.js'
 
 async function requireRetirableManifest(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
-  const manifest = await readCupManifest(config, row.attempt.week, 'Strong')
+  const manifest = await readCupManifest(config, row.attempt.week, 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== row.attempt.revision)
     throw new Error('Cannot retire an attempt outside its verified Cup revision.')
 }
@@ -64,11 +65,13 @@ export async function retireOfficialCupAttempt(config: ApiConfig, ref: OrderedAt
 /** A rejected round can have cleared its attempt slot before a lost release
  * acknowledgement. Discover every bounded owner proof, not only receipts. */
 export async function drainCupAttemptProofs(config: ApiConfig, row: OrderedCupAttempt): Promise<void> {
-  const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<string>({
+  const players = cosmosContainer(config, 'players')
+  const sessionToken = await requirePartitionSession(players, 'userId', row.userId)
+  const result = await withCosmosRetry(() => players.items.query<string>({
     query: `SELECT TOP ${MAX_OFFICIAL_CUP_SESSIONS + 1} VALUE c.id FROM c WHERE c.userId = @user AND c.kind = @kind AND c.week = @week`,
     parameters: [{ name: '@user', value: row.userId }, { name: '@kind', value: 'official-cup-proof' },
       { name: '@week', value: row.attempt.week }],
-  }, { partitionKey: row.userId, consistencyLevel: 'Strong' }).fetchAll())
+  }, { partitionKey: row.userId, sessionToken }).fetchAll())
   if (result.resources.length > MAX_OFFICIAL_CUP_SESSIONS || result.resources.some(id => !isDigest(id)))
     throw new Error('Invalid official Cup proof inventory during attempt drain.')
   for (const jobId of result.resources) await cancelAttemptProof(config, row, { userId: row.userId, jobId })

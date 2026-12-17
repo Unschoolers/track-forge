@@ -33,3 +33,10 @@ export async function requirePartitionSession(container: Container, partitionFie
   if (!token) throw new Error('Partition observation identity conflicted.')
   return token
 }
+
+/** Legacy cross-container readers take an explicit scoped observation. Critical
+ * decisions still require immutable identities or conditional writes. */
+export async function readCurrentPartitionItem<T>(container: Container, field: string, partition: string, id: string) {
+  const sessionToken = await requirePartitionSession(container, field, partition)
+  return withCosmosRetry(() => container.item(id, partition).read<T>({ sessionToken }))
+}

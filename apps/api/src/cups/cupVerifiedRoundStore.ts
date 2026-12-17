@@ -1,6 +1,6 @@
 import type { ApiConfig } from '../infrastructure/config.js'
+import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
-import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { describeVerifiedRace, MAX_GHOST_BYTES } from '../racing/raceRecords.js'
 import { digest } from '../tracks/trackBackup.js'
 import { decodeRaceProof, raceProofHash } from '../verification/replayVerification.js'
@@ -85,8 +85,7 @@ export async function readVerifiedCupRoundGhost(config: ApiConfig, job: CupProof
   receipt: CupRoundReceipt): Promise<string> {
   if (!validCupRoundReceipt(receipt) || receipt.ghostId !== ghostId(job, receipt.ghostDigest))
     throw new Error('Invalid Cup round ghost reference.')
-  const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players')
-    .item(receipt.ghostId, job.userId).read<GhostRow>({ consistencyLevel: 'Strong' }))
+  const { resource } = await readCurrentPartitionItem<GhostRow>(cosmosContainer(config, 'players'), 'userId', job.userId, receipt.ghostId)
   return validatedCupRoundGhost(resource, job, receipt)
 }
 
