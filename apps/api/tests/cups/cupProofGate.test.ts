@@ -396,6 +396,7 @@ it('atomically binds a staged tape, resumes an intermediate receipt and preserve
   const completed = await commitOrderedCupOutcome(config, { userId, jobId: finalJob.id })
   expect(completed.receipts.map(receipt => receipt.jobId)).toEqual([jobId, finalJob.id])
   expect(completed.issuedCount).toBe(2)
+  expect(completed.restartsUsed).toBe(0)
   expect((await readCupLifecycle(config, week))?.state.writers).toHaveLength(1)
   expect((await readCupProofAdmission(config, { userId, jobId: finalJob.id }))?.resolution).toBeUndefined()
   await expect(recoverCupProofs(config, week, processor, snapshot.endsAt + 1000)).resolves.toBe(0)
@@ -425,6 +426,7 @@ it('persists the three-restart allowance and fences replaced sessions', async ()
     const previous = row.session?.sessionId
     row = issueOrderedCupSession(row, replacement, first.issuedAt, previous)
     expect(row.restartsUsed).toBe(index)
+    expect(issueOrderedCupSession(row, first, first.issuedAt, previous)).toBe(row)
     await changeOrderedCupAttempt(config, ref, async () => row)
     expect((await readOrderedCupAttempt(config, ref))?.row.restartsUsed).toBe(index)
   }
@@ -777,6 +779,7 @@ it('rejects restart before final projection and recovers the same restart after 
   const next = await restart()
   expect(next.attempt.id).toBe(attempt.id)
   expect(next.issuedCount).toBe(2)
+  expect(next.restartsUsed).toBe(1)
   expect(create).toHaveBeenCalledOnce()
   expect(await readArchivedCupAttempt(config, initial.ref, initial.completed.attempt.id)).toEqual(initial.completed)
 })
@@ -804,6 +807,7 @@ it('abandons a pending round without withdrawing an existing best or resetting t
   const restarted = await restartCompletedCupAttempt(config, ref, attempt.id,
     async () => newOrderedCupAttempt(fresh), () => receivedAt)
   expect(restarted.issuedCount).toBe(3)
+  expect(restarted.restartsUsed).toBe(2)
   expect(restarted.completedAttemptIds).toEqual([previous.completed.attempt.id])
   expect(restarted.abandonedAttemptIds).toEqual([attempt.id])
   expect(rows.get(address('records', score.leaderboardId, score.id))).toEqual(best)
