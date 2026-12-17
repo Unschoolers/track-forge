@@ -103,6 +103,15 @@ pause/restart. Run the focused paint-effects and vehicle-renderer tests, then
 the standard gates. Check Android frame pacing against the same race with
 factory paint before expanding the effect to a real-time bloom filter.
 
+## Monster Truck preview artwork
+
+The Green Monster Truck skin uses a 1.4× visual length multiplier (50.4 world
+units instead of the stock Green's 36), preserving its source aspect ratio
+and stock center. Only this skin's bitmap bounds and associated Legendary
+trail footprint grow; stock cars, Vintage, physics and preview isolation
+remain unchanged. Existing lamp and shadow geometry remains stock-based;
+check alignment in day/night races on a device.
+
 ## Recorded ghost appearance
 
 New local recordings capture paint, optional skin and neon color at race start. The optional, validated appearance travels through the personal ghost bank and shared creator challenge contract (including Weekly Cup and friend replies). Legacy replays retain the two cyan polygons. New replays use the shared body texture pool at 65% opacity, below solid cars on the same bridge layer. Metallic reflections and neon are dimmed; no ghost star emission, shadows, topper or collision. Paint and skin textures are prepared once when the scene starts, not in the render loop. Pooled images explicitly restore opacity for solid cars. Appearance does not change ghost keys, race settings, timing or physics. Deploy the API before the client so shared decoders retain the metadata. Verify legacy and new Cup/friend ghosts, day/night, bridge ordering, overlap and Android frame pacing. No schema migration or feature flag.

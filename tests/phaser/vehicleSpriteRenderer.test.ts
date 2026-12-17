@@ -327,7 +327,11 @@ it('uses the monster truck texture and Legendary effects only for the preview pl
   renderer.draw('green', 10, 0, pose)
   renderer.endFrame()
   expect(images.map(sprite => sprite.texture.key)).toEqual(['trackforge-vehicle-green-monster-truck', 'trackforge-vehicle-green'])
-  expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(monster.bounds.width, monster.bounds.height)
+  const monsterLength = 36 * 1.4
+  expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(monsterLength, monsterLength * 611 / 768)
+  expect(images[0]?.originX).toBe(0.5)
+  const stock = vehicleBitmapBounds('green')
+  expect(images[1]?.setDisplaySize).toHaveBeenCalledWith(stock.width, stock.height)
   expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(1)
   renderer.destroy()
 })
