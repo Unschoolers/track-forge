@@ -1,4 +1,5 @@
 import type { OperationInput } from '@azure/cosmos'
+import { observePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -26,7 +27,7 @@ function valid(job: Job, userId = job.userId): boolean {
 
 async function readDeletionJob(config: ApiConfig, userId: string): Promise<Job | undefined> {
   try {
-    const row = (await withCosmosRetry(() => jobItem(config, userId).read<Job>({ consistencyLevel: 'Strong' }))).resource
+    const row = (await withCosmosRetry(() => jobItem(config, userId).read<Job>())).resource
     if (!row) return
     if (!valid(row, userId)) throw new Error('Invalid account deletion job.')
     return row
@@ -37,14 +38,19 @@ async function readDeletionJob(config: ApiConfig, userId: string): Promise<Job |
 
 export async function requireAccountNotDeleting(config: ApiConfig, userId: string) {
   if (!accountDeletionEnabled()) return
-  if (await readDeletionJob(config, userId))
+  if (!await ownerAdmissionSession(config, userId))
     throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted. Sign out on this device.')
 }
 
-async function progressDeletionFence(config: ApiConfig, userId: string, now: number): Promise<OperationInput | undefined> {
+/** The exact create-only marker address is tested atomically, even on a cold client. */
+function ownerAdmissionSession(config: ApiConfig, userId: string) {
+  return observePartitionSession(cosmosContainer(config, 'players'), 'userId', userId, deletionJobId)
+}
+
+async function progressDeletionFence(config: ApiConfig, userId: string, now: number, sessionToken: string): Promise<OperationInput | undefined> {
   try {
     const item = cosmosContainer(config, 'players').item('progress', userId)
-    const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; _etag?: string }>({ consistencyLevel: 'Strong' }))
+    const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; _etag?: string }>({ sessionToken }))
     if (!resource) return
     if (resource.id !== 'progress' || resource.userId !== userId || !resource._etag)
       throw new Error('Invalid account progress fence.')
@@ -63,8 +69,9 @@ export async function requestAccountDeletion(config: ApiConfig, userId: string, 
   if (!/^[0-9]{1,128}$/.test(userId)) throw new Error('Invalid account owner.')
   const document: Job = { id: deletionJobId, userId, kind: 'account-deletion-job', purgeAfter: now + DELETION_GRACE_MS, releaseAfter: null, nextAttempt: now + DELETION_GRACE_MS, failures: 0 }
   for (let attempt = 0; attempt < 5; attempt++) {
-    if (await readDeletionJob(config, userId)) return
-    const guard = await progressDeletionFence(config, userId, now)
+    const sessionToken = await ownerAdmissionSession(config, userId)
+    if (!sessionToken) return
+    const guard = await progressDeletionFence(config, userId, now, sessionToken)
     const operations: OperationInput[] = [{ operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(document)) }]
     if (guard) operations.unshift(guard)
     try {

@@ -2,6 +2,8 @@ import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { transientPartitionFence } from '../infrastructure/partitionSessionFence.js'
+import { deletionJobId } from '../account/accountDeletionContract.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { readProgress } from '../progression/repository.js'
@@ -70,7 +72,7 @@ export async function registerCupOwner(config: ApiConfig, ref: OrderedAttemptRef
     } }
     const candidate = { id: candidateId(ref.week, SOLO_CUP_DIFFICULTY), userId: ref.userId,
       kind: 'cup-podium-candidate', week: ref.week, difficulty: SOLO_CUP_DIFFICULTY, status: 'pending' }
-    if (await writePlayerOwnerBatch(config, ref.userId, [guard,
+    if (await writePlayerOwnerBatch(config, ref.userId, [...transientPartitionFence('userId', ref.userId, deletionJobId), guard,
       { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(document)) },
       { operationType: 'Create', resourceBody: candidate }])) return
   }
