@@ -24,6 +24,8 @@ beforeEach(() => {
 })
 
 it('keeps nominal week identity stable and rejects legacy weeks before accessing cups', () => {
+  expect(week).toBe(20815)
+  expect(usesCupPartition(20808)).toBe(false)
   expect(usesCupPartition(week - 7)).toBe(false)
   expect(usesCupPartition(week)).toBe(true)
   expect(cupPartitionId(week + 7)).toBe(`weekly-cup:${week + 7}`)
@@ -75,7 +77,7 @@ it('commits only same-partition operations and requires ETags for mutations', as
     { operationType: 'Delete', id: 'old', ifMatch: 'v2' },
   ], cupId)
   await expect(repository.commit([{ kind: 'delete', id: 'old', etag: '' }])).rejects.toThrow('ETag')
-  const foreign = { ...document, cupId: 'weekly-cup:20815' }
+  const foreign = { ...document, cupId: `weekly-cup:${week + 7}` }
   await expect(repository.commit([{ kind: 'create', document: foreign }])).rejects.toThrow('Cross-Cup')
   expect(batch).toHaveBeenCalledTimes(1)
 })

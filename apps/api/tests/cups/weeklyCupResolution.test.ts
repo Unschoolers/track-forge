@@ -79,3 +79,13 @@ it('blocks new-epoch resolution and result admission without reading a legacy ma
   expect(readCupManifest).not.toHaveBeenCalled()
   expect(lockCupForResult).not.toHaveBeenCalled()
 })
+
+it('keeps the early-advanced current Cup on legacy storage after the boundary correction', async () => {
+  const active = { ...historicalCupManifest(20808), admission: 'locked' as const, _etag: 'active' }
+  vi.mocked(readCupManifest).mockResolvedValue(active)
+  const selected = await resolveCupConfiguration(config, 20808)
+  expect(selected).toMatchObject({ source: 'published', revision: active.revision, snapshot: active.snapshot })
+  const now = Date.parse('2026-12-17T16:00:00Z')
+  await admitConfiguredCupResult(config, selected, active.revision, now)
+  expect(lockCupForResult).toHaveBeenCalledWith(config, 20808, active.revision, now)
+})
