@@ -1,5 +1,5 @@
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
-import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
+import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { inputForPedals } from '@/phaser/input/raceInput'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvailability'
@@ -265,8 +265,8 @@ export class RaceScene extends Phaser.Scene {
       angle: night ? -.65 : Math.atan2(-WORLD_LIGHTING.sunShadowDirection.y, -WORLD_LIGHTING.sunShadowDirection.x),
       strength: night ? .66 : .56,
     }
-    const skin = seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ??
-      (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined))
+    const setup = this.raceSession.snapshot().setup
+    const skin = seasonalVehicleBitmap(setup?.previewSkin ?? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car))
     const { paints, skins } = this.remoteVehicleArtwork()
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
       { nearbyPaints: paints, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
