@@ -33,7 +33,7 @@ export function proofChange(stored: StoredProof, update: ProofChanges): { job: C
   assertCupProofJob(job, { userId: job.userId, jobId: job.id })
   // The tape may be >1 MB. Patch only mutable fields, including null-removal
   // via conditional remove when the previously observed field exists.
-  const operations: Extract<CupWrite, { kind: 'patch' }>['body']['operations'] = []
+  const operations: ({ op: 'set'; path: string; value: ReturnType<typeof JSON.parse> } | { op: 'remove'; path: string })[] = []
   if (update.verification) operations.push({ op: 'set', path: '/verification', value: JSON.parse(JSON.stringify(update.verification)) })
   else if (stored.job.verification) operations.push({ op: 'remove', path: '/verification' })
   if (update.resolution) operations.push({ op: 'set', path: '/resolution', value: JSON.parse(JSON.stringify(update.resolution)) })
