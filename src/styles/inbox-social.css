@@ -100,8 +100,34 @@
 .inbox-modal [data-action='inbox-more'],
 .inbox-modal [data-action='inbox-refresh'] { min-width: 44px; }
 
-.friends-modal .modal-card { width: min(39rem, 100%); }
-#app .friends-modal .modal-header { display: flex; align-items: center; gap: .45rem; }
+/* Friends is a destination: its bounds are independent of asynchronous content.
+   The static artwork is the optical source; only controls and the tabs use lenses. */
+#app .friends-modal {
+  isolation: isolate;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #080d14 center / cover no-repeat;
+}
+#app .friends-modal > .modal-card {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: rgb(17 24 32 / 22%);
+  box-shadow: none;
+}
+#app .friends-modal > .modal-card > .modal-header {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+#app .friends-modal > .modal-card > :is(.modal-header, .modal-body) {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+}
 #app .friends-modal .friends-header-actions { display: flex; gap: .35rem; margin-inline-start: auto; flex: 0 0 auto; }
 .friends-modal .friends-icon-button,
 .friends-modal .friends-more,
@@ -115,7 +141,13 @@
   padding: 0;
   border-radius: 50%;
 }
-.friends-modal .modal-body { display: grid; align-content: start; gap: .65rem; min-height: 0; }
+.friends-modal > .modal-card > .modal-body {
+  display: grid;
+  align-content: start;
+  gap: .65rem;
+  min-height: 0;
+  overscroll-behavior-y: contain;
+}
 .friends-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; padding: .2rem; border-radius: 999px; }
 .friends-tabs .setup-choice { min-height: 44px; min-width: 0; padding-inline: .4rem; }
 .friends-badge { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; margin-inline-start: .35rem; padding-inline: .2rem; border-radius: 999px; background: var(--menu-control-accent); color: #21170f; font-size: .72rem; font-weight: 750; }
