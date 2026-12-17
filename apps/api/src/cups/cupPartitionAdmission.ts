@@ -2,6 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
 import { readProgress } from '../progression/repository.js'
+import { registerCupOwner } from './cupOwnerInventory.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createRaceProofSession, physicsVersion } from '../verification/replayVerification.js'
@@ -44,6 +45,7 @@ export async function issuePartitionedCupRound(config: ApiConfig, ref: OrderedAt
     await requireParticipantAccount(config, ref)
     requireOpenGate(context.gate, clock())
     const current = context.participant?.row
+    if (!current) await registerCupOwner(config, ref)
     const row = current ?? await freshAttempt(config, ref, context, clock)
     if (row.retired || row.abandoning || row.pendingJobId || row.receipts.length === row.attempt.rounds.length) return row
     const now = clock()
