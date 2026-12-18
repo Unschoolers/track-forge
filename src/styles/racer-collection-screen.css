@@ -194,7 +194,12 @@
   background: radial-gradient(ellipse 36% 2.6% at 50% 78.5%, #01020aee, #01020ab3 42%, transparent),
     radial-gradient(ellipse at 24% 25%,hsl(var(--tone) 98% 48% / .55),transparent 60%);
 }
-.racer-collection-modal .collection-card-scene .racer-reveal-foil { opacity: .16; }
+.collection-card-scene .racer-reveal-foil {
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  mask-image: linear-gradient(transparent 26%, #0003 34%, black 48% 60%, transparent 67%);
+}
 .racer-collection-modal .collection-card-scene .racer-collection-metadata {
   inset: auto 0 4%;
   padding: 0 43% 0 7%;

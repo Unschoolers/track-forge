@@ -42,6 +42,7 @@ export function attachCollectionStats(stage: HTMLElement, award: RacerCardAward,
   back.dataset.rarity = card.dataset.rarity
   back.replaceChildren(statsFace(award, awards))
   const flip = createMenuAction('↻', 'collection-flip', () => {
+    delete card.dataset.inspecting
     const stats = card.toggleAttribute('data-stats')
     back.setAttribute('aria-hidden', String(!stats))
     front.setAttribute('aria-hidden', String(stats))

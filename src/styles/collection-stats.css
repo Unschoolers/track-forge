@@ -44,3 +44,20 @@
 .stats-results li { display:flex; justify-content:space-between; padding-block:2.1cqw; color:#d4dfed; border-bottom:1px solid #ffffff20; }
 .stats-results strong { color:white; }
 .collection-stats small { margin-top:auto; text-align:center; font-size:4.3cqw; color:#bccadc; }
+
+/* Keep the foil on the face while the physical card turns. */
+@media (prefers-reduced-motion: no-preference) {
+  .racer-collection-modal .racer-reveal-card[data-inspecting='true']:has(.collection-stats) { transition: none; }
+  .racer-collection-modal .collection-card-scene .racer-reveal-foil { transition: transform .55s ease-in-out; }
+  .racer-collection-modal [data-inspecting='true'] .collection-card-scene .racer-reveal-foil { transition: none; }
+  .racer-collection-modal .racer-reveal-card[data-stats] .racer-reveal-foil { transform: translateX(-47%); }
+  #app:not([data-graphics-quality='low']) .collection-card-scene .racer-reveal-foil {
+    animation: racer-foil-sweep .85s ease-out;
+  }
+  #app:not([data-graphics-quality='low']) :is([data-inspecting='true'],[data-stats]) .collection-card-scene .racer-reveal-foil {
+    animation: none;
+  }
+  #app:not([data-graphics-quality='low']) .racer-reveal-card:not([data-stats]) .racer-reveal-front:is([data-rarity='Super Rare'],[data-rarity='Legendary'])::after {
+    animation: racer-foil-sparks .9s .32s both;
+  }
+}

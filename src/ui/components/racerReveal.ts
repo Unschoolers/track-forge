@@ -84,7 +84,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   const { front, art, caption, badge } = createCardFront(rarity, collected)
   card.append(back, front)
   stage.append(card)
-  if (!collected || !fullscreen) attachRevealTilt(stage, card)
+  attachRevealTilt(stage, card)
   const status = element('p', 'modal-subtitle')
   status.setAttribute('aria-live', 'polite')
 
@@ -146,6 +146,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
 
 function attachRevealTilt(stage: HTMLElement, card: HTMLElement): void {
   function tilt(event: PointerEvent): void {
+    if (card.hasAttribute('data-stats') || (event.target instanceof Element && event.target.closest('button'))) return
     if (card.dataset.revealed !== 'true' || (event.pointerType !== 'mouse' && !event.buttons)) return
     const bounds = stage.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return
