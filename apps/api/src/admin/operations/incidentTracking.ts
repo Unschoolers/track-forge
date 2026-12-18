@@ -31,7 +31,7 @@ export function trackingUpdate(body: Record<string, unknown>, now: number): Trac
 
 export function incidentIsChecked(group: IncidentGroup, tracking?: IncidentTracking): boolean {
   if (!tracking) return false
-  if (tracking.checkedThrough !== undefined) return Date.parse(group.lastSeen) <= Date.parse(tracking.checkedThrough)
+  if (tracking.checkedThrough !== undefined && Date.parse(group.lastSeen) <= Date.parse(tracking.checkedThrough)) return true
   return tracking.state === 'resolved' && tracking.deployedAt !== undefined &&
     Date.parse(group.lastSeen) <= Date.parse(tracking.deployedAt)
 }
