@@ -1,0 +1,12 @@
+.racer-collection-screen {
+  display: grid;
+  gap: 1rem;
+}
+
+.racer-collection-car {
+  min-width: 0;
+}
+
+.racer-collection-notice {
+  margin: 0 0 1rem;
+}
