@@ -78,3 +78,32 @@ it('claims gifts across pages and presents each claimed reward in order', async 
   action(root, 'inbox-typed-continue').click()
   expect(action(root, 'inbox-typed-refresh').disabled).toBe(false)
 })
+
+it('opens for pending gifts and keeps past gifts behind the history control', async () => {
+  const root = createInboxTypedGifts({
+    list: async () => ({ items: [avatar('one'), avatar('old', 'claimed')] }),
+    claim: async () => ({ gift: avatar('one', 'claimed'), inventoryRefreshFailed: false }),
+  }, new AbortController().signal, () => true)
+  document.body.append(root)
+  await vi.waitFor(() => expect(root.querySelector('details')?.open).toBe(true))
+  expect(root.querySelectorAll('article')).toHaveLength(1)
+  action(root, 'inbox-typed-history').click()
+  expect(root.querySelectorAll('article')).toHaveLength(2)
+  action(root, 'inbox-typed-history').click()
+  expect(root.querySelectorAll('article')).toHaveLength(1)
+})
+
+it('leaves the gift disclosure closed when there are no pending gifts', async () => {
+  const list = vi.fn(async () => ({ items: [avatar('old', 'claimed')] }))
+  const root = createInboxTypedGifts({
+    list,
+    claim: async () => ({ gift: avatar('old', 'claimed'), inventoryRefreshFailed: false }),
+  }, new AbortController().signal, () => true)
+  document.body.append(root)
+  await vi.waitFor(() => expect(action(root, 'inbox-typed-history').hidden).toBe(false))
+  expect(root.querySelector('details')?.open).toBe(false)
+  expect(root.querySelectorAll('article')).toHaveLength(0)
+  root.querySelector('summary')?.click()
+  action(root, 'inbox-typed-history').click()
+  expect(root.querySelectorAll('article')).toHaveLength(1)
+})
