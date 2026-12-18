@@ -1,160 +1,178 @@
 #app .racer-collection-modal [hidden] { display: none; }
-
-#app .racer-collection-modal { padding: 0; }
-
-#app .racer-collection-modal .modal-card {
+#app .racer-collection-modal {
+  --circuit: url('../assets/avatars/collection-track.webp');
+  padding: 0;
+}
+#app .racer-collection-modal > .modal-card {
   width: 100%;
   height: 100%;
-  max-width: none;
   border: 0;
   border-radius: 0;
-  background: radial-gradient(ellipse at 50% 10%, #223142, #101923 56%);
+  background: linear-gradient(145deg, #09172680, #081624d9 50%, #06121d88),
+    var(--circuit) center 68% / auto 195% no-repeat, #091320;
 }
-
 #app .racer-collection-modal .modal-header {
-  padding: max(.7rem, env(safe-area-inset-top)) max(.8rem, env(safe-area-inset-right)) .7rem max(.8rem, env(safe-area-inset-left));
-}
-
-#app .racer-collection-modal .modal-body {
-  padding: .75rem max(.8rem, env(safe-area-inset-right)) max(.8rem, env(safe-area-inset-bottom)) max(.8rem, env(safe-area-inset-left));
-}
-
-.racer-collection-screen {
-  display: grid;
-  gap: 1rem;
-  max-width: 56rem;
+  width: min(100%, 48rem);
   margin-inline: auto;
+  padding: max(1.2rem, env(safe-area-inset-top)) max(.85rem, env(safe-area-inset-right)) 1rem max(.85rem, env(safe-area-inset-left));
+  border: none;
+  gap: .75rem;
 }
-
+.racer-collection-modal .modal-title { font-size: clamp(1.75rem, 8.5vw, 2.55rem); }
+.racer-collection-modal .modal-header .modal-subtitle { display: none; }
+#app .racer-collection-modal .modal-body {
+  padding: .2rem max(.65rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(.65rem, env(safe-area-inset-left));
+}
+.racer-collection-screen { display: grid; gap: clamp(.85rem, 2.5svh, 1.65rem); max-width: 46rem; margin-inline: auto; }
 .racer-collection-gallery { min-width: 0; }
-
-.racer-collection-gallery > .racer-collection {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .65rem;
+.racer-collection-gallery > .racer-collection { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; }
+.racer-collection-gallery > .racer-collection > :is(.garage-racer-status, .tf-menu-action) { grid-column: 1 / -1; }
+.racer-collection-notice { margin: 0 0 .75rem; }
+.collection-filter-bar { padding: 3px; margin-inline: .25rem; min-width: 0; }
+.collection-filter-options { display: flex; overflow-x: auto; scrollbar-width: none; }
+#app .racer-collection-modal:has(.racer-collection-screen[hidden]) .collection-sort-button { display: none; }
+.collection-filter-option {
+  flex: 1 0 5rem;
+  min-width: max-content;
+  min-height: 44px;
+  padding-inline: .65rem;
+  font-weight: 650;
+  font-size: .94rem;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  text-shadow: 0 1px 3px #000;
 }
-
-.racer-collection-gallery > .racer-collection > :is(.garage-racer-status, .tf-menu-action) {
-  grid-column: 1 / -1;
+.collection-filter-option[aria-pressed='true'] {
+  background: var(--menu-static-race-selection);
+  color: #101923;
+  box-shadow: var(--menu-static-selection-rim);
+  text-shadow: none;
+  font-style: italic;
 }
-
-.racer-collection-gallery .racer-collection-card {
-  grid-template-columns: minmax(0, 1fr);
-  grid-column: auto;
-  gap: .35rem;
-  padding: .35rem;
-  border-radius: .8rem;
-  min-width: 0;
-}
-
-.racer-collection-gallery .racer-collection-card:only-of-type {
-  grid-column: auto;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.racer-gallery-card-trigger {
-  position: relative;
+#app .racer-collection-modal :is(.collection-sort-button, .collection-home-remove) {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
   display: grid;
-  align-content: start;
-  gap: .35rem;
+  place-items: center;
+}
+#app .racer-collection-modal .racer-collection-gallery .collection-home-remove {
+  position: absolute;
+  top: .32rem;
+  right: .32rem;
+  z-index: 2;
+  --menu-neutral-tint: #061423a6;
+}
+.collection-home-remove path { fill: currentColor; }
+.collection-cup-history { margin: .75rem auto; width: min(100%, 25rem); }
+.collection-cup-history summary { min-height: 44px; cursor: pointer; align-content: center; }
+.racer-collection-gallery .garage-racer-card { position: relative; min-width: 0; grid-template-columns: minmax(0,1fr); }
+.racer-collection-gallery .racer-collection-card {
+  --metal: linear-gradient(125deg,#747982,#f6faff 15%,#8596a7 38%,#fff 62%,#687686 84%,#dde5ef);
+  --ink: #eff3fa;
+  position: relative;
+  display: block;
+  grid-column: auto;
+  border: 0;
+  outline: none;
+  border-radius: 1.08rem;
+  padding: 2px;
+  background: var(--metal);
+  box-shadow: 0 4px 12px #0009;
+}
+.racer-collection-gallery .racer-collection-card[data-rarity='Rare'] { --ink: #9adfff; --metal: linear-gradient(135deg,#2c78cf,#eafaff,#46bdff); }
+.racer-collection-gallery .racer-collection-card[data-rarity='Super Rare'] { --ink: #e6beff; --metal: linear-gradient(135deg,#ab52ef,#ffdefb,#9158fb); }
+.racer-collection-gallery .racer-collection-card[data-rarity='Legendary'] {
+  --ink: #ffda72;
+  --metal: linear-gradient(130deg,#ffd553 4%,#fcffff 9%,#73fff1 10%,#ffa4ee 11%,#ffbe30 14%,#fff6a1 36%,#ffad18 49%,#fff 53%,#8beeff 54%,#ee96ff 55%,#ffcc31 59%,#ffef96 85%,#fcb228);
+  box-shadow: 0 0 7px #ffb51d73, 0 5px 14px #000b;
+  padding: 3px;
+}
+.racer-gallery-card-trigger {
+  --tone: var(--racer-hue, 215);
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  display: block;
   width: 100%;
-  min-width: 0;
+  aspect-ratio: .61;
+  overflow: hidden;
   padding: 0;
   border: 0;
-  border-radius: .55rem;
-  background: transparent;
-  color: inherit;
+  border-radius: .95rem;
   cursor: pointer;
-  touch-action: manipulation;
+  background: linear-gradient(0deg,#080b13 4%,#080b13ee 17%,transparent 39%),
+    linear-gradient(145deg,hsl(var(--tone) 94% 50%),hsl(var(--tone) 98% 48%)),
+    var(--circuit) center / cover;
+  background-blend-mode: normal, color, normal;
+  box-shadow: inset 0 0 0 1px #ffffff68;
 }
-
-.racer-collection-gallery .racer-collection-art {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 2 / 3;
-  object-fit: contain;
-}
-
-.racer-collection-gallery .racer-collection-rank {
-  font-size: clamp(1rem, 4.3vw, 1.4rem);
-  overflow-wrap: anywhere;
-}
-
-.racer-collection-gallery .racer-collection-metadata { min-width: 0; }
-
-.racer-collection-gallery .racer-gallery-card-trigger .garage-equipped-badge {
-  position: absolute;
-  inset: .25rem .25rem auto auto;
-  font-size: .62rem;
-}
-
-/* Static foil belongs to the artwork, with no additional optical surface. */
-.racer-collection-gallery .racer-collection-card[data-rarity='Legendary'] .racer-gallery-card-trigger::after {
+.racer-gallery-card-trigger::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto;
-  aspect-ratio: 2 / 3;
-  border-radius: .55rem;
-  background: linear-gradient(120deg, transparent 32%, #ffe09619 48%, #fff2 50%, transparent 65%);
-  pointer-events: none;
+  inset: 0;
+  background: repeating-conic-gradient(#fff2 0 25%,transparent 0 50%) 0 0 / 2.4rem 2.4rem;
+  transform: skewX(-32deg) rotate(-8deg) scale(1.35);
+  mask-image: linear-gradient(155deg,black 20%,transparent 45%,transparent 65%,black);
 }
-
-.racer-collection-notice { margin: 0 0 .75rem; }
-
-.racer-collection-screen > .garage-equipped-avatar {
-  padding: .35rem .15rem;
-  background: none;
-  border: 0;
-  box-shadow: none;
-  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
-  gap: .2rem .5rem;
-  align-items: center;
+.racer-gallery-card-trigger::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 24% 25%,hsl(var(--tone) 98% 48% / .55),transparent 60%);
+  z-index: -1;
 }
-
-.racer-collection-screen > .garage-equipped-avatar .garage-equipped-avatar-title {
-  grid-column: 2;
-  grid-row: 1;
-  font-size: .85rem;
-}
-
-.racer-collection-screen > .garage-equipped-avatar .garage-equipped-avatar-art {
-  grid-column: 1;
-  grid-row: 1 / 3;
+.racer-collection-gallery .racer-collection-art {
+  position: absolute;
+  inset: 4% 0 auto;
   width: 100%;
-  height: 3.5rem;
+  height: 75%;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 3px #000b);
 }
-
-.racer-collection-screen > .garage-equipped-avatar .garage-racer-status {
-  grid-column: 2;
-  grid-row: 2;
-  font-size: .75rem;
-  line-height: 1.3;
+.racer-collection-gallery .racer-collection-metadata {
+  position: absolute;
+  inset: auto 0 5%;
+  text-align: left;
+  padding-inline: 12%;
+  color: var(--ink);
+  text-shadow: 0 2px 4px #000c;
 }
-
-.racer-collection-screen > .garage-equipped-avatar .garage-avatar-clear {
-  grid-column: 3;
-  grid-row: 1 / 3;
-  min-height: 44px;
-  padding: .35rem .65rem;
-  font-size: .78rem;
+.racer-collection-gallery .racer-collection-rarity {
+  color: inherit;
+  font: italic 800 clamp(.65rem,6.2cqw,.92rem)/1.25 var(--menu-control-font);
+  text-transform: uppercase;
+  letter-spacing: .16em;
 }
-
-.racer-collection-screen > .garage-equipped-avatar:not(:has(.garage-equipped-avatar-art)) {
-  grid-template-columns: minmax(0, 1fr);
+.racer-collection-gallery .racer-collection-rarity::before {
+  content: '';
+  display: inline-block;
+  width: 1.3em;
+  height: .85em;
+  margin-right: .65em;
+  background: linear-gradient(to right,currentColor 44%,transparent 44% 56%,currentColor 56%);
+  transform: skewX(-38deg);
 }
-
-.racer-collection-screen > .garage-equipped-avatar:not(:has(.garage-equipped-avatar-art)) :is(.garage-equipped-avatar-title, .garage-racer-status) {
-  grid-column: 1;
-  grid-row: auto;
+.racer-collection-gallery .racer-collection-rank {
+  color: #fff;
+  font: italic 900 clamp(1.25rem,14cqw,2.35rem)/1.05 'Track Forge Title',sans-serif;
+  letter-spacing: -.02em;
 }
-
-.racer-collection-screen > .garage-equipped-avatar:not(:has(.garage-equipped-avatar-art)) .garage-avatar-clear {
-  display: none;
+.racer-collection-gallery .racer-gallery-card-trigger :is(.garage-racer-status,.garage-equipped-badge) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #app:not([data-graphics-quality='low']) .racer-collection-gallery [data-rarity='Legendary'].racer-collection-card {
+    background-size: 180% 180%;
+    animation: collection-foil 2.6s ease-out 1 both;
+  }
 }
-
-@media (orientation: landscape) and (max-height: 480px) {
-  .racer-collection-gallery .racer-collection-art { max-height: 12rem; }
-}
-
-.racer-collection-gallery .racer-gallery-card-trigger .garage-racer-status {
-  display: none;
+@keyframes collection-foil { from { background-position: 100% 100%; } to { background-position: 25% 25%; } }
+@media (orientation: landscape) and (max-height: 540px) {
+  .racer-collection-gallery > .racer-collection { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .racer-collection-screen { gap: .6rem; max-width: 40rem; }
+  #app .racer-collection-modal .modal-header { padding-block: max(.4rem,env(safe-area-inset-top)) .4rem; }
 }

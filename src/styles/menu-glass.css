@@ -284,7 +284,7 @@
   border-color: rgb(219 234 254 / 14%);
 }
 /* Generic compact dialogs refract their own static card, never the game canvas. */
-#app .modal-overlay[data-ui-material='glass'][data-menu-material='static']:not(:is(.cup-modal, .options-modal, .results-modal, .race-setup-modal, .track-library-modal, .garage-modal, .quests-modal, .nearby-static-modal, .friends-modal, .inbox-modal, .home-screen)):has([data-liquid-glass]) > .modal-card {
+#app .modal-overlay[data-ui-material='glass'][data-menu-material='static']:not(:is(.racer-collection-modal, .cup-modal, .options-modal, .results-modal, .race-setup-modal, .track-library-modal, .garage-modal, .quests-modal, .nearby-static-modal, .friends-modal, .inbox-modal, .home-screen)):has([data-liquid-glass]) > .modal-card {
   background: radial-gradient(ellipse at 15% 8%, #385264, transparent 55%),
     radial-gradient(ellipse at 94% 88%, #334552, transparent 54%),
     linear-gradient(150deg, #192631, #111923 52%, #17232e);

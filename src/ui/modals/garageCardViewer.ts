@@ -1,3 +1,4 @@
+import { createCupHistory } from './garageRacerCollection'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
 import { createRacerReveal } from '@/ui/components/racerReveal'
@@ -109,6 +110,10 @@ export function createGarageCardViewer(initial: RacerCardAward, actions: CardVie
     const nav = navigation()
     if (nav) reveal.append(nav)
     root.replaceChildren(reveal)
+    if (actions.neutral && current.revealed) {
+      const history = actions.snapshot()?.racerCards?.filter(card => card.revealed && awardOutfit(card) === awardOutfit(current))
+      if (history?.length) root.append(createCupHistory(history))
+    }
     const control = root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
     if (control) {
       control.disabled = !actions.canEquip(current)

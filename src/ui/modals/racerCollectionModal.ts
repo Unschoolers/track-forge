@@ -1,12 +1,13 @@
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { CarId } from '@/domain/model'
 import { awardOutfit } from '@/domain/progression/racerCards'
-import { equippedAvatar } from '@/domain/progression/outfits'
+import { defaultOutfit, equippedAvatar } from '@/domain/progression/outfits'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewer'
-import { createFeaturedHomeArtwork, renderRacerGallery } from './garageRacerCollection'
+import { renderRacerGallery } from './garageRacerCollection'
+import { createCollectionFilters, createHomeRemoveButton } from './collectionFilters'
 
 interface Actions {
   close: () => void
@@ -22,24 +23,37 @@ export function refreshRacerCollectionModal(modal: HTMLElement, snapshot: QuestS
   return true
 }
 
+function attachHomeControl(gallery: HTMLElement, content: HTMLElement, snapshot: QuestSnapshot | undefined, actions: Actions): void {
+  const active = equippedAvatar(snapshot?.equippedOutfits, snapshot?.ownedOutfits ?? [])
+  if (!active) return
+  const featured = gallery.querySelector<HTMLElement>('[data-equipped="true"]')
+  const remove = createHomeRemoveButton(
+    () => actions.outfit?.(active.car, defaultOutfit(active.car)),
+    !actions.outfit || !snapshot || Boolean(snapshot.readOnly || snapshot.unavailable),
+  )
+  ;(featured ?? content).append(remove)
+}
+
 export function createRacerCollectionModal(initial: QuestSnapshot | undefined, actions: Actions, notice?: string | null): HTMLElement {
   let snapshot = initial
   let viewer: GarageCardViewer | undefined
   let activeGift: string | undefined
-  const frame = createModalFrame('Collection', 'Choose artwork to display at home.', () => {
+  const frame = createModalFrame('Collection', '', () => {
     if (viewer) viewer.dismiss()
     else if (activeGift) { frame.body.querySelector('[data-collection-gift]')?.remove(); activeGift = undefined; content.hidden = false; render() }
     else actions.close()
   }, 'racer-collection-modal', 'screen')
   const status = element('p', 'racer-collection-notice')
   const content = element('div', 'racer-collection-screen')
+  const filters = createCollectionFilters()
+  frame.header.append(filters.sort)
   frame.footer.hidden = true
   frame.body.append(status, content)
   const canDisplay = (id: string) => Boolean(actions.outfit && snapshot && !snapshot.readOnly && !snapshot.unavailable &&
     snapshot.ownedOutfits?.includes(id) && equippedAvatar(snapshot.equippedOutfits, snapshot.ownedOutfits)?.outfitId !== id)
   function render(): void {
     content.replaceChildren()
-    content.append(createFeaturedHomeArtwork(snapshot, actions.outfit))
+    content.append(filters.element)
     const gallery = element('div', 'racer-collection-gallery')
     renderRacerGallery(gallery, snapshot, {
         equip: actions.outfit,
@@ -70,6 +84,8 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
           frame.body.append(reveal)
         },
       })
+    attachHomeControl(gallery, content, snapshot, actions)
+    filters.bind(gallery)
     content.append(gallery)
   }
   function refresh(next: QuestSnapshot | undefined, nextNotice: string | null): void {

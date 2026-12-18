@@ -1,3 +1,4 @@
+import { applyRacerTint } from '@/ui/components/racerTint'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { CAR_SPECS } from '@/domain/config'
 import { CAR_IDS, type CarId } from '@/domain/model'
@@ -44,6 +45,7 @@ function createLegendaryPreview(model: Collection, equip: OutfitAction | undefin
   const spec = CAR_SPECS[selected]
   const unlocked = owned.includes(legendary)
   const card = createUiSurface('section', 'garage-racer-card', 'artwork')
+  card.dataset.rarity = 'Legendary'
   card.dataset.car = selected
   card.dataset.locked = String(!unlocked)
   card.dataset.equipped = String(current === legendary)
@@ -128,16 +130,21 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
     element('strong', 'racer-collection-rank', `World #${best.rank}`),
     element('span', 'garage-racer-status', 'Collected'))
   if (gallery) {
+    applyRacerTint(mini, tile)
     inspect.append(mini, metadata)
     tile.append(inspect)
   } else tile.append(mini, metadata, inspect)
-  const log = element('details')
+  if (!gallery) tile.append(createCupHistory(revealed))
+  return tile
+}
+
+export function createCupHistory(revealed: RacerCardAward[]): HTMLElement {
+  const log = element('details', 'collection-cup-history')
   log.append(element('summary', undefined, `Cup history · ${revealed.length}`))
   const list = element('ul')
   for (const award of revealed) list.append(element('li', undefined, `World #${award.rank} · ${racerCardWeek(award.week)}`))
   log.append(list)
-  tile.append(log)
-  return tile
+  return log
 }
 
 function createGiftedCardTile(model: Collection, reward: Collection['giftedCards'][number], actions: RacerCollectionActions, gallery = false): HTMLElement {
@@ -161,6 +168,7 @@ function createGiftedCardTile(model: Collection, reward: Collection['giftedCards
   if (gallery) {
     if (current === reward.outfitId) metadata.append(element('span', 'garage-equipped-badge', 'Displayed'))
     const inspect = artworkTrigger(`View gifted ${reward.rarity} card${current === reward.outfitId ? ', displayed at home' : ''}`, triggerAction, inspectGift)
+    applyRacerTint(art, tile)
     inspect.append(art, metadata)
     tile.append(inspect)
     return tile
@@ -223,10 +231,6 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
   if ((!dedicated || model.owned.includes(model.legendary)) && !model.groups.has(model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
   appendOtherOutfits(panel, model, actions)
   if (showFeatured) panel.append(createAccountAvatar(model, actions.equip))
-}
-
-export function createFeaturedHomeArtwork(snapshot: QuestSnapshot | undefined, equip: OutfitAction | undefined): HTMLElement {
-  return createAccountAvatar(describeCollection('blue', snapshot, equip), equip, true)
 }
 
 /** A single gallery shares the existing ownership, card, gift and history renderers. */
