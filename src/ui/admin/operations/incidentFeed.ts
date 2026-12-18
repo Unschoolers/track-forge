@@ -159,7 +159,7 @@ function renderFeed(data: ReturnType<typeof decodeFeed>, { state, rows }: FeedRe
   const countLabel = data.matchingGroups === 1 ? 'failure group' : 'failure groups'
   const shown = data.truncated ? 'Snapshot limit reached; more results exist.' : data.nextCursor ? 'More matching groups available.' : 'End of matching groups.'
   setFeedState(state, `${data.matchingGroups} ${countLabel} observed`, `${period}. ${shown}`, review === 'checked' ? 'neutral' : 'attention')
-  rows.replaceChildren(...data.groups.map(row => incidentRow(row, actions))
+  rows.replaceChildren(...data.groups.map(row => incidentRow(row, actions)))
 }
 
 function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): IncidentSummary {
