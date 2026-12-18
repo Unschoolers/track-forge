@@ -93,6 +93,25 @@ describe('topper sprites', () => {
     expect(images[0]?.setDisplaySize).toHaveBeenLastCalledWith(21.25, 21.25)
   })
 
+  it.each([false, true])('keeps the mount fixed through turns with reduced motion %s', reduced => {
+    const { scene, graphics, images } = fixture()
+    const renderer = new TopperSpriteRenderer(scene, reduced)
+    const identity = { icon: 'turbo', color: 'lime' } as const
+    const straight = { ...identity }
+    for (let frame = 0; frame < 10; frame++) {
+      renderer.beginFrame(1 / 60)
+      renderer.draw(graphics, { x: 0, y: 0, angle: 0, yawRate: 2 }, { x: 1, y: 1 }, 0, identity)
+      expect(graphics.lineBetween).toHaveBeenLastCalledWith(-3, -1, expect.any(Number), expect.any(Number))
+      renderer.draw(graphics, { x: 0, y: 0, angle: 0 }, { x: 1, y: 1 }, 0, straight)
+      renderer.endFrame()
+    }
+    expect(images[1]?.setPosition).toHaveBeenLastCalledWith(-3, -19)
+    const [x, y] = images[0]?.setPosition.mock.calls.at(-1) ?? []
+    expect(Math.hypot(x + 3, y + 1)).toBeCloseTo(18)
+    if (reduced) expect(x).toBe(-3)
+    else expect(x).toBeLessThan(-5)
+  })
+
   it('draws a marker when the atlas is unavailable', () => {
     const { scene, graphics, images } = fixture(false)
     const renderer = new TopperSpriteRenderer(scene)

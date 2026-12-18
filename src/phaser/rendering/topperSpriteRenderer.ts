@@ -3,6 +3,8 @@ import { TOPPER_COLORS, type PlayerIdentity } from '@/application/multiplayer/pl
 import type { Vector2 } from '@/domain/model'
 import { ANTENNA, TOPPER_ATLAS_CELL_SIZE, TOPPER_ATLAS_URL, topperAtlasFrame } from '@/presentation/topperAtlas'
 
+import { AntennaSpring } from './antennaSpring'
+
 const TEXTURE_KEY = 'trackforge-topper-atlas'
 /** Load once through Phaser's shared texture manager. */
 export function preloadTopperAtlas(scene: Phaser.Scene): void {
@@ -19,13 +21,26 @@ export class TopperSpriteRenderer {
   private readonly sprites: Phaser.GameObjects.Image[] = []
   private used = 0
 
-  constructor(private readonly scene: Phaser.Scene) {}
+  private readonly springs = new WeakMap<PlayerIdentity, AntennaSpring>()
+  private seconds = 0
 
-  beginFrame(): void {
+  constructor(private readonly scene: Phaser.Scene, private readonly reducedMotion = false) {}
+
+  beginFrame(seconds = 0): void {
+    this.seconds = seconds
     this.used = 0
   }
 
-  draw(graphics: Phaser.GameObjects.Graphics, pose: Vector2 & { readonly angle: number }, scale: Vector2,
+  private springFor(identity: PlayerIdentity): AntennaSpring {
+    let spring = this.springs.get(identity)
+    if (!spring) {
+      spring = new AntennaSpring()
+      this.springs.set(identity, spring)
+    }
+    return spring
+  }
+
+  draw(graphics: Phaser.GameObjects.Graphics, pose: Vector2 & { readonly angle: number; readonly yawRate?: number }, scale: Vector2,
     cameraRotation: number, identity: PlayerIdentity): void {
     const sin = Math.sin(pose.angle)
     const cos = Math.cos(pose.angle)
@@ -33,8 +48,10 @@ export class TopperSpriteRenderer {
     const y = pose.y + ANTENNA.mountX * scale.x * sin
     const baseX = x - ANTENNA.mountY * scale.y * sin
     const baseY = y + ANTENNA.mountY * scale.y * cos
-    const cx = x - ANTENNA.tipY * scale.y * sin
-    const cy = y + ANTENNA.tipY * scale.y * cos
+    const lean = this.reducedMotion ? 0 : this.springFor(identity).step(pose.angle, this.seconds, pose.yawRate)
+    const length = (ANTENNA.mountY - ANTENNA.tipY) * scale.y
+    const cx = baseX + length * Math.sin(pose.angle + lean)
+    const cy = baseY - length * Math.cos(pose.angle + lean)
     const size = ANTENNA.size * scale.y
     graphics.lineStyle(2 * scale.y, 0x101821, 1)
     graphics.lineBetween(baseX, baseY, cx, cy)
@@ -58,7 +75,7 @@ export class TopperSpriteRenderer {
     this.used++
     if (Number(sprite.frame.name) !== frame) sprite.setFrame(frame)
     if (sprite.depth !== graphics.depth + 0.1) sprite.setDepth(graphics.depth + 0.1)
-    sprite.setPosition(cx, cy).setRotation(-cameraRotation).setDisplaySize(size, size).setVisible(true)
+    sprite.setPosition(cx, cy).setRotation(lean - cameraRotation).setDisplaySize(size, size).setVisible(true)
   }
 
   endFrame(): void {

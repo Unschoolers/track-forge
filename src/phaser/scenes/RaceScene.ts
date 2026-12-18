@@ -271,7 +271,7 @@ export class RaceScene extends Phaser.Scene {
     const setup = this.raceSession.snapshot().setup
     const skin = seasonalVehicleBitmap(setup?.previewSkin ?? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car))
     const { paints, skins } = this.remoteVehicleArtwork()
-    this.topperSprites = new TopperSpriteRenderer(this)
+    this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
       { nearbyPaints: paints, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
@@ -524,7 +524,9 @@ export class RaceScene extends Phaser.Scene {
     shadowGraphics.clear()
     upperVehicleGraphics.clear()
     this.upperShadowGraphics?.clear()
-    this.vehicleSprites?.beginFrame(race.paused ? 0 : frameSeconds, race.phase === 'running' && !race.paused)
+    const elapsed = race.paused ? 0 : frameSeconds
+    this.topperSprites?.beginFrame(elapsed)
+    this.vehicleSprites?.beginFrame(elapsed, race.phase === 'running' && !race.paused)
     effectGraphics.clear()
     this.nativeParticles?.render(race.effects, race.tick)
     lowerRaceEffects.clear()
@@ -568,7 +570,6 @@ export class RaceScene extends Phaser.Scene {
     const forPaint = (raised: boolean) => visibleVehicles
       .filter(({ id }) => upperVehicles.has(id) === raised)
       .sort((a, b) => Number(a.player) - Number(b.player))
-    this.topperSprites?.beginFrame()
     this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
     renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites)
     renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites)
