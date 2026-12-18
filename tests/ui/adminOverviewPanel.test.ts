@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { createAdminOverviewPanel, cupSpotlight, overviewMetrics } from '@/ui/admin/overviewPanel'
+import { createAdminOverviewPanel, cupSpotlight, overviewMetrics, overviewTools, reportShortcut } from '@/ui/admin/overviewPanel'
 
 describe('admin overview panel', () => {
   it('provides a shortcut for each supplied destination', () => {
@@ -40,4 +40,16 @@ it('keeps the current Cup artwork and private studio shortcut tied to the same s
   spotlight?.querySelector('button')?.click()
   expect(open).toHaveBeenCalledOnce()
   expect(cupSpotlight(metrics.slice(0, 1), open)).toBeUndefined()
+})
+
+it('routes quick actions without writing data and distinguishes an empty review queue', () => {
+  const open = vi.fn()
+  const tools = overviewTools(open)
+  for (const button of tools.querySelectorAll('button')) button.click()
+  expect(open.mock.calls.flat()).toEqual(['players', 'races', 'market', 'announcements', 'lab'])
+  expect(reportShortcut({ total: 3, needsReview: 0 }, open).textContent).toContain('No reports to review')
+  const reports = reportShortcut({ total: 3, needsReview: 1 }, open)
+  expect(reports.textContent).toContain('1 report to review')
+  reports.click()
+  expect(open).toHaveBeenLastCalledWith('moderation')
 })

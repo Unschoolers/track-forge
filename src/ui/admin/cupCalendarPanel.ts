@@ -50,21 +50,23 @@ function appendSlotActions(card: HTMLElement, slot: AdminCupCalendarSlot, active
 function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolean, selectDate: (date: string) => void, cancel?: () => void): HTMLElement {
   const { configuration, admission } = slot
   const cup = configuration.snapshot
-  const card = createUiSurface('article', 'admin-calendar-slot', 'dense')
+  const card = element('details', 'admin-calendar-slot')
+  card.open = active
   card.dataset.featuredCar = cup.car
   card.dataset.current = String(active)
   const window = configuration.effectiveWindow ?? cup
-  const heading = element('div', 'admin-calendar-heading')
-  heading.append(element('p', 'admin-kicker', active ? 'CURRENT CUP' : calendarDate.format(window.startsAt)),
+  const heading = element('summary', 'admin-calendar-heading')
+  heading.append(element('span', 'admin-kicker', active ? 'CURRENT CUP' : calendarDate.format(window.startsAt)),
+    element('strong', '', cupDisplayTitle(configuration)),
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : active ? 'healthy' : 'neutral'))
   const dates = element('p', 'admin-calendar-dates')
   dates.append(element('span', '', `Starts ${dateLabel(window.startsAt)}`),
     element('span', '', `Ends ${dateLabel(window.endsAt)}`))
-  card.append(heading, element('h3', '', cupDisplayTitle(configuration)),
+  if (duplicate) heading.append(element('span', 'admin-calendar-warning', 'Same featured car as the previous week.'))
+  card.append(heading,
     element('p', 'admin-car', `${CAR_SPECS[cup.car].name} · ${cup.trackIds.length} rounds`), dates,
     element('p', 'admin-muted', `Top 3 · Legendary racer cards${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
   appendVerification(card, slot.verification)
-  if (duplicate) card.append(element('p', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   appendSlotActions(card, slot, active, selectDate, cancel)
   return card
 }

@@ -1,4 +1,5 @@
 import { createMigrationsPanel } from './migrationsPanel'
+import { adminIcon } from './adminIcons'
 import { overviewInsights } from './overviewInsights'
 import { createAdminNavigation } from './adminNavigation'
 import { adminMetric } from './adminComponents'
@@ -12,12 +13,13 @@ import type { RaceLookup } from './races/raceEvidence'
 import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
 import './admin.css'
+import './adminMobile.css'
 import '@/styles/racer-preview.css'
 import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
-import { cupSpotlight, overviewMetrics } from './overviewPanel'
+import { cupSpotlight, overviewMetrics, overviewTools, reportShortcut } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -61,7 +63,7 @@ const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab(true) }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
 const destinations = [
-  { id: 'overview', label: 'Overview', action: 'admin-overview' },
+  { id: 'overview', label: 'Home', action: 'admin-overview' },
   { id: 'players', label: 'Players', action: 'admin-players' },
   { id: 'races', label: 'Race Inspector', action: 'admin-races' },
   { id: 'health', label: 'Incidents & Health', action: 'admin-health' },
@@ -80,6 +82,10 @@ function openDestination(id: string) {
 const navigation = createAdminNavigation(destinations, openDestination)
 const account = element('details', 'admin-account')
 const accountLabel = element('summary', 'admin-account-label', 'Account')
+refresh.replaceChildren(adminIcon('refresh'), element('span', '', 'Refresh'))
+refresh.setAttribute('aria-label', 'Refresh')
+accountLabel.replaceChildren(adminIcon('account'), element('span', '', 'Account'))
+accountLabel.setAttribute('aria-label', 'Account')
 account.append(accountLabel, signout)
 signout.addEventListener('click', () => { account.open = false })
 headerTools.append(refresh, account)
@@ -140,19 +146,17 @@ let epoch = 0
 const navigationCoordinator = new AdminNavigationCoordinator<typeof destinations[number]['id']>(tab)
 function renderModerationSummary(): void {
   summary.replaceChildren()
-  if (queue) {
-    const stats = element('div', 'admin-stats')
-    stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
-    if (tab === 'overview') {
-      const metrics = overviewMetrics(Date.now(), queueMs)
-      const response = metrics[0]
-      if (response) stats.append(adminMetric(response.label, response.value))
-      stats.append(button('Review reports', 'admin-overview-moderation', () => openDestination('moderation'),
-        queue.needsReview ? 'tf-menu-action tf-menu-action--primary' : 'tf-menu-action'))
-      stats.append(button('Find player', 'admin-overview-players', () => openDestination('players'), 'tf-menu-action'))
-    }
-    summary.prepend(stats)
+  if (!queue) return
+  if (tab === 'overview') {
+    summary.append(reportShortcut(queue, openDestination))
+    return
   }
+  if (tab !== 'moderation') return
+  const stats = element('div', 'admin-stats')
+  stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
+  const response = overviewMetrics(Date.now(), queueMs)[0]
+  if (response) stats.append(adminMetric(response.label, response.value))
+  summary.append(stats)
 }
 
 function render(): void {
@@ -194,7 +198,10 @@ function overviewView(): HTMLElement {
   overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
   const cup = cupSpotlight(overviewMetrics(overviewLoadedAt, queueMs), () => openDestination('cups'))
   if (cup) overviewPanel.append(cup)
-  overviewPanel.append(overviewInsights((route, body) => request(body, route), openDestination))
+  const activity = element('details', 'admin-home-activity')
+  activity.append(element('summary', '', 'Activity, health & recent updates'),
+    overviewInsights((route, body) => request(body, route), openDestination))
+  overviewPanel.append(overviewTools(openDestination), activity)
   return overviewPanel
 }
 
@@ -295,7 +302,8 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
 async function switchTab(next: typeof tab): Promise<void> {
-  if (authBusy || !authenticated || next === tab) return
+  if (authBusy || !authenticated) return
+  if (next === tab) { layout.content.scrollTop = 0; return }
   account.open = false
   tab = next
   navigationCoordinator.select(next)

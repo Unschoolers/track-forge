@@ -1,3 +1,4 @@
+import { adminIcon } from './adminIcons'
 import { adminStatus } from './adminComponents'
 import { cupArtwork } from './cupArtwork'
 import { isCarId } from '@/domain/carId'
@@ -63,11 +64,36 @@ export function cupSpotlight(metrics: ReturnType<typeof overviewMetrics>, open: 
   const copy = element('div')
   const hours = Math.ceil(((current.endsAt ?? 0) - (current.now ?? 0)) / 3_600_000)
   const remaining = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`
-  copy.append(element('p', 'admin-kicker', `CURRENT CUP · ${remaining} LEFT`),
+  copy.append(element('p', 'admin-kicker', `THIS WEEK · ${remaining} left`),
     element('h2', '', current.label),
     element('p', 'admin-car', `${current.value} · Featured car`),
-    button('Cup Studio', 'admin-overview-cups', open, 'tf-menu-action'))
+    button('Cup Studio', 'admin-overview-cups', open, 'tf-menu-action tf-menu-action--primary'))
   const panel = cupArtwork(current.value, copy)
   if (next) panel.append(element('p', 'admin-upcoming', `Up next · ${next.label} · ${next.value.charAt(0).toUpperCase()}${next.value.slice(1)}`))
   return panel
+}
+
+function shortcut(id: string, label: string, open: (id: string) => void) {
+  const control = button(label, `admin-overview-${id}`, () => open(id), 'tf-menu-action admin-shortcut')
+  control.dataset.tool = id
+  control.replaceChildren(adminIcon(id), element('span', '', label), adminIcon('next'))
+  return control
+}
+
+export function reportShortcut(queue: { needsReview: number; total: number }, open: (id: string) => void) {
+  const count = queue.needsReview
+  const label = count ? `${count} report${count === 1 ? '' : 's'} to review` : 'No reports to review'
+  const control = shortcut('moderation', label, open)
+  control.toggleAttribute('data-attention', count > 0)
+  control.querySelector('span')?.append(element('small', '', `${queue.total} pending · Open moderation`))
+  return control
+}
+
+export function overviewTools(open: (id: string) => void) {
+  const tools = createUiSurface('section', 'admin-home-tools')
+  tools.setAttribute('aria-label', 'Quick actions')
+  tools.append(shortcut('players', 'Find a player', open), shortcut('races', 'Inspect a race', open),
+    shortcut('market', 'Browse tracks', open), shortcut('announcements', 'Manage notifications', open),
+    shortcut('lab', 'Preview rewards', open))
+  return tools
 }

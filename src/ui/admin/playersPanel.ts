@@ -5,12 +5,12 @@ import type { RaceLookup } from './races/raceEvidence'
 
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
-export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void): HTMLElement {
-  const root = element('div', 'admin-list')
-  const lookup = createUiSurface('section', 'admin-case admin-player-lookup', 'dense')
-  lookup.setAttribute('aria-label', 'Player lookup')
+function lookupFields() {
   const field = element('input', 'admin-announcement-input')
   field.type = 'text'
+  field.enterKeyHint = 'search'
+  field.autocapitalize = 'none'
+  field.spellcheck = false
   field.autocomplete = 'off'
   field.maxLength = 128
   field.placeholder = 'Exact display name'
@@ -23,8 +23,17 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     mode.append(option)
   }
   mode.addEventListener('change', () => {
+    field.inputMode = mode.value === 'id' ? 'numeric' : 'text'
     field.placeholder = mode.value === 'name' ? 'Exact display name' : 'Numeric account ID'
   })
+  return { field, mode }
+}
+
+export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void): HTMLElement {
+  const root = element('div', 'admin-list')
+  const lookup = createUiSurface('section', 'admin-case admin-player-lookup', 'dense')
+  lookup.setAttribute('aria-label', 'Player lookup')
+  const { field, mode } = lookupFields()
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
   const details = createUiSurface('section', 'admin-player-result', 'dense')

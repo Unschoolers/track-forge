@@ -14,7 +14,7 @@ const groups = [
   { label: 'Studio', ids: ['lab', 'cups'] },
 ] as const
 
-const dockIds = ['overview', 'players', 'moderation'] as const
+const dockLabels = new Map([['overview', 'Home'], ['players', 'Players'], ['moderation', 'Reports']])
 
 function createNavigationGroup(
   label: string,
@@ -53,7 +53,8 @@ export function createAdminNavigation(
   const destinationById = new Map(destinations.map(destination => [destination.id, destination]))
 
   function addDestination(parent: HTMLElement, destination: AdminNavigationDestination, compact = false): HTMLButtonElement {
-    const control = button(destination.label, destination.action, () => openDestination(destination.id), `tf-menu-action admin-nav-link${compact ? ' admin-nav-dock-link' : ''}`)
+    const label = compact ? dockLabels.get(destination.id) ?? destination.label : destination.label
+    const control = button(label, destination.action, () => openDestination(destination.id), `tf-menu-action admin-nav-link${compact ? ' admin-nav-dock-link' : ''}`)
     control.prepend(adminIcon(destination.id))
     control.dataset.destinationId = destination.id
     const matches = controls.get(destination.id) ?? []
@@ -73,7 +74,6 @@ export function createAdminNavigation(
   function openDestination(id: string): void {
     if (!destinationById.has(id)) return
     select(id)
-    setExpanded(false)
     open(id)
   }
 
@@ -81,16 +81,20 @@ export function createAdminNavigation(
     const members = destinations.filter(destination => group.ids.some(id => id === destination.id))
     if (!members.length) continue
     desktop.append(createNavigationGroup(group.label, members, addDestination))
-    mobilePanel.append(createNavigationGroup(group.label, members, addDestination))
+    const extra = members.filter(item => !dockLabels.has(item.id))
+    if (extra.length) mobilePanel.append(createNavigationGroup(group.label, extra, addDestination))
   }
 
-  for (const id of dockIds) {
+  for (const id of dockLabels.keys()) {
     const destination = destinationById.get(id)
     if (destination) addDestination(mobile, destination, true)
   }
   mobile.append(more)
   mobile.append(mobilePanel)
   nav.append(desktop, mobile)
+  nav.addEventListener('focusout', event => {
+    if (!mobilePanel.hidden && event.relatedTarget instanceof Node && !nav.contains(event.relatedTarget)) setExpanded(false)
+  })
   nav.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || mobilePanel.hidden) return
     event.preventDefault()
@@ -99,13 +103,14 @@ export function createAdminNavigation(
   })
 
   function select(id: string): void {
+    if (!mobilePanel.hidden) setExpanded(false)
     for (const [destinationId, destinationControls] of controls) {
       for (const control of destinationControls) {
         if (destinationId === id) control.setAttribute('aria-current', 'page')
         else control.removeAttribute('aria-current')
       }
     }
-    more.toggleAttribute('data-current', !dockIds.includes(id as typeof dockIds[number]) && destinationById.has(id))
+    more.toggleAttribute('data-current', !dockLabels.has(id) && destinationById.has(id))
   }
 
   return { element: nav, select }
