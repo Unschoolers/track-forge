@@ -4,7 +4,7 @@ export function createPersonalSyncKindDiagnostics(): PersonalSyncKindDiagnostics
   return { listed: 0, metadataPages: 0, payloadDownloads: 0, payloadChars: 0, skippedSeen: 0,
     skippedReconciled: 0, kindCheckpointHit: false, restored: 0, unchangedMerges: 0,
     unverifiedMerges: 0, trackNotRestored: 0, uploaded: 0, conflicts: 0,
-    downloadReasons: { newVersion: 0, pendingWrite: 0, explicitRecovery: 0, reconciliationMissing: 0, reconciliationChanged: 0 } }
+    downloadReasons: { newVersion: 0, pendingWrite: 0, explicitRecovery: 0, reconciliationMissing: 0, reconciliationChanged: 0, ghostComparison: 0 } }
 }
 
 export function createPersonalSyncDiagnostics(explicit: boolean, recoverMissing: boolean): PersonalSyncDiagnostics {
