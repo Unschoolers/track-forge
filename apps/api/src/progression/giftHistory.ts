@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { decodeGiftView, GIFT_HISTORY_PAGE_SIZE, isGiftHistoryCursor, type GiftHistoryPage, type GiftView } from '../../../../src/domain/progression/giftWire.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -9,6 +10,8 @@ import { validateGiftRecord, type GiftRecord } from './giftDispatch.js'
 import { readProgress } from './repository.js'
 
 export { isGiftHistoryCursor } from '../../../../src/domain/progression/giftWire.js'
+
+const MAX_TOKEN_LENGTH = 6000
 
 function project(record: GiftRecord, now: number): unknown {
   const common = {
@@ -42,45 +45,72 @@ export function publicGift(record: GiftRecord, now: number): GiftView {
   return view
 }
 
-function rowKey(raw: unknown): string {
-  if (!raw || typeof raw !== 'object' || !('key' in raw) || !isGiftHistoryCursor(raw.key))
-    throw new Error('Invalid stored gift history key.')
-  return raw.key
+function scope(userId: string): string {
+  return createHash('sha256').update(`gift-history:${userId}`).digest('hex')
+}
+function validToken(token: unknown): token is string {
+  return typeof token === 'string' && token.length > 0 && token.length <= MAX_TOKEN_LENGTH &&
+    /^[\x20-\x7e]+$/.test(token)
+}
+function encodeCursor(userId: string, token: string): string {
+  if (!validToken(token)) throw new Error('Invalid gift history continuation.')
+  const cursor = Buffer.from(JSON.stringify({ v: 1, scope: scope(userId), token })).toString('base64url')
+  if (!isGiftHistoryCursor(cursor)) throw new Error('Gift history continuation is too large.')
+  return cursor
+}
+function invalidCursor(): never {
+  throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift history cursor.')
+}
+function decodeCursor(userId: string, cursor: string): string {
+  if (!isGiftHistoryCursor(cursor)) return invalidCursor()
+  const bytes = Buffer.from(cursor, 'base64url')
+  if (bytes.toString('base64url') !== cursor) return invalidCursor()
+  let value: unknown
+  try { value = JSON.parse(bytes.toString('utf8')) } catch { return invalidCursor() }
+  if (!value || typeof value !== 'object' || !('v' in value) || value.v !== 1 ||
+      !('scope' in value) || value.scope !== scope(userId) || !('token' in value) || !validToken(value.token))
+    return invalidCursor()
+  return value.token
 }
 
-/** The immutable key provides a stable descending order without a composite index.
- * New gifts may appear before the current cursor; restart to see them. */
-export function giftHistoryPage(rows: readonly unknown[], userId: string, now: number, cursor?: string): GiftHistoryPage {
-  if (rows.length > GIFT_HISTORY_PAGE_SIZE + 1) throw new Error('Invalid gift history page.')
-  let previous = cursor
-  const views = rows.map(raw => {
-    const key = rowKey(raw)
-    if (previous !== undefined && key >= previous) throw new Error('Invalid gift history order.')
-    previous = key
-    return publicGift(validateGiftRecord(raw, userId, key), now)
+/** Cosmos preserves the position among equal timestamps in its continuation token. */
+export function giftHistoryPage(rows: readonly unknown[], userId: string, now: number): GiftHistoryPage {
+  if (rows.length > GIFT_HISTORY_PAGE_SIZE) throw new Error('Invalid gift history page.')
+  let previous = Number.MAX_SAFE_INTEGER
+  const keys = new Set<string>()
+  const items = rows.map(raw => {
+    if (!raw || typeof raw !== 'object' || !('key' in raw) || typeof raw.key !== 'string')
+      throw new Error('Invalid stored gift history key.')
+    const record = validateGiftRecord(raw, userId, raw.key)
+    if (record.issuedAt > previous || keys.has(record.key)) throw new Error('Invalid gift history order.')
+    previous = record.issuedAt
+    keys.add(record.key)
+    return publicGift(record, now)
   })
-  const items = views.slice(0, GIFT_HISTORY_PAGE_SIZE)
-  const last = items.at(-1)
-  return { items, ...(views.length > GIFT_HISTORY_PAGE_SIZE && last ? { nextCursor: last.key } : {}) }
+  return { items }
 }
 
-async function requireHistoryAccess(config: ApiConfig, userId: string) {
+async function requireHistoryAccess(config: ApiConfig, userId: string): Promise<boolean> {
   await requireAccountNotDeleting(config, userId)
   const progress = await readProgress(config, userId)
   if (progress?.accountDeletionRequestedAt !== undefined)
     throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.')
+  return !!progress
 }
 
 export async function listGiftHistory(config: ApiConfig, userId: string, now: number, cursor?: string): Promise<GiftHistoryPage> {
-  if (cursor !== undefined && !isGiftHistoryCursor(cursor))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift history cursor.')
+  const token = cursor === undefined ? undefined : decodeCursor(userId, cursor)
+  if (!await requireHistoryAccess(config, userId)) return { items: [] }
+  const page = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
+    query: 'SELECT * FROM c WHERE c.kind IN (@vehicle, @outfit, @reaction, @paint) ORDER BY c.issuedAt DESC',
+    parameters: [
+      { name: '@vehicle', value: 'vehicle-gift' }, { name: '@outfit', value: 'outfit-gift' },
+      { name: '@reaction', value: 'reaction-gift' }, { name: '@paint', value: 'paint-gift' },
+    ],
+  }, { partitionKey: userId, maxItemCount: GIFT_HISTORY_PAGE_SIZE, ...(token ? { continuationToken: token } : {}) }).fetchNext())
+  const result = giftHistoryPage(page.resources, userId, now)
   await requireHistoryAccess(config, userId)
-  const upper = cursor === undefined ? 'gift;' : `gift:${cursor}`
-  const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
-    query: `SELECT TOP ${GIFT_HISTORY_PAGE_SIZE + 1} * FROM c WHERE c.id >= @lower AND c.id < @upper ORDER BY c.id DESC`,
-    parameters: [{ name: '@lower', value: 'gift:' }, { name: '@upper', value: upper }],
-  }, { partitionKey: userId, maxItemCount: GIFT_HISTORY_PAGE_SIZE + 1 }).fetchAll())
-  const page = giftHistoryPage(result.resources, userId, now, cursor)
-  await requireHistoryAccess(config, userId)
-  return page
+  if (!page.continuationToken) return result
+  if (page.continuationToken === token) throw new Error('Gift history continuation did not advance.')
+  return { ...result, nextCursor: encodeCursor(userId, page.continuationToken) }
 }
