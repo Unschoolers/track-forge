@@ -49,7 +49,8 @@ it('keeps every starter and one bundled racer per Cup car visible without writes
   await root.refresh()
   expect(tiles()).toHaveLength(STARTER_AVATARS.length + CAR_IDS.length + 1)
   for (const { label } of STARTER_AVATARS) expect(root.textContent).toContain(label)
-  for (const car of CAR_IDS) expect(root.textContent?.toLowerCase()).toContain(`${car} racer`)
+  for (const car of CAR_IDS) { const tile = tiles().find(item => item.textContent?.toLowerCase().includes(`${car} racer`)); expect(tile?.textContent).toContain('Published') }
+  expect(tiles().find(item => item.textContent?.includes('Precision Driver'))?.textContent).toContain('Unpublished')
   filter('No cards')
   expect(tiles()).toHaveLength(STARTER_AVATARS.length + 1)
   filter('Cup ready')
@@ -111,7 +112,7 @@ it('suggests unambiguous previously imported Precision Driver artwork in one til
   await root.refresh()
   const precision = tiles().filter(tile => tile.textContent?.includes('Precision Driver'))
   expect(precision).toHaveLength(1)
-  expect(precision[0]?.textContent).toContain('Review cards')
+  expect(precision[0]?.textContent).toContain('Draft')
   precision[0]?.click()
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'read', id: common.id, revision: common.revision }, 'content-studio'))
   expect(root.querySelector('[data-rarity=Legendary]')?.textContent).toContain('Saved art')

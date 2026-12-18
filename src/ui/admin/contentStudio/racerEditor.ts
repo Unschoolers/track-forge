@@ -68,14 +68,14 @@ function rarityOptions(select: (rarity: StudioRarity) => void) {
     for (const { tab, source, rarity } of buttons) {
       tab.setAttribute('aria-pressed', String(selected === rarity))
       const card = cards[rarity]
-      source.textContent = card ? ('car' in card ? 'Bundled' : 'Saved art') : rarity === 'Common' ? 'Required' : 'Uses Common'
+      source.textContent = card ? ('car' in card ? 'Published art' : 'Saved art') : rarity === 'Common' ? 'Required' : 'Uses Common'
     }
   }
   return { tabs, buttons, render }
 }
 
 function artworkDetail(rarity: StudioRarity, artwork: RacerCardSource | undefined): string {
-  if (artwork) return `${rarity} card · ${'car' in artwork ? 'Bundled artwork' : 'Saved artwork'}`
+  if (artwork) return `${rarity} card · ${'car' in artwork ? 'Existing game artwork' : 'Saved artwork'}`
   return rarity === 'Common' ? 'Add Common artwork to publish.' : `${rarity} uses Common artwork until you add a custom card.`
 }
 
@@ -171,7 +171,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   const { identity, name, portrait } = identityFields(options)
   const { artwork, detail, caption, upload, picker } = artworkFields()
   const header = element('div', 'racer-editor__header')
-  const status = element('p', 'admin-status', options.record?.state === 'published' ? 'Published' : 'Draft')
+  const status = element('p', 'admin-status', options.record?.state === 'published' || !options.record && options.definition.cards.Common && 'car' in options.definition.cards.Common ? 'Published' : options.record ? 'Draft' : 'Unpublished')
   status.setAttribute('role', 'status')
   const showcase = element('div', 'racer-editor__showcase')
   const preview = element('div', 'racer-editor__preview'); const actions = element('div', 'racer-editor__actions')

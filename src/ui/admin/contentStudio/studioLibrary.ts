@@ -44,10 +44,9 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   const status = element('p', 'admin-status'); status.setAttribute('role', 'status')
   const search = element('input', 'admin-announcement-input'); search.type = 'search'; search.maxLength = 80; search.placeholder = 'Search name, ID or kind'; search.setAttribute('aria-label', 'Search content')
   const grid = element('div', 'studio-library-grid')
-  const imports = element('div', 'studio-library-grid')
-  for (const skin of bundledStudioSkins()) imports.append(card(skin.label, 'Bundled vehicle skin', bundledImages[skin.id], () => options.onImport(skin)))
   let active = true, generation = 0, cursor: string | undefined
   let query = '', category: AssetCategory = 'vehicle-skin'
+  const seenIds = new Set<string>()
   const next = button('More results', 'studio-library-next', () => { if (cursor) void load(cursor) }, 'tf-menu-action'); next.hidden = true
   async function open(item: StudioSummary): Promise<void> {
     const token = ++generation; status.textContent = 'Opening content…'
@@ -64,9 +63,13 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
     try {
       const result = page(await options.request(undefined, params.size ? `${ROUTE}?${params}` : ROUTE))
       if (!active || token !== generation) return
-      if (!after) grid.replaceChildren()
-      for (const item of result.items.filter(item => category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category)) grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
+      if (!after) { grid.replaceChildren(); seenIds.clear() }
+      for (const item of result.items) seenIds.add(item.id)
+      for (const item of result.items.filter(item => category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category)) grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
       cursor = result.nextCursor; next.hidden = !cursor
+      if (!cursor && category === 'vehicle-skin') {
+        for (const skin of bundledStudioSkins().filter(item => !seenIds.has(item.id) && `${item.label} ${item.id} vehicle skin`.toLowerCase().includes(query))) grid.append(card(skin.label, 'Published', bundledImages[skin.id], () => options.onImport(skin)))
+      }
       status.textContent = grid.childElementCount ? '' : query ? 'No matching content.' : 'No saved items yet.'
     } catch (error) { if (active && token === generation) { status.textContent = error instanceof Error ? error.message : 'Could not load content.'; retry.hidden = false } }
   }
@@ -76,15 +79,14 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   const heading = element('h3')
   const notice = element('p', '', 'Avatar and card artwork can be reused in Racers. Open an item to inspect or edit it.')
   const newItem = button('', 'studio-library-new', () => { if (category !== 'legacy') options.onNew(category) }, 'tf-menu-action tf-menu-action--primary')
-  const bundledHeading = element('h4', '', 'Bundled skins')
   function setCategory(value: AssetCategory) {
     category = value; query = ''; search.value = ''
     const names = { 'vehicle-skin': ['Car skins', '+ New skin'], reaction: ['Reactions', '+ New reaction'], topper: ['Toppers', '+ New topper'], legacy: ['Racer artwork assets', ''] }
     heading.textContent = names[value][0] ?? ''; newItem.textContent = names[value][1] ?? ''
-    newItem.hidden = value === 'legacy'; notice.hidden = value !== 'legacy'; imports.hidden = bundledHeading.hidden = value !== 'vehicle-skin'
+    newItem.hidden = value === 'legacy'; notice.hidden = value !== 'legacy'
   }
   const searchRow = element('div', 'studio-library-controls'); searchRow.append(search, submit)
-  root.append(heading, newItem, notice, element('h4', '', 'Saved items'), searchRow, status, grid, next, retry, bundledHeading, imports)
+  root.append(heading, newItem, notice, searchRow, status, grid, next, retry)
   setCategory('vehicle-skin')
   return Object.assign(root, { setCategory, refresh: () => load(), suspend: () => { active = false; generation++ }, resume: () => { active = true } })
 }

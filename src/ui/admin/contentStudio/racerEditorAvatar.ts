@@ -21,7 +21,7 @@ export function createRacerAvatarEditor(client: RacerClient, draft: Draft, portr
   for (const car of CAR_IDS) for (const rarity of ['Common', 'Legendary'] as const) builtins.set(`car:${car}:${rarity}`, { car, rarity })
   function populate() {
     const placeholder = element('option', '', 'Choose an avatar'); placeholder.value = ''; picker.replaceChildren(placeholder)
-    for (const [key, value] of builtins) { const title = 'starterId' in value ? STARTER_AVATARS.find(item => item.id === value.starterId)?.label : 'car' in value ? `${value.car} · ${value.rarity}` : value.id; const option = element('option', '', `${title} · Bundled`); option.value = key; picker.append(option) }
+    for (const [key, value] of builtins) { const title = 'starterId' in value ? STARTER_AVATARS.find(item => item.id === value.starterId)?.label : 'car' in value ? `${value.car} · ${value.rarity}` : value.id; const option = element('option', '', `${title} · Existing game artwork`); option.value = key; picker.append(option) }
     for (const item of assets) { const option = element('option', '', `${item.label} · ${item.rarity} · ${item.id} · ${item.revision.slice(0, 8)}`); option.value = `${item.id}@${item.revision}`; picker.append(option) }
   }
   populate()
@@ -47,7 +47,7 @@ export function createRacerAvatarEditor(client: RacerClient, draft: Draft, portr
       const { selected, definition, busy, failedUpload } = draft
       const source = avatarAsset(definition, selected)
       const inherited = selected !== 'Common' && !definition.avatarVariants?.[selected]
-      detail.textContent = inherited ? `${selected} avatar uses Common` : `${selected} avatar · ${'id' in source ? 'Saved artwork' : 'Bundled artwork'}`
+      detail.textContent = inherited ? `${selected} avatar uses Common` : `${selected} avatar · ${'id' in source ? 'Saved artwork' : 'Existing game artwork'}`
       remove.hidden = selected === 'Common' || inherited
       input.disabled = picker.disabled = remove.disabled = busy || failedUpload
       picker.value = ''

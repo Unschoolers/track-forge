@@ -92,8 +92,8 @@ function avatarTile(entry: Entry, choose: () => void) {
   image.alt = ''; image.loading = 'lazy'
   if (entry.portrait) image.src = entry.portrait
   const state = entry.record?.state
-  const status = state === 'published' ? 'Cup ready' : state === 'draft' ? 'Edit draft' : entry.bundled ? 'Preview cards' : entry.suggestedCards ? 'Review cards' : 'Add cards'
-  tile.dataset.state = state ?? 'empty'
+  const status = state === 'published' || !state && entry.bundled ? 'Published' : state === 'draft' || entry.suggestedCards ? 'Draft' : 'Unpublished'
+  tile.dataset.state = status.toLowerCase()
   tile.append(entry.portrait ? image : element('span', 'racer-initial', entry.label.slice(0, 1)), element('strong', '', entry.label), element('small', '', status))
   return tile
 }
