@@ -1,3 +1,5 @@
+import { seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
+import { createRewardReveal } from '@/ui/components/racerReveal'
 import { outfitCar } from '@/domain/progression/outfits'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { createRaceReaction } from '@/ui/components/raceReaction'
@@ -19,13 +21,13 @@ function giftTitle(gift: GiftView): string {
     case 'vehicle-skin': return VEHICLE_SKINS[gift.skinId].label
     case 'reaction': return CAREER_REACTIONS[gift.reactionId].label
     case 'avatar':
-    case 'racer-card': return gift.reward.label + ' · ' + gift.reward.rarity
+    case 'racer-card': return `${gift.reward.label} · ${gift.reward.rarity}`
     case 'paint-can': return `${gift.quantity} × ${PAINT_COLORS[gift.color].label}`
     case 'random-spray-can': return `${gift.quantity} spray cans`
   }
 }
 
-function giftArtwork(gift: GiftView): HTMLElement | undefined {
+function giftArtwork(gift: GiftView): HTMLElement | SVGSVGElement | undefined {
   if (gift.rewardKind === 'avatar' || gift.rewardKind === 'racer-card') {
     const car = outfitCar(gift.rewardId)
     if (!car) return
@@ -48,6 +50,72 @@ function paintRewards(gift: GiftView): PaintReward[] {
     const count = gift.selection?.[color] ?? 0
     return count > 0 ? [{ color, count }] : []
   })
+}
+
+function giftRow(gift: GiftView, claim: (gifts: GiftView[]) => Promise<void>): HTMLElement {
+  const row = createUiSurface('article', 'inbox-row', 'dense')
+  row.append(element('h3', 'inbox-title', giftTitle(gift)), element('p', 'inbox-description', gift.message ?? 'A gift from Track Forge'),
+    element('p', 'inbox-date', gift.status))
+  const artwork = giftArtwork(gift)
+  if (artwork) row.prepend(artwork)
+  if (gift.status === 'issued') row.append(button('Claim gift', `inbox-typed-claim-${gift.key}`, () => { void claim([gift]) }, 'button button-primary'))
+  return row
+}
+
+function renderGiftReceipts(reveal: HTMLElement, receipts: GiftView[], dismiss: () => void): void {
+  const outfits = receipts.filter(gift => gift.status === 'claimed' &&
+    (gift.rewardKind === 'avatar' || gift.rewardKind === 'racer-card'))
+  const rewards = receipts.flatMap(paintRewards)
+  const summary = element('p', 'inbox-description', receipts.map(gift => `${giftTitle(gift)} · ${gift.status}`).join(' / '))
+  let index = 0
+  function next(): void {
+    reveal.replaceChildren()
+    const gift = outfits[index++]
+    if (gift && (gift.rewardKind === 'avatar' || gift.rewardKind === 'racer-card')) {
+      reveal.append(createRewardReveal(seasonalAvatarReveal(gift.reward, false), next, undefined, true))
+      return
+    }
+    for (const receipt of receipts) {
+      if (receipt.rewardKind === 'avatar' || receipt.rewardKind === 'racer-card') continue
+      const artwork = giftArtwork(receipt)
+      if (artwork) reveal.append(artwork)
+    }
+    reveal.append(summary, rewards.length ? createPaintRewardReveal(rewards, dismiss) : button('Continue', 'inbox-typed-continue', dismiss))
+  }
+  next()
+}
+
+async function collectGiftReceipts(
+  gifts: GiftView[], access: TypedGiftAccess, signal: AbortSignal, alive: () => boolean,
+  received: (receipt: GiftView) => void, finish: (receipts: GiftView[], complete: boolean) => void,
+): Promise<void> {
+  const receipts: GiftView[] = []
+  let complete = false
+  try {
+    for (const gift of gifts) {
+      if (!alive()) return
+      const receipt = await access.claim(gift.key, signal)
+      if (!alive()) return
+      receipts.push(receipt)
+      received(receipt)
+    }
+    complete = true
+  } finally { finish(receipts, complete) }
+}
+
+async function loadRemainingGiftPages(
+  cursor: string | undefined, access: TypedGiftAccess, signal: AbortSignal, alive: () => boolean,
+  apply: (page: GiftHistoryPage) => void,
+): Promise<void> {
+  const seen = new Set<string>()
+  while (cursor && alive()) {
+    if (seen.has(cursor)) throw new Error('Gift pagination cycle.')
+    seen.add(cursor)
+    const page = await access.list(cursor, signal)
+    if (!alive()) return
+    apply(page)
+    cursor = page.nextCursor
+  }
 }
 
 export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSignal, current: () => boolean): HTMLElement {
@@ -74,13 +142,7 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
   function render(): void {
     list.replaceChildren()
     for (const gift of rows.values()) {
-      const row = createUiSurface('article', 'inbox-row', 'dense')
-      row.append(element('h3', 'inbox-title', giftTitle(gift)), element('p', 'inbox-description', gift.message ?? 'A gift from Track Forge'),
-        element('p', 'inbox-date', gift.status))
-      const artwork = giftArtwork(gift)
-      if (artwork) row.prepend(artwork)
-      if (gift.status === 'issued') row.append(button('Claim gift', `inbox-typed-claim-${gift.key}`, () => { void claim([gift]) }, 'button button-primary'))
-      list.append(row)
+      list.append(giftRow(gift, claim))
     }
     sync()
   }
@@ -106,29 +168,16 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
   }
   function showReceipts(receipts: GiftView[]): void {
     if (!alive() || !receipts.length) return
-    const rewards = receipts.flatMap(paintRewards)
-    const summary = element('p', 'inbox-description', receipts.map(gift => `${giftTitle(gift)} · ${gift.status}`).join(' / '))
-    const dismiss = () => { reveal.replaceChildren(); sync() }
-    for (const gift of receipts) {
-      const artwork = giftArtwork(gift)
-      if (artwork) reveal.append(artwork)
-    }
-    reveal.append(summary, rewards.length ? createPaintRewardReveal(rewards, dismiss) : button('Continue', 'inbox-typed-continue', dismiss))
+    renderGiftReceipts(reveal, receipts, () => { reveal.replaceChildren(); sync() })
     sync()
   }
   async function claimAll(): Promise<void> {
     await run(async () => {
-      const seen = new Set<string>()
-      while (cursor && alive()) {
-        const before = cursor
-        if (seen.has(before)) throw new Error('Gift pagination cycle.')
-        seen.add(before)
-        const page = await access.list(before, signal)
-        if (!alive()) return
+      await loadRemainingGiftPages(cursor, access, signal, alive, page => {
         for (const gift of page.items) rows.set(gift.key, gift)
         cursor = page.nextCursor
         render()
-      }
+      })
       if (alive()) await claimReceipts([...rows.values()].filter(gift => gift.status === 'issued'))
     })
   }
@@ -136,18 +185,13 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
     await run(() => claimReceipts(gifts))
   }
   async function claimReceipts(gifts: GiftView[]): Promise<void> {
-    const receipts: GiftView[] = []
-    try {
-        for (const gift of gifts) {
-          if (!alive()) return
-          const receipt = await access.claim(gift.key, signal)
-          if (!alive()) return
-          rows.set(receipt.key, receipt)
-          receipts.push(receipt)
-          render()
-        }
-        status.textContent = 'Gift claim complete.'
-    } finally { showReceipts(receipts) }
+    await collectGiftReceipts(gifts, access, signal, alive, receipt => {
+      rows.set(receipt.key, receipt)
+      render()
+    }, (receipts, complete) => {
+      if (complete && alive()) status.textContent = 'Gift claim complete.'
+      showReceipts(receipts)
+    })
   }
   root.append(element('h2', 'inbox-title', 'Gifts'), status, reveal, list, all, refresh, more)
   void load()
