@@ -23,3 +23,9 @@ test('rejects a duplicate card or avatar reveal surface regardless of UI filenam
   assert.deepEqual(inspectSeasonalBoundaries('src/ui/newAvatar.ts', "const reveal = createRewardReveal(reward, close)"), [])
   assert.deepEqual(inspectSeasonalBoundaries('src/ui/components/racerReveal.ts', "const card = createUiSurface('div', 'racer-reveal-card', 'artwork')"), [])
 })
+
+test('only the verified vehicle gift owner may import the skin grant primitive', () => {
+  const source = "import { grantVehicleSkin } from './progress.js'"
+  assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/progression/vehicleGiftStore.ts', source), [])
+  assert.equal(inspectSeasonalBoundaries('apps/api/src/admin/giftRoutes.ts', source).length, 1)
+})
