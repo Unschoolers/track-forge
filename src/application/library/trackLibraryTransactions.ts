@@ -30,9 +30,13 @@ export interface MarketplaceImportRequest {
 interface SharedImportOptions {
   readonly isCurrent?: () => boolean
   readonly onStart?: () => void
-  readonly trustedShortCode?: string | undefined
-  readonly race?: boolean
+  readonly marketplace?: MarketplaceCopyOptions
   readonly inboxOrigin?: InboxChallengeOrigin
+}
+
+interface MarketplaceCopyOptions {
+  readonly race: boolean
+  readonly shortCode: string | undefined
 }
 
 export interface MarketplaceRaceCandidate {
@@ -105,7 +109,7 @@ export class TrackLibraryTransactions {
     const race = intent === 'race'
     const active = () => !this.dependencies.isDestroyed() && sameAccount() && isCurrent() &&
       (!race || (this.state.mode === 'home' && origin.type === 'track-market' && this.state.overlay === origin))
-    const result = await this.importSharedTrack(content, { isCurrent: active, trustedShortCode: shortCode, race })
+    const result = await this.importSharedTrack(content, { isCurrent: active, marketplace: { shortCode, race } })
     if (!result.ok) throw new Error(result.message)
     if (!active()) return
     if (race) {
@@ -123,7 +127,7 @@ export class TrackLibraryTransactions {
       origin.type === 'inbox' && this.state.overlay === origin &&
       cloud?.snapshot()?.userId === owner && cloud.snapshot()?.trackChallengesAllowed === true && cloud.accountEpoch?.() === epoch
     if (!active() || !inboxId(messageId)) throw new Error('Inbox account or screen changed.')
-    const result = await this.importSharedTrack(content, { isCurrent: active, race: true, inboxOrigin: { id: messageId, owner } })
+    const result = await this.importSharedTrack(content, { isCurrent: active, inboxOrigin: { id: messageId, owner } })
     if (!result.ok) throw new Error(result.message)
     if (!active()) return
     const challenge = result.track.creatorChallenge
@@ -190,7 +194,7 @@ export class TrackLibraryTransactions {
   }
 
   private async importSharedTrack(content: string, options: SharedImportOptions = {}): Promise<TrackMutationResult> {
-    const { isCurrent = () => !this.dependencies.isDestroyed(), onStart, trustedShortCode, race = false, inboxOrigin } = options
+    const { isCurrent = () => !this.dependencies.isDestroyed(), onStart, marketplace, inboxOrigin } = options
     await this.waitForImportAvailability()
     if (this.dependencies.isDestroyed()) return { ok: false, message: 'Track import was canceled.' }
     // Multiple waiters can wake together; only the first may claim the released gate.
@@ -211,8 +215,8 @@ export class TrackLibraryTransactions {
       if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
       if (inboxOrigin && !track.creatorChallenge) return { ok: false, message: 'A saved challenge ghost is required.' }
       if (inboxOrigin) return await this.prepareInboxRace(track, content, inboxOrigin, isCurrent)
-      if (race) return await this.prepareMarketplaceRace(track, trustedShortCode)
-      return await this.dependencies.library.importShared(track, trustedShortCode)
+      if (marketplace) return await this.prepareMarketplaceCopy(track, marketplace)
+      return await this.dependencies.library.importShared(track)
     } finally {
       finishPersistence()
     }
@@ -238,11 +242,13 @@ export class TrackLibraryTransactions {
     return { ok: true, track: selectReceivedChallenge(result.track, source, origin) }
   }
 
-  private prepareMarketplaceRace(track: Track, shortCode?: string): Persistence<TrackMutationResult> {
-    if (!track.signedSource) return { ok: false, message: 'A community race requires a signed track.' }
-    const path = this.dependencies.geometry.get(track).path
-    const validation = validateTrack(track, path.totalLength, path)
-    if (!validation.ready) return { ok: false, message: validation.message }
+  private prepareMarketplaceCopy(track: Track, { shortCode, race }: MarketplaceCopyOptions): Persistence<TrackMutationResult> {
+    if (race) {
+      if (!track.signedSource) return { ok: false, message: 'A community race requires a signed track.' }
+      const path = this.dependencies.geometry.get(track).path
+      const validation = validateTrack(track, path.totalLength, path)
+      if (!validation.ready) return { ok: false, message: validation.message }
+    }
     const existing = this.dependencies.library.findMarketplaceCopy(track, shortCode)
     return existing ? { ok: true, track: existing } : this.dependencies.library.importShared(track, shortCode)
   }
