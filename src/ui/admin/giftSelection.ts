@@ -27,15 +27,9 @@ export function createGiftCommand(option: GiftOption, key: string, quantity: num
     throw new Error('Reward release is not verified.')
   switch (rewardKind) {
     case 'vehicle-skin':
-      if (source?.kind === rewardKind && Object.hasOwn(VEHICLE_SKINS, id))
-        return { ...base, rewardKind, skinId: id as VehicleSkinId, releaseWeek: source.release }
-      break
     case 'racer-card':
-      if (source?.kind === rewardKind) return { ...base, rewardKind, rewardId: id, release: source.release }
-      break
     case 'avatar':
-      if (source?.kind === rewardKind) return { ...base, rewardKind, rewardId: id, release: source.release }
-      break
+      return releasedGift(base, rewardKind, id, source)
     case 'reaction':
       if (isCareerReactionId(id)) return { ...base, rewardKind, reactionId: id }
       break
@@ -46,6 +40,24 @@ export function createGiftCommand(option: GiftOption, key: string, quantity: num
       if (id === 'random') return { ...base, rewardKind, quantity: paintQuantity(quantity) }
       break
   }
+  throw new Error('Invalid gift selection.')
+}
+
+function isVehicleSkinId(id: string): id is VehicleSkinId {
+  return Object.hasOwn(VEHICLE_SKINS, id)
+}
+
+function releasedGift(
+  base: { key: string; message?: string },
+  kind: 'vehicle-skin' | 'racer-card' | 'avatar',
+  id: string,
+  source: GiftReleaseSource | undefined,
+): GiftIssueCommand {
+  if (source?.kind !== kind) throw new Error('Invalid gift selection.')
+  if (source.kind === 'vehicle-skin' && isVehicleSkinId(id))
+    return { ...base, rewardKind: 'vehicle-skin', skinId: id, releaseWeek: source.release }
+  if (source.kind === 'racer-card') return { ...base, rewardKind: 'racer-card', rewardId: id, release: source.release }
+  if (source.kind === 'avatar') return { ...base, rewardKind: 'avatar', rewardId: id, release: source.release }
   throw new Error('Invalid gift selection.')
 }
 
