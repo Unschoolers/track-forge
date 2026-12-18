@@ -107,3 +107,26 @@ it('leaves the gift disclosure closed when there are no pending gifts', async ()
   action(root, 'inbox-typed-history').click()
   expect(root.querySelectorAll('article')).toHaveLength(1)
 })
+
+it('opens for pending gifts reported beyond the first page', async () => {
+  const root = createInboxTypedGifts({
+    list: async () => ({ items: [avatar('old', 'claimed')], nextCursor: 'next', pendingCount: 2 }),
+    claim: async () => ({ gift: avatar('old', 'claimed'), inventoryRefreshFailed: false }),
+  }, new AbortController().signal, () => true)
+  document.body.append(root)
+  await vi.waitFor(() => expect(root.querySelector('summary')?.textContent).toBe('Gifts · 2 available'))
+  expect(root.querySelector('details')?.open).toBe(true)
+  expect(root.querySelectorAll('article')).toHaveLength(0)
+  expect(action(root, 'inbox-typed-all').hidden).toBe(false)
+})
+
+it('updates the available count after a claim', async () => {
+  const root = createInboxTypedGifts({
+    list: async () => ({ items: [avatar('one')], pendingCount: 3 }),
+    claim: async () => ({ gift: avatar('one', 'claimed'), inventoryRefreshFailed: false }),
+  }, new AbortController().signal, () => true)
+  document.body.append(root)
+  await vi.waitFor(() => expect(root.querySelector('summary')?.textContent).toBe('Gifts · 3 available'))
+  action(root, 'inbox-typed-claim-one').click()
+  await vi.waitFor(() => expect(root.querySelector('summary')?.textContent).toBe('Gifts · 2 available'))
+})
