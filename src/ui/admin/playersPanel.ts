@@ -1,5 +1,6 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createAdminGiftPanel, type GiftRequest } from './adminGiftPanel'
+import { decodeGiftOwnership } from './giftOwnership'
 import { playerProfile } from './playerProfile'
 import { playerTechnicalDetails } from './playerTechnicalDetails'
 import type { RaceLookup } from './races/raceEvidence'
@@ -30,7 +31,7 @@ function renderPlayerResult(result: unknown, context: PlayerResultContext): void
   }
   if (giftRequest && typeof data.giftRecipientToken === 'string') {
     const recipient = { mode, value, token: data.giftRecipientToken }
-    details.append(createAdminGiftPanel(giftRequest, recipient, name, isCurrent))
+    details.append(createAdminGiftPanel(giftRequest, recipient, name, isCurrent, decodeGiftOwnership(progress)))
   }
 }
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { decodeGiftOwnership } from '@/ui/admin/giftOwnership'
 import { createAdminGiftPanel, type GiftRequest } from '@/ui/admin/adminGiftPanel'
 
 describe('admin gift panel', () => {
@@ -66,5 +67,30 @@ describe('admin gift panel', () => {
     expect(panel.textContent).toContain('Offline')
     load.click()
     await vi.waitFor(() => expect(load.textContent).toBe('Reload catalog'))
+  })
+  it('disables snapshot-owned unique rewards and leaves paint available', async () => {
+    const request = vi.fn<GiftRequest>().mockResolvedValue({
+      candidates: [
+        { kind: 'reaction', id: 'seriously', availability: 'available' },
+        { kind: 'random-spray-can', id: 'random', availability: 'available' },
+      ],
+      released: [],
+    })
+    const ownership = decodeGiftOwnership({
+      ownedOutfits: [],
+      driverProgress: { totalXp: 0, mastery: {}, giftedReactionIds: ['seriously'] },
+    })
+    const panel = createAdminGiftPanel(request, { mode: 'name', value: 'Alex', token: 'token' }, 'Alex', () => true, ownership)
+    document.createElement('div').append(panel)
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-load"]')?.click()
+    await vi.waitFor(() => expect(panel.textContent).toContain('Catalog loaded.'))
+    const select = panel.querySelector('select')
+    if (!select) throw new Error('Missing reward selection')
+    expect(select.options[1]?.disabled).toBe(true)
+    expect(select.options[1]?.textContent).toContain('Already owned')
+    expect(select.options[2]?.disabled).toBe(false)
+    select.value = '0'
+    select.dispatchEvent(new Event('change'))
+    expect(panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-review"]')?.disabled).toBe(true)
   })
 })

@@ -118,7 +118,7 @@ function updateGiftCount(disclosure: HTMLDetailsElement, count: number): void {
 
 function createGiftDisclosure(root: HTMLElement, ...content: HTMLElement[]): HTMLDetailsElement {
   const disclosure = element('details', 'inbox-gift-disclosure')
-  disclosure.append(element('summary', 'inbox-title', 'Gifts'), ...content)
+  disclosure.append(element('summary', 'inbox-title inbox-gift-summary', 'Gifts'), ...content)
   root.append(disclosure)
   return disclosure
 }
@@ -209,7 +209,8 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
   async function claim(gifts: GiftView[]): Promise<void> { await run(() => claimReceipts(gifts)) }
   async function claimReceipts(gifts: GiftView[]): Promise<void> {
     await collectGiftReceipts(gifts, access, signal, alive, { received: result => {
-      if (result.gift.status !== 'issued') updateGiftCount(disclosure, pendingCount = Math.max(0, pendingCount - 1))
+      pendingCount = Math.max(0, pendingCount - 1)
+      updateGiftCount(disclosure, pendingCount)
       rows.set(result.gift.key, result.gift)
       if (result.inventoryRefreshFailed) warning.textContent = 'Gift claimed. Inventory could not refresh. Reconnect to refresh your inventory.'
       render()
