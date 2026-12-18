@@ -32,11 +32,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { decodeCupLeaderboard, SOLO_WEEKLY_BOARD, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { racerCardRarity } from '../../../../src/domain/progression/racerCards.js'
-import { VERIFIED_CUP_SCORING, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { VERIFIED_CUP_SCORING, cupExtraReward, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { createCupRepository } from '../../src/cups/cupPartitionRepository.js'
-import { commitPartitionedCupMutation, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
+import { commitPartitionedCupMutation, editScheduledCupReward, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
+import { CUP_SCHEDULE_LOCK_ID } from '../../src/cups/cupScheduleLock.js'
+import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
 import { readCupManifest, renamePublishedCup } from '../../src/cups/weeklyCupManifestStore.js'
 import { changeCupLifecycle, readCupLifecycle, readLegacyCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
@@ -546,6 +548,101 @@ it('corrects a dedicated Cup display title without changing the certified select
   expect(rows.get('lifecycle-v1')).toMatchObject({ revision: manifest.revision, effectiveWindow })
   await expect(renamePublishedCup(config, command, now)).rejects.toMatchObject({ status: 409 })
   await expect(readCupManifest(config, week)).resolves.toMatchObject({ displayTitle: 'Corrected Cup' })
+})
+
+const monster: CupReward = { skinId: 'green:monster-truck', topRank: 3 }
+
+async function scheduledRewardFixture(extraReward?: CupReward) {
+  const green: CupSnapshot = { ...competitive, car: 'green', reward: 'green:world-cup-racer',
+    podiumReward: 'green:podium-racer', extraReward }
+  const manifest = await initializePartitionedCupSchedule(config, green, effectiveWindow, now)
+  rows.set(CUP_SCHEDULE_LOCK_ID, { id: CUP_SCHEDULE_LOCK_ID, cupId, _etag: String(++version),
+    kind: 'cup-schedule-lock', ttl: -1, tail: { week, endsAt: effectiveWindow.endsAt } })
+  return { manifest, command: { action: 'edit-podium-reward', confirmed: true, week, revision: manifest.revision,
+    expectedReward: extraReward ?? null, reward: monster } }
+}
+
+it('adds, changes and removes a scheduled podium skin without changing its competition or revision record', async () => {
+  const { manifest, command } = await scheduledRewardFixture()
+  const revisionRow = structuredClone(rows.get(`revision:${manifest.revision}`))
+  await expect(editScheduledCupReward(config, command, () => now)).resolves.toMatchObject({
+    revision: manifest.revision, snapshot: manifest.snapshot, rewardOverride: monster })
+  await expect(readCupManifest(config, week)).resolves.toMatchObject({ rewardOverride: monster })
+  const changed = { ...monster, topRank: 1 }
+  const narrowed = await editScheduledCupReward(config, { ...command, expectedReward: monster, reward: changed }, () => now)
+  expect(cupExtraReward(narrowed)).toEqual(changed)
+  const removed = await editScheduledCupReward(config, { ...command, expectedReward: changed, reward: null }, () => now)
+  expect(cupExtraReward(removed)).toBeUndefined()
+  expect(removed).toMatchObject({ revision: manifest.revision, snapshot: manifest.snapshot, rewardOverride: null })
+  expect(rows.get(`revision:${manifest.revision}`)).toEqual(revisionRow)
+  expect(rows.get('lifecycle-v1')).toMatchObject({ revision: manifest.revision, effectiveWindow, state: newCupLifecycle(week) })
+  expect(rows.get(CUP_SCHEDULE_LOCK_ID)).not.toHaveProperty('token')
+})
+
+it('removes a certified snapshot reward only through explicit override metadata', async () => {
+  const { manifest, command } = await scheduledRewardFixture(monster)
+  const updated = await editScheduledCupReward(config, { ...command, reward: null }, () => now)
+  expect(updated.snapshot.extraReward).toEqual(monster)
+  expect(updated.revision).toBe(manifest.revision)
+  expect(cupExtraReward(updated)).toBeUndefined()
+  expect(cupExtraReward(requireFixture(await readCupManifest(config, week)))).toBeUndefined()
+})
+
+it('rejects stale reward selections and incompatible or unconfirmed changes without modifying the prize', async () => {
+  const { command } = await scheduledRewardFixture()
+  const original = structuredClone(rows.get('manifest'))
+  await expect(editScheduledCupReward(config, { ...command, expectedReward: monster }, () => now)).rejects.toMatchObject({ status: 409 })
+  await expect(editScheduledCupReward(config, { ...command, revision: 'a'.repeat(64) }, () => now)).rejects.toMatchObject({ status: 409 })
+  await expect(editScheduledCupReward(config, { ...command, reward: { skinId: 'yellow:vintage', topRank: 3 } }, () => now)).rejects.toMatchObject({ status: 400 })
+  await expect(editScheduledCupReward(config, { ...command, reward: { ...monster, topRank: 4 } }, () => now)).rejects.toMatchObject({ status: 400 })
+  await expect(editScheduledCupReward(config, { ...command, confirmed: false }, () => now)).rejects.toMatchObject({ status: 400 })
+  expect(rows.get('manifest')).toEqual(original)
+  expect(rows.get(CUP_SCHEDULE_LOCK_ID)).not.toHaveProperty('token')
+})
+
+it.each([-300_000, 0, 1_000, 7 * 86_400_000])('rejects a reward edit at effective start offset %s', async offset => {
+  const { command } = await scheduledRewardFixture()
+  const original = structuredClone(rows.get('manifest'))
+  await expect(editScheduledCupReward(config, command, () => effectiveWindow.startsAt + offset)).rejects.toMatchObject({ status: 409 })
+  expect(rows.get('manifest')).toEqual(original)
+})
+
+it('rechecks the effective cutoff immediately before committing a reward change', async () => {
+  const { command } = await scheduledRewardFixture()
+  const original = structuredClone(rows.get('manifest'))
+  const clock = vi.fn(() => effectiveWindow.startsAt - 300_000).mockReturnValueOnce(now)
+  await expect(editScheduledCupReward(config, command, clock)).rejects.toMatchObject({ status: 409 })
+  expect(rows.get('manifest')).toEqual(original)
+})
+
+it('rejects reward edits with a closed manifest or pending gate writer', async () => {
+  const { command } = await scheduledRewardFixture()
+  const original = requireFixture(rows.get('manifest'))
+  rows.set('manifest', { ...original, admission: 'closed' })
+  await expect(editScheduledCupReward(config, command, () => now)).rejects.toMatchObject({ status: 409 })
+  rows.set('manifest', original)
+  const repository = createCupRepository(config, week)
+  const gate = requireFixture(await readPartitionedCupGate(repository, week))
+  const state = requireFixture(reserveCupWriter(gate.document.state, { token: 'a'.repeat(32), week, purpose: 'score' }))
+  await expect(commitPartitionedCupMutation(repository, gate, state, [])).resolves.toBe(true)
+  await expect(editScheduledCupReward(config, command, () => now)).rejects.toMatchObject({ status: 409 })
+  expect(rows.get('manifest')).toEqual(original)
+})
+
+it('releases the schedule mutex after a definitive gate CAS conflict without changing the reward', async () => {
+  const { command } = await scheduledRewardFixture()
+  const original = structuredClone(rows.get('manifest'))
+  const commitBatch = requireFixture(batch.getMockImplementation())
+  batch.mockImplementation(async (operations: Operation[], partition: string) => {
+    if (operations.some(operation => operation.id === 'manifest')) {
+      const gate = requireFixture(rows.get('lifecycle-v1'))
+      rows.set('lifecycle-v1', { ...gate, _etag: String(++version) })
+    }
+    return commitBatch(operations, partition)
+  })
+  await expect(editScheduledCupReward(config, command, () => now)).rejects.toMatchObject({ status: 409 })
+  expect(rows.get('manifest')).toEqual(original)
+  expect(rows.get(CUP_SCHEDULE_LOCK_ID)).not.toHaveProperty('token')
 })
 
 it.each(['proof lookup', 'outcome projection'])('rotates past repeated %s failures and freezes only after recovery', async stage => {
