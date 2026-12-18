@@ -24,7 +24,10 @@ export function createIncidentHandlers(reader: IncidentReader, trackingStore?: I
       const filters = parseFilters(body)
       const owner = monitoringOwner(request.headers.get('authorization'))
       const cached = body.cursor === undefined ? await snapshots.cached(owner, filters) : await snapshots.next(owner, filters, body.cursor)
-      if (cached) return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...cached.scope, status: 'available', evidence: cached.evidence }, origin)
+      if (cached) {
+        if (cached.evidence.reviewStatus === 'unavailable') context.warn('Admin incident review state unavailable', cached.evidence.reviewError)
+        return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...cached.scope, status: 'available', evidence: cached.evidence }, origin)
+      }
       const scope = incidentScope(filters.window, Date.now())
       const result = await reader.read(scope, context)
       if (result.status === 'unavailable') {
@@ -32,6 +35,7 @@ export function createIncidentHandlers(reader: IncidentReader, trackingStore?: I
         return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...scope, ...result }, origin)
       }
       const evidence = await snapshots.save(owner, filters, scope, result.evidence.groups, result.evidence.truncated)
+      if (evidence.reviewStatus === 'unavailable') context.warn('Admin incident review state unavailable', evidence.reviewError)
       return response(HTTP_STATUS.ok, { schemaVersion: 1, ...filters, ...scope, status: 'available', evidence }, origin)
     },
   })
