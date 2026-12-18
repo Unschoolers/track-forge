@@ -1,0 +1,63 @@
+.racer-collection-modal .racer-reveal-stage:has(.collection-flip) { position: relative; perspective: 1100px; }
+.racer-collection-modal .racer-reveal-card[data-stats] { transform: rotateY(360deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .racer-collection-modal .racer-reveal-card:has(.collection-stats) { transition: transform .6s cubic-bezier(.4,.05,.32,1); }
+}
+#app .racer-collection-modal .garage-card-viewer .racer-reveal-stage .collection-flip {
+  position: absolute;
+  top: .55rem;
+  right: .55rem;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.55rem;
+  --menu-neutral-tint: #0814249c;
+}
+.collection-stats {
+  --tone: var(--racer-hue,215);
+  container-type: inline-size;
+  height: 100%;
+  width: 100%;
+  border-radius: .94rem;
+  padding: 8%;
+  color: white;
+  letter-spacing: 0;
+  text-align: left;
+  font-weight: 500;
+  cursor: pointer;
+  background: linear-gradient(170deg,#040a184d, #060c1ee0 42%, #050b15fa 75%),
+    linear-gradient(hsl(var(--tone) 93% 50%),hsl(var(--tone) 93% 50%)),var(--circuit) center / cover;
+  background-blend-mode: normal,color,normal;
+  display: flex;
+  flex-direction: column;
+}
+.stats-heading { display:flex; align-items:center; gap:4cqw; color:var(--ink); font: italic 850 6cqw/1 var(--menu-control-font); text-transform:uppercase; }
+.stats-heading .racer-portrait { width:19cqw; height:19cqw; flex-basis:19cqw; border: 2px solid var(--ink); }
+.stats-best { display:grid; margin: 12cqw 0 8cqw; gap:1.8cqw; }
+.stats-best strong { font:italic 900 17cqw/1 'Track Forge Title',sans-serif; letter-spacing:-.03em; }
+.stats-best span:first-child,.stats-totals dt,.stats-label { font: 800 4cqw/1.2 var(--menu-control-font); color:var(--ink); text-transform:uppercase; letter-spacing:.1em; }
+.stats-best span:last-child { font-size:5cqw; color:#dde5fb; }
+.stats-totals { display:grid; grid-template-columns:repeat(3,1fr); text-align:center; margin:0 0 10cqw; padding:5cqw 0; border-block:1px solid #ffffff4d; background:#06112799; }
+.stats-totals div+div { border-left:1px solid #ffffff36; }
+.stats-totals dd { font:italic 900 9cqw/1.1 'Track Forge Title', sans-serif; margin:1.5cqw 0 0; }
+.stats-results { padding:0; margin:2cqw 0 0; font-size:4.8cqw; font-variant-numeric:tabular-nums; }
+.stats-results li { display:flex; justify-content:space-between; padding-block:2.1cqw; color:#d4dfed; border-bottom:1px solid #ffffff20; }
+.stats-results strong { color:white; }
+.collection-stats small { margin-top:auto; text-align:center; font-size:4.3cqw; color:#bccadc; }
+
+/* Keep the foil on the face while the physical card turns. */
+@media (prefers-reduced-motion: no-preference) {
+  .racer-collection-modal .racer-reveal-card[data-inspecting='true']:has(.collection-stats) { transition: none; }
+  .racer-collection-modal .collection-card-scene .racer-reveal-foil { transition: transform .55s ease-in-out; }
+  .racer-collection-modal [data-inspecting='true'] .collection-card-scene .racer-reveal-foil { transition: none; }
+  .racer-collection-modal .racer-reveal-card[data-stats] .racer-reveal-foil { transform: translateX(-47%); }
+  #app:not([data-graphics-quality='low']) .collection-card-scene .racer-reveal-foil {
+    animation: racer-foil-sweep .85s ease-out;
+  }
+  #app:not([data-graphics-quality='low']) :is([data-inspecting='true'],[data-stats]) .collection-card-scene .racer-reveal-foil {
+    animation: none;
+  }
+  #app:not([data-graphics-quality='low']) .racer-reveal-card:not([data-stats]) .racer-reveal-front:is([data-rarity='Super Rare'],[data-rarity='Legendary'])::after {
+    animation: racer-foil-sparks .9s .32s both;
+  }
+}
