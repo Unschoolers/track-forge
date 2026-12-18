@@ -6,8 +6,7 @@ import { decodeAvatarRewards } from '../../../../src/domain/progression/seasonal
 import type { AvatarReward } from '../../../../src/domain/progression/seasonalFeature.js'
 import { vehicleSkinSelection } from '../../../../src/domain/progression/vehicleSkins.js'
 import { isWeeklyCupId, PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
-import type { GiftReceipt } from './cosmeticGiftStore.js'
-import { isGiftKey } from './vehicleGiftRecord.js'
+import { isGiftKey, isGiftEvidenceDigest, validGiftWindow, validGiftIssuance, type GiftReceipt } from './giftReceipt.js'
 import { object } from './progress.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -32,7 +31,7 @@ export type OutfitGiftRecord = GiftReceipt & OutfitGiftRequest & {
 export type StoredOutfitGift = OutfitGiftRecord & { readonly _etag: string }
 
 const eventPattern = /^[a-z0-9][a-z0-9-]{0,63}$/
-const digestPattern = /^[a-f0-9]{64}$/
+const REQUEST_FIELDS = 4
 
 function giftableAvatar(id: string): boolean {
   return isCollectibleOutfit(id) && canonicalOutfit(id) === id && !isRetiredParticipationOutfit(id) &&
@@ -48,7 +47,7 @@ function parseRequest(raw: unknown): OutfitGiftRequest | undefined {
     return { key, rewardId, release, rewardKind: 'avatar' }
 }
 export function decodeOutfitGiftRequest(raw: unknown): OutfitGiftRequest {
-  const request = object(raw) && Object.keys(raw).length === 4 ? parseRequest(raw) : undefined
+  const request = object(raw) && Object.keys(raw).length === REQUEST_FIELDS ? parseRequest(raw) : undefined
   if (!request) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid outfit gift request.')
   return request
 }
@@ -56,34 +55,22 @@ export function outfitGiftId(key: string): string {
   if (!isGiftKey(key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift identity.')
   return `gift:outfit:${key}`
 }
-function validTime(time: unknown): time is number {
-  return typeof time === 'number' && Number.isSafeInteger(time) && time >= 0
-}
-function validClaim(row: StoredOutfitGift): boolean {
-  if (row.status === 'issued') return row.claimedAt === undefined
-  return (row.status === 'claimed' || row.status === 'already-owned') && validTime(row.claimedAt) &&
-    row.claimedAt >= row.issuedAt && row.claimedAt < row.expiresAt
-}
 function validReward(row: OutfitGiftRecord): boolean {
   const reward = decodeAvatarRewards([row.reward], [row.rewardId])?.[0]
   if (!reward) return false
   return row.rewardKind === 'avatar' || cardIdentity(row.rewardId)?.rarity === reward.rarity
 }
-function validRelease(value: unknown): boolean {
-  return typeof value === 'string' && digestPattern.test(value)
-}
 export function validateOutfitGift(row: StoredOutfitGift, userId: string, key: string): StoredOutfitGift {
   if (row.id !== outfitGiftId(key) || row.key !== key || row.userId !== userId ||
       row.kind !== 'outfit-gift' || row.schemaVersion !== 1 || row.ttl !== -1 ||
       typeof row._etag !== 'string' || !row._etag || !parseRequest(row) || !validReward(row) ||
-      !validRelease(row.releaseEvidence) || !validTime(row.issuedAt) ||
-      row.expiresAt !== row.issuedAt + INBOX_RETENTION_MS || !validClaim(row))
+      !isGiftEvidenceDigest(row.releaseEvidence) || !validGiftWindow(row))
     throw new Error('Invalid stored outfit gift.')
   return row
 }
 
 export function createOutfitGift(userId: string, request: OutfitGiftRequest, evidence: { reward: AvatarReward; digest: string }, now: number): OutfitGiftRecord {
-  if (!validTime(now) || !validTime(now + INBOX_RETENTION_MS) || !validRelease(evidence.digest))
+  if (!validGiftIssuance(now, evidence.digest))
     throw new Error('Invalid gift release evidence.')
   const record: OutfitGiftRecord = { id: outfitGiftId(request.key), userId, kind: 'outfit-gift', schemaVersion: 1,
     ttl: -1, ...request, reward: evidence.reward, releaseEvidence: evidence.digest, issuedAt: now,
