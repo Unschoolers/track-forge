@@ -1,4 +1,6 @@
-import { menuRacer } from '@/presentation/racerArtwork'
+import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
+import { decodeRacerCardAwards } from '@/domain/progression/racerCards'
+import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { playerGarage } from './playerGarage'
@@ -11,16 +13,15 @@ function identity(name: string, id: string | undefined, progress: Progress) {
   const header = createUiSurface('section', 'admin-driver', 'artwork')
   const ownedOutfits = Array.isArray(progress.ownedOutfits) ? progress.ownedOutfits.filter(item => typeof item === 'string') : []
   const equippedOutfits = progress.equippedOutfits && typeof progress.equippedOutfits === 'object' ? progress.equippedOutfits : {}
-  const selected = menuRacer({ ownedOutfits, equippedOutfits, avatarRewards: decodeAvatarRewards(progress.avatarRewards, ownedOutfits) ?? [] })
-  const portrait = element('span', 'admin-driver-avatar', Array.from(name.trim())[0]?.toUpperCase() ?? '?')
-  portrait.setAttribute('aria-hidden', 'true')
-  if (selected) {
-    const image = element('img')
-    image.src = selected.artwork
-    image.alt = ''
-    image.addEventListener('error', () => image.remove(), { once: true })
-    portrait.append(image)
-  }
+  const selected = selectProfileAvatar({
+    ...(typeof progress.profileAvatarId === 'string' || progress.profileAvatarId === null ? { profileAvatarId: progress.profileAvatarId } : {}),
+    ownedOutfits,
+    equippedOutfits,
+    avatarRewards: decodeAvatarRewards(progress.avatarRewards, ownedOutfits) ?? [],
+    racerCards: decodeRacerCardAwards(progress.racerCards) ?? [],
+  })
+  const portrait = createRacerPortrait(name, selected)
+  portrait.classList.add('admin-driver-avatar')
   const info = element('div')
   info.append(element('p', 'admin-kicker', 'DRIVER PROFILE'), element('h2', '', name))
   if (id) info.append(element('p', 'admin-muted', `Account ID · ${id}`))

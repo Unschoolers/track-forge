@@ -1,3 +1,5 @@
+import { isStarterAvatarId, profileAvatarOptions } from '@/domain/progression/profileAvatars'
+import { profileAvatarContext } from './progression/profileAvatarContext'
 import type { AppCommand, AppSnapshot } from './appState'
 import type { Preferences, PreferencesStore } from './ports/storage'
 import type { TrackLibraryService } from './library/trackLibraryService'
@@ -21,7 +23,7 @@ interface AppNavigationDependencies {
   readonly race: Pick<RaceGameCoordinator, 'resolveLastRace'>
   readonly cupFlow: Pick<CupFlow, 'previousTrack'>
   readonly identity: Pick<PlayerIdentityCoordinator, 'setPlayerName'>
-  readonly cloud: Pick<CloudGameCoordinator, 'refreshCloudGameplay' | 'clearError'>
+  readonly cloud: Pick<CloudGameCoordinator, 'refreshCloudGameplay' | 'clearError' | 'cloudOwner' | 'economyAvailable' | 'runCloudMutation' | 'busy'>
   readonly hasPersonalSync: boolean
   readonly snapshot: () => AppSnapshot
   readonly update: (state: AppSnapshot) => void
@@ -65,6 +67,7 @@ export class AppNavigation {
   }
 
   dispatch(command: AppCommand): boolean {
+    if (this.dispatchCosmetics(command)) return true
     switch (command.type) {
       case 'open-inbox-action':
         this.openInboxAction(command.action)
@@ -93,7 +96,7 @@ export class AppNavigation {
               }
               break
       case 'set-player-name':
-              this.dependencies.identity.setPlayerName(command.name)
+              this.dependencies.identity.setPlayerName(command.name, command.avatarId)
               break
       case 'open-options':
               this.dependencies.update({
@@ -116,6 +119,63 @@ export class AppNavigation {
     return true
   }
 
+  private dispatchCosmetics(command: AppCommand): boolean {
+    const { overlay } = this.state
+    switch (command.type) {
+      case 'open-profile-avatar':
+        if (overlay.type === 'options') this.dependencies.update({ ...this.state, overlay: { type: 'profile-avatar', returnTo: { ...overlay, tab: 'profile' } }, notice: null })
+        return true
+      case 'open-collection':
+        if (overlay.type === 'options' || overlay.type === 'cup' || overlay.type === 'inbox' || this.canOpenCollectionFromGarage(overlay)) {
+          const returnTo = overlay.type === 'options' ? { ...overlay, tab: 'profile' as const } : overlay
+          this.dependencies.update({ ...this.state, overlay: { type: 'racer-collection', returnTo }, notice: null })
+          this.dependencies.cloud.refreshCloudGameplay()
+        }
+        return true
+      case 'set-profile-avatar':
+        if (overlay.type === 'profile-avatar') this.setProfileAvatar(command.avatarId, overlay)
+        return true
+      default:
+        return false
+    }
+  }
+
+  private canOpenCollectionFromGarage(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'garage' }> {
+    return overlay.type === 'garage' && overlay.returnTo === 'home' && !overlay.draft
+  }
+
+  private setProfileAvatar(avatarId: string | null, overlay: Extract<AppSnapshot['overlay'], { type: 'profile-avatar' }>): void {
+    const { cloud } = this.dependencies
+    if (avatarId !== null && !profileAvatarOptions(profileAvatarContext(this.state)).some(option => option.id === avatarId)) {
+      this.dependencies.update({ ...this.state, notice: 'Avatar unavailable.' })
+      return
+    }
+    const owner = cloud.cloudOwner()
+    if (owner) {
+      if (!cloud.economyAvailable() || cloud.busy) {
+        this.dependencies.update({ ...this.state, notice: 'Connect to your account to save your avatar.' })
+        return
+      }
+      cloud.clearError()
+      cloud.runCloudMutation(async service => {
+        if (!service.equipProfileAvatar) throw new Error('Profile avatar changes are unavailable.')
+        const result = await service.equipProfileAvatar(avatarId)
+        if (result.userId === owner && this.state.overlay === overlay) {
+          this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+        }
+      })
+      return
+    }
+    if (avatarId !== null && !isStarterAvatarId(avatarId)) return
+    const preferences = { ...this.state.preferences, profileAvatarId: avatarId }
+    delete preferences.profileAvatarPendingOwner
+    if (!this.dependencies.preferencesStore.save(preferences)) {
+      this.dependencies.update({ ...this.state, notice: 'Could not save your avatar. Try again.' })
+      return
+    }
+    this.dependencies.update({ ...this.state, preferences, overlay: overlay.returnTo, notice: null })
+  }
+
   private openInboxAction(action: Extract<AppCommand, { type: 'open-inbox-action' }>['action']): void {
     if (this.state.mode !== 'home' || this.state.overlay.type !== 'inbox') return
     if (action.kind === 'view-quests') {
@@ -126,8 +186,10 @@ export class AppNavigation {
       this.dependencies.update({ ...this.state, overlay: { type: 'friends' }, notice: null })
       return
     }
-    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'home',
-      ...(action.kind === 'view-racer-cards' ? { showCards: true as const, car: action.car } : {}) }, notice: null })
+    const overlay = action.kind === 'view-racer-cards'
+      ? { type: 'racer-collection' as const, returnTo: { type: 'inbox' as const } }
+      : { type: 'garage' as const, returnTo: 'home' as const }
+    this.dependencies.update({ ...this.state, overlay, notice: null })
     this.dependencies.cloud.refreshCloudGameplay()
   }
 
@@ -140,6 +202,10 @@ export class AppNavigation {
   }
 
   private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type === 'profile-avatar' || overlay.type === 'racer-collection') {
+      this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+      return true
+    }
     if (overlay.type === 'garage') {
       const next = garageReturnOverlay(overlay)
       this.dependencies.update({ ...this.state, overlay: next, notice: null })

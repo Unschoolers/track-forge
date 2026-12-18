@@ -64,8 +64,12 @@ export type OptionsOverlay = {
   readonly raceSetupReturn?: RaceSetupReturn
 }
 
+type GarageOverlay = { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
+
 export type AppOverlay =
-  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
+  | GarageOverlay
+  | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
+  | { readonly type: 'racer-collection'; readonly returnTo: OptionsOverlay | GarageOverlay | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView } | { readonly type: 'inbox' } | { readonly type: 'none' } }
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
@@ -81,7 +85,7 @@ export type AppOverlay =
       readonly purpose: 'create' | 'rename' | 'save-as' | 'first-save'
       readonly returnTo: OverlayReturn
     }
-  | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly saving?: true }
+  | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly avatarDraft?: string | null; readonly saving?: true }
   | RaceSetupOverlay
   | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
   | TrackMarketOverlay
@@ -96,6 +100,7 @@ export type AppOverlay =
   | { readonly type: 'cup-final' }
 
 export interface AppSnapshot {
+  readonly profileAvatarAccount?: string | undefined
   readonly rankedSetupAvailable?: boolean | undefined
   readonly rankedRun?: RankedRunStatus | undefined
   readonly featureLab?: boolean
@@ -246,7 +251,10 @@ export type AppCommand =
     }
   | { readonly type: 'close-overlay' }
   | { readonly type: 'open-player-name' }
-  | { readonly type: 'set-player-name'; readonly name: string }
+  | { readonly type: 'set-player-name'; readonly name: string; readonly avatarId?: string | null }
+  | { readonly type: 'open-profile-avatar' }
+  | { readonly type: 'set-profile-avatar'; readonly avatarId: string | null }
+  | { readonly type: 'open-collection' }
   | {
       readonly type: 'open-track-name'
       readonly purpose: 'create' | 'rename' | 'save-as'

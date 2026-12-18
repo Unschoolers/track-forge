@@ -1,0 +1,27 @@
+.racer-collection-screen {
+  display: grid;
+  gap: 1rem;
+}
+
+.racer-collection-car {
+  min-width: 0;
+}
+
+.racer-collection-notice {
+  margin: 0 0 1rem;
+}
+
+.racer-collection-screen > .garage-equipped-avatar {
+  padding: 1rem;
+  border-radius: 1rem;
+  grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr);
+}
+
+.racer-collection-screen > .garage-equipped-avatar .garage-equipped-avatar-art {
+  width: 100%;
+  height: clamp(7rem, 24vh, 11rem);
+}
+
+.racer-collection-screen > .garage-equipped-avatar .garage-avatar-clear {
+  grid-column: 1 / -1;
+}

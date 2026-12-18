@@ -270,6 +270,7 @@ export class CloudGameCoordinator {
     if (!account || !progress) return undefined
     return { source: 'cloud', ...this.liveEventPresentation(cloud, account.userId),
       ledger: progress.ledger, featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
+      ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: progress.monsterTruckSkin }),
@@ -441,9 +442,9 @@ export class CloudGameCoordinator {
     }, true)
   }
 
-  runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false): void {
+  runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false, settled?: () => void): boolean {
     const cloud = this.dependencies.cloudProgress
-    if (!cloud || !(this.dependencies.isOnline?.() ?? true) || this.cloudBusy || (!read && (!this.economyAvailable() || this.cloudError))) return
+    if (!cloud || !(this.dependencies.isOnline?.() ?? true) || this.cloudBusy || (!read && (!this.economyAvailable() || this.cloudError))) return false
     const owner = cloud.snapshot()?.userId
     this.cloudError = null
     this.personalSyncNotice = null
@@ -463,9 +464,11 @@ export class CloudGameCoordinator {
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
       this.setCloudBusy(false)
+      settled?.()
       if (!this.dependencies.isDestroyed() && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.dependencies.update({ ...this.state, ...(this.dependencies.personalSync ? this.dependencies.librarySnapshot() : {}), notice: this.cloudError ?? this.personalSyncNotice })
       this.automatic.drainStartupFollowup()
     })
+    return true
   }
 
   attachQuestPresentation(state: AppSnapshot): AppSnapshot {
@@ -477,9 +480,12 @@ export class CloudGameCoordinator {
       error: this.cloudError } : undefined
     const owner = career?.owner
     const invalidOverlay = next.overlay.type === 'career' && next.overlay.owner !== owner
-    return { ...next, career, ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
+    const avatarOwner = this.cloudOwner()
+    const { profileAvatarAccount: _oldAvatarOwner, ...withoutAvatarOwner } = next as AppSnapshot & { profileAvatarAccount?: string }
+    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}), career, ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
       careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner
         ? next.careerRedemption : undefined }
+    return projected
   }
 
   private shouldRequestLifecycleFollowup(): boolean {

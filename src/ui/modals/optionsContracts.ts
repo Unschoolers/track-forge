@@ -7,6 +7,8 @@ export type OptionsTab = 'profile' | 'race' | 'audio' | 'controls' | 'display' |
 
 export interface OptionsActions {
   readonly close: () => void
+  readonly editAvatar?: () => void
+  readonly openCollection?: () => void
   readonly editPlayerName: () => void
   readonly preferences: (preferences: AppSnapshot['preferences']) => void
   readonly previewVolume: (setting: AudioVolumeSetting, volume: number) => void

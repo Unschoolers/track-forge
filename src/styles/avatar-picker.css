@@ -1,0 +1,39 @@
+/* Portraits are artwork, not individual optical surfaces. */
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.avatar-picker-choice {
+  min-width: 0;
+  min-height: 64px;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.avatar-picker-choice[aria-pressed="true"] { border-color: var(--accent, #fff); }
+.avatar-picker-choice:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.avatar-picker-label { display: block; overflow-wrap: anywhere; font-size: 0.7rem; }
+
+.avatar-picker-choice .racer-portrait {
+  width: min(100%, 3rem);
+  height: auto;
+  aspect-ratio: 1;
+  margin-inline: auto;
+}
+.avatar-profile-button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.avatar-profile-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

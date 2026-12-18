@@ -1,3 +1,4 @@
+import { isStarterAvatarId } from '@/domain/progression/profileAvatars'
 import { decodeReactionLoadout } from '@/domain/progression/reactionLoadout'
 import { normalizeAvatarPlacements, type AvatarPlacements } from '@/application/avatarPlacement'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
@@ -89,7 +90,7 @@ const SNAPSHOT_KEYS = [
   STORAGE_KEYS.favoriteTrackIds, STORAGE_KEYS.audio, STORAGE_KEYS.musicVolume,
   STORAGE_KEYS.soundEffectsVolume, STORAGE_KEYS.haptics, STORAGE_KEYS.dynamicZoom,
   STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera,
-  STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
+  STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout, STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
 ] as const
 
 const LEGACY_HANDLING_KEY = 'trackforge-handling-mode'
@@ -106,7 +107,7 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
     const legacy = !Object.hasOwn(record, STORAGE_KEYS.pedalMode) &&
       Object.hasOwn(record, LEGACY_HANDLING_KEY)
     // New optional settings must not invalidate older authoritative snapshots.
-    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout]
+    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout, STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner]
     const presentKeys = SNAPSHOT_KEYS.filter(key =>
       !optionalKeys.includes(key) || Object.hasOwn(record, key))
     const keys = legacy ? presentKeys.map(key =>
@@ -149,6 +150,16 @@ function parseAvatarPlacements(raw: string | null): AvatarPlacements {
   }
 }
 
+function localAvatarPreference(raw: string | null): Pick<Preferences, 'profileAvatarId'> {
+  if (raw === 'none') return { profileAvatarId: null }
+  return isStarterAvatarId(raw) ? { profileAvatarId: raw } : {}
+}
+
+function encodeLocalAvatar(id: string | null | undefined): string {
+  if (id === null) return 'none'
+  return isStarterAvatarId(id) ? id : ''
+}
+
 export class BrowserPreferencesRepository implements PreferencesStore {
   private firstIdentity: PlayerIdentity | undefined
 
@@ -170,6 +181,8 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const raceMode = read(STORAGE_KEYS.raceMode)
     const playerIdentity = this.loadIdentity(read(STORAGE_KEYS.playerIdentity))
     const displayName = normalizeDisplayName(read(STORAGE_KEYS.displayName))
+    const localAvatar = read(STORAGE_KEYS.profileAvatarId)
+    const avatarOwner = read(STORAGE_KEYS.profileAvatarPendingOwner)
     const creatorId = normalizeCreatorId(read(STORAGE_KEYS.creatorId))
     const legacyAudio = boolean(read(STORAGE_KEYS.audio), DEFAULT_PREFERENCES.audioEnabled)
     const musicVolume = volume(read(STORAGE_KEYS.musicVolume), legacyAudio ? DEFAULT_MUSIC_VOLUME : 0)
@@ -191,6 +204,8 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       playerIdentity,
       favoriteTrackIds: parseFavoriteTrackIds(read(STORAGE_KEYS.favoriteTrackIds)),
       ...(displayName ? { displayName } : {}),
+      ...localAvatarPreference(localAvatar),
+      ...(avatarOwner ? { profileAvatarPendingOwner: avatarOwner } : {}),
       ...(creatorId ? { creatorId } : {}),
       audioEnabled: soundEffectsVolume > 0,
       musicVolume,
@@ -237,6 +252,8 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.raceLaps]: String(isRaceLapCount(preferences.raceLaps) ? preferences.raceLaps : 2),
       [STORAGE_KEYS.raceMode]: preferences.raceMode ?? 'normal',
       [STORAGE_KEYS.playerIdentity]: JSON.stringify(normalizePlayerIdentity(preferences.playerIdentity)),
+      [STORAGE_KEYS.profileAvatarId]: encodeLocalAvatar(preferences.profileAvatarId),
+      [STORAGE_KEYS.profileAvatarPendingOwner]: preferences.profileAvatarPendingOwner ?? '',
       [STORAGE_KEYS.displayName]: normalizeDisplayName(preferences.displayName) ?? '',
       [STORAGE_KEYS.creatorId]: normalizeCreatorId(preferences.creatorId) ?? '',
       [STORAGE_KEYS.favoriteTrackIds]: JSON.stringify((preferences.favoriteTrackIds ?? []).slice(0, 256)),

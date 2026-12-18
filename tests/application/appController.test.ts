@@ -1182,6 +1182,40 @@ describe('AppController', () => {
     expect(preferencesStore.save).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Racer QC', creatorId: 'local-user-123' }))
   })
 
+  it('selects a free profile avatar during onboarding and changes it independently in Profile', () => {
+    const { controller, preferencesStore } = setup()
+    controller.dispatch({ type: 'open-player-name' })
+    controller.dispatch({ type: 'set-player-name', name: 'Racer QC', avatarId: 'starter:rebel' })
+    expect(controller.snapshot().preferences.profileAvatarId).toBe('starter:rebel')
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'open-profile-avatar' })
+    const profile = { type: 'options', returnTo: 'home', tab: 'profile' }
+    expect(controller.snapshot().overlay).toEqual({ type: 'profile-avatar', returnTo: profile })
+    controller.dispatch({ type: 'set-profile-avatar', avatarId: 'starter:not-real' })
+    expect(controller.snapshot().overlay.type).toBe('profile-avatar')
+    expect(controller.snapshot().preferences.profileAvatarId).toBe('starter:rebel')
+    controller.dispatch({ type: 'set-profile-avatar', avatarId: 'starter:champion' })
+    expect(controller.snapshot().overlay).toEqual(profile)
+    expect(preferencesStore.save).toHaveBeenLastCalledWith(expect.objectContaining({ profileAvatarId: 'starter:champion' }))
+    controller.dispatch({ type: 'open-collection' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'racer-collection', returnTo: profile })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual(profile)
+    controller.destroy()
+  })
+
+  it('opens Collection from the Cup and restores the Cup on close', () => {
+    const { controller } = setup()
+    controller.dispatch({ type: 'open-cup' })
+    const cup = controller.snapshot().overlay
+    expect(cup.type).toBe('cup')
+    controller.dispatch({ type: 'open-collection' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'racer-collection', returnTo: cup })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual(cup)
+    controller.destroy()
+  })
+
   it('saves the new route kind and launches a one-run Time Trial', () => {
     const starter = createStarterTrack(asTrackId('new-route'), 1)
     const track: Track = {

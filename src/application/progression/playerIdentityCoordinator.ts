@@ -1,3 +1,4 @@
+import { isStarterAvatarId, selectedProfileAvatarId } from '@/domain/progression/profileAvatars'
 import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
@@ -17,6 +18,7 @@ interface PlayerIdentityDependencies {
   readonly update: (state: AppSnapshot) => void
   readonly isDestroyed: () => boolean
   readonly cloudBusy: () => boolean
+  readonly runCloudMutation: (operation: (cloud: CloudProgressPort) => Promise<void>, settled: () => void) => boolean
   readonly persistencePending: () => boolean
   readonly canRegister: () => boolean
   readonly cloudOwner: () => string | undefined
@@ -30,6 +32,8 @@ export class PlayerIdentityCoordinator {
   private nameRegistrationKey: string | undefined
   private nameRegistrationPending = false
   private nameRegistrationFailed = false
+  private avatarRegistrationKey: string | undefined
+  private avatarRegistrationPending = false
 
   constructor(private readonly dependencies: PlayerIdentityDependencies) {}
 
@@ -38,6 +42,7 @@ export class PlayerIdentityCoordinator {
   /** One claim per connected account/name; retry transient failures on the next
    * foreground/online follow-up, not on every UI render. */
   registerLocalPlayerName(): void {
+    this.registerLocalAvatar()
     const cloud = this.dependencies.cloudProgress
     const account = cloud?.snapshot()
     const name = normalizeDisplayName(this.state.preferences.displayName)
@@ -79,47 +84,103 @@ export class PlayerIdentityCoordinator {
     })
   }
 
+  /** Import a device's free starter only into an account that has never selected
+   * an avatar. Never overwrite an existing or legacy cloud identity. */
+  private registerLocalAvatar(): void {
+    const cloud = this.dependencies.cloudProgress
+    const account = cloud?.snapshot()
+    const id = this.state.preferences.profileAvatarId
+    if (!cloud?.equipProfileAvatar || !account?.progress || (id !== null && !isStarterAvatarId(id)) ||
+        !this.avatarImportAvailable(cloud)) return
+    const owner = account.userId
+    const boundOwner = this.state.preferences.profileAvatarPendingOwner
+    if (boundOwner && boundOwner !== owner) return
+    if (!boundOwner && !this.saveAvatarPreference({ ...this.state.preferences, profileAvatarPendingOwner: owner })) return
+    const epoch = cloud.accountEpoch?.()
+    const key = JSON.stringify([owner, epoch, id])
+    if (this.avatarRegistrationKey === key) return
+    this.avatarRegistrationKey = key
+    this.avatarRegistrationPending = true
+    const started = this.dependencies.runCloudMutation(async service => {
+        const current = service.snapshot()
+        if (this.dependencies.isDestroyed() || current?.userId !== owner || service.accountEpoch?.() !== epoch ||
+            this.state.preferences.profileAvatarPendingOwner !== owner || this.state.preferences.profileAvatarId !== id || !current.progress) return
+        if (current.progress.profileAvatarId === undefined && selectedProfileAvatarId(current.progress) === null) {
+          if (!service.equipProfileAvatar) throw new Error('Profile avatar changes are unavailable.')
+          await service.equipProfileAvatar(id)
+        }
+        if (!this.dependencies.isDestroyed() && service.snapshot()?.userId === owner && service.accountEpoch?.() === epoch &&
+            this.state.preferences.profileAvatarPendingOwner === owner && this.state.preferences.profileAvatarId === id) this.consumeLocalAvatar()
+    }, () => { this.avatarRegistrationPending = false })
+    if (!started) { this.avatarRegistrationPending = false; this.avatarRegistrationKey = undefined }
+  }
+
+  private avatarImportAvailable(cloud: CloudProgressPort): boolean {
+    return !this.avatarRegistrationPending && !this.dependencies.cloudBusy() && !this.dependencies.persistencePending() &&
+      this.dependencies.canRegister() && !cloud.requiresReconnect?.()
+  }
+
+  private saveAvatarPreference(preferences: AppSnapshot['preferences']): boolean {
+    if (!this.dependencies.preferencesStore.save(preferences)) {
+      this.dependencies.update({ ...this.state, notice: 'Could not save your avatar. Try again.' })
+      return false
+    }
+    this.dependencies.update({ ...this.state, preferences })
+    return true
+  }
+
+  private consumeLocalAvatar(): void {
+    const { profileAvatarId: _id, profileAvatarPendingOwner: _owner, ...preferences } = this.state.preferences
+    this.saveAvatarPreference(preferences)
+  }
+
   retryPlayerNameRegistration(): void {
+    if (!this.avatarRegistrationPending) this.avatarRegistrationKey = undefined
     if (this.nameRegistrationFailed) this.nameRegistrationKey = undefined
     this.nameRegistrationFailed = false
   }
 
-  setPlayerName(value: string): void {
+  setPlayerName(value: string, avatarId?: string | null): void {
     const name = normalizeDisplayName(value)
     if (!name) {
       this.dependencies.update({ ...this.state, notice: 'Choose a name of 2–24 letters, numbers or simple punctuation.' })
       return
     }
+    const starter = !this.state.preferences.displayName && (avatarId === null || isStarterAvatarId(avatarId)) ? avatarId : undefined
+    this.reserveOrPersistName(name, starter)
+  }
+
+  private reserveOrPersistName(name: string, starter: string | null | undefined): void {
     const cloud = this.dependencies.cloudProgress
     if (cloud?.reservePlayerName && this.dependencies.cloudOwner()) {
       const overlay = this.state.overlay
       if (overlay.type !== 'player-name' || overlay.saving) return
       if (!cloud.snapshot()?.userId || cloud.requiresReconnect?.() || !(this.dependencies.isOnline?.() ?? true)) {
-        this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: 'Reconnect to reserve a unique player name.' })
+        this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name, ...(starter === undefined ? {} : { avatarDraft: starter }) }, notice: 'Reconnect to reserve a unique player name.' })
         return
       }
       const owner = cloud.snapshot()?.userId
       const epoch = cloud.accountEpoch?.()
-      this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name, saving: true }, notice: null })
+      this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name, ...(starter === undefined ? {} : { avatarDraft: starter }), saving: true }, notice: null })
       void cloud.reservePlayerName(name).then(accepted => {
         if (this.dependencies.isDestroyed()) return
         if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) {
-          this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: 'Account changed. Retry your name.' })
+          this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name, ...(starter === undefined ? {} : { avatarDraft: starter }) }, notice: 'Account changed. Retry your name.' })
           return
         }
-        this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: accepted }, notice: null })
-        this.persistPlayerName(accepted)
+        this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: accepted, ...(starter === undefined ? {} : { avatarDraft: starter }) }, notice: null })
+        this.persistPlayerName(accepted, false, () => true, starter)
       }, error => {
         if (this.dependencies.isDestroyed()) return
-        this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: error instanceof CloudHttpError && error.status === 409
+        this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: name, ...(starter === undefined ? {} : { avatarDraft: starter }) }, notice: error instanceof CloudHttpError && error.status === 409
           ? 'That player name is already taken. Choose another.' : 'Could not reserve your player name. Try again.' })
       })
       return
     }
-    this.persistPlayerName(name)
+    this.persistPlayerName(name, false, () => true, starter)
   }
 
-  private persistPlayerName(name: string, quiet = false, current: () => boolean = () => true): void {
+  private persistPlayerName(name: string, quiet = false, current: () => boolean = () => true, avatarId?: string | null): void {
     const id = this.state.preferences.creatorId ?? this.pendingCreatorId ??
       (this.dependencies.createCreatorId ?? (() => crypto.randomUUID()))()
     this.pendingCreatorId = id
@@ -130,7 +191,7 @@ export class PlayerIdentityCoordinator {
         this.dependencies.update({ ...this.state, notice: 'Could not update track credits. Try again.' })
         return
       }
-      const preferences = { ...this.state.preferences, displayName: name, creatorId: id }
+      const preferences = { ...this.state.preferences, displayName: name, creatorId: id, ...(avatarId === undefined ? {} : { profileAvatarId: avatarId }) }
       if (!this.dependencies.preferencesStore.save(preferences)) {
         if (quiet) this.nameRegistrationFailed = true
         this.dependencies.update({ ...this.state, notice: 'Could not save your player name. Try again.' })

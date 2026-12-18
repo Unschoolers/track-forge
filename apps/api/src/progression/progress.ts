@@ -1,3 +1,4 @@
+import { profileAvatarOptions, selectedProfileAvatarId } from '../../../../src/domain/progression/profileAvatars.js';
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js';
 import { VINTAGE_SKIN_ID, VEHICLE_SKINS, VEHICLE_SKIN_SLOTS, vehicleSkinSelection, type VehicleSkinId, type VintageSkinState } from '../../../../src/domain/progression/vehicleSkins.js';
@@ -21,6 +22,7 @@ export interface PlayerProgress {
   ledger: QuestLedger;
   ownedOutfits: string[];
   equippedOutfits?: OutfitSelection;
+  profileAvatarId?: string | null;
   vintageSkin?: VintageSkinState;
   monsterTruckSkin?: VintageSkinState;
   legacyImported: boolean;
@@ -142,8 +144,9 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
   }
   // A new avatar replaces the account's entire previous avatar selection atomically.
   const equippedOutfits = defaultOutfitSelections({ [body.car]: body.outfitId }, current.ownedOutfits);
+  const frozen = current.profileAvatarId === undefined ? { ...current, profileAvatarId: selectedProfileAvatarId({ ...current, avatarRewards: earnedAndGiftedAvatars(current) }) } : current;
   const selected = CAR_IDS.every(car => (current.equippedOutfits?.[car] ?? defaultOutfit(car)) === equippedOutfits[car])
-    ? current : { ...current, equippedOutfits };
+    ? frozen : { ...frozen, equippedOutfits };
   if (body.revealWeek === undefined) return selected;
   const card = current.racerCards?.find(award => award.week === body.revealWeek);
   if (!card || awardOutfit(card) !== body.outfitId) throw new HttpError(HTTP_STATUS.notFound, "Racer card unavailable.");
@@ -152,6 +155,13 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
 
 /** Internal only: callers must authorize a server-selected collectible.
  * Permanent ownership is independent of seasons. Never forward an arbitrary client ID. */
+export function equipProfileAvatar(current: PlayerProgress, body: unknown): PlayerProgress {
+  if (!object(body) || !(body.avatarId === null || typeof body.avatarId === 'string')) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid profile avatar.');
+  const available = profileAvatarOptions({ ...current, avatarRewards: earnedAndGiftedAvatars(current) });
+  if (body.avatarId !== null && !available.some(option => option.id === body.avatarId)) throw new HttpError(HTTP_STATUS.badRequest, 'Profile avatar is not owned.');
+  return current.profileAvatarId === body.avatarId ? current : { ...current, profileAvatarId: body.avatarId };
+}
+
 export function grantCollectibleOutfit(current: PlayerProgress, id: string): PlayerProgress {
   if (!isCollectibleOutfit(id)) throw new Error("Invalid collectible outfit ID.");
   if (current.ownedOutfits.includes(id)) return current;
@@ -197,6 +207,7 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
   const avatarRewards = earnedAndGiftedAvatars(current).filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId && !isRetiredParticipationOutfit(reward.outfitId));
   return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
+    ...(current.profileAvatarId === undefined ? {} : { profileAvatarId: current.profileAvatarId }),
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     ...(current.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: current.monsterTruckSkin }),
     driverProgress: publicDriverProgress(current.driverProgress ?? emptyDriverProgress()),

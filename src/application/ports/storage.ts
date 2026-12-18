@@ -65,6 +65,9 @@ export interface Preferences {
   readonly raceLaps?: RaceLapCount
   readonly raceMode?: 'normal' | 'ghost' | 'time-trial' | 'boost-practice'
   readonly playerIdentity?: PlayerIdentity
+  /** Device-local starter avatar until account progress supplies an explicit selection. */
+  readonly profileAvatarId?: string | null
+  readonly profileAvatarPendingOwner?: string
   readonly displayName?: string
   readonly creatorId?: string
   /** Personal library ordering, never part of a shared track's geometry. */

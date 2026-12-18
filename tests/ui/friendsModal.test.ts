@@ -265,3 +265,11 @@ it('consumes Android Back during lookup, ignores the late match and keeps the ro
     expect(request).not.toHaveBeenCalled()
   } finally { modal.dispose() }
 })
+
+it('accepts a separate starter portrait field while preserving older friend rows', () => {
+  const friend = { id: '11111111-1111-4111-8111-111111111111', name: 'Racer', state: 'accepted' }
+  const starter = { starterId: 'starter:rebel', rarity: 'Common' }
+  expect(decodeFriends({ items: [{ ...friend, starterAvatar: starter }] })?.[0]?.avatar).toEqual(starter)
+  expect(decodeFriends({ items: [{ ...friend, starterAvatar: { ...starter, starterId: 'invalid' } }] })).toBeNull()
+  expect(decodeFriends({ items: [{ ...friend, state: 'incoming', starterAvatar: starter }] })).toBeNull()
+})

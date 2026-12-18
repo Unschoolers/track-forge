@@ -123,6 +123,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     ...stateAccess,
     isDestroyed: wiring.isDestroyed,
     cloudBusy: () => cloud.busy,
+    runCloudMutation: (operation, settled) => cloud.runCloudMutation(operation, false, settled),
     persistencePending: () => transactions.pending,
     canRegister: () => cloud.canRunAutomaticSync(),
     cloudOwner: () => cloud.cloudOwner(),

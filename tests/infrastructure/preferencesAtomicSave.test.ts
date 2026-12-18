@@ -18,6 +18,18 @@ class FailingStore implements KeyValueStore {
 }
 
 describe('durable preferences snapshot', () => {
+  it('keeps avatar binding in the snapshot and accepts snapshots from before binding', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.save({ ...repo.load(), profileAvatarId: null, profileAvatarPendingOwner: 'account-one' })).toBe(true)
+    expect(repo.load()).toMatchObject({ profileAvatarId: null, profileAvatarPendingOwner: 'account-one' })
+    const snapshot = JSON.parse(requireFixture(store.get(STORAGE_KEYS.preferencesSnapshot))) as { values: Record<string, string> }
+    delete snapshot.values[STORAGE_KEYS.profileAvatarPendingOwner]
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
+    store.values.set(STORAGE_KEYS.car, 'green')
+    expect(repo.load().profileAvatarId).toBeNull()
+    expect(repo.load().profileAvatarPendingOwner).toBeUndefined()
+  })
   it('keeps shared Home avatar placement in the atomic snapshot and defaults older snapshots', () => {
     const store = new FailingStore()
     const repo = new BrowserPreferencesRepository(store)
