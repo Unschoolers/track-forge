@@ -21,12 +21,14 @@ const key = 'a'.repeat(32)
 const gift = { ...createPaintGift(userId, { key, rewardKind: 'random-spray-can', quantity: 3 }, now), _etag: 'etag' }
 const player = { ...createProgress(userId, now), _etag: 'etag' }
 const fetchNext = vi.fn()
+const fetchAll = vi.fn()
 const query = vi.fn()
 
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(readProgress).mockResolvedValue(player)
-  query.mockReturnValue({ fetchNext })
+  query.mockImplementation((spec: { query: string }) => spec.query.includes('COUNT(1)') ? { fetchAll } : { fetchNext })
+  fetchAll.mockResolvedValue({ resources: [0] })
   vi.mocked(cosmosContainer).mockReturnValue({ items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
   fetchNext.mockResolvedValue({ resources: [] })
 })
@@ -102,4 +104,30 @@ it('returns no history for an uninitialized or erased account', async () => {
   vi.mocked(readProgress).mockResolvedValue(null)
   await expect(listGiftHistory(config, userId, now)).resolves.toEqual({ items: [] })
   expect(query).not.toHaveBeenCalled()
+})
+
+it('counts only live issued gifts in the owner partition on the first player page', async () => {
+  fetchAll.mockResolvedValue({ resources: [42] })
+  fetchNext.mockResolvedValueOnce({ resources: [], continuationToken: 'next' })
+    .mockResolvedValueOnce({ resources: [] })
+  const first = await listGiftHistory(config, userId, now, undefined, true)
+  expect(first.pendingCount).toBe(42)
+  expect(query).toHaveBeenCalledWith(expect.objectContaining({
+    query: expect.stringContaining('c.status = @issued AND c.expiresAt > @now'),
+    parameters: expect.arrayContaining([{ name: '@issued', value: 'issued' }, { name: '@now', value: now }]),
+  }), { partitionKey: userId })
+  if (!first.nextCursor) throw new Error('Expected a continuation.')
+  const second = await listGiftHistory(config, userId, now, first.nextCursor, true)
+  expect(second.pendingCount).toBeUndefined()
+  expect(fetchAll).toHaveBeenCalledTimes(1)
+  expect(decodeGiftHistoryPage(first)?.pendingCount).toBe(42)
+  expect(decodeGiftHistoryPage({ items: [], pendingCount: -1 })).toBeUndefined()
+})
+
+it('rejects invalid counts and fences deletion after counting', async () => {
+  fetchAll.mockResolvedValueOnce({ resources: [-1] })
+  await expect(listGiftHistory(config, userId, now, undefined, true)).rejects.toThrow('Invalid pending gift count.')
+  vi.mocked(readProgress).mockResolvedValueOnce(player)
+    .mockResolvedValueOnce({ ...player, accountDeletionRequestedAt: now })
+  await expect(listGiftHistory(config, userId, now, undefined, true)).rejects.toMatchObject({ status: 410 })
 })
