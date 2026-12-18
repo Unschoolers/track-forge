@@ -12,7 +12,7 @@ const actions = [
   { destination: 'announcements', id: 'notifications', label: 'Manage notifications' },
   { destination: 'content', id: 'content', label: 'Open Content Studio' },
   { destination: 'health', id: 'health', label: 'Inspect health' },
-  { destination: 'analytics', id: 'activity', label: 'View activity' },
+  { destination: 'analytics', id: 'activity', label: 'View analytics' },
   { destination: 'migrations', id: 'migrations', label: 'View migrations' },
 ] as const
 

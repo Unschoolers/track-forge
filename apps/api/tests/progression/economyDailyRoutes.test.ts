@@ -6,8 +6,9 @@ import { readEconomyDay } from '../../src/progression/economyFeed.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: () => 'analytics' }))
-vi.mock('../../src/progression/economyFeed.js', () => ({ readEconomyDay: vi.fn() }))
+vi.mock('../../src/progression/economyFeed.js', () => ({ readEconomyDay: vi.fn(), projectEconomy: vi.fn() }))
 const registration = vi.mocked(app.http).mock.calls[0]
+const timers = vi.mocked(app.timer).mock.calls.map(([name, options]) => [name, options.schedule])
 const request = (date: string) => ({ query: new URLSearchParams({ date }) }) as HttpRequest
 afterEach(() => vi.unstubAllEnvs())
 
@@ -22,4 +23,11 @@ it('requires a function key and rejects invalid dates before any read', async ()
   expect(readEconomyDay).not.toHaveBeenCalled()
   expect((await economyDailyHandler(request('2024-02-29'))).status).toBe(200)
   expect(readEconomyDay).toHaveBeenCalledWith('analytics', '2024-02-29')
+})
+
+it('registers independent five-minute projections', () => {
+  expect(timers).toEqual([
+    ['trackForgeProjectEconomyDaily', '0 */5 * * * *'],
+    ['trackForgeProjectActivityDaily', '0 */5 * * * *'],
+  ])
 })

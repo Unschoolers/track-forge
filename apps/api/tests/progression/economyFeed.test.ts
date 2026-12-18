@@ -1,25 +1,9 @@
-import type { Container } from '@azure/cosmos'
-import { expect, it, vi } from 'vitest'
+import { fixture } from './dailyFeedFixture.js'
+import { expect, it } from 'vitest'
 import { projectEconomy, readEconomyDay } from '../../src/progression/economyFeed.js'
 
 const grant = { kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, type: 'quest-reward',
   timestamp: 0, sequence: 1, id: 'paint:q', sourceId: 'q', delta: { rose: 1, cyan: 3 } }
-
-function fixture(changes: unknown[]) {
-  const rows = new Map<string, unknown>()
-  const readNext = vi.fn().mockResolvedValue({ statusCode: 304, continuationToken: 'end' })
-    .mockResolvedValueOnce({ statusCode: 200, continuationToken: 'first', result: changes })
-  const getChangeFeedIterator = vi.fn(() => ({ readNext }))
-  const players = { items: { getChangeFeedIterator } } as unknown as Container
-  const batch = vi.fn(async (ops: {resourceBody: {id: string}}[]) => {
-    for (const op of ops) rows.set(op.resourceBody.id, { ...op.resourceBody, _etag: 'revision' })
-    return { result: ops.map(() => ({ statusCode: 201 })) }
-  })
-  const store = { items: { batch }, item: (id: string) => ({
-    read: async () => ({ resource: structuredClone(rows.get(id)) }),
-  }) } as unknown as Container
-  return { players, store, batch, readNext, getChangeFeedIterator }
-}
 
 it('groups by UTC delivery day and commits days with the resumable feed position', async () => {
   const { players, store, batch, getChangeFeedIterator } = fixture([

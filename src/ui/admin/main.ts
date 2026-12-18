@@ -11,7 +11,7 @@ import { createAdminNavigation } from './adminNavigation'
 import { adminMetric } from './adminComponents'
 import { createMarketPanel } from './marketPanel'
 import type { MarketPanelElement } from './marketPanel'
-import { createAnalyticsPanel } from './analyticsPanel'
+import { createDataAnalytics } from './dataAnalytics'
 import { createOperationsPanel } from './operations/operationsPanel'
 import { createPlayersPanel } from './playersPanel'
 import { createRaceInspector } from './races/raceInspector'
@@ -75,7 +75,7 @@ const destinations = [
   { id: 'races', label: 'Race Inspector', action: 'admin-races' },
   { id: 'health', label: 'Incidents & Health', action: 'admin-health' },
   { id: 'migrations', label: 'Migrations', action: 'admin-migrations' },
-  { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
+  { id: 'analytics', label: 'Data analytics', action: 'admin-analytics' },
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
   { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
@@ -125,7 +125,10 @@ let incidentFilters: IncidentFilters = {}
 let playersPanel: ReturnType<typeof createPlayersPanel> | undefined
 const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
-}, players: createPlayersPanel, health: createHealthTool, analytics: createAnalyticsPanel, market: createMarketPanel }
+}, players: createPlayersPanel, health: createHealthTool, analytics: createAnalyticsTool, market: createMarketPanel }
+function createAnalyticsTool(_send: () => Promise<unknown>, valid: () => boolean) {
+  return createDataAnalytics(route => request(undefined, route), valid)
+}
 function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) {
   const session = epoch
   return createOperationsPanel(send, valid, (route, body) => request(body, route), incidentFilters, () => {

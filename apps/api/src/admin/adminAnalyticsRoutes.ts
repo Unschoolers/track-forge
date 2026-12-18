@@ -1,3 +1,5 @@
+import { analyticsReport } from './analyticsReport.js'
+import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createAdminRouteHandler } from './adminRoute.js'
@@ -17,7 +19,11 @@ export async function adminActivity(config: ReturnType<typeof getConfig>, now: n
 export const adminAnalyticsHandler = createAdminRouteHandler({
   methods: ['GET'],
   errorMessage: 'Admin analytics unavailable.',
-  handle: async (_request, _context, origin) => {
+  handle: async (request, _context, origin) => {
+    if (request.query?.has('report')) {
+      const data = await analyticsReport(cosmosContainer(getConfig(), 'analytics'), request.query, Date.now())
+      return response(HTTP_STATUS.ok, data, origin)
+    }
     return response(HTTP_STATUS.ok, await adminActivity(getConfig(), Date.now()), origin)
   },
 })

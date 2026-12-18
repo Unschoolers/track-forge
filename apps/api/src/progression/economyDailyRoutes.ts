@@ -4,6 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { getConfig } from '../infrastructure/config.js'
 import { registerHttp, registerTimer } from '../infrastructure/monitoredFunctions.js'
+import { projectActivity } from './activityFeed.js'
 import { projectEconomy, readEconomyDay } from './economyFeed.js'
 
 export async function economyDailyHandler(request: HttpRequest) {
@@ -20,11 +21,16 @@ registerHttp('trackForgeEconomyDaily', {
   route: 'trackforge/diagnostics/economy-daily', authLevel: 'function', methods: ['GET'], handler: economyDailyHandler,
 })
 
-registerTimer('trackForgeProjectEconomyDaily', {
-  schedule: '0 */5 * * * *',
-  handler: async () => {
-    if (process.env.TRACKFORGE_ENABLED !== 'true') return
-    const config = getConfig()
-    await projectEconomy(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'))
-  },
-})
+function registerProjection(name: string, project: typeof projectEconomy) {
+  registerTimer(name, {
+    schedule: '0 */5 * * * *',
+    handler: async () => {
+      if (process.env.TRACKFORGE_ENABLED !== 'true') return
+      const config = getConfig()
+      await project(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'))
+    },
+  })
+}
+
+registerProjection('trackForgeProjectEconomyDaily', projectEconomy)
+registerProjection('trackForgeProjectActivityDaily', projectActivity)
