@@ -405,6 +405,27 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
   expect((await readProgress(config, '222'))?.driverProgress).toBeUndefined()
 })
 
+it('awards XP after the ordinary expiry for a long ten-lap race', async () => {
+  await initializeProgress(config, '111', now)
+  const minimumElapsedMs = 1_906_380 // Server duration bound for a 95,319-unit circuit over ten laps.
+  const ticket = await authorizeDriverRace(config, '111', {
+    course: 'v3:0123456789abcdef', masteryEligible: true, car: 'blue', difficulty: 'hard', mode: 'normal', personalGhost: false,
+    minimumElapsedMs,
+  }, now)
+  expect(ticket.expiresAt).toBe(now + 9_831_900)
+  expect((await readProgress(config, '111'))?.driverProgress?.active).toEqual(ticket)
+
+  const elapsedMs = 2 * 60 * 60_000
+  const finish = { elapsedMs, competitiveWin: true, recoveryFree: true, ghostBeaten: false }
+  await expect(recordDriverFinish(config, '111', ticket.id, { ...finish, elapsedMs: minimumElapsedMs - 1 }, now + elapsedMs))
+    .rejects.toMatchObject({ message: 'Invalid race duration.' })
+  await expect(recordDriverFinish(config, '111', ticket.id, finish, now + elapsedMs - 1))
+    .rejects.toMatchObject({ message: 'Invalid race duration.' })
+  await expect(recordDriverFinish(config, '111', ticket.id, finish, now + elapsedMs))
+    .resolves.toMatchObject({ raceId: ticket.id, xp: 865, details: { elapsedMs } })
+  expect((await readProgress(config, '111'))?.driverProgress?.active).toBeUndefined()
+})
+
 it('preserves a legacy claim and its receipt across the rebalance and re-earning the level', async () => {
   await initializeProgress(config, '111', now)
   await changeProgress(config, '111', current => ({

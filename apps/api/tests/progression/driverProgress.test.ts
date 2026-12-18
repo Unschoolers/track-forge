@@ -32,6 +32,17 @@ it('does not grant offline, expired, superseded or implausibly fast submissions'
   expect(driverReceipt(restarted, id)).toBeUndefined()
 })
 
+it.each([
+  [20_000, 30 * 60_000],
+  [6_000_000, 8 * 60 * 60_000],
+])('issues the bounded race window for a minimum duration of %i ms', (minimumElapsedMs, lifetimeMs) => {
+  const started = issueDriverRace(emptyDriverProgress(), { ...setup, minimumElapsedMs }, now)
+  const ticket = requireFixture(started.active)
+  expect(ticket.expiresAt).toBe(now + lifetimeMs)
+  expect(() => finishDriverRace(started, ticket.id, { ...finish, elapsedMs: minimumElapsedMs }, ticket.expiresAt))
+    .toThrow('XP race authorization expired.')
+})
+
 it('prevents ghost races from claiming competitive wins and other ghosts from claiming personal bests', () => {
   const started = issueDriverRace(emptyDriverProgress(), { ...setup, mode: 'ghost' }, now)
   const id = started.active?.id ?? ''
