@@ -4,22 +4,27 @@ import { HttpError, readBody, response } from '../http/http.js'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { listStudio, publishStudio, readStudio, saveStudio } from './contentStudioStore.js'
 
+async function list(query: URLSearchParams) {
+  const cursors = query.getAll('cursor')
+  if (cursors.length > 1 || (cursors.length === 1 && (!cursors[0] || cursors[0].length > 8192)))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio cursor.')
+  const searches = query.getAll('search')
+  if (searches.length > 1 || (searches[0]?.length ?? 0) > 80) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio search.')
+  const search = searches[0]?.trim().toLowerCase()
+  return search ? listStudio(cursors[0], search) : listStudio(cursors[0])
+}
+
 export const adminContentStudioHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'], errorMessage: 'Content Studio unavailable.',
   async handle(request, _context, origin) {
-    if (request.method === 'GET') {
-      const cursors = request.query.getAll('cursor')
-      if (cursors.length > 1 || (cursors.length === 1 && (!cursors[0] || cursors[0].length > 8192)))
-        throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio cursor.')
-      return response(HTTP_STATUS.ok, await listStudio(cursors[0]), origin)
-    }
+    if (request.method === 'GET') return response(HTTP_STATUS.ok, await list(request.query), origin)
     const body = await readBody(request, 1_100_000)
-    const keys = body.action === 'save' ? ['action', 'content'] :
+    const keys = body.action === 'save' ? ['action', 'content', ...(Object.hasOwn(body, 'thumbnail') ? ['thumbnail'] : [])] :
       body.action === 'read' || body.action === 'publish' ? ['action', 'id', 'revision'] : []
     if (!keys.length || Object.keys(body).length !== keys.length || keys.some(key => !Object.hasOwn(body, key)))
       throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio action or fields.')
     const record = body.action === 'read' ? await readStudio(body.id, body.revision) :
-      body.action === 'save' ? await saveStudio(body.content) :
+      body.action === 'save' ? await saveStudio(body.content, body.thumbnail) :
       body.action === 'publish' ? await publishStudio(body.id, body.revision) : undefined
     if (!record) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio action.')
     return response(HTTP_STATUS.ok, { record }, origin)

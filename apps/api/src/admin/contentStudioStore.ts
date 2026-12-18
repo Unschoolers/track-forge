@@ -4,7 +4,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { decodeStudioContent, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioRecord } from '../../../../src/domain/contentStudio/catalog.js'
+import { decodeStudioContent, decodeStudioThumbnail, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioRecord } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-content-studio-v1'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -30,8 +30,8 @@ async function readDocument(id: string, revision: string): Promise<Document | un
 function checkKey(id: unknown, revision: unknown): asserts id is string {
   if (typeof id !== 'string' || !id || id.length > 200 || !validRevision(revision)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid content revision.')
 }
-export async function listStudio(cursor?: string) {
-  const query = { query: 'SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label, c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision, c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt FROM c WHERE c.kind = @kind ORDER BY c.record.updatedAt DESC', parameters: [{ name: '@kind', value: 'admin-content-studio' }] }
+export async function listStudio(cursor?: string, search?: string) {
+  const query = { query: `SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label, c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision, c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt, c.record.thumbnail AS thumbnail FROM c WHERE c.kind = @kind AND (@search = '' OR CONTAINS(LOWER(c.record.content.label), @search) OR CONTAINS(LOWER(c.record.content.id), @search) OR CONTAINS(LOWER(c.record.content.kind), @search) OR CONTAINS(REPLACE(LOWER(c.record.content.kind), '-', ' '), @search)) ORDER BY c.record.updatedAt DESC`, parameters: [{ name: '@kind', value: 'admin-content-studio' }, { name: '@search', value: search ?? '' }] }
   const page = await withCosmosRetry(() => container().items.query(query, { partitionKey: partition, maxItemCount: 50, continuationTokenLimitInKB: 8, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext())
   if (page.continuationToken && page.continuationToken === cursor) throw new Error('Content Studio continuation did not advance.')
   return { items: page.resources.map(decodeStudioSummary), ...(page.continuationToken ? { nextCursor: page.continuationToken } : {}) }
@@ -42,18 +42,37 @@ export async function readStudio(id: unknown, revision: unknown): Promise<Studio
   if (!row) throw new HttpError(HTTP_STATUS.notFound, 'Content revision not found.')
   return decoded(row, id, revision as string)
 }
-export async function saveStudio(input: unknown): Promise<StudioRecord> {
+async function existingStudio(row: Document, id: string, revision: string, thumbnail: ReturnType<typeof decodeStudioThumbnail> | undefined): Promise<StudioRecord> {
+  const current = decoded(row, id, revision)
+  if (!thumbnail || current.thumbnail) return current
+  const record = { ...current, thumbnail }
+  const etag = row._etag
+  if (!etag) throw new Error('Invalid content studio record.')
+  try {
+    await withCosmosRetry(() => container().item(row.id, partition).replace({ ...row, record }, { accessCondition: { type: 'IfMatch', condition: etag } }))
+    return record
+  } catch (error) {
+    if (!isPreconditionFailedError(error) && !isConflictError(error)) throw error
+    const latest = await readDocument(id, revision)
+    if (!latest) return conflict()
+    const verified = decoded(latest, id, revision)
+    if (verified.thumbnail) return verified
+    return conflict()
+  }
+}
+export async function saveStudio(input: unknown, thumbnailInput?: unknown): Promise<StudioRecord> {
   let content: StudioContent
-  try { content = decodeStudioContent(input) } catch (error) {
+  let thumbnail: ReturnType<typeof decodeStudioThumbnail> | undefined
+  try { content = decodeStudioContent(input); thumbnail = thumbnailInput === undefined ? undefined : decodeStudioThumbnail(thumbnailInput) } catch (error) {
     throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? `Invalid content: ${error.message}` : 'Invalid content.')
   }
   const revision = hash(stable(content))
   const existing = await readDocument(content.id, revision)
-  if (existing) return decoded(existing, content.id, revision)
-  const record: StudioRecord = { content: content as StudioContent, revision, state: 'draft', updatedAt: Date.now() }
+  if (existing) return existingStudio(existing, content.id, revision, thumbnail)
+  const record: StudioRecord = { content: content as StudioContent, revision, state: 'draft', updatedAt: Date.now(), ...(thumbnail ? { thumbnail } : {}) }
   const document: Document = { id: address(content.id, revision), userId: partition, kind: 'admin-content-studio', record, ttl: -1 }
   try { await withCosmosRetry(() => container().items.create(document)) }
-  catch (error) { if (isConflictError(error)) { const row = await readDocument(content.id, revision); if (row) return decoded(row, content.id, revision); return conflict() } throw error }
+  catch (error) { if (isConflictError(error)) { const row = await readDocument(content.id, revision); if (row) return existingStudio(row, content.id, revision, thumbnail); return conflict() } throw error }
   return record
 }
 export async function publishStudio(id: unknown, revision: unknown): Promise<StudioRecord> {

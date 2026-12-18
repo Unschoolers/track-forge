@@ -41,3 +41,11 @@ it('rejects invalid cursors and forwards valid continuation tokens', async () =>
   expect(await adminContentStudioHandler(good, context)).toMatchObject({ status: 200, jsonBody: { items: [], nextCursor: 'next' } })
   expect(listStudio).toHaveBeenCalledWith('opaque-token')
 })
+it('bounds searches and forwards normalized terms and cursors', async () => {
+  const bad = request('GET'); bad.query.set('search', 'x'.repeat(81))
+  expect(await adminContentStudioHandler(bad, context)).toMatchObject({ status: 400 })
+  const good = request('GET'); good.query.set('search', '  VINTAGE '); good.query.set('cursor', 'next')
+  vi.mocked(listStudio).mockResolvedValueOnce({ items: [] })
+  expect(await adminContentStudioHandler(good, context)).toMatchObject({ status: 200 })
+  expect(listStudio).toHaveBeenCalledWith('next', 'vintage')
+})

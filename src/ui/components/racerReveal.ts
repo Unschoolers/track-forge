@@ -66,7 +66,7 @@ function renderRewardStatus(status: HTMLElement, reward: RewardReveal, fullscree
 }
 
 /** One animation, rarity styling, inspection and accessibility contract for cards and avatars. */
-export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | { fullscreen: boolean; neutral: boolean; artworkOverride?: string } = false): HTMLElement {
+export function createRewardReveal(reward: RewardReveal, close: () => void, equip?: () => void, autoReveal = false, display: boolean | { fullscreen: boolean; neutral: boolean; artworkOverride?: string; continueLabel?: string } = false): HTMLElement {
   const fullscreen = typeof display === 'boolean' ? display : display.fullscreen
   const neutral = typeof display === 'boolean' ? false : display.neutral
   const root = createUiSurface('section', 'racer-reveal', 'artwork')
@@ -102,7 +102,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
     renderRewardStatus(status, reward, fullscreen, neutral)
-    flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : 'Continue'
+    flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : (typeof display === 'boolean' ? undefined : display.continueLabel) ?? 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip
     if (skip) flip.focus()

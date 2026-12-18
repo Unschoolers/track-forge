@@ -9,8 +9,9 @@ export type StudioRarity = (typeof STUDIO_RARITIES)[number]
 export type StudioPoint = { readonly x: number; readonly y: number }
 export type StudioLightAnchors = { readonly headlights: readonly [StudioPoint, StudioPoint]; readonly taillights: readonly [StudioPoint, StudioPoint] }
 export type StudioArtwork = { readonly type: 'bundled' } | { readonly type: 'upload'; readonly dataUrl: string; readonly width: number; readonly height: number }
-export type StudioContent = { readonly id: string; readonly kind: StudioKind; readonly label: string; readonly rarity: StudioRarity; readonly car: CarId; readonly artwork: StudioArtwork; readonly lights?: StudioLightAnchors; readonly frames?: number; readonly fps?: number }
-export type StudioRecord = { readonly content: StudioContent; readonly revision: string; readonly state: 'draft' | 'published'; readonly updatedAt: number; readonly publishedAt?: number }
+export type StudioContent = { readonly id: string; readonly kind: StudioKind; readonly label: string; readonly rarity: StudioRarity; readonly car: CarId; readonly artwork: StudioArtwork; readonly lights?: StudioLightAnchors; readonly frames?: number; readonly columns?: number; readonly fps?: number }
+export type StudioThumbnail = { readonly dataUrl: string; readonly width: number; readonly height: number }
+export type StudioRecord = { readonly thumbnail?: StudioThumbnail;  readonly content: StudioContent; readonly revision: string; readonly state: 'draft' | 'published'; readonly updatedAt: number; readonly publishedAt?: number }
 
 const MAX_BYTES = 768 * 1024
 const MAX_DIMENSION = 2048
@@ -57,6 +58,13 @@ function artwork(raw: unknown): StudioArtwork {
   if (width !== actualWidth || height !== actualHeight) throw new Error('Image dimensions do not match')
   return { type: 'upload', dataUrl: value.dataUrl, width, height }
 }
+export function decodeStudioThumbnail(raw: unknown): StudioThumbnail {
+  const value = object(raw, ['dataUrl', 'width', 'height'], 'thumbnail')
+  if (typeof value.dataUrl !== 'string' || value.dataUrl.length > 32 * 1024) throw new Error('Invalid thumbnail size')
+  const image = artwork({ type: 'upload', ...value })
+  if (image.type !== 'upload' || image.width > 128 || image.height > 128) throw new Error('Invalid thumbnail dimensions')
+  return { dataUrl: image.dataUrl, width: image.width, height: image.height }
+}
 function point(raw: unknown): StudioPoint {
   const value = object(raw, ['x', 'y'], 'point')
   if (typeof value.x !== 'number' || !Number.isFinite(value.x) || value.x < -128 || value.x > 128 || typeof value.y !== 'number' || !Number.isFinite(value.y) || value.y < -128 || value.y > 128) throw new Error('Invalid light point')
@@ -74,7 +82,7 @@ export function bundledStudioSkins(): readonly StudioContent[] {
   return (Object.keys(VEHICLE_SKINS) as VehicleSkinId[]).map(id => ({ id, kind: 'vehicle-skin', label: VEHICLE_SKINS[id].label, rarity: 'Legendary', car: VEHICLE_SKINS[id].car, artwork: { type: 'bundled' } }))
 }
 type StudioIdentity = Pick<StudioContent, 'id' | 'kind' | 'label' | 'rarity' | 'car'>
-export type StudioSummary = StudioIdentity & Pick<StudioRecord, 'revision' | 'state' | 'updatedAt' | 'publishedAt'>
+export type StudioSummary = StudioIdentity & Pick<StudioRecord, 'revision' | 'state' | 'updatedAt' | 'publishedAt' | 'thumbnail'>
 function identity(value: Record<string, unknown>): StudioIdentity {
   if (typeof value.kind !== 'string' || !STUDIO_KINDS.some(kind => kind === value.kind)) throw new Error('Invalid kind')
   if (typeof value.rarity !== 'string' || !STUDIO_RARITIES.some(rarity => rarity === value.rarity)) throw new Error('Invalid rarity')
@@ -98,24 +106,28 @@ function validateContentFields(base: StudioIdentity, image: StudioArtwork, value
   const builtIn = bundledStudioSkins().some(skin => skin.id === base.id)
   if (builtIn !== (image.type === 'bundled')) throw new Error('Invalid bundled artwork')
   if (base.kind !== 'vehicle-skin' && value.lights !== undefined) throw new Error('Lights require a vehicle skin')
-  if (base.kind !== 'reaction' && (value.frames !== undefined || value.fps !== undefined)) throw new Error('Animation requires a reaction')
-  if (value.frames !== undefined && image.type === 'upload' && image.width % integer(value.frames, 1, MAX_FRAMES, 'frames') !== 0) throw new Error('Frame count must divide image width')
+  if (base.kind !== 'reaction' && (value.frames !== undefined || value.columns !== undefined || value.fps !== undefined)) throw new Error('Animation requires a reaction')
+  const frames = value.frames === undefined ? 1 : integer(value.frames, 1, MAX_FRAMES, 'frames')
+  const columns = value.columns === undefined ? frames : integer(value.columns, 1, frames, 'columns')
+  const rows = Math.ceil(frames / columns)
+  if (image.type === 'upload' && (image.width % columns !== 0 || image.height % rows !== 0)) throw new Error('Reaction grid must divide image dimensions')
 }
 export function decodeStudioContent(raw: unknown): StudioContent {
-  const value = object(raw, ['id', 'kind', 'label', 'rarity', 'car', 'artwork', 'lights', 'frames', 'fps'], 'content')
+  const value = object(raw, ['id', 'kind', 'label', 'rarity', 'car', 'artwork', 'lights', 'frames', 'columns', 'fps'], 'content')
   const base = identity(value)
   const image = artwork(value.artwork)
   validateContentFields(base, image, value)
   return { ...base, artwork: image,
     ...(value.lights === undefined ? {} : { lights: lightAnchors(value.lights) }),
     ...(value.frames === undefined ? {} : { frames: integer(value.frames, 1, MAX_FRAMES, 'frames') }),
+    ...(value.columns === undefined ? {} : { columns: integer(value.columns, 1, MAX_FRAMES, 'columns') }),
     ...(value.fps === undefined ? {} : { fps: integer(value.fps, 1, MAX_FPS, 'fps') }) }
 }
 export function decodeStudioSummary(raw: unknown): StudioSummary {
-  const value = object(raw, ['id', 'kind', 'label', 'rarity', 'car', 'revision', 'state', 'updatedAt', 'publishedAt'], 'summary')
-  return { ...identity(value), ...metadata(value) }
+  const value = object(raw, ['id', 'kind', 'label', 'rarity', 'car', 'revision', 'state', 'updatedAt', 'publishedAt', 'thumbnail'], 'summary')
+  return { ...identity(value), ...metadata(value), ...(value.thumbnail === undefined ? {} : { thumbnail: decodeStudioThumbnail(value.thumbnail) }) }
 }
 export function decodeStudioRecord(raw: unknown): StudioRecord {
-  const value = object(raw, ['content', 'revision', 'state', 'updatedAt', 'publishedAt'], 'record')
-  return { content: decodeStudioContent(value.content), ...metadata(value) }
+  const value = object(raw, ['content', 'revision', 'state', 'updatedAt', 'publishedAt', 'thumbnail'], 'record')
+  return { content: decodeStudioContent(value.content), ...metadata(value), ...(value.thumbnail === undefined ? {} : { thumbnail: decodeStudioThumbnail(value.thumbnail) }) }
 }

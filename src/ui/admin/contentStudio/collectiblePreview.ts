@@ -14,6 +14,22 @@ import { createUiSurface, element } from '@/ui/dom'
 import './collectiblePreview.css'
 
 const FULL_PERCENT = 100
+let animationId = 0
+
+function animateSprite(visual: HTMLElement, frames: number, columns: number, fps: number): void {
+  const rows = Math.ceil(frames / columns)
+  const name = `studio-sprite-${animationId++}`
+  const keyframes = Array.from({ length: frames }, (_, frame) => {
+    const x = columns > 1 ? (frame % columns) * FULL_PERCENT / (columns - 1) : 0
+    const y = rows > 1 ? Math.floor(frame / columns) * FULL_PERCENT / (rows - 1) : 0
+    return `${frame * FULL_PERCENT / frames}% { background-position: ${x}% ${y}%; }`
+  }).join('\n')
+  const style = element('style')
+  style.textContent = `@media (prefers-reduced-motion: no-preference) { @keyframes ${name} { ${keyframes} } .studio-collectible-preview .studio-uploaded-sprite.${name} { animation: ${name} ${frames / fps}s steps(1, end) infinite; } }`
+  visual.append(style)
+  visual.classList.add(name)
+  visual.style.backgroundSize = `${columns * FULL_PERCENT}% ${rows * FULL_PERCENT}%`
+}
 
 /** A purely presentational preview; it never creates or equips an award. */
 export function createStudioCollectiblePreview(content: StudioContent): HTMLElement {
@@ -25,23 +41,29 @@ export function createStudioCollectiblePreview(content: StudioContent): HTMLElem
     const reward: RewardReveal = content.kind === 'racer-card'
       ? { ...base, kind: 'card', award: { ...RACER_CARD_FEATURES[content.rarity].preview, car: content.car, week: PODIUM_CUP_START, revealed: false } }
       : { ...base, kind: 'avatar', outfitId: '', label: content.label }
-    const reveal = createRewardReveal(reward, () => {}, undefined, false, { fullscreen: false, neutral: false, ...(artwork ? { artworkOverride: artwork } : {}) })
-    root.append(reveal)
+    const renderReveal = (): void => {
+      const reveal = createRewardReveal(reward, renderReveal, undefined, false, { fullscreen: false, neutral: false, continueLabel: 'Replay reveal', ...(artwork ? { artworkOverride: artwork } : {}) })
+      const previous = root.querySelector('.racer-reveal')
+      if (previous) previous.replaceWith(reveal)
+      else root.append(reveal)
+    }
+    renderReveal()
     if (content.kind === 'avatar') root.append(createRacerPortrait(content.label, { car: content.car, rarity: content.rarity }, artwork))
   } else {
     const visual = content.kind === 'reaction' ? createRaceReaction('smile') : createTopperMarker(DEFAULT_PLAYER_IDENTITY)
     visual.setAttribute('role', 'img')
     visual.setAttribute('aria-label', content.label)
     visual.removeAttribute('aria-hidden')
-    if (artwork) {
+    if (artwork && content.artwork.type === 'upload') {
       visual.classList.add('studio-uploaded-sprite')
       visual.style.backgroundImage = `url("${artwork}")`
-      const frames = Math.max(1, content.frames ?? 1)
-      visual.style.backgroundSize = `${frames * FULL_PERCENT}% 100%`
       visual.style.backgroundPosition = '0% 0%'
-      visual.style.setProperty('--studio-frames', String(frames))
-      visual.style.setProperty('--studio-duration', `${frames / Math.max(1, content.fps ?? 1)}s`)
-      visual.style.setProperty('--studio-end', `${frames > 1 ? frames * FULL_PERCENT / (frames - 1) : 0}%`)
+      const frames = content.kind === 'reaction' ? Math.max(1, content.frames ?? 1) : 1
+      const columns = content.kind === 'reaction' ? (content.columns ?? frames) : 1
+      const rows = Math.ceil(frames / columns)
+      visual.style.aspectRatio = `${content.artwork.width / columns} / ${content.artwork.height / rows}`
+      visual.style.height = 'auto'
+      animateSprite(visual, frames, columns, Math.max(1, content.fps ?? 1))
     }
     root.append(visual, element('span', undefined, content.label))
   }

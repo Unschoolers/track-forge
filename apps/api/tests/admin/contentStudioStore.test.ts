@@ -59,3 +59,22 @@ it('rejects an upload containing only a PNG header before saving', async () => {
   await expect(saveStudio(content)).rejects.toMatchObject({ status: 400 })
   expect(db.writes).toBe(0)
 })
+it('backfills only missing thumbnails without changing a published revision', async () => {
+  const content = bundledStudioSkins()[0]
+  const saved = await saveStudio(content)
+  const published = await publishStudio(saved.content.id, saved.revision)
+  const thumbnail = { dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=', width: 2, height: 1 }
+  const result = await saveStudio(content, thumbnail)
+  expect(result).toEqual({ ...published, thumbnail })
+  expect(await readStudio(saved.content.id, saved.revision)).toEqual(result)
+  const writes = db.writes
+  expect(await saveStudio(content, thumbnail)).toEqual(result)
+  expect(db.writes).toBe(writes)
+})
+it('accepts a concurrent identical thumbnail backfill without losing the revision', async () => {
+  const content = bundledStudioSkins()[0]
+  const saved = await saveStudio(content)
+  const thumbnail = { dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=', width: 2, height: 1 }
+  db.race = true
+  expect(await saveStudio(content, thumbnail)).toEqual({ ...saved, thumbnail })
+})

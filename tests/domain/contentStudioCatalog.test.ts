@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { bundledStudioSkins, decodeStudioContent, decodeStudioRecord, decodeStudioSummary } from '../../src/domain/contentStudio/catalog.js'
 
@@ -27,6 +28,14 @@ describe('studio catalog codec', () => {
     expect(() => decodeStudioContent({ ...content, frames: 1 })).toThrow()
     expect(() => decodeStudioContent({ ...content, kind: 'reaction', id: 'reaction', frames: 3 })).toThrow()
     expect(() => decodeStudioContent({ ...content, kind: 'avatar', id: 'avatar', lights: { headlights: [], taillights: [] } })).toThrow()
+  })
+  it('validates existing reaction grids and legacy strips', () => {
+    const bytes = readFileSync('src/assets/ui/reactions/seriously.webp')
+    const reaction = { ...content, id: 'reaction', kind: 'reaction', artwork: { type: 'upload', dataUrl: `data:image/webp;base64,${bytes.toString('base64')}`, width: 288, height: 288 } }
+    expect(decodeStudioContent({ ...reaction, frames: 9, columns: 3, fps: 8 }).columns).toBe(3)
+    expect(decodeStudioContent({ ...reaction, frames: 9 }).columns).toBeUndefined()
+    expect(() => decodeStudioContent({ ...reaction, frames: 9, columns: 5 })).toThrow()
+    expect(() => decodeStudioContent({ ...reaction, frames: 9, columns: 10 })).toThrow()
   })
   it('seeds existing skins and protects their identity and artwork', () => {
     const skins = bundledStudioSkins()
