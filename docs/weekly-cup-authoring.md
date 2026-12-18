@@ -135,7 +135,7 @@ The existing current/next manifest chain is the proof of initialization; there i
 ### Draft practice controls
 Open Championship → Cup testing and select the saved private draft. No ID entry is required. The game downloads the three exact frozen courses and saves a receipt after all rounds. Individual track exports remain available under optional exports, but do not record practice; no multi-download practice-set button is needed. Checking publication readiness also updates the draft's practice status.
 
-The Legendary card is the sole alternate-pose Weekly Cup racer reward and unlocks the matching account avatar. Top three finishers receive it automatically; legacy podium-racer ownership and equipment resolve to the Legendary entitlement. Historical manifest reward IDs remain unchanged for revision compatibility. The optional vehicle-body skin remains independent.
+For the default featured vehicle racer, the Legendary card is the sole alternate-pose Weekly Cup racer reward and unlocks the matching account avatar. Top three finishers receive it automatically; legacy podium-racer ownership and equipment resolve to the Legendary entitlement. Historical manifest reward IDs remain unchanged for revision compatibility. The optional vehicle-body skin remains independent.
 
 ## Cup Studio redesign (phased)
 
@@ -173,3 +173,7 @@ The completed-practice certificate matcher accepts one exact forward-compatible 
 ### Published reward corrections
 
 Before a scheduled dedicated-storage Cup starts (and outside the five-minute start buffer), the owner can edit its optional featured-car podium skin in Race Control. Add, remove or change the rank using the registered skin catalog. The request confirms the observed reward and exact revision; the server rejects stale edits, active/closed Cups and concurrent gate changes. The selected manifest persists `rewardOverride` metadata (explicit null removes the originally configured skin). Race setup, certified snapshot/hash, practice certificates, race-proof identities and ordinary racer-card awards remain unchanged. Settlement, gifting eligibility and player presentation consume the effective skin rather than modifying the snapshot. There is no direct grant or migration. Future drafts still use the existing optional reward field. Older game clients may show the original cosmetic reward until upgraded; race proof compatibility remains independent of presentation.
+
+## Optional racer assignment in Cup Studio
+
+**Choose rewards** defaults to the original featured vehicle racer. An owner can select a published racer revision independently of the car or optional podium skin. A single selection supplies the placement cards and linked portrait. Common provides the artwork for any tier without an override. Review the exact racer before confirming publication. Draft identity includes this choice. The private manifest carries the assignment separately from the competitive configuration, so a future reward edit leaves course proofs intact. Existing awards, bundled Cups and player-facing race snapshots retain their original behavior. See [Content Studio](content-studio.md#racer-rewards) for release timing and compatible-client requirements.

@@ -1,3 +1,7 @@
+import { populateRacerChoices } from './contentStudio/racerChoices'
+import { createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
+import { cardAsset, decodeRacerRef, racerRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
+import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
 import { VERIFIED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
@@ -21,7 +25,7 @@ import './cupDraft.css'
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
 interface Summary {
   id: string
-  definition: { title: string; date: string; id: string; car: string; roundSettings?: readonly CupRoundSettings[]; extraReward?: { skinId: string; topRank: number } }
+  definition: { title: string; date: string; id: string; car: string; roundSettings?: readonly CupRoundSettings[]; racerReward?: RacerRef; extraReward?: { skinId: string; topRank: number } }
   tracks: { name: string; revision: string }[]
 }
 export function decodeCupSummary(value: unknown): Summary {
@@ -33,7 +37,8 @@ export function decodeCupSummary(value: unknown): Summary {
       !Array.isArray(row.tracks) || row.tracks.length < 1 || row.tracks.length > MAX_CUP_ROUNDS ||
       (row.definition.roundSettings === undefined ? row.tracks.length !== 3 : !decodeCupRoundSettings(row.definition.roundSettings, row.tracks.length)) ||
       row.tracks.some(track => typeof track?.name !== 'string' || typeof track?.revision !== 'string')) throw new Error('Invalid draft response.')
-  return { id: row.id, definition: row.definition, tracks: row.tracks }
+  const racerReward = row.definition.racerReward === undefined ? undefined : decodeRacerRef(row.definition.racerReward ?? null)
+  return { id: row.id, definition: { ...row.definition, ...(racerReward ? { racerReward } : {}) }, tracks: row.tracks }
 }
 function field(label: string, control: HTMLElement) {
   const wrapper = element('label', 'admin-announcement-field', label)
@@ -52,7 +57,7 @@ function draftDetails(row: Summary) {
     element('p', 'admin-cup-private-badge', 'PRIVATE DRAFT'),
     element('p', 'admin-muted', `${row.definition.car} · ${row.definition.date} · 00:00 UTC`),
     element('p', '', `Local start: ${date.toLocaleString()}`),
-    element('p', '', `Standard ranked racer cards · Top 3 Legendary${row.definition.extraReward ? ` · Top ${row.definition.extraReward.topRank}: ${row.definition.extraReward.skinId}` : ''}`))
+    element('p', '', `${row.definition.racerReward ? `${row.definition.racerReward.label} racer cards` : 'Standard ranked racer cards · Top 3 Legendary'}${row.definition.extraReward ? ` · Top ${row.definition.extraReward.topRank}: ${row.definition.extraReward.skinId}` : ''}`))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
     const item = element('li')
@@ -83,7 +88,8 @@ type CupDraftContext = {
   recoveryRequest: Request | undefined
 }
 
-export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request, recoveryRequest?: Request) {
+export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request, options: { recoveryRequest?: Request; racerClient?: Pick<RacerClient, 'listRacers' | 'readAsset'> } = {}) {
+  const { recoveryRequest, racerClient } = options
   const panel = element('div', 'admin-list admin-cup-studio')
   const status = element('p', 'admin-status')
   status.setAttribute('role', 'status')
@@ -93,7 +99,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   const state: CupDraftState = { busy: false, prepared: undefined }
   const composer = createCupDraftComposer(state, status, review, {
     validate: () => validateCupDraft(context), save: () => saveCupDraft(context),
-  }, request)
+  }, { request, ...(racerClient ? { racerClient } : {}) })
   const { form, title, car, date, lineup, resetReview, wizard } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   historySection.append(element('h2', '', 'Draft schedule'), history)
@@ -107,7 +113,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     wizard.show(0, false)
     navigation.element.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }, body => applyCupPublication(context, body), advanceRequest) : undefined
+  }, body => applyCupPublication(context, body), { ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
   const create = element('div', 'admin-cup-view')
   create.append(draftArtwork(title, car), form)
   const views = [create, ...(calendar ? [calendar.element] : []), historySection]
@@ -139,7 +145,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.length - 1 : calendar ? 1 : 0)
   }
   return { element: panel, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
-    refresh: async () => { await Promise.all([run(load), calendar?.refresh()]) } }
+    refresh: async () => { await Promise.all([run(load), calendar?.refresh(), composer.loadRacers()]) } }
 }
 
 function createCupStudioNavigation(views: readonly HTMLElement[], labels: readonly string[], initial: number) {
@@ -199,7 +205,60 @@ function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>) 
   return { includedRewards, legendaryPreview, extraRewardHelp, updateSkins }
 }
 
-function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }, request: Request) {
+function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'readAsset'> | undefined, includedRewards: HTMLElement, legendaryPreview: HTMLImageElement, resetReview: () => void) {
+  const racer = element('select', 'admin-announcement-input')
+  racer.setAttribute('aria-label', 'Racer reward')
+  populateRacerChoices(racer, [])
+  const racerStatus = element('p', 'admin-muted')
+  racerStatus.classList.add('admin-cup-racer-status')
+  const racerPreview = createUiSurface('div', 'admin-cup-racer-preview', 'dense')
+  racerPreview.hidden = true
+  let racers: readonly RacerRecord[] = []
+  let previewGeneration = 0
+  async function updateRacerPreview() {
+    const token = ++previewGeneration
+    racerPreview.hidden = true
+    const selected = selectedRacer()
+    includedRewards.hidden = legendaryPreview.hidden = Boolean(selected)
+    if (!selected || !racerClient) { racerStatus.textContent = ''; return }
+    const asset = cardAsset(selected.definition, 'Common')
+    if (!asset) { racerStatus.textContent = 'Common card unavailable.'; return }
+    racerStatus.textContent = 'Loading Common card…'
+    try {
+      const [record, portrait] = await Promise.all([racerClient.readAsset(asset), loadRacerPortrait(racerClient, selected.definition.avatar)])
+      if (token !== previewGeneration) return
+      if (record.content.kind !== 'racer-card' || record.content.artwork.type !== 'upload') throw new Error('Published Common card artwork unavailable.')
+      const card = createRacerEditorPreview(record, 'Common')
+      const art = card.querySelector('img')
+      if (art) art.alt = `${selected.definition.label} Common racer card`
+      const identity = element('div')
+      const avatar = element('img')
+      avatar.src = portrait
+      avatar.alt = `${selected.definition.label} avatar`
+      identity.append(avatar, element('strong', '', selected.definition.label), element('small', '', 'Card + avatar'), element('small', 'admin-muted', 'Top 3 earn Legendary'))
+      racerPreview.replaceChildren(card, identity)
+      racerPreview.hidden = false
+      racerStatus.textContent = ''
+    } catch (error) { if (token === previewGeneration) racerStatus.textContent = error instanceof Error ? error.message : 'Could not load racer card.' }
+  }
+  async function loadRacers() {
+    if (!racerClient) return
+    try {
+      const items = await racerClient.listRacers()
+      const selected = racer.value
+      racers = populateRacerChoices(racer, items)
+      racer.value = selected
+      if (selected && racer.value !== selected) { racer.value = ''; resetReview(); racerStatus.textContent = 'Previously selected racer is no longer available.' }
+      else await updateRacerPreview()
+    } catch (error) { racerStatus.textContent = error instanceof Error ? error.message : 'Could not load racers.' }
+  }
+  function selectedRacer() { return racers.find(item => `${item.definition.id}:${item.revision}` === racer.value) }
+  racer.addEventListener('change', () => { void updateRacerPreview() })
+  return { racer, racerStatus, racerPreview, loadRacers, selectedRacer }
+}
+
+function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }, dependencies: { request: Request; racerClient?: Pick<RacerClient, 'listRacers' | 'readAsset'> }) {
+  const { request, racerClient } = dependencies
   const fields = createCupDraftFields()
   const { form, title, eventId, date, car, skin, rank } = fields
   const { includedRewards, legendaryPreview, extraRewardHelp, updateSkins } = createCupDraftRewards(fields)
@@ -209,7 +268,8 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
     review.replaceChildren()
     save.hidden = true
   }
-  const controls = [title, eventId, date, car, skin, rank]
+  const { racer, racerStatus, racerPreview, loadRacers, selectedRacer } = createRacerSelection(racerClient, includedRewards, legendaryPreview, resetReview)
+  const controls = [title, eventId, date, car, skin, rank, racer]
   const preview = button('Validate and review', 'admin-cup-preview', () => { void actions.validate() }, 'tf-menu-action')
   const save = button('Confirm & save private draft', 'admin-cup-save', () => { void actions.save() }, 'tf-menu-action tf-menu-action--primary')
   save.hidden = true
@@ -237,13 +297,13 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
     { title: 'Build the lineup', description: 'Choose the circuits in the order players will race them.',
       content: [lineup.root], validate: lineup.validate },
-    { title: 'Choose rewards', description: 'Racer cards are included. Add an optional featured-car skin.',
-      content: [includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
+    { title: 'Choose rewards', description: 'Pick a racer to award their card and avatar together.',
+      content: [field('Racer reward', racer), racerStatus, racerPreview, includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
     { title: 'Review your Cup', description: 'Validate the exact lineup and save a private draft. Practice and publication remain separate.',
       content: [preview, review, save] },
   ])
   form.append(wizard.root)
-  return { ...fields, controls, preview, save, resetReview, resetEventId, lineup, wizard }
+  return { ...fields, controls, preview, save, resetReview, resetEventId, lineup, wizard, racer, loadRacers, selectedRacer }
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
@@ -259,6 +319,7 @@ function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, hi
 
 function applyCupPublication(context: CupDraftContext, body: Record<string, unknown>): void {
   const { request, current, status, run, load, refreshCalendar } = context
+  if (body.action === 'edit-racer-reward') { void editPublishedRacer(context, body); return }
   if (body.action === 'edit-podium-reward') { void editPublishedReward(context, body); return }
   if (body.action === 'rename-published') { void renamePublishedCup(context, body); return }
   void run(async () => {
@@ -274,6 +335,20 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
     confirmStatus(status, body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
       body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.')
     await Promise.all([load(), refreshCalendar()])
+  })
+}
+
+async function editPublishedRacer(context: CupDraftContext, body: Record<string, unknown>): Promise<void> {
+  const { request, current, status, run, refreshCalendar } = context
+  await run(async () => {
+    try {
+      const result = await request(body)
+      if (!current()) return
+      if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
+          !('week' in result) || result.week !== body.week || !('racerReward' in result) ||
+          JSON.stringify(result.racerReward) !== JSON.stringify(body.racerReward)) throw new Error('Racer update could not be verified.')
+      confirmStatus(status, 'Cup racer reward updated.')
+    } finally { if (current()) await refreshCalendar() }
   })
 }
 
@@ -332,6 +407,10 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
     car.value = source.definition.car
     car.dispatchEvent(new Event('change'))
     title.dispatchEvent(new Event('input'))
+    composer.racer.value = source.definition.racerReward ? `${source.definition.racerReward.id}:${source.definition.racerReward.revision}` : ''
+    if (source.definition.racerReward && (!composer.selectedRacer() || composer.selectedRacer()?.revision !== source.definition.racerReward.revision))
+      throw new Error('The draft racer revision is unavailable. Select another racer.')
+    composer.racer.dispatchEvent(new Event('change'))
     const extra = source.definition.extraReward
     if (extra && [...skin.options].some(item => item.value === extra.skinId)) {
       skin.value = extra.skinId
@@ -352,10 +431,12 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
   status.textContent = ''
   await run(async () => {
     const rounds = await lineup.read()
-    const draft = { title: title.value, eventId: eventId.value, date: date.value, car: car.value, scoring: VERIFIED_CUP_SCORING, ...rounds,
+    const selectedRacer = composer.selectedRacer()
+    const draft = { ...(selectedRacer ? { racerReward: racerRef(selectedRacer) } : {}), title: title.value, eventId: eventId.value, date: date.value, car: car.value, scoring: VERIFIED_CUP_SCORING, ...rounds,
       ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
     const row = decodeCupSummary(await request({ action: 'preview', draft }))
     if (!current()) return
+    if (JSON.stringify(row.definition.racerReward ?? null) !== JSON.stringify(selectedRacer ? racerRef(selectedRacer) : null)) throw new Error('The racer reward could not be verified.')
     state.prepared = { row, draft }
     review.replaceChildren(draftDetails(row), element('p', 'admin-muted', 'Track readiness validated. Actual test races have not been completed.'))
     save.hidden = false
@@ -458,7 +539,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
     preflight.replaceChildren()
     const value = await request({ action: 'publication-preview', id: row.id })
     if (current()) {
-      const result = publicationPreview(value, row.id, body => applyCupPublication(context, body))
+      const result = publicationPreview(value, row.id, body => applyCupPublication(context, body), row.definition.racerReward ?? null)
       preflight.replaceChildren(result)
       readiness.textContent = `${row.tracks.length} frozen exports validated · certification: see preflight below`
     }

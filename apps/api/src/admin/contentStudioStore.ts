@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { hash, stable } from './contentHash.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { getConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -7,12 +7,6 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { decodeStudioContent, decodeStudioThumbnail, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioRecord } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-content-studio-v1'
-const hash = (value: string) => createHash('sha256').update(value).digest('hex')
-const stable = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
-  if (value && typeof value === 'object') return `{${Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${JSON.stringify(k)}:${stable(v)}`).join(',')}}`
-  return JSON.stringify(value)
-}
 const address = (id: string, revision: string) => `${hash(id)}-${revision}`
 const validRevision = (revision: unknown): revision is string => typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)
 const container = () => cosmosContainer(getConfig(), 'inbox')

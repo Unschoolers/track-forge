@@ -1,3 +1,4 @@
+import { racerCardKey } from '@/presentation/racerArtwork'
 import { attachCollectionStats } from '@/ui/components/collectionStats'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
@@ -19,7 +20,7 @@ const SWIPE_DISTANCE = 48
 
 function ownedCard(snapshot: QuestSnapshot | undefined, award: RacerCardAward): boolean {
   return Boolean(snapshot?.ownedOutfits?.includes(awardOutfit(award)) &&
-    snapshot.racerCards?.some(card => card.week === award.week && awardOutfit(card) === awardOutfit(award)))
+    snapshot.racerCards?.some(card => card.week === award.week && racerCardKey(card) === racerCardKey(award)))
 }
 
 /** Inspect one best revealed receipt per collectible, including other car colors. */
@@ -27,7 +28,7 @@ function revealedCollection(snapshot: QuestSnapshot | undefined): RacerCardAward
   const best = new Map<string, RacerCardAward>()
   for (const award of snapshot?.racerCards ?? []) {
     if (!award.revealed || !ownedCard(snapshot, award)) continue
-    const id = awardOutfit(award)
+    const id = racerCardKey(award)
     const previous = best.get(id)
     if (!previous || award.rank < previous.rank || (award.rank === previous.rank && award.week > previous.week)) best.set(id, award)
   }
@@ -75,7 +76,7 @@ export function createGarageCardViewer(initial: RacerCardAward, actions: CardVie
 
   function move(direction: number): void {
     const collection = revealedCollection(actions.snapshot())
-    const index = collection.findIndex(card => awardOutfit(card) === awardOutfit(current))
+    const index = collection.findIndex(card => racerCardKey(card) === racerCardKey(current))
     const next = index >= 0 ? collection[index + direction] : undefined
     if (!next) return
     current = next
@@ -86,7 +87,7 @@ export function createGarageCardViewer(initial: RacerCardAward, actions: CardVie
   function navigation(): HTMLElement | undefined {
     if (!current.revealed) return undefined
     const cards = revealedCollection(actions.snapshot())
-    const index = cards.findIndex(card => awardOutfit(card) === awardOutfit(current))
+    const index = cards.findIndex(card => racerCardKey(card) === racerCardKey(current))
     if (cards.length < 2 || index < 0) return undefined
     const rail = createUiSurface('nav', 'garage-card-viewer-navigation', 'dense')
     rail.setAttribute('aria-label', 'Browse owned racer cards')

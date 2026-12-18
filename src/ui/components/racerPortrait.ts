@@ -1,6 +1,6 @@
 import { decodeProfileAvatar, type ProfileAvatar } from '@/domain/progression/profileAvatars'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
-import { racerPortrait } from '@/presentation/racerArtwork'
+import { racerPortrait, racerRewardPortrait } from '@/presentation/racerArtwork'
 import { element } from '@/ui/dom'
 
 export function createRacerPortrait(name: string, picture?: ProfileAvatar, artworkOverride?: string): HTMLElement {
@@ -8,7 +8,7 @@ export function createRacerPortrait(name: string, picture?: ProfileAvatar, artwo
   const avatar = element('span', 'racer-portrait cup-leaderboard-avatar', initial)
   avatar.setAttribute('aria-hidden', 'true')
   const valid = decodeProfileAvatar(picture)
-  const src = valid && ('starterId' in valid ? starterAvatarArtwork(valid.starterId) : racerPortrait(valid.car, valid.rarity))
+  const src = valid && ('starterId' in valid ? starterAvatarArtwork(valid.starterId) : (valid.racerReward ? racerRewardPortrait(valid.racerReward) : racerPortrait(valid.car, valid.rarity)))
   if (valid && src) {
     const image = element('img', 'racer-portrait-image cup-leaderboard-portrait')
     image.alt = ''

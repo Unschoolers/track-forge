@@ -270,3 +270,21 @@ it('opens on the schedule when a calendar is available and keeps creation one ta
   panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-view-0"]')?.click()
   expect(panel.querySelector('[aria-pressed="true"]')?.textContent).toBe('Create Cup')
 })
+
+it('offers published racers independently of the vehicle and previews the Common card', async () => {
+  const revision = 'a'.repeat(64)
+  const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'nova-card', revision } } }, revision, state: 'published' as const, updatedAt: 1 }
+  const older = { ...racer, revision: 'b'.repeat(64), updatedAt: 0 }
+  const client = { listRacers: vi.fn().mockResolvedValue([older, racer, { ...racer, definition: { ...racer.definition, id: 'draft' }, state: 'draft' }]),
+    readAsset: vi.fn().mockResolvedValue({ state: 'draft', content: { kind: 'racer-card', car: 'blue', rarity: 'Common', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AA==' } } }) }
+  const panel = createCupDraftPanel(vi.fn().mockResolvedValue({ items: [] }), () => true, undefined, undefined, { racerClient: client })
+  await panel.refresh()
+  const select = [...panel.element.querySelectorAll('select')].find(item => [...item.options].some(option => option.value === `nova:${revision}`))
+  if (!select) throw new Error('Missing racer selector')
+  expect([...select.options].map(option => option.value)).toEqual(['', `nova:${revision}`, `nova:${older.revision}`])
+  select.value = `nova:${revision}`
+  select.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(panel.element.querySelector<HTMLImageElement>('img[alt="Nova Common racer card"]')?.hidden).toBe(false))
+  expect(client.readAsset).toHaveBeenCalledWith(racer.definition.cards.Common)
+  expect(panel.element.querySelector('img[alt="Nova avatar"]')?.getAttribute('src')).toBeTruthy()
+})

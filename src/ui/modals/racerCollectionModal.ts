@@ -1,3 +1,4 @@
+import { outfitCar } from '@/domain/progression/outfits'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { CarId } from '@/domain/model'
 import { awardOutfit } from '@/domain/progression/racerCards'
@@ -62,7 +63,7 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
           viewer = createGarageCardViewer(award, {
             snapshot: () => snapshot,
             canEquip: card => canDisplay(awardOutfit(card)),
-            equip: card => actions.outfit?.(card.car, awardOutfit(card), card.revealed ? undefined : card.week),
+            equip: card => actions.outfit?.(outfitCar(awardOutfit(card)) ?? card.car, awardOutfit(card), card.revealed ? undefined : card.week),
             acknowledge: card => actions.revealCard?.(card.week), close, displayLabel: 'Display at home', neutral: true,
           })
           content.hidden = true

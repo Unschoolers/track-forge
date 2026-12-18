@@ -4,7 +4,7 @@ import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { createCupRepository } from './cupPartitionRepository.js'
-import { partitionSelection, requirePartitionGate } from './cupPartitionParticipant.js'
+import { partitionSelectionWithReward, requirePartitionGate } from './cupPartitionParticipant.js'
 import { completionId, type CompletionIntent } from './cupCompletionIntent.js'
 import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
 import type { StoredScore } from './cupVerifiedScoreRetirement.js'
@@ -20,20 +20,20 @@ import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
 async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
   const repository = createCupRepository(config, ref.week)
   const gate = await requirePartitionGate(repository, ref.week)
-  const selection = await partitionSelection(repository, gate)
+  const { configuration: selection, racerReward } = await partitionSelectionWithReward(repository, gate)
   if (!isVerifiedCup(selection.snapshot)) throw new Error('Invalid Cup reward selection.')
   const id = completionId(ref)
   const intent = (await repository.read<CompletionIntent>(id, gate.sessionToken))?.document
   if (intent && (intent.id !== id || intent.kind !== 'cup-completion-intent' || intent.ttl !== -1 ||
       intent.userId !== ref.userId || intent.week !== ref.week || intent.revision !== selection.revision ||
       !isDigest(intent.projectionId))) throw new Error('Invalid Cup completion entitlement.')
-  return { repository, gate, selection, intent }
+  return { repository, gate, selection, intent, racerReward }
 }
 
 /** Frozen gate and score read share the gate's session token. A withdrawn
  * rank can settle; an erased rank and an unfinished attempt cannot. */
 export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
-  const { repository, gate, selection, intent } = await rewardEvidence(config, ref)
+  const { repository, gate, selection, intent, racerReward } = await rewardEvidence(config, ref)
   const finalization = gate.document.state.finalization
   if (!finalization || finalization.frozenTimes === undefined ||
       now < gate.document.effectiveWindow.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new CupFinalizingError()
@@ -44,11 +44,11 @@ export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAt
   if (!score || score.kind === UNRANKED_CUP_RETIREMENT || score.erased) return null
   if (!intent) throw new Error('Missing Cup completion entitlement.')
   const timeMs = placementTime(score, address, ref, selection)
-  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes }
+  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes, racerReward }
 }
 
 function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAttemptRef,
-  selection: Awaited<ReturnType<typeof partitionSelection>>): number {
+  selection: Awaited<ReturnType<typeof partitionSelectionWithReward>>['configuration']): number {
   if (score.id !== address.id || score.leaderboardId !== address.leaderboardId ||
       (score.kind !== 'casual-cup-best' && score.kind !== WITHDRAWN_CUP_RANK) ||
       (score.kind === 'casual-cup-best' && (score.userId !== ref.userId || score.revision !== selection.revision)) ||

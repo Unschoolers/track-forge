@@ -151,7 +151,7 @@ it('reviews the actual next Cup and confirms exactly its revisions before advanc
   const advance = vi.fn(async (body?: Record<string, unknown>) => body ? plan : preview)
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy, slots: initial.slots.map((slot, i) =>
-    i === 1 ? { ...slot, admission: 'open' as const } : slot) }), () => true, vi.fn(), vi.fn(), advance)
+    i === 1 ? { ...slot, admission: 'open' as const } : slot) }), () => true, vi.fn(), vi.fn(), { advance })
   document.body.append(panel.element)
   try {
     await panel.refresh()
@@ -199,7 +199,7 @@ it('offers the already advanced active Cup a new end date without another cancel
   try {
     const panel = createCupCalendarPanel(async () => ({ ...initial, endEditAvailable: true, endEditPolicy: releasePolicy,
       slots: [{ admission: 'locked', configuration: { ...active, effectiveWindow: { startsAt: start, endsAt: active.snapshot.endsAt } } },
-        { ...next, admission: 'open', configuration: { ...next.configuration, source: 'published' } }, ...initial.slots.slice(2)] }), () => true, vi.fn(), vi.fn(), request)
+        { ...next, admission: 'open', configuration: { ...next.configuration, source: 'published' } }, ...initial.slots.slice(2)] }), () => true, vi.fn(), vi.fn(), { advance: request })
     await panel.refresh()
     const save = requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-end"]'))
     expect(save.disabled).toBe(false)
@@ -215,7 +215,7 @@ it('marks unpublished forecasts without exposing automatic initialization, renam
   const select = vi.fn(), mutate = vi.fn(), advance = vi.fn()
   const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy: { github: '4060.1', play: null },
     slots: initial.slots.map((slot, index) => index ? { ...slot, admission: 'unpublished' as const } : slot) }),
-    () => true, select, mutate, advance)
+    () => true, select, mutate, { advance })
   await panel.refresh()
   const next = requireFixture(panel.element.querySelectorAll('.admin-calendar-slot')[1])
   expect(next.textContent).toContain('Awaiting publication')
@@ -249,5 +249,26 @@ it('edits a scheduled prize only after confirmation and preserves the revision',
     save.click()
     expect(mutate).toHaveBeenCalledWith({ action: 'edit-podium-reward', week: snapshot.week, revision: configuration.revision,
       expectedReward: null, reward: { skinId: 'green:monster-truck', topRank: 3 }, confirmed: true })
+  } finally { confirm.mockRestore() }
+})
+
+it('edits the racer only for an eligible future Cup with a confirmed revision', async () => {
+  const initial = calendar(), revision = 'b'.repeat(64)
+  const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'card', revision } } }, revision, state: 'published' as const, updatedAt: 1 }
+  const request = async () => ({ ...initial, slots: initial.slots.map((slot, index) => index === 1 ? { ...slot, admission: 'open' as const, racerEditAvailable: true, racerReward: { id: 'other', label: 'Other', revision, avatar: { car: 'red' as const, rarity: 'Common' as const } } } : slot) })
+  const apply = vi.fn()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = createCupCalendarPanel(request, () => true, vi.fn(), apply, { racerClient: { listRacers: async () => [racer] } })
+    await panel.refresh()
+    expect(panel.element.textContent).toContain('Other racer cards')
+    const select = panel.element.querySelector<HTMLSelectElement>('[aria-label="Scheduled racer reward"]')
+    if (!select) throw new Error('Missing racer selector')
+    await vi.waitFor(() => expect(select.options).toHaveLength(3))
+    select.value = `nova:${revision}`
+    select.dispatchEvent(new Event('change'))
+    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-racer"]')?.click()
+    expect(apply).toHaveBeenCalledWith({ action: 'edit-racer-reward', week: week + 7, revision: 'a'.repeat(64), confirmed: true, expectedRacer: { id: 'other', label: 'Other', revision, avatar: { car: 'red', rarity: 'Common' } },
+      racerReward: { id: 'nova', label: 'Nova', avatar: racer.definition.avatar, revision } })
   } finally { confirm.mockRestore() }
 })

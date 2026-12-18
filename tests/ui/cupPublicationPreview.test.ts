@@ -75,3 +75,17 @@ it('explains storage incompatibility and does not offer publication', () => {
   expect(panel.querySelector('[data-action="admin-cup-publish"]')).toBeNull()
   expect(() => publicationPreview({ ...blocked, publicationAvailable: true }, id)).toThrow('Invalid publication preview.')
 })
+
+it('shows and confirms the exact custom racer and rejects a mismatched preview', () => {
+  const racer = { id: 'nova', label: 'Nova', revision: 'd'.repeat(64), avatar: { car: 'blue' as const, rarity: 'Common' as const } }
+  const ready = { ...response, racerReward: racer, target: { status: 'future' }, publicationAvailable: true,
+    certification, releasePolicy: { github: '4031.1', play: '1250600' } }
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const panel = publicationPreview(ready, id, vi.fn(), racer)
+    expect(panel.textContent).toContain('Racer reward: Nova')
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-publish"]')?.click()
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Racer reward: Nova'))
+    expect(() => publicationPreview({ ...ready, racerReward: undefined }, id, vi.fn(), racer)).toThrow('could not be verified')
+  } finally { confirm.mockRestore() }
+})

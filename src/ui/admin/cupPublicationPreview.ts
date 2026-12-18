@@ -1,3 +1,4 @@
+import { decodeRacerRef, type RacerRef } from '@/domain/contentStudio/racers'
 import { decodeWeeklyCupConfiguration, isVerifiedCup } from '@/domain/race/weeklyCupConfiguration'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
@@ -95,15 +96,18 @@ function decodePreview(value: unknown, draftId: string) {
   const storageBlocker = typeof value.storageBlocker === 'string' ? value.storageBlocker : undefined
   if (value.publicationAvailable && (!policy || !certification.complete || !target.eligible || !storageReady))
     throw new Error('Invalid publication preview.')
-  return { configuration, ...target, policy, practice, certification, storageReady, storageBlocker, available: value.publicationAvailable }
+  const racerReward = value.racerReward === undefined ? undefined : decodeRacerRef(value.racerReward)
+  return { racerReward, configuration, ...target, policy, practice, certification, storageReady, storageBlocker, available: value.publicationAvailable }
 }
 
-export function publicationPreview(value: unknown, draftId: string, publish?: Publish): HTMLElement {
-  const { configuration, status, expectedRevision, policy, practice, certification, storageReady, storageBlocker, available } = decodePreview(value, draftId)
+export function publicationPreview(value: unknown, draftId: string, publish?: Publish, expectedRacer?: RacerRef | null): HTMLElement {
+  const { racerReward, configuration, status, expectedRevision, policy, practice, certification, storageReady, storageBlocker, available } = decodePreview(value, draftId)
+  if (expectedRacer !== undefined && JSON.stringify(racerReward ?? null) !== JSON.stringify(expectedRacer ? decodeRacerRef(expectedRacer) : null)) throw new Error('Publication racer reward could not be verified.')
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   panel.append(element('h3', '', 'Publication preflight'),
     element('p', 'admin-muted', isVerifiedCup(configuration.snapshot) ? 'Scoring: server-verified control tapes' : 'Scoring: legacy client result'),
     element('p', '', targetLabels[status]),
+    element('p', '', racerReward ? `Racer reward: ${racerReward.label} · ${racerReward.revision.slice(0, 12)}` : 'Racer reward: featured vehicle racer'),
     element('p', 'admin-muted', `Validated configuration revision: ${configuration.revision.slice(0, 12)}`),
     element('p', 'admin-muted', practice ? 'Legacy practice recorded (not server-certified).' : 'Legacy practice not recorded.'))
   appendCertification(panel, certification)
@@ -113,7 +117,7 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
   if (available && policy && publish) {
     const label = status === 'replaceable' ? 'Replace Cup' : 'Publish scheduled Cup'
     panel.append(button(label, 'admin-cup-publish', () => {
-      if (confirmCupRelease(policy, `${label}: ${configuration.snapshot.title}?`))
+      if (confirmCupRelease(policy, `${label}: ${configuration.snapshot.title}? Racer reward: ${racerReward?.label ?? "featured vehicle racer"}.`))
         publish({ action: 'publish', id: draftId, confirmed: draftId, revision: configuration.revision, expectedRevision,
           releasePolicy: policy, releaseVerified: true })
     }, 'tf-menu-action tf-menu-action--primary'))

@@ -3,7 +3,7 @@ import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { cardRewardReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { weeklyCup } from '@/domain/race/cupLeaderboard'
 import { CAR_SPECS } from '@/domain/config'
-import { racerArtwork } from '@/presentation/racerArtwork'
+import { racerArtwork, racerRewardArtwork, setRacerImage } from '@/presentation/racerArtwork'
 import { element, createUiSurface } from '@/ui/dom'
 import { applyRacerTint } from './racerTint'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -90,7 +90,9 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
 
   function renderArt(): void {
     card.dataset.rarity = rarity
-    art.src = preview && typeof display !== 'boolean' && display.artworkOverride ? display.artworkOverride : racerArtwork(car, rarity)
+    const fallback = racerArtwork(car, rarity)
+    const src = preview && typeof display !== 'boolean' && display.artworkOverride ? display.artworkOverride : reward.kind === 'card' && reward.award.racerReward ? racerRewardArtwork(reward.award.racerReward, rarity) : fallback
+    setRacerImage(art, src, fallback)
     if (collected) applyRacerTint(art, card)
     caption.textContent = rarity
     badge.textContent = reward.kind === 'card' ? (preview ? 'Example #' : 'World #') + reward.award.rank : 'Avatar'

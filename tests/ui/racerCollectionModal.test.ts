@@ -102,4 +102,24 @@ describe('racer collection', () => {
     expect(modal.querySelector('.garage-card-viewer')).toBeNull()
   })
 
+  it('groups results across cars, separates revisions, and equips the outfit owner', () => {
+    const ref = { id: 'night-racer', revision: 'a'.repeat(64), label: 'Night Racer', avatar: { id: 'portrait', revision: 'b'.repeat(64) } }
+    const first = { week: PODIUM_CUP_START, car: 'red' as const, rank: 1, entrants: 100, revealed: true, racerReward: ref }
+    const second = { ...first, week: PODIUM_CUP_START + 7, car: 'green' as const }
+    const newer = { ...first, week: PODIUM_CUP_START + 14, racerReward: { ...ref, revision: 'c'.repeat(64) } }
+    const hidden = { ...first, week: PODIUM_CUP_START + 21, revealed: false, racerReward: { ...ref, revision: 'd'.repeat(64) } }
+    const outfit = vi.fn()
+    const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [awardOutfit(first)], racerCards: [first, second, newer, hidden], equippedOutfits: { blue: awardOutfit(first) } }
+    const modal = createRacerCollectionModal(snapshot, { close: vi.fn(), outfit })
+    expect(modal.querySelectorAll('.racer-collection-card')).toHaveLength(3)
+    const featured = modal.querySelector<HTMLElement>('[data-equipped="true"]')
+    expect(featured?.querySelector('img')?.getAttribute('src')).toContain('c'.repeat(64))
+    expect(modal.querySelectorAll('[data-equipped="true"]')).toHaveLength(1)
+    // Clear selection, then inspect and equip the award from the red Cup.
+    refreshRacerCollectionModal(modal, { ...snapshot, equippedOutfits: {} }, null)
+    modal.querySelector<HTMLButtonElement>(`[data-action="garage-inspect-night-racer:${'a'.repeat(64)}:Legendary"]`)?.click()
+    modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.click()
+    expect(outfit).toHaveBeenCalledWith('blue', awardOutfit(first), undefined)
+  })
+
 })

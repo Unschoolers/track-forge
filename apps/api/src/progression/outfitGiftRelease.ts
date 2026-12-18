@@ -18,7 +18,7 @@ export async function requireOutfitGiftRelease(config: ApiConfig, request: Outfi
     if (!card || !allowsGift(RACER_CARD_FEATURES[card.rarity].gifting))
       throw new HttpError(HTTP_STATUS.badRequest, 'Invalid card gift.')
     const manifest = await requireReleasedGiftCup(config, request.release, now)
-    if (manifest.snapshot.car !== card.car) throw new HttpError(HTTP_STATUS.conflict, 'No matching released Cup card.')
+    if (manifest.racerReward || manifest.snapshot.car !== card.car) throw new HttpError(HTTP_STATUS.conflict, 'No matching released Cup card.')
     return { reward: { outfitId: request.rewardId, label: `${card.rarity} racer card`, rarity: card.rarity }, digest: manifest.revision }
   }
   const feature = readSeasonalGiftFeatures().find(item => item.id === request.release)

@@ -1,14 +1,17 @@
+import { decodeRacerRef, type RacerRef } from '../contentStudio/racers.js'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from './cupPublicationPolicy.js'
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from './weeklyCupConfiguration.js'
 
 export const ADMIN_CUP_CALENDAR_WEEKS = 8
 export type AdminCupAdmission = 'legacy' | 'automatic' | 'unpublished' | 'open' | 'locked' | 'closed'
 export interface AdminCupCalendarSlot {
+  readonly racerReward?: RacerRef
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
   readonly cancelAvailable?: boolean
   readonly rescheduleAvailable?: boolean
   readonly rewardEditAvailable?: boolean
+  readonly racerEditAvailable?: boolean
   readonly verification?: { readonly pending: number; readonly closure: 'open' | 'finalizing' | 'frozen' }
 }
 export interface AdminCupCalendar {
@@ -28,11 +31,12 @@ function decodeVerification(value: unknown): AdminCupCalendarSlot['verification'
       (value.closure !== 'open' && value.closure !== 'finalizing' && value.closure !== 'frozen')) return
   return { pending: value.pending, closure: value.closure }
 }
-function decodeSlotActions(value: Record<string, unknown>): Pick<AdminCupCalendarSlot, 'cancelAvailable' | 'rescheduleAvailable' | 'rewardEditAvailable'> | undefined {
-  if ([value.cancelAvailable, value.rescheduleAvailable, value.rewardEditAvailable].some(flag => flag !== undefined && typeof flag !== 'boolean')) return undefined
+function decodeSlotActions(value: Record<string, unknown>): Pick<AdminCupCalendarSlot, 'cancelAvailable' | 'rescheduleAvailable' | 'rewardEditAvailable' | 'racerEditAvailable'> | undefined {
+  if ([value.cancelAvailable, value.rescheduleAvailable, value.rewardEditAvailable, value.racerEditAvailable].some(flag => flag !== undefined && typeof flag !== 'boolean')) return undefined
   return { ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}),
     ...(value.rescheduleAvailable === true ? { rescheduleAvailable: true } : {}),
-    ...(value.rewardEditAvailable === true ? { rewardEditAvailable: true } : {}) }
+    ...(value.rewardEditAvailable === true ? { rewardEditAvailable: true } : {}),
+    ...(value.racerEditAvailable === true ? { racerEditAvailable: true } : {}) }
 }
 
 function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
@@ -45,7 +49,9 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!actions) return undefined
   const verification = decodeVerification(value.verification)
   if (value.verification !== undefined && !verification) return undefined
-  return { configuration, admission, ...(verification ? { verification } : {}), ...actions }
+  let racerReward: RacerRef | undefined
+  try { racerReward = value.racerReward === undefined ? undefined : decodeRacerRef(value.racerReward) } catch { return undefined }
+  return { configuration, admission, ...(racerReward ? { racerReward } : {}), ...(verification ? { verification } : {}), ...actions }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||

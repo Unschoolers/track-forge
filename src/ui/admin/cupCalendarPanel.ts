@@ -1,3 +1,6 @@
+import { populateRacerChoices } from './contentStudio/racerChoices'
+import { racerRef, type RacerRecord } from '@/domain/contentStudio/racers'
+import type { RacerClient } from './contentStudio/racerClient'
 import { decodeAdminCupCalendar, type AdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, cupExtraReward, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { createCupRescheduleEditor } from './cupRescheduleEditor'
@@ -73,7 +76,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const extra = cupExtraReward(configuration)
   card.append(heading,
     dates,
-    element('p', 'admin-muted', `${cup.trackIds.length} rounds · Top 3 · Legendary racer cards${extra ? ` · Top ${extra.topRank}: ${VEHICLE_SKINS[extra.skinId].label}` : ''}`))
+    element('p', 'admin-muted', `${cup.trackIds.length} rounds · ${slot.racerReward ? `${slot.racerReward.label} racer cards` : 'Top 3 · Legendary racer cards'}${extra ? ` · Top ${extra.topRank}: ${VEHICLE_SKINS[extra.skinId].label}` : ''}`))
   appendVerification(card, slot.verification)
   appendSlotActions(card, slot, active, selectDate, cancel)
   return card
@@ -145,6 +148,35 @@ function rewardEditor(slot: AdminCupCalendarSlot, apply: (body: Record<string, u
   return details
 }
 
+function racerEditor(slot: AdminCupCalendarSlot, apply: (body: Record<string, unknown>) => void, current: () => boolean, client: Pick<RacerClient, 'listRacers'>): HTMLElement {
+  const details = element('details')
+  const select = element('select', 'admin-announcement-input')
+  select.setAttribute('aria-label', 'Scheduled racer reward')
+  const status = element('p', 'admin-muted', 'Loading racers…')
+  const expectedRacer = slot.racerReward ?? null
+  let racers: readonly RacerRecord[] = []
+  const save = button('Save racer reward', 'admin-cup-edit-racer', () => {
+    if (!current() || save.disabled) return
+    const selected = racers.find(item => `${item.definition.id}:${item.revision}` === select.value)
+    const racerReward = selected ? racerRef(selected) : null
+    if (window.confirm('Update the scheduled racer reward? Competition rules stay unchanged.'))
+      apply({ action: 'edit-racer-reward', week: slot.configuration.snapshot.week, revision: slot.configuration.revision, confirmed: true, expectedRacer, racerReward })
+  }, 'tf-menu-action')
+  save.disabled = true
+  select.addEventListener('change', () => { save.disabled = select.value === (expectedRacer ? `${expectedRacer.id}:${expectedRacer.revision}` : '') })
+  details.append(element('summary', '', 'Edit racer reward'), select, status, save)
+  void client.listRacers().then(items => {
+    if (!current()) return
+    racers = populateRacerChoices(select, items)
+    if (expectedRacer && !racers.some(item => item.definition.id === expectedRacer.id && item.revision === expectedRacer.revision)) {
+      const existing = element('option', '', `${expectedRacer.label} (current revision)`); existing.value = `${expectedRacer.id}:${expectedRacer.revision}`; select.append(existing)
+    }
+    select.value = expectedRacer ? `${expectedRacer.id}:${expectedRacer.revision}` : ''
+    status.textContent = ''
+  }).catch(error => { if (current()) status.textContent = error instanceof Error ? error.message : 'Could not load racers.' })
+  return details
+}
+
 function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPolicy | null | undefined,
   cancel: ((body: Record<string, unknown>) => void) | undefined): (() => void) | undefined {
   if (!slot.cancelAvailable || !policy || !cancel) return undefined
@@ -190,7 +222,8 @@ function automaticRotationControl(slot: AdminCupCalendarSlot, policy: CupPublica
   return container
 }
 
-export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, advance?: CupAdvanceRequest) {
+export function createCupCalendarPanel(request: () => Promise<unknown>, current: () => boolean, selectDate: (date: string) => void, cancel?: (body: Record<string, unknown>) => void, options: { advance?: CupAdvanceRequest; racerClient?: Pick<RacerClient, 'listRacers'> } = {}) {
+  const { advance, racerClient } = options
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
   const status = element('p', 'admin-muted', 'Loading calendar…')
   status.setAttribute('role', 'status')
@@ -232,12 +265,18 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       const calendar = decodeAdminCupCalendar(await request())
       if (!calendar) throw new Error('Invalid calendar response.')
       if (!current() || token !== generation) return
+      let racerList: ReturnType<RacerClient['listRacers']> | undefined
+      const racers = racerClient ? { listRacers: () => racerList ??= racerClient.listRacers() } : undefined
       const cards = calendar.slots.map((slot, index) => {
         const card = slotCard(slot, index === 0, calendar.slots[index - 1]?.configuration.snapshot.car === slot.configuration.snapshot.car,
           selectDate, cancellationAction(slot, calendar.releasePolicy, cancel))
         const rename = index === 0 && slot.verification && slot.configuration.calendarAdjusted ? undefined : renameEditor(slot, cancel)
         if (rename) card.append(rename)
-        if (index > 0 && slot.admission === 'open' && slot.rewardEditAvailable && cancel) card.append(rewardEditor(slot, cancel, () => current() && token === generation))
+        if (index > 0 && slot.admission === 'open' && slot.rewardEditAvailable && cancel) {
+          card.append(rewardEditor(slot, cancel, () => current() && token === generation))
+        }
+        if (index > 0 && slot.admission === 'open' && (slot.racerEditAvailable ?? slot.rewardEditAvailable) && cancel && racers)
+          card.append(racerEditor(slot, cancel, () => current() && token === generation, racers))
         const previous = calendar.slots[index - 1]
         if (slot.rescheduleAvailable && previous && calendar.endEditPolicy && advance)
           card.append(createCupRescheduleEditor(slot, previous, calendar.endEditPolicy, advance, completed))

@@ -39,3 +39,10 @@ it('requires a matching ended server-configured event and preserves its register
   vi.mocked(readSeasonalGiftFeatures).mockReturnValue(event.map(feature => ({ ...feature, gifting: 'not-giftable' })))
   await expect(requireOutfitGiftRelease(config, request, 100)).rejects.toMatchObject({ status: 409 })
 })
+
+it('does not treat a custom racer Cup as release evidence for legacy card gifts', async () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'portrait', revision: 'b'.repeat(64) } }
+  vi.mocked(requireReleasedGiftCup).mockResolvedValue({ ...manifest, racerReward })
+  const request: OutfitGiftRequest = { key, rewardKind: 'racer-card', rewardId: 'blue:s1-legendary', release: PODIUM_CUP_START }
+  await expect(requireOutfitGiftRelease(config, request, now)).rejects.toMatchObject({ status: 409 })
+})

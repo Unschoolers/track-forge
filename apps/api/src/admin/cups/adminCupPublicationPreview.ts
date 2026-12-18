@@ -84,7 +84,7 @@ export async function previewCupPublication(config: ApiConfig, draft: CupDraft, 
   const snapshot = snapshotFromDraft(draft)
   const target = await publicationTarget(config, snapshot, now)
   const courses = await prepareDraftCupCourses(draft)
-  return { draftId: draft.id, configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published' as const,
+  return { draftId: draft.id, ...(draft.definition.racerReward ? { racerReward: draft.definition.racerReward } : {}), configuration: { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published' as const,
     revision: cupSnapshotRevision(snapshot), snapshot,
     ...('effectiveWindow' in target && target.effectiveWindow ? { effectiveWindow: target.effectiveWindow, calendarAdjusted: true as const } : {}) }, target,
     rounds: courses.map(({ trackId, contentDigest }) => ({ trackId, contentDigest })),

@@ -1,3 +1,4 @@
+import { decodeRacerRef, type RacerRef } from '../contentStudio/racers.js'
 import { LEGENDARY_RACER_SUFFIX } from './outfits.js'
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId, PODIUM_CUP_START, weeklyCup } from '../race/cupLeaderboard.js'
@@ -24,6 +25,7 @@ export interface RacerCardAward {
   readonly entrants: number
   readonly revealed: boolean
   /** Server-issued revision for awards from a published configuration. */
+  readonly racerReward?: RacerRef
   readonly cupRevision?: string
 }
 
@@ -40,12 +42,28 @@ export function racerCardOutfit(car: CarId, rarity: RacerCardRarity): string {
 }
 
 export function awardOutfit(award: RacerCardAward): string {
-  return racerCardOutfit(award.car, racerCardRarity(award.rank, award.entrants))
+  const rarity = racerCardRarity(award.rank, award.entrants)
+  if (award.racerReward) {
+    const suffix: Record<RacerCardRarity, string> = { Common: 'c', Rare: 'r', 'Super Rare': 's', Legendary: 'l' }
+    return `blue:racer-${award.racerReward.id}-${suffix[rarity]}`
+  }
+  return racerCardOutfit(award.car, rarity)
 }
 
 function validAwardCup(week: number, car: CarId, revision: unknown): boolean {
   return revision === undefined ? car === weeklyCup(week).car :
     typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)
+}
+
+function decodeAwardReward(value: unknown, cupRevision: unknown): RacerRef | undefined | null {
+  if (value === undefined) return undefined
+  if (cupRevision === undefined) return null
+  try { return decodeRacerRef(value) } catch { return null }
+}
+
+function validPlacement(rank: unknown, entrants: unknown): rank is number {
+  return typeof rank === 'number' && Number.isSafeInteger(rank) && rank >= 1 &&
+    typeof entrants === 'number' && Number.isSafeInteger(entrants) && entrants >= rank
 }
 
 export function decodeRacerCardAwards(raw: unknown): RacerCardAward[] | undefined {
@@ -54,13 +72,14 @@ export function decodeRacerCardAwards(raw: unknown): RacerCardAward[] | undefine
   const weeks = new Set<number>()
   for (const item of raw) {
     if (!item || typeof item !== 'object') return undefined
-    const { week, car, rank, entrants, revealed, cupRevision } = item as Record<string, unknown>
+    const { week, car, rank, entrants, revealed, cupRevision, racerReward } = item as Record<string, unknown>
     if (!isWeeklyCupId(week) || week < PODIUM_CUP_START || weeks.has(week) ||
         !isCarId(car) || !validAwardCup(week, car, cupRevision) ||
-        typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank < 1 ||
-        typeof entrants !== 'number' || !Number.isSafeInteger(entrants) || entrants < rank ||
+        !validPlacement(rank, entrants) || typeof entrants !== 'number' ||
         typeof revealed !== 'boolean') return undefined
-    result.push({ week, car, rank, entrants, revealed, ...(typeof cupRevision === 'string' ? { cupRevision } : {}) })
+    const decodedReward = decodeAwardReward(racerReward, cupRevision)
+    if (decodedReward === null) return undefined
+    result.push({ week, car, rank, entrants, revealed, ...(decodedReward ? { racerReward: decodedReward } : {}), ...(typeof cupRevision === 'string' ? { cupRevision } : {}) })
     weeks.add(week)
   }
   return result

@@ -218,3 +218,5 @@ registerHttp('trackForgeItemConnectivity', {
 registerPaintEconomyRoutes()
 
 import './admin/contentStudioRoutes.js'
+
+import './admin/racerRoutes.js'

@@ -37,7 +37,8 @@ function desktopIdentity(): NativeGoogleIdentity | undefined {
   }
 }
 
-export const TRACKFORGE_API_BASE = 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api'
+export { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
+import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 
 /** Both native platforms share session renewal and account ownership; browser builds remain offline-only. */
 export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {

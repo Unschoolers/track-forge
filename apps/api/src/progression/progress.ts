@@ -142,6 +142,7 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
   if (!object(body) || !isCarId(body.car) || !canEquipOutfit(body.car, body.outfitId, current.ownedOutfits)) {
     throw new HttpError(HTTP_STATUS.badRequest, "Outfit is not owned for this car.");
   }
+  requireRevealedOutfit(current, body);
   // A new avatar replaces the account's entire previous avatar selection atomically.
   const equippedOutfits = defaultOutfitSelections({ [body.car]: body.outfitId }, current.ownedOutfits);
   const frozen = current.profileAvatarId === undefined ? { ...current, profileAvatarId: selectedProfileAvatarId({ ...current, avatarRewards: earnedAndGiftedAvatars(current) }) } : current;
@@ -151,6 +152,18 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
   const card = current.racerCards?.find(award => award.week === body.revealWeek);
   if (!card || awardOutfit(card) !== body.outfitId) throw new HttpError(HTTP_STATUS.notFound, "Racer card unavailable.");
   return acknowledgeRacerCard(selected, { week: card.week });
+}
+
+function requireRevealedOutfit(current: PlayerProgress, body: Record<string, unknown>): void {
+  if (body.revealWeek !== undefined && !current.racerCards?.some(card => card.week === body.revealWeek && awardOutfit(card) === body.outfitId)) {
+    throw new HttpError(HTTP_STATUS.notFound, "Racer card unavailable.");
+  }
+  const matchingCards = current.racerCards?.filter(card => awardOutfit(card) === body.outfitId) ?? [];
+  if (matchingCards.length && !matchingCards.some(card => card.revealed || card.week === body.revealWeek) &&
+      !earnedAndGiftedAvatars(current).some(reward => reward.outfitId === body.outfitId) &&
+      !current.ownedOutfits.some(id => id !== body.outfitId && canonicalOutfit(id) === body.outfitId)) {
+    throw new HttpError(HTTP_STATUS.badRequest, 'Reveal the racer card before equipping.');
+  }
 }
 
 /** Internal only: callers must authorize a server-selected collectible.

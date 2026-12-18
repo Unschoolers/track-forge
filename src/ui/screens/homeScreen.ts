@@ -4,7 +4,7 @@ import { createCareerShortcut } from '@/ui/components/careerShortcut'
 import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
 import type { AvatarPlacement } from '@/application/avatarPlacement'
 import { createAvatarSticker } from '@/ui/components/avatarSticker'
-import { menuRacer, equippedRacerRank } from '@/presentation/racerArtwork'
+import { menuRacer, equippedRacerRank, racerArtwork, setRacerImage } from '@/presentation/racerArtwork'
 import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { createRaceIcon } from '@/ui/components/raceIcon'
@@ -50,6 +50,7 @@ export function createHomeScreen(
   const racer = menuRacer(state.quests)
   if (racer) {
     const image = createAvatarSticker(racer.artwork, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
+    setRacerImage(image, racer.artwork, racerArtwork(racer.car))
     media.append(image)
     if (actions.placeRacer) {
       const place = attachAvatarPlacement(screen, media, image, { value: state.preferences.avatarPlacements?.home,

@@ -1,0 +1,88 @@
+import { isCarId, type CarId } from '../carId.js'
+import { isStarterAvatarId } from '../progression/starterAvatars.js'
+import type { GiftingPolicy } from '../progression/gifting.js'
+import { STUDIO_RARITIES, type StudioRarity } from './catalog.js'
+
+export type AssetRef = { readonly id: string; readonly revision: string }
+export type RacerAvatar = AssetRef | { readonly starterId: string } | { readonly car: CarId; readonly rarity: StudioRarity }
+type RacerIdentity = { readonly id: string; readonly label: string; readonly avatar: RacerAvatar }
+export type RacerRef = RacerIdentity & AssetRef
+export type RacerDefinition = RacerIdentity & { readonly cards: Readonly<Partial<Record<StudioRarity, AssetRef>>> }
+export interface RacerRecord {
+  readonly definition: RacerDefinition
+  readonly revision: string
+  readonly state: 'draft' | 'published'
+  readonly updatedAt: number
+}
+
+// Studio artwork is a variant of the existing placement reward. A published
+// definition alone must never authorize gifts or a competitive achievement.
+export const STUDIO_RACER_GIFTING = 'not-giftable' satisfies GiftingPolicy
+
+function fields(raw: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !keys.includes(key))) throw new Error('Unexpected racer fields.')
+  return raw as Record<string, unknown>
+}
+
+function revision(value: unknown): string {
+  if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Invalid racer revision.')
+  return value
+}
+
+function asset(raw: unknown): AssetRef {
+  const value = fields(raw, ['id', 'revision'])
+  if (typeof value.id !== 'string' || value.id.length > 80 || !/^[a-z0-9]+(?:[-:][a-z0-9]+)*$/.test(value.id)) throw new Error('Invalid artwork identifier.')
+  return { id: value.id, revision: revision(value.revision) }
+}
+
+function avatar(raw: unknown): RacerAvatar {
+  if (raw && typeof raw === 'object' && 'starterId' in raw) {
+    const value = fields(raw, ['starterId'])
+    if (!isStarterAvatarId(value.starterId)) throw new Error('Unknown starter avatar.')
+    return { starterId: value.starterId }
+  }
+  if (raw && typeof raw === 'object' && 'car' in raw) {
+    const value = fields(raw, ['car', 'rarity'])
+    const rarity = STUDIO_RARITIES.find(tier => tier === value.rarity)
+    if (!isCarId(value.car) || !rarity) throw new Error('Unknown Cup avatar.')
+    return { car: value.car, rarity }
+  }
+  return asset(raw)
+}
+
+function identity(value: Record<string, unknown>): RacerIdentity {
+  if (typeof value.id !== 'string' || value.id.length > 48 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.id)) throw new Error('Invalid racer identifier.')
+  if (typeof value.label !== 'string' || value.label.trim() !== value.label || !value.label || value.label.length > 80) throw new Error('Enter a racer name of up to 80 characters.')
+  return { id: value.id, label: value.label, avatar: avatar(value.avatar) }
+}
+
+export function decodeRacerDefinition(raw: unknown): RacerDefinition {
+  const value = fields(raw, ['id', 'label', 'avatar', 'cards'])
+  const images = fields(value.cards, STUDIO_RARITIES)
+  const cards: Partial<Record<StudioRarity, AssetRef>> = {}
+  for (const rarity of STUDIO_RARITIES) if (Object.hasOwn(images, rarity)) cards[rarity] = asset(images[rarity])
+  return { ...identity(value), cards }
+}
+
+export function decodeRacerRef(raw: unknown): RacerRef {
+  const value = fields(raw, ['id', 'label', 'avatar', 'revision'])
+  return { ...identity(value), revision: revision(value.revision) }
+}
+
+export function decodeRacerRecord(raw: unknown): RacerRecord {
+  const value = fields(raw, ['definition', 'revision', 'state', 'updatedAt'])
+  const definition = decodeRacerDefinition(value.definition)
+  if (value.state !== 'draft' && value.state !== 'published') throw new Error('Invalid racer state.')
+  if (value.state === 'published' && !definition.cards.Common) throw new Error('A published racer requires Common artwork.')
+  if (typeof value.updatedAt !== 'number' || !Number.isSafeInteger(value.updatedAt) || value.updatedAt < 0) throw new Error('Invalid racer timestamp.')
+  return { definition, revision: revision(value.revision), state: value.state, updatedAt: value.updatedAt }
+}
+
+export function racerRef(record: RacerRecord): RacerRef {
+  const { id, label, avatar } = record.definition
+  return { id, label, avatar, revision: record.revision }
+}
+
+export function cardAsset(definition: RacerDefinition, rarity: StudioRarity): AssetRef | undefined {
+  return definition.cards[rarity] ?? definition.cards.Common
+}

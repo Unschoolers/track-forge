@@ -26,3 +26,12 @@ describe('racer portraits', () => {
     expect(portrait.dataset.rarity).toBeUndefined()
   })
 })
+
+it('renders a published uploaded portrait and falls back on load failure', () => {
+  const racerReward = { id: 'night-racer', revision: 'a'.repeat(64), label: 'Night Racer', avatar: { id: 'avatar', revision: 'b'.repeat(64) } }
+  const portrait = createRacerPortrait('Alex', { car: 'blue', rarity: 'Rare', racerReward })
+  const image = portrait.querySelector('img')
+  expect(image?.getAttribute('src')).toContain(`/trackforge/racer-art/night-racer/${'a'.repeat(64)}/avatar`)
+  image?.dispatchEvent(new Event('error'))
+  expect(portrait.textContent).toBe('A')
+})
