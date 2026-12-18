@@ -24,6 +24,21 @@ it('validates an actual exported race track with the same bundled game codec', a
   expect(result.preview.points.length).toBeLessThanOrEqual(128)
 })
 
+it('rejects a published track and Cup course whose only checkpoint resolves to the start line', async () => {
+  const { validatePublication, prepareCupCourse } = await import(compiled)
+  const { asTrackId } = await import('../../../../src/domain/model.js')
+  const { createStarterTrack } = await import('../../../../src/domain/track/starterTrack.js')
+  const { serializeTrack } = await import('../../../../src/infrastructure/export/trackExport.js')
+  const track = { ...createStarterTrack(asTrackId('start-only'), 1), start: { ratio: 0.5, reversed: false }, recoveryCheckpoints: [0.5] }
+  const { content } = serializeTrack(track)
+  const invalid = { valid: false, reason: expect.stringMatching(/checkpoint/i) }
+  expect(await validatePublication(content)).toMatchObject(invalid)
+  expect(await prepareCupCourse(content, `official-event-${digest(content)}`)).toMatchObject(invalid)
+  const usable = serializeTrack({ ...track, recoveryCheckpoints: [0.5, 0.75] }).content
+  expect(await validatePublication(usable)).toMatchObject({ valid: true })
+  expect(await prepareCupCourse(usable, `official-event-${digest(usable)}`)).toMatchObject({ valid: true })
+})
+
 it('requires full race readiness and a valid signed creator ghost for marketplace publishing', async () => {
   const { validatePublication } = await import(compiled)
   const { parseTrackImport } = await import('../../../../src/application/library/trackImport.js')
