@@ -65,13 +65,14 @@ function createLegendaryPreview(model: Collection, equip: OutfitAction | undefin
   return card
 }
 
-function createAccountAvatar(model: Collection, equip: OutfitAction | undefined): HTMLElement {
+function createAccountAvatar(model: Collection, equip: OutfitAction | undefined, compact = false): HTMLElement {
   const { activeAvatar, awards, snapshot, canEquip } = model
   const panel = createUiSurface('section', 'garage-equipped-avatar', 'dense')
   panel.setAttribute('aria-label', 'Featured home artwork')
-  const heading = element('h4', 'garage-equipped-avatar-title', 'Featured home artwork')
+  const heading = element('h4', 'garage-equipped-avatar-title', compact ? 'Home artwork' : 'Featured home artwork')
   if (!activeAvatar) {
     const clear = createMenuAction('Remove from home', 'garage-clear-avatar', () => {})
+    clear.classList.add('garage-avatar-clear')
     clear.disabled = true
     panel.append(heading, element('p', 'garage-racer-status', 'No artwork displayed'), clear)
     return panel
@@ -83,7 +84,8 @@ function createAccountAvatar(model: Collection, equip: OutfitAction | undefined)
   portrait.src = racerArtwork(activeAvatar.car, activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary' : activeSeasonal?.rarity)
   portrait.alt = ''
   portrait.draggable = false
-  const clearAvatar = createMenuAction('Remove from home', 'garage-clear-avatar', () => equip?.(activeAvatar.car, defaultOutfit(activeAvatar.car)))
+  const clearAvatar = createMenuAction(compact ? 'Remove' : 'Remove from home', 'garage-clear-avatar', () => equip?.(activeAvatar.car, defaultOutfit(activeAvatar.car)))
+  if (compact) clearAvatar.setAttribute('aria-label', 'Remove from home')
   clearAvatar.disabled = !canEquip
   clearAvatar.classList.add('garage-avatar-clear')
   panel.append(heading, portrait, element('p', 'garage-racer-status', `Displayed at home · ${activeLabel}`), clearAvatar)
@@ -203,7 +205,7 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
 }
 
 export function createFeaturedHomeArtwork(snapshot: QuestSnapshot | undefined, equip: OutfitAction | undefined): HTMLElement {
-  return createAccountAvatar(describeCollection('blue', snapshot, equip), equip)
+  return createAccountAvatar(describeCollection('blue', snapshot, equip), equip, true)
 }
 
 /** A single gallery shares the existing ownership, card, gift and history renderers. */

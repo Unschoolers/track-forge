@@ -1,28 +1,38 @@
-/* Portraits are artwork, not individual optical surfaces. */
+/* Portraits are artwork inside paint-only shared selection controls. */
 .avatar-picker {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(4.5rem, 100%), 1fr));
+  gap: .4rem;
+  min-width: 0;
 }
-.avatar-picker-choice {
+.avatar-picker-initial {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding-inline: 1rem;
+}
+.avatar-picker .avatar-picker-choice {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  justify-items: center;
+  align-items: start;
+  align-content: start;
+  gap: .25rem;
   min-width: 0;
   min-height: 64px;
-  padding: 6px;
-  border: 2px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
+  padding: .3rem .1rem;
+  border-radius: var(--menu-control-rounding);
 }
-.avatar-picker-choice[aria-pressed="true"] { border-color: var(--accent, #fff); }
-.avatar-picker-choice:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.avatar-picker-label { display: block; overflow-wrap: anywhere; font-size: 0.7rem; }
-
+.avatar-picker-label {
+  overflow-wrap: anywhere;
+  font-size: .7rem;
+  line-height: 1.15;
+  font-weight: 500;
+  text-wrap: balance;
+}
 .avatar-picker-choice .racer-portrait {
-  width: min(100%, 3rem);
+  width: min(100%, 5rem);
   height: auto;
   aspect-ratio: 1;
-  margin-inline: auto;
 }
 .avatar-profile-button {
   display: grid;

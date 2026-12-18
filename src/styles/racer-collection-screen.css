@@ -2,28 +2,145 @@
 
 .racer-collection-screen {
   display: grid;
-  gap: 1rem;
+  gap: .75rem;
 }
 
 .racer-collection-gallery {
   min-width: 0;
 }
 
+/* Keep collectible art in a two-column gallery even at the smallest phone
+   widths; only empty messages and standalone reward actions span the grid. */
+.racer-collection-gallery > .racer-collection {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.racer-collection-gallery > .racer-collection > :is(.garage-racer-status, .tf-menu-action) {
+  grid-column: 1 / -1;
+}
+
+.racer-collection-gallery .racer-collection-card,
+.racer-collection-gallery .garage-racer-card {
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: auto;
+  align-items: start;
+  gap: .3rem;
+  padding: .5rem;
+  border-radius: .75rem;
+  min-width: 0;
+}
+
+.racer-collection-gallery .racer-collection-card:only-of-type {
+  grid-column: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.racer-collection-gallery .racer-collection-art,
+.racer-collection-gallery .garage-racer-art {
+  grid-row: auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  max-height: 10rem;
+  object-fit: contain;
+}
+
+/* The shared single-card landscape treatment is intentionally not used here. */
+.racer-collection-gallery .racer-collection-card:only-of-type .racer-collection-art {
+  grid-row: auto;
+}
+
+.racer-collection-gallery .racer-collection-rank {
+  font-size: clamp(.9rem, 3.6vw, 1.1rem);
+  overflow-wrap: anywhere;
+}
+
+.racer-collection-gallery .racer-collection-metadata {
+  min-width: 0;
+}
+
+.racer-collection-gallery .garage-equipped-badge {
+  justify-self: center;
+  order: 1;
+  font-size: .6rem;
+}
+
+#app .racer-collection-gallery .tf-menu-action {
+  min-width: 0;
+  min-height: 44px;
+  padding: .35rem .3rem;
+  white-space: normal;
+  font-size: .8rem;
+}
+
+.racer-collection-gallery .racer-collection-card details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .7rem;
+}
+
 .racer-collection-notice {
-  margin: 0 0 1rem;
+  margin: 0 0 .75rem;
 }
 
 .racer-collection-screen > .garage-equipped-avatar {
-  padding: 1rem;
-  border-radius: 1rem;
-  grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr);
+  padding: .6rem;
+  border-radius: .75rem;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  gap: .2rem .5rem;
+  align-items: center;
+}
+
+.racer-collection-screen > .garage-equipped-avatar .garage-equipped-avatar-title {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: .78rem;
 }
 
 .racer-collection-screen > .garage-equipped-avatar .garage-equipped-avatar-art {
+  grid-column: 1;
+  grid-row: 1 / 3;
   width: 100%;
-  height: clamp(7rem, 24vh, 11rem);
+  height: 4rem;
+}
+
+.racer-collection-screen > .garage-equipped-avatar .garage-racer-status {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: .72rem;
+  line-height: 1.3;
 }
 
 .racer-collection-screen > .garage-equipped-avatar .garage-avatar-clear {
-  grid-column: 1 / -1;
+  grid-column: 3;
+  grid-row: 1 / 3;
+  min-height: 44px;
+  padding: .35rem .65rem;
+  font-size: .78rem;
+}
+
+.racer-collection-screen > .garage-equipped-avatar:not(:has(.garage-equipped-avatar-art)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.racer-collection-screen > .garage-equipped-avatar:not(:has(.garage-equipped-avatar-art)) :is(.garage-equipped-avatar-title, .garage-racer-status) {
+  grid-column: 1;
+  grid-row: auto;
+}
+
+.racer-collection-screen > .garage-equipped-avatar:not(:has(.garage-equipped-avatar-art)) .garage-avatar-clear {
+  display: none;
+}
+
+/* The featured badge replaces redundant Collected status without covering art. */
+.racer-collection-gallery .racer-collection-card:has(.garage-equipped-badge) .garage-racer-status {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .racer-collection-gallery .racer-collection-art,
+  .racer-collection-gallery .garage-racer-art {
+    max-height: 7rem;
+  }
 }
