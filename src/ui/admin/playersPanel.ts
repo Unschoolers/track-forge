@@ -1,6 +1,8 @@
 import type { RecentPlayers } from './recentPlayers'
 import { lookupFields } from './playerLookup'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createAdminGiftPanel, type GiftRequest } from './adminGiftPanel'
+import { decodeGiftOwnership } from './giftOwnership'
 import { playerProfile } from './playerProfile'
 import { playerTechnicalDetails } from './playerTechnicalDetails'
 import type { RaceLookup } from './races/raceEvidence'
@@ -17,7 +19,39 @@ function reopenLookup(field: HTMLInputElement, mode: HTMLSelectElement, availabl
   }
 }
 
-export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void, recent?: RecentPlayers) {
+interface PlayerResultContext {
+  details: HTMLElement
+  mode: 'name' | 'id'
+  value: string
+  inspectRaces: ((lookup: RaceLookup) => void) | undefined
+  recent: RecentPlayers | undefined
+  giftRequest: GiftRequest | undefined
+  isCurrent: () => boolean
+}
+
+function renderPlayerResult(result: unknown, context: PlayerResultContext): void {
+  if (!result || typeof result !== 'object') throw new Error('Invalid player response.')
+  const data = result as Record<string, unknown>
+  if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
+  const { details, mode, value, inspectRaces, giftRequest, isCurrent } = context
+  const progress = data.progress as Record<string, unknown>
+  const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
+  const id = mode === 'id' && typeof data.id === 'string' ? data.id : undefined
+  const profile = playerProfile(name, id, progress, playerTechnicalDetails(progress))
+  details.append(profile)
+  const lookup: RaceLookup = { mode, value }
+  if (inspectRaces) {
+    details.prepend(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(lookup), 'tf-menu-action'))
+  }
+  if (giftRequest && typeof data.giftRecipientToken === 'string') {
+    const recipient = { mode, value, token: data.giftRecipientToken }
+    details.append(createAdminGiftPanel(giftRequest, recipient, name, isCurrent, decodeGiftOwnership(progress)))
+  }
+  const portrait = profile.querySelector<HTMLImageElement>('.admin-driver-avatar img')
+  context.recent?.remember(lookup, name, portrait?.getAttribute('src') ?? undefined, id)
+}
+
+export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void, giftRequest?: GiftRequest, recent?: RecentPlayers) {
   const root = element('div', 'admin-list')
   const lookup = createUiSurface('section', 'admin-case admin-player-lookup', 'dense')
   lookup.setAttribute('aria-label', 'Player lookup')
@@ -59,15 +93,7 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     try {
       const result = await request({ mode: mode.value, value })
       if (!isCurrent()) return
-      const { name, id, progress } = playerInfo(result, mode.value)
-      const profile = playerProfile(name, id, progress, playerTechnicalDetails(progress))
-      details.append(profile)
-      const playerLookup: RaceLookup = { mode: mode.value === 'id' ? 'id' : 'name', value }
-      const portrait = profile.querySelector<HTMLImageElement>('.admin-driver-avatar img')
-      recent?.remember(playerLookup, name, portrait?.getAttribute('src') ?? undefined, id)
-      if (inspectRaces) {
-        details.prepend(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(playerLookup), 'tf-menu-action'))
-      }
+      renderPlayerResult(result, { details, mode: mode.value === 'id' ? 'id' : 'name', value, inspectRaces, giftRequest, isCurrent, recent })
       details.hidden = false
       lookup.hidden = true
       change.hidden = false
@@ -87,14 +113,4 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   }
 
   return Object.assign(root, { showLookup, openLookup: reopenLookup(field, mode, () => !busy && isCurrent(), load) })
-}
-
-function playerInfo(result: unknown, mode: string) {
-  if (!result || typeof result !== 'object') throw new Error('Invalid player response.')
-  const data = result as Record<string, unknown>
-  if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
-  const progress = data.progress as Record<string, unknown>
-  const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
-  const id = mode === 'id' && typeof data.id === 'string' ? data.id : undefined
-  return { name, id, progress }
 }

@@ -625,3 +625,22 @@ it('hides Monster Truck until owned and supports equipping and restoring stock',
   control('garage-car-blue').click()
   expect(modal.querySelector('[data-action="garage-monster-truck-skin"]')).toBeNull()
 })
+
+it('shows gifted Legendary cards with Legendary artwork and no Cup placement', () => {
+  const outfit = vi.fn()
+  const reward = { outfitId: 'blue:s1-legendary', label: 'Legendary racer card', rarity: 'Legendary' as const }
+  const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [reward.outfitId], avatarRewards: [reward] }
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, { notice: null, initialPaint: snapshot, showCards: true })
+  const tile = requireFixture(modal.querySelector<HTMLElement>('.racer-collection-card'))
+  expect(tile.textContent).toContain('Gifted card')
+  expect(tile.textContent).not.toContain('World #')
+  expect(tile.querySelector('img')?.getAttribute('src')).toContain('legendary.webp')
+  expect(modal.querySelector('.garage-racer-card')).toBeNull()
+  requireFixture(tile.querySelector<HTMLButtonElement>('[data-action="garage-reveal-seasonal-blue:s1-legendary"]')).click()
+  expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
+  expect(modal.querySelector('.racer-reveal-front img')?.getAttribute('src')).toContain('legendary.webp')
+  expect(modal.querySelector('.racer-reveal')?.textContent).toContain('Gifted Legendary racer card')
+  expect(modal.querySelector('.racer-reveal')?.textContent).not.toContain('World #')
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')).click()
+  expect(outfit).toHaveBeenCalledWith('blue', reward.outfitId)
+})

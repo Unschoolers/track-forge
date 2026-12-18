@@ -1,3 +1,4 @@
+import { createInboxTypedGifts, type TypedGiftAccess } from './inboxTypedGifts'
 import { completeInbox, hasUnclaimedGift } from '@/application/progression/completeInbox'
 import type { InboxAction, InboxEvent, InboxMessage, InboxPage } from '@/domain/progression/inbox'
 import { inboxAction } from '@/domain/progression/inbox'
@@ -15,6 +16,7 @@ import { createModalFrame } from './modalFrame'
 import { createRaceReaction } from '@/ui/components/raceReaction'
 
 interface InboxAccess {
+  typedGifts?: TypedGiftAccess
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
   claim?(id: string, signal: AbortSignal): Promise<PaintTransaction | undefined>
@@ -111,6 +113,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     moderate: (id, action, reason) => moderateInboxChallenge(context, id, action, reason),
   })
   const context: InboxContext = { access, frame, status, list, abort, rows, state, alive, controls, createMessageRow }
+  if (access.typedGifts) frame.body.prepend(createInboxTypedGifts(access.typedGifts, abort.signal, alive))
   void loadInbox(context)
   return { element: frame.overlay, dispose: () => abort.abort() }
 }
@@ -120,7 +123,7 @@ function createInboxControls(frame: ReturnType<typeof createModalFrame>, state: 
 }) {
   const more = button('Load more', 'inbox-more', () => { void actions.load(state.cursor) })
   const retry = button('Refresh', 'inbox-refresh', () => { void actions.load(undefined) })
-  const all = button('Mark all as read and claim gifts', 'inbox-read-all', () => { void actions.completeAll() })
+  const all = button('Mark messages read and claim message gifts', 'inbox-read-all', () => { void actions.completeAll() })
   const filters = element('div', 'inbox-filters')
   filters.setAttribute('role', 'group')
   filters.setAttribute('aria-label', 'Filter messages')

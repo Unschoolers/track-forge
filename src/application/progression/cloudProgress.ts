@@ -1,3 +1,4 @@
+import type { GiftHistoryPage } from '@/domain/progression/giftWire'
 import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { decodeCareerRaceId, decodeCareerReceipt, type CareerRaceStart, type CareerRaceFinish } from './driverRaceTransport'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
@@ -27,10 +28,10 @@ import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
 import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
-export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, LiveEventClaim } from './cloudProgressWire'
+export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
 
 const INVENTORY_FRESH_MS = 5 * 60_000
@@ -425,6 +426,24 @@ export class CloudProgressClient implements CloudProgressPort {
   downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> { return this.social.downloadTrackChallenge(id, revision, signal) }
   blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> { return this.social.blockChallengeSender(id, signal) }
   reportChallengeSender(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void> { return this.social.reportChallengeSender(id, reason, signal) }
+  gifts(cursor?: string, signal?: AbortSignal): Promise<GiftHistoryPage> { return this.social.gifts(cursor, signal) }
+  async claimGift(key: string, signal?: AbortSignal): Promise<GiftClaimResult> {
+    const epoch = this.generation
+    const gift = await this.social.claimGift(key, signal)
+    if (epoch !== this.generation) throw new Error('Account changed.')
+    this.lastInventoryReadAt = null
+    try {
+      await this.refresh(signal, false)
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (epoch !== this.generation) throw new Error('Account changed.', { cause: error })
+      console.error('Gift claimed, but inventory refresh failed', error)
+      return { gift, inventoryRefreshFailed: true }
+    }
+    signal?.throwIfAborted()
+    if (epoch !== this.generation) throw new Error('Account changed.')
+    return { gift, inventoryRefreshFailed: false }
+  }
   async claimInboxGift(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined> {
     const transaction = await this.social.claimInboxGift(id, signal)
     // Refresh the wallet projection from the server after the atomic claim.

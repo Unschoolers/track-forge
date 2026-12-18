@@ -91,6 +91,7 @@ export function preserveLegacyReactions(progress: DriverProgress): DriverProgres
 
 export function publicDriverProgress(progress: DriverProgress): DriverProgressSnapshot {
   return { totalXp: progress.totalXp, mastery: progress.mastery,
+    ...(progress.giftedReactionIds === undefined ? {} : { giftedReactionIds: progress.giftedReactionIds }),
     legacyReactionLevel: preserveLegacyReactions(progress).legacyReactionLevel ?? 0,
     ...(progress.claimedLevels === undefined ? {} : { claimedLevels: progress.claimedLevels }) }
 }

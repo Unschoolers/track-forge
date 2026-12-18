@@ -1,3 +1,5 @@
+import { decodeGiftHistoryPage, decodeGiftView, isGiftHistoryCursor, type GiftHistoryPage, type GiftView } from '@/domain/progression/giftWire'
+import { isGiftKey } from '@/domain/progression/gifting'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
 import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
@@ -112,6 +114,26 @@ export class CloudSocialClient {
   private async trackChallengeMutation(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
     if (!this.snapshot()?.trackChallengesAllowed) throw new Error('Track challenges unavailable.')
     await this.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, response => acceptedAcknowledgement(response, 'Invalid challenge acknowledgement.'), signal)
+  }
+
+  async gifts(cursor?: string, signal?: AbortSignal): Promise<GiftHistoryPage> {
+    if (cursor !== undefined && !isGiftHistoryCursor(cursor)) throw new Error('Invalid gift cursor.')
+    return this.request(`gifts?${new URLSearchParams({ v: '1', ...(cursor ? { cursor } : {}) })}`, { method: 'GET' }, async response => {
+      const page = decodeGiftHistoryPage(await response.json())
+      if (!page) throw new Error('Invalid gift history.')
+      return page
+    }, signal)
+  }
+
+  async claimGift(key: string, signal?: AbortSignal): Promise<GiftView> {
+    if (!isGiftKey(key)) throw new Error('Invalid gift key.')
+    return this.request('gifts?v=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }, async response => {
+      const result: unknown = await response.json()
+      const gift = object(result) ? decodeGiftView(result.gift) : undefined
+      if (!gift || gift.key !== key || (gift.status !== 'claimed' && gift.status !== 'already-owned'))
+        throw new Error('Invalid gift receipt.')
+      return gift
+    }, signal)
   }
 
   async claimInboxGift(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined> {

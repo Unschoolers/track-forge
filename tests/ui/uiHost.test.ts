@@ -863,3 +863,44 @@ it('isolates pending reward history across a Garage account switch', async () =>
     expect(root.textContent).not.toContain('+777 XP')
   } finally { host.destroy() }
 })
+
+it('preserves the inbox during same-account refresh and disposes it when its context changes', () => {
+  let account: CloudAccount = { userId: 'account-a', inboxAllowed: true, progress: null }
+  let epoch = 1
+  let state: AppSnapshot = { ...snapshot('home'), overlay: { type: 'inbox' } }
+  let listener: ((value: AppSnapshot) => void) | undefined
+  const inbox = vi.fn(async (_before?: string, _signal?: AbortSignal) => ({ items: [], unread: 0 }))
+  const cloudProgress: CloudProgressPort = {
+    snapshot: () => account, accountEpoch: () => epoch, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
+    equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(), inbox, markInboxRead: vi.fn(),
+  }
+  const root = document.createElement('div')
+  const port: UiControllerPort = {
+    snapshot: () => state, dispatch: vi.fn(),
+    subscribe: next => { listener = next; return () => { listener = undefined } },
+  }
+  const host = new DomUiHost(root, port, { ...createUiRuntime(), cloudProgress })
+  const update = (next: AppSnapshot) => { state = next; listener?.(state) }
+  host.mount()
+  try {
+    const first = requireFixture(root.querySelector('.inbox-modal'))
+    const signal = inbox.mock.calls[0]?.[1]
+    update({ ...state, notice: 'Inventory updated' })
+    expect(root.querySelector('.inbox-modal')).toBe(first)
+    expect(signal?.aborted).toBe(false)
+    account = { ...account, userId: 'account-b' }
+    epoch++
+    update({ ...state })
+    const second = requireFixture(root.querySelector('.inbox-modal'))
+    expect(second).not.toBe(first)
+    expect(signal?.aborted).toBe(true)
+    account = { ...account, inboxAllowed: false }
+    update({ ...state })
+    const third = requireFixture(root.querySelector('.inbox-modal'))
+    expect(third).not.toBe(second)
+    update({ ...state, preferences: { ...state.preferences, graphicsQuality: 'low' } })
+    expect(root.querySelector('.inbox-modal')).not.toBe(third)
+    update({ ...state, overlay: { type: 'none' } })
+    expect(root.querySelector('.inbox-modal')).toBeNull()
+  } finally { host.destroy() }
+})

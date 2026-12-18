@@ -5,7 +5,7 @@ import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.j
 
 const DAY_MS = 86_400_000
 export const WEEKLY_ROTATION_FEATURE = {
-  kind: 'weekly-rotation', id: 'world-cup-rotation',
+  kind: 'weekly-rotation', gifting: 'not-giftable', id: 'world-cup-rotation',
   definition: { startWeek: Date.UTC(2026, 10, 30) / DAY_MS, firstCycle: ['blue', 'yellow', 'green', 'red'], cycle: CAR_IDS },
   preview: { mode: 'calendar' },
 } as const satisfies SeasonalFeature<'weekly-rotation'>
@@ -26,7 +26,7 @@ export function validCupReward(value: unknown, car: CarId | undefined): value is
 /** Append future events here. Never edit an active or historical week. */
 export const WEEKLY_EVENT_FEATURES: readonly SeasonalFeature<'weekly-cup'>[] = [
   {
-    kind: 'weekly-cup', id: 'vintage',
+    kind: 'weekly-cup', gifting: 'not-giftable', id: 'vintage',
     definition: {
       date: '2026-12-07', id: 'vintage', kind: 'special', title: 'Vintage Cup', car: 'yellow',
       trackIds: ['official-vintage-desert-sand', 'official-vintage-rally', 'official-vintage-ghostly'],

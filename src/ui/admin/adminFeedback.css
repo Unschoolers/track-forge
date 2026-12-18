@@ -1,7 +1,7 @@
 .admin .admin-enter { animation: admin-enter 180ms ease-out; }
 @keyframes admin-enter {
-  from { opacity: .55; transform: translateX(8px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: .55; transform: scale(.994); }
+  to { opacity: 1; transform: scale(1); }
 }
 .admin-count-accessible {
   position: absolute;

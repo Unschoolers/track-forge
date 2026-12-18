@@ -1,7 +1,7 @@
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { CAR_SPECS } from '@/domain/config'
 import type { CarId } from '@/domain/model'
-import { awardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
+import { awardOutfit, racerCardOutfit, RACER_CARD_RARITIES, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
 import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, equippedOutfit, legendaryOutfit } from '@/domain/progression/outfits'
 import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { racerArtwork } from '@/presentation/racerArtwork'
@@ -32,7 +32,10 @@ function describeCollection(selected: CarId, snapshot: QuestSnapshot | undefined
   const current = equippedOutfit(snapshot?.equippedOutfits, selected, owned)
   const activeAvatar = equippedAvatar(snapshot?.equippedOutfits, owned)
   const canEquip = Boolean(equip && !snapshot?.readOnly && !snapshot?.unavailable)
-  return { selected, snapshot, awards, unopened, groups, owned, legendary, current, activeAvatar, canEquip }
+  const giftedCards = (snapshot?.avatarRewards ?? []).filter(reward =>
+    owned.includes(reward.outfitId) && !groups.has(reward.outfitId) &&
+    RACER_CARD_RARITIES.some(rarity => racerCardOutfit(selected, rarity) === reward.outfitId && rarity === reward.rarity))
+  return { selected, snapshot, awards, unopened, groups, giftedCards, owned, legendary, current, activeAvatar, canEquip }
 }
 type Collection = ReturnType<typeof describeCollection>
 
@@ -114,20 +117,47 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
   return tile
 }
 
-function createCardCollection(model: Collection, inspectCard: RacerCollectionActions['inspectCard']): HTMLElement {
+function createGiftedCardTile(model: Collection, reward: Collection['giftedCards'][number], actions: RacerCollectionActions): HTMLElement {
+  const { selected, current, canEquip } = model
+  const tile = createUiSurface('article', 'racer-collection-card', 'artwork')
+  tile.dataset.rarity = reward.rarity
+  tile.dataset.equipped = String(current === reward.outfitId)
+  const art = element('img', 'racer-collection-art')
+  art.alt = ''
+  art.loading = 'lazy'
+  art.src = racerArtwork(selected, reward.rarity)
+  const metadata = element('div', 'racer-collection-metadata')
+  metadata.append(element('span', 'racer-collection-rarity', reward.rarity),
+    element('strong', 'racer-collection-rank', 'Gifted card'),
+    element('span', 'garage-racer-status', current === reward.outfitId ? 'Equipped' : 'Collected'))
+  const triggerAction = `garage-reveal-seasonal-${reward.outfitId}`
+  const inspect = createMenuAction('View gift card', triggerAction, () => {
+    const reveal = seasonalAvatarReveal({ ...reward, label: `Gifted ${reward.rarity} racer card` }, true)
+    if (reveal.kind === 'avatar') actions.inspectAvatar(reveal, triggerAction)
+  })
+  const equip = createMenuAction(current === reward.outfitId ? 'Equipped' : 'Equip racer',
+    `garage-outfit-${reward.outfitId}`, () => actions.equip?.(selected, reward.outfitId))
+  equip.disabled = !canEquip || current === reward.outfitId
+  equip.setAttribute('aria-pressed', String(current === reward.outfitId))
+  tile.append(art, metadata, inspect, equip)
+  return tile
+}
+
+function createCardCollection(model: Collection, actions: RacerCollectionActions): HTMLElement {
   const collection = createUiSurface('section', 'racer-collection', 'artwork')
-  collection.append(element('h3', 'garage-racer-section-title', 'Season 1 · World Cup cards'))
-  if (!model.groups.size) collection.append(element('p', 'garage-racer-status', 'Cards earned in Weekly Cup events appear here.'))
+  collection.append(element('h3', 'garage-racer-section-title', 'Season 1 · Racer cards'))
+  if (!model.groups.size && !model.giftedCards.length) collection.append(element('p', 'garage-racer-status', 'Cards earned in Weekly Cup events appear here.'))
   for (const [id, history] of model.groups) {
-    const tile = createCardTile(id, history, model.current, inspectCard)
+    const tile = createCardTile(id, history, model.current, actions.inspectCard)
     if (tile) collection.append(tile)
   }
+  for (const reward of model.giftedCards) collection.append(createGiftedCardTile(model, reward, actions))
   return collection
 }
 
 function appendOtherOutfits(panel: HTMLElement, model: Collection, actions: RacerCollectionActions): void {
   const { selected, owned, legendary, groups, current, snapshot, canEquip } = model
-  for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !groups.has(id))) {
+  for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !groups.has(id) && !model.giftedCards.some(reward => reward.outfitId === id))) {
     const equipped = current === outfitId
     const avatar = snapshot?.avatarRewards?.find(reward => reward.outfitId === outfitId)
     const label = avatar?.label ?? outfitId.split(':')[1]
@@ -156,9 +186,9 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
     const reveal = createMenuAction(`Reveal new card · ${model.unopened.length}`, 'garage-reveal-racer', () => actions.inspectCard(next, reveal), 'primary')
     panel.append(reveal)
   }
-  panel.append(createCardCollection(model, actions.inspectCard))
+  panel.append(createCardCollection(model, actions))
   // A historical entitlement may not have a dated card receipt. Never fabricate one.
-  if (!model.groups.has(model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
+  if (!model.groups.has(model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
   appendOtherOutfits(panel, model, actions)
   panel.append(createAccountAvatar(model, actions.equip))
 }

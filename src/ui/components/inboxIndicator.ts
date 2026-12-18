@@ -13,8 +13,9 @@ export class InboxIndicator {
   private active = false
   private nativePaused = false
   private count = 0
+  private gifts = 0
 
-  constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inbox'> | undefined, private readonly changed: (count: number) => void) {}
+  constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inbox' | 'gifts'> | undefined, private readonly changed: (count: number) => void) {}
 
   mount(): void {
     document.addEventListener('visibilitychange', this.lifecycle)
@@ -39,9 +40,10 @@ export class InboxIndicator {
     this.epoch = undefined
     this.last = -Infinity
     this.count = 0
+    this.gifts = 0
   }
 
-  get unread(): number { return this.count }
+  get unread(): number { return this.count + this.gifts }
 
   sync(state: Pick<AppSnapshot, 'mode' | 'overlay'>): void {
     const account = this.cloud?.snapshot()
@@ -52,6 +54,7 @@ export class InboxIndicator {
       this.owner = owner
       this.epoch = epoch
       this.last = -Infinity
+      this.gifts = 0
       this.setUnread(0)
     }
     const active = Boolean(owner && state.mode === 'home' && state.overlay.type === 'none')
@@ -63,7 +66,20 @@ export class InboxIndicator {
 
   setUnread(count: number): void {
     this.count = count
-    this.changed(count)
+    this.changed(this.unread)
+  }
+
+  invalidateGifts(): void {
+    this.last = -Infinity
+    this.refresh()
+  }
+
+  private async refreshGifts(signal: AbortSignal): Promise<number> {
+    const list = this.cloud?.gifts
+    if (!list) return 0
+    const page = await list.call(this.cloud, undefined, signal)
+    // Older servers may omit the count. Never walk permanent history for a badge.
+    return page.pendingCount ?? 0
   }
 
   private cancel(): void {
@@ -88,11 +104,18 @@ export class InboxIndicator {
     this.last = Date.now()
     const request = new AbortController()
     this.pending = request
-    void cloud.inbox(undefined, request.signal, true).then(page => {
-      if (!request.signal.aborted && this.pending === request && cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch) this.setUnread(page.unread)
+    const current = () => !request.signal.aborted && this.pending === request && cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
+    const inbox = cloud.inbox(undefined, request.signal, true).then(page => {
+      if (current()) this.setUnread(page.unread)
     }).catch(error => {
       if (!request.signal.aborted) console.error('Inbox indicator refresh failed', error)
-    }).finally(() => {
+    })
+    const gifts = this.refreshGifts(request.signal).then(count => {
+      if (current()) { this.gifts = count; this.changed(this.unread) }
+    }).catch(error => {
+      if (!request.signal.aborted) console.error('Gift indicator refresh failed', error)
+    })
+    void Promise.all([inbox, gifts]).finally(() => {
       if (this.pending === request) this.pending = undefined
     })
   }

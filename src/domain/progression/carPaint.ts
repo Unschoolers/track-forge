@@ -30,7 +30,7 @@ export function paintUnlockCost(car: CarId, paint: PaintColor): number | undefin
 }
 
 export const WEEKLY_PAINT_BOOST_FEATURE = {
-  kind: 'paint-boost', id: 'featured-paint',
+  kind: 'paint-boost', gifting: 'not-giftable', id: 'featured-paint',
   definition: { normal: [70, 20, 9, 1], featured: [68, 20, 9, 3] },
   preview: { mode: 'featured-car' },
 } as const satisfies SeasonalFeature<'paint-boost'>

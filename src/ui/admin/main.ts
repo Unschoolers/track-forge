@@ -138,7 +138,7 @@ function mountTool(id: keyof typeof tools): void {
     marketPanel ??= createMarketPanel(send, validSession, (content, target) => renderEvidence({ content }, session, target))
     list.replaceChildren(marketPanel)
   } else if (id === 'players') {
-    playersPanel ??= tools.players(send, validSession, openPlayerRaces, recent)
+    playersPanel ??= tools.players(send, validSession, openPlayerRaces, (route, body) => request(body, route), recent)
     list.replaceChildren(playersPanel)
   } else {
     list.replaceChildren(tools[id](send, () => validSession() && tab === id))

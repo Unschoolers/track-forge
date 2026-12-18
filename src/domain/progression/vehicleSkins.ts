@@ -5,12 +5,12 @@ import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehiclePreviewSkinId, type
 export { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId, type VehiclePreviewSkinId } from './vehicleSkinId.js'
 export const VEHICLE_SKIN_FEATURES = {
   [VINTAGE_SKIN_ID]: {
-    kind: 'vehicle-skin', id: VINTAGE_SKIN_ID,
+    kind: 'vehicle-skin', gifting: 'after-release', id: VINTAGE_SKIN_ID,
     definition: { car: 'yellow', label: 'Vintage 1920' },
     preview: { description: 'Cosmetic body for Yellow; identical physics and performance.' },
   },
   [MONSTER_TRUCK_SKIN_ID]: {
-    kind: 'vehicle-skin', id: MONSTER_TRUCK_SKIN_ID,
+    kind: 'vehicle-skin', gifting: 'after-release', id: MONSTER_TRUCK_SKIN_ID,
     definition: { car: 'green', label: 'Monster Truck 1980' },
     preview: { description: 'Legendary body for Green; identical physics and performance.' },
   },

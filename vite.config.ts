@@ -8,6 +8,8 @@ export default defineConfig({
     },
   },
   test: {
+    isolate: false,
+    setupFiles: ['tests/resetModuleCache.ts'],
     environment: 'node',
     include: process.env.AI_BENCHMARK === '1'
       ? ['qa/lanes/*.benchmark.ts']

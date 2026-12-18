@@ -27,7 +27,7 @@ it('remembers only successful current lookups and can reopen them in the cached 
   const recent = createRecentPlayers()
   const request = vi.fn().mockResolvedValue({ displayName: 'Driver', progress: {} })
   let current = true
-  const panel = createPlayersPanel(request, () => current, undefined, recent)
+  const panel = createPlayersPanel(request, () => current, undefined, undefined, recent)
   panel.openLookup({ mode: 'id', value: '123' })
   await vi.waitFor(() => expect(recent.element.textContent).toContain('Driver'))
   expect(request).toHaveBeenCalledWith({ mode: 'id', value: '123' })
@@ -61,4 +61,26 @@ it('deduplicates known IDs across lookups without merging unrelated names', () =
   recent.remember({ mode: 'name', value: 'Driver' }, 'Driver')
   recent.remember({ mode: 'id', value: '123' }, 'Driver', undefined, '123')
   expect(recent.element.querySelectorAll('button')).toHaveLength(2)
+})
+
+it('reopens a recent profile with fresh gift authorization and never keeps a token in the shortcut', async () => {
+  const recent = createRecentPlayers()
+  const original = { mode: 'name' as const, value: 'Alex' }
+  const profile = { displayName: 'Alex', progress: {} }
+  const request = vi.fn().mockResolvedValueOnce({ ...profile, giftRecipientToken: 'old-binding' })
+    .mockResolvedValueOnce({ ...profile, giftRecipientToken: 'current-binding' })
+  const gifts = vi.fn().mockResolvedValue({ items: [] })
+  const panel = createPlayersPanel(request, () => true, undefined, gifts, recent)
+  const reopen = vi.fn(panel.openLookup)
+  recent.onOpen(reopen)
+  panel.openLookup(original)
+  await vi.waitFor(() => expect(recent.element.textContent).toContain('Alex'))
+  expect(recent.element.outerHTML).not.toContain('old-binding')
+  recent.element.querySelector('button')?.click()
+  expect(reopen).toHaveBeenCalledWith(original)
+  await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-gift-history"]')).not.toBeNull())
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-history"]')?.click()
+  await vi.waitFor(() => expect(gifts).toHaveBeenCalledWith('gifts', {
+    action: 'history', recipient: { ...original, token: 'current-binding' },
+  }))
 })
