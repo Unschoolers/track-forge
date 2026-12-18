@@ -10,7 +10,7 @@ function decode(value: unknown) {
   return row
 }
 
-export function attachIncidentTracking(details: HTMLDetailsElement, reference: string, request: DetailRequest, current: () => boolean) {
+export function attachIncidentTracking(details: HTMLDetailsElement, reference: string, request: DetailRequest, current: () => boolean, onChecked?: () => void) {
   const root = element('div', 'admin-incident-tracking')
   const status = element('p', 'admin-muted')
   status.setAttribute('role', 'status')
@@ -56,6 +56,7 @@ export function attachIncidentTracking(details: HTMLDetailsElement, reference: s
       ? 'Possible regression: a matching failure was observed after the recorded deployment time.'
       : `Status: ${String(row.state)}. Deployment and resolution are operator-attested.`
     loaded = true
+    return row.checked === true
   }
   async function read() {
     if (pending || !current()) return
@@ -73,7 +74,7 @@ export function attachIncidentTracking(details: HTMLDetailsElement, reference: s
       const result = await request({ action: 'save', reference, revision, state: select.value, note: note.value,
         ...(pr.value ? { pr: Number(pr.value) } : {}),
         ...(deployment.value ? { deployedAt: new Date(deployment.value).toISOString() } : {}) })
-      if (current()) apply(result)
+      if (current() && apply(result)) onChecked?.()
     } catch { if (current()) status.textContent = 'Tracking not saved. Reload before retrying.' }
     finally { pending = false; save.disabled = !loaded }
   }
