@@ -1,3 +1,4 @@
+import type { GiftClaimResult } from '@/application/progression/cloudProgressWire'
 import { seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { outfitCar } from '@/domain/progression/outfits'
@@ -13,7 +14,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 
 export interface TypedGiftAccess {
   list(cursor: string | undefined, signal: AbortSignal): Promise<GiftHistoryPage>
-  claim(key: string, signal: AbortSignal): Promise<GiftView>
+  claim(key: string, signal: AbortSignal): Promise<GiftClaimResult>
 }
 
 function giftTitle(gift: GiftView): string {
@@ -87,17 +88,17 @@ function renderGiftReceipts(reveal: HTMLElement, receipts: GiftView[], dismiss: 
 
 async function collectGiftReceipts(
   gifts: GiftView[], access: TypedGiftAccess, signal: AbortSignal, alive: () => boolean,
-  received: (receipt: GiftView) => void, finish: (receipts: GiftView[], complete: boolean) => void,
+  received: (result: GiftClaimResult) => void, finish: (receipts: GiftView[], complete: boolean) => void,
 ): Promise<void> {
   const receipts: GiftView[] = []
   let complete = false
   try {
     for (const gift of gifts) {
       if (!alive()) return
-      const receipt = await access.claim(gift.key, signal)
+      const result = await access.claim(gift.key, signal)
       if (!alive()) return
-      receipts.push(receipt)
-      received(receipt)
+      receipts.push(result.gift)
+      received(result)
     }
     complete = true
   } finally { finish(receipts, complete) }
@@ -122,6 +123,8 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
   const root = createUiSurface('section', 'inbox-list', 'dense')
   const status = element('p', 'inbox-status')
   status.setAttribute('role', 'status')
+  const warning = element('p', 'inbox-status')
+  warning.setAttribute('role', 'status')
   const list = element('div', 'inbox-list')
   const reveal = element('div')
   const rows = new Map<string, GiftView>()
@@ -185,15 +188,16 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
     await run(() => claimReceipts(gifts))
   }
   async function claimReceipts(gifts: GiftView[]): Promise<void> {
-    await collectGiftReceipts(gifts, access, signal, alive, receipt => {
-      rows.set(receipt.key, receipt)
+    await collectGiftReceipts(gifts, access, signal, alive, result => {
+      rows.set(result.gift.key, result.gift)
+      if (result.inventoryRefreshFailed) warning.textContent = 'Gift claimed. Inventory could not refresh. Reconnect to refresh your inventory.'
       render()
     }, (receipts, complete) => {
       if (complete && alive()) status.textContent = 'Gift claim complete.'
       showReceipts(receipts)
     })
   }
-  root.append(element('h2', 'inbox-title', 'Gifts'), status, reveal, list, all, refresh, more)
+  root.append(element('h2', 'inbox-title', 'Gifts'), status, warning, reveal, list, all, refresh, more)
   void load()
   return root
 }
