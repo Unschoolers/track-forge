@@ -3,6 +3,7 @@ import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguratio
 import { type VehicleSkinId, VEHICLE_SKIN_FEATURES } from '../../../../src/domain/progression/vehicleSkins.js'
 import type { SeasonalFeature } from '../../../../src/domain/progression/seasonalFeature.js'
 import { readCupManifest } from '../cups/weeklyCupManifestStore.js'
+import { closedCupCandidateWeek } from '../cups/cupEffectiveSchedule.js'
 import { readCupLifecycle } from '../cups/cupLifecycleStore.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/http.js'
@@ -24,7 +25,7 @@ export async function requireVehicleGiftRelease(config: ApiConfig, skin: Vehicle
   const frozen = finalization?.revision === manifest.revision && finalization.frozenTimes !== undefined &&
     finalization.endsAt + PODIUM_SETTLEMENT_GRACE_MS <= now
   const archivedLegacy = !isVerifiedCup(manifest.snapshot) && manifest.admission === 'closed' &&
-    manifest.snapshot.endsAt + PODIUM_SETTLEMENT_GRACE_MS <= now
+    manifest.snapshot.endsAt + PODIUM_SETTLEMENT_GRACE_MS <= now && week <= await closedCupCandidateWeek(config, now)
   if (!frozen && !archivedLegacy) throw new HttpError(HTTP_STATUS.conflict, 'Vehicle reward is not released.')
   return manifest.revision
 }
