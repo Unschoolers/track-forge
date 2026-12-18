@@ -1,23 +1,26 @@
-import type { CupRacerAvatar } from '@/domain/race/cupLeaderboard'
+import { decodeProfileAvatar, type ProfileAvatar } from '@/domain/progression/profileAvatars'
+import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import { racerPortrait } from '@/presentation/racerArtwork'
 import { element } from '@/ui/dom'
 
-export function createRacerPortrait(name: string, picture?: CupRacerAvatar): HTMLElement {
+export function createRacerPortrait(name: string, picture?: ProfileAvatar): HTMLElement {
   const initial = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? '?'
   const avatar = element('span', 'racer-portrait cup-leaderboard-avatar', initial)
   avatar.setAttribute('aria-hidden', 'true')
-  if (picture) {
+  const valid = decodeProfileAvatar(picture)
+  const src = valid && ('starterId' in valid ? starterAvatarArtwork(valid.starterId) : racerPortrait(valid.car, valid.rarity))
+  if (valid && src) {
     const image = element('img', 'racer-portrait-image cup-leaderboard-portrait')
     image.alt = ''
     image.loading = 'lazy'
     image.decoding = 'async'
-    avatar.dataset.rarity = picture.rarity
+    avatar.dataset.rarity = valid.rarity
     image.addEventListener('error', () => {
       delete avatar.dataset.rarity
       avatar.textContent = initial
     }, { once: true })
     avatar.replaceChildren(image)
-    image.src = racerPortrait(picture.car, picture.rarity)
+    image.src = src
   }
   return avatar
 }
