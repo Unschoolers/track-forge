@@ -1,5 +1,5 @@
 # Admin gifting
-Status: Phase 1 catalog and Phase 2a–2d typed gift persistence, owner/recipient HTTP endpoints, immutable messages, revocation and history. Admin and player UI integration follows; do not deploy the gifting flow before those compatible surfaces are verified.
+Status: Phases 1–4 include the typed catalog, receipt stores and authenticated endpoints, admin composer/history, game inbox claims and shared reward presentation. Phase 5 verification remains required before deployment.
 
 ## Contract
 Every new reward or collectible must have an explicit gifting policy. Seasonal definitions implement the required `SeasonalFeature.gifting` property; the exhaustive `SeasonalFeatureAdapters` gifting projection in `src/domain/progression/giftCatalog.ts` requires a decision for every new feature kind. Non-seasonal kinds use the exhaustive source map and existing authoritative definitions. No separate hand-maintained admin list or arbitrary string entitlement. Competitive results, XP, trophies that attest to an achievement, and event mechanics are not gifts. If adding a reward outside the seasonal registry, extend the typed gift kind/source contract (or explicitly document why it is ineligible) and test it in the same PR.
@@ -50,7 +50,15 @@ The API reuses the existing owner-only admin session and exact Pages origin, plu
 - Mutations return `{ gift }`; history returns `{ items, nextCursor? }` with at most 25 items per page, newest first, using a bounded owner-scoped continuation cursor that preserves equal-timestamp page boundaries. Public DTOs explicitly allowlist reward identity, display metadata, status, timestamps and optional message. They never return Cosmos metadata, recipient account IDs or release evidence digests; random paint selection becomes visible only after a successful claim. Expiry is derived at read time. Account deletion still drains the same owner partition.
 - Revocation applies only to an unexpired issued receipt. The conditional receipt status transition, progress ETag and deletion fence arbitrate claim versus revoke without modifying ownership or wallet. A repeated revocation returns the original revoked receipt, and a revoked claim is gone. A claimed or already-owned receipt cannot be revoked. A recipient who independently earned a pending collectible retains it. Expired receipts remain historical rather than being mutated or deleted.
 
-The current API is complete for single-gift send, list, claim and revoke. New client presentation, bulk claim coordination, collection/reveal provenance and real deployment smoke remain Phase 3–5 work.
+The API supports single-gift send, list, claim and revoke. The first player history page includes a pending count computed from unexpired issued receipts in the authenticated player partition. The home badge does not traverse permanent history or poll during play.
+
+## Phases 3–4: Admin and game UI
+
+Players shows the selected recipient, released reward catalog, review and explicit confirmation. Retries reuse the same immutable request key; history identifies the reward and supports confirmed revocation. Quantity applies only to paint. Catalog restrictions and server validation remain authoritative; configured seasonal avatar preview metadata and exact recipient ownership preflight are not available in the current catalog response.
+
+The game's gift disclosure stays compact when empty and opens for pending gifts; history is opt-in. Individual and bulk claims preserve unrelated inbox read state. The committed receipt drives shared reward reveals with actual rarity and paint results, including partial bulk results and already-owned status. Inventory refresh failure after commit is reported separately from claim failure, and account-scoped overlay reuse preserves the reveal through ordinary refresh-induced renders. Gifted racer cards without competitive receipts appear in Garage with gifted provenance and no fabricated rank. Seasonal avatar provenance remains merged in the compatible projection.
+
+Deploy the API before compatible clients. Verify 320px portrait and short landscape, touch/focus, artwork and material fallbacks, real API smoke and all CI gates before production. No new feature flag.
 
 ## Future reward definition of done
 Register the authoritative definition; explicitly select a gifting policy; implement the corresponding catalog, validation, ownership, grant, receipt, and reveal adapter for eligible kinds; test it. A new reward type is not complete if its gifting policy or adapter is missing. Do not introduce a second reward catalog or copy reveal markup. Extend the type coverage and tests rather than relaxing the existing checks.

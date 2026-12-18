@@ -99,9 +99,25 @@ async function requireHistoryAccess(config: ApiConfig, userId: string): Promise<
   return !!progress
 }
 
-export async function listGiftHistory(config: ApiConfig, userId: string, now: number, cursor?: string): Promise<GiftHistoryPage> {
+/** Aggregate only live issued gifts in the authenticated owner's partition. */
+async function pendingGiftCount(config: ApiConfig, userId: string, now: number): Promise<number> {
+  const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<number>({
+    query: 'SELECT VALUE COUNT(1) FROM c WHERE c.kind IN (@vehicle, @outfit, @reaction, @paint) AND c.status = @issued AND c.expiresAt > @now',
+    parameters: [
+      { name: '@vehicle', value: 'vehicle-gift' }, { name: '@outfit', value: 'outfit-gift' },
+      { name: '@reaction', value: 'reaction-gift' }, { name: '@paint', value: 'paint-gift' },
+      { name: '@issued', value: 'issued' }, { name: '@now', value: now },
+    ],
+  }, { partitionKey: userId }).fetchAll())
+  const count = result.resources[0]
+  if (result.resources.length !== 1 || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0)
+    throw new Error('Invalid pending gift count.')
+  return count
+}
+
+export async function listGiftHistory(config: ApiConfig, userId: string, now: number, cursor?: string, includePendingCount = false): Promise<GiftHistoryPage> {
   const token = cursor === undefined ? undefined : decodeCursor(userId, cursor)
-  if (!await requireHistoryAccess(config, userId)) return { items: [] }
+  if (!await requireHistoryAccess(config, userId)) return { items: [], ...(includePendingCount && !cursor ? { pendingCount: 0 } : {}) }
   const page = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
     query: 'SELECT * FROM c WHERE c.kind IN (@vehicle, @outfit, @reaction, @paint) ORDER BY c.issuedAt DESC',
     parameters: [
@@ -109,8 +125,10 @@ export async function listGiftHistory(config: ApiConfig, userId: string, now: nu
       { name: '@reaction', value: 'reaction-gift' }, { name: '@paint', value: 'paint-gift' },
     ],
   }, { partitionKey: userId, maxItemCount: GIFT_HISTORY_PAGE_SIZE, ...(token ? { continuationToken: token } : {}) }).fetchNext())
-  const result = giftHistoryPage(page.resources, userId, now)
-  if (!await requireHistoryAccess(config, userId)) return { items: [] }
+  const pageResult = giftHistoryPage(page.resources, userId, now)
+  const pendingCount = includePendingCount && !cursor ? await pendingGiftCount(config, userId, now) : undefined
+  if (!await requireHistoryAccess(config, userId)) return { items: [], ...(pendingCount !== undefined ? { pendingCount: 0 } : {}) }
+  const result = { ...pageResult, ...(pendingCount !== undefined ? { pendingCount } : {}) }
   if (!page.continuationToken) return result
   if (page.continuationToken === token) throw new Error('Gift history continuation did not advance.')
   return { ...result, nextCursor: encodeCursor(userId, page.continuationToken) }

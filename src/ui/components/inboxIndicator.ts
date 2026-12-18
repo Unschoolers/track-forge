@@ -77,18 +77,9 @@ export class InboxIndicator {
   private async refreshGifts(signal: AbortSignal): Promise<number> {
     const list = this.cloud?.gifts
     if (!list) return 0
-    const seen = new Set<string>()
-    const pending = new Set<string>()
-    let cursor: string | undefined
-    do {
-      if (signal.aborted) return 0
-      const page = await list.call(this.cloud, cursor, signal)
-      for (const gift of page.items) if (gift.status === 'issued') pending.add(gift.key)
-      cursor = page.nextCursor
-      if (cursor && seen.has(cursor)) throw new Error('Gift pagination cycle.')
-      if (cursor) seen.add(cursor)
-    } while (cursor)
-    return pending.size
+    const page = await list.call(this.cloud, undefined, signal)
+    // Older servers may omit the count. Never walk permanent history for a badge.
+    return page.pendingCount ?? 0
   }
 
   private cancel(): void {

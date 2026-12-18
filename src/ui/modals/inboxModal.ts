@@ -123,7 +123,7 @@ function createInboxControls(frame: ReturnType<typeof createModalFrame>, state: 
 }) {
   const more = button('Load more', 'inbox-more', () => { void actions.load(state.cursor) })
   const retry = button('Refresh', 'inbox-refresh', () => { void actions.load(undefined) })
-  const all = button('Mark all as read and claim gifts', 'inbox-read-all', () => { void actions.completeAll() })
+  const all = button('Mark messages read and claim message gifts', 'inbox-read-all', () => { void actions.completeAll() })
   const filters = element('div', 'inbox-filters')
   filters.setAttribute('role', 'group')
   filters.setAttribute('aria-label', 'Filter messages')

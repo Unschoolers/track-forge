@@ -196,3 +196,14 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-migration-step { overflow-wrap: anywhere; }
 .admin-migration-json { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: .75rem 0; font-size: .85rem; }
 .admin-migration-history { margin: 0; padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
+
+/* Gift previews use production artwork, not a new optical material. */
+.admin-gift-preview { display: grid; place-items: center; min-width: 0; }
+.admin-gift-preview:empty { display: none; }
+.admin-gift-history-row > .gift-artwork, .admin-gift-preview > .gift-artwork { width: min(100%, 7rem); height: auto; object-fit: contain; }
+.admin-gift-history-row > :is(svg, .race-reaction) { max-width: 100%; }
+.admin-gift-history-row > .race-reaction, .admin-gift-preview > .race-reaction { display: block; width: 3rem; height: 3rem; background-image: var(--reaction-atlas); background-position: 0 0; background-repeat: no-repeat; }
+.admin-gift-history-row > [data-reaction-grid='3'], .admin-gift-preview > [data-reaction-grid='3'] { background-size: 300% 300%; }
+.admin-gift-history-row > [data-reaction-grid='4'], .admin-gift-preview > [data-reaction-grid='4'] { background-size: 400% 400%; }
+.admin-gift-history-row > .quest-can-icon, .admin-gift-preview > .quest-can-icon { width: 2.5rem; height: 2.5rem; }
+.admin-gift-history-row > .paint-can-sprite, .admin-gift-preview > .paint-can-sprite { display: block; background-image: url('../../assets/ui/spray-cans.webp'); background-repeat: no-repeat; background-size: 400% 400%; background-position: var(--can-x) var(--can-y); }

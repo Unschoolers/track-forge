@@ -72,21 +72,20 @@ describe('inbox badge refresh budget', () => {
 
 describe('typed gift badge', () => {
   it('counts pending gifts independently of unread messages and refreshes after claims', async () => {
-    const gift = { key: 'a'.repeat(32), rewardKind: 'random-spray-can' as const, quantity: 1, status: 'issued' as const, issuedAt: 1, expiresAt: 2 }
-    const gifts = vi.fn<() => Promise<GiftHistoryPage>>().mockResolvedValueOnce({ items: [gift], nextCursor: 'next' })
-      .mockResolvedValueOnce({ items: [{ ...gift, key: 'b'.repeat(32), status: 'revoked' }] })
-      .mockResolvedValue({ items: [] })
+    const gifts = vi.fn<() => Promise<GiftHistoryPage>>()
+      .mockResolvedValueOnce({ items: [], pendingCount: 42, nextCursor: 'next' })
+      .mockResolvedValue({ items: [], pendingCount: 0 })
     const { indicator } = setup(gifts)
     try {
       indicator.sync(home)
       await vi.advanceTimersByTimeAsync(0)
-      expect(indicator.unread).toBe(4)
+      expect(indicator.unread).toBe(45)
       indicator.setUnread(2)
-      expect(indicator.unread).toBe(3)
+      expect(indicator.unread).toBe(44)
       indicator.invalidateGifts()
       await vi.advanceTimersByTimeAsync(0)
       expect(indicator.unread).toBe(3)
-      expect(gifts).toHaveBeenCalledTimes(3)
+      expect(gifts).toHaveBeenCalledTimes(2)
     } finally { indicator.destroy() }
   })
 })

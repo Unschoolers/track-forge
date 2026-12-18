@@ -221,6 +221,8 @@ export interface CloudConnectionDiagnostics {
   readonly lastAccountFailure?: { readonly route: 'session' | 'inventory'; readonly status: number | null }
 }
 
+export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefreshFailed: boolean }
+
 export interface CloudProgressPort {
   acceptCommunityPolicy?(): Promise<void>
   issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
@@ -270,7 +272,7 @@ export interface CloudProgressPort {
   blockChallengeSender?(id: string, signal?: AbortSignal): Promise<void>
   reportChallengeSender?(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void>
   gifts?(cursor?: string, signal?: AbortSignal): Promise<GiftHistoryPage>
-  claimGift?(key: string, signal?: AbortSignal): Promise<GiftView>
+  claimGift?(key: string, signal?: AbortSignal): Promise<GiftClaimResult>
   claimInboxGift?(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined>
   markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>

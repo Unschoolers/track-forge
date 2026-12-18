@@ -73,7 +73,7 @@ it.each(['', 'v=2', 'v=1&v=1', 'v=1&cursor=', 'v=1&cursor=bad',
 it('uses only the authenticated identity for paginated history', async () => {
   const result = await giftHandler(request('GET', `v=1&cursor=${cursor}`), context)
   expect(result).toMatchObject({ status: 200, jsonBody: { items: [] } })
-  expect(mocks.history).toHaveBeenCalledWith(config, '123', expect.any(Number), cursor)
+  expect(mocks.history).toHaveBeenCalledWith(config, '123', expect.any(Number), cursor, true)
   expect(mocks.claim).not.toHaveBeenCalled()
 })
 
