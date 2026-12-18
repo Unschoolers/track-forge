@@ -59,12 +59,16 @@ function issueBatch(current: ObservedPlayer, record: GiftReceipt): OperationInpu
     { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(record)) }]
 }
 
+function giftStatusPatch(gift: StoredGift<GiftReceipt>, status: GiftClaimPlan['status'] | 'revoked', now: number): OperationInput {
+  const timestamp = status === 'revoked' ? '/revokedAt' : '/claimedAt'
+  return { operationType: 'Patch', id: gift.id, ifMatch: gift._etag, resourceBody: {
+    condition: 'FROM c WHERE c.status = "issued"',
+    operations: [{ op: 'set', path: '/status', value: status }, { op: 'set', path: timestamp, value: now }],
+  } }
+}
+
 function claimBatch(gift: StoredGift<GiftReceipt>, plan: GiftClaimPlan, now: number): OperationInput[] {
-  return [...transientPartitionFence('userId', gift.userId, deletionJobId), ...plan.operations,
-    { operationType: 'Patch', id: gift.id, ifMatch: gift._etag, resourceBody: {
-      condition: 'FROM c WHERE c.status = "issued"',
-      operations: [{ op: 'set', path: '/status', value: plan.status }, { op: 'set', path: '/claimedAt', value: now }],
-    } }]
+  return [...transientPartitionFence('userId', gift.userId, deletionJobId), ...plan.operations, giftStatusPatch(gift, plan.status, now)]
 }
 
 function requireClaimWindow(gift: GiftReceipt, now: number): void {
@@ -136,13 +140,10 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       if (!gift) throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
       if (gift.status === 'revoked') return gift
       if (gift.status !== 'issued' || !Number.isSafeInteger(now) || now < gift.issuedAt ||
-          now >= gift.expiresAt || adapter.owns(current, gift))
+          now >= gift.expiresAt)
         throw new HttpError(HTTP_STATUS.conflict, 'Gift cannot be revoked.')
-      const operations: OperationInput[] = [...transientPartitionFence('userId', userId, deletionJobId),
-        progressGuard(current, []), { operationType: 'Patch', id: gift.id, ifMatch: gift._etag, resourceBody: {
-          condition: 'FROM c WHERE c.status = "issued"',
-          operations: [{ op: 'set', path: '/status', value: 'revoked' }, { op: 'set', path: '/revokedAt', value: now }],
-        } }]
+      const operations = [...transientPartitionFence('userId', userId, deletionJobId),
+        progressGuard(current, []), giftStatusPatch(gift, 'revoked', now)]
       if (await writePlayerOwnerBatch(config, userId, operations)) return { ...gift, status: 'revoked', revokedAt: now }
     }
     throw new HttpError(HTTP_STATUS.conflict, 'Gift revocation changed. Retry.')
