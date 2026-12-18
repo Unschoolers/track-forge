@@ -1,0 +1,30 @@
+import type { HttpRequest } from '@azure/functions'
+import { response } from '../http/http.js'
+import { HTTP_STATUS } from '../http/httpStatus.js'
+import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
+import { getConfig } from '../infrastructure/config.js'
+import { registerHttp, registerTimer } from '../infrastructure/monitoredFunctions.js'
+import { projectEconomy, readEconomyDay } from './economyFeed.js'
+
+export async function economyDailyHandler(request: HttpRequest) {
+  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.notFound)
+  const date = request.query.get('date')
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+      new Date(date).toISOString().split('T')[0] !== date || Date.parse(date) > Date.now()) {
+    return response(HTTP_STATUS.badRequest, { error: 'Provide a valid non-future UTC date (YYYY-MM-DD).' })
+  }
+  return response(HTTP_STATUS.ok, await readEconomyDay(cosmosContainer(getConfig(), 'analytics'), date))
+}
+
+registerHttp('trackForgeEconomyDaily', {
+  route: 'trackforge/diagnostics/economy-daily', authLevel: 'function', methods: ['GET'], handler: economyDailyHandler,
+})
+
+registerTimer('trackForgeProjectEconomyDaily', {
+  schedule: '0 */5 * * * *',
+  handler: async () => {
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return
+    const config = getConfig()
+    await projectEconomy(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'))
+  },
+})

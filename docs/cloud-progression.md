@@ -273,3 +273,33 @@ A connected player's explicit name save reserves the case-insensitive Unicode-no
 ## Paint conversion in My Paints
 
 Tap an unlocked collection tile with at least 10 spare cans, select Convert, then confirm Yes or cancel No. Each exchange spends exactly 10 cans and credits one can of the immediately higher rarity within the same car palette. Locked source paints cannot be converted; the target need not be unlocked. Super rare cannot be converted further. Existing unlocked/equipped cosmetics never change. Only the authenticated cloud wallet can perform the exchange; no optimistic balance writes. POST /trackforge/paint-convert takes car, color, expectedRevision and expectedCost (10); old requests or mismatched prices are rejected before mutation; it uses the existing partition transaction, revision check and durable receipt keyed by conversion policy/car/color/revision. A duplicate request returns the original receipt rather than charging twice, and the client verifies the exact receipt identity before accepting the response. Historical `convert:` receipts validate only 100-to-1 deltas; current `convert-v2:` receipts validate only 10-to-1 deltas. Both retain schema version 1; the audit reconciles both amounts and excludes conversions from quest drop and unlock statistics. Upgrade the game client to decode 10-to-1 conversion history; older clients cannot convert or decode the new history entries. Roll back only to a reader that accepts both prices. Deploy the API before the client. No schema migration or feature flag.
+
+### EconomyDaily projection
+
+Before deploying, provision an empty `analytics` container in the API database
+with partition key `/projection`, TTL disabled and API managed identity data
+read/write access. Keep the existing players feed readable by that identity.
+No connection string, trigger lease container or player write changes are required.
+
+`trackForgeProjectEconomyDaily` pulls the players change feed every five minutes,
+up to ten pages of 80 changes per invocation, starting at the beginning of
+retained history. This includes unrelated player changes in the read cost.
+Monitor timer failures and lag during backfill. Invalid receipts stop that
+page for investigation. The immutable ledger is required. Editing a receipt
+in place would deliver it again. Account removal does not subtract historical
+anonymous counts. A rebuild cannot recover deleted receipts.
+
+The single `economy-daily-v1` partition holds one document per UTC delivery
+day and a checkpoint. A conditional checkpoint write and all affected days
+commit together. Never reset the checkpoint alone. For a rebuild, use a
+fresh versioned partition and validate against retained receipts before cutover.
+
+Use a function key with `GET /api/trackforge/diagnostics/economy-daily?date=2026-12-01`.
+The endpoint reads the checkpoint and day directly. A null `caughtUpAt` means
+initial replay is incomplete. Otherwise it is the last time the feed was
+observed drained, in Unix milliseconds. Treat stale results as provisional.
+Compare quest totals against all pages of paint-economy for the same UTC day.
+The broader grant denominator includes gifts, driver levels and live events.
+Purchases and conversions are separate, imports are excluded. Sum counts
+before computing multi-day percentages. Daily buckets cannot resolve partial
+days at cup boundaries or reconstruct historical guild membership.
