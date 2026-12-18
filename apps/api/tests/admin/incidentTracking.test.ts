@@ -51,3 +51,11 @@ it('ignores client-provided watermarks in ordinary tracking updates', () => {
   const update = trackingUpdate({ state: 'investigating', note: '', checkedThrough: after }, now)
   expect(update).not.toHaveProperty('checkedThrough')
 })
+
+it('also recognizes a later resolved deployment when an older check exists', () => {
+  const record = { state: 'resolved' as const, pr: 977, deployedAt: deployment, note: '',
+    checkedThrough: first, revision: 'ab', updatedAt: after }
+  expect(incidentIsChecked(group(deployment), record)).toBe(true)
+  expect(incidentIsChecked(group(after), record)).toBe(false)
+  expect(incidentIsChecked(group(after), { ...record, checkedThrough: after })).toBe(true)
+})
