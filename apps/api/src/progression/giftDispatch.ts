@@ -1,3 +1,4 @@
+import type { ItemDefinition } from '@azure/cosmos'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -41,7 +42,7 @@ async function readGift(config: ApiConfig, userId: string, key: string): Promise
   const id = giftId(key)
   let resource: unknown
   try {
-    const response = await withCosmosRetry(() => cosmosContainer(config, 'players').item(id, userId).read<unknown>())
+    const response = await withCosmosRetry(() => cosmosContainer(config, 'players').item(id, userId).read<ItemDefinition>())
     resource = response.resource
   } catch (error) {
     if (!isNotFoundError(error)) throw error
