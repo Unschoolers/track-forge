@@ -168,7 +168,7 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
     syncGiftControls({ root, reveal, busy, cursor, rows, showHistory, more, history, all })
   }
   function render(): void {
-    list.replaceChildren(...[...rows.values()].filter(gift => showHistory || gift.status === 'issued').map(gift => giftRow(gift, claim))
+    list.replaceChildren(...[...rows.values()].filter(gift => showHistory || gift.status === 'issued').map(gift => giftRow(gift, claim)))
     sync()
   }
   async function run(action: () => Promise<void>): Promise<void> {
