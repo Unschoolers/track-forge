@@ -97,3 +97,9 @@ Ranked and owned-track verification store best records/certificates, not a
 complete Career-correlated history. Cup reconciliation is a separate pipeline.
 A client diagnostic journal is local to its device and cannot be inferred from
 these endpoints. Race Inspector is under Operations (More on mobile); Players can open it with the exact original lookup. It shows the retained list, exact race lookup, recorded reward components, objective transitions, verification limits, observed timestamps and a sanitized disclosure/copy. The browser runtime-decodes the versioned allowlist; stale responses are ignored after navigation or logout. No lookup is stored in the URL. Local import, production telemetry correlation, deployed smoke and remaining test matrix are pending.
+
+### Mobile Race Control
+
+Home puts the review queue, Cup shortcut and everyday tasks first. Expand Activity, health & recent updates for operational detail. Queue timing lives under Reports. Home, Players and Reports stay in the dock. More groups the remaining destinations. Tap the active destination to return to the top. Short phones in landscape use a side dock.
+
+Cup Studio opens on Schedule when the calendar is available. Expand a week to inspect exact UTC times and actions. The current week starts open. Drafts remain private until publication. Player and race searches share an exact-name or numeric account ID field.

@@ -104,14 +104,14 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     resetReview()
     navigation.show(0)
     wizard.show(0, false)
-    date.focus()
+    navigation.element.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
     form.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, body => applyCupPublication(context, body), advanceRequest) : undefined
   const create = element('div', 'admin-cup-view')
   create.append(draftArtwork(title, car), form)
   const views = [create, ...(calendar ? [calendar.element] : []), historySection]
   const labels = ['Create Cup', ...(calendar ? ['Schedule'] : []), 'Saved drafts']
-  const navigation = createCupStudioNavigation(views, labels)
+  const navigation = createCupStudioNavigation(views, labels, calendar ? 1 : 0)
   panel.append(navigation.element, ...views, status)
   function setBusy(value: boolean): void {
     state.busy = value
@@ -137,7 +137,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   return { element: panel, refresh: async () => { await Promise.all([run(load), calendar?.refresh()]) } }
 }
 
-function createCupStudioNavigation(views: readonly HTMLElement[], labels: readonly string[]) {
+function createCupStudioNavigation(views: readonly HTMLElement[], labels: readonly string[], initial: number) {
   const nav = createUiSurface('div', 'admin-category admin-cup-navigation')
   nav.setAttribute('role', 'group')
   nav.setAttribute('aria-label', 'Cup Studio')
@@ -147,7 +147,7 @@ function createCupStudioNavigation(views: readonly HTMLElement[], labels: readon
     for (const [position, control] of controls.entries()) control.setAttribute('aria-pressed', String(index === position))
   }
   nav.append(...controls)
-  show(0)
+  show(initial)
   return { element: nav, show }
 }
 

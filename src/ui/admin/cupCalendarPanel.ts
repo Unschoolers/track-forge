@@ -56,16 +56,18 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   card.dataset.current = String(active)
   const window = configuration.effectiveWindow ?? cup
   const heading = element('summary', 'admin-calendar-heading')
+  const car = element('span', 'admin-calendar-car', CAR_SPECS[cup.car].name)
+  car.style.setProperty('--car-paint', CAR_SPECS[cup.car].color)
   heading.append(element('span', 'admin-kicker', active ? 'CURRENT CUP' : calendarDate.format(window.startsAt)),
-    element('strong', '', cupDisplayTitle(configuration)),
+    element('strong', '', cupDisplayTitle(configuration)), car,
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : active ? 'healthy' : 'neutral'))
   const dates = element('p', 'admin-calendar-dates')
   dates.append(element('span', '', `Starts ${dateLabel(window.startsAt)}`),
     element('span', '', `Ends ${dateLabel(window.endsAt)}`))
   if (duplicate) heading.append(element('span', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   card.append(heading,
-    element('p', 'admin-car', `${CAR_SPECS[cup.car].name} · ${cup.trackIds.length} rounds`), dates,
-    element('p', 'admin-muted', `Top 3 · Legendary racer cards${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
+    dates,
+    element('p', 'admin-muted', `${cup.trackIds.length} rounds · Top 3 · Legendary racer cards${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
   appendVerification(card, slot.verification)
   appendSlotActions(card, slot, active, selectDate, cancel)
   return card
@@ -149,7 +151,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   const setup = element('div', 'admin-calendar-operation-list')
   operations.append(element('summary', '', 'Live schedule controls'), setup)
   operations.hidden = true
-  panel.append(element('h2', '', 'Cup calendar'), element('p', 'admin-muted', 'Next 8 Cups · UTC · Private drafts do not affect the live schedule.'), status, grid, operations)
+  panel.append(element('h2', '', 'Next 8 Cups · UTC'), element('p', 'admin-muted', 'Private drafts won’t change the live schedule.'), status, grid, operations)
   let generation = 0
   async function completed(message: string) {
     await refresh()
@@ -194,7 +196,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       renderScheduleActions(calendar)
       operations.hidden = !setup.childElementCount
       status.textContent = calendar.releasePolicy ? 'Custom Cup publication requires verified practice.' :
-        'Publication unavailable until compatible minimum versions are enforced for released clients.'
+        'Publishing is locked until minimum app versions are enforced.'
     } catch (error) {
       if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
     }
