@@ -638,7 +638,6 @@ export class DomUiHost implements UiHost {
         const after = this.controller.snapshot()
         return after.preferences !== before.preferences && after.notice === 'Garage builds saved.'
       },
-      openCollection: () => this.controller.dispatch({ type: 'open-collection' }),
       reactions: reactionGarageActions(this.controller, this.runtime.cloudProgress),
       raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),

@@ -1,6 +1,11 @@
-export type HomeNavigationIconKind = 'discover' | 'editor' | 'garage'
+export type HomeNavigationIconKind = 'discover' | 'editor' | 'garage' | 'collection'
 
 const iconMarkup: Record<HomeNavigationIconKind, string[]> = {
+  collection: [
+    'M5 16H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2',
+    'M8 7h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z',
+    'm13 10 1.3 3.1 3.4.3-2.6 2.2.8 3.3-2.9-1.7-2.9 1.7.8-3.3-2.6-2.2 3.4-.3Z',
+  ],
   discover: [
     'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
     'm15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2 5.2-2.2Z',

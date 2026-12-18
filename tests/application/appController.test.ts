@@ -1226,14 +1226,21 @@ describe('AppController', () => {
     controller.destroy()
   })
 
-  it('opens the same Collection from Garage and returns to the garage', () => {
+  it('opens Collection from Home and restores Home on close', () => {
+    const { controller } = setup()
+    controller.dispatch({ type: 'open-collection' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'racer-collection', returnTo: { type: 'none' } })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+    controller.destroy()
+  })
+
+  it('keeps Collection separate from Garage', () => {
     const { controller } = setup()
     controller.dispatch({ type: 'open-garage', returnTo: 'home' })
     const garage = controller.snapshot().overlay
     expect(garage.type).toBe('garage')
     controller.dispatch({ type: 'open-collection' })
-    expect(controller.snapshot().overlay).toEqual({ type: 'racer-collection', returnTo: garage })
-    controller.dispatch({ type: 'close-overlay' })
     expect(controller.snapshot().overlay).toEqual(garage)
     controller.destroy()
   })

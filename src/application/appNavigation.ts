@@ -126,7 +126,7 @@ export class AppNavigation {
         if (overlay.type === 'options') this.dependencies.update({ ...this.state, overlay: { type: 'profile-avatar', returnTo: { ...overlay, tab: 'profile' } }, notice: null })
         return true
       case 'open-collection':
-        if (overlay.type === 'options' || overlay.type === 'cup' || overlay.type === 'inbox' || this.canOpenCollectionFromGarage(overlay)) {
+        if (overlay.type === 'options' || overlay.type === 'cup' || overlay.type === 'inbox' || (overlay.type === 'none' && this.state.mode === 'home')) {
           const returnTo = overlay.type === 'options' ? { ...overlay, tab: 'profile' as const } : overlay
           this.dependencies.update({ ...this.state, overlay: { type: 'racer-collection', returnTo }, notice: null })
           this.dependencies.cloud.refreshCloudGameplay()
@@ -138,10 +138,6 @@ export class AppNavigation {
       default:
         return false
     }
-  }
-
-  private canOpenCollectionFromGarage(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'garage' }> {
-    return overlay.type === 'garage' && !overlay.draft
   }
 
   private setProfileAvatar(avatarId: string | null, overlay: Extract<AppSnapshot['overlay'], { type: 'profile-avatar' }>): void {

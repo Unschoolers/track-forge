@@ -12,7 +12,8 @@ import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playe
 describe('garage modal', () => {
   it('keeps Tune focused on the selected build, with vehicle artwork only in Appearance', () => {
     const snapshot = { ledger: newQuestLedger(0), error: null }
-    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, { notice: null, initialPaint: snapshot })
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, { notice: null, initialPaint: snapshot, showCards: true })
+    modal.querySelector<HTMLButtonElement>('[data-action="garage-performance-tab"]')?.click()
     const control = (action: string) => {
       const found = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
       if (!found) throw new Error(`Missing control: ${action}`)
@@ -279,7 +280,7 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
   const paint = vi.fn()
   const ledger = { ...newQuestLedger(500), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
   const snapshot = { ledger, error: null, source: 'cloud' as const, ownedOutfits: ['blue:night'], equippedOutfits: { blue: 'blue:default' } }
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, { notice: null,
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, { notice: null, showCards: true,
     initialPaint: { ...snapshot, equippedOutfits: { blue: 'blue:night' }, readOnly: true } })
   const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-paint-tab').click()
@@ -298,7 +299,7 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
 
 it('previews the four Legendary racers and preserves legacy podium entitlement without a duplicate', () => {
   const outfit = vi.fn()
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, { notice: null,
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, { notice: null, showCards: true,
     initialPaint: { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] } })
   const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-outfit-tab').click()
@@ -323,7 +324,7 @@ it('previews the four Legendary racers and preserves legacy podium entitlement w
 
 it('refreshes a legacy podium entitlement as one owned Legendary racer without an invented card reveal', () => {
   const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [] as string[] }
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, { notice: null, initialPaint: snapshot })
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, { notice: null, initialPaint: snapshot, showCards: true })
   modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-tab"]')?.click()
   const owned = { ...snapshot, ownedOutfits: ['blue:podium-racer', 'blue:s1-legendary'] }
   refreshGarageModal(modal, owned, null)
@@ -665,15 +666,15 @@ it('shows gifted Legendary cards with Legendary artwork and no Cup placement', (
 })
 
 
-it('opens the collection only when tuning changes are saved', () => {
-  const openCollection = vi.fn()
-  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), openCollection }, { notice: null, initialPaint: undefined })
-  const shortcut = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-tab"]'))
-  expect(shortcut.textContent).toBe('Collection')
-  shortcut.click()
-  expect(openCollection).toHaveBeenCalledOnce()
-  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-minus-braking"]')).click()
-  expect(shortcut.disabled).toBe(true)
-  shortcut.click()
-  expect(openCollection).toHaveBeenCalledOnce()
+it('keeps the production Garage focused on tuning, paint and reactions', () => {
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn() }, {
+    initialPaint: { ledger: newQuestLedger(0), error: null },
+  })
+  const outfitTab = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-tab"]'))
+  expect(outfitTab.hidden).toBe(true)
+  expect(Array.from(modal.querySelectorAll('.garage-mode-tabs button:not([hidden])'), item => item.textContent))
+    .toEqual(['Tune', 'Appearance'])
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-paint-tab"]')).click()
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-collection-tab"]')).click()
+  expect(modal.querySelector<HTMLElement>('.garage-collection-panel')?.hidden).toBe(false)
 })
