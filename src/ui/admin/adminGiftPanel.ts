@@ -27,7 +27,11 @@ function rewardName(kind: GiftOption['candidate']['kind'], id: string): string {
   const rarity = cardRarity(id)
   if (kind === 'racer-card' && rarity) return `Racer card · ${id.split(':')[0]} · ${rarity}`
   const category = kind === 'racer-card' ? 'Racer card' : kind === 'avatar' ? 'Avatar' : kind
-  return `${category} · ${id.replaceAll('-', ' ')}`
+  return `${category} · ${readableRewardId(id)}`
+}
+
+function readableRewardId(id: string): string {
+  return id.replaceAll(':', ' · ').replaceAll('-', ' ')
 }
 
 function cardRarity(id: string): RacerCardRarity | undefined {
@@ -79,6 +83,7 @@ function createGiftFields() {
   message.setAttribute('aria-label', 'Gift message')
   const preview = element('div', 'admin-list')
   const review = element('p', 'admin-muted')
+  review.setAttribute('aria-live', 'polite')
   const history = element('div', 'admin-list')
   return { status, search, select, quantity, message, review, history, preview }
 }
@@ -152,6 +157,107 @@ function renderGiftOptions(select: HTMLSelectElement, options: GiftOption[], que
   })
 }
 
+function giftActionLabel(pending: GiftIssueCommand | undefined, option: GiftOption | undefined, retry: boolean): string {
+  if (!option) return 'Review gift'
+  if (!pending) return `Review ${label(option)}`
+  const action = retry ? 'Retry sending' : 'Confirm sending'
+  return `${action} ${label(option)}`
+}
+
+function giftReview(name: string, option: GiftOption, command: GiftIssueCommand, quantity: HTMLInputElement): string {
+  const count = quantity.hidden ? '' : ` × ${quantity.value}`
+  return `Send ${label(option)}${count} to ${name}. Message: ${command.message ?? 'None'}.`
+}
+
+interface GiftComposerControls {
+  load: HTMLButtonElement
+  search: HTMLInputElement
+  select: HTMLSelectElement
+  preview: HTMLElement
+  quantity: HTMLInputElement
+  message: HTMLTextAreaElement
+  review: HTMLElement
+  send: HTMLButtonElement
+  cancel: HTMLButtonElement
+  older: HTMLButtonElement
+  refresh: HTMLButtonElement
+  status: HTMLElement
+  history: HTMLElement
+}
+
+function mountGiftComposer(root: HTMLElement, name: string, fields: GiftComposerControls): void {
+  const composer = element('section', 'admin-list')
+  composer.append(element('h4', '', 'Gift details'),
+    element('p', 'admin-muted', 'Seasonal rewards require a verified release. Existing ownership is checked when the gift is claimed.'),
+    fields.load, fields.search, fields.select, fields.preview, fields.quantity, fields.message, fields.review,
+    fields.send, fields.cancel, fields.older, fields.status)
+  const history = element('section', 'admin-list')
+  history.append(element('h4', '', 'Gift history'), fields.refresh, fields.history)
+  root.append(element('h3', '', `Send gift to ${name}`), composer, history)
+}
+
+function catalogActionLabel(state: 'idle' | 'loading' | 'loaded' | 'failed'): string {
+  switch (state) {
+    case 'loading': return 'Loading rewards…'
+    case 'failed': return 'Retry catalog'
+    case 'loaded': return 'Reload catalog'
+    case 'idle': return 'Load reward catalog'
+  }
+}
+
+function syncGiftControls(controls: GiftComposerControls, state: {
+  busy: boolean
+  pending: GiftIssueCommand | undefined
+  nextWeek: number | undefined
+  catalogState: 'idle' | 'loading' | 'loaded' | 'failed'
+  retry: boolean
+  name: string
+  option: GiftOption | undefined
+}): void {
+  const { load, search, select, preview, quantity, message, review, send, cancel, older, refresh } = controls
+  const { busy, pending, nextWeek, catalogState, retry, name, option } = state
+  const locked = busy || pending !== undefined
+  search.disabled = select.disabled = locked || catalogState === 'idle'
+  quantity.disabled = message.disabled = locked
+  load.disabled = locked
+  load.textContent = catalogActionLabel(catalogState)
+  older.disabled = locked || nextWeek === undefined
+  refresh.disabled = locked
+  cancel.hidden = !pending
+  cancel.disabled = busy
+  send.disabled = busy || (!pending && !select.value)
+  send.textContent = busy && retry && pending ? 'Sending gift…' : giftActionLabel(pending, option, retry)
+  syncGiftPreview(preview, quantity, option)
+  review.textContent = pending && option ? giftReview(name, option, pending, quantity) : ''
+}
+
+function createGiftActions(actions: {
+  load: () => void
+  submit: () => void
+  cancel: () => void
+  older: () => void
+  history: () => void
+}) {
+  return {
+    load: button('Load reward catalog', 'admin-gift-load', actions.load, 'tf-menu-action'),
+    send: button('Review gift', 'admin-gift-review', actions.submit, 'tf-menu-action tf-menu-action--primary'),
+    cancel: button('Cancel review', 'admin-gift-cancel', actions.cancel, 'tf-menu-action'),
+    older: button('Load older releases', 'admin-gift-older', actions.older, 'tf-menu-action'),
+    refresh: button('Gift history', 'admin-gift-history', actions.history, 'tf-menu-action'),
+  }
+}
+
+function createGiftRunner(isBusy: () => boolean, setBusy: (value: boolean) => void, valid: () => boolean, sync: () => void, status: HTMLElement) {
+  return async (action: () => Promise<void>): Promise<void> => {
+    if (isBusy() || !valid()) return
+    setBusy(true)
+    sync()
+    try { await action() }
+    catch (error) { if (valid()) status.textContent = error instanceof Error ? error.message : 'Gift request failed.' }
+    finally { setBusy(false); sync() }
+  }
+}
+
 export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipient, name: string, current: () => boolean): HTMLElement {
   const root = createUiSurface('section', 'admin-case')
   const { status, search, select, quantity, message, review, history, preview } = createGiftFields()
@@ -159,46 +265,44 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
   let nextWeek: number | undefined
   let pending: GiftIssueCommand | undefined
   let busy = false
+  let catalogState: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle'
+  let retry = false
   const valid = () => current() && root.parentElement !== null
-  const send = button('Review gift', 'admin-gift-review', () => { void submit() }, 'tf-menu-action tf-menu-action--primary')
-  const cancel = button('Cancel review', 'admin-gift-cancel', () => { pending = undefined; sync() }, 'tf-menu-action')
-  const older = button('Load older releases', 'admin-gift-older', () => { void loadCatalog(nextWeek) }, 'tf-menu-action')
-  const refresh = button('Gift history', 'admin-gift-history', () => { void loadHistory() }, 'tf-menu-action')
+  const { load, send, cancel, older, refresh } = createGiftActions({
+    load: () => { if (!pending) void loadCatalog() },
+    submit: () => void submit(),
+    cancel: () => { pending = undefined; sync() },
+    older: () => void loadCatalog(nextWeek),
+    history: () => void loadHistory(),
+  })
   const selected = () => select.value === '' ? undefined : options[Number(select.value)]
+  const controls = { load, search, select, preview, quantity, message, review, send, cancel, older, refresh, status, history }
   function sync(): void {
-    const locked = busy || pending !== undefined
-    search.disabled = select.disabled = quantity.disabled = message.disabled = locked
-    older.disabled = locked || nextWeek === undefined
-    refresh.disabled = locked
-    cancel.hidden = !pending
-    cancel.disabled = busy
-    send.disabled = busy || (!pending && !select.value)
-    send.textContent = pending ? 'Confirm / retry send' : 'Review gift'
-    const option = selected()
-    syncGiftPreview(preview, quantity, option)
-    review.textContent = pending && option ? `Send to ${name}: ${label(option)} · ${quantity.hidden ? 1 : quantity.value} · ${pending.message ?? 'No message'}` : ''
+    syncGiftControls(controls, { busy, pending, nextWeek, catalogState, retry, name, option: selected() })
   }
   function filter(): void {
     renderGiftOptions(select, options, search.value)
     sync()
   }
-  async function run(action: () => Promise<void>): Promise<void> {
-    if (busy || !valid()) return
-    busy = true
-    sync()
-    try { await action() }
-    catch (error) { if (valid()) status.textContent = error instanceof Error ? error.message : 'Gift request failed.' }
-    finally { busy = false; sync() }
-  }
+  const run = createGiftRunner(() => busy, value => { busy = value }, valid, sync, status)
   async function loadCatalog(week?: number): Promise<void> {
+    if (busy || !valid()) return
+    catalogState = 'loading'
+    status.textContent = 'Loading reward catalog…'
     await run(async () => {
-      const page = await request(week === undefined ? 'gift-catalog' : `gift-catalog?beforeWeek=${week}`) as GiftCatalogPage
-      if (!valid()) return
-      if (!Array.isArray(page.candidates) || !Array.isArray(page.released)) throw new Error('Invalid gift catalog.')
-      options = mergeGiftOptions(options, page)
-      nextWeek = page.nextWeek
-      filter()
-      status.textContent = 'Catalog loaded.'
+      try {
+        const page = await request(week === undefined ? 'gift-catalog' : `gift-catalog?beforeWeek=${week}`) as GiftCatalogPage
+        if (!valid()) return
+        if (!Array.isArray(page.candidates) || !Array.isArray(page.released)) throw new Error('Invalid gift catalog.')
+        options = mergeGiftOptions(options, page)
+        nextWeek = page.nextWeek
+        catalogState = 'loaded'
+        filter()
+        status.textContent = 'Catalog loaded.'
+      } catch (error) {
+        catalogState = 'failed'
+        throw error
+      }
     })
   }
   async function submit(): Promise<void> {
@@ -207,6 +311,7 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
       try {
         const option = selected()
         if (!option) throw new Error('Choose a reward.')
+        retry = false
         pending = createGiftCommand(option, giftKey(), quantity.hidden ? 1 : Number(quantity.value), message.value)
         sync()
       }
@@ -214,6 +319,7 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
       return
     }
     await run(async () => {
+      retry = true
       const result = await request('gifts', { recipient, action: 'issue', gift: pending }) as { gift?: unknown }
       if (!valid()) return
       const gift = decodeGiftView(result.gift)
@@ -227,8 +333,7 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
   async function loadHistory(cursor?: string): Promise<void> { await run(() => readHistory(cursor)) }
   search.addEventListener('input', filter)
   select.addEventListener('change', sync)
-  root.append(element('h3', '', `Send gift to ${name}`), element('p', 'admin-muted', 'Seasonal rewards require a verified release. Existing ownership is checked when the gift is claimed.'), search, select, preview, quantity, message, review, send, cancel, older, refresh, status, history)
-  root.prepend(button('Load reward catalog', 'admin-gift-load', () => { if (!pending) void loadCatalog() }, 'tf-menu-action'))
+  mountGiftComposer(root, name, controls)
   filter()
   return root
 }
