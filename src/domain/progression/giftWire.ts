@@ -37,6 +37,8 @@ export type GiftIssueCommand = GiftCommandBase & (
 export interface GiftHistoryPage {
   readonly items: readonly GiftView[]
   readonly nextCursor?: string
+  /** Present on the first player history page when the server supports badge counts. */
+  readonly pendingCount?: number
 }
 
 const EVENT = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -143,11 +145,13 @@ export function decodeGiftView(value: unknown): GiftView | undefined {
 export function decodeGiftHistoryPage(value: unknown): GiftHistoryPage | undefined {
   if (!object(value) || !Array.isArray(value.items) || value.items.length > GIFT_HISTORY_PAGE_SIZE) return
   if (value.nextCursor !== undefined && !isGiftHistoryCursor(value.nextCursor)) return
+  if (value.pendingCount !== undefined && !time(value.pendingCount)) return
   const items: GiftView[] = []
   for (const raw of value.items) {
     const item = decodeGiftView(raw)
     if (!item || items.some(existing => existing.key === item.key)) return
     items.push(item)
   }
-  return { items, ...(typeof value.nextCursor === 'string' ? { nextCursor: value.nextCursor } : {}) }
+  return { items, ...(typeof value.nextCursor === 'string' ? { nextCursor: value.nextCursor } : {}),
+    ...(typeof value.pendingCount === 'number' ? { pendingCount: value.pendingCount } : {}) }
 }
