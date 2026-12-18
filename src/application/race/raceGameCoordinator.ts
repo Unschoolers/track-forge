@@ -284,7 +284,9 @@ export class RaceGameCoordinator {
     const race = this.dependencies.lastRaceStore?.load()
     if (!race) return null
     const track = this.dependencies.trackStore.find(race.trackId) ?? OFFICIAL_COURSES.find((entry) => entry.track.id === race.trackId)?.track
-    if (!track || courseIdentity(track) !== race.course || !validateTrack(track, this.dependencies.geometry.get(track).path.totalLength).ready) return null
+    if (!track || courseIdentity(track) !== race.course) return null
+    const { path } = this.dependencies.geometry.get(track)
+    if (!validateTrack(track, path.totalLength, path).ready) return null
     if (race.challenge) return this.dependencies.receivedGhosts && this.dependencies.challengeOwner?.() === race.challenge.owner ? { race, track } : null
     if (race.setup.mode === 'ghost' && this.dependencies.raceSession.ghostTime?.(track, race.setup) == null) return null
     return { race, track }
@@ -316,10 +318,8 @@ export class RaceGameCoordinator {
       this.dependencies.update({ ...this.state, notice: 'Reopen the challenge from its original inbox account.' })
       return
     }
-    const validation = validateTrack(
-      track,
-      this.dependencies.geometry.get(track).path.totalLength,
-    )
+    const { path } = this.dependencies.geometry.get(track)
+    const validation = validateTrack(track, path.totalLength, path)
     if (validation.ready) {
       this.dependencies.raceSession.start(track, this.soloSetup(track, previewSkin, ghostOpponent))
       if (!previewSkin) this.rememberRace()

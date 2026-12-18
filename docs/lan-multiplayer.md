@@ -49,7 +49,7 @@ failure does not end a race, and an audit never moves the fixed GO epoch.
 Asymmetric transit can appear as drift; do not silently adjust physics or claim
 exact simultaneous views.
 
-## Shared race clock and official live ranking (wire v6)
+## Shared race clock, synchronized start and live ranking (wire v8)
 
 Up to five sequential monotonic clock probes run after each guest scene becomes
 ready. A probe without a valid reply expires after one second and the guest
@@ -57,7 +57,23 @@ advances to the next ID. Three valid replies are required. Use the lowest
 round-trip sample to estimate host-minus-guest clock offset;
 schedule GO from the host's absolute monotonic timestamp. Asymmetric latency
 still introduces uncertainty. Insufficient replies end staging with a clock
-synchronization error. Wire v6 compatibility is preserved.
+synchronization error.
+
+After every scene is armed, the host sends a round-scoped start proposal
+with a 10-second acknowledgement deadline. Only after all guests acknowledge
+does the host choose a fresh GO four seconds ahead and send it to each guest.
+Each guest converts the epoch to its local monotonic clock and confirms that
+same host timestamp. The host schedules its countdown after all confirmations
+arrive with at least one second left before GO. A late commit, a missed deadline
+or a delivery failure closes the room. A peer disconnect during the countdown
+cancels the start. Every rematch repeats the handshake with its own round.
+
+Application acknowledgements confirm that clients processed the messages,
+including on LAN where a completed socket write does not establish application
+receipt. Android Nearby and LAN both require race protocol v8. Existing
+version checks reject older clients with an update message. Binary pose and
+progress packets and track sharing use their previous formats. Reverting the
+handshake restores v7 and requires matching versions on all racing devices.
 
 The host alone orders the field from its local progress and accepted guest
 progress (150 ms stream). Guests display the host's sequenced complete order;
@@ -74,7 +90,7 @@ CI: JavaScript transport-selection/component regression tests, TypeScript/lint, 
 1. Windows host → Android join, and Android host → Windows join, on the same Wi-Fi. Verify automatic discovery, then deliberately block UDP broadcasts and use JOIN BY IP to connect via TCP 47832. Check missing host address guidance and invalid/public IP rejection.
 2. Race and rematch with accurate checkpoint progress and visible rival cars; export network diagnostics from both.
 3. Share a track PC → Android and Android → PC. Test a multi-track nearby cup and three-player room.
-4. Disconnect Wi-Fi during lobby and during race; ensure clean peer teardown and responsive Back. Reopen a room immediately without lingering port binding. Verify the Android Wi-Fi discovery lock is released after closing the host.
+4. Disconnect Wi-Fi during lobby, the countdown and the race; ensure clean peer teardown and responsive Back. Reopen a room immediately without lingering port binding. Verify the Android Wi-Fi discovery lock is released after closing the host.
 5. Android **ANDROID NEARBY** mode must still race with a second Android device without shared Wi-Fi.
 6. Restart/replace the EXE; saves and profiles survive. Verify layout fills a widescreen desktop and keyboard input works.
 
@@ -93,6 +109,6 @@ sequence gaps and native congestion counters in matched host/guest captures.
 
 ## Post-race reactions
 
-Nearby and LAN share the existing reliable control channel for the six preset race reactions. Any racer with a recorded terminal result can send one every two seconds until the round changes. The host verifies the sender's assigned slot, round, finished state, sequence and cooldown, then broadcasts to every connected peer; guests trust only host relays. Unknown reaction IDs, stale rounds and replayed sequences are rejected. Older wire-v6 peers ignore the additive control message; update all devices for full reaction visibility. Guest sending waits until the existing finish delivery succeeds, so a reaction cannot overtake the finish. Reactions admit at most one native send per connected peer at a time, with at most one newest pending event per sender (eight per peer). Healthy peers drain independently; obsolete round or room events are discarded. Native failures are diagnosed without blocking rematches or altering standings. Each client coalesces pending display events to the newest per sender.
+Nearby and LAN share the existing reliable control channel for the six preset race reactions. Any racer with a recorded terminal result can send one every two seconds until the round changes. The host verifies the sender's assigned slot, round, finished state, sequence and cooldown, then broadcasts to every connected peer; guests trust only host relays. Unknown reaction IDs, stale rounds and replayed sequences are rejected. Guest sending waits until the existing finish delivery succeeds, so a reaction cannot overtake the finish. Reactions admit at most one native send per connected peer at a time, with at most one newest pending event per sender (eight per peer). Healthy peers drain independently; obsolete round or room events are discarded. Native failures are diagnosed without blocking rematches or altering standings. Each client coalesces pending display events to the newest per sender.
 
 The results screen uses one shared Liquid Glass reaction dock with static sprite previews and touch targets of at least 44px. Hosts and guests share the same ranked player tiles, with an independent active animation and at most one newest pending reaction per player. Up to eight players can animate simultaneously, without obscuring standings or disabling another player's animation. The picker remains in the fixed action footer; tiles use two columns on phones and up to four on wider screens. Effects last three seconds, respect reduced motion, and are disposed when leaving results or starting another round. No persistent data, custom messages, backend or additional renderer. Rollback is an ordinary revert of the additive control and UI changes.

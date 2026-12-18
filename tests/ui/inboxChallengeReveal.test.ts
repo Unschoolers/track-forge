@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createInboxChallengeReveal } from '@/ui/components/inboxChallengeReveal'
+import type { InboxEvent } from '@/domain/progression/inbox'
+
+type Challenge = Extract<InboxEvent, { kind: 'track-challenge' }>
+const challenge: Challenge = {
+  kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64),
+  trackName: 'City Harbor', revision: 'b'.repeat(64), targetTime: 84.382,
+}
+const action = (root: HTMLElement, name: string) => root.querySelector<HTMLButtonElement>(`[data-action="inbox-challenge-${name}"]`)
+
+afterEach(() => vi.useRealTimers())
+
+describe('inbox challenge reveal', () => {
+  it('reveals details after opening when no reaction was sent', () => {
+    vi.useFakeTimers()
+    const race = vi.fn()
+    const back = vi.fn()
+    const reveal = createInboxChallengeReveal(challenge, { race, back }, new AbortController().signal)
+    try {
+      expect(reveal.element.dataset.phase).toBe('opening')
+      expect(reveal.element.textContent).not.toContain(challenge.trackName)
+      expect(action(reveal.element, 'race')).toBeNull()
+      vi.runAllTimers()
+      expect(reveal.element.dataset.phase).toBe('details')
+      expect(reveal.element.querySelector('.inbox-challenge-track')?.textContent).toBe(challenge.trackName)
+      expect(reveal.element.querySelector('.inbox-challenge-reaction')).toBeNull()
+      action(reveal.element, 'race')?.click()
+      action(reveal.element, 'back')?.click()
+      expect(race).toHaveBeenCalledOnce()
+      expect(back).toHaveBeenCalledOnce()
+    } finally { reveal.dispose() }
+  })
+
+  it.each(['smile', 'seriously'] as const)('shows the %s reaction before revealing details', reaction => {
+    vi.useFakeTimers()
+    const reveal = createInboxChallengeReveal({ ...challenge, reaction }, { back: vi.fn() }, new AbortController().signal)
+    try {
+      vi.advanceTimersToNextTimer()
+      expect(reveal.element.dataset.phase).toBe('reaction')
+      expect(reveal.element.querySelector('.inbox-challenge-reaction .race-reaction')?.getAttribute('aria-label')).toBe(reaction)
+      expect(reveal.element.textContent).not.toContain(challenge.trackName)
+      vi.runAllTimers()
+      expect(reveal.element.dataset.phase).toBe('details')
+      expect(action(reveal.element, 'race')).toBeNull()
+    } finally { reveal.dispose() }
+  })
+
+  it('skips the animation and cancels pending transitions on abort', () => {
+    vi.useFakeTimers()
+    const abort = new AbortController()
+    const reveal = createInboxChallengeReveal({ ...challenge, reaction: 'seriously' }, { back: vi.fn() }, abort.signal)
+    vi.advanceTimersToNextTimer()
+    action(reveal.element, 'skip')?.click()
+    expect(reveal.element.dataset.phase).toBe('details')
+    abort.abort()
+    vi.runAllTimers()
+    expect(reveal.element.dataset.phase).toBe('details')
+    reveal.dispose()
+  })
+
+  it('does not update a disposed or aborted opening', () => {
+    vi.useFakeTimers()
+    const abort = new AbortController()
+    const reveal = createInboxChallengeReveal({ ...challenge, reaction: 'smile' }, { back: vi.fn() }, abort.signal)
+    abort.abort()
+    vi.runAllTimers()
+    expect(reveal.element.dataset.phase).toBe('opening')
+    expect(reveal.element.textContent).not.toContain(challenge.trackName)
+    reveal.dispose()
+  })
+})

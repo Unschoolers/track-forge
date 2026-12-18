@@ -11,8 +11,8 @@ import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isWeatherId, type WeatherId } from '@/domain/race/weather'
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
-/** Version 7 synchronizes weather and host-car setup with timed race poses. */
-export const NEARBY_WIRE_PROTOCOL_VERSION = 7
+/** Version 8 requires an acknowledged countdown before racing. */
+export const NEARBY_WIRE_PROTOCOL_VERSION = 8
 // Eight fully named players may exceed 1 KiB in UTF-8 (24 Unicode letters each).
 const MAX_CONTROL_BYTES = 2048
 const encoder = new TextEncoder()
@@ -35,7 +35,8 @@ export type Control =
   | { type: 'clock-reply'; round: number; probe: number; receivedAt: number; sentAt: number }
   | { type: 'ranking'; round: number; sequence: number; order: number[] }
   | { type: 'armed'; round?: number }
-  | { type: 'start'; cars: (CarId | null)[]; hostStartsAt: number; round: number }
+  | { type: 'start' | 'start-ready'; round: number }
+  | { type: 'start-commit' | 'start-ack'; hostStartsAt: number; round: number }
   | { type: 'finish'; slot: number; time: number | null; round?: number }
   | { type: 'reaction'; slot: number; round: number; sequence: number; reaction: RaceReaction }
   | { type: 'left'; slot: number; round?: number }
@@ -227,8 +228,15 @@ function validLobby(message: ControlRecord): boolean {
   return message.round !== undefined && validChoice(message.revision) && validLobbyPlayers(message.players)
 }
 
-function validStart(message: ControlRecord): boolean {
-  return message.round !== undefined && validCars(message.cars) && validClockTime(message.hostStartsAt)
+function validCountdown(message: ControlRecord): boolean {
+  if (message.round === undefined) return false
+  switch (message.type) {
+    case 'start':
+    case 'start-ready': return Object.keys(message).every(key => key === 'type' || key === 'round')
+    case 'start-commit':
+    case 'start-ack': return validClockTime(message.hostStartsAt)
+    default: return false
+  }
 }
 
 function isControl(value: unknown): value is Control {
@@ -246,11 +254,10 @@ function isControl(value: unknown): value is Control {
     case 'clock-reply': return validClockReply(message)
     case 'ranking': return validRanking(message)
     case 'armed': return true
-    case 'start': return validStart(message)
     case 'finish': return validFinish(message)
     case 'reaction': return validReaction(message)
     case 'left': return validLeft(message)
-    default: return false
+    default: return validCountdown(message)
   }
 }
 

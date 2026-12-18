@@ -903,7 +903,9 @@ case 'cup-discard-publication': {
   private validateCupTracks(ids: readonly string[]): boolean {
     if (!validCupLineup(ids) || !ids.length || !ids.every(id => {
       const track = this.cupTrack(id)
-      return track && validateTrack(track, this.dependencies.geometry.get(track).path.totalLength).ready
+      if (!track) return false
+      const { path } = this.dependencies.geometry.get(track)
+      return validateTrack(track, path.totalLength, path).ready
     })) {
       this.update({ ...this.state, notice: 'A Cup track is missing or not race-ready. Edit your lineup.' })
       return false

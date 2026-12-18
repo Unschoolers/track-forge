@@ -44,6 +44,7 @@ interface CupRecord extends CupContent {
   ghosts?: readonly WeeklyRoundGhost[]
   _etag?: string
 }
+type CupStandingRecord = CupRecord | (Pick<CupRecord, 'car' | 'timeMs'> & { kind: typeof WITHDRAWN_CUP_RANK })
 type CupRankRecord = Omit<Pick<CupRecord, 'id' | 'leaderboardId' | 'kind' | 'car' | 'timeMs' | '_etag'>, 'kind'> & { kind: string }
 const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs'
 function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEntry['avatar']): CupBoardEntry {
@@ -86,6 +87,11 @@ function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string
   const eligible = <T extends { car: CupSubmission['car'] }>(row: T | null): row is T => row !== null && (requiredCar === undefined || row.car === requiredCar)
   const eligibilityClause = requiredCar === undefined ? '' : ' AND c.car = @car'
   const eligibilityParameters = requiredCar === undefined ? [] : [{ name: '@car', value: requiredCar }]
+  // Dedicated Cup settlement retains withdrawn and erased finish times.
+  const includeAnonymousRanks = week !== undefined && usesCupPartition(week)
+  const standingsClause = (includeAnonymousRanks ? '(c.kind = @kind OR c.kind = @withdrawn)' : 'c.kind = @kind') + eligibilityClause
+  const standingsParameters = [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters,
+    ...(includeAnonymousRanks ? [{ name: '@withdrawn', value: WITHDRAWN_CUP_RANK }] : [])]
   const { leaderboardId, id } = boardAddress(category, userId)
   const safety = cosmosPublicContentSafety(config)
   const hiddenForViewer = async (rows: readonly CupRecord[]) => {
@@ -115,14 +121,14 @@ function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string
   }
   const count = async (before?: number): Promise<number> => {
     const [total] = await reader.queryRows<number>({
-      query: `SELECT VALUE COUNT(1) FROM c WHERE c.kind = @kind${eligibilityClause}${before === undefined ? '' : ' AND c.timeMs < @time'}`,
-      parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, ...(before === undefined ? [] : [{ name: '@time', value: before }])],
+      query: `SELECT VALUE COUNT(1) FROM c WHERE ${standingsClause}${before === undefined ? '' : ' AND c.timeMs < @time'}`,
+      parameters: [...standingsParameters, ...(before === undefined ? [] : [{ name: '@time', value: before }])],
     })
     if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
     return total
   }
   return { config, userId, now, board, difficulty, currentWeek, week, configuration, eligible, eligibilityClause, eligibilityParameters,
-    leaderboardId, id, safety, hiddenForViewer, read, readRankRecord, count, queryRows: reader.queryRows, readContent: reader.readContent }
+    leaderboardId, id, safety, hiddenForViewer, read, readRankRecord, count, standingsClause, standingsParameters, queryRows: reader.queryRows, readContent: reader.readContent }
 }
 
 function createCupStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: CupCategory) {
@@ -318,30 +324,31 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
 }
 
 async function listLeaderboard(store: CupReadStore, origin: string | undefined, weeklyReward?: string) {
-  const { queryRows, eligibilityClause, eligibilityParameters, leaderboardId, read, eligible, count, hiddenForViewer, config, userId, id } = store
+  const { queryRows, standingsClause, standingsParameters, leaderboardId, read, eligible, count, hiddenForViewer, config, userId, id } = store
   const [top, mine] = await Promise.all([
-    queryRows<CupRecord>({
-      query: `SELECT TOP 25 ${projection} FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
-      parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
+    queryRows<CupStandingRecord>({
+      query: `SELECT TOP 25 ${projection} FROM c WHERE ${standingsClause} ORDER BY c.timeMs ASC`,
+      parameters: standingsParameters,
     }, 25),
     read().then(row => eligible(row) ? row : null),
   ])
   const [totalPlayers, faster] = await Promise.all([count(), mine ? count(mine.timeMs) : Promise.resolve(null)])
   const personalRank = faster === null ? null : faster + 1
-  let nearby: CupRecord[] = []
+  let nearby: CupStandingRecord[] = []
   if (mine && personalRank !== null && personalRank > 3) {
-    const adjacent = (fasterSide: boolean) => queryRows<CupRecord>({
-      query: 'SELECT TOP 2 ' + projection + ' FROM c WHERE c.kind = @kind' + eligibilityClause + ' AND c.timeMs ' +
-        (fasterSide ? '<' : '>') + ' @time ORDER BY c.timeMs ' + (fasterSide ? 'DESC' : 'ASC'),
-      parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, { name: '@time', value: mine.timeMs }],
+    const adjacent = (fasterSide: boolean) => queryRows<CupStandingRecord>({
+      query: `SELECT TOP 2 ${projection} FROM c WHERE ${standingsClause} AND c.timeMs ${fasterSide ? '<' : '>'} @time ORDER BY c.timeMs ${fasterSide ? 'DESC' : 'ASC'}`,
+      parameters: [...standingsParameters, { name: '@time', value: mine.timeMs }],
     }, 2)
     const [before, after] = await Promise.all([adjacent(true), adjacent(false)])
     nearby = [...before].reverse().concat(after)
   }
-  const visibleRows = [...top, ...nearby, ...(mine ? [mine] : [])]
+  const visibleRows = [...top, ...nearby, ...(mine ? [mine] : [])].filter(row => row.kind === 'casual-cup-best')
   const hidden = await hiddenForViewer(visibleRows)
   const avatars = await cupLeaderboardAvatars(config, visibleRows.filter(row => !hidden(row)), leaderboardId, userId)
-  const publicEntry = (row: CupRecord) => entry(row, id, hidden(row), avatars.get(row.id))
+  const publicEntry = (row: CupStandingRecord): CupBoardEntry => row.kind === WITHDRAWN_CUP_RANK
+    ? { name: 'Anonymous racer', car: row.car, points: 0, timeMs: row.timeMs, mine: false }
+    : entry(row, id, hidden(row), avatars.get(row.id))
   const ranks = new Map<number, Promise<number>>()
   for (const row of nearby) if (!ranks.has(row.timeMs)) ranks.set(row.timeMs, count(row.timeMs))
   const neighbors = await Promise.all(nearby.map(async row => {

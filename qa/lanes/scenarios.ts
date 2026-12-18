@@ -17,9 +17,10 @@ export function authoredCheckpointsForPath(path: RoadPath): readonly number[] {
 export function prepareLanePath(track: Track): RoadPath {
 	if (track.points.length > 2000)
 		throw new Error(`${track.name}: QA control-point budget exceeded (2000)`)
-	// Length is measured after compilation; all other raceability checks apply now.
-	const preliminary = validateTrack(track, Number.MAX_SAFE_INTEGER)
-	if (!preliminary.ready)
+	// Matched physics runs this harness against both engines. Zero length stops
+	// validation after authored controls, before expanding any road samples.
+	const preliminary = validateTrack(track, 0)
+	if (preliminary.code !== 'too-short')
 		throw new Error(`${track.name}: ${preliminary.code}: ${preliminary.message}`)
 	const controls = track.points.slice(0, -1)
 	let estimatedSamples = 0
@@ -35,8 +36,8 @@ export function prepareLanePath(track: Track): RoadPath {
 				`${track.name}: QA geometry-sample budget exceeded (10000)`,
 			)
 	}
-	const path = buildRoadPath(track.points, track.terrain)
-	const validation = validateTrack(track, path.totalLength)
+	const path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind)
+	const validation = validateTrack(track, path.totalLength, path)
 	if (!validation.ready) throw new Error(`${track.name}: ${validation.message}`)
 	markersByPath.set(path, track.recoveryCheckpoints ?? [])
 	return path

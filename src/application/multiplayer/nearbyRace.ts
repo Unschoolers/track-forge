@@ -13,6 +13,7 @@ import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceProgress } from '@/domain/race/ranking'
 import { decodeProgress, Packet } from './raceWire'
 import { NearbyRaceClock } from './nearbyRaceClock'
+import { NearbyCountdown } from './nearbyCountdown'
 import { NearbyRanking, rankNearby } from './nearbyRanking'
 import { NearbyProgressSync } from './nearbyProgressSync'
 import { NearbyCupState } from './nearbyCupState'
@@ -79,7 +80,7 @@ export class NearbyRace {
   private readonly rosterDelivery = new NearbyRosterDelivery()
   private readonly armed = new Set<string>()
   private localSceneReady = false
-  private lineup: (CarId | null)[] | null = null
+  private readonly countdown: NearbyCountdown
   private readonly racers = new Map<number, PoseRacer>()
   private receiver: TrackReceiver | null = null
   private prepared: Pick<Course, 'laps' | 'lighting' | 'weather' | 'hostCar'> | null = null
@@ -134,6 +135,12 @@ export class NearbyRace {
       record: (event, details) => this.record(event, details),
       sendControl: (ids, message) => this.sendControl(ids, message),
       fail: (message, source) => this.fail(message, source),
+    })
+    this.countdown = new NearbyCountdown({
+      now: this.now, send: (ids, bytes) => transport.send(ids, bytes),
+      begin: startsAt => this.beginCountdown(startsAt),
+      record: (event, details) => this.record(event, details),
+      errorKind: nearbyErrorKind, fail: (message, source, error) => this.fail(message, source, error),
     })
     this.resultDelivery = new NearbyResultDelivery({
       generation: () => this.generation,
@@ -459,7 +466,7 @@ export class NearbyRace {
     this.rosterDelivery.reset()
     this.armed.clear()
     this.racers.clear()
-    this.lineup = null
+    this.countdown.reset()
     this.localSceneReady = false
     this.raceClock.reset()
     this.ranking.reset()
@@ -690,7 +697,7 @@ export class NearbyRace {
     if (this.raceClock.receiveClockReply(message, fromHost, incomingRound)) return
     if (this.receiveRanking(message, fromHost, incomingRound)) return
     if (this.receiveArmed(id, message, guestSlot, incomingRound)) return
-    if (this.receiveStart(message, fromHost, incomingRound)) return
+    if (this.phase === 'staging' && incomingRound === this.round) this.receiveCountdown(id, message, fromHost)
     if (message.type === 'reaction') this.reactions.receive(message, fromHost, guestSlot)
     else this.receiveResult(id, message, fromHost, guestSlot, incomingRound)
   }
@@ -777,16 +784,11 @@ export class NearbyRace {
     return true
   }
 
-  private receiveStart(message: Control, fromHost: boolean, incomingRound: number): boolean {
-    if (!fromHost || this.phase !== 'staging' || message.type !== 'start' || incomingRound !== this.round ||
-        !this.course || !message.cars[0] || message.cars[this.slot] !== this.localCar || !this.localSceneReady) return false
-      const estimate = this.raceClock.estimate
-      if (!estimate) {
-        this.fail('Multiplayer clock synchronization incomplete.', 'clock')
-        return true
-      }
-      this.beginCountdown(message.hostStartsAt - estimate.offsetMs)
-    return true
+  private receiveCountdown(id: string, message: Control, fromHost: boolean): void {
+    if (!fromHost) this.countdown.receiveFromGuest(id, message)
+    else if (this.localSceneReady && this.raceClock.estimate) {
+      this.countdown.receiveFromHost(id, message, this.raceClock.estimate.offsetMs)
+    }
   }
 
   private receiveResult(id: string, message: Control, fromHost: boolean, guestSlot: number | undefined, incomingRound: number): void {
@@ -821,7 +823,6 @@ export class NearbyRace {
       this.fail('The multiplayer starting grid is invalid.')
       return
     }
-    this.lineup = lineup.cars
     populateLineupRacers(lineup, { ...this.localCosmetics(), slot: this.slot }, this.racers)
     this.setPhase('staging')
     this.armTimeout('A player did not finish loading the race scene.')
@@ -830,22 +831,12 @@ export class NearbyRace {
 
   private scheduleHostCountdown(): void {
     if (this.role !== 'host' || this.phase !== 'staging' || !this.localSceneReady ||
-        this.armed.size !== this.guests.size || !this.lineup) return
-    const startsAt = this.now() + 4000
-    for (const id of this.armed) {
-      this.sendControl([id], {
-        type: 'start', cars: this.lineup, hostStartsAt: startsAt, round: this.round,
-      })
-    }
-    this.beginCountdown(startsAt)
+        this.armed.size !== this.guests.size) return
+    this.countdown.propose([...this.armed], this.round)
   }
 
   private beginCountdown(startsAt: number): void {
     if (this.phase !== 'staging') return
-    if (startsAt < this.now() + 250) {
-      this.fail('Race countdown arrived too late to synchronize.')
-      return
-    }
     this.clearTimeout()
     this.raceClock.begin(startsAt)
     this.poseSync.setStartAt(startsAt)
@@ -883,6 +874,7 @@ export class NearbyRace {
       case 'staging': this.fail('A player left while the race was loading.'); return
       case 'lobby': this.lobbyGuestDisconnected(id); return
       case 'racing':
+        if (this.raceClock.waitingForGo()) { this.fail('A player left before the race started.'); return }
         this.sendControl(this.connection.endpoints(), { type: 'left', slot, round: this.round })
         this.markLeft(slot)
         return
@@ -891,7 +883,10 @@ export class NearbyRace {
   }
 
   private hostDisconnected(): void {
-    if (this.phase !== 'racing') { this.fail('The host left the nearby room.'); return }
+    if (this.phase !== 'racing' || this.raceClock.waitingForGo()) {
+      this.fail('The host left the nearby room.')
+      return
+    }
     this.connection.clearHost()
     for (const [slot, racer] of this.racers) {
       if (slot !== this.slot && racer.time === undefined) racer.left = true

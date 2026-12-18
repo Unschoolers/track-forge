@@ -33,6 +33,8 @@ First reviewed slice: the new-epoch manifest reader and lifecycle reader use `cu
 
 Exit: real Session Cosmos tests with independent clients and transactional conflict/rollback checks; existing APIs and certified draft work; no future legacy writes; full CI green.
 
+Each dedicated proof recovery pass considers up to two accepted writers. When more are waiting, a conditional gate write moves the selected writers to the end of the durable order before any proof lookup. Failed lookups and projections therefore leave room for later writers on the next pass, including after a worker restart. Rotation preserves all reservation evidence. Finalization still requires the writers to drain through the existing reconciliation paths.
+
 ### Certified natural scheduling slice
 
 The dedicated calendar now has an explicit first effective start (2026-12-21 00:00 UTC for nominal week 20815), validated against the owner-confirmed legacy adjustment history before the first publication. Once the first selected gate exists, natural weekly identity and closed-week discovery use its validated window instead of requiring historical Strong reads. Later create-only selections require a contiguous selected predecessor with the expected natural window; a five-minute buffer is checked again after immutable course certification. No automatic bundled selection or retroactive publication. The internal certified draft publication service reuses release confirmation, exact draft/revision checks and immutable course storage validation; the owner publication route and readiness remain blocked until Phase 3. Authenticated course downloads now honor the selected verified revision and effective start in dedicated storage. Admin forecasts remain read-only.

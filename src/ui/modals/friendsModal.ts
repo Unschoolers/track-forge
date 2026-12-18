@@ -1,7 +1,7 @@
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import { openAddFriendDialog } from './addFriendDialog'
-import { createRacerPortrait } from '@/ui/components/racerPortrait'
+import { createFriendProfileActions } from '@/ui/components/friendProfileActions'
 import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
@@ -101,7 +101,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
   function controls() {
     ui.refresh.disabled = ui.add.disabled = busy
     ui.tabs.friends.disabled = ui.tabs.requests.disabled = busy
-    for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy
+    for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy || action.dataset.unavailable === 'true'
   }
   async function run(operation: () => Promise<void>): Promise<void> {
     if (busy || !alive()) return
@@ -165,9 +165,8 @@ function createFriendsControls(frame: ReturnType<typeof createModalFrame>, actio
   return { status, list, refresh, add, tabs: { friends, requests } }
 }
 
-function renderIdentity(friend: Friend): HTMLElement {
+function renderIdentity(friend: Friend, avatar: HTMLElement): HTMLElement {
   const identity = element('div', 'friends-identity')
-  const avatar = createRacerPortrait(friend.name, friend.avatar)
   avatar.classList.add('friends-avatar')
   const details = element('div', 'friends-details')
   details.append(element('h3', 'inbox-title', friend.name), element('p', 'inbox-description', activity(friend)))
@@ -183,19 +182,30 @@ function createFriendsListRenderer(list: HTMLElement, callbacks: {
   challenge: (friend: Friend) => void
 }) {
   let expanded: string | undefined
+  let closeProfile = () => {}
+  function closeMore() {
+    for (const panel of list.querySelectorAll<HTMLElement>('.friends-secondary')) panel.hidden = true
+    for (const toggle of list.querySelectorAll<HTMLButtonElement>('.friends-more')) toggle.setAttribute('aria-expanded', 'false')
+    expanded = undefined
+  }
   function renderRow(friend: Friend): HTMLElement {
     const row = createUiSurface('article', 'friends-row', 'dense')
     const main = element('div', 'friends-row-main')
     main.dataset.state = friend.state
-    main.append(renderIdentity(friend))
+    const profile = createFriendProfileActions(friend, () => {
+      closeProfile()
+      closeMore()
+      closeProfile = profile.close
+    })
+    main.append(renderIdentity(friend, profile.toggle))
     const actions = element('div', 'friends-row-actions')
     const secondary = element('div', 'friends-secondary')
     secondary.id = `friend-actions-${friend.id}`
     secondary.hidden = expanded !== friend.id
     const more = button('', `friend-more-${friend.id}`, () => {
       const open = secondary.hidden
-      for (const panel of list.querySelectorAll<HTMLElement>('.friends-secondary')) panel.hidden = true
-      for (const toggle of list.querySelectorAll<HTMLButtonElement>('.friends-more')) toggle.setAttribute('aria-expanded', 'false')
+      closeProfile()
+      closeMore()
       expanded = open ? friend.id : undefined
       secondary.hidden = !open
       more.setAttribute('aria-expanded', String(open))
@@ -228,25 +238,35 @@ function createFriendsListRenderer(list: HTMLElement, callbacks: {
     secondary.append(button('Block player', `friend-block-${friend.id}`, () => callbacks.act(friend, 'block'), 'button button-danger'))
     actions.append(more)
     main.append(actions)
-    row.append(main, secondary)
+    row.append(main, profile.panel, secondary)
     return row
   }
   function render(tab: 'friends' | 'requests', items: readonly Friend[]): void {
+    closeProfile()
+    closeProfile = () => {}
     list.replaceChildren()
     expanded = undefined
-    if (tab === 'friends') {
-      if (items.length) list.append(...items.map(renderRow))
-      else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer to get started.'))
-      if (!callbacks.canChallenge() && items.length)
-        list.append(element('p', 'modal-subtitle', callbacks.challengeUnavailableMessage))
-      return
-    }
-    for (const [state, title] of [['incoming', 'Received'], ['outgoing', 'Sent']] as const) {
-      const group = items.filter(friend => friend.state === state)
-      list.append(element('h3', 'setup-label', title))
-      if (group.length) list.append(...group.map(renderRow))
-      else list.append(element('p', 'inbox-description', 'No requests.'))
-    }
+    renderFriendTab(list, tab, items, renderRow, callbacks)
   }
   return { render }
+}
+
+
+function renderFriendTab(list: HTMLElement, tab: 'friends' | 'requests', items: readonly Friend[], renderRow: (friend: Friend) => HTMLElement, availability: {
+  canChallenge(): boolean
+  challengeUnavailableMessage: string
+}): void {
+  if (tab === 'friends') {
+    if (items.length) list.append(...items.map(renderRow))
+    else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer to get started.'))
+    if (!availability.canChallenge() && items.length)
+      list.append(element('p', 'modal-subtitle', availability.challengeUnavailableMessage))
+    return
+  }
+  for (const [state, title] of [['incoming', 'Received'], ['outgoing', 'Sent']] as const) {
+    const group = items.filter(friend => friend.state === state)
+    list.append(element('h3', 'setup-label', title))
+    if (group.length) list.append(...group.map(renderRow))
+    else list.append(element('p', 'inbox-description', 'No requests.'))
+  }
 }

@@ -82,7 +82,8 @@ function setup() {
       const time = spec.parameters.find(p => p.name === '@time')?.value
       const car = spec.parameters.find(p => p.name === '@car')?.value
       const id = spec.parameters.find(p => p.name === '@id')?.value
-      const selected = [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best' && (car === undefined || r.car === car) &&
+      const kinds = spec.parameters.filter(p => ['@kind', '@withdrawn', '@withdrawnKind'].includes(p.name)).map(p => p.value)
+      const selected = [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && kinds.includes(r.kind) && (car === undefined || r.car === car) &&
         (typeof id !== 'string' || r.id === id) &&
         (typeof time !== 'number' || (spec.query.includes('c.timeMs <') ? r.timeMs < time : r.timeMs > time)))
       if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }

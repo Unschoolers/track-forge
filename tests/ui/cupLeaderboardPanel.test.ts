@@ -94,6 +94,33 @@ it('renders equal rounded scores with separate exact-time ranks and ignores loca
   panel.cleanup()
 })
 
+it('shows anonymous dedicated Cup finishes in top and nearby standings without a moderation action', async () => {
+  const mine = { name: 'Me', car: 'red', points: 30, timeMs: 90_000, mine: true } as const
+  const first = { ...mine, name: 'First', timeMs: 70_000, mine: false }
+  const tied = { ...first, name: 'Tied', timeMs: 80_000, moderation: { entryId: '1'.repeat(64), revision: '2'.repeat(64) } }
+  const anonymous = { ...first, name: 'Anonymous racer', points: 0, timeMs: 80_000 }
+  const cloud = { snapshot: () => ({ userId: '123' }), moderateCupEntry: vi.fn(), cupLeaderboard: vi.fn(async () => ({
+    ranking: CUP_RANKING, entries: [first, tied, anonymous, mine], personalBest: mine, personalRank: 4, totalPlayers: 4,
+    neighbors: [{ ...tied, rank: 2 }, { ...anonymous, rank: 2 }],
+  })) } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'normal', 'weekly-v2')
+  try {
+    const top = panel.element.querySelector('[aria-label="World Cup top 25"]')
+    const nearby = panel.element.querySelector('[aria-label="Racers near your rank"]')
+    await vi.waitFor(() => expect(panel.element.querySelector('.cup-rank-number')?.textContent).toBe('#4'))
+    expect(panel.element.querySelector('.cup-personal-rank')?.textContent).toContain('4 racers')
+    expect(top?.textContent).toContain('2. Tied')
+    expect(nearby?.textContent).toContain('4. Me (You)')
+    const anonymousRows = [...panel.element.querySelectorAll('.cup-track-row')].filter(row => row.textContent?.includes('Anonymous racer'))
+    expect(anonymousRows).toHaveLength(2)
+    for (const row of anonymousRows) {
+      expect(row.textContent).toContain('2. Anonymous racer')
+      expect(row.textContent).toContain('12,500 score')
+      expect(row.querySelector('[data-action="cup-moderate-entry"]')).toBeNull()
+    }
+  } finally { panel.cleanup() }
+})
+
 it('does not present an older server points-first board as a time-ranked leaderboard', async () => {
   const row = { name: 'Old', car: 'red' as const, points: 30, timeMs: 80000, mine: true }
   const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({ entries: [row], personalBest: row })) } as unknown as CloudProgressPort

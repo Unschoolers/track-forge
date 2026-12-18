@@ -23,7 +23,7 @@ it('restores per-tool scroll, starts shortcuts at the top and drops positions on
 })
 
 it('retains the selected incident filters when returning to a freshly queried panel', async () => {
-  const filters: IncidentFilters = { service: 'rewards', window: '24h', severity: 'degraded' }
+  const filters: IncidentFilters = { service: 'rewards', window: '24h', severity: 'degraded', review: 'checked' }
   const read = vi.fn().mockResolvedValue({ schemaVersion: 1, window: '24h', status: 'unavailable' })
   const mount = () => createIncidentFeed(read, () => true, undefined, undefined, { filters, track: vi.fn() })
   const panel = mount()
@@ -31,5 +31,5 @@ it('retains the selected incident filters when returning to a freshly queried pa
   await vi.waitFor(() => expect(panel.querySelector('select')?.disabled).toBe(false))
   panel.querySelector<HTMLButtonElement>('[data-action="admin-incidents-7d"]')?.click()
   mount()
-  expect(read).toHaveBeenLastCalledWith({ window: '7d', service: 'rewards', severity: 'degraded' })
+  expect(read).toHaveBeenLastCalledWith({ window: '7d', service: 'rewards', severity: 'degraded', review: 'checked' })
 })
