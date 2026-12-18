@@ -3,7 +3,7 @@ import { asTrackId, type Track, type TrackPoint } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack, TRACK_EXPORT_FORMAT } from '@/domain/track/trackCodec'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
-import { validateTrack } from '@/domain/track/trackValidation'
+import { validateTrack, validateTrackLayout } from '@/domain/track/trackValidation'
 
 export const SCENARIO_IDS = ['starter', 'hairpin', 'bridge'] as const
 
@@ -17,9 +17,8 @@ export function authoredCheckpointsForPath(path: RoadPath): readonly number[] {
 export function prepareLanePath(track: Track): RoadPath {
 	if (track.points.length > 2000)
 		throw new Error(`${track.name}: QA control-point budget exceeded (2000)`)
-	// Length is measured after compilation; all other raceability checks apply now.
-	const preliminary = validateTrack(track, Number.MAX_SAFE_INTEGER)
-	if (!preliminary.ready)
+	const preliminary = validateTrackLayout(track)
+	if (preliminary)
 		throw new Error(`${track.name}: ${preliminary.code}: ${preliminary.message}`)
 	const controls = track.points.slice(0, -1)
 	let estimatedSamples = 0
@@ -35,8 +34,8 @@ export function prepareLanePath(track: Track): RoadPath {
 				`${track.name}: QA geometry-sample budget exceeded (10000)`,
 			)
 	}
-	const path = buildRoadPath(track.points, track.terrain)
-	const validation = validateTrack(track, path.totalLength)
+	const path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind)
+	const validation = validateTrack(track, path.totalLength, path)
 	if (!validation.ready) throw new Error(`${track.name}: ${validation.message}`)
 	markersByPath.set(path, track.recoveryCheckpoints ?? [])
 	return path
