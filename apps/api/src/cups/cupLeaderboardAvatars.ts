@@ -1,6 +1,5 @@
 import type { CarId } from '../../../../src/domain/carId.js'
-import { equippedAvatar, legendaryOutfit, podiumOutfit } from '../../../../src/domain/progression/outfits.js'
-import { RACER_CARD_RARITIES, awardOutfit, racerCardOutfit } from '../../../../src/domain/progression/racerCards.js'
+import { selectProfileAvatar } from '../../../../src/domain/progression/profileAvatars.js'
 import type { CupRacerAvatar } from '../../../../src/domain/race/cupLeaderboard.js'
 import { normalizeDisplayName } from '../../../../src/domain/track/trackCreator.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -19,16 +18,7 @@ interface AvatarRow {
 }
 
 export function selectCupAvatar(progress: PlayerProgress): CupRacerAvatar | undefined {
-  const selected = equippedAvatar(progress.equippedOutfits, progress.ownedOutfits)
-  if (!selected) return undefined
-  const { car, outfitId } = selected
-  const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
-  if (rarity && progress.racerCards?.some(card => card.revealed && awardOutfit(card) === outfitId)) return { car, rarity }
-  // Legacy podium ownership is an entitlement to the same Legendary artwork.
-  if (outfitId === legendaryOutfit(car) && (progress.ownedOutfits.includes(podiumOutfit(car)) ||
-      !progress.racerCards?.some(card => awardOutfit(card) === outfitId))) return { car, rarity: 'Legendary' }
-  const reward = publicProgress(progress).avatarRewards?.find(item => item.outfitId === outfitId)
-  return reward ? { car, rarity: reward.rarity } : undefined
+  return selectProfileAvatar({ ...progress, avatarRewards: publicProgress(progress).avatarRewards })
 }
 
 function matchesOwner(row: AvatarRow, board: string, owner: string): boolean {

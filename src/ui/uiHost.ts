@@ -27,7 +27,9 @@ import { createQuestsModal } from '@/ui/modals/questsModal'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createHostInboxOverlay } from './uiHostInbox'
 import { createTrackShareModal } from '@/ui/modals/trackShareModal'
-import { menuRacerAvatar } from '@/presentation/racerArtwork'
+import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
+import { profileAvatarContext } from '@/application/progression/profileAvatarContext'
+import { ProfileCollectionPresenter } from './profileCollectionPresenter'
 import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
@@ -86,6 +88,7 @@ export class DomUiHost implements UiHost {
   private inboxAllowed: boolean | undefined
   private garageAccount: string | undefined
   private garageEpoch: number | undefined
+  private readonly profileCollection = new ProfileCollectionPresenter()
   private marketAccount: string | undefined
   private marketEpoch: number | undefined
   private marketBackupsAllowed: boolean | undefined
@@ -375,7 +378,7 @@ export class DomUiHost implements UiHost {
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
     if (this.canReuseInbox(previous, state) || this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
-    if (this.refreshExistingGarage(previous, state)) return true
+    if (this.profileCollection.refresh(previous, state, this.runtime.cloudProgress, this.root) || this.refreshExistingGarage(previous, state)) return true
     return this.refreshExistingRaceSetup(previous, state)
   }
 
@@ -547,6 +550,8 @@ export class DomUiHost implements UiHost {
     if (this.isProgressOverlay(state.overlay)) return this.renderProgressOverlay(state, close)
     switch (state.overlay.type) {
       case 'none': return undefined
+      case 'profile-avatar':
+      case 'racer-collection': return this.profileCollection.render(state, this.controller, this.runtime.cloudProgress, close)
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
       case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
       case 'inbox': return this.renderInboxOverlay(close)
@@ -633,6 +638,7 @@ export class DomUiHost implements UiHost {
         const after = this.controller.snapshot()
         return after.preferences !== before.preferences && after.notice === 'Garage builds saved.'
       },
+      openCollection: () => this.controller.dispatch({ type: 'open-collection' }),
       reactions: reactionGarageActions(this.controller, this.runtime.cloudProgress),
       raceAgain: () => this.controller.dispatch(weeklyCup ? { type: 'start-weekly-cup', week: weeklyCup.week } : { type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
@@ -718,7 +724,7 @@ export class DomUiHost implements UiHost {
     const epoch = cloud.accountEpoch?.()
     return {
       playerName: state.preferences.displayName || 'You',
-      playerAvatar: menuRacerAvatar(state.quests),
+      playerAvatar: selectProfileAvatar(profileAvatarContext(state)),
       cloud,
       send: cloud.sendTrackChallenge.bind(cloud),
       list: cloud.friends.bind(cloud),
@@ -811,8 +817,8 @@ export class DomUiHost implements UiHost {
     }, this.runtime.geometry, this.trackLibraryViewState)
   }
   private renderPlayerNameOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
-    return createPlayerNameModal(state, (name) =>
-      this.controller.dispatch({ type: 'set-player-name', name }), close, this.runtime.cloudProgress?.snapshot()?.userId)
+    return createPlayerNameModal(state, (name, avatarId) =>
+      this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close, this.runtime.cloudProgress?.snapshot()?.userId)
   }
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
@@ -883,6 +889,8 @@ export class DomUiHost implements UiHost {
       close,
       previewVolume: (setting, volume) => this.runtime.previewAudioVolume?.(setting, volume),
       editPlayerName: () => this.controller.dispatch({ type: 'open-player-name' }),
+      editAvatar: () => this.controller.dispatch({ type: 'open-profile-avatar' }),
+      openCollection: () => this.controller.dispatch({ type: 'open-collection' }),
       setVolume: (setting, volume) => this.controller.dispatch({
         type: 'set-preferences',
         preferences: {

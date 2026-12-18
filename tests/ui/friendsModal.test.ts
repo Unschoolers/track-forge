@@ -266,6 +266,15 @@ it('consumes Android Back during lookup, ignores the late match and keeps the ro
   } finally { modal.dispose() }
 })
 
+it('accepts a separate starter portrait field while preserving older friend rows', () => {
+  const friend = { id: '11111111-1111-4111-8111-111111111111', name: 'Racer', state: 'accepted' }
+  const starter = { starterId: 'starter:rebel', rarity: 'Common' }
+  const playerReference = 'TF-0123456789ABCDEF01234567'
+  expect(decodeFriends({ items: [{ ...friend, starterAvatar: starter, playerReference }] })?.[0]).toMatchObject({ avatar: starter, playerReference })
+  expect(decodeFriends({ items: [{ ...friend, starterAvatar: { ...starter, starterId: 'invalid' } }] })).toBeNull()
+  expect(decodeFriends({ items: [{ ...friend, state: 'incoming', starterAvatar: starter }] })).toBeNull()
+})
+
 const publicFriend: Friend = {
   id, name: 'MaxRacer', state: 'accepted', playerReference: 'TF-0123456789ABCDEF01234567',
 }

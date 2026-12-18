@@ -105,6 +105,9 @@ export async function earnedAvatar(config: ApiConfig, peer: string): Promise<Fri
 async function visibleName(config: ApiConfig, owner: string, edge: Edge): Promise<string | null> {
   return await available(config, owner, edge.peer) ? registeredPlayerName(config, edge.peer) : null
 }
+export function friendAvatarFields(avatar: FriendAvatar | undefined) {
+  return avatar ? ('starterId' in avatar ? { starterAvatar: avatar } : { avatar }) : {}
+}
 async function describe(config: ApiConfig, owner: string, edge: Edge): Promise<Friend | null> {
   const name = await visibleName(config, owner, edge)
   if (!name) return null
@@ -112,7 +115,7 @@ async function describe(config: ApiConfig, owner: string, edge: Edge): Promise<F
   if (edge.state !== 'accepted') return base
   const [lastActiveDay, avatar] = await Promise.all([activeDay(config, edge.peer), earnedAvatar(config, edge.peer)])
   const playerReference = formatPlayerReference(digest(playerReferenceInput(edge.peer)))
-  return { ...base, playerReference, ...(lastActiveDay === undefined ? {} : { lastActiveDay }), ...(avatar ? { avatar } : {}) }
+  return { ...base, playerReference, ...(lastActiveDay === undefined ? {} : { lastActiveDay }), ...friendAvatarFields(avatar) }
 }
 async function boundedMap<T, R>(items: readonly T[], map: (item: T) => Promise<R>): Promise<R[]> {
   const result: R[] = []

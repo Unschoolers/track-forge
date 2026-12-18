@@ -53,7 +53,7 @@ function garageModePresentation(mode: GarageMode, car: CarId) {
   }
 }
 
-type GarageActions = { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
+type GarageActions = { close: () => void; openCollection?: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
 type GarageFrame = ReturnType<typeof createModalFrame>
 type GarageModeView = ReturnType<typeof garageModePresentation>
 
@@ -101,7 +101,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const frame = createModalFrame(mode.title, mode.subtitle, () => requestGarageBack(context), 'garage-modal', 'screen')
   const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
   const state: GarageState = {
-    paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: showCards && !mode.tuneOnly ? 'outfits' : 'performance',
+    paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: showCards && !mode.tuneOnly && !actions.openCollection ? 'outfits' : 'performance',
     history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved, draft: { ...saved }, selected: initialCar,
     artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
@@ -175,7 +175,10 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   const paintTab = createMenuAction('Appearance', 'garage-paint-tab', () => callbacks.setTab('paint'))
   const collectionTab = createMenuAction('My paints', 'garage-collection-tab', () => callbacks.setTab('collection'))
   collectionTab.disabled = !state.paintSnapshot
-  const outfitTab = createMenuAction('Racers', 'garage-outfit-tab', () => callbacks.setTab('outfits'))
+  const outfitTab = createMenuAction(actions.openCollection ? 'Collection' : 'Racers', 'garage-outfit-tab', () => {
+    if (actions.openCollection) actions.openCollection()
+    else callbacks.setTab('outfits')
+  })
   outfitTab.hidden = false
   const reactionTab = createMenuAction('Reactions', 'garage-reactions-tab', () => callbacks.setTab('reactions'))
   reactionTab.hidden = !actions.reactions
@@ -552,6 +555,7 @@ function updateGarage(context: GarageContext): void {
   updateGarageCollection(context)
   updateGarageReactions(context)
   outfitTab.hidden = false
+  outfitTab.disabled = Boolean(actions.openCollection && edits)
   outfitTab.setAttribute('aria-pressed', String(state.activeTab === 'outfits'))
   outfitPanel.hidden = state.activeTab !== 'outfits'
   if (state.activeTab === 'outfits') {

@@ -1,13 +1,12 @@
 import { normalizeDisplayName } from '../track/trackCreator.js'
-import { isCarId, type CarId } from '../carId.js'
-import { RACER_CARD_RARITIES, type RacerCardRarity } from './racerCards.js'
+import { decodeProfileAvatar, type ProfileAvatar } from './profileAvatars.js'
 import { isPlayerReference } from './playerReference.js'
 
 export const MAX_FRIENDS = 100
 export const FRIEND_REQUEST_MS = 30 * 86_400_000
 export type FriendState = 'incoming' | 'outgoing' | 'accepted'
 export type FriendAction = 'accept' | 'decline' | 'remove' | 'block'
-export interface FriendAvatar { readonly car: CarId; readonly rarity: RacerCardRarity }
+export type FriendAvatar = ProfileAvatar
 export interface Friend {
   readonly id: string
   readonly name: string
@@ -29,14 +28,15 @@ function object(value: unknown): value is Record<string, unknown> {
 function name(value: unknown): value is string {
   return typeof value === 'string' && normalizeDisplayName(value) === value
 }
-export function decodeFriendAvatar(value: unknown): FriendAvatar | undefined {
-  if (!object(value) || !isCarId(value.car)) return undefined
-  const rarity = RACER_CARD_RARITIES.find(item => item === value.rarity)
-  return rarity ? { car: value.car, rarity } : undefined
-}
+export { decodeProfileAvatar as decodeFriendAvatar }
 export function decodeFriendRequest(value: unknown): FriendRequestEvent | null {
   return object(value) && value.kind === 'friend-request' && name(value.sender) && relationshipId(value.relationshipId)
     ? { kind: 'friend-request', sender: value.sender, relationshipId: value.relationshipId } : null
+}
+function validFriendPicture(value: Record<string, unknown>, state: FriendState, picture: FriendAvatar | undefined): boolean {
+  if (value.avatar !== undefined && value.starterAvatar !== undefined) return false
+  if ((value.avatar !== undefined || value.starterAvatar !== undefined) && (!picture || state !== 'accepted')) return false
+  return value.starterAvatar === undefined || Boolean(picture && 'starterId' in picture)
 }
 function validPlayerReference(value: unknown, state: FriendState): boolean {
   return value === undefined || (state === 'accepted' && isPlayerReference(value))
@@ -45,11 +45,10 @@ export function decodeFriend(value: unknown): Friend | null {
   if (!object(value) || !relationshipId(value.id) || !name(value.name)) return null
   const state = value.state
   if (state !== 'accepted' && state !== 'incoming' && state !== 'outgoing') return null
-  const picture = decodeFriendAvatar(value.avatar)
+  const picture = decodeProfileAvatar(value.starterAvatar ?? value.avatar)
   const day = value.lastActiveDay
   const reference = value.playerReference
-  if (!validPlayerReference(reference, state)) return null
-  if (value.avatar !== undefined && (!picture || state !== 'accepted')) return null
+  if (!validPlayerReference(reference, state) || !validFriendPicture(value, state, picture)) return null
   if (day !== undefined && (state !== 'accepted' || typeof day !== 'number' || !Number.isSafeInteger(day) || day < 0)) return null
   return { id: value.id, name: value.name, state, ...(picture ? { avatar: picture } : {}),
     ...(typeof day === 'number' ? { lastActiveDay: day } : {}), ...(typeof reference === 'string' ? { playerReference: reference } : {}) }

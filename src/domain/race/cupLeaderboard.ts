@@ -4,7 +4,7 @@ import { weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
 export { WEEKLY_CUP_START } from './weeklyEvents.js'
 import { periodIds } from '../progression/quests.js'
 import { podiumOutfit } from '../progression/outfits.js'
-import { RACER_CARD_RARITIES, type RacerCardRarity } from '../progression/seasonalFeature.js'
+import { decodeProfileAvatar, type ProfileAvatar } from '../progression/profileAvatarIdentity.js'
 
 /** Fixed, versioned public categories. Bump the version when the courses or race rules change. */
 export const CUP_BOARDS = {
@@ -73,7 +73,7 @@ export interface CupSubmission {
   readonly car: CarId
   readonly rounds: readonly CupRoundScore[]
 }
-export interface CupRacerAvatar { readonly car: CarId; readonly rarity: RacerCardRarity }
+export type CupRacerAvatar = ProfileAvatar
 export interface CupBoardEntry {
   readonly name: string
   readonly car: CarId
@@ -170,8 +170,7 @@ function decodeEntry(value: unknown): CupBoardEntry | undefined {
   const moderation = !value.mine && object(target) && isDigest(target.entryId) && isDigest(target.revision)
     ? { entryId: target.entryId, revision: target.revision } : undefined
   const rawAvatar = value.avatar
-  const rarity = object(rawAvatar) ? RACER_CARD_RARITIES.find(tier => tier === rawAvatar.rarity) : undefined
-  const avatar = object(rawAvatar) && isCarId(rawAvatar.car) && rarity ? { car: rawAvatar.car, rarity } : undefined
+  const avatar = decodeProfileAvatar(rawAvatar)
   return { ...(moderation ? { moderation } : {}), ...(avatar ? { avatar } : {}), name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
 }
 export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined {

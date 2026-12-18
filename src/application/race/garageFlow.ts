@@ -62,7 +62,7 @@ export class GarageFlow {
         break
       case 'open-racer-cards':
         if (this.state.mode === 'home' && this.state.overlay.type === 'cup') {
-          this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', showCards: true }, notice: null })
+          this.dependencies.update({ ...this.state, overlay: { type: 'racer-collection', returnTo: this.state.overlay }, notice: null })
           this.dependencies.cloud.runCloudMutation(async cloud => {
             if (!cloud.snapshot()?.progress) return
             await cloud.reconcileRewards?.()
@@ -74,7 +74,7 @@ export class GarageFlow {
         this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
         return true
       case 'select-cloud-outfit':
-        if (this.canCustomizeGarage()) {
+        if (this.canCustomizeGarage() || (this.state.overlay.type === 'racer-collection' && this.dependencies.cloud.economyAvailable())) {
           this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
         }
         break

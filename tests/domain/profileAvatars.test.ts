@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest'
+import { decodeProfileAvatar, profileAvatarOptions, selectProfileAvatar, selectedProfileAvatarId, STARTER_AVATARS } from '@/domain/progression/profileAvatars'
+
+describe('profile avatars', () => {
+  it('offers all unique starter portraits without ownership', () => {
+    expect(STARTER_AVATARS).toHaveLength(16)
+    expect(new Set(profileAvatarOptions({}).map(option => option.id)).size).toBe(16)
+    expect(selectProfileAvatar({ profileAvatarId: 'starter:rebel' })).toEqual({ starterId: 'starter:rebel', rarity: 'Common' })
+  })
+  it('preserves legacy selection and respects explicit none', () => {
+    const progress = { ownedOutfits: ['blue:s1-legendary'], equippedOutfits: { blue: 'blue:s1-legendary' } }
+    expect(selectedProfileAvatarId(progress)).toBe('blue:s1-legendary')
+    expect(selectProfileAvatar(progress)).toEqual({ car: 'blue', rarity: 'Legendary' })
+    expect(selectProfileAvatar({ ...progress, profileAvatarId: null })).toBeUndefined()
+  })
+  it('does not expose unknown or unrevealed collectibles', () => {
+    const progress = { ownedOutfits: ['blue:s1-common', 'blue:unknown'], racerCards: [{ week: 1, car: 'blue' as const, rank: 10, entrants: 10, revealed: false }] }
+    expect(profileAvatarOptions(progress)).toHaveLength(16)
+    expect(decodeProfileAvatar({ starterId: 'starter:fake', rarity: 'Common' })).toBeUndefined()
+    expect(decodeProfileAvatar({ car: 'blue', rarity: 'Rare' })).toEqual({ car: 'blue', rarity: 'Rare' })
+  })
+})
+
+it('preserves a legacy podium entitlement when a matching new award remains unrevealed', () => {
+  const progress = { ownedOutfits: ['blue:podium-racer', 'blue:s1-legendary'], equippedOutfits: { blue: 'blue:podium-racer' }, racerCards: [{ week: 1, car: 'blue' as const, rank: 1, entrants: 10, revealed: false }] }
+  expect(selectProfileAvatar(progress)).toEqual({ car: 'blue', rarity: 'Legendary' })
+})

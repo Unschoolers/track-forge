@@ -32,6 +32,16 @@ describe('inbox challenge reveal', () => {
     } finally { reveal.dispose() }
   })
 
+  it('displays a starter portrait from the compatible challenge field', () => {
+    vi.useFakeTimers()
+    const reveal = createInboxChallengeReveal({ ...challenge, senderStarterAvatar: { starterId: 'starter:rebel', rarity: 'Common' } }, {}, new AbortController().signal)
+    try {
+      vi.runAllTimers()
+      expect(reveal.element.querySelector('.inbox-racer-identity .racer-portrait')?.getAttribute('data-rarity')).toBe('Common')
+      expect(reveal.element.querySelector('.inbox-racer-identity img')?.getAttribute('src')).toContain('rebel')
+    } finally { reveal.dispose() }
+  })
+
   it.each(['smile', 'seriously'] as const)('shows the %s reaction before revealing details', reaction => {
     vi.useFakeTimers()
     const reveal = createInboxChallengeReveal({ ...challenge, reaction }, {}, new AbortController().signal)

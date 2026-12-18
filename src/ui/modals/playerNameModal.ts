@@ -2,11 +2,14 @@ import { personalHash } from '@/application/progression/cloudProgress'
 import type { AppSnapshot } from '@/application/appState'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+import { createAvatarPicker } from '@/ui/components/avatarPicker'
+import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { formatPlayerReference, playerReferenceInput } from '@/domain/progression/playerReference'
 
-export function createPlayerNameModal(state: AppSnapshot, submit: (name: string) => void, close?: () => void, accountId?: string): HTMLElement {
+export function createPlayerNameModal(state: AppSnapshot, submit: (name: string, avatarId?: string | null) => void, close?: () => void, accountId?: string): HTMLElement {
   const editing = state.overlay.type === 'player-name' && state.overlay.returnTo !== undefined
+  const onboarding = !state.preferences?.displayName && !editing
   const frame = createModalFrame(
     editing ? 'Change player name' : 'Choose your player name',
     editing ? 'Your name appears on tracks and race standings.' : 'This is how other racers will see your track creations. You can change it later in Options.',
@@ -15,6 +18,53 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
     'dismiss',
   )
   const form = element('form', 'name-form')
+  const { label, input, saving } = createNameInput(state)
+  const error = element('div', 'name-error', state.notice ?? '')
+  error.setAttribute('role', 'alert')
+  let avatarDraft = state.overlay.type === 'player-name' ? state.overlay.avatarDraft ?? null : null
+  const submitName = () => submitPlayerName(input.value, { saving, onboarding, avatarId: avatarDraft }, error, submit)
+  form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
+  form.append(label, input, error)
+  if (onboarding) {
+    form.append(element('label', 'name-label', 'PROFILE AVATAR (OPTIONAL)'))
+    form.append(createAvatarPicker(profileAvatarOptions(state.quests ?? state.preferences).filter(option => 'starterId' in option.portrait), avatarDraft, id => { avatarDraft = id }, saving))
+  }
+  frame.body.append(form)
+  if (editing && accountId) appendPlayerId(form, accountId)
+  if (editing && !accountId) frame.body.append(element('p', 'modal-subtitle', 'Connect your account in Profile to see your Track Forge Player ID.'))
+  if (!editing) frame.body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
+  const save = button(saving ? 'Checking name…' : editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary')
+  save.disabled = saving
+  frame.footer.append(save)
+  return frame.overlay
+}
+
+function appendPlayerId(form: HTMLElement, accountId: string): void {
+  const label = element('label', 'name-label', 'Track Forge Player ID')
+  const id = element('input', 'name-input')
+  id.id = 'trackforge-player-id'
+  label.htmlFor = id.id
+  id.readOnly = true
+  id.placeholder = 'Loading…'
+  id.addEventListener('focus', () => id.select())
+  form.append(label, id)
+  void personalHash(playerReferenceInput(accountId)).then(hash => {
+    id.value = formatPlayerReference(hash)
+    if (document.activeElement === id) id.select()
+  }).catch(() => { id.placeholder = 'Player ID unavailable' })
+}
+
+function submitPlayerName(name: string, options: { saving: boolean; onboarding: boolean; avatarId: string | null }, error: HTMLElement, submit: (name: string, avatarId?: string | null) => void): void {
+  if (options.saving) return
+  if (!normalizeDisplayName(name)) {
+    error.textContent = 'Use 2–24 letters, numbers or simple punctuation.'
+    return
+  }
+  if (options.onboarding) submit(name, options.avatarId)
+  else submit(name)
+}
+
+function createNameInput(state: AppSnapshot): { label: HTMLLabelElement; input: HTMLInputElement; saving: boolean } {
   const label = element('label', 'name-label', 'PLAYER NAME')
   label.htmlFor = 'player-name-input'
   const input = element('input', 'name-input')
@@ -26,37 +76,5 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
   const saving = state.overlay.type === 'player-name' && state.overlay.saving === true
   input.value = (state.overlay.type === 'player-name' ? state.overlay.draft : undefined) ?? state.preferences?.displayName ?? ''
   input.disabled = saving
-  const error = element('div', 'name-error', state.notice ?? '')
-  error.setAttribute('role', 'alert')
-  const submitName = () => {
-    if (saving) return
-    if (!normalizeDisplayName(input.value)) {
-      error.textContent = 'Use 2–24 letters, numbers or simple punctuation.'
-      return
-    }
-    submit(input.value)
-  }
-  form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
-  form.append(label, input, error)
-  frame.body.append(form)
-  if (editing && accountId) {
-    const idLabel = element('label', 'name-label', 'Track Forge Player ID')
-    const id = element('input', 'name-input')
-    id.id = 'trackforge-player-id'
-    idLabel.htmlFor = id.id
-    id.readOnly = true
-    id.placeholder = 'Loading…'
-    id.addEventListener('focus', () => id.select())
-    form.append(idLabel, id)
-    void personalHash(playerReferenceInput(accountId)).then(hash => {
-      id.value = formatPlayerReference(hash)
-      if (document.activeElement === id) id.select()
-    }).catch(() => { id.placeholder = 'Player ID unavailable' })
-  }
-  if (editing && !accountId) frame.body.append(element('p', 'modal-subtitle', 'Connect your account in Profile to see your Track Forge Player ID.'))
-  if (!editing) frame.body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
-  const save = button(saving ? 'Checking name…' : editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary')
-  save.disabled = saving
-  frame.footer.append(save)
-  return frame.overlay
+  return { label, input, saving }
 }

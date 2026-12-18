@@ -21,7 +21,7 @@ describe('first-time player name', () => {
     expect(modal.querySelector('[role="alert"]')?.textContent).toContain('2–24')
     input.value = ' Émile QC '
     modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')?.click()
-    expect(submit).toHaveBeenCalledWith(' Émile QC ')
+    expect(submit).toHaveBeenCalledWith(' Émile QC ', null)
   })
 })
 
@@ -66,4 +66,25 @@ it('shows a stable Track Forge Player ID without exposing the signed-in Google s
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('preserves the selected starter during a name retry', () => {
+  const submit = vi.fn()
+  const modal = createPlayerNameModal({
+    overlay: { type: 'player-name', draft: 'Racer', avatarDraft: 'starter:street-racer' },
+    preferences: {}, notice: 'Try again',
+  } as AppSnapshot, submit)
+  const choice = requireFixture(modal.querySelector<HTMLButtonElement>('[aria-label="Street Racer"]'))
+  expect(choice.getAttribute('aria-pressed')).toBe('true')
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')).click()
+  expect(submit).toHaveBeenCalledWith('Racer', 'starter:street-racer')
+})
+
+it('submits the chosen starter during onboarding', () => {
+  const submit = vi.fn()
+  const modal = createPlayerNameModal({ overlay: { type: 'player-name' }, preferences: {}, notice: null } as AppSnapshot, submit)
+  requireFixture(modal.querySelector<HTMLInputElement>('#player-name-input')).value = 'Racer'
+  requireFixture(modal.querySelector<HTMLButtonElement>('[aria-label="Street Racer"]')).click()
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')).click()
+  expect(submit).toHaveBeenCalledWith('Racer', 'starter:street-racer')
 })

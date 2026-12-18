@@ -89,7 +89,7 @@ export function createInboxChallengeReveal(event: ChallengeEvent, actions: Revea
     heading.tabIndex = -1
     const hero = createUiSurface('div', 'inbox-challenge-hero', 'dense')
     const identity = element('span', 'inbox-racer-identity')
-    identity.append(createRacerPortrait(event.sender, event.senderAvatar))
+    identity.append(createRacerPortrait(event.sender, event.senderStarterAvatar ?? event.senderAvatar))
     if (event.reaction) {
       reactionFrame ??= createReactionFrame(event.reaction)
       identity.append(reactionFrame)

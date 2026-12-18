@@ -2,7 +2,7 @@ import { PODIUM_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLead
 import { awardOutfit, type RacerCardAward } from '../../../../src/domain/progression/racerCards.js';
 import { describe, expect, it } from "vitest";
 import { createPaintInventory } from "../../../../src/domain/progression/carPaint.js";
-import { grantVehicleSkin, grantVintageSkin, createProgress, grantRacerCard, acknowledgeRacerCard, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "../../src/progression/progress.js";
+import { grantVehicleSkin, grantVintageSkin, createProgress, grantRacerCard, acknowledgeRacerCard, claimReward, equipPaint, equipOutfit, equipProfileAvatar, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "../../src/progression/progress.js";
 
 const now = Date.UTC(2026, 10, 29, 12);
 describe("Track Forge cloud progression", () => {
@@ -50,7 +50,7 @@ describe("Track Forge cloud progression", () => {
 it("provides free default avatars without storing or charging for them", () => {
   const player = createProgress("player", now);
   expect(publicProgress(player).equippedOutfits).toEqual({ blue: "blue:default", red: "red:default", green: "green:default", yellow: "yellow:default" });
-  expect(equipOutfit(player, { car: "blue", outfitId: "blue:default" })).toBe(player);
+  expect(equipOutfit(player, { car: "blue", outfitId: "blue:default" }).profileAvatarId).toBeNull();
   expect(player.ownedOutfits).toEqual([]);
   expect(() => equipOutfit(player, { car: "blue", outfitId: "red:default" })).toThrow();
   expect(() => equipOutfit(player, { car: "blue", outfitId: "blue:season-one" })).toThrow();
@@ -148,3 +148,14 @@ it('grants the Monster Truck once, independently of Vintage, and requires owners
   expect(grantVehicleSkin(equipped, 'green:monster-truck')).toBe(equipped)
   expect(equipOutfit(equipped, { car: 'green', outfitId: 'green:stock-vehicle' }).monsterTruckSkin).toBe('owned')
 })
+
+
+it("keeps the profile independent of home selection and validates ownership", () => {
+  const player = { ...createProgress("player", now), ownedOutfits: ["blue:s1-legendary"], equippedOutfits: { blue: "blue:s1-legendary" } };
+  const changed = equipOutfit(player, { car: "blue", outfitId: "blue:default" });
+  expect(changed.profileAvatarId).toBe("blue:s1-legendary");
+  expect(equipProfileAvatar(changed, { avatarId: null }).profileAvatarId).toBeNull();
+  expect(equipProfileAvatar(changed, { avatarId: "starter:rebel" }).profileAvatarId).toBe("starter:rebel");
+  expect(() => equipProfileAvatar(changed, { avatarId: "red:s1-legendary" })).toThrow();
+  expect(() => equipProfileAvatar(changed, {})).toThrow();
+});

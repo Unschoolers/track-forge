@@ -1,0 +1,49 @@
+/* Portraits are artwork inside paint-only shared selection controls. */
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(4.5rem, 100%), 1fr));
+  gap: .4rem;
+  min-width: 0;
+}
+.avatar-picker-initial {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding-inline: 1rem;
+}
+.avatar-picker .avatar-picker-choice {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  justify-items: center;
+  align-items: start;
+  align-content: start;
+  gap: .25rem;
+  min-width: 0;
+  min-height: 64px;
+  padding: .3rem .1rem;
+  border-radius: var(--menu-control-rounding);
+}
+.avatar-picker-label {
+  overflow-wrap: anywhere;
+  font-size: .7rem;
+  line-height: 1.15;
+  font-weight: 500;
+  text-wrap: balance;
+}
+.avatar-picker-choice .racer-portrait {
+  width: min(100%, 5rem);
+  height: auto;
+  aspect-ratio: 1;
+}
+.avatar-profile-button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.avatar-profile-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

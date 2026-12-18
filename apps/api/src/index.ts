@@ -56,14 +56,14 @@ import { getConfig, type ApiConfig } from './infrastructure/config.js'
 import { checkItemConnectivity, itemConnectivityContainers, ItemConnectivityFailure } from './infrastructure/itemConnectivity.js'
 import { paintConversionSourceId, type PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './progression/repository.js'
-import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progression/progress.js'
+import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, equipProfileAvatar, publicProgress, refreshProgress, requireRevision } from './progression/progress.js'
 
 import { decodeCasualActivity } from './progression/verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './progression/seasonal.js'
 import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
 import { liveEventStatus } from './progression/liveChallengeProgress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy'
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
@@ -98,10 +98,11 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
     }
     case 'paint':
     case 'outfit':
+    case 'avatar':
       return changeProgressWithReceipt(config, userId, current => {
         requireRevision(current, body)
         const refreshed = refreshProgress(current, now)
-        return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
+        return action === 'paint' ? equipPaint(refreshed, body) : action === 'avatar' ? equipProfileAvatar(refreshed, body) : equipOutfit(refreshed, body)
       }, undefined, now)
   }
 }
@@ -155,7 +156,7 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
   registerHttp(`trackForge${action}`, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' || action === 'progression-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),

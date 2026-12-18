@@ -41,6 +41,7 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 
 type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
 function validateStoredCosmetics(resource: StoredProgress): void {
+  if (resource.profileAvatarId !== undefined && resource.profileAvatarId !== null && typeof resource.profileAvatarId !== 'string') throw new Error('Invalid profile avatar selection.');
   if (resource.monsterTruckSkin !== undefined && resource.monsterTruckSkin !== 'owned' && resource.monsterTruckSkin !== 'equipped') throw new Error('Invalid Monster Truck skin state.');
   if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
   if (resource.racerCards !== undefined) {
@@ -339,6 +340,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
   const communityPolicyAcceptance = next.communityPolicyAcceptance ?? current.communityPolicyAcceptance;
   return { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
+    ...(next.profileAvatarId === undefined ? {} : { profileAvatarId: next.profileAvatarId }),
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
     ...(communityPolicyAcceptance === undefined ? {} : { communityPolicyAcceptance }),

@@ -137,7 +137,9 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   await checkDelivery(config, sender, recipient)
   const prepared = await prepareTrackChallenge(sender, senderName, content)
   const senderAvatar = await earnedAvatar(config, sender)
-  const event = decodeTrackChallengeEvent({ ...prepared.event, ...(senderAvatar ? { senderAvatar } : {}),
+  // Older clients only decode card portraits in senderAvatar.
+  const portraits = senderAvatar ? ('starterId' in senderAvatar ? { senderStarterAvatar: senderAvatar } : { senderAvatar }) : {}
+  const event = decodeTrackChallengeEvent({ ...prepared.event, ...portraits,
     ...(reaction === undefined ? {} : { reaction }),
     ...(previousTargetTime === undefined ? {} : { previousTargetTime }) })
   if (!event) throw new Error('Invalid challenge delivery metadata.')

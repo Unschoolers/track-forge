@@ -19,7 +19,8 @@ export interface TrackChallengeEvent {
   readonly kind: 'track-challenge'
   readonly sender: string
   readonly senderKey: string
-  readonly senderAvatar?: FriendAvatar
+  readonly senderAvatar?: Exclude<FriendAvatar, { starterId: string }>
+  readonly senderStarterAvatar?: Extract<FriendAvatar, { starterId: string }>
   readonly trackName: string
   readonly revision: string
   readonly targetTime: number
@@ -42,6 +43,15 @@ function validChallengeIdentity(v: Record<string, unknown>): v is Record<string,
     typeof v.senderKey === 'string' && hash.test(v.senderKey)
 }
 
+function challengePortraits(value: Record<string, unknown>): Pick<TrackChallengeEvent, 'senderAvatar' | 'senderStarterAvatar'> | null {
+  if (value.senderAvatar !== undefined && value.senderStarterAvatar !== undefined) return null
+  const card = decodeFriendAvatar(value.senderAvatar)
+  const starter = decodeFriendAvatar(value.senderStarterAvatar)
+  if (value.senderAvatar !== undefined && (!card || 'starterId' in card)) return null
+  if (value.senderStarterAvatar !== undefined && (!starter || !('starterId' in starter))) return null
+  return { ...(card && 'car' in card ? { senderAvatar: card } : {}), ...(starter && 'starterId' in starter ? { senderStarterAvatar: starter } : {}) }
+}
+
 export function decodeTrackChallengeEvent(value: unknown): TrackChallengeEvent | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Record<string, unknown>
@@ -49,11 +59,11 @@ export function decodeTrackChallengeEvent(value: unknown): TrackChallengeEvent |
       typeof v.trackName !== 'string' || !v.trackName.trim() || v.trackName.length > 128 ||
       typeof v.revision !== 'string' || !hash.test(v.revision) ||
       !validTargetTime(v.targetTime)) return null
-  const senderAvatar = decodeFriendAvatar(v.senderAvatar)
-  if (v.senderAvatar !== undefined && !senderAvatar) return null
+  const portraits = challengePortraits(v)
+  if (!portraits) return null
   if (!validPreviousTargetTime(v.previousTargetTime, v.targetTime)) return null
   if (v.reaction !== undefined && !isRaceReaction(v.reaction)) return null
-  return { kind: v.kind, sender: v.sender, senderKey: v.senderKey, ...(senderAvatar ? { senderAvatar } : {}), trackName: v.trackName,
+  return { kind: v.kind, sender: v.sender, senderKey: v.senderKey, ...portraits, trackName: v.trackName,
     revision: v.revision, targetTime: v.targetTime, ...(v.previousTargetTime === undefined ? {} : { previousTargetTime: v.previousTargetTime }),
     ...(v.reaction === undefined ? {} : { reaction: v.reaction }) }
 }

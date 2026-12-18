@@ -34,6 +34,8 @@ export const STORAGE_KEYS = {
   raceMode: 'trackforge-race-mode',
   playerIdentity: 'trackforge-player-topper-v1',
   displayName: 'trackforge-player-name-v1',
+  profileAvatarId: 'trackforge-profile-avatar-v1',
+  profileAvatarPendingOwner: 'trackforge-profile-avatar-owner-v1',
   creatorId: 'trackforge-creator-id-v1',
   favoriteTrackIds: 'trackforge-favorite-tracks-v1',
   playerBuilds: 'trackforge-player-builds-v1',

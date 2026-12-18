@@ -1,3 +1,4 @@
+import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
 import type { CareerRaceDiagnostics } from './driverRaceJournal'
@@ -35,6 +36,7 @@ import { canonicalOwnedOutfits, canonicalOutfit, defaultOutfitSelections, isColl
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
+  readonly profileAvatarId?: string | null
   readonly driverProgress?: DriverProgressSnapshot
   readonly ledger: QuestLedger
   readonly featuredPaintCar?: CarId
@@ -224,6 +226,7 @@ export interface CloudConnectionDiagnostics {
 export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefreshFailed: boolean }
 
 export interface CloudProgressPort {
+  equipProfileAvatar?(avatarId: string | null): Promise<CloudAccount>
   acceptCommunityPolicy?(): Promise<void>
   issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
   submitOwnedGhostRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
@@ -522,6 +525,18 @@ function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<Cl
 }
 
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
+function validProfileSelection(value: unknown, options: Parameters<typeof profileAvatarOptions>[0]): boolean {
+  return value === undefined || value === null || (typeof value === 'string' && profileAvatarOptions(options).some(option => option.id === value))
+}
+
+function decodeProfileCollections(value: Record<string, unknown>, ownedOutfits: string[], rawOwned: string[]) {
+  const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
+  if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
+  const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, rawOwned)
+  if (!avatarRewards || !validProfileSelection(value.profileAvatarId, { ownedOutfits, racerCards: cards, avatarRewards })) return undefined
+  return { cards, avatarRewards }
+}
+
 export function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
   if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
@@ -529,14 +544,14 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   const ledger = value.ledger
   if (!validQuestLedger(ledger)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
-  const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
   const ownedOutfits = canonicalOwnedOutfits(value.ownedOutfits)
-  if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
-  const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, value.ownedOutfits)
-  if (!avatarRewards) return undefined
+  const collections = decodeProfileCollections(value, ownedOutfits, value.ownedOutfits)
+  if (!collections) return undefined
+  const { cards, avatarRewards } = collections
   const career = decodeOptionalProgressMetadata(value)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
+    ...(value.profileAvatarId === undefined ? {} : { profileAvatarId: value.profileAvatarId as string | null }),
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),
