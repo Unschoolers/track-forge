@@ -27,6 +27,9 @@ it('covers every actual HTTP registration from both entrypoints without a second
     expect(metrics).toContain(`'${route}'`)
   }
   expect(registered).toContain('/api/trackforge/admin/health')
+  expect(registered).toContain('/api/trackforge/admin/gifts')
+  expect(registered).toContain('/api/trackforge/admin/gift-catalog')
+  expect(registered).toContain('/api/trackforge/gifts')
   expect(registered).toContain('/api/internal/replay/verify')
   expect(initialTimers).toContain('trackForgeAutomaticCupSchedule')
 })

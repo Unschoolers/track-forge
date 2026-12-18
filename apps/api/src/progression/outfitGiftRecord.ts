@@ -33,7 +33,7 @@ export type StoredOutfitGift = OutfitGiftRecord & { readonly _etag: string }
 const eventPattern = /^[a-z0-9][a-z0-9-]{0,63}$/
 const REQUEST_FIELDS = 4
 
-function giftableAvatar(id: string): boolean {
+export function isGiftableAvatarId(id: string): boolean {
   return isCollectibleOutfit(id) && canonicalOutfit(id) === id && !isRetiredParticipationOutfit(id) &&
     !vehicleSkinSelection(id) && !cardIdentity(id)
 }
@@ -43,7 +43,7 @@ function parseRequest(raw: unknown): OutfitGiftRequest | undefined {
   const { key, rewardId, release } = raw
   if (raw.rewardKind === 'racer-card' && cardIdentity(rewardId) && isWeeklyCupId(release) && release >= PODIUM_CUP_START)
     return { key, rewardId, release, rewardKind: 'racer-card' }
-  if (raw.rewardKind === 'avatar' && giftableAvatar(rewardId) && typeof release === 'string' && eventPattern.test(release))
+  if (raw.rewardKind === 'avatar' && isGiftableAvatarId(rewardId) && typeof release === 'string' && eventPattern.test(release))
     return { key, rewardId, release, rewardKind: 'avatar' }
 }
 export function decodeOutfitGiftRequest(raw: unknown): OutfitGiftRequest {

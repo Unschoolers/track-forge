@@ -37,3 +37,4 @@ const store = giftTransactionStore<PaintGiftRequest, PaintGiftRecord>({
 export const readPaintGift = store.read
 export const issuePaintGift = store.issue
 export const claimPaintGift = store.claim
+export const revokePaintGift = store.revoke

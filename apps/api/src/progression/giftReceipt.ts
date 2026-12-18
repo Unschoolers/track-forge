@@ -1,9 +1,11 @@
+import { isGiftKey, MAX_GIFT_MESSAGE_LENGTH } from '../../../../src/domain/progression/gifting.js'
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 
-const giftKeyPattern = /^[a-f0-9]{32}$/
+export { isGiftKey } from '../../../../src/domain/progression/gifting.js'
+
 const digestPattern = /^[a-f0-9]{64}$/
 
 export type GiftReceiptKind = 'vehicle-gift' | 'outfit-gift' | 'reaction-gift' | 'paint-gift'
@@ -15,13 +17,12 @@ export interface GiftReceipt {
   readonly key: string
   readonly issuedAt: number
   readonly expiresAt: number
-  readonly status: 'issued' | 'claimed' | 'already-owned'
+  readonly message?: string
+  readonly status: 'issued' | 'claimed' | 'already-owned' | 'revoked'
   readonly claimedAt?: number
+  readonly revokedAt?: number
 }
 
-export function isGiftKey(value: unknown): value is string {
-  return typeof value === 'string' && giftKeyPattern.test(value)
-}
 /** One identity per recipient, independent of reward family. */
 export function giftId(key: string): string {
   if (!isGiftKey(key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift identity.')
@@ -40,14 +41,31 @@ export function isGiftEvidenceDigest(value: unknown): value is string {
 export function isGiftTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
+
+export function normalizeGiftMessage(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift message.')
+  const message = value.trim()
+  if (!message || message.length > MAX_GIFT_MESSAGE_LENGTH)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift message.')
+  return message
+}
+
+function validMessage(value: unknown): boolean {
+  return value === undefined || (typeof value === 'string' && value.length > 0 &&
+    value.length <= MAX_GIFT_MESSAGE_LENGTH && value.trim() === value)
+}
+
 function validClaim(row: GiftReceipt): boolean {
-  if (row.status === 'issued') return row.claimedAt === undefined
-  return (row.status === 'claimed' || row.status === 'already-owned') && isGiftTimestamp(row.claimedAt) &&
-    row.claimedAt >= row.issuedAt && row.claimedAt < row.expiresAt
+  if (row.status === 'issued') return row.claimedAt === undefined && row.revokedAt === undefined
+  if (row.status === 'revoked') return row.claimedAt === undefined && isGiftTimestamp(row.revokedAt) &&
+    row.revokedAt >= row.issuedAt && row.revokedAt < row.expiresAt
+  return (row.status === 'claimed' || row.status === 'already-owned') && row.revokedAt === undefined &&
+    isGiftTimestamp(row.claimedAt) && row.claimedAt >= row.issuedAt && row.claimedAt < row.expiresAt
 }
 export function validGiftWindow(row: GiftReceipt): boolean {
   return isGiftTimestamp(row.issuedAt) && isGiftTimestamp(row.expiresAt) &&
-    row.expiresAt === row.issuedAt + INBOX_RETENTION_MS && validClaim(row)
+    row.expiresAt === row.issuedAt + INBOX_RETENTION_MS && validMessage(row.message) && validClaim(row)
 }
 export function validGiftIssuance(now: number, digest: unknown): boolean {
   return isGiftTimestamp(now) && isGiftTimestamp(now + INBOX_RETENTION_MS) && isGiftEvidenceDigest(digest)

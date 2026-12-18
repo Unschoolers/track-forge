@@ -9,25 +9,25 @@ import { giftId, isGiftKey, isGiftTimestamp, validGiftWindow, type GiftReceipt }
 
 const REQUEST_FIELDS = 2
 
-interface ReactionGiftRequest {
+export interface ReactionGiftRequest {
   readonly key: string
   readonly reactionId: CareerReaction
 }
-interface ReactionGiftRecord extends GiftReceipt {
+export interface ReactionGiftRecord extends GiftReceipt {
   readonly kind: 'reaction-gift'
   readonly schemaVersion: 1
   readonly ttl: -1
   readonly reactionId: CareerReaction
 }
 
-function decode(raw: unknown): ReactionGiftRequest {
+export function decodeReactionGiftRequest(raw: unknown): ReactionGiftRequest {
   if (!raw || typeof raw !== 'object' || !('key' in raw) || !('reactionId' in raw) ||
       Object.keys(raw).length !== REQUEST_FIELDS || !isGiftKey(raw.key) || !isCareerReactionId(raw.reactionId))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid reaction gift request.')
   return { key: raw.key, reactionId: raw.reactionId }
 }
 
-function validate(row: ReactionGiftRecord & { readonly _etag: string }, userId: string, key: string) {
+export function validateReactionGift(row: ReactionGiftRecord & { readonly _etag: string }, userId: string, key: string) {
   if (row.id !== giftId(key) || row.key !== key || row.userId !== userId ||
       row.kind !== 'reaction-gift' || row.schemaVersion !== 1 || row.ttl !== -1 ||
       typeof row._etag !== 'string' || !row._etag || !isCareerReactionId(row.reactionId) || !validGiftWindow(row))
@@ -39,8 +39,8 @@ function validate(row: ReactionGiftRecord & { readonly _etag: string }, userId: 
 // remains the normal earning requirement and is never changed by a gift.
 const store = cosmeticGiftStore<ReactionGiftRequest, ReactionGiftRecord>({
   kind: 'reaction-gift',
-  decode,
-  validate,
+  decode: decodeReactionGiftRequest,
+  validate: validateReactionGift,
   async authorize(_config, userId, request, now) {
     if (!isGiftTimestamp(now) || !isGiftTimestamp(now + INBOX_RETENTION_MS))
       throw new Error('Invalid gift issuance time.')
@@ -60,3 +60,4 @@ const store = cosmeticGiftStore<ReactionGiftRequest, ReactionGiftRecord>({
 export const readReactionGift = store.read
 export const issueReactionGift = store.issue
 export const claimReactionGift = store.claim
+export const revokeReactionGift = store.revoke

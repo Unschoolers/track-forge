@@ -3,7 +3,8 @@ import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID } from '../../../../src/domain/p
 import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { createProgress } from '../../src/progression/progress.js'
 import { readProgress } from '../../src/progression/repository.js'
-import { issueVehicleGift, claimVehicleGift } from '../../src/progression/vehicleGiftStore.js'
+import { issueVehicleGift, claimVehicleGift, revokeVehicleGift } from '../../src/progression/vehicleGiftStore.js'
+import { validGiftWindow } from '../../src/progression/giftReceipt.js'
 import { createVehicleGift, vehicleGiftId } from '../../src/progression/vehicleGiftRecord.js'
 import { requireVehicleGiftRelease } from '../../src/progression/vehicleGiftRelease.js'
 import { requireAccountNotDeleting } from '../../src/account/accountDeletionStore.js'
@@ -117,4 +118,86 @@ it('binds the recipient key across reward families, including a concurrent confl
   await expect(issueVehicleGift(config, userId, request, now)).rejects.toMatchObject({ status: 409 })
   expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
   expect(vehicleGiftId(request.key)).toBe(`gift:${request.key}`)
+})
+
+it('normalizes an immutable owner message outside the reward request', async () => {
+  await expect(issueVehicleGift(config, userId, request, now, '  Well done!  '))
+    .resolves.toMatchObject({ message: 'Well done!' })
+  read.mockResolvedValue({ resource: { ...gift, message: 'Well done!' } })
+  await expect(issueVehicleGift(config, userId, request, now, 'Well done!')).resolves.toMatchObject({ message: 'Well done!' })
+  await expect(issueVehicleGift(config, userId, request, now)).rejects.toMatchObject({ status: 409 })
+  await expect(issueVehicleGift(config, userId, request, now, 'Changed')).rejects.toMatchObject({ status: 409 })
+  await expect(issueVehicleGift(config, userId, { ...request, message: 'Injected' }, now)).rejects.toMatchObject({ status: 400 })
+  await expect(issueVehicleGift(config, userId, request, now, '   ')).rejects.toMatchObject({ status: 400 })
+  await expect(issueVehicleGift(config, userId, request, now, 'x'.repeat(501))).rejects.toMatchObject({ status: 400 })
+  expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
+})
+
+it('validates mutually exclusive lifecycle timestamps and normalized stored messages', () => {
+  expect(validGiftWindow(gift)).toBe(true)
+  expect(validGiftWindow({ ...gift, status: 'revoked', revokedAt: now })).toBe(true)
+  expect(validGiftWindow({ ...gift, status: 'claimed', claimedAt: now })).toBe(true)
+  expect(validGiftWindow({ ...gift, status: 'already-owned', claimedAt: now })).toBe(true)
+  expect(validGiftWindow({ ...gift, revokedAt: now })).toBe(false)
+  expect(validGiftWindow({ ...gift, status: 'revoked' })).toBe(false)
+  expect(validGiftWindow({ ...gift, status: 'revoked', revokedAt: gift.expiresAt })).toBe(false)
+  expect(validGiftWindow({ ...gift, status: 'revoked', revokedAt: now, claimedAt: now })).toBe(false)
+  expect(validGiftWindow({ ...gift, status: 'claimed', claimedAt: now, revokedAt: now })).toBe(false)
+  expect(validGiftWindow({ ...gift, message: ' untrimmed ' })).toBe(false)
+  expect(validGiftWindow({ ...gift, message: '' })).toBe(false)
+})
+
+it('revokes with the receipt and progress fences without changing ownership', async () => {
+  read.mockResolvedValue({ resource: gift })
+  await expect(revokeVehicleGift(config, userId, request.key, now + 1))
+    .resolves.toMatchObject({ status: 'revoked', revokedAt: now + 1 })
+  const operations = vi.mocked(writePlayerOwnerBatch).mock.calls[0]?.[2]
+  expect(operations).toContainEqual({ operationType: 'Patch', id: player.id, ifMatch: player._etag, resourceBody: {
+    condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',
+    operations: [{ op: 'set', path: '/revision', value: player.revision }],
+  } })
+  expect(operations).toContainEqual({ operationType: 'Patch', id: gift.id, ifMatch: gift._etag, resourceBody: {
+    condition: 'FROM c WHERE c.status = "issued"',
+    operations: [{ op: 'set', path: '/status', value: 'revoked' }, { op: 'set', path: '/revokedAt', value: now + 1 }],
+  } })
+  expect(operations?.slice(0, 2)).toEqual([expect.objectContaining({ operationType: 'Create' }), { operationType: 'Delete', id: 'account-deletion-v1' }])
+})
+
+it('rejects revocation of claimed, already-owned and expired gifts', async () => {
+  for (const status of ['claimed', 'already-owned'] as const) {
+    read.mockResolvedValue({ resource: { ...gift, status, claimedAt: now } })
+    await expect(revokeVehicleGift(config, userId, request.key, now + 1)).rejects.toMatchObject({ status: 409 })
+  }
+  read.mockResolvedValue({ resource: gift })
+  await expect(revokeVehicleGift(config, userId, request.key, gift.expiresAt)).rejects.toMatchObject({ status: 409 })
+  expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
+})
+
+it('revokes an unclaimed gift without changing independently acquired ownership', async () => {
+  read.mockResolvedValue({ resource: gift })
+  vi.mocked(readProgress).mockResolvedValue({ ...player, vintageSkin: 'equipped' })
+  await expect(revokeVehicleGift(config, userId, request.key, now + 1)).resolves.toMatchObject({ status: 'revoked' })
+  const operations = vi.mocked(writePlayerOwnerBatch).mock.calls[0]?.[2]
+  expect(operations).toContainEqual({ operationType: 'Patch', id: player.id, ifMatch: player._etag, resourceBody: {
+    condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',
+    operations: [{ op: 'set', path: '/revision', value: player.revision }],
+  } })
+})
+
+it('returns a revocation on retry and rejects a subsequent claim', async () => {
+  const revoked = { ...gift, status: 'revoked', revokedAt: now + 1 }
+  read.mockResolvedValue({ resource: revoked })
+  await expect(revokeVehicleGift(config, userId, request.key, gift.expiresAt)).resolves.toEqual(revoked)
+  await expect(claimVehicleGift(config, userId, request.key, now + 2)).rejects.toMatchObject({ status: 410 })
+  expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
+})
+
+it('resolves claim and revoke races without a second grant or revocation', async () => {
+  read.mockResolvedValueOnce({ resource: gift }).mockResolvedValue({ resource: { ...gift, status: 'revoked', revokedAt: now + 1 } })
+  vi.mocked(writePlayerOwnerBatch).mockResolvedValueOnce(false)
+  await expect(claimVehicleGift(config, userId, request.key, now + 2)).rejects.toMatchObject({ status: 410 })
+  read.mockResolvedValueOnce({ resource: gift }).mockResolvedValue({ resource: { ...gift, status: 'claimed', claimedAt: now + 1 } })
+  vi.mocked(writePlayerOwnerBatch).mockResolvedValueOnce(false)
+  await expect(revokeVehicleGift(config, userId, request.key, now + 2)).rejects.toMatchObject({ status: 409 })
+  expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(2)
 })

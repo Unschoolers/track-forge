@@ -27,3 +27,4 @@ const store = cosmeticGiftStore<OutfitGiftRequest, OutfitGiftRecord>({
 export const readOutfitGift = store.read
 export const issueOutfitGift = store.issue
 export const claimOutfitGift = store.claim
+export const revokeOutfitGift = store.revoke

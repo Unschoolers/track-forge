@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { giftRecipientToken } from '../../src/admin/adminGiftRecipient.js'
 import { adminPlayersHandler } from '../../src/admin/adminPlayersRoutes.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { authorizeModerator } from '../../src/admin/adminIdentity.js'
@@ -43,6 +44,7 @@ it('resolves exact display names and returns counted inventory without exposing 
   const response = await adminPlayersHandler(request({ mode: 'name', value: 'Driver Name' }), context)
   expect(response).toMatchObject({ status: 200, jsonBody: { displayName: 'Driver Name', progress: { inventory: { balance: 15 } } } })
   expect(response.jsonBody).not.toHaveProperty('id')
+  expect(response.jsonBody.giftRecipientToken).toBe(giftRecipientToken('12345'))
   expect(response.jsonBody.progress.inventory.items).toContainEqual({ color: 'blue', label: 'Blue', quantity: 15 })
   expect(resolveChallengeRecipient).toHaveBeenCalledWith(getConfig(), 'Driver Name')
   expect(response.jsonBody.progress).toMatchObject({ lastConnectedAt: 1_799_999_999_999,
@@ -56,6 +58,7 @@ it('resolves exact display names and returns counted inventory without exposing 
 it('supports numeric account ID lookup and filters private storage fields', async () => {
   const response = await adminPlayersHandler(request({ mode: 'id', value: '12345' }), context)
   expect(response).toMatchObject({ status: 200, jsonBody: { id: '12345', displayName: 'Driver Name', progress: { ownedOutfits: ['outfit-a'] } } })
+  expect(response.jsonBody.giftRecipientToken).toBe(giftRecipientToken('12345'))
   expect(response.jsonBody.progress).not.toHaveProperty('userId')
   expect(response.jsonBody.progress).not.toHaveProperty('_etag')
   expect(resolveChallengeRecipient).not.toHaveBeenCalled()

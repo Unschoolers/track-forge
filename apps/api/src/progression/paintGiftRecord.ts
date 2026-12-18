@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { MAX_PAINT_GIFT_QUANTITY } from '../../../../src/domain/progression/gifting.js'
 import { addRandomCans, createPaintInventory, featuredPaintCar, isPaintColor, type PaintColor } from '../../../../src/domain/progression/carPaint.js'
 import { paintDelta, type PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import { periodIds } from '../../../../src/domain/progression/quests.js'
@@ -7,7 +8,7 @@ import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { giftId, isGiftKey, isGiftTimestamp, validGiftWindow, type GiftReceipt } from './giftReceipt.js'
 
-export const MAX_PAINT_GIFT_QUANTITY = 100
+export { MAX_PAINT_GIFT_QUANTITY } from '../../../../src/domain/progression/gifting.js'
 type PaintSelection = PaintTransaction['delta']
 export type PaintGiftRequest =
   | { readonly key: string; readonly rewardKind: 'paint-can'; readonly color: PaintColor; readonly quantity: number }
