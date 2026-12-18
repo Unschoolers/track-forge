@@ -1,0 +1,19 @@
+/* Portraits are artwork, not individual optical surfaces. */
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.avatar-picker-choice {
+  min-width: 0;
+  min-height: 64px;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.avatar-picker-choice[aria-pressed="true"] { border-color: var(--accent, #fff); }
+.avatar-picker-choice:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.avatar-picker-label { display: block; overflow-wrap: anywhere; font-size: 0.7rem; }

@@ -1,5 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
-import { menuRacer, equippedRacerRank } from '@/presentation/racerArtwork'
+import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
+import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { audioVolumes } from '@/application/audioVolume'
 import { DIFFICULTY_IDS } from '@/domain/model'
 import { DIFFICULTY_SPECS } from '@/domain/config'
@@ -24,17 +25,13 @@ export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, acti
   const pencil = optionsTabIcon('profile')
   pencil.querySelector('path')?.setAttribute('d', 'm15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 5z')
   edit.append(pencil)
-  const avatar = menuRacer(state.quests)
-  if (avatar) {
-    const portrait = element('img', 'racer-profile-icon')
-    portrait.src = avatar.artwork
-    portrait.alt = 'Equipped racer'
-    nameCopy.prepend(portrait)
-    const rank = equippedRacerRank(avatar.car, state.quests)
-    if (rank) nameCopy.append(element('span', 'modal-subtitle', `Racer card · World #${rank}`))
-  }
+  const avatar = button('', 'edit-profile-avatar', () => actions.editAvatar?.(), 'avatar-profile-button')
+  avatar.setAttribute('aria-label', 'Change profile avatar')
+  avatar.append(createRacerPortrait(state.preferences.displayName ?? '?', selectProfileAvatar(state.quests ?? state.preferences)))
+  nameCopy.prepend(avatar)
   nameRow.append(nameCopy, edit)
   profile.append(nameRow)
+  if (actions.openCollection) profile.append(button('Collection', 'open-collection', actions.openCollection, 'button button-secondary'))
   frame.body.append(profile)
   const topper = createTopperSelector(
     state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY,
