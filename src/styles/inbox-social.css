@@ -215,4 +215,226 @@
 .inbox-modal .inbox-typed-gift-row > .inbox-description { grid-row: 3; grid-column: 1 / -1; }
 #app .inbox-modal .inbox-typed-gift-row > .button { grid-column: 1 / -1; }
 .inbox-modal .gift-artwork { max-width: min(100%, 6rem); height: auto; object-fit: contain; }
-.inbox-modal .inbox-gift-disclosure .race-reaction { font-size: 2.5rem; animation: none; }
+.inbox-modal :where(.inbox-gift-disclosure) .race-reaction { font-size: 2.5rem; animation: none; }
+
+/* Challenge envelopes are decorative artwork. The shared modal and buttons
+   retain their existing material and accessibility behavior. */
+.inbox-modal .inbox-challenge-sealed {
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  align-items: center;
+}
+.inbox-challenge-envelope {
+  position: relative;
+  display: block;
+  width: 3rem;
+  aspect-ratio: 1.35;
+  border: 1px solid #e8c598;
+  border-radius: .3rem;
+  background: #bd8050;
+  box-shadow: 0 2px 5px #0005;
+  overflow: hidden;
+  pointer-events: none;
+}
+.inbox-challenge-envelope::before,
+.inbox-challenge-envelope::after {
+  position: absolute;
+  content: '';
+  inset: 0;
+}
+.inbox-challenge-envelope::before {
+  background: #e4b786;
+  clip-path: polygon(0 100%, 50% 38%, 100% 100%);
+}
+.inbox-challenge-envelope::after {
+  background: #f0cb9d;
+  clip-path: polygon(0 0, 100% 0, 50% 58%);
+  transform-origin: top center;
+}
+:where(.inbox-modal .inbox-challenge-sealed) > .inbox-challenge-envelope { grid-row: 1 / 3; }
+.inbox-modal .inbox-challenge-sealed > .inbox-title { grid-column: 2; }
+.inbox-modal .inbox-challenge-sealed > .inbox-date { grid-column: 2; }
+
+/* A bounded static scrim keeps the sprite readable without sampling the
+   live scene. The existing sprite animation supplies the reaction frames. */
+.inbox-challenge-reveal {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  place-items: center;
+  padding: .5rem .5rem 3.75rem;
+  background: #080d14ef;
+  overflow: auto;
+}
+.inbox-challenge-stage {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .8rem;
+  width: min(100%, 42rem);
+  min-width: 0;
+  text-align: center;
+}
+.inbox-challenge-reveal .inbox-challenge-envelope {
+  width: clamp(6rem, 32vw, 18rem);
+}
+.inbox-challenge-reveal .race-reaction {
+  font-size: min(65vw, 62vh, 32rem);
+}
+.inbox-challenge-details {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inbox-challenge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .5rem;
+  width: 100%;
+}
+#app .inbox-modal .inbox-challenge-actions .button { min-height: 48px; min-width: 44px; width: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-challenge-reveal[data-phase='reaction'] .race-reaction { animation-iteration-count: 1; }
+}
+@keyframes inbox-envelope-open {
+  from { transform: rotateX(0); }
+  to { transform: rotateX(160deg); }
+}
+@media (max-width: 360px) {
+  .inbox-challenge-stage { gap: .55rem; }
+  .inbox-modal .inbox-challenge-sealed { grid-template-columns: 2.75rem minmax(0, 1fr); }
+  :where(.inbox-modal .inbox-challenge-sealed) > .inbox-challenge-envelope { width: 2.5rem; }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  .inbox-challenge-reveal { padding-block: .25rem 3.5rem; }
+  .inbox-challenge-stage { gap: .4rem; }
+  .inbox-challenge-reveal .race-reaction { font-size: min(55vw, 70vh, 24rem); }
+  .inbox-challenge-reveal .inbox-challenge-envelope { width: min(32vw, 40vh, 14rem); }
+}
+
+.inbox-challenge-reveal > [data-action='inbox-challenge-skip'] {
+  position: absolute;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  min-height: 48px;
+}
+.inbox-challenge-reveal .inbox-challenge-envelope::after { content: none; }
+.inbox-challenge-flap {
+  position: absolute;
+  inset: 0;
+  background: #f0cb9d;
+  clip-path: polygon(0 0, 100% 0, 50% 58%);
+  transform-origin: top center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-challenge-reveal[data-phase='opening'] .inbox-challenge-flap {
+    animation: inbox-envelope-open 350ms ease-out both;
+  }
+}
+.inbox-challenge-reaction { display: grid; place-items: center; }
+.inbox-challenge-reveal > .inbox-challenge-details {
+  width: min(100%, 32rem);
+  max-height: 100%;
+  overflow: auto;
+  padding: clamp(1rem, 4vw, 2rem);
+  text-align: center;
+}
+.inbox-challenge-details :is(h2, h3, p) { margin: 0 0 .65rem; }
+.inbox-challenge-time { font-variant-numeric: tabular-nums; }
+
+/* Opening a challenge keeps the inbox navigation and its status in view. */
+#app .inbox-modal[data-challenge-open='true'] {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #080d14;
+}
+#app .inbox-modal[data-challenge-open='true'] > .modal-card {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+#app .inbox-modal[data-challenge-open='true'] .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  container-type: size;
+}
+#app .inbox-modal[data-challenge-open='true'] .modal-footer,
+#app .inbox-modal[data-challenge-open='true'] .inbox-status:empty { display: none; }
+#app .inbox-modal[data-challenge-open='true'] .inbox-status:not(:empty) { padding: .4rem .85rem; }
+.inbox-challenge-details .inbox-challenge-sender {
+  font: italic 800 clamp(1.5rem, 5vw, 2.6rem)/1.08 'Track Forge Title', system-ui, sans-serif;
+  letter-spacing: -.035em;
+  color: var(--menu-ink);
+}
+.inbox-challenge-details .inbox-challenge-track { font-size: clamp(1.15rem, 3.5vw, 1.7rem); }
+.inbox-challenge-details .inbox-challenge-time {
+  color: var(--menu-muted);
+  font-size: clamp(.9rem, 3vw, 1.1rem);
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  #app .inbox-modal[data-challenge-open='true'] .modal-header { padding-block: .35rem; }
+  #app .inbox-modal[data-challenge-open='true'] .modal-title { font-size: 1.4rem; }
+  .inbox-challenge-reveal > .inbox-challenge-details { padding: .65rem; }
+  .inbox-challenge-details :is(h2, h3, p) { margin-block-end: .3rem; }
+}
+
+/* Profile actions stay within the row and use the standard button material. */
+#app .friends-modal .friends-profile-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+#app .friends-modal .friends-profile-toggle .racer-portrait { width: 42px; height: 42px; }
+.friends-profile-actions:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+  margin-block-start: .5rem;
+  padding: .65rem;
+  border: 1px solid rgb(220 239 255 / 16%);
+  border-radius: .85rem;
+}
+.friends-profile-actions :is(.friends-profile-name, .friends-profile-id, .friends-profile-status, .friends-profile-fallback) {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.friends-profile-name { font-weight: 700; }
+.friends-profile-id, .friends-profile-fallback { font-family: var(--menu-mono); user-select: text; }
+.friends-profile-id { color: var(--menu-muted); font-size: .82rem; }
+.friends-profile-status { color: var(--menu-muted); font-size: .8rem; }
+.friends-profile-status:empty { display: none; }
+.friends-profile-fallback:not([hidden]) { width: 100%; min-height: 44px; }
+#app .friends-modal .friends-profile-actions .button { width: auto; min-height: 44px; padding-inline: .8rem; }
+
+@supports (font-size: 1cqh) {
+  .inbox-challenge-reveal .race-reaction { font-size: min(65vw, 85cqh, 32rem); }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  @supports (font-size: 1cqh) {
+    .inbox-challenge-reveal .race-reaction { font-size: min(55vw, 85cqh, 24rem); }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-challenge-reaction { animation: inbox-reaction-arrive 300ms cubic-bezier(.17, .67, .3, 1.25) both; }
+}
+@keyframes inbox-reaction-arrive {
+  from { transform: scale(.5); opacity: .5; }
+  to { transform: scale(1); opacity: 1; }
+}

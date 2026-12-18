@@ -8,12 +8,11 @@ import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRewardStatus } from '@/ui/components/rewardRow'
 import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { formatRaceTime } from '@/ui/format'
 import { racerCardRarity } from '@/domain/progression/racerCards'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 
-import { createRaceReaction } from '@/ui/components/raceReaction'
+import { createInboxChallengeReveal } from '@/ui/components/inboxChallengeReveal'
 
 interface InboxAccess {
   typedGifts?: TypedGiftAccess
@@ -45,7 +44,7 @@ function copy(message: InboxMessage): { title: string; description: string; acti
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
     case 'admin-announcement': return { title: event.title, description: event.body, ...(event.challenge ? { action: 'View event' } : {}) }
     case 'friend-request': return { title: `${event.sender} wants to be your friend`, description: 'Become friends to share track challenges.', action: 'View friend request' }
-    case 'track-challenge': return { title: `${event.sender} challenged you!`, description: `Try to beat my score! · ${event.trackName} · Target ${formatRaceTime(event.targetTime)}`, action: 'Race challenge' }
+    case 'track-challenge': return { title: `Challenge from ${event.sender}`, description: '', action: 'Open challenge' }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
 }
@@ -76,6 +75,7 @@ interface InboxState {
   unread: number
   filter: 'new' | 'all'
   reveal: HTMLElement | undefined
+  dismissChallenge: (() => void) | undefined
 }
 
 interface InboxContext {
@@ -92,14 +92,17 @@ interface InboxContext {
 }
 
 export function createInboxModal(access: InboxAccess, close: () => void) {
-  const frame = createModalFrame('Inbox', 'Your race news and rewards', close, 'inbox-modal')
+  const state: InboxState = { cursor: undefined, busy: false, unread: 0, filter: 'new', reveal: undefined, dismissChallenge: undefined }
+  const frame = createModalFrame('Inbox', 'Your race news and rewards', () => {
+    if (state.dismissChallenge) state.dismissChallenge()
+    else close()
+  }, 'inbox-modal')
   const status = element('p', 'inbox-status', 'Loading messages…')
   status.setAttribute('role', 'status')
   const list = createUiSurface('section', 'inbox-list', 'dense')
   list.setAttribute('aria-label', 'Messages')
   const abort = new AbortController()
   const rows = new Map<string, InboxMessage>()
-  const state: InboxState = { cursor: undefined, busy: false, unread: 0, filter: 'new', reveal: undefined }
   const alive = () => !abort.signal.aborted && access.current()
   const controls = createInboxControls(frame, state, status, list, {
     load: before => loadInbox(context, before),
@@ -169,9 +172,13 @@ function createInboxMessageRenderer(access: InboxAccess, callbacks: {
     date.dateTime = new Date(message.createdAt).toISOString()
     const heading = element('h3', 'inbox-title', labels.title)
     const { event } = message
-    if (event.kind === 'track-challenge' && event.reaction) heading.append(' ', createRaceReaction(event.reaction))
     if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
-    row.append(date, heading, element('p', 'inbox-description', labels.description))
+    if (event.kind === 'track-challenge') {
+      row.classList.add('inbox-challenge-sealed')
+      const envelope = createUiSurface('div', 'inbox-challenge-envelope', 'artwork')
+      envelope.setAttribute('aria-hidden', 'true')
+      row.append(envelope, date, heading)
+    } else row.append(date, heading, element('p', 'inbox-description', labels.description))
     appendEventChallenge(event, row)
     const actions = createMessageActions(message, event, labels.action)
     appendGift(message, row, actions)
@@ -182,7 +189,7 @@ function createInboxMessageRenderer(access: InboxAccess, callbacks: {
 
   function createMessageActions(message: InboxMessage, event: InboxMessage['event'], label: string | undefined): HTMLElement {
     const actions = element('div', 'inbox-actions')
-    if (label && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(label, `inbox-open-${message.id}`, () => { void open(message, true) }))
+    if (label) actions.append(button(label, `inbox-open-${message.id}`, () => { void open(message, true) }, event.kind === 'track-challenge' ? 'button button-primary' : 'button'))
     if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
     if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
     return actions
@@ -412,25 +419,15 @@ async function loadInbox(context: InboxContext, before?: string): Promise<void> 
 
 
 async function openInboxMessage(context: InboxContext, message: InboxMessage, navigate: boolean): Promise<void> {
-  const { state, alive, access, abort, status, rows } = context
-  if (state.busy || !alive()) return
+  const { state, alive, access, status } = context
+  if (state.busy || state.reveal || !alive()) return
   state.busy = true
   updateInboxControls(context)
   try {
-    if (message.readAt === null) {
-      await access.read(message.id, abort.signal)
-      if (!alive()) return
-      // Refresh the saturated unread count from the server instead of subtracting from 8+.
-      const page = await access.list(undefined, abort.signal)
-      if (!alive()) return
-      mergeReadPage(rows, page, message)
-      state.unread = page.unread
-      access.changed(state.unread)
-      showInboxRows(context)
-    }
-    if (navigate && alive() && message.event.kind === 'track-challenge' && access.openChallenge) {
-      status.textContent = 'Opening challenge…'
-      await access.openChallenge(message.id, message.event.revision, abort.signal)
+    if (message.readAt === null) await acknowledgeInboxMessage(context, message)
+    if (!alive()) return
+    if (navigate && alive() && message.event.kind === 'track-challenge') {
+      showInboxChallenge(context, message, message.event)
     } else {
       const action = inboxAction(message.event)
       if (navigate && alive() && action) access.navigate(action)
@@ -443,6 +440,90 @@ async function openInboxMessage(context: InboxContext, message: InboxMessage, na
   } finally { state.busy = false; updateInboxControls(context) }
 }
 
+
+async function acknowledgeInboxMessage(context: InboxContext, message: InboxMessage): Promise<void> {
+  const { access, abort, alive, rows, state } = context
+  await access.read(message.id, abort.signal)
+  if (!alive()) return
+  // Refresh the saturated unread count from the server instead of subtracting from 8+.
+  const page = await access.list(undefined, abort.signal)
+  if (!alive()) return
+  mergeReadPage(rows, page, message)
+  state.unread = page.unread
+  access.changed(state.unread)
+  showInboxRows(context)
+}
+
+function showInboxChallenge(context: InboxContext, message: InboxMessage, event: Extract<InboxEvent, { kind: 'track-challenge' }>): void {
+  const { frame, state, status, abort, access, alive } = context
+  const session = new AbortController()
+  const { signal } = session
+  abort.signal.addEventListener('abort', () => session.abort(), { once: true, signal })
+  const hidden = [...frame.body.children, frame.footer].filter((node): node is HTMLElement =>
+    node instanceof HTMLElement && node !== status && !node.hidden)
+  function dismiss(): void {
+    if (signal.aborted) return
+    session.abort()
+    reveal.dispose()
+    reveal.element.remove()
+    state.reveal = undefined
+    state.dismissChallenge = undefined
+    delete frame.overlay.dataset.challengeOpen
+    for (const node of hidden) node.hidden = false
+    showInboxRows(context)
+    const opener = [...context.list.querySelectorAll<HTMLButtonElement>('button')].find(node => node.dataset.action === `inbox-open-${message.id}`)
+    const focus = opener ?? context.controls.newMessages
+    focus.focus()
+  }
+  const reveal = createInboxChallengeReveal(event, {
+    ...(access.openChallenge ? { race: () => { void raceInboxChallenge(context, message.id, event.revision, signal) } } : {}),
+    back: dismiss,
+  }, signal)
+  state.reveal = reveal.element
+  state.dismissChallenge = dismiss
+  for (const node of hidden) node.hidden = true
+  frame.overlay.dataset.challengeOpen = 'true'
+  status.textContent = ''
+  frame.body.append(reveal.element)
+  frame.body.scrollTop = 0
+  reveal.element.querySelector('button')?.focus()
+  frame.overlay.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !alive()) return
+    event.preventDefault()
+    event.stopPropagation()
+    dismiss()
+  }, { signal })
+  window.addEventListener('trackforge:android-back', event => {
+    if (!alive()) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    dismiss()
+  }, { signal, capture: true })
+}
+
+async function raceInboxChallenge(context: InboxContext, id: string, revision: string, signal: AbortSignal): Promise<void> {
+  const { state, access, alive, status } = context
+  if (state.busy || signal.aborted || !alive() || !access.openChallenge) return
+  state.busy = true
+  const race = state.reveal?.querySelector<HTMLButtonElement>('[data-action="inbox-challenge-race"]')
+  if (race) race.disabled = true
+  status.textContent = 'Opening challenge…'
+  updateInboxControls(context)
+  try {
+    await access.openChallenge(id, revision, signal)
+  } catch (error) {
+    if (alive() && !signal.aborted) {
+      console.error('Inbox challenge download failed', error)
+      status.textContent = 'Unable to open challenge. Retry.'
+    }
+  } finally {
+    state.busy = false
+    if (alive()) {
+      if (!signal.aborted && race) race.disabled = false
+      updateInboxControls(context)
+    }
+  }
+}
 
 async function claimInboxGift(context: InboxContext, message: InboxMessage): Promise<void> {
   const { state, alive, access, abort, status, rows } = context

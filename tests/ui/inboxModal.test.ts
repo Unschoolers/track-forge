@@ -108,29 +108,173 @@ describe('inbox typed events', () => {
     modal.dispose()
   })
 
-  it('opens the exact private track challenge after acknowledging it, without claiming a gift', async () => {
+  it('seals a challenge until opened, then downloads its exact revision only when racing', async () => {
     const revision = 'b'.repeat(64)
-    const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision, targetTime: 84.382 } }
+    const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision, targetTime: 84.382, reaction: 'seriously' } }
     expect(decodeInboxMessage(challenge)).toEqual(challenge)
     const list = vi.fn<() => Promise<InboxPage>>()
       .mockResolvedValueOnce({ items: [challenge], unread: 1 })
-      .mockResolvedValueOnce({ items: [{ ...challenge, readAt: now + 1 }], unread: 0 })
+      .mockResolvedValue({ items: [{ ...challenge, readAt: now + 1 }], unread: 0 })
     const read = vi.fn(async () => undefined)
     const openChallenge = vi.fn(async () => undefined)
     const claim = vi.fn(async () => undefined)
     const navigate = vi.fn()
     const modal = createInboxModal({ list, read, openChallenge, claim, navigate, changed: vi.fn(), current: () => true }, vi.fn())
-    await vi.waitFor(() => expect(modal.element.textContent).toContain('Try to beat my score!'))
-    expect(modal.element.textContent).toContain('City Harbor')
-    const action = [...modal.element.querySelectorAll('button')].find(button => button.textContent === 'Race challenge')
-    expect(action).toBeDefined()
-    action?.click()
-    await vi.waitFor(() => expect(openChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, revision, expect.any(AbortSignal)))
-    expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
-    expect(read.mock.invocationCallOrder[0]).toBeLessThan(requireFixture(openChallenge.mock.invocationCallOrder[0]))
-    expect(claim).not.toHaveBeenCalled()
-    expect(navigate).not.toHaveBeenCalled()
-    modal.dispose()
+    const action = (name: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+    try {
+      await vi.waitFor(() => expect(action(`inbox-open-${challenge.id}`)).not.toBeNull())
+      const row = requireFixture(modal.element.querySelector('.inbox-row'))
+      expect(row.textContent).toContain('Racer One')
+      expect(row.textContent).not.toContain('City Harbor')
+      expect(row.textContent).not.toContain('Try to beat my score!')
+      expect(row.querySelector('.race-reaction')).toBeNull()
+      action(`inbox-open-${challenge.id}`)?.click()
+      await vi.waitFor(() => expect(modal.element.querySelector('.inbox-challenge-reveal')?.getAttribute('data-phase')).toBe('opening'))
+      expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
+      expect(modal.element.textContent).not.toContain('City Harbor')
+      expect(openChallenge).not.toHaveBeenCalled()
+      action('inbox-challenge-skip')?.click()
+      expect(modal.element.querySelector('.inbox-challenge-track')?.textContent).toBe('City Harbor')
+      expect(modal.element.querySelector('.inbox-challenge-time')?.textContent).toContain('Target')
+      action('inbox-challenge-race')?.click()
+      await vi.waitFor(() => expect(openChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, revision, expect.any(AbortSignal)))
+      expect(read.mock.invocationCallOrder[0]).toBeLessThan(requireFixture(openChallenge.mock.invocationCallOrder[0]))
+      expect(claim).not.toHaveBeenCalled()
+      expect(navigate).not.toHaveBeenCalled()
+    } finally { modal.dispose() }
+  })
+
+  it('reveals a previously read challenge on every explicit open without acknowledging it again', async () => {
+    const challenge: InboxMessage = { ...message, readAt: now, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision: 'b'.repeat(64), targetTime: 84.382 } }
+    const read = vi.fn(async () => undefined)
+    const openChallenge = vi.fn(async () => undefined)
+    const modal = createInboxModal({ list: async () => ({ items: [challenge], unread: 0 }), read, openChallenge, navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const action = (name: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+    try {
+      await vi.waitFor(() => expect(action('inbox-filter-all')?.disabled).toBe(false))
+      action('inbox-filter-all')?.click()
+      action(`inbox-open-${challenge.id}`)?.click()
+      await vi.waitFor(() => expect(action('inbox-challenge-skip')).not.toBeNull())
+      action('inbox-challenge-skip')?.click()
+      action('inbox-challenge-back')?.click()
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+      action(`inbox-open-${challenge.id}`)?.click()
+      await vi.waitFor(() => expect(modal.element.querySelector('.inbox-challenge-reveal')?.getAttribute('data-phase')).toBe('opening'))
+      expect(read).not.toHaveBeenCalled()
+      expect(openChallenge).not.toHaveBeenCalled()
+    } finally { modal.dispose() }
+  })
+
+  it('keeps safety actions available on sealed challenges', async () => {
+    const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision: 'b'.repeat(64), targetTime: 84.382 } }
+    const reportChallenge = vi.fn(async () => undefined)
+    const blockChallenge = vi.fn(async () => undefined)
+    const modal = createInboxModal({ list: async () => ({ items: [challenge], unread: 1 }), read: vi.fn(), openChallenge: vi.fn(),
+      reportChallenge, blockChallenge, navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    try {
+      const report = () => modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-report-${challenge.id}"]`)
+      await vi.waitFor(() => expect(report()?.disabled).toBe(false))
+      const safety = requireFixture(report()?.closest('details'))
+      expect(safety.querySelector('summary')?.textContent).toBe('Safety options')
+      safety.open = true
+      const reason = requireFixture(safety.querySelector('select'))
+      reason.value = 'spam'
+      report()?.click()
+      await vi.waitFor(() => expect(reportChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, 'spam', expect.any(AbortSignal)))
+      await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-block-${challenge.id}"]`)?.disabled).toBe(false))
+      modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-block-${challenge.id}"]`)?.click()
+      await vi.waitFor(() => expect(blockChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal)))
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+    } finally { modal.dispose() }
+  })
+
+  it('retries a failed acknowledgement without revealing early or accepting duplicate taps', async () => {
+    const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision: 'b'.repeat(64), targetTime: 84.382 } }
+    let finishRead: () => void = () => undefined
+    const read = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('Offline'))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finishRead = resolve }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const modal = createInboxModal({ list: async () => ({ items: [challenge], unread: 1 }), read, openChallenge: vi.fn(),
+      navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const open = () => modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-open-${challenge.id}"]`)
+    try {
+      await vi.waitFor(() => expect(open()?.disabled).toBe(false))
+      open()?.click()
+      await vi.waitFor(() => expect(modal.element.textContent).toContain('Unable to open challenge'))
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+      open()?.click()
+      open()?.click()
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+      finishRead()
+      await vi.waitFor(() => expect(modal.element.querySelector('.inbox-challenge-reveal')).not.toBeNull())
+    } finally { modal.dispose(); log.mockRestore() }
+  })
+
+  it('keeps failed downloads in details and retries the same signed revision once', async () => {
+    const revision = 'b'.repeat(64)
+    const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision, targetTime: 84.382 } }
+    const read = vi.fn(async () => undefined)
+    let finishDownload: () => void = () => undefined
+    const openChallenge = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('Offline'))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finishDownload = resolve }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const modal = createInboxModal({ list: async () => ({ items: [challenge], unread: 1 }), read, openChallenge,
+      navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const action = (name: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+    try {
+      await vi.waitFor(() => expect(action(`inbox-open-${challenge.id}`)?.disabled).toBe(false))
+      action(`inbox-open-${challenge.id}`)?.click()
+      await vi.waitFor(() => expect(action('inbox-challenge-skip')).not.toBeNull())
+      action('inbox-challenge-skip')?.click()
+      action('inbox-challenge-race')?.click()
+      await vi.waitFor(() => expect(modal.element.textContent).toContain('Unable to open challenge. Retry.'))
+      expect(modal.element.querySelector('.inbox-challenge-reveal')?.getAttribute('data-phase')).toBe('details')
+      expect(action('inbox-challenge-race')?.disabled).toBe(false)
+      action('inbox-challenge-race')?.click()
+      action('inbox-challenge-race')?.click()
+      expect(openChallenge).toHaveBeenCalledTimes(2)
+      expect(openChallenge).toHaveBeenNthCalledWith(1, challenge.id, revision, expect.any(AbortSignal))
+      expect(openChallenge).toHaveBeenNthCalledWith(2, challenge.id, revision, expect.any(AbortSignal))
+      expect(read).toHaveBeenCalledOnce()
+      finishDownload()
+      await vi.waitFor(() => expect(action('inbox-challenge-race')?.disabled).toBe(false))
+    } finally { modal.dispose(); log.mockRestore() }
+  })
+
+  it.each(['header', 'android'] as const)('returns to inbox on %s Back and aborts the pending download', async method => {
+    const challenge: InboxMessage = { ...message, readAt: now, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision: 'b'.repeat(64), targetTime: 84.382 } }
+    let finishDownload: () => void = () => undefined
+    const openChallenge = vi.fn((_id: string, _revision: string, _signal: AbortSignal) =>
+      new Promise<void>(resolve => { finishDownload = resolve }))
+    const close = vi.fn()
+    const modal = createInboxModal({ list: async () => ({ items: [challenge], unread: 0 }), read: vi.fn(), openChallenge,
+      navigate: vi.fn(), changed: vi.fn(), current: () => true }, close)
+    const action = (name: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+    try {
+      await vi.waitFor(() => expect(action('inbox-filter-all')?.disabled).toBe(false))
+      action('inbox-filter-all')?.click()
+      action(`inbox-open-${challenge.id}`)?.click()
+      await vi.waitFor(() => expect(action('inbox-challenge-skip')).not.toBeNull())
+      action('inbox-challenge-skip')?.click()
+      action('inbox-challenge-race')?.click()
+      const signal = requireFixture(openChallenge.mock.calls[0]?.[2])
+      expect(signal.aborted).toBe(false)
+      if (method === 'header') action('close-dialog')?.click()
+      else {
+        const back = new Event('trackforge:android-back', { cancelable: true })
+        window.dispatchEvent(back)
+        expect(back.defaultPrevented).toBe(true)
+      }
+      expect(signal.aborted).toBe(true)
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+      expect(close).not.toHaveBeenCalled()
+      finishDownload()
+      await Promise.resolve()
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+      expect(modal.element.textContent).not.toContain('Opening challenge')
+      expect(action(`inbox-open-${challenge.id}`)).not.toBeNull()
+    } finally { modal.dispose() }
   })
 
 
