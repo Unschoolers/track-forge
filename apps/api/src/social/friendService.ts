@@ -97,7 +97,7 @@ async function activeDay(config: ApiConfig, peer: string): Promise<number | unde
     return Math.floor(row.lastConnectedAt / DAY)
   } catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
 }
-async function earnedAvatar(config: ApiConfig, peer: string): Promise<FriendAvatar | undefined> {
+export async function earnedAvatar(config: ApiConfig, peer: string): Promise<FriendAvatar | undefined> {
   const progress = await readProgress(config, peer)
   if (!progress) return undefined
   return selectCupAvatar(progress)

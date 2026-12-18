@@ -28,6 +28,7 @@ function object(value: unknown): value is Record<string, unknown> {
 function name(value: unknown): value is string {
   return typeof value === 'string' && normalizeDisplayName(value) === value
 }
+export { decodeProfileAvatar as decodeFriendAvatar }
 export function decodeFriendRequest(value: unknown): FriendRequestEvent | null {
   return object(value) && value.kind === 'friend-request' && name(value.sender) && relationshipId(value.relationshipId)
     ? { kind: 'friend-request', sender: value.sender, relationshipId: value.relationshipId } : null

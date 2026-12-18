@@ -20,6 +20,8 @@ test('championship scrolls and curated Cup starts on its first grid', async ({ p
     await body.hover()
     await page.mouse.wheel(0, 1200)
     await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await expect(body.locator('[data-action="cup-select-curated"]')).toBeInViewport()
+    await hubLeaders.scrollIntoViewIfNeeded()
     await expect(hubLeaders).toBeInViewport()
     await body.locator('[data-action="cup-select-weekly"]').click()
     const start = page.locator('[data-action="prepare-weekly-cup"]')

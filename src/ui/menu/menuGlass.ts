@@ -18,6 +18,7 @@ const menuSurfaces = [
   { screen: '.results-modal', backdrop: '.results-modal', groups: '' },
   { screen: '.cup-modal', backdrop: '.cup-modal', groups: '.cup-board-choices, .cup-difficulty' },
   { screen: '.friends-modal', backdrop: '.friends-modal', groups: '' },
+  { screen: '.inbox-modal', backdrop: '.inbox-modal', groups: '' },
   { screen: '.career-modal', backdrop: '.career-modal .modal-card', groups: '.career-tabs' },
   { screen: '.quests-modal', backdrop: '.quests-modal', groups: '.quest-tabs' },
   { screen: '.nearby-static-modal', backdrop: '.nearby-static-modal', groups: '' },
@@ -107,7 +108,7 @@ function opticalSurfaces(screen: HTMLElement, visibility: ReturnType<typeof obse
   // The outer semantic group owns the lens. Nested surfaces remain foreground paint.
   const groups = candidates.filter(surface => !candidates.some(other => other !== surface && other.contains(surface)))
   const actions = [...screen.querySelectorAll<HTMLElement>(actionsSelector)]
-    .filter(action => visible(action) && !action.closest('.track-card, .cup-track-row') &&
+    .filter(action => visible(action) && !action.closest('.track-card, .cup-track-row, .inbox-challenge-open') &&
       !groups.some(group => group.contains(action)))
   const cards = library && visibilityObserver ? [...screen.querySelectorAll<HTMLElement>('.track-card')].filter(visible) : []
   const cardSet = new Set(cards)
