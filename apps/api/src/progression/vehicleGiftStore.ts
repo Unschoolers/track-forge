@@ -48,9 +48,10 @@ function progressGuard(current: ObservedPlayer, gift?: VehicleGiftRecord): Opera
   const changed = next !== current
   const operations = [{ op: 'set' as const, path: '/revision', value: current.revision + Number(changed) }]
   const field = gift && VEHICLE_SKIN_SLOTS[gift.skinId].field
+  const state = field ? next[field] : undefined
   return { operationType: 'Patch', id: current.id, ifMatch: current._etag, resourceBody: {
     condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',
-    operations: [...operations, ...(changed && field ? [{ op: 'set' as const, path: `/${field}`, value: 'owned' }] : [])],
+    operations: [...operations, ...(changed && field && state ? [{ op: 'set' as const, path: `/${field}`, value: state }] : [])],
   } }
 }
 
