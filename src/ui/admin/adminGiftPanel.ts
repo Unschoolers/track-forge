@@ -182,12 +182,12 @@ interface GiftComposerControls {
 }
 
 function mountGiftComposer(root: HTMLElement, name: string, fields: GiftComposerControls): void {
-  const composer = element('section', 'admin-list')
+  const composer = createUiSurface('section', 'admin-list', 'dense')
   composer.append(element('h4', '', 'Gift details'),
     element('p', 'admin-muted', 'Unreleased seasonal rewards are hidden. Owned rewards are disabled using the player lookup snapshot. The server checks ownership again when claimed.'),
     fields.load, fields.search, fields.select, fields.preview, fields.quantity, fields.message, fields.review,
     fields.send, fields.cancel, fields.older, fields.status)
-  const history = element('section', 'admin-list')
+  const history = createUiSurface('section', 'admin-list', 'dense')
   history.append(element('h4', '', 'Gift history'), fields.refresh, fields.history)
   root.append(element('h3', '', `Send gift to ${name}`), composer, history)
 }
