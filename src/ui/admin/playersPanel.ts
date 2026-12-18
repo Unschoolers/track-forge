@@ -1,11 +1,12 @@
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createAdminGiftPanel, type GiftRequest } from './adminGiftPanel'
 import { playerProfile } from './playerProfile'
 import { playerTechnicalDetails } from './playerTechnicalDetails'
 import type { RaceLookup } from './races/raceEvidence'
 
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
-export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void): HTMLElement {
+export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void, giftRequest?: GiftRequest): HTMLElement {
   const root = element('div', 'admin-list')
   const lookup = createUiSurface('section', 'admin-case admin-player-lookup', 'dense')
   lookup.setAttribute('aria-label', 'Player lookup')
@@ -70,6 +71,10 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
       if (inspectRaces) {
         const lookup: RaceLookup = { mode: mode.value === 'id' ? 'id' : 'name', value }
         details.prepend(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(lookup), 'tf-menu-action'))
+      }
+      if (giftRequest && typeof data.giftRecipientToken === 'string') {
+        const recipient = { mode: mode.value === 'id' ? 'id' as const : 'name' as const, value, token: data.giftRecipientToken }
+        details.append(createAdminGiftPanel(giftRequest, recipient, name, isCurrent))
       }
       details.hidden = false
       lookup.hidden = true
