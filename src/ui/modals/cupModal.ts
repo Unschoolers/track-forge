@@ -9,7 +9,7 @@ import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_R
 import type { CircuitCup } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
-import { isVerifiedCup, cupDisplayTitle, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { isVerifiedCup, cupDisplayTitle, cupExtraReward, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { AppSnapshot } from '@/application/appState'
 import type { CarId, DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -181,7 +181,7 @@ function cupMenuContent(state: AppSnapshot) {
   const weekId = verified?.week ?? nominal
   const weekly = verified ? { ...verified.configuration.snapshot, ...verified.configuration.effectiveWindow, title: cupDisplayTitle(verified.configuration) } :
     (!menu && isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined)
-  const extraReward = weekly?.extraReward
+  const extraReward = verified ? cupExtraReward(verified.configuration) : weekly?.extraReward
   const tracks = [...(verified?.courses ?? []), ...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
   const title = view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship'
   return { view, now, weekId, menu, weekly, extraReward, tracks, title }
