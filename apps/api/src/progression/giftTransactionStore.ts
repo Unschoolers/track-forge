@@ -9,7 +9,7 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { readProgress } from './repository.js'
-import { giftId, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
+import { giftId, normalizeGiftMessage, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
 
 const MAX_ATTEMPTS = 5
 
@@ -87,22 +87,24 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
     }
   }
 
-  function checkRequest(saved: Receipt, request: Request): Receipt {
-    if (!adapter.matches(saved, request))
+  function checkRequest(saved: Receipt, request: Request, message: string | undefined): Receipt {
+    if (saved.message !== message || !adapter.matches(saved, request))
       throw new HttpError(HTTP_STATUS.conflict, 'Gift identity was already used for another reward.')
     return saved
   }
 
-  async function issue(config: ApiConfig, userId: string, raw: unknown, now: number): Promise<Receipt> {
+  async function issue(config: ApiConfig, userId: string, raw: unknown, now: number, ownerMessage?: string): Promise<Receipt> {
+    const message = normalizeGiftMessage(ownerMessage)
     const request = adapter.decode(raw)
     await requireAccountNotDeleting(config, userId)
     const existing = await read(config, userId, request.key)
-    if (existing) return checkRequest(existing, request)
-    const record = await adapter.authorize(config, userId, request, now)
+    if (existing) return checkRequest(existing, request, message)
+    const authorized = await adapter.authorize(config, userId, request, now)
+    const record = message === undefined ? authorized : { ...authorized, message }
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const current = await requirePlayer(config, userId)
       const saved = await read(config, userId, request.key)
-      if (saved) return checkRequest(saved, request)
+      if (saved) return checkRequest(saved, request, message)
       if (adapter.owns(current, record))
         throw new HttpError(HTTP_STATUS.conflict, 'Player already owns this reward.')
       if (await writePlayerOwnerBatch(config, userId, issueBatch(current, record))) return record
@@ -116,6 +118,7 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       const current = await requirePlayer(config, userId)
       const gift = await read(config, userId, key)
       if (!gift) throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
+      if (gift.status === 'revoked') throw new HttpError(HTTP_STATUS.gone, 'Gift is no longer available.')
       if (gift.status !== 'issued') return gift
       requireClaimWindow(gift, now)
       const plan = await adapter.planClaim(config, current, gift, now)
@@ -125,5 +128,25 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
     throw new HttpError(HTTP_STATUS.conflict, 'Gift claim changed. Retry.')
   }
 
-  return { read, issue, claim }
+  async function revoke(config: ApiConfig, userId: string, key: string, now: number): Promise<Receipt> {
+    await requireAccountNotDeleting(config, userId)
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const current = await requirePlayer(config, userId)
+      const gift = await read(config, userId, key)
+      if (!gift) throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
+      if (gift.status === 'revoked') return gift
+      if (gift.status !== 'issued' || !Number.isSafeInteger(now) || now < gift.issuedAt ||
+          now >= gift.expiresAt || adapter.owns(current, gift))
+        throw new HttpError(HTTP_STATUS.conflict, 'Gift cannot be revoked.')
+      const operations: OperationInput[] = [...transientPartitionFence('userId', userId, deletionJobId),
+        progressGuard(current, []), { operationType: 'Patch', id: gift.id, ifMatch: gift._etag, resourceBody: {
+          condition: 'FROM c WHERE c.status = "issued"',
+          operations: [{ op: 'set', path: '/status', value: 'revoked' }, { op: 'set', path: '/revokedAt', value: now }],
+        } }]
+      if (await writePlayerOwnerBatch(config, userId, operations)) return { ...gift, status: 'revoked', revokedAt: now }
+    }
+    throw new HttpError(HTTP_STATUS.conflict, 'Gift revocation changed. Retry.')
+  }
+
+  return { read, issue, claim, revoke }
 }
