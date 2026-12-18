@@ -63,7 +63,7 @@ export class AdminSessionClient {
     const access = decodeAccess(await this.call('exchange', { publicKey }, googleCredential))
     this.device = { id: access.id, privateKey: pair.privateKey, expiresAt: access.expiresAt }
     this.access = access
-    this.persistedId = undefined
+    // Keep a known old persisted ID until the replacement save commits.
     try { await this.store.save(this.device); this.persistedId = this.device.id }
     catch { return false } // Explicit session-only mode; the caller displays a warning.
     return true
