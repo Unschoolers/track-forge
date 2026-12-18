@@ -259,6 +259,7 @@ function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, hi
 
 function applyCupPublication(context: CupDraftContext, body: Record<string, unknown>): void {
   const { request, current, status, run, load, refreshCalendar } = context
+  if (body.action === 'edit-podium-reward') { void editPublishedReward(context, body); return }
   if (body.action === 'rename-published') { void renamePublishedCup(context, body); return }
   void run(async () => {
     const result = await request(body)
@@ -273,6 +274,21 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
     confirmStatus(status, body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
       body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.')
     await Promise.all([load(), refreshCalendar()])
+  })
+}
+
+async function editPublishedReward(context: CupDraftContext, body: Record<string, unknown>): Promise<void> {
+  const { request, current, status, run, refreshCalendar } = context
+  await run(async () => {
+    try {
+      const result = await request(body)
+      if (!current()) return
+      if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
+          !('week' in result) || result.week !== body.week || !('reward' in result) ||
+          JSON.stringify(result.reward) !== JSON.stringify(body.reward))
+        throw new Error('Reward update could not be verified.')
+      confirmStatus(status, 'Cup reward updated.')
+    } finally { if (current()) await refreshCalendar() }
   })
 }
 
