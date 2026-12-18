@@ -573,6 +573,7 @@ export class DomUiHost implements UiHost {
     }
     const list = cloud.inbox.bind(cloud)
     const read = cloud.markInboxRead.bind(cloud)
+    const claimGift = cloud.claimGift?.bind(cloud)
     const downloadChallenge = cloud.downloadTrackChallenge?.bind(cloud)
     const importChallenge = this.controller.importInboxChallenge?.bind(this.controller)
     const current = () => this.mounted && this.controller.snapshot().mode === 'home' &&
@@ -580,8 +581,8 @@ export class DomUiHost implements UiHost {
       cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
     const modal = createInboxModal({
       list, read, current,
-      ...(cloud.gifts && cloud.claimGift ? { typedGifts: { list: cloud.gifts.bind(cloud), claim: async (key, signal) => {
-        const receipt = await cloud.claimGift!(key, signal)
+      ...(cloud.gifts && claimGift ? { typedGifts: { list: cloud.gifts.bind(cloud), claim: async (key, signal) => {
+        const receipt = await claimGift(key, signal)
         if (current()) this.inboxIndicator.invalidateGifts()
         return receipt
       } } } : {}),
