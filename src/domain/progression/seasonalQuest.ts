@@ -34,7 +34,7 @@ export function decodeSeasonalQuestFeatures(value: unknown): SeasonalFeature<'se
       throw new Error('Invalid seasonal event definition.')
     }
     ids.add(event.id)
-    return { kind: 'seasonal-quest', id: event.id, preview: { mode: 'activity' }, definition: {
+    return { kind: 'seasonal-quest', gifting: 'after-release', id: event.id, preview: { mode: 'activity' }, definition: {
       id: event.id, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt,
       activity: event.activity as QuestKind, target: event.target, outfitId: event.outfitId,
       ...(isRacerRarity(event.rarity) ? { rarity: event.rarity } : {}),
