@@ -1,13 +1,9 @@
 import type Phaser from 'phaser'
 import { TOPPER_COLORS, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
-import { TOPPER_ATLAS_CELL_SIZE, TOPPER_ATLAS_URL, topperAtlasFrame } from '@/presentation/topperAtlas'
+import type { Vector2 } from '@/domain/model'
+import { ANTENNA, TOPPER_ATLAS_CELL_SIZE, TOPPER_ATLAS_URL, topperAtlasFrame } from '@/presentation/topperAtlas'
 
 const TEXTURE_KEY = 'trackforge-topper-atlas'
-// The atlas has transparent margins around each emblem.
-const MIN_EMBLEM_SIZE = 34
-const MAX_EMBLEM_SIZE = 40
-const CAR_EMBLEM_RATIO = 30
-
 /** Load once through Phaser's shared texture manager. */
 export function preloadTopperAtlas(scene: Phaser.Scene): void {
   if (!scene.textures.exists(TEXTURE_KEY)) {
@@ -22,46 +18,34 @@ export function preloadTopperAtlas(scene: Phaser.Scene): void {
 export class TopperSpriteRenderer {
   private readonly sprites: Phaser.GameObjects.Image[] = []
   private used = 0
-  private logicalZoom = 1
 
   constructor(private readonly scene: Phaser.Scene) {}
 
-  beginFrame(logicalZoom = 1): void {
+  beginFrame(): void {
     this.used = 0
-    this.logicalZoom = Number.isFinite(logicalZoom) && logicalZoom > 0 ? logicalZoom : 1
   }
 
-  draw(graphics: Phaser.GameObjects.Graphics, pose: { readonly x: number; readonly y: number }, scale: number,
+  draw(graphics: Phaser.GameObjects.Graphics, pose: Vector2 & { readonly angle: number }, scale: Vector2,
     cameraRotation: number, identity: PlayerIdentity): void {
-    const { x, y } = pose
-    const sin = Math.sin(cameraRotation)
-    const cos = Math.cos(cameraRotation)
-    const size = Math.max(MIN_EMBLEM_SIZE, Math.min(MAX_EMBLEM_SIZE, CAR_EMBLEM_RATIO * scale * this.logicalZoom)) / this.logicalZoom
-    const unit = 1 / this.logicalZoom
-    const tipDistance = 11 * scale
-    const baseDistance = tipDistance + 5 * unit
-    const distance = baseDistance + size / 2 - unit
-    const cx = x - sin * distance
-    const cy = y - cos * distance
-    const rightX = cos * 3 * unit
-    const rightY = -sin * 3 * unit
-    const tipX = x - sin * tipDistance
-    const tipY = y - cos * tipDistance
-    const baseX = x - sin * baseDistance
-    const baseY = y - cos * baseDistance
-    graphics.fillStyle(0x14202b, 0.95)
-    graphics.fillTriangle(baseX - rightX * 1.5, baseY - rightY * 1.5,
-      baseX + rightX * 1.5, baseY + rightY * 1.5, tipX, tipY)
-    graphics.fillStyle(TOPPER_COLORS[identity.color], 0.85)
-    graphics.fillTriangle(baseX - rightX, baseY - rightY, baseX + rightX, baseY + rightY, tipX, tipY)
+    const sin = Math.sin(pose.angle)
+    const cos = Math.cos(pose.angle)
+    const x = pose.x + ANTENNA.mountX * scale.x * cos
+    const y = pose.y + ANTENNA.mountX * scale.x * sin
+    const baseX = x - ANTENNA.mountY * scale.y * sin
+    const baseY = y + ANTENNA.mountY * scale.y * cos
+    const cx = x - ANTENNA.tipY * scale.y * sin
+    const cy = y + ANTENNA.tipY * scale.y * cos
+    const size = ANTENNA.size * scale.y
+    graphics.lineStyle(2 * scale.y, 0x101821, 1)
+    graphics.lineBetween(baseX, baseY, cx, cy)
+    graphics.lineStyle(0.8 * scale.y, 0xd5dfeb, 1)
+    graphics.lineBetween(baseX, baseY, cx, cy)
+    graphics.fillStyle(0x101821, 1)
+    graphics.fillCircle(baseX, baseY, 1.8 * scale.y)
 
     if (!this.scene.textures.exists(TEXTURE_KEY)) {
-      // Canvas-only or failed asset loads still retain a readable identity marker.
       graphics.fillStyle(TOPPER_COLORS[identity.color], 1)
-      graphics.fillTriangle(cx - cos * size * 0.2, cy + sin * size * 0.2,
-        cx + cos * size * 0.2, cy - sin * size * 0.2, cx - sin * size * 0.24, cy - cos * size * 0.24)
-      graphics.fillTriangle(cx - cos * size * 0.2, cy + sin * size * 0.2,
-        cx + cos * size * 0.2, cy - sin * size * 0.2, cx + sin * size * 0.24, cy + cos * size * 0.24)
+      graphics.fillCircle(cx, cy, size * 0.38)
       return
     }
 

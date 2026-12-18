@@ -327,7 +327,7 @@ describe('ramp vehicle rendering', () => {
     expect(lower.fillColors).toContain(TOPPER_COLORS.violet)
     expect(upper.fillColors).not.toContain(TOPPER_COLORS.violet)
     expect(drawTopper).toHaveBeenLastCalledWith(lower, expect.objectContaining({ player: true }),
-      expect.any(Number), expect.any(Number), { icon: 'star', color: 'violet' })
+      vehicleScaleOnPath(requireFixture(current.vehicles.find(v => v.player)), path), expect.any(Number), { icon: 'star', color: 'violet' })
 
     current = {
       ...current,
@@ -340,7 +340,7 @@ describe('ramp vehicle rendering', () => {
     expect(lower.fillColors).not.toContain(TOPPER_COLORS.violet)
     expect(upper.fillColors).toContain(TOPPER_COLORS.violet)
     expect(drawTopper).toHaveBeenLastCalledWith(upper, expect.objectContaining({ player: true }),
-      expect.any(Number), expect.any(Number), { icon: 'star', color: 'violet' })
+      vehicleScaleOnPath(requireFixture(current.vehicles.find(v => v.player)), path), expect.any(Number), { icon: 'star', color: 'violet' })
 
     current = {
       ...current,
@@ -351,7 +351,7 @@ describe('ramp vehicle rendering', () => {
     draw()
     expect(upper.fillColors).not.toContain(TOPPER_COLORS.violet)
     expect(drawTopper).toHaveBeenLastCalledWith(upper, expect.objectContaining({ player: true }),
-      expect.any(Number), expect.any(Number), { icon: 'star', color: 'violet' })
+      vehicleScaleOnPath(requireFixture(current.vehicles.find(v => v.player)), path), expect.any(Number), { icon: 'star', color: 'violet' })
   })
 
 	it('draws only a player outline above a deck that covers a lower car', () => {

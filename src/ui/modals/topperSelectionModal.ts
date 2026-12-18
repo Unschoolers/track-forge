@@ -1,7 +1,8 @@
 import type { AppSnapshot } from '@/application/appState'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS, TOPPER_ICONS, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import { CAR_SPECS } from '@/domain/config'
-import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { ANTENNA } from '@/presentation/topperAtlas'
+import { vehicleBitmapBounds, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createTopperChoices, createTopperMarker } from '@/ui/components/playerTopperPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
@@ -21,7 +22,7 @@ export function createTopperSelectionModal(
   save: (identity: PlayerIdentity) => void,
   close: () => void,
 ): HTMLElement {
-  const frame = createModalFrame('Topper', 'Choose your racing emblem.', close, 'topper-selection-modal')
+  const frame = createModalFrame('Topper', 'Choose your antenna topper.', close, 'topper-selection-modal')
   let draft = state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY
   const preview = createUiSurface('div', 'topper-preview', 'artwork')
   const selected = element('div', 'topper-preview-selected')
@@ -31,6 +32,12 @@ export function createTopperSelectionModal(
   selected.append(emblem, name, color)
   const track = element('div', 'topper-preview-track')
   const raceMarker = element('div', 'topper-preview-race-marker')
+  const bounds = vehicleBitmapBounds(state.preferences.car)
+  const length = bounds.width
+  track.style.setProperty('--mount-top', `${100 * (bounds.x + length - ANTENNA.mountX) / length}%`)
+  track.style.setProperty('--tip-left', `${50 + 100 * ANTENNA.tipY / length}%`)
+  track.style.setProperty('--mast', `${100 * (ANTENNA.mountY - ANTENNA.tipY) / length}%`)
+  track.style.setProperty('--ornament', `${100 * ANTENNA.size / length}%`)
   const car = element('img', 'topper-preview-car')
   car.src = vehicleBitmapUrl(state.preferences.car)
   car.alt = ''

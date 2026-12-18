@@ -550,11 +550,6 @@ export class RaceScene extends Phaser.Scene {
     effectGraphics.restore()
   }
 
-  private beginTopperFrame(): void {
-    const zoom = this.cameras?.main?.zoom ?? 1
-    this.topperSprites?.beginFrame(zoom / (this.renderPixelRatio?.() ?? 1))
-  }
-
   private renderVehicleLayers(
     race: RaceState,
     player: RaceVehicle | undefined,
@@ -573,14 +568,14 @@ export class RaceScene extends Phaser.Scene {
     const forPaint = (raised: boolean) => visibleVehicles
       .filter(({ id }) => upperVehicles.has(id) === raised)
       .sort((a, b) => Number(a.player) - Number(b.player))
-    this.beginTopperFrame()
+    this.topperSprites?.beginFrame()
     this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
     renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites)
     renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites)
     this.renderMissedCheckpointIndicator(race, player, time)
     if (player) {
       this.topperSprites?.draw(upperVehicles.has(player.id) ? upperVehicleGraphics : vehicleGraphics, player,
-        vehicleScaleOnPath(player, race.path).x, cameraRotation, snapshot.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY)
+        vehicleScaleOnPath(player, race.path), cameraRotation, snapshot.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY)
     }
     this.renderGhostVehicles(race, upperVehicleGraphics, vehicleGraphics, cameraRotation)
     this.topperSprites?.endFrame()
@@ -642,7 +637,8 @@ export class RaceScene extends Phaser.Scene {
       const graphics = raised ? upperGraphics : lowerGraphics
       renderNearbyVehicle(graphics, rival, this.vehicleSprites,
         raised ? this.upperShadowGraphics : this.shadowGraphics)
-      this.topperSprites?.draw(graphics, rival, elevationVisualScale(rival.z), cameraRotation,
+      const scale = elevationVisualScale(rival.z)
+      this.topperSprites?.draw(graphics, rival, { x: scale, y: scale }, cameraRotation,
         rival.identity ?? DEFAULT_PLAYER_IDENTITY)
     }
   }

@@ -73,11 +73,12 @@
 .topper-preview-emblem .topper-marker { width: 5.4rem; height: 5.4rem; }
 .topper-preview-name { font: 800 1.12rem/1.15 system-ui, sans-serif; text-align: center; }
 .topper-preview-color { color: var(--topper-accent); font-size: .76rem; text-transform: capitalize; }
-.topper-preview-track { display: grid; justify-items: center; align-content: center; gap: .3rem; min-width: 0; background: linear-gradient(90deg, #29374755 1px, transparent 1px) center / 1.75rem 100%; }
-.topper-preview-race-marker { position: relative; display: grid; place-items: center; z-index: 1; }
-.topper-preview-race-marker .topper-marker { width: 2.6rem; height: 2.6rem; }
-.topper-preview-race-marker::after { content: ''; width: .45rem; height: .4rem; background: var(--topper-accent); clip-path: polygon(0 0,100% 0,50% 100%); }
-.topper-preview-car { display: block; width: 6.5rem; max-width: 86%; aspect-ratio: 1; object-fit: contain; transform: rotate(-90deg); }
+.topper-preview-track { position: relative; width: min(6.5rem, 74%); aspect-ratio: 1; place-self: center; transform: translateX(10%); }
+.topper-preview-race-marker { position: absolute; inset: 0; z-index: 1; }
+.topper-preview-race-marker .topper-marker { position: absolute; top: var(--mount-top); left: var(--tip-left); width: var(--ornament); height: var(--ornament); transform: translate(-50%, -50%); }
+.topper-preview-race-marker::before { content: ''; position: absolute; top: var(--mount-top); left: var(--tip-left); width: var(--mast); height: 2px; background: #d5dfeb; box-shadow: 0 0 0 1px #101821; transform: translateY(-50%); }
+.topper-preview-race-marker::after { content: ""; position: absolute; top: var(--mount-top); left: calc(var(--tip-left) + var(--mast)); width: .5rem; height: .5rem; background: #101821; border-radius: 50%; transform: translate(-50%, -50%); }
+.topper-preview-car { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; transform: rotate(-90deg); }
 @media (max-width: 350px) {
   .topper-icons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .topper-preview-emblem .topper-marker { width: 4.6rem; height: 4.6rem; }
