@@ -15,7 +15,7 @@ function giftTitle(gift: GiftView): string {
     case 'vehicle-skin': return VEHICLE_SKINS[gift.skinId].label
     case 'reaction': return CAREER_REACTIONS[gift.reactionId].label
     case 'avatar':
-    case 'racer-card': return gift.rewardId
+    case 'racer-card': return gift.reward.label + ' · ' + gift.reward.rarity
     case 'paint-can': return `${gift.quantity} × ${PAINT_COLORS[gift.color].label}`
     case 'random-spray-can': return `${gift.quantity} spray cans`
   }
@@ -43,14 +43,14 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
   const alive = () => !signal.aborted && current()
   const refresh = button('Refresh gifts', 'inbox-typed-refresh', () => { void load() })
   const more = button('More gifts', 'inbox-typed-more', () => { void load(cursor) })
-  const all = button('Claim available gifts', 'inbox-typed-all', () => { void claim([...rows.values()].filter(gift => gift.status === 'issued')) }, 'button button-primary')
+  const all = button('Claim available gifts', 'inbox-typed-all', () => { void claimAll() }, 'button button-primary')
   function sync(): void {
     const locked = busy || reveal.childElementCount > 0
     for (const control of root.querySelectorAll<HTMLButtonElement>('button')) {
       if (!reveal.contains(control)) control.disabled = locked
     }
     more.hidden = !cursor
-    all.hidden = ![...rows.values()].some(gift => gift.status === 'issued')
+    all.hidden = !cursor && ![...rows.values()].some(gift => gift.status === 'issued')
   }
   function render(): void {
     list.replaceChildren()
@@ -91,10 +91,28 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
     reveal.append(summary, rewards.length ? createPaintRewardReveal(rewards, dismiss) : button('Continue', 'inbox-typed-continue', dismiss))
     sync()
   }
-  async function claim(gifts: GiftView[]): Promise<void> {
-    const receipts: GiftView[] = []
+  async function claimAll(): Promise<void> {
     await run(async () => {
-      try {
+      const seen = new Set<string>()
+      while (cursor && alive()) {
+        const before = cursor
+        if (seen.has(before)) throw new Error('Gift pagination cycle.')
+        seen.add(before)
+        const page = await access.list(before, signal)
+        if (!alive()) return
+        for (const gift of page.items) rows.set(gift.key, gift)
+        cursor = page.nextCursor
+        render()
+      }
+      if (alive()) await claimReceipts([...rows.values()].filter(gift => gift.status === 'issued'))
+    })
+  }
+  async function claim(gifts: GiftView[]): Promise<void> {
+    await run(() => claimReceipts(gifts))
+  }
+  async function claimReceipts(gifts: GiftView[]): Promise<void> {
+    const receipts: GiftView[] = []
+    try {
         for (const gift of gifts) {
           if (!alive()) return
           const receipt = await access.claim(gift.key, signal)
@@ -104,8 +122,7 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
           render()
         }
         status.textContent = 'Gift claim complete.'
-      } finally { showReceipts(receipts) }
-    })
+    } finally { showReceipts(receipts) }
   }
   root.append(element('h2', 'inbox-title', 'Gifts'), status, reveal, list, all, refresh, more)
   void load()
