@@ -7,10 +7,10 @@ import { getConfig } from '../infrastructure/config.js'
 import { HttpError, readBody, response } from '../http/http.js'
 import { readPaintHistoryPage, readProgress } from '../progression/repository.js'
 import { readPlayerLastConnectedAt } from '../auth/playerPresence.js'
-import { resolveChallengeRecipient, registeredPlayerName } from '../auth/playerNames.js'
+import { registeredPlayerName } from '../auth/playerNames.js'
+import { giftRecipientToken, resolveGiftRecipient } from './adminGiftRecipient.js'
 import { PAINT_COLORS, PAINT_IDS, decodePaintInventory, paintTotal } from '../../../../src/domain/progression/carPaint.js'
 import { publicProgress } from '../progression/progress.js'
-import { normalizeDisplayName } from '../../../../src/domain/track/trackCreator.js'
 
 function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readProgress>>>) {
   const inventory = decodePaintInventory(progress.ledger.inventory)
@@ -65,21 +65,12 @@ export const adminPlayersHandler = createAdminRouteHandler({
     if (Object.keys(body).length !== 2 || (body.mode !== 'name' && body.mode !== 'id') || typeof body.value !== 'string')
       throw new HttpError(HTTP_STATUS.badRequest, 'Enter a player ID or exact display name.')
     const config = getConfig()
-    let id: string
-    if (body.mode === 'name') {
-      const name = normalizeDisplayName(body.value)
-      if (!name || name.toLowerCase() === 'track forge') throw new HttpError(HTTP_STATUS.badRequest, 'Enter a valid display name.')
-      const resolved = await resolveChallengeRecipient(config, body.value)
-      if (!resolved) return response(HTTP_STATUS.notFound, { error: 'Player not found.' }, origin)
-      id = resolved
-    } else {
-      if (!/^[0-9]{1,128}$/.test(body.value)) throw new HttpError(HTTP_STATUS.badRequest, 'Enter a valid numeric player ID.')
-      id = body.value
-    }
+    const id = await resolveGiftRecipient(config, body.mode, body.value)
+    if (!id) return response(HTTP_STATUS.notFound, { error: 'Player not found.' }, origin)
     const stored = await readProgress(config, id)
     if (!stored) return response(HTTP_STATUS.notFound, { error: 'Player not found.' }, origin)
     const { displayName, progress } = await playerDetails(config, id, stored, context)
-    return response(HTTP_STATUS.ok, { ...(body.mode === 'id' ? { id } : {}), displayName, progress }, origin)
+    return response(HTTP_STATUS.ok, { ...(body.mode === 'id' ? { id } : {}), displayName, progress, giftRecipientToken: giftRecipientToken(id) }, origin)
   },
 })
 
