@@ -8,7 +8,9 @@ import type { ReceivedChallengeGhost, ReceivedChallengeGhostStore } from '@/appl
 import { PersonalSync } from '@/application/progression/personalSync'
 import { personalHash, type CloudProgressPort, type PersonalSyncItem, type PersonalSyncKind, type PersonalSyncPage } from '@/application/progression/cloudProgress'
 import type { ScoreEntry } from '@/application/ports/storage'
-import type { GhostRun } from '@/application/race/ghostReplay'
+import { ghostRaceKey, type GhostRun } from '@/application/race/ghostReplay'
+import type { SyncGhostStore } from '@/application/progression/personalSyncReconciliation'
+import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
@@ -83,13 +85,114 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
     cloudRun: (key: string): GhostRun | null => key === ghostKey && (recordKind === 'ghost' || recordKind === 'both') ? structuredClone(ghost) : null,
     mergeCloudRun: vi.fn(() => true) }
   const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
-  const reopen = () => new PersonalSync(cloud, storage, tracks, { scores, ghosts, canApply: () => true, reconcileInboxTracks: undefined, receivedGhosts: received })
-  return { reopen, tracks, put, uploadPersonal, downloadPersonal, downloadReceivedReplay, listPersonal, scores, ghosts, ghostKey, values, received,
+  const reopen = (ghostStore: SyncGhostStore = ghosts) => new PersonalSync(cloud, storage, tracks, { scores, ghosts: ghostStore, canApply: () => true, reconcileInboxTracks: undefined, receivedGhosts: received })
+  return { reopen, storage, tracks, put, uploadPersonal, downloadPersonal, downloadReceivedReplay, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
     setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track; trackRevision++ }, addTrack: (track: Track) => { additional.push(track); trackRevision++ },
     touchScore: () => { scoreRevision++ }, touchGhost: () => { ghostRevision++ },
     setRemoteRetirements: (rows: NonNullable<PersonalSyncPage['retirements']>) => { remoteRetirements = rows } }
 }
+
+const ghostSetup = { car: 'blue' as const, laps: 1 }
+function ghostFrames(time: number) {
+  return [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: time, x: 1, y: 0, angle: 0, z: 0, structureRunId: null },
+  ]
+}
+
+it('preserves the cloud best when an evicted ghost is replaced by a slower run after restart', async () => {
+  const f = fixture(undefined, 'ghost')
+  const key = ghostRaceKey(base, ghostSetup)
+  const ghosts = new BrowserGhostRepository(f.storage)
+  expect(ghosts.record(base, ghostSetup, 42, ghostFrames(42))).toBe(true)
+  await f.reopen(ghosts).sync(true)
+  for (let index = 0; index < 20; index++) {
+    const other = { ...base, id: asTrackId(`other-ghost-${index}`) }
+    expect(ghosts.record(other, ghostSetup, 50, ghostFrames(50))).toBe(true)
+  }
+  const reopened = new BrowserGhostRepository(f.storage)
+  expect(reopened.load(base, ghostSetup)).toBeNull()
+  await f.reopen(reopened).sync()
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+
+  expect(reopened.record(base, ghostSetup, 58, ghostFrames(58))).toBe(true)
+  f.uploadPersonal.mockClear()
+  f.downloadPersonal.mockClear()
+  const sync = f.reopen(reopened)
+  await sync.sync()
+  expect(sync.diagnostics('player')?.kinds.ghost.downloadReasons.ghostComparison).toBe(1)
+  expect(f.downloadPersonal.mock.calls.filter(([kind]) => kind === 'ghost')).toHaveLength(1)
+  expect(f.uploadPersonal.mock.calls.filter(([, sentKey]) => sentKey === key)).toEqual([])
+  expect(reopened.load(base, ghostSetup)?.time).toBe(42)
+
+  f.downloadPersonal.mockClear()
+  await f.reopen(new BrowserGhostRepository(f.storage)).sync()
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+
+  expect(reopened.record(base, ghostSetup, 37, ghostFrames(37))).toBe(true)
+  await f.reopen(reopened).sync()
+  expect(f.uploadPersonal).toHaveBeenCalledWith('ghost', key, JSON.stringify(reopened.load(base, ghostSetup)), undefined, expect.any(String))
+})
+
+it('keeps the cloud best and retries restoration when ghost storage is full', async () => {
+  const f = fixture(undefined, 'ghost')
+  const key = ghostRaceKey(base, ghostSetup)
+  const ghosts = new BrowserGhostRepository(f.storage)
+  const fast = { car: ghostSetup.car, time: 42, frames: ghostFrames(42) }
+  const remote = await f.put(JSON.stringify(fast), 'ghost', key)
+  await f.reopen(ghosts).sync(true)
+
+  expect(f.storage.remove('trackforge-ghost-runs-v2')).toBe(true)
+  expect(ghosts.record(base, ghostSetup, 58, ghostFrames(58))).toBe(true)
+  const reopened = new BrowserGhostRepository(f.storage)
+  const save = f.storage.set
+  const storageWrite = vi.spyOn(f.storage, 'set').mockImplementation((key, value) =>
+    key === 'trackforge-ghost-runs-v2' ? false : save(key, value))
+  await expect(f.reopen(reopened).sync()).rejects.toThrow('device storage may be full')
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+  expect(reopened.load(base, ghostSetup)?.time).toBe(58)
+
+  storageWrite.mockRestore()
+  await f.reopen(reopened).sync()
+  expect(f.downloadPersonal).toHaveBeenLastCalledWith('ghost', remote.id, undefined, key)
+  expect(reopened.load(base, ghostSetup)).toEqual(fast)
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+})
+
+it('retains the faster retired ghost at its canonical key after the local replay is lost', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const alias = await createInboxRetirement(legacy, canonical)
+  const legacyKey = ghostRaceKey(legacy, ghostSetup)
+  const canonicalKey = ghostRaceKey(canonical, ghostSetup)
+  const f = fixture(canonical, 'ghost')
+  f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [legacy.id]: alias }))
+  const fast = { car: ghostSetup.car, time: 42, frames: ghostFrames(42) }
+  const remote = await f.put(JSON.stringify(fast), 'ghost', legacyKey)
+  const ghosts = new BrowserGhostRepository(f.storage)
+  await f.reopen(ghosts).sync(true)
+  expect(ghosts.load(canonical, ghostSetup)).toEqual(fast)
+
+  expect(f.storage.remove('trackforge-ghost-runs-v2')).toBe(true)
+  const reopened = new BrowserGhostRepository(f.storage)
+  expect(reopened.record(canonical, ghostSetup, 58, ghostFrames(58))).toBe(true)
+  f.uploadPersonal.mockClear()
+  f.downloadPersonal.mockClear()
+  await f.reopen(reopened).sync()
+  expect(reopened.load(canonical, ghostSetup)).toEqual(fast)
+  expect(f.downloadPersonal).toHaveBeenCalledWith('ghost', remote.id, undefined, legacyKey)
+  expect(f.downloadPersonal.mock.calls.filter(([kind]) => kind === 'ghost')).toHaveLength(1)
+  expect(f.uploadPersonal.mock.calls.filter(([, sentKey]) => sentKey === canonicalKey || sentKey === legacyKey)).toEqual([])
+
+  // A leftover replay under a retired key must also respect the backed-up best.
+  expect(reopened.record(legacy, ghostSetup, 60, ghostFrames(60))).toBe(true)
+  f.downloadPersonal.mockClear()
+  await f.reopen(reopened).sync()
+  expect(f.downloadPersonal).toHaveBeenCalledWith('ghost', remote.id, undefined, legacyKey)
+  expect(reopened.load(canonical, ghostSetup)).toEqual(fast)
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+})
 
 it('recovers a missing track even with a prior checkpoint without uploading or re-enabling automatic sync', async () => {
   const f = fixture(base)
