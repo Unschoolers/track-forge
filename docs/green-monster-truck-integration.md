@@ -11,7 +11,7 @@ Status: registered for verified Cup settlement; no Cup has been configured or re
 ## Phase 2 — domain and persistence
 - Extend vehicleSkinId and vehicleSkins with exhaustive registry and rarity metadata; replace singleton Vintage ownership/equip assumptions with per-car state, preserving legacy Vintage data and compatibility. Validate skin/car match and ownership server-side. Keep old wire records readable; deploy API first.
 - Generalize progression/repository, cloudProgressWire, questService, cosmetic equip/restore, reward history and admin player garage. Do not bind to a cup or award automatically until the reward rule is explicitly selected.
-- Use the existing seasonalFeatureRegistry/Feature Lab for authorized preview, and keep player visibility tied to ownership/release policy.
+- Use the existing seasonalFeatureRegistry and Content Studio for authorized preview, and keep player visibility tied to ownership/release policy.
 
 ## Phase 3 — presentation
 - Make vehicleBitmapArt, vehicleArtwork and picker/flyover use the registered skin rather than a Vintage boolean. Generalize raceSun normal-map key and vehicleSpriteRenderer seasonal lookup; keep shared pooled textures. Extend offline normal generator to reproduce the monster profile independently of livery.
@@ -24,4 +24,4 @@ Status: registered for verified Cup settlement; no Cup has been configured or re
 - Release only after explicit reward rule and date selection. Rollback must retain already-owned cosmetics and avoid corrupting Vintage state.
 
 ## Admin APK acceptance
-Sign in as the configured Feature Lab owner, select a regular track, open Race Setup → Admin Feature Lab → Test Monster Truck 1980. The existing preview command selects Green and excludes progression, scores, saved ghosts and ranked play. Validate that normal users do not receive the preview action, that the skin stays hidden until owned, and that Cup reward validation accepts the registered ID only for Green. Deploy compatible API and mandatory client before configuring the first reward. The existing immutable Cup revision remains unchanged. The normal-map candidate is loaded independently by the race sun; a physical Android visual pass is still required.
+Open Content Studio → Car skins → Monster Truck 1980 and inspect Garage and on-track previews. These isolated previews do not affect progression, scores, saved ghosts or ranked play. Validate that the skin stays hidden until owned and that Cup reward validation accepts the registered ID only for Green. Deploy compatible API and mandatory client before configuring the first reward. The existing immutable Cup revision remains unchanged. The normal-map candidate is loaded independently by the race sun; a physical Android visual pass is still required.

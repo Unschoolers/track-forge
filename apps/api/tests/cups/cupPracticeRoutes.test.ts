@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../../src/auth/auth.js'
-import { isFeatureLabOwner } from '../../src/admin/adminIdentity.js'
+import { isCupPracticeOwner } from '../../src/admin/adminIdentity.js'
 import { listCupDrafts, readCupDraft } from '../../src/admin/cups/adminCupDrafts.js'
 import { cupPracticeHandler } from '../../src/cups/cupPracticeRoutes.js'
 import { resumePracticeCertification } from '../../src/cups/cupPracticeProof.js'
@@ -9,7 +9,7 @@ import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
-vi.mock('../../src/admin/adminIdentity.js', () => ({ isFeatureLabOwner: vi.fn() }))
+vi.mock('../../src/admin/adminIdentity.js', () => ({ isCupPracticeOwner: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
 vi.mock('../../src/admin/cups/adminCupDrafts.js', () => ({ listCupDrafts: vi.fn(), readCupDraft: vi.fn() }))
 vi.mock('../../src/admin/cups/adminCupPublicationPreview.js', () => ({ previewCupPublication: vi.fn(), privatePracticeCourse: vi.fn() }))
@@ -24,13 +24,13 @@ function request(method = 'POST', action = 'prepare') {
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(gameUser).mockResolvedValue('111')
-  vi.mocked(isFeatureLabOwner).mockReturnValue(false)
+  vi.mocked(isCupPracticeOwner).mockReturnValue(false)
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
 
 it('does not read private drafts for an authenticated non-owner', async () => {
   expect((await cupPracticeHandler(request(), context)).status).toBe(403)
-  expect(isFeatureLabOwner).toHaveBeenCalledWith('111')
+  expect(isCupPracticeOwner).toHaveBeenCalledWith('111')
   expect(readCupDraft).not.toHaveBeenCalled()
 })
 it('rejects GET and disabled cloud access without inspecting drafts', async () => {
@@ -41,7 +41,7 @@ it('rejects GET and disabled cloud access without inspecting drafts', async () =
 })
 
 it('lists only draft metadata for the authenticated owner', async () => {
-  vi.mocked(isFeatureLabOwner).mockReturnValue(true)
+  vi.mocked(isCupPracticeOwner).mockReturnValue(true)
   const id = 'a'.repeat(64)
   vi.mocked(listCupDrafts).mockResolvedValue([{
     id, state: 'draft', definition: { id: 'winter', title: 'Winter', date: '2027-01-04', kind: 'standard', car: 'blue', trackIds: ['circuit'] },
@@ -59,7 +59,7 @@ it('never lists private drafts for a non-owner', async () => {
 })
 
 it('logs a failed private proof resume without exposing internal details to the game', async () => {
-  vi.mocked(isFeatureLabOwner).mockReturnValue(true)
+  vi.mocked(isCupPracticeOwner).mockReturnValue(true)
   vi.mocked(resumePracticeCertification).mockRejectedValue(new VerifierUnavailable('timeout'))
   expect(await cupPracticeHandler(request('POST', 'certification-resume'), context)).toMatchObject({
     status: 503, jsonBody: { error: 'Race verification temporarily unavailable.' },

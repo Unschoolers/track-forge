@@ -1,12 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { racerRef } from '../../../../src/domain/contentStudio/racers.js'
-import { publishRacer, releaseRacer, releasedArtwork, requirePublishedRacer, saveRacer } from '../../src/admin/racerStore.js'
+import { deleteRacer, readRacer, publishRacer, releaseRacer, releasedArtwork, requirePublishedRacer, saveRacer } from '../../src/admin/racerStore.js'
 import { readStudio } from '../../src/admin/contentStudioStore.js'
 const db = vi.hoisted(() => new Map<string, Record<string, unknown>>())
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 vi.mock('../../src/admin/contentStudioStore.js', () => ({ readStudio: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: () => ({
-  item: (id: string) => ({ read: async () => { const row = db.get(id); if (!row) throw { code: 404 }; return { resource: structuredClone(row) } }, replace: async (row: Record<string, unknown>) => { db.set(id, { ...row, _etag: 'next' }) } }),
+  item: (id: string) => ({ read: async () => { const row = db.get(id); if (!row) throw { code: 404 }; return { resource: structuredClone(row) } }, replace: async (row: Record<string, unknown>) => { db.set(id, { ...row, _etag: 'next' }) }, delete: async (options: { accessCondition: { condition: string } }) => { const current = db.get(id); if (!current) throw { code: 404 }; if (current._etag !== options.accessCondition.condition) throw { code: 412 }; db.delete(id) } }),
   items: { create: async (row: Record<string, unknown>) => { const id = row.id as string; if (db.has(id)) throw { code: 409 }; db.set(id, { ...row, _etag: 'initial' }) } },
 }) }))
 const ref = { id: 'art', revision: 'a'.repeat(64) }
@@ -29,4 +29,42 @@ it('requires Common to publish and rejects wrong asset kinds', async () => {
   await expect(publishRacer(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 400 })
   vi.mocked(readStudio).mockResolvedValueOnce({ content: { id: 'art', kind: 'avatar', label: 'Art', rarity: 'Common', car: 'yellow', artwork: { type: 'upload', dataUrl: image, width: 1, height: 1 } }, state: 'draft', revision: ref.revision, updatedAt: 1 })
   await expect(saveRacer(definition)).rejects.toMatchObject({ status: 400 })
+})
+
+it('validates variant uploads and serves only released uploaded variants', async () => {
+  const avatarRef = { id: 'portrait', revision: 'b'.repeat(64) }
+  const artwork = async (id: unknown) => ({ content: { id: String(id), kind: 'avatar', label: 'Art', rarity: 'Rare', car: 'yellow', artwork: { type: 'upload', dataUrl: image, width: 1, height: 1 } }, state: 'draft', revision: avatarRef.revision, updatedAt: 1 } as const)
+  vi.mocked(readStudio).mockImplementation(artwork)
+  const draft = await saveRacer({ ...definition, cards: { Common: { car: 'yellow', rarity: 'Common' } }, avatarVariants: { Legendary: avatarRef } })
+  expect(readStudio).toHaveBeenCalledTimes(1)
+  await expect(releasedArtwork(draft.definition.id, draft.revision, 'avatar-legendary')).rejects.toMatchObject({ status: 404 })
+  const published = await publishRacer(draft.definition.id, draft.revision)
+  await releaseRacer(racerRef(published))
+  expect(await releasedArtwork(draft.definition.id, draft.revision, 'avatar-legendary')).toBe(image)
+  await expect(releasedArtwork(draft.definition.id, draft.revision, 'legendary')).rejects.toMatchObject({ status: 404 })
+  await expect(releasedArtwork(draft.definition.id, draft.revision, 'avatar-rare')).rejects.toMatchObject({ status: 404 })
+  await expect(requirePublishedRacer({ ...racerRef(published), bundledCards: {} })).rejects.toMatchObject({ status: 400 })
+})
+
+it('deletes drafts only, preserving published revisions and shared artwork', async () => {
+  const draft = await saveRacer(definition)
+  const another = await saveRacer({ ...definition, label: 'Another' })
+  const published = await publishRacer(another.definition.id, another.revision)
+  await expect(deleteRacer(published.definition.id, published.revision)).rejects.toMatchObject({ status: 409 })
+  await deleteRacer(draft.definition.id, draft.revision)
+  await expect(readRacer(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 404 })
+  expect(await readRacer(published.definition.id, published.revision)).toEqual(published)
+})
+it('does not delete a draft concurrently published after its read', async () => {
+  const draft = await saveRacer(definition)
+  const oldGet = db.get.bind(db)
+  let reads = 0
+  const spy = vi.spyOn(db, 'get').mockImplementation(key => {
+    const current = oldGet(key)
+    if (++reads === 2 && current) { current._etag = 'published'; current.record = { ...draft, state: 'published' } }
+    return current
+  })
+  await expect(deleteRacer(draft.definition.id, draft.revision)).rejects.toMatchObject({ status: 409 })
+  spy.mockRestore()
+  expect((await readRacer(draft.definition.id, draft.revision)).state).toBe('published')
 })

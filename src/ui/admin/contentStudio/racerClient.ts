@@ -1,4 +1,4 @@
-import { decodeStudioContent, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioRecord, type StudioSummary } from '@/domain/contentStudio/catalog'
+import { decodeStudioContent, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary } from '@/domain/contentStudio/catalog'
 import { decodeRacerDefinition, decodeRacerRecord, type AssetRef, type RacerDefinition, type RacerRecord } from '@/domain/contentStudio/racers'
 import { createStudioThumbnail } from './studioLibrary'
 
@@ -22,11 +22,11 @@ export async function saveRecord(request: Request, draft: StudioContent): Promis
   return record
 }
 
-async function allPages<T>(request: Request, route: string, decode: (raw: unknown) => T, search?: string): Promise<T[]> {
+async function allPages<T>(request: Request, route: string, decode: (raw: unknown) => T, kind?: StudioKind): Promise<T[]> {
   const seen = new Set<string>()
   const result: T[] = []
   const params = new URLSearchParams()
-  if (search) params.set('search', search)
+  if (kind) params.set('kind', kind)
   for (;;) {
     const value = await request(undefined, params.size ? `${route}?${params}` : route)
     if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items) || value.items.length > 50) throw new Error('Invalid racer list.')
@@ -37,6 +37,14 @@ async function allPages<T>(request: Request, route: string, decode: (raw: unknow
     seen.add(cursor)
     params.set('cursor', cursor)
   }
+}
+
+export function confirmDeleted(value: unknown, label: string): void {
+  if (!value || typeof value !== 'object' || !('deleted' in value) || value.deleted !== true) throw new Error(`Could not confirm ${label} deletion.`)
+}
+
+export function verifyPublished(actual: AssetRef & { readonly state: string }, expected: AssetRef, message: string): void {
+  if (actual.id !== expected.id || actual.revision !== expected.revision || actual.state !== 'published') throw new Error(message)
 }
 
 export function createRacerClient(request: Request) {
@@ -57,9 +65,13 @@ export function createRacerClient(request: Request) {
       if (JSON.stringify(record.definition) !== JSON.stringify(definition)) throw new Error('Saved racer does not match the draft.')
       return record
     },
+    async deleteRacer({ id, revision }: AssetRef): Promise<void> {
+      const result = await request({ action: 'delete', id, revision }, RACERS)
+      confirmDeleted(result, 'racer')
+    },
     async publishRacer({ id, revision }: AssetRef): Promise<RacerRecord> {
       const record = decodeRacerRecord(recordBody(await request({ action: 'publish', id, revision }, RACERS)))
-      if (record.definition.id !== id || record.revision !== revision || record.state !== 'published') throw new Error('Unexpected published racer revision.')
+      verifyPublished({ id: record.definition.id, revision: record.revision, state: record.state }, { id, revision }, 'Unexpected published racer revision.')
       return record
     },
   }

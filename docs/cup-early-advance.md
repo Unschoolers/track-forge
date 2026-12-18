@@ -25,7 +25,7 @@ This draft includes the pure schedule plan, the owner-authorized GET /trackforge
 
 Client slice: authenticated transport supports the server-selected current Cup without a nominal week filter. Championship fetch, garage preparation, race start, configured resume and publication revalidation use that current selection; saved configured Cups use effective windows for local eligibility. The Championship menu displays the server-selected identity and actual end time. Leaderboard browsing, settlement notices, automatic refresh while open, remaining legacy checkpoint paths and release verification are still outstanding.
 
-Leaderboard browsing resolves the current identity from the server before loading standings and preserves navigation to the previous competition. Feature Lab coverage verifies the unchanged seasonal reward identity and single-finisher podium tier. Remaining client concerns include live refresh and early settlement notices.
+Leaderboard browsing resolves the current identity from the server before loading standings and preserves navigation to the previous competition. Seasonal reward coverage verifies the unchanged seasonal reward identity and single-finisher podium tier. Remaining client concerns include live refresh and early settlement notices.
 
 Admin authoring follow-up: show automatic Legendary racer cards and podium avatars for the selected car independently from optional registered vehicle-body cosmetics. Green's standard podium rewards already exist; no new grant or paint reward was invented. Published definitions still require a new exact-revision draft and receipt for changes before admission locks.
 

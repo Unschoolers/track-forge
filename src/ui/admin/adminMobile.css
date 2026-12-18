@@ -18,7 +18,7 @@
 .admin-shortcut[data-attention], .admin-shortcut[data-tool='races'] { --tool-color: var(--tf-accent); }
 .admin-shortcut[data-tool='players'] { --tool-color: #81c6ff; }
 .admin-shortcut[data-tool='announcements'] { --tool-color: #ffcf76; }
-.admin-shortcut[data-tool='lab'] { --tool-color: #c6a6ff; }
+.admin-shortcut[data-tool='content'] { --tool-color: #c6a6ff; }
 .admin-home-activity > summary { font-weight: 650; color: var(--tf-muted); }
 @media (max-width: 759px) {
   .admin .admin-header-tools svg { display: block; }

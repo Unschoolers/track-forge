@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest'
-import { cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, racerRef, STUDIO_RACER_GIFTING } from '@/domain/contentStudio/racers'
+import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, racerRef, STUDIO_RACER_GIFTING } from '@/domain/contentStudio/racers'
 import { STARTER_AVATARS } from '@/domain/progression/profileAvatars'
 import { STUDIO_RARITIES } from '@/domain/contentStudio/catalog'
 
 const common = { id: 'card:rookie', revision: 'a'.repeat(64) }
 const alternate = { id: 'card:rookie-2', revision: 'b'.repeat(64) }
 const blank = { id: 'rookie', label: 'Rookie', avatar: { starterId: 'starter:rookie' }, cards: {} }
-const record = { definition: blank, revision: 'c'.repeat(64), state: 'draft', updatedAt: 1 }
+const record = { definition: blank, revision: 'c'.repeat(64), state: 'draft' as const, updatedAt: 1 }
 
 it('accepts all pre-existing starter portraits without granting or requiring cards', () => {
   expect(STARTER_AVATARS).toHaveLength(16)
@@ -34,4 +34,18 @@ it('rejects ambiguous avatars, arbitrary URLs, invalid revisions, unknown rariti
     { avatar: { url: 'https://example.org' } }, { cards: { Mythic: common } },
     { cards: { Legendary: { ...alternate, revision: 'latest' } } }, { id: '../roster' },
   ]) expect(() => decodeRacerDefinition({ ...blank, ...change })).toThrow()
+})
+
+it('preserves legacy identities and resolves bundled cards and variant avatars by tier', () => {
+  const bundled = { car: 'yellow', rarity: 'Legendary' }
+  const variant = { car: 'green', rarity: 'Rare' }
+  const definition = decodeRacerDefinition({ ...blank, avatarVariants: { Rare: variant }, cards: { Common: bundled, Legendary: alternate } })
+  expect(avatarAsset(definition, 'Rare')).toEqual(variant)
+  expect(avatarAsset(definition, 'Legendary')).toEqual(blank.avatar)
+  const ref = racerRef({ ...record, definition })
+  expect(ref.bundledCards).toEqual({ Common: bundled, Rare: bundled, 'Super Rare': bundled })
+  expect(decodeRacerRef(ref)).toEqual(ref)
+  expect(racerRef({ ...record, definition: decodeRacerDefinition({ ...blank, cards: { Common: common } }) })).not.toHaveProperty('bundledCards')
+  expect(() => decodeRacerDefinition({ ...blank, avatarVariants: { Common: variant } })).toThrow()
+  expect(() => decodeRacerDefinition({ ...blank, cards: { Common: { car: 'yellow', rarity: 'Rare' } } })).toThrow()
 })

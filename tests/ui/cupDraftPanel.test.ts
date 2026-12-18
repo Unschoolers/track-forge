@@ -288,3 +288,28 @@ it('offers published racers independently of the vehicle and previews the Common
   expect(client.readAsset).toHaveBeenCalledWith(racer.definition.cards.Common)
   expect(panel.element.querySelector('img[alt="Nova avatar"]')?.getAttribute('src')).toBeTruthy()
 })
+
+it('previews bundled Common card and its Common avatar variant without requesting remote card art', async () => {
+  const revision = 'c'.repeat(64)
+  const racer = { definition: { id: 'spark', label: 'Spark', avatar: { car: 'blue' as const, rarity: 'Common' as const },
+    avatarVariants: { Common: { car: 'red' as const, rarity: 'Legendary' as const } },
+    cards: { Common: { car: 'green' as const, rarity: 'Legendary' as const } } }, revision, state: 'published' as const, updatedAt: 1 }
+  const client = { listRacers: vi.fn().mockResolvedValue([racer]), readAsset: vi.fn() }
+  const panel = createCupDraftPanel(vi.fn().mockResolvedValue({ items: [] }), () => true, undefined, undefined, { racerClient: client })
+  await panel.refresh()
+  const select = panel.element.querySelector<HTMLSelectElement>('[aria-label="Racer reward"]')
+  if (!select) throw new Error('Missing racer selector')
+  const defaultPreview = panel.element.querySelector<HTMLImageElement>('.admin-cup-legendary-preview')
+  expect(defaultPreview?.hidden).toBe(false)
+  select.value = `spark:${revision}`
+  select.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(panel.element.querySelector('img[alt="Spark Common racer card"]')).not.toBeNull())
+  const { racerArtwork, racerPortrait } = await import('@/presentation/racerArtwork')
+  expect(panel.element.querySelector<HTMLImageElement>('img[alt="Spark Common racer card"]')?.getAttribute('src')).toBe(racerArtwork('green', 'Legendary'))
+  expect(panel.element.querySelector<HTMLImageElement>('img[alt="Spark avatar"]')?.getAttribute('src')).toBe(racerPortrait('red', 'Legendary'))
+  expect(client.readAsset).not.toHaveBeenCalled()
+  select.value = ''
+  select.dispatchEvent(new Event('change'))
+  expect(defaultPreview?.hidden).toBe(false)
+  expect(panel.element.querySelector<HTMLElement>('.admin-cup-racer-preview')?.hidden).toBe(true)
+})

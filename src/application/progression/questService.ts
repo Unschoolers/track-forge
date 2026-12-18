@@ -38,7 +38,7 @@ export function questFeaturedPaintCar(snapshot: QuestSnapshot): CarId | null {
 
 /** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */
 export function questEventForRace(result: RaceResult, car?: CarId): QuestEvent | null {
-  if (result.featureLab || result.outcome !== 'finished' || result.playerTime === null ||
+  if (result.practiceOnly || result.outcome !== 'finished' || result.playerTime === null ||
       !Number.isFinite(result.playerTime) || result.playerTime <= 0 || result.mode === 'boost-practice') return null
   const activities: Exclude<QuestKind, 'build'>[] = ['finish']
   if ((result.mode ?? 'normal') === 'normal' && result.playerPlace === 1 &&

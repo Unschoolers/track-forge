@@ -86,8 +86,8 @@ jobs:
       - name: Enforce seasonal reward and reveal boundaries
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          npm run verify:feature-lab
-          node --test scripts/verify-feature-lab.test.mjs
+          npm run verify:seasonal-boundaries
+          node --test scripts/verify-seasonal-boundaries.test.mjs
       - run: npm run qa:race:test
       - run: npm run qa:optimize:test
       - run: npm run test:fast -- --maxWorkers=4

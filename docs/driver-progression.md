@@ -40,7 +40,7 @@ The server must resolve and freeze the exact validated course and race settings 
 
 ## Remaining integration gates
 
-- Derive race facts from the real result and frozen race setup, including actual manual and automatic recoveries. Exclude abandoned, incomplete, Feature Lab and boost-practice runs. Do not accept raw XP or client-selected mastery awards from the network.
+- Derive race facts from the real result and frozen race setup, including actual manual and automatic recoveries. Exclude abandoned, incomplete, owner Cup practice and boost-practice runs. Do not accept raw XP or client-selected mastery awards from the network.
 - Implement the shared course eligibility threshold and trusted course resolution for official and user-created routes, plus the abuse controls above. Verify real courses around the threshold and ensure that editing/copying cannot trivially reissue mastery.
 - Reuse account-scoped activity IDs and atomic receipt processing, with a bounded storage strategy for mastery. Keep XP out of the offline quest activity queue; it has different eligibility and retry rules. Define online race authorization, server receipt reconciliation, account ownership and old-client compatibility before enabling this policy. Existing progress must not be overwritten.
 - Home displays the driver level and an accessible compact XP progress indicator beneath the brand, with the current track name as the only track summary. Use existing Liquid Glass actions for a progression detail modal, not a nested glass surface. Race results show confirmed awards and new mastery; avoid presenting unconfirmed server rewards as permanent. Track selection and race setup can display the same shared mastery state.

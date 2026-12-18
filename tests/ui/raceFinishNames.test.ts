@@ -28,6 +28,12 @@ describe('player names on finish screens', () => {
     expect(abandoned.querySelector('[data-action="retry-race"]')).not.toBeNull()
     expect(abandoned.querySelector('[data-action="results-home"]')).not.toBeNull()
   })
+  it('labels Cup practice and suppresses record and challenge actions', () => {
+    const screen = createResultsModal({ ...result, practiceOnly: true }, { ...actions, challengeFriend: vi.fn() })
+    expect(screen.textContent).toContain('CUP PRACTICE · COMPLETE')
+    expect(screen.textContent).toContain('No record, ghost or reward saved')
+    expect(screen.querySelector('[data-action="challenge-friend"]')).toBeNull()
+  })
   it('shows the saved name with the player car and keeps live standings named', () => {
     const screen = createResultsModal(result, actions, undefined, null, 'JulienQC')
     expect(screen.textContent).not.toContain('DRIVER · JulienQC')

@@ -10,8 +10,6 @@ import type { CupFlow } from './cupFlow'
 import type { RankedGameCoordinator } from './rankedGameCoordinator'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { questEventForRace } from '@/application/progression/questService'
-import { isFeatureLabSkin } from '@/domain/progression/featureLab'
-import { VEHICLE_SKIN_FEATURES, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkins'
 import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { createEditorState } from '@/domain/editor/editorState'
@@ -32,7 +30,7 @@ interface RaceGameDependencies {
   readonly trackStore: Pick<TrackStore, 'find'>
   readonly geometry: TrackGeometryService
   readonly ranked: Pick<RankedGameCoordinator, 'cancel' | 'observe'>
-  readonly cloud: Pick<CloudGameCoordinator, 'recordQuestActivity' | 'hasFeatureLab'>
+  readonly cloud: Pick<CloudGameCoordinator, 'recordQuestActivity'>
   readonly cupFlow: () => Pick<CupFlow, 'persistCup'>
   readonly nearbyActive: () => boolean
   readonly recordNearbyQuestWin: () => boolean
@@ -60,7 +58,7 @@ export class RaceGameCoordinator {
       this.updateCupRaceResult(result)
       return
     }
-    if (result.featureLab || result.outcome === 'abandoned') {
+    if (result.practiceOnly || result.outcome === 'abandoned') {
       this.dependencies.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
       return
     }
@@ -84,7 +82,7 @@ export class RaceGameCoordinator {
   }
 
   private updateCupRaceResult(result: NonNullable<RaceSessionSnapshot['result']>): void {
-    if (result.outcome === 'abandoned') return
+    if (result.practiceOnly || result.outcome === 'abandoned') return
     const { cup } = this.state
     const { standings } = result
     if (!this.state.cupPublishing && cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
@@ -142,10 +140,7 @@ export class RaceGameCoordinator {
         // A Nearby lobby must never launch a solo race, even via stale UI commands.
         if (this.state.overlay.type === 'nearby' ||
             (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'nearby-host')) break
-        this.startRace(undefined, command.ghostOpponent)
-        break
-      case 'start-feature-lab-race':
-        if (this.state.overlay.type === 'race-setup' && this.dependencies.cloud.hasFeatureLab() && !this.state.cup && !locked && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
+        this.startRace(command.ghostOpponent)
         break
       case 'set-race-lighting':
         if (this.state.overlay.type === 'race-setup' && !locked) this.dependencies.update({ ...this.state, raceLighting: command.lighting })
@@ -276,7 +271,7 @@ export class RaceGameCoordinator {
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup || setup.previewSkin || setup.cupPractice) return
+    if (!track || !setup || setup.cupPractice) return
     this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), ...(track.inboxChallengeOrigin ? { challenge: track.inboxChallengeOrigin } : {}), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 
@@ -292,18 +287,16 @@ export class RaceGameCoordinator {
     return { race, track }
   }
 
-  private soloSetup(track: Track, previewSkin?: VehiclePreviewSkinId, ghostOpponent?: RaceSetup['ghostOpponent']): RaceSetup {
+  private soloSetup(track: Track, ghostOpponent?: RaceSetup['ghostOpponent']): RaceSetup {
     const { overlay, preferences, raceLighting, raceWeather } = this.state
     const preparing = overlay.type === 'race-setup'
-    const selected = previewSkin ? { ...preferences, car: VEHICLE_SKIN_FEATURES[previewSkin].definition.car, raceMode: 'normal' as const } : preferences
-    const setup = raceSetupFromPreferences(track, selected, preparing ? raceLighting ?? track.lighting : track.lighting,
+    const setup = raceSetupFromPreferences(track, preferences, preparing ? raceLighting ?? track.lighting : track.lighting,
       Math.random, preparing ? raceWeather : DEFAULT_WEATHER)
-    if (previewSkin) return { ...setup, previewSkin, showBestGhost: false }
     if (setup.mode === 'ghost' && ghostOpponent && !track.inboxChallengeOrigin) return { ...setup, ghostOpponent }
     return setup
   }
 
-  private startRace(previewSkin?: VehiclePreviewSkinId, ghostOpponent?: 'personal' | 'creator'): void {
+  private startRace(ghostOpponent?: 'personal' | 'creator'): void {
     this.dependencies.ranked.cancel()
     const track = this.state.currentTrack
     if (!track) {
@@ -321,8 +314,8 @@ export class RaceGameCoordinator {
     const { path } = this.dependencies.geometry.get(track)
     const validation = validateTrack(track, path.totalLength, path)
     if (validation.ready) {
-      this.dependencies.raceSession.start(track, this.soloSetup(track, previewSkin, ghostOpponent))
-      if (!previewSkin) this.rememberRace()
+      this.dependencies.raceSession.start(track, this.soloSetup(track, ghostOpponent))
+      this.rememberRace()
     }
     this.dependencies.update(
       validation.ready

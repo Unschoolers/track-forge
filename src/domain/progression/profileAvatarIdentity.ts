@@ -1,4 +1,4 @@
-import { decodeRacerRef, type RacerRef } from '../contentStudio/racers.js'
+import { avatarAsset, decodeRacerRef, type RacerRef } from '../contentStudio/racers.js'
 import { isCarId, type CarId } from '../carId.js'
 import { RACER_CARD_RARITIES, type RacerCardRarity } from './seasonalFeature.js'
 
@@ -13,7 +13,7 @@ export function decodeProfileAvatar(value: unknown): ProfileAvatar | undefined {
     if (item.racerReward === undefined) return { car: item.car, rarity: item.rarity as RacerCardRarity }
     try {
       const racerReward = decodeRacerRef(item.racerReward)
-      if (!('id' in racerReward.avatar)) return undefined
+      if (!('id' in avatarAsset(racerReward, item.rarity as RacerCardRarity))) return undefined
       return { car: item.car, rarity: item.rarity as RacerCardRarity, racerReward }
     } catch { return undefined }
   }

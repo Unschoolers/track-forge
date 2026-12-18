@@ -4,8 +4,8 @@ import '@/styles/title-font.css'
 import '@/styles/racer-collection-card.css'
 import { element } from '@/ui/dom'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
-import { racerPortrait } from '@/presentation/racerArtwork'
-import type { AssetRef, RacerAvatar } from '@/domain/contentStudio/racers'
+import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
+import type { RacerCardSource, BundledRacerCard, RacerAvatar } from '@/domain/contentStudio/racers'
 import type { StudioRarity, StudioRecord } from '@/domain/contentStudio/catalog'
 import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
 import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
@@ -30,11 +30,11 @@ export async function loadRacerPortrait(client: Pick<RacerClient, 'readAsset'>, 
   throw new Error('Avatar artwork unavailable.')
 }
 
-export function createRacerEditorPreview(asset: StudioRecord, rarity: StudioRarity): HTMLElement {
+export function createRacerEditorPreview(asset: StudioRecord, rarity: StudioRarity, artworkOverride?: string): HTMLElement {
   if (asset.content.kind !== 'racer-card') throw new Error('Selected asset is not a racer card.')
   const car = asset.content.car
   const reward = { kind: 'card' as const, car, rarity, preview: true, revealed: true, award: { ...RACER_CARD_FEATURES[rarity].preview, car, week: PODIUM_CUP_START, revealed: true } }
-  const artwork = asset.content.artwork.type === 'upload' ? asset.content.artwork.dataUrl : undefined
+  const artwork = artworkOverride ?? (asset.content.artwork.type === 'upload' ? asset.content.artwork.dataUrl : undefined)
   const node = createRewardReveal(reward, () => {}, undefined, true, { fullscreen: true, neutral: true, ...(artwork ? { artworkOverride: artwork } : {}) })
   node.classList.add('racer-card-preview')
   const rank = node.querySelector('.racer-card-rank')
@@ -44,6 +44,11 @@ export function createRacerEditorPreview(asset: StudioRecord, rarity: StudioRari
   }
   node.querySelector('.racer-reveal-actions')?.remove()
   return node
+}
+
+export function createBundledRacerPreview(source: BundledRacerCard, rarity: StudioRarity): HTMLElement {
+  const asset: StudioRecord = { content: { id: 'bundled', kind: 'racer-card', label: 'Racer', car: source.car, rarity: source.rarity, artwork: { type: 'bundled' } }, revision: '', state: 'draft', updatedAt: 0 }
+  return createRacerEditorPreview(asset, rarity, racerArtwork(source.car, source.rarity))
 }
 
 export async function uploadRacerCard(client: RacerClient, file: File, id: string, name: string, rarity: StudioRarity): Promise<StudioRecord> {
@@ -57,9 +62,10 @@ export function racerPreviewController(host: HTMLElement, client: RacerClient) {
   return {
     remember: (record: StudioRecord) => cache.set(`${record.content.id}@${record.revision}`, record),
     dispose: () => { disposed = true; generation++ },
-    async show(ref: AssetRef | undefined, rarity: StudioRarity) {
+    async show(ref: RacerCardSource | undefined, rarity: StudioRarity) {
       const token = ++generation; host.replaceChildren()
       if (!ref) { host.append(element('p', 'racer-editor__placeholder', 'Card preview')); return }
+      if ('car' in ref) { host.append(createBundledRacerPreview(ref, rarity)); return }
       try {
         const key = `${ref.id}@${ref.revision}`
         const asset = cache.get(key) ?? await client.readAsset(ref)
