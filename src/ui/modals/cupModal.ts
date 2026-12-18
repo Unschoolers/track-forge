@@ -314,19 +314,25 @@ function appendFeaturedCup(context: CupModalContext): void {
     featured.append(copy, art, details, enter)
     const spotlight = createUiSurface('section', 'cup-hub-featured', 'artwork')
     spotlight.dataset.featuredCar = weekly.car
-    spotlight.append(featured, createHeroPodium())
+    spotlight.append(featured, createHeroPodium(actions.navigate))
     frame.body.append(spotlight)
   }
 }
 
-function createHeroPodium(): HTMLElement {
+function createHeroPodium(navigate: CupMenuActions['navigate']): HTMLElement {
   const section = createUiSurface('section', 'cup-hero-podium-section', 'dense')
   const heading = element('h3', 'cup-hero-podium-heading', 'Current leaders')
   const podium = createUiSurface('div', 'cup-hero-podium', 'dense')
   podium.dataset.cupHeroPodium = ''
   podium.setAttribute('aria-live', 'polite')
   podium.append(element('p', 'cup-hero-podium-status', 'Loading standings…'))
-  section.append(heading, podium)
+  const header = element('div', 'cup-leaders-header')
+  const board = button('', 'cup-select-leaderboard', () => navigate('leaderboard'), 'button tf-menu-icon-action cup-leaders-action')
+  board.setAttribute('aria-label', titles.leaderboard)
+  board.title = titles.leaderboard
+  board.append(cupIcon('leaderboard'))
+  header.append(heading, board)
+  section.append(header, podium)
   return section
 }
 
@@ -347,12 +353,12 @@ function appendCupDestinations(context: CupModalContext): HTMLElement {
   if (actions.hostNearby) choices.append(destination('nearby', 'Race with friends'))
   secondary.append(choices)
   const links = element('div', 'cup-destination-list cup-utility-list')
-  links.append(destination('leaderboard', 'Global standings'))
+  const spotlight = frame.body.querySelector('.cup-hub-featured')
+  if (!spotlight) links.append(destination('leaderboard', 'Global standings'))
   if (completed && !pending) links.append(destination('completed', state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally'))
-  secondary.append(links)
+  if (links.childElementCount) secondary.append(links)
   if (state.cupProgress?.bestPlacement) secondary.append(element('p', 'cup-format-note', `Best local placement: ${state.cupProgress.bestPlacement}`))
   frame.body.append(secondary)
-  const spotlight = frame.body.querySelector('.cup-hub-featured')
   if (spotlight) {
     const more = button('More cups', 'cup-show-modes', () => {
       choices.querySelector('button')?.focus({ preventScroll: true })

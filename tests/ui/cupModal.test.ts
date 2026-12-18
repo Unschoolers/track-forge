@@ -163,7 +163,7 @@ describe('Championship event presentation', () => {
       expect(featured?.textContent).toContain('Blue only')
       expect(featured?.querySelector('.cup-featured-racer')?.getAttribute('alt')).toBe('Blue racer card')
       expect(body?.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(4)
-      expect(body?.querySelector('.cup-utility-list [data-action="cup-select-leaderboard"]')).not.toBeNull()
+      expect(overlay.querySelectorAll('[data-action="cup-select-leaderboard"]')).toHaveLength(1)
       featured?.click()
       expect(callbacks.navigate).toHaveBeenCalledExactlyOnceWith('weekly')
     } finally { vi.useRealTimers() }
@@ -179,6 +179,21 @@ describe('Championship event presentation', () => {
       expect(spotlight?.querySelector('[data-cup-hero-podium]')?.getAttribute('aria-live')).toBe('polite')
       expect(hub.querySelector('.cup-featured [data-cup-hero-podium]')).toBeNull()
       expect(spotlight?.nextElementSibling?.querySelector('.cup-mode-grid')).not.toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('opens standings from the podium header independently of the weekly entry action', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 15))
+      const callbacks = actions()
+      const hub = createCupModal(state([]), callbacks)
+      const board = hub.querySelector<HTMLButtonElement>('.cup-leaders-header [data-action="cup-select-leaderboard"]')
+      expect(board?.getAttribute('aria-label')).toBe('Leaderboards')
+      expect(board?.querySelector('svg')).toBeTruthy()
+      expect(hub.querySelector('.cup-utility-list')).toBeNull()
+      board?.click()
+      expect(callbacks.navigate).toHaveBeenCalledExactlyOnceWith('leaderboard')
     } finally { vi.useRealTimers() }
   })
 
@@ -206,6 +221,7 @@ describe('Championship event presentation', () => {
     expect(overlay.querySelector('.cup-featured')).toBeNull()
     expect(overlay.querySelector('[data-cup-hero-podium]')).toBeNull()
     expect(overlay.querySelector('[data-action="cup-show-modes"]')).toBeNull()
+    expect(overlay.querySelector('.cup-utility-list [data-action="cup-select-leaderboard"]')).toBeTruthy()
     expect(overlay.querySelector('[data-action="cup-select-nearby"]')).toBeNull()
     expect(overlay.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(3)
   })
