@@ -125,6 +125,8 @@ Playwright locator actions (including clicks) and navigation default to 15 secon
 
 ### Vitest worker isolation
 
+**Experimental branch only:** `experiment/vitest-no-isolation` intentionally disables file isolation in both Vitest configurations to expose shared-state failures and measure runtime. The existing policy below remains the production baseline until the experiment is validated. Do not merge while tests fail; preserve assertions, worker counts and timeouts.
+
 Keep the fast suite on Vitest's default process-isolated pool, with four workers in CI. The dedicated AI matrix remains separate. Do not globally disable isolation: UI, storage and adapter tests rely on independent mocks, DOM state and module state.
 
 The vmForks experiment (Frontend run 47741932322) took 76.66 seconds and timed out the player sensitivity matrix at its unchanged 5-second limit; the complete sensitivity test file took 12.87 seconds. Process-isolated baselines (runs 47739225218 and 47740921727) completed the fast suite in 50.21 and 49.93 seconds, with the sensitivity file taking 1.70 and 1.62 seconds. These are observed CI samples, not a controlled benchmark. Retain the proven pool rather than raising timeouts or reducing coverage. The two-shard Chromium change is independent.
