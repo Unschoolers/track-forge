@@ -4,7 +4,7 @@ import { weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
 export { WEEKLY_CUP_START } from './weeklyEvents.js'
 import { periodIds } from '../progression/quests.js'
 import { podiumOutfit } from '../progression/outfits.js'
-import { decodeProfileAvatar, type ProfileAvatar } from '../progression/profileAvatars.js'
+import { decodeProfileAvatar, type ProfileAvatar } from '../progression/profileAvatarIdentity.js'
 
 /** Fixed, versioned public categories. Bump the version when the courses or race rules change. */
 export const CUP_BOARDS = {
