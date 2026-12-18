@@ -47,10 +47,11 @@ const receipts = [
     reactionId: 'trash-talk', issuedAt: now, expiresAt: now + INBOX_RETENTION_MS, status: 'issued', _etag: 'etag' },
 ]
 const read = vi.fn()
+const item = vi.fn(() => ({ read }))
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }) } as unknown as ReturnType<typeof cosmosContainer>)
+  vi.mocked(cosmosContainer).mockReturnValue({ item } as unknown as ReturnType<typeof cosmosContainer>)
   read.mockReset()
 })
 
@@ -91,6 +92,7 @@ it('selects claim and revocation from the validated recipient receipt', async ()
     expect(claims[index]).toHaveBeenCalledWith(config, userId, key, now + 1)
     expect(revocations[index]).toHaveBeenCalledWith(config, userId, key, now + 1)
   }
+  expect(item).toHaveBeenCalledWith(`gift:${key}`, userId)
   expect(cosmosContainer).toHaveBeenCalledWith(config, 'players')
   expect(requireAccountNotDeleting).toHaveBeenCalledWith(config, userId)
 })
@@ -106,4 +108,14 @@ it('rejects foreign, malformed, missing and unknown-kind receipts before dispatc
   await expect(claimGift(config, userId, key, now)).rejects.toThrow('Invalid stored gift kind.')
   expect(claimVehicleGift).not.toHaveBeenCalled()
   expect(revokeVehicleGift).not.toHaveBeenCalled()
+})
+
+it('preserves adapter conflicts and storage errors', async () => {
+  const conflict = Object.assign(new Error('Changed request'), { status: 409 })
+  vi.mocked(issueVehicleGift).mockRejectedValueOnce(conflict)
+  await expect(issueGift(config, userId, { rewardKind: 'vehicle-skin', ...vehicle }, now)).rejects.toBe(conflict)
+  const unavailable = new Error('Storage unavailable')
+  read.mockRejectedValueOnce(unavailable)
+  await expect(claimGift(config, userId, key, now)).rejects.toBe(unavailable)
+  expect(claimVehicleGift).not.toHaveBeenCalled()
 })
