@@ -70,6 +70,18 @@ function claimBatch(current: ObservedPlayer, gift: StoredGift<GiftReceipt>, patc
     } }]
 }
 
+function requireClaimWindow(gift: GiftReceipt, now: number): void {
+  if (!Number.isSafeInteger(now) || now < gift.issuedAt || now >= gift.expiresAt)
+    throw new HttpError(HTTP_STATUS.gone, 'Gift is no longer available.')
+}
+
+function claimPatches<Request extends GiftRequest, Receipt extends GiftReceipt>(adapter: CosmeticGiftAdapter<Request, Receipt>, current: PlayerProgress, gift: Receipt): readonly GiftPatch[] {
+  if (adapter.owns(current, gift)) return []
+  const patches = adapter.grant(current, gift)
+  if (!patches.length) throw new Error('Gift adapter returned no ownership change.')
+  return patches
+}
+
 /** One owner-partition transaction protocol for all unique cosmetic rewards.
  * Callers must independently authenticate the owner or the recipient before use. */
 export function cosmeticGiftStore<Request extends GiftRequest, Receipt extends GiftReceipt>(adapter: CosmeticGiftAdapter<Request, Receipt>) {
@@ -113,13 +125,10 @@ export function cosmeticGiftStore<Request extends GiftRequest, Receipt extends G
       const gift = await read(config, userId, key)
       if (!gift) throw new HttpError(HTTP_STATUS.notFound, 'Gift unavailable.')
       if (gift.status !== 'issued') return gift
-      if (!Number.isSafeInteger(now) || now < gift.issuedAt || now >= gift.expiresAt)
-        throw new HttpError(HTTP_STATUS.gone, 'Gift is no longer available.')
-      const owned = adapter.owns(current, gift)
-      const patches = owned ? [] : adapter.grant(current, gift)
-      if (!owned && !patches.length) throw new Error('Gift adapter returned no ownership change.')
+      requireClaimWindow(gift, now)
+      const patches = claimPatches(adapter, current, gift)
       if (await writePlayerOwnerBatch(config, userId, claimBatch(current, gift, patches, now)))
-        return { ...gift, status: owned ? 'already-owned' : 'claimed', claimedAt: now }
+        return { ...gift, status: patches.length ? 'claimed' : 'already-owned', claimedAt: now }
     }
     throw new HttpError(HTTP_STATUS.conflict, 'Gift claim changed. Retry.')
   }
