@@ -101,7 +101,7 @@ function avatarTile(entry: Entry, choose: () => void) {
 function controls(addAvatar: () => void) {
   const search = element('input', 'admin-announcement-input')
   search.type = 'search'; search.placeholder = 'Search racers'; search.setAttribute('aria-label', search.placeholder)
-  const add = button('Add avatar', 'racer-add-avatar', addAvatar, 'tf-menu-action')
+  const add = button('+ New racer', 'racer-add-avatar', addAvatar, 'tf-menu-action tf-menu-action--primary')
   const row = element('div', 'racer-tools')
   row.append(search, add)
   const filters = element('div', 'racer-filters')
@@ -164,7 +164,7 @@ export function createRacerLibrary(options: Options) {
   const retry = button('Retry', 'racer-retry', () => { void refresh() }, 'tf-menu-action'); retry.hidden = true
   search.addEventListener('input', draw)
   for (const value of ['All', 'No cards', 'Cup ready']) filters.append(button(value, 'racer-filter', () => { filter = value; draw() }, 'tf-menu-action'))
-  list.append(row, filters, status, retry, grid); root.append(list)
+  list.append(element('h3', '', 'Racers'), row, filters, status, retry, grid); root.append(list)
   return Object.assign(root, {
     refresh, dirty: () => editor?.dirty() ?? false,
     suspend: () => { generation++ }, dispose: () => { generation++; editor?.dispose() },
@@ -173,29 +173,29 @@ export function createRacerLibrary(options: Options) {
 
 export function studioSections(client: RacerClient, library: import('./studioLibrary').StudioLibrary, addAvatar: () => void) {
   const root = element('div', 'racer-library')
-  const tabs = createUiSurface('nav', 'studio-sections', 'dense')
-  tabs.setAttribute('aria-label', 'Content sections')
+  const tabs = createUiSurface('nav', 'studio-sections', 'dense'); tabs.setAttribute('aria-label', 'Content categories')
   const racers = createRacerLibrary({ client, addAvatar, editing: value => { tabs.hidden = value } })
-  const browse = button('Asset library', 'studio-assets', () => select(false), 'tf-menu-action')
-  const edit = button('Racers', 'studio-racers', () => select(true), 'tf-menu-action')
-  function select(showRacers: boolean) {
-    racers.hidden = !showRacers; library.hidden = showRacers
-    browse.setAttribute('aria-pressed', String(!showRacers))
-    edit.setAttribute('aria-pressed', String(showRacers))
-    if (showRacers) library.suspend()
-    else racers.suspend()
+  const categories = [ ['Racers', 'racers'], ['Car skins', 'vehicle-skin'], ['Reactions', 'reaction'], ['Toppers', 'topper'] ] as const
+  type Category = (typeof categories)[number][1] | 'legacy'
+  let selected: Category = 'racers'
+  const buttons = categories.map(([label, value]) => button(label, `studio-${value}`, () => select(value), 'tf-menu-action'))
+  const legacy = button('View racer artwork assets', 'studio-library-legacy', () => select('legacy'), 'tf-menu-action')
+  const list = racers.querySelector('.racer-list'); const filters = list?.querySelector('.racer-filters')
+  if (list && filters) list.insertBefore(legacy, filters)
+  function select(value: Category) {
+    selected = value; racers.hidden = value !== 'racers'; library.hidden = value === 'racers'
+    buttons.forEach((item, index) => { item.setAttribute('aria-pressed', String(value === categories[index]?.[1] || value === 'legacy' && index === 0)) })
+    if (value === 'racers') library.suspend()
+    else { racers.suspend(); library.setCategory(value) }
     void resume()
   }
   function resume() {
-    if (!racers.hidden) return racers.refresh()
-    library.resume()
-    return library.refresh()
+    if (selected === 'racers') return racers.refresh()
+    library.resume(); return library.refresh()
   }
-  racers.hidden = true
-  browse.setAttribute('aria-pressed', 'true')
-  edit.setAttribute('aria-pressed', 'false')
-  tabs.append(browse, edit)
-  root.append(tabs, library, racers)
+  library.hidden = true; buttons[0]?.setAttribute('aria-pressed', 'true')
+  for (const item of buttons.slice(1)) item.setAttribute('aria-pressed', 'false')
+  tabs.append(...buttons); root.append(tabs, library, racers)
   return Object.assign(root, {
     refresh: resume, dirty: racers.dirty,
     suspend: () => { racers.suspend(); library.suspend() },

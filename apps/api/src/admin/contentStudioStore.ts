@@ -4,7 +4,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { decodeStudioContent, decodeStudioThumbnail, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioRecord } from '../../../../src/domain/contentStudio/catalog.js'
+import { decodeStudioContent, decodeStudioThumbnail, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-content-studio-v1'
 const address = (id: string, revision: string) => `${hash(id)}-${revision}`
@@ -24,8 +24,8 @@ async function readDocument(id: string, revision: string): Promise<Document | un
 function checkKey(id: unknown, revision: unknown): asserts id is string {
   if (typeof id !== 'string' || !id || id.length > 200 || !validRevision(revision)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid content revision.')
 }
-export async function listStudio(cursor?: string, search?: string) {
-  const query = { query: `SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label, c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision, c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt, c.record.thumbnail AS thumbnail FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.discarded) OR c.discarded = false) AND (@search = '' OR CONTAINS(LOWER(c.record.content.label), @search) OR CONTAINS(LOWER(c.record.content.id), @search) OR CONTAINS(LOWER(c.record.content.kind), @search) OR CONTAINS(REPLACE(LOWER(c.record.content.kind), '-', ' '), @search)) ORDER BY c.record.updatedAt DESC`, parameters: [{ name: '@kind', value: 'admin-content-studio' }, { name: '@search', value: search ?? '' }] }
+export async function listStudio(cursor?: string, search?: string, kind?: StudioKind) {
+  const query = { query: `SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label, c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision, c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt, c.record.thumbnail AS thumbnail FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.discarded) OR c.discarded = false) AND (@contentKind = '' OR c.record.content.kind = @contentKind) AND (@search = '' OR CONTAINS(LOWER(c.record.content.label), @search) OR CONTAINS(LOWER(c.record.content.id), @search) OR CONTAINS(LOWER(c.record.content.kind), @search) OR CONTAINS(REPLACE(LOWER(c.record.content.kind), '-', ' '), @search)) ORDER BY c.record.updatedAt DESC`, parameters: [{ name: '@kind', value: 'admin-content-studio' }, { name: '@search', value: search ?? '' }, { name: '@contentKind', value: kind ?? '' }] }
   const page = await withCosmosRetry(() => container().items.query(query, { partitionKey: partition, maxItemCount: 50, continuationTokenLimitInKB: 8, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext())
   if (page.continuationToken && page.continuationToken === cursor) throw new Error('Content Studio continuation did not advance.')
   return { items: page.resources.map(decodeStudioSummary), ...(page.continuationToken ? { nextCursor: page.continuationToken } : {}) }

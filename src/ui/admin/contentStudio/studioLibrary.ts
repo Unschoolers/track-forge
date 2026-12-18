@@ -1,13 +1,14 @@
 import './studioLibrary.css'
 import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
-import { bundledStudioSkins, decodeStudioRecord, decodeStudioSummary, STUDIO_KINDS, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary, type StudioThumbnail } from '@/domain/contentStudio/catalog'
+import { bundledStudioSkins, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary, type StudioThumbnail } from '@/domain/contentStudio/catalog'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 const ROUTE = 'content-studio'
 const labels: Record<StudioKind, string> = { 'vehicle-skin': 'Vehicle skin', avatar: 'Avatar', 'racer-card': 'Racer card', reaction: 'Reaction', topper: 'Topper' }
 const bundledImages: Record<string, string> = { 'yellow:vintage': SEASONAL_VEHICLE_ART['yellow:vintage'].url, 'green:monster-truck': SEASONAL_VEHICLE_ART['green:monster-truck'].url }
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
-export interface StudioLibrary extends HTMLElement { refresh(): Promise<void>; suspend(): void; resume(): void }
+export type AssetCategory = 'vehicle-skin' | 'reaction' | 'topper' | 'legacy'
+export interface StudioLibrary extends HTMLElement { refresh(): Promise<void>; suspend(): void; resume(): void; setCategory(category: AssetCategory): void }
 
 export async function createStudioThumbnail(content: StudioContent): Promise<StudioThumbnail | undefined> {
   if (content.artwork.type !== 'upload') return undefined
@@ -42,14 +43,11 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   const root = createUiSurface('section', 'studio-library', 'dense')
   const status = element('p', 'admin-status'); status.setAttribute('role', 'status')
   const search = element('input', 'admin-announcement-input'); search.type = 'search'; search.maxLength = 80; search.placeholder = 'Search name, ID or kind'; search.setAttribute('aria-label', 'Search content')
-  const kind = element('select', 'admin-announcement-input'); kind.setAttribute('aria-label', 'New item kind')
-  for (const name of STUDIO_KINDS.filter(value => value !== 'racer-card')) { const option = element('option', '', labels[name]); option.value = name; kind.append(option) }
-  const racerOption = element('option', '', 'Racer'); racerOption.value = 'racers'; kind.append(racerOption)
   const grid = element('div', 'studio-library-grid')
   const imports = element('div', 'studio-library-grid')
   for (const skin of bundledStudioSkins()) imports.append(card(skin.label, 'Bundled vehicle skin', bundledImages[skin.id], () => options.onImport(skin)))
   let active = true, generation = 0, cursor: string | undefined
-  let query = '', legacy = false
+  let query = '', category: AssetCategory = 'vehicle-skin'
   const next = button('More results', 'studio-library-next', () => { if (cursor) void load(cursor) }, 'tf-menu-action'); next.hidden = true
   async function open(item: StudioSummary): Promise<void> {
     const token = ++generation; status.textContent = 'Opening content…'
@@ -62,12 +60,12 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   }
   async function load(after?: string): Promise<void> {
     const token = ++generation; status.textContent = 'Loading content…'; next.hidden = true
-    const params = new URLSearchParams(); if (query) params.set('search', query); if (after) params.set('cursor', after)
+    const params = new URLSearchParams(); if (category !== 'legacy') params.set('kind', category); if (query) params.set('search', query); if (after) params.set('cursor', after)
     try {
       const result = page(await options.request(undefined, params.size ? `${ROUTE}?${params}` : ROUTE))
       if (!active || token !== generation) return
       if (!after) grid.replaceChildren()
-      for (const item of result.items.filter(item => legacy ? item.kind === 'racer-card' : item.kind !== 'racer-card')) grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state} · ${new Date(item.updatedAt).toLocaleDateString()}\nRevision ${item.revision.slice(0, 8)}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
+      for (const item of result.items.filter(item => category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category)) grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
       cursor = result.nextCursor; next.hidden = !cursor
       status.textContent = grid.childElementCount ? '' : query ? 'No matching content.' : 'No saved items yet.'
     } catch (error) { if (active && token === generation) { status.textContent = error instanceof Error ? error.message : 'Could not load content.'; retry.hidden = false } }
@@ -75,11 +73,18 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   const retry = button('Retry', 'studio-library-retry', () => { retry.hidden = true; void load() }, 'tf-menu-action'); retry.hidden = true
   const submit = button('Search', 'studio-library-search', () => { query = search.value.trim().toLowerCase(); retry.hidden = true; void load() }, 'tf-menu-action')
   search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); submit.click() } })
-  const legacyToggle = button('View legacy card artwork', 'studio-library-legacy', () => { legacy = !legacy; legacyToggle.textContent = legacy ? 'Back to asset library' : 'View legacy card artwork'; legacyNotice.hidden = !legacy; void load() }, 'tf-menu-action')
-  const legacyNotice = element('p', '', 'Legacy card artwork can be reused in Racers. Open an item to inspect or edit it.'); legacyNotice.hidden = true
-  const createRow = element('div', 'studio-library-controls')
-  createRow.append(kind, button('New item', 'studio-library-new', () => { if (kind.value === 'racers') options.onRacers?.(); else options.onNew(kind.value as StudioKind) }, 'tf-menu-action tf-menu-action--primary'))
+  const heading = element('h3')
+  const notice = element('p', '', 'Avatar and card artwork can be reused in Racers. Open an item to inspect or edit it.')
+  const newItem = button('', 'studio-library-new', () => { if (category !== 'legacy') options.onNew(category) }, 'tf-menu-action tf-menu-action--primary')
+  const bundledHeading = element('h4', '', 'Bundled skins')
+  function setCategory(value: AssetCategory) {
+    category = value; query = ''; search.value = ''
+    const names = { 'vehicle-skin': ['Car skins', '+ New skin'], reaction: ['Reactions', '+ New reaction'], topper: ['Toppers', '+ New topper'], legacy: ['Racer artwork assets', ''] }
+    heading.textContent = names[value][0] ?? ''; newItem.textContent = names[value][1] ?? ''
+    newItem.hidden = value === 'legacy'; notice.hidden = value !== 'legacy'; imports.hidden = bundledHeading.hidden = value !== 'vehicle-skin'
+  }
   const searchRow = element('div', 'studio-library-controls'); searchRow.append(search, submit)
-  root.append(element('h3', '', 'Content library'), createRow, element('h4', '', 'Saved items'), searchRow, legacyToggle, legacyNotice, status, grid, next, retry, element('h4', '', 'Bundled skins'), imports)
-  return Object.assign(root, { refresh: () => load(), suspend: () => { active = false; generation++ }, resume: () => { active = true } })
+  root.append(heading, newItem, notice, element('h4', '', 'Saved items'), searchRow, status, grid, next, retry, bundledHeading, imports)
+  setCategory('vehicle-skin')
+  return Object.assign(root, { setCategory, refresh: () => load(), suspend: () => { active = false; generation++ }, resume: () => { active = true } })
 }

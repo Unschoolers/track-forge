@@ -55,3 +55,15 @@ it('dispatches exact draft discard requests', async () => {
   expect(deleteStudio).toHaveBeenCalledWith('x', 'a'.repeat(64))
   expect(await adminContentStudioHandler(request('POST', { action: 'delete', id: 'x', revision: 'x', extra: true }), context)).toMatchObject({ status: 400 })
 })
+
+it('validates asset kind and forwards it with search and continuation', async () => {
+  const valid = request('GET'); valid.query.set('kind', 'avatar'); valid.query.set('search', '  Nova '); valid.query.set('cursor', 'page')
+  vi.mocked(listStudio).mockResolvedValueOnce({ items: [], nextCursor: 'next' })
+  expect(await adminContentStudioHandler(valid, context)).toMatchObject({ status: 200, jsonBody: { items: [], nextCursor: 'next' } })
+  expect(listStudio).toHaveBeenCalledWith('page', 'nova', 'avatar')
+  for (const kinds of [[''], ['unknown'], ['avatar', 'reaction']]) {
+    const invalid = request('GET'); for (const kind of kinds) invalid.query.append('kind', kind)
+    expect(await adminContentStudioHandler(invalid, context)).toMatchObject({ status: 400 })
+  }
+  expect(listStudio).toHaveBeenCalledTimes(1)
+})

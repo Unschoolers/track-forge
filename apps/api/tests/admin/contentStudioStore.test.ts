@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { bundledStudioSkins } from '../../../../src/domain/contentStudio/catalog.js'
-import { deleteStudio, publishStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
+import { deleteStudio, listStudio, publishStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
 
 type Row = { id: string; _etag?: string; record: { content: { label: string }; state: string } }
-const db = vi.hoisted(() => ({ rows: new Map<string, Row>(), race: false, retryRead: false, ambiguousCreate: false, writes: 0 }))
+const db = vi.hoisted(() => ({ rows: new Map<string, Row>(), race: false, retryRead: false, ambiguousCreate: false, writes: 0, query: undefined as unknown, queryOptions: undefined as unknown }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: () => ({
   item: (id: string) => ({
@@ -16,7 +16,7 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: () 
       db.rows.set(id, { ...row, _etag: 'next' })
     },
   }),
-  items: { create: async (row: Row) => { db.writes++; if (db.rows.has(row.id)) throw { code: 409 }; db.rows.set(row.id, { ...row, _etag: 'initial' }); if (db.ambiguousCreate) { db.ambiguousCreate = false; throw { code: 503, retryAfterInMs: 0 } } } },
+  items: { query: (query: unknown, options: unknown) => { db.query = query; db.queryOptions = options; return { fetchNext: async () => ({ resources: [], continuationToken: 'next' }) } }, create: async (row: Row) => { db.writes++; if (db.rows.has(row.id)) throw { code: 409 }; db.rows.set(row.id, { ...row, _etag: 'initial' }); if (db.ambiguousCreate) { db.ambiguousCreate = false; throw { code: 503, retryAfterInMs: 0 } } } },
 }) }))
 beforeEach(() => { db.rows.clear(); db.race = false; db.retryRead = false; db.ambiguousCreate = false; db.writes = 0 })
 it('validates, preserves revisions, and publishes idempotently under a race', async () => {
@@ -102,4 +102,12 @@ it('keeps an exact discarded asset reference usable by a linked racer', async ()
   expect(await saveRacer(definition)).toEqual(racer)
   expect((await publishRacer(racer.definition.id, racer.revision)).state).toBe('published')
   await expect(publishStudio(asset.content.id, asset.revision)).rejects.toMatchObject({ status: 409 })
+})
+
+it('applies asset kind and search within the paginated database query', async () => {
+  expect(await listStudio('cursor', 'nova', 'avatar')).toEqual({ items: [], nextCursor: 'next' })
+  expect(db.query).toMatchObject({ query: expect.stringContaining('c.record.content.kind = @contentKind'), parameters: expect.arrayContaining([{ name: '@contentKind', value: 'avatar' }, { name: '@search', value: 'nova' }]) })
+  expect(db.queryOptions).toMatchObject({ continuationToken: 'cursor' })
+  await listStudio()
+  expect(db.query).toMatchObject({ parameters: expect.arrayContaining([{ name: '@contentKind', value: '' }]) })
 })

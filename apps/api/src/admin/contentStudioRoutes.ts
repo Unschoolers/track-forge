@@ -1,3 +1,4 @@
+import { STUDIO_KINDS } from '../../../../src/domain/contentStudio/catalog.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError, readBody, response } from '../http/http.js'
@@ -10,7 +11,11 @@ async function list(query: URLSearchParams) {
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio cursor.')
   const searches = query.getAll('search')
   if (searches.length > 1 || (searches[0]?.length ?? 0) > 80) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio search.')
+  const kinds = query.getAll('kind')
+  const kind = STUDIO_KINDS.find(value => value === kinds[0])
+  if (kinds.length > 1 || (kinds.length === 1 && !kind)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio kind.')
   const search = searches[0]?.trim().toLowerCase()
+  if (kind) return listStudio(cursors[0], search || undefined, kind)
   return search ? listStudio(cursors[0], search) : listStudio(cursors[0])
 }
 

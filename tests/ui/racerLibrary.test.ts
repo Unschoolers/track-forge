@@ -80,7 +80,7 @@ it('links an existing Common card to a thumbnail-less avatar, publishes one revi
   root.querySelector<HTMLButtonElement>('[data-action=racer-back]')?.click()
   await tick()
   filter('Cup ready')
-  expect(tiles()).toHaveLength(1)
+  await vi.waitFor(() => expect(tiles()).toHaveLength(1))
   tiles()[0]?.click()
   await tick()
   expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Common')
