@@ -1,6 +1,7 @@
 import type { GiftableReward, GiftCatalogPage, GiftReleaseSource } from '../../../../src/domain/progression/gifting.js'
 import { seasonalAvatarReward } from '../../../../src/domain/progression/seasonalQuest.js'
 import { giftCandidates } from '../../../../src/domain/progression/giftCatalog.js'
+import { cupExtraReward } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { isWeeklyCupId, PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { activeCupWeek } from '../cups/cupEffectiveSchedule.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -16,10 +17,12 @@ const DAYS_PER_WEEK = 7
 /** Read-only release evidence, never a grant or a bundled-art release assumption. */
 async function releasedCupRewards(config: ApiConfig, week: number, now: number, candidates: readonly GiftableReward[]): Promise<GiftReleaseSource[]> {
   try {
-    const { snapshot } = await requireReleasedGiftCup(config, week, now)
+    const configuration = await requireReleasedGiftCup(config, week, now)
+    const { snapshot } = configuration
+    const extraReward = cupExtraReward(configuration)
     const sources: GiftReleaseSource[] = []
     for (const candidate of candidates) {
-      if (candidate.kind === 'vehicle-skin' && candidate.id === snapshot.extraReward?.skinId)
+      if (candidate.kind === 'vehicle-skin' && candidate.id === extraReward?.skinId)
         sources.push({ kind: candidate.kind, id: candidate.id, release: week })
       if (candidate.kind === 'racer-card' && week >= PODIUM_CUP_START && cardIdentity(candidate.id)?.car === snapshot.car)
         sources.push({ kind: candidate.kind, id: candidate.id, release: week })
