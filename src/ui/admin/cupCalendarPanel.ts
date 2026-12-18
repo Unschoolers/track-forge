@@ -1,5 +1,5 @@
 import { decodeAdminCupCalendar, type AdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
-import { cupDisplayTitle, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { cupDisplayTitle, cupExtraReward, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { createCupRescheduleEditor } from './cupRescheduleEditor'
 import { createCupEndEditor } from './cupEndEditor'
 import { confirmCupRelease, releasePolicyLabel } from './cupPublicationPreview'
@@ -70,9 +70,10 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   end.append(element('span', 'admin-kicker', 'Ends'), adminTime(window.endsAt))
   dates.append(start, end)
   if (duplicate) heading.append(element('span', 'admin-calendar-warning', 'Same featured car as the previous week.'))
+  const extra = cupExtraReward(configuration)
   card.append(heading,
     dates,
-    element('p', 'admin-muted', `${cup.trackIds.length} rounds · Top 3 · Legendary racer cards${cup.extraReward ? ` · ${VEHICLE_SKINS[cup.extraReward.skinId].label}` : ''}`))
+    element('p', 'admin-muted', `${cup.trackIds.length} rounds · Top 3 · Legendary racer cards${extra ? ` · Top ${extra.topRank}: ${VEHICLE_SKINS[extra.skinId].label}` : ''}`))
   appendVerification(card, slot.verification)
   appendSlotActions(card, slot, active, selectDate, cancel)
   return card
@@ -99,6 +100,43 @@ function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, 
     save.disabled = !validCupDisplayTitle(input.value.trim()) || input.value.trim() === expectedTitle
   })
   details.append(element('summary', '', 'Edit title'), label, save)
+  return details
+}
+
+function rewardEditor(slot: AdminCupCalendarSlot, apply: (body: Record<string, unknown>) => void): HTMLElement {
+  const configuration = slot.configuration
+  const expectedReward = cupExtraReward(configuration) ?? null
+  const details = element('details')
+  const skin = element('select', 'admin-announcement-input')
+  skin.setAttribute('aria-label', 'Optional extra vehicle skin')
+  const none = element('option', '', 'No extra vehicle skin')
+  none.value = ''
+  skin.append(none)
+  for (const [id, definition] of Object.entries(VEHICLE_SKINS)) {
+    if (definition.car !== configuration.snapshot.car) continue
+    const option = element('option', '', definition.label)
+    option.value = id
+    skin.append(option)
+  }
+  skin.value = expectedReward?.skinId ?? ''
+  const rank = element('select', 'admin-announcement-input')
+  rank.setAttribute('aria-label', 'Extra skin placement')
+  for (const value of [1, 2, 3]) {
+    const option = element('option', '', `Top ${value}`)
+    option.value = String(value)
+    rank.append(option)
+  }
+  rank.value = String(expectedReward?.topRank ?? 3)
+  const save = button('Save rewards', 'admin-cup-edit-reward', () => {
+    const reward = skin.value ? { skinId: skin.value, topRank: Number(rank.value) } : null
+    if (window.confirm('Update the scheduled Cup reward?'))
+      apply({ action: 'edit-podium-reward', week: configuration.snapshot.week, revision: configuration.revision, expectedReward, reward, confirmed: true })
+  }, 'tf-menu-action')
+  const update = () => { rank.disabled = !skin.value; save.disabled = skin.value === (expectedReward?.skinId ?? '') && (!skin.value || Number(rank.value) === expectedReward?.topRank) }
+  skin.addEventListener('change', update)
+  rank.addEventListener('change', update)
+  details.append(element('summary', '', 'Edit rewards'), skin, rank, save)
+  update()
   return details
 }
 
@@ -194,6 +232,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
           selectDate, cancellationAction(slot, calendar.releasePolicy, cancel))
         const rename = index === 0 && slot.verification && slot.configuration.calendarAdjusted ? undefined : renameEditor(slot, cancel)
         if (rename) card.append(rename)
+        if (index > 0 && slot.rewardEditAvailable && cancel) card.append(rewardEditor(slot, cancel))
         const previous = calendar.slots[index - 1]
         if (slot.rescheduleAvailable && previous && calendar.endEditPolicy && advance)
           card.append(createCupRescheduleEditor(slot, previous, calendar.endEditPolicy, advance, completed))
