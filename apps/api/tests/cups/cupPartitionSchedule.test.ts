@@ -11,11 +11,12 @@ import { markCupOwnerErasure } from '../../src/cups/cupOwnerInventory.js'
 import { readOfficialAttemptView, publicProofStatus } from '../../src/cups/cupOfficialAttemptView.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { randomUUID } from 'node:crypto'
+import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import { admitPartitionedCupProof, issuePartitionedCupRound, restartPartitionedCup } from '../../src/cups/cupPartitionAdmission.js'
 import { commitPartitionedCupOutcome, withdrawPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
 import { settlePodium } from '../../src/cups/cupPodium.js'
 import { activeCupWeek, withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
-import { finalizePartitionedCup } from '../../src/cups/cupPartitionClosure.js'
+import { finalizePartitionedCup, recoverPartitionedCup } from '../../src/cups/cupPartitionClosure.js'
 import { participantWrite, participantId } from '../../src/cups/cupPartitionParticipant.js'
 import { createCupAttempt, cupRoundAuthorization } from '../../src/cups/cupAttempt.js'
 import { newOrderedCupAttempt, issueOrderedCupSession } from '../../src/cups/cupOrderedAttempt.js'
@@ -486,4 +487,61 @@ it('corrects a dedicated Cup display title without changing the certified select
   expect(rows.get('lifecycle-v1')).toMatchObject({ revision: manifest.revision, effectiveWindow })
   await expect(renamePublishedCup(config, command, now)).rejects.toMatchObject({ status: 409 })
   await expect(readCupManifest(config, week)).resolves.toMatchObject({ displayTitle: 'Corrected Cup' })
+})
+
+it.each(['proof lookup', 'outcome projection'])('rotates past repeated %s failures and freezes only after recovery', async stage => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10_000
+  const { proofRef: first } = await finishRound('111', 100_000, time)
+  const { proofRef: second } = await finishRound('222', 200_000, time)
+  const { proofRef: third } = await finishRound('333', 300_000, time)
+  const evidence = [rows.get(first.jobId), rows.get(second.jobId)]
+  const clock = () => effectiveWindow.endsAt
+  await expect(finalizePartitionedCup(config, week, clock)).rejects.toMatchObject({ status: 409 })
+  const failure = new Error(`Injected ${stage} failure`)
+  let blocked = true
+  if (stage === 'proof lookup') {
+    const readStored = requireFixture(read.getMockImplementation())
+    read.mockImplementation(async (id: string, ...args: unknown[]) => {
+      if (blocked && (id === first.jobId || id === second.jobId)) throw failure
+      return readStored(id, ...args)
+    })
+  } else {
+    vi.mocked(registeredPlayerName).mockImplementation(async (_config, userId) => {
+      if (blocked && (userId === first.userId || userId === second.userId)) throw failure
+      return 'Test racer'
+    })
+  }
+
+  await expect(recoverPartitionedCup(config, week, clock)).rejects.toMatchObject({ errors: [failure, failure] })
+  expect(rows.get(third.jobId)?.resolution).toBeUndefined()
+  await expect(recoverPartitionedCup(config, week, clock)).rejects.toMatchObject({ errors: [failure] })
+  expect(rows.get(third.jobId)).toMatchObject({ resolution: { kind: 'projected' } })
+  expect(rows.get(verifiedCupScoreAddress(third.userId, week).id)).toMatchObject({ timeMs: 300 })
+  await expect(recoverPartitionedCup(config, week, clock)).rejects.toMatchObject({ errors: [failure, failure] })
+  expect([rows.get(first.jobId), rows.get(second.jobId)]).toEqual(evidence)
+  await expect(finalizePartitionedCup(config, week, clock)).rejects.toMatchObject({ status: 409 })
+  expect(query).not.toHaveBeenCalled()
+
+  blocked = false
+  await expect(recoverPartitionedCup(config, week, clock)).resolves.toBe(2)
+  await expect(finalizePartitionedCup(config, week, clock)).resolves.toEqual([100, 200, 300])
+})
+
+it('replans a stale recovery rotation without restoring a concurrently resolved writer', async () => {
+  await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const time = effectiveWindow.startsAt + 10_000
+  const { proofRef: first } = await finishRound('111', 100_000, time)
+  await finishRound('222', 200_000, time)
+  await finishRound('333', 300_000, time)
+  const clock = () => effectiveWindow.endsAt
+  await expect(finalizePartitionedCup(config, week, clock)).rejects.toMatchObject({ status: 409 })
+  const commitBatch = requireFixture(batch.getMockImplementation())
+  batch.mockImplementationOnce(async (operations: Operation[], partition: string) => {
+    await commitPartitionedCupOutcome(config, first)
+    return commitBatch(operations, partition)
+  })
+
+  await expect(recoverPartitionedCup(config, week, clock)).resolves.toBe(2)
+  await expect(finalizePartitionedCup(config, week, clock)).resolves.toEqual([100, 200, 300])
 })

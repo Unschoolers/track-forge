@@ -1,7 +1,7 @@
 import type { ApiConfig } from '../infrastructure/config.js'
-import { beginCupFinalization, commitCupFinalization, reapUnstartedCupWriters, validFrozenCupTimes, MAX_FROZEN_CUP_TIMES } from '../../../../src/domain/race/cupLifecycle.js'
+import { beginCupFinalization, commitCupFinalization, reapUnstartedCupWriters, validFrozenCupTimes, MAX_FROZEN_CUP_TIMES, type CupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { CupFinalizingError } from './cupEffectiveSchedule.js'
-import { createCupRepository } from './cupPartitionRepository.js'
+import { createCupRepository, type CupRepository } from './cupPartitionRepository.js'
 import { commitPartitionedCupMutation } from './cupPartitionSchedule.js'
 import { partitionSelection, requirePartitionGate, PARTITION_RETRIES, readPartitionProof } from './cupPartitionParticipant.js'
 import { WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
@@ -9,7 +9,7 @@ import { processPartitionedCupProof, type PartitionProofRef } from './cupPartiti
 import { commitPartitionedCupOutcome } from './cupPartitionOutcome.js'
 import { cupVerificationAvailable } from './cupProofVerification.js'
 import { cupProofReservation } from './cupProofAdmissionStore.js'
-import { sameCupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
+import { sameCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
 
 /** Close admission first, then drain accepted work. A gate read's session
  * token covers all earlier score commits because every mutation CASes that
@@ -44,22 +44,36 @@ export async function finalizePartitionedCup(config: ApiConfig, week: number, cl
 }
 
 const MAX_RECOVERY_JOBS = 2
+type ProofWriter = CupWriter & { readonly proof: CupProofReservation }
 
-/** Discover only durable reservations, never infer completion from an empty
- * cross-partition query. Recover independently of the admission deadline. */
+/** Advance the durable queue before proof I/O so lookup and projection failures
+ * consume a turn. The gate CAS preserves every reservation across restarts. */
+async function selectRecoveryWriters(repository: CupRepository, week: number) {
+  for (let retry = 0; retry < PARTITION_RETRIES; retry++) {
+    const gate = await requirePartitionGate(repository, week)
+    const { state } = gate.document
+    const proofs = state.writers.filter((writer): writer is ProofWriter => writer.proof !== undefined)
+    const selected = proofs.slice(0, MAX_RECOVERY_JOBS)
+    if (proofs.length <= MAX_RECOVERY_JOBS) return { selected, sessionToken: gate.sessionToken }
+    const waiting = state.writers.filter(writer => !selected.some(proof => proof.token === writer.token))
+    const next = { ...state, writers: [...waiting, ...selected] }
+    if (await commitPartitionedCupMutation(repository, gate, next, [])) return { selected, sessionToken: gate.sessionToken }
+  }
+  throw new Error('Cup recovery order changed. Retry.')
+}
+
+/** Recover exact durable reservations independently of the admission deadline. */
 export async function recoverPartitionedCup(config: ApiConfig, week: number, clock = Date.now,
   process: (config: ApiConfig, ref: PartitionProofRef, clock: () => number) => ReturnType<typeof processPartitionedCupProof> = processPartitionedCupProof) {
   const repository = createCupRepository(config, week)
-  const gate = await requirePartitionGate(repository, week)
+  const { selected, sessionToken } = await selectRecoveryWriters(repository, week)
   const failures: unknown[] = []
   let attempted = 0
-  for (const writer of gate.document.state.writers) {
-    if (attempted >= MAX_RECOVERY_JOBS) break
-    if (!writer.proof) continue
-    const ref = { userId: writer.proof.userId, week, jobId: writer.proof.jobId }
+  for (const { proof } of selected) {
+    const ref = { userId: proof.userId, week, jobId: proof.jobId }
     try {
-      const stored = await readPartitionProof(repository, ref, ref.jobId, gate.sessionToken)
-      if (!stored || !sameCupProofReservation(writer.proof, cupProofReservation(stored.job)))
+      const stored = await readPartitionProof(repository, ref, ref.jobId, sessionToken)
+      if (!stored || !sameCupProofReservation(proof, cupProofReservation(stored.job)))
         throw new Error('Cup recovery reservation identity changed.')
       const { job } = stored
       if (!job.resolution && job.verification?.kind !== 'verified' && !cupVerificationAvailable(job.verification, clock())) continue
