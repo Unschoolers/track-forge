@@ -1,8 +1,8 @@
 import { decodeCupRoundSettings, validWeeklyCupLineup } from './cupRoundSettings.js'
-import { isCarId } from '../carId.js'
+import { isCarId, type CarId } from '../carId.js'
 import { podiumOutfit } from '../progression/outfits.js'
 import { isWeeklyCupId, type weeklyCup } from './cupLeaderboard.js'
-import { validCupReward } from './weeklyEvents.js'
+import { validCupReward, type CupReward } from './weeklyEvents.js'
 
 export const CUP_VERIFIED_CLIENT_CONTRACT = 2
 export const MAX_VERIFIED_CUP_RESTARTS = 3
@@ -26,6 +26,8 @@ export interface WeeklyCupConfiguration {
   readonly calendarAdjusted?: true
   /** Presentation only; the immutable snapshot and its revision are unchanged. */
   readonly displayTitle?: string
+  /** Optional scheduled prize correction; null removes the snapshot's prize. */
+  readonly rewardOverride?: CupReward | null
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -38,6 +40,15 @@ export function validCupDisplayTitle(value: unknown): value is string {
 }
 export function cupDisplayTitle(configuration: Pick<WeeklyCupConfiguration, 'snapshot' | 'displayTitle'>): string {
   return configuration.displayTitle ?? configuration.snapshot.title
+}
+
+/** Unlike an absent override, null explicitly removes the special prize. */
+export function validCupRewardOverride(value: unknown, car: CarId): value is CupReward | null {
+  return value === null || validCupReward(value, car)
+}
+
+export function cupExtraReward(configuration: Pick<WeeklyCupConfiguration, 'snapshot' | 'rewardOverride'>): CupReward | undefined {
+  return configuration.rewardOverride === undefined ? configuration.snapshot.extraReward : configuration.rewardOverride ?? undefined
 }
 
 function validSpecial(value: unknown): value is string | null {
@@ -82,6 +93,18 @@ function decodeConfigurationSnapshot(value: Record<string, unknown>): CupSnapsho
   return isVerifiedCup(snapshot) && value.source !== 'published' ? undefined : snapshot
 }
 
+function decodeConfigurationPresentation(value: Record<string, unknown>, snapshot: CupSnapshot): Pick<WeeklyCupConfiguration, 'displayTitle' | 'rewardOverride'> | undefined {
+  const { displayTitle, rewardOverride } = value
+  if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
+  if (rewardOverride !== undefined && (value.source !== 'published' || !validCupRewardOverride(rewardOverride, snapshot.car))) return undefined
+  return {
+    ...(displayTitle === undefined ? {} : { displayTitle }),
+    ...(rewardOverride === undefined ? {} : {
+      rewardOverride: rewardOverride === null ? null : { skinId: rewardOverride.skinId, topRank: rewardOverride.topRank },
+    }),
+  }
+}
+
 export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfiguration | undefined {
   if (!object(value) || value.schemaVersion !== CUP_SNAPSHOT_VERSION ||
       typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
@@ -91,10 +114,10 @@ export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfigura
   if (value.calendarAdjusted !== undefined && (value.calendarAdjusted !== true || value.effectiveWindow === undefined)) return
   const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot, value.calendarAdjusted === true)
   if (value.effectiveWindow !== undefined && !effectiveWindow) return undefined
-  const displayTitle = value.displayTitle
-  if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
+  const presentation = decodeConfigurationPresentation(value, snapshot)
+  if (!presentation) return undefined
   return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: value.revision, source: value.source, snapshot,
-    ...(effectiveWindow ? { effectiveWindow } : {}), ...(value.calendarAdjusted === true ? { calendarAdjusted: true as const } : {}), ...(displayTitle === undefined ? {} : { displayTitle }) }
+    ...(effectiveWindow ? { effectiveWindow } : {}), ...(value.calendarAdjusted === true ? { calendarAdjusted: true as const } : {}), ...presentation }
 }
 
 /** Canonical bytes used by the server to identify an exact ruleset.
