@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { VERIFIED_CUP_SCORING, cupDisplayTitle, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { VERIFIED_CUP_SCORING, cupDisplayTitle, cupExtraReward, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 const cup = weeklyCup(WEEKLY_CUP_START + 7)
 
@@ -77,4 +77,39 @@ it('binds verified scoring to a distinct immutable revision and rejects unknown 
   const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: verified }
   expect(decodeWeeklyCupConfiguration(configuration)).toEqual(configuration)
   expect(decodeWeeklyCupConfiguration({ ...configuration, source: 'bundled' })).toBeUndefined()
+})
+
+it('adds, replaces and removes a scheduled skin reward without changing the immutable revision', () => {
+  const snapshot = { ...cup, scoring: VERIFIED_CUP_SCORING }
+  const value = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot }
+  const replacement = { skinId: 'yellow:vintage', topRank: 1 }
+  const payload = cupSnapshotRevisionPayload(snapshot)
+  const cases = [
+    { override: undefined, expected: snapshot.extraReward },
+    { override: replacement, expected: replacement },
+    { override: null, expected: undefined },
+  ]
+  for (const entry of cases) {
+    const decoded = decodeWeeklyCupConfiguration({ ...value, rewardOverride: entry.override })
+    if (!decoded) throw new Error('Expected valid reward override.')
+    expect(cupExtraReward(decoded)).toEqual(entry.expected)
+    expect(cupSnapshotRevisionPayload(decoded.snapshot)).toBe(payload)
+    expect(decoded.revision).toBe(value.revision)
+    expect(decoded.rewardOverride).toEqual(entry.override)
+  }
+  const noReward = { ...snapshot, extraReward: undefined }
+  const added = decodeWeeklyCupConfiguration({ ...value, snapshot: noReward, rewardOverride: replacement })
+  if (!added) throw new Error('Expected valid additional prize.')
+  expect(cupExtraReward(added)).toEqual(replacement)
+  expect(cupSnapshotRevisionPayload(added.snapshot)).toBe(cupSnapshotRevisionPayload(noReward))
+})
+
+it('rejects bundled or invalid scheduled reward overrides', () => {
+  const value = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: cup }
+  for (const rewardOverride of [true, [], {}, { skinId: 'green:monster-truck', topRank: 3 },
+    { skinId: 'yellow:vintage', topRank: 4 }, { skinId: 'yellow:missing', topRank: 1 }])
+    expect(decodeWeeklyCupConfiguration({ ...value, rewardOverride })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ ...value, source: 'bundled', rewardOverride: null })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ ...value, source: 'bundled',
+    rewardOverride: { skinId: 'yellow:vintage', topRank: 3 } })).toBeUndefined()
 })
