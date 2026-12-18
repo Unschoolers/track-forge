@@ -279,8 +279,9 @@ describe('Weekly Cup hero podium', () => {
   it('uses one board read for the first three ranked racers and preserves portrait and rank', async () => {
     const modal = hero()
     const first = { ...racer('Fast', 60000), avatar: { car: 'red' as const, rarity: 'Legendary' as const } }
+    const second = { ...racer('Second', 70000), avatar: { starterId: 'starter:champion', rarity: 'Common' as const } }
     const cupLeaderboard = vi.fn(async () => ({ ranking: CUP_RANKING,
-      entries: [first, racer('Second', 70000), racer('Third', 90000), racer('Fourth', 95000)],
+      entries: [first, second, racer('Third', 90000), racer('Fourth', 95000)],
       personalBest: null }))
     const cupRank = vi.fn()
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard, cupRank } as unknown as CloudProgressPort
@@ -291,6 +292,8 @@ describe('Weekly Cup hero podium', () => {
       expect([...modal.querySelectorAll('.cup-hero-podium-name')].map(node => node.textContent)).toEqual(['Fast', 'Second', 'Third'])
       expect([...modal.querySelectorAll<HTMLElement>('.cup-hero-podium-row')].map(node => node.dataset.podium)).toEqual(['gold', 'silver', 'bronze'])
       expect(modal.querySelector('.cup-hero-podium-row img')?.getAttribute('src')).toBe(racerPortrait('red', 'Legendary'))
+      expect(modal.querySelector('[data-podium="silver"] .racer-portrait')?.getAttribute('data-rarity')).toBe('Common')
+      expect(modal.querySelector('[data-podium="silver"] img')?.getAttribute('src')).toContain('champion')
       expect(cupLeaderboard).toHaveBeenCalledExactlyOnceWith('weekly-v2', 'normal', expect.any(AbortSignal), week)
       expect(cupRank).not.toHaveBeenCalled()
     } finally { cleanup() }
