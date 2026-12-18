@@ -1,6 +1,7 @@
 import { isWeeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { type VehicleSkinId, VEHICLE_SKIN_FEATURES } from '../../../../src/domain/progression/vehicleSkins.js'
+import type { StoredManifest } from '../cups/cupManifestRecord.js'
 import type { SeasonalFeature } from '../../../../src/domain/progression/seasonalFeature.js'
 import { readCupManifest } from '../cups/weeklyCupManifestStore.js'
 import { closedCupCandidateWeek } from '../cups/cupEffectiveSchedule.js'
@@ -13,19 +14,24 @@ function allowsGift(feature: SeasonalFeature<'vehicle-skin'>): boolean {
   return feature.gifting !== 'not-giftable'
 }
 
-/** Only selected, finished Cup history can release a skin; bundled art is not evidence. */
-export async function requireVehicleGiftRelease(config: ApiConfig, skin: VehicleSkinId, week: number, now: number): Promise<string> {
-  if (!isWeeklyCupId(week) || !allowsGift(VEHICLE_SKIN_FEATURES[skin]))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid vehicle gift release.')
+/** Only selected, finished Cup history can release cosmetics; bundled art is not evidence. */
+export async function requireReleasedGiftCup(config: ApiConfig, week: number, now: number): Promise<StoredManifest> {
+  if (!isWeeklyCupId(week)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift release week.')
   const manifest = await readCupManifest(config, week)
-  if (!manifest || manifest.snapshot.extraReward?.skinId !== skin)
-    throw new HttpError(HTTP_STATUS.conflict, 'No matching published Cup reward.')
+  if (!manifest) throw new HttpError(HTTP_STATUS.conflict, 'No matching published Cup reward.')
   const lifecycle = await readCupLifecycle(config, week)
   const finalization = lifecycle?.state.finalization
   const frozen = finalization?.revision === manifest.revision && finalization.frozenTimes !== undefined &&
     finalization.endsAt + PODIUM_SETTLEMENT_GRACE_MS <= now
   const archivedLegacy = !isVerifiedCup(manifest.snapshot) && manifest.admission === 'closed' &&
     manifest.snapshot.endsAt + PODIUM_SETTLEMENT_GRACE_MS <= now && week <= await closedCupCandidateWeek(config, now)
-  if (!frozen && !archivedLegacy) throw new HttpError(HTTP_STATUS.conflict, 'Vehicle reward is not released.')
+  if (!frozen && !archivedLegacy) throw new HttpError(HTTP_STATUS.conflict, 'Cup reward is not released.')
+  return manifest
+}
+
+export async function requireVehicleGiftRelease(config: ApiConfig, skin: VehicleSkinId, week: number, now: number): Promise<string> {
+  if (!allowsGift(VEHICLE_SKIN_FEATURES[skin])) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid vehicle gift release.')
+  const manifest = await requireReleasedGiftCup(config, week, now)
+  if (manifest.snapshot.extraReward?.skinId !== skin) throw new HttpError(HTTP_STATUS.conflict, 'No matching published Cup reward.')
   return manifest.revision
 }
