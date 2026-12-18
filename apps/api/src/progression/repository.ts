@@ -39,16 +39,20 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 }
 
 type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
-function validateStoredCollections(resource: StoredProgress): void {
-  if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.monsterTruckSkin !== undefined && resource.monsterTruckSkin !== 'owned' && resource.monsterTruckSkin !== 'equipped') throw new Error('Invalid Monster Truck skin state.');
   if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
-  if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
   if (resource.racerCards !== undefined) {
     const cards = decodeRacerCardAwards(resource.racerCards);
     if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
   }
   if (resource.giftedAvatarRewards !== undefined && !decodeAvatarRewards(resource.giftedAvatarRewards, resource.ownedOutfits)) throw new Error('Invalid gifted avatar collection.');
+}
+
+function validateStoredCollections(resource: StoredProgress): void {
+  if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+  validateStoredCosmetics(resource);
+  if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
   if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
   if (resource.weeklyCupXp !== undefined && !validWeeklyCupXpReceipts(resource.weeklyCupXp)) throw new Error('Invalid Cup XP receipts.');
 }
