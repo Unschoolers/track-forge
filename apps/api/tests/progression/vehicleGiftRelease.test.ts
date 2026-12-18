@@ -43,3 +43,22 @@ it('requires matching finalized history for a non-archived selection and fails c
   vi.mocked(readCupManifest).mockResolvedValue(undefined)
   await expect(requireVehicleGiftRelease(config, VINTAGE_SKIN_ID, week, now)).rejects.toMatchObject({ status: 409 })
 })
+
+it('accepts frozen early closure only for the exact completed manifest beyond grace', async () => {
+  vi.mocked(readCupManifest).mockResolvedValue({ ...manifest, admission: 'locked' })
+  const endsAt = manifest.snapshot.endsAt - 60_000
+  const state = { ...newCupLifecycle(week), committed: {
+    token: 'c'.repeat(32), frozenTimes: [],
+    plan: { schemaVersion: 1 as const,
+      previous: { week, revision: manifest.revision, startsAt: manifest.snapshot.startsAt, endsAt },
+      next: { week: week + 7, revision: 'd'.repeat(64), startsAt: endsAt, endsAt: manifest.snapshot.endsAt + 7 * 86_400_000 },
+    },
+  } }
+  vi.mocked(readCupLifecycle).mockResolvedValue({ state, etag: 'lifecycle' })
+  const releaseAt = endsAt + PODIUM_SETTLEMENT_GRACE_MS
+  await expect(requireVehicleGiftRelease(config, VINTAGE_SKIN_ID, week, releaseAt - 1)).rejects.toMatchObject({ status: 409 })
+  await expect(requireVehicleGiftRelease(config, VINTAGE_SKIN_ID, week, releaseAt)).resolves.toBe(manifest.revision)
+  const { frozenTimes: _frozen, ...pending } = state.committed
+  vi.mocked(readCupLifecycle).mockResolvedValue({ state: { ...state, committed: { ...pending, verifiedPending: true } }, etag: 'lifecycle' })
+  await expect(requireVehicleGiftRelease(config, VINTAGE_SKIN_ID, week, releaseAt)).rejects.toMatchObject({ status: 409 })
+})
