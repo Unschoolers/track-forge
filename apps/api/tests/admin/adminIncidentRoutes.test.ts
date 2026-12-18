@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { createIncidentHandlers, createIncidentListHandler } from '../../src/admin/operations/incidentRoutes.js'
+import { incidentTrackingId, type IncidentTracking } from '../../src/admin/operations/incidentTracking.js'
 import { decodeIncidentRow, decodeOccurrences, incidentDetailQuery, incidentQuery, incidentScope } from '../../src/admin/operations/incidentQuery.js'
 import { decodeAzureIncidentResponse } from '../../src/admin/operations/azureIncidentReader.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
@@ -85,7 +86,8 @@ it('pages one bounded session snapshot, reuses it for filters and retains global
   expect(response.status).toBe(200)
   const evidence = (response.jsonBody as { evidence: { groups: unknown[]; nextCursor: string; summary: unknown } }).evidence
   expect(evidence.groups).toHaveLength(25)
-  expect(evidence.summary).toEqual({ groups: 26, estimated: 130 })
+  expect(evidence.summary).toEqual({ groups: 26, estimated: 130, uncheckedGroups: 26, checkedGroups: 0,
+    uncheckedDegradedGroups: 26, uncheckedRewardReconciliationGroups: 26 })
   const next = await list(request({ window: '24h', cursor: evidence.nextCursor }), context)
   expect(next.jsonBody).toMatchObject({ evidence: { groups: [expect.objectContaining({ code: 525 })], summary: evidence.summary } })
   const filtered = await list(request({ window: '24h', service: 'career' }), context)
@@ -180,4 +182,62 @@ it('separates stack fingerprints within an HTTP failure group and scopes detail 
   expect(selected.fingerprint).toBe(fingerprint)
   expect(decodeIncidentRow([...row, 'private data']).fingerprint).toBeUndefined()
   expect(incidentDetailQuery(incidentScope('24h', Date.parse(last)), selected)).toContain(`coalesce(fingerprint, "") == '${fingerprint}'`)
+})
+
+it('filters checked groups before pagination and keeps unfiltered review totals fresh on cached telemetry', async () => {
+  const groups = Array.from({ length: 60 }, (_, index) => group(500 + index))
+  const records = new Map<string, IncidentTracking>()
+  const checked: IncidentTracking = { state: 'investigating', note: '', revision: 'revision',
+    updatedAt: last, checkedThrough: last }
+  for (const row of groups.slice(0, 30)) records.set(incidentTrackingId(row), checked)
+  const readMany = vi.fn(async () => records)
+  const store = { readMany, read: vi.fn(), save: vi.fn() }
+  const read = vi.fn().mockResolvedValue({ status: 'available', evidence: { groups, truncated: true } })
+  const { list } = createIncidentHandlers({ read }, store)
+  const response = await list(request({ window: '24h', review: 'unchecked' }), context)
+  const evidence = (response.jsonBody as { evidence: { groups: { code: number; checked: boolean }[]; nextCursor: string; summary: unknown } }).evidence
+  expect(evidence.groups).toHaveLength(25)
+  expect(evidence.groups[0]).toMatchObject({ code: 530, checked: false })
+  expect(evidence.summary).toEqual({ groups: 60, estimated: 300, uncheckedGroups: 30, checkedGroups: 30,
+    uncheckedDegradedGroups: 30, uncheckedRewardReconciliationGroups: 30 })
+  const remaining = [555, 556, 557, 558, 559].map(code => ({ code, checked: false }))
+  const next = await list(request({ window: '24h', review: 'unchecked', cursor: evidence.nextCursor }), context)
+  expect(next.jsonBody).toMatchObject({ evidence: { groups: remaining, summary: evidence.summary } })
+  expect((await list(request({ window: '24h', review: 'checked', cursor: evidence.nextCursor }), context)).status).toBe(409)
+  const filtered = await list(request({ window: '24h', service: 'career', review: 'checked' }), context)
+  expect(filtered.jsonBody).toMatchObject({ evidence: { groups: [], summary: evidence.summary } })
+  records.set(incidentTrackingId(group(530)), checked)
+  const resumed = await list(request({ window: '24h', review: 'unchecked', cursor: evidence.nextCursor }), context)
+  expect(resumed.jsonBody).toMatchObject({ evidence: { groups: remaining } })
+  const refreshed = await list(request({ window: '24h', review: 'checked' }), context)
+  expect(refreshed.jsonBody).toMatchObject({ evidence: { matchingGroups: 31, summary: { checkedGroups: 31, uncheckedGroups: 29 } } })
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(readMany).toHaveBeenCalledTimes(5)
+})
+
+it('reopens a matching observation after its checked watermark and validates review filters', async () => {
+  const row = group(429)
+  const tracking: IncidentTracking = { state: 'investigating', note: '', revision: 'revision',
+    updatedAt: last, checkedThrough: first }
+  const store = { readMany: vi.fn(async () => new Map([[incidentTrackingId(row), tracking]])), read: vi.fn(), save: vi.fn() }
+  const read = vi.fn().mockResolvedValue({ status: 'available', evidence: { groups: [row], truncated: false } })
+  const { list } = createIncidentHandlers({ read }, store)
+  expect((await list(request({ window: '24h', review: 'invalid' }), context)).status).toBe(400)
+  const result = await list(request({ window: '24h', review: 'unchecked' }), context)
+  expect(result.jsonBody).toMatchObject({ evidence: { groups: [{ checked: false }], summary: { uncheckedDegradedGroups: 1 } } })
+  tracking.checkedThrough = last
+  const checked = await list(request({ window: '24h', review: 'checked' }), context)
+  expect(checked.jsonBody).toMatchObject({ evidence: { groups: [{ checked: true }], summary: { checkedGroups: 1 } } })
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('keeps raw evidence and explicitly reports review storage unavailable without checking any incidents', async () => {
+  const store = { readMany: vi.fn().mockRejectedValue(new Error('storage unavailable')), read: vi.fn(), save: vi.fn() }
+  const read = vi.fn().mockResolvedValue({ status: 'available', evidence: { groups: [group(503)], truncated: false } })
+  const { list } = createIncidentHandlers({ read }, store)
+  const result = await list(request({ window: '24h' }), context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ evidence: { reviewStatus: 'unavailable', groups: [{ checked: false }],
+    summary: { groups: 1, checkedGroups: 0, uncheckedGroups: 1 } } })
+  expect(JSON.stringify(result.jsonBody)).not.toContain('storage unavailable')
 })

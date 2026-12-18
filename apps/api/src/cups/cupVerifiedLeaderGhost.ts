@@ -13,6 +13,7 @@ import { weeklyBoardPartition } from './cupPodium.js'
 import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import { createCupRepository } from './cupPartitionRepository.js'
+import { WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { readPartitionedCupGate } from './cupPartitionSchedule.js'
 import { readPartitionProof, requirePartitionGate } from './cupPartitionParticipant.js'
 import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
@@ -116,8 +117,13 @@ async function partitionedLeaderStorage(config: ApiConfig, input: LeaderRequest)
         query: 'SELECT TOP 1 * FROM c WHERE c.kind = @kind AND c.car = @car ORDER BY c.timeMs ASC',
         parameters: [{ name: '@kind', value: 'casual-cup-best' }, { name: '@car', value: car }],
       }, { sessionToken: token, maxItemCount: 1 })
-      if (row && !validLeader(row, configuration)) throw new Error('Invalid verified Cup leader.')
-      return row
+      if (!row) return
+      if (!validLeader(row, configuration)) throw new Error('Invalid verified Cup leader.')
+      const faster = await repository.query<number>({
+        query: 'SELECT TOP 1 VALUE c.timeMs FROM c WHERE c.kind = @kind AND c.car = @car AND c.timeMs < @time',
+        parameters: [{ name: '@kind', value: WITHDRAWN_CUP_RANK }, { name: '@car', value: car }, { name: '@time', value: row.timeMs }],
+      }, { sessionToken: token, maxItemCount: 1 })
+      if (!faster.length) return row
     },
     async stillPublic(row) {
       const currentGate = await readPartitionedCupGate(repository, week, token)

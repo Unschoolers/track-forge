@@ -5,6 +5,7 @@ import {
   normalizeRouteKind,
   isLightingMode,
   isSurfaceId,
+  type RouteKind,
   type Track,
   type Vector2,
 } from '@/domain/model'
@@ -12,6 +13,11 @@ import { jumpValidationMessage } from '@/domain/track/jumpValidation'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
 import { MAX_ROAD_CONTROL_LENGTH, roadControlLength } from '@/domain/track/roadLength'
+import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
+import { createRace } from '@/domain/race/raceFactory'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+
+const geometry = new TrackGeometryService()
 
 export type TrackValidationCode =
   | 'ready'
@@ -44,11 +50,8 @@ function validTrackData(track: Track): boolean {
     (track.scenery ?? []).every(validSceneryPlacement)
 }
 
-export function validateTrack(
-  track: Track,
-  totalLength: number,
-  path?: RoadPath,
-): TrackValidationResult {
+/** Validate authored controls before expanding them into sampled road geometry. */
+function validateTrackLayout(track: Track): TrackValidationResult | undefined {
   if (!validTrackData(track)) {
     return {
       ready: false,
@@ -88,6 +91,31 @@ export function validateTrack(
     return { ready: false, code: 'invalid-data', message: 'Start and finish must be distinct' }
   }
 
+  return undefined
+}
+
+function hasUsableCheckpoint(track: Track, path: RoadPath, routeKind: RouteKind): boolean {
+  const count = resolveRecoveryCheckpoints(path, track.recoveryCheckpoints).length
+  // Resolution excludes the open finish. The start can exclude at most one more sample.
+  if (count !== 1) return count > 1
+
+  const race = createRace({
+    path,
+    routeKind,
+    startRatio: track.start?.ratio,
+    reversed: track.start?.reversed,
+    recoveryCheckpoints: track.recoveryCheckpoints,
+    playerCar: 'blue',
+    difficulty: 'normal',
+    laps: 1,
+  })
+  return Boolean(race.timingGates?.length)
+}
+
+export function validateTrack(track: Track, totalLength: number, path?: RoadPath): TrackValidationResult {
+  const layoutError = validateTrackLayout(track)
+  if (layoutError) return layoutError
+
   if (totalLength < EDITOR_LIMITS.minimumTrackLength) {
     return {
       ready: false,
@@ -96,10 +124,12 @@ export function validateTrack(
     }
   }
 
-  const jumpError = jumpValidationMessage(track, path)
+  const routeKind = normalizeRouteKind(track.routeKind)
+  const compiledPath = path ?? geometry.get(track).path
+  const jumpError = jumpValidationMessage(track, compiledPath)
   if (jumpError) return { ready: false, code: 'invalid-jump', message: jumpError }
 
-  if (!track.recoveryCheckpoints?.some(ratio => Number.isFinite(ratio) && ratio > 0 && ratio < 1)) {
+  if (!hasUsableCheckpoint(track, compiledPath, routeKind)) {
     return { ready: false, code: 'missing-checkpoints', message: 'Incomplete track · Add a checkpoint in the editor' }
   }
 

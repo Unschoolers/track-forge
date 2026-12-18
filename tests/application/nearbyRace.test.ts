@@ -31,17 +31,138 @@ async function readyEveryone(host: NearbyRace, guests: readonly NearbyRace[]): P
   host.setLobbyReady(true)
 }
 
-async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<void> {
+async function stagePair(host: NearbyRace, guest: NearbyRace): Promise<void> {
   await hostRaceRoom(host)
   await joinRaceRoom(guest)
   await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
   await readyEveryone(host, [guest])
-  await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
+  await vi.waitFor(() => {
+    expect(host.snapshot().phase).toBe('staging')
+    expect(guest.snapshot().phase).toBe('staging')
+  }, { interval: 5 })
+}
+
+async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<void> {
+  await stagePair(host, guest)
   host.sceneReady(); guest.sceneReady()
   await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
 }
 
 describe('Nearby Arcade', () => {
+  it('keeps both devices staged while a start message is delayed and schedules a fresh shared GO', async () => {
+    let time = 1000
+    let release: (() => void) | undefined
+    const held = new Promise<void>(resolve => { release = resolve })
+    const delivery = vi.fn()
+    const network = new NearbyNetwork(undefined, async (sender, _recipient, bytes) => {
+      if (sender === 'host' && decodeControl(bytes)?.type === 'start') {
+        delivery()
+        await held
+      }
+    })
+    const host = new NearbyRace(network.endpoint('host'), () => true, () => time)
+    const guestOffset = 1250
+    const guest = new NearbyRace(network.endpoint('guest'), () => true, () => time + guestOffset)
+    const hostCountdown = vi.fn()
+    const guestCountdown = vi.fn()
+    host.onCountdown(hostCountdown)
+    guest.onCountdown(guestCountdown)
+    try {
+      await stagePair(host, guest)
+      host.sceneReady(); guest.sceneReady()
+      await vi.waitFor(() => expect(delivery).toHaveBeenCalledOnce(), { interval: 5 })
+      time += 3900
+      expect(host.snapshot().phase).toBe('staging')
+      expect(hostCountdown).not.toHaveBeenCalled()
+      expect(guestCountdown).not.toHaveBeenCalled()
+
+      release?.()
+      await vi.waitFor(() => {
+        expect(hostCountdown).toHaveBeenCalledExactlyOnceWith(time + 4000)
+        expect(guestCountdown).toHaveBeenCalledExactlyOnceWith(time + 4000 + guestOffset)
+      }, { interval: 5 })
+    } finally {
+      release?.()
+      host.destroy(); guest.destroy()
+    }
+  })
+
+  it.each(['start-ready', 'start-ack'] as const)('aborts the room when %s does not acknowledge the current start', async kind => {
+    const network = new NearbyNetwork((_sender, _recipient, bytes) => {
+      const message = decodeControl(bytes)
+      if (kind === 'start-ready' && message?.type === kind) return encodeControl({ ...message, round: 65_535 })
+      if (kind === 'start-ack' && message?.type === kind) return encodeControl({ ...message, hostStartsAt: message.hostStartsAt - 1 })
+      return bytes
+    })
+    const host = new NearbyRace(network.endpoint('host'), () => true, () => 1000)
+    const guest = new NearbyRace(network.endpoint('guest'), () => true, () => 1000)
+    const hostCountdown = vi.fn()
+    host.onCountdown(hostCountdown)
+    try {
+      await stagePair(host, guest)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      host.sceneReady(); guest.sceneReady()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(host.snapshot().phase).toBe('staging')
+      expect(guest.snapshot().phase).toBe(kind === 'start-ready' ? 'staging' : 'racing')
+
+      await vi.advanceTimersByTimeAsync(kind === 'start-ready' ? 10_000 : 3000)
+      expect(host.snapshot()).toMatchObject({ phase: 'idle', error: expect.stringContaining('synchronize the race start') })
+      expect(guest.snapshot()).toMatchObject({ phase: 'idle', error: expect.stringContaining('host left') })
+      expect(hostCountdown).not.toHaveBeenCalled()
+    } finally {
+      host.destroy(); guest.destroy()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['failed', 'late'] as const)('cancels an already delivered countdown when another guest’s commit is %s', async failure => {
+    let time = 1000
+    let release: (() => void) | undefined
+    let rejectDelivery: ((error: Error) => void) | undefined
+    const held = new Promise<void>((resolve, reject) => { release = resolve; rejectDelivery = reject })
+    const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
+      if (sender === 'host' && recipient === 'guest-b' && decodeControl(bytes)?.type === 'start-commit') await held
+    })
+    const host = new NearbyRace(network.endpoint('host'), () => true, () => time)
+    const first = new NearbyRace(network.endpoint('guest-a'), () => true, () => time)
+    const second = new NearbyRace(network.endpoint('guest-b'), () => true, () => time)
+    const hostCountdown = vi.fn()
+    host.onCountdown(hostCountdown)
+    try {
+      await hostRaceRoom(host)
+      for (const guest of [first, second]) {
+        await joinRaceRoom(guest)
+        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      }
+      await readyEveryone(host, [first, second])
+      await vi.waitFor(() => {
+        for (const device of [host, first, second]) expect(device.snapshot().phase).toBe('staging')
+      }, { interval: 5 })
+      host.sceneReady(); first.sceneReady(); second.sceneReady()
+      await vi.waitFor(() => expect(first.snapshot().phase).toBe('racing'), { interval: 5 })
+      expect(second.snapshot().phase).toBe('staging')
+      expect(host.snapshot().phase).toBe('staging')
+
+      if (failure === 'failed') rejectDelivery?.(new Error('commit delivery failed'))
+      else {
+        time += 3900
+        release?.()
+      }
+      const failureMessage = failure === 'failed' ? 'could not receive the race start' : 'left while the race was loading'
+      await vi.waitFor(() => {
+        expect(host.snapshot()).toMatchObject({ phase: 'idle', error: expect.stringContaining(failureMessage) })
+        expect(first.snapshot().phase).toBe('idle')
+        expect(second.snapshot().phase).toBe('idle')
+      }, { interval: 5 })
+      if (failure === 'late') expect(second.snapshot().error).toContain('synchronize the race start')
+      expect(hostCountdown).not.toHaveBeenCalled()
+    } finally {
+      release?.()
+      host.destroy(); first.destroy(); second.destroy()
+    }
+  })
+
   it('broadcasts a finished guest reaction to the host and other results screens', async () => {
     const network = new NearbyNetwork()
     const host = new NearbyRace(network.endpoint('host'), () => true)
@@ -901,17 +1022,18 @@ describe('Nearby Arcade', () => {
     }
   })
 
-  it.each(['host', 'guest'] as const)(
-    'rejects a legacy %s before starting a race with an actionable update message',
-    async legacy => {
-      // An older APK parses unknown JSON keys but omits protocolVersion from
-      // its own control messages. Strip just that field at its send boundary.
+  it.each([
+    ['host', undefined], ['guest', undefined], ['host', 7], ['guest', 7],
+  ] as const)(
+    'rejects a legacy %s on protocol %s before staging with an actionable update message',
+    async (legacy, version) => {
       const network = new NearbyNetwork((sender, _recipient, bytes) => {
         if (sender !== legacy) return bytes
         const control = decodeControl(bytes)
         if (!control || (control.type !== 'prepare' && control.type !== 'ready')) return bytes
         const packet = { ...control }
-        delete packet.protocolVersion
+        if (version === undefined) delete packet.protocolVersion
+        else packet.protocolVersion = version
         return encodeControl(packet)
       })
       const host = new NearbyRace(network.endpoint('host'), () => true)

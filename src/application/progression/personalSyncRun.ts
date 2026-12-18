@@ -46,6 +46,12 @@ interface PersonalSyncRunOptions {
 type UploadOutcome = { type: 'saved'; hash: string; item: PersonalSyncItem } | { type: 'oversized' }
 type EmitProgress = (fraction: number, phase: string) => void
 
+function ghostTime(value: unknown): number {
+  if (value && typeof value === 'object' && 'time' in value &&
+      typeof value.time === 'number' && Number.isFinite(value.time) && value.time > 0) return value.time
+  throw new Error('Invalid cloud ghost.')
+}
+
 /** One execution owns ephemeral sync counters, checkpoints, and the retirement graph.
  * PersonalSync retains consent, account ownership, and single-flight scheduling. */
 class PersonalSyncRun {
@@ -53,6 +59,7 @@ class PersonalSyncRun {
   private readonly listPersonal: NonNullable<CloudProgressPort['listPersonal']>
   private readonly downloadPersonal: NonNullable<CloudProgressPort['downloadPersonal']>
   private readonly uploadPersonal: NonNullable<CloudProgressPort['uploadPersonal']>
+  private readonly remoteGhostTimes = new Map<string, number>()
   private readonly remoteRetirements: PersonalSyncRetirement[] = []
   private readonly protectedLegacyKeys = new Set<string>()
   private readonly pinned = new Set<string>()
@@ -151,17 +158,21 @@ class PersonalSyncRun {
   }
 
   private async fetchRemoteItem(kind: PersonalSyncKind, item: PersonalSyncItem) {
-    const { check, diagnostics, signal } = this.options
-    check()
+    this.options.check()
     const reason = await this.downloadReason(kind, item)
-    if (!reason) return undefined
+    return reason ? this.downloadRemoteItem(kind, item, reason) : undefined
+  }
+
+  private async downloadRemoteItem(kind: PersonalSyncKind, item: PersonalSyncItem, reason: PersonalSyncDownloadReason) {
+    const { check, diagnostics, signal } = this.options
     check()
     const stats = diagnostics.kinds[kind]
     stats.downloadReasons[reason]++
     const value = await this.downloadPersonal(kind, item.id, signal, item.key)
     stats.payloadDownloads++
     stats.payloadChars += value.content.length
-    return value
+    if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
+    return { decoded: JSON.parse(value.content) as unknown }
   }
 
   private async mergeScore(item: PersonalSyncItem, decoded: unknown): Promise<void> {
@@ -173,13 +184,28 @@ class PersonalSyncRun {
     this.recordMerge('score', before, scores.syncRevision?.())
   }
 
-  private async mergeGhost(item: PersonalSyncItem, decoded: unknown): Promise<void> {
+  private async mergeGhost(item: PersonalSyncItem, decoded: unknown): Promise<number> {
     const { ghosts, check } = this.options
     const retiredKey = ghostRetirement(await this.activeRetirements(), item.key)?.ghostKeys[item.key]
     check()
+    const time = ghostTime(decoded)
     const before = ghosts.syncRevision?.()
     if (!ghosts.mergeCloudRun(retiredKey ?? item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')
     this.recordMerge('ghost', before, ghosts.syncRevision?.())
+    this.remoteGhostTimes.set(item.id, time)
+    return time
+  }
+
+  private async improvesCloudGhost(item: PersonalSyncItem, local: unknown): Promise<boolean> {
+    const localTime = ghostTime(local)
+    let remoteTime = this.remoteGhostTimes.get(item.id)
+    // Seen versions can outlive their local replay. Compare the current cloud
+    // version before replacing it even if the regular merge pass skipped it.
+    if (remoteTime === undefined) {
+      const { decoded } = await this.downloadRemoteItem('ghost', item, 'ghostComparison')
+      remoteTime = await this.mergeGhost(item, decoded)
+    }
+    return localTime < remoteTime
   }
 
   private async mergeDownloaded(kind: PersonalSyncKind, item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> {
@@ -209,9 +235,7 @@ class PersonalSyncRun {
       emit(.5 * checked++ / candidates.length, `Checking ${label} · ${checked}/${candidates.length}`)
       check()
       if (!value) continue
-      if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
-      const decoded: unknown = JSON.parse(value.content)
-      if (!await this.mergeDownloaded(kind, item, decoded, conflicted)) continue
+      if (!await this.mergeDownloaded(kind, item, value.decoded, conflicted)) continue
       await this.rememberReconciliation(kind, item)
       seen.add(item.id)
       checkpoint()
@@ -232,14 +256,15 @@ class PersonalSyncRun {
     const hash = await personalHash(content)
     check()
     if (kind === 'track' && JSON.stringify(tracks.find(asTrackId(itemKey))) !== content) throw new Error('Local track changed during sync; retry.')
-    if (latest.get(itemKey)?.hash === hash) {
+    const remote = latest.get(itemKey)
+    if (remote && (remote.hash === hash || (kind === 'ghost' && !await this.improvesCloudGhost(remote, value)))) {
       if (pending[kind].delete(itemKey)) checkpoint()
       return undefined
     }
     pending[kind].set(itemKey, hash)
     checkpoint()
     try {
-      const item = await this.uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
+      const item = await this.uploadPersonal(kind, itemKey, content, signal, remote?.hash ?? null)
       return { type: 'saved', hash, item }
     } catch (error) {
       check()

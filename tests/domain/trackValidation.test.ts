@@ -12,6 +12,7 @@ import { validateTrack as validateTrackWithGeometry } from '@/domain/track/track
 import { analyzeTrack as analyzeTrackWithGeometry } from '@/domain/track/trackDiagnostics'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { MAX_ROAD_CONTROL_LENGTH, roadControlLength } from '@/domain/track/roadLength'
+import { createRace } from '@/domain/race/raceFactory'
 import {
   applyEditorCommand,
   createEditorState,
@@ -62,6 +63,35 @@ describe('validateTrack', () => {
     expect(validateTrack({ ...track(closedPoints()), recoveryCheckpoints: [] })).toMatchObject({
       ready: false, code: 'missing-checkpoints',
     })
+  })
+
+  it.each([false, true])('rejects checkpoints that round to the relocated start sample (reversed=%s)', reversed => {
+    const starter = createStarterTrack(asTrackId('checkpoint-validation'), 1)
+    const start = { ratio: 0.5, reversed }
+    const recoveryCheckpoints = [0.5, 0.50001]
+    const candidate = { ...starter, start, recoveryCheckpoints }
+    const { path } = geometry.get(candidate)
+    const options = { playerCar: 'blue', difficulty: 'normal', laps: 1, path, startRatio: start.ratio, reversed } as const
+    expect(createRace({ ...options, recoveryCheckpoints }).timingGates).toEqual([])
+    expect(validateTrackWithGeometry(candidate, path.totalLength, path)).toMatchObject({ ready: false, code: 'missing-checkpoints' })
+    expect(validateTrack(candidate)).toMatchObject({ ready: false, code: 'missing-checkpoints' })
+
+    // Ratio zero is a real checkpoint on a circuit with a relocated start.
+    const distinctCheckpoints = [0, ...recoveryCheckpoints]
+    expect(createRace({ ...options, recoveryCheckpoints: distinctCheckpoints }).timingGates).toEqual([0])
+    expect(validateTrack({ ...candidate, recoveryCheckpoints: distinctCheckpoints }).ready).toBe(true)
+  })
+
+  it('requires an interior checkpoint on safe road for an open stage', () => {
+    const candidate = {
+      ...track([{ x: 0, y: 0, surface: 'street' }, { x: 1500, y: 0, surface: 'street' }]),
+      routeKind: 'point-to-point',
+      terrain: { cellSize: 32, cells: [{ column: 23, row: 0, kind: 'water' }] },
+      start: { ratio: 0.25, reversed: true },
+      recoveryCheckpoints: [0.00001, 0.5, 0.99999],
+    } satisfies Track
+    expect(validateTrack(candidate)).toMatchObject({ ready: false, code: 'missing-checkpoints' })
+    expect(validateTrack({ ...candidate, recoveryCheckpoints: [0.25] }).ready).toBe(true)
   })
 
   it('rejects tracks with fewer than nine points', () => {

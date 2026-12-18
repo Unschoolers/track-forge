@@ -88,10 +88,8 @@ export class TrackSelectionFlow {
   selectTrackForRace(id: TrackId): void {
     const track = OFFICIAL_COURSES.find((entry) => entry.track.id === id)?.track ?? this.library.select(id)
     if (!track) return
-    const validation = validateTrack(
-      track,
-      this.dependencies.geometry.get(track).path.totalLength,
-    )
+    const { path } = this.dependencies.geometry.get(track)
+    const validation = validateTrack(track, path.totalLength, path)
     const overlay = this.state.overlay
     const decision = decideTrackSelection({
       ready: validation.ready,

@@ -5,6 +5,7 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createAvatarPicker } from '@/ui/components/avatarPicker'
 import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
+import { formatPlayerReference, playerReferenceInput } from '@/domain/progression/playerReference'
 
 export function createPlayerNameModal(state: AppSnapshot, submit: (name: string, avatarId?: string | null) => void, close?: () => void, accountId?: string): HTMLElement {
   const editing = state.overlay.type === 'player-name' && state.overlay.returnTo !== undefined
@@ -47,8 +48,8 @@ function appendPlayerId(form: HTMLElement, accountId: string): void {
   id.placeholder = 'Loading…'
   id.addEventListener('focus', () => id.select())
   form.append(label, id)
-  void personalHash(`trackforge:player-reference:v1:${accountId}`).then(hash => {
-    id.value = `TF-${hash.slice(0, 24).toUpperCase()}`
+  void personalHash(playerReferenceInput(accountId)).then(hash => {
+    id.value = formatPlayerReference(hash)
     if (document.activeElement === id) id.select()
   }).catch(() => { id.placeholder = 'Player ID unavailable' })
 }

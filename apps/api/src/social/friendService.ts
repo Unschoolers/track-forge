@@ -11,6 +11,8 @@ import { cosmosPublicContentSafety, creatorSafetyKey } from '../moderation/publi
 import { readProgress } from '../progression/repository.js'
 import { selectCupAvatar } from '../cups/cupLeaderboardAvatars.js'
 import { cosmosTrackMarketplace, TrackMarketplace } from '../marketplace/trackMarketplace.js'
+import { digest } from '../tracks/trackBackup.js'
+import { formatPlayerReference, playerReferenceInput } from '../../../../src/domain/progression/playerReference.js'
 
 const DAY = 86_400_000
 
@@ -112,7 +114,8 @@ async function describe(config: ApiConfig, owner: string, edge: Edge): Promise<F
   const base: Friend = { id: edge.id, name, state: edge.state }
   if (edge.state !== 'accepted') return base
   const [lastActiveDay, avatar] = await Promise.all([activeDay(config, edge.peer), earnedAvatar(config, edge.peer)])
-  return { ...base, ...(lastActiveDay === undefined ? {} : { lastActiveDay }), ...friendAvatarFields(avatar) }
+  const playerReference = formatPlayerReference(digest(playerReferenceInput(edge.peer)))
+  return { ...base, playerReference, ...(lastActiveDay === undefined ? {} : { lastActiveDay }), ...friendAvatarFields(avatar) }
 }
 async function boundedMap<T, R>(items: readonly T[], map: (item: T) => Promise<R>): Promise<R[]> {
   const result: R[] = []

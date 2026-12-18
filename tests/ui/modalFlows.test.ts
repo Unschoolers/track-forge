@@ -697,6 +697,20 @@ it('routes race picker actions to the library callbacks and blocks unfinished or
   expect(nearby.querySelector('[data-action^="delete-"], [data-action^="share-"]')).toBeNull()
 })
 
+it('keeps a circuit with only a start-line checkpoint editable and marks it incomplete for racing', () => {
+  const track = { ...ready, start: { ratio: 0.5, reversed: false }, recoveryCheckpoints: [0.5] }
+  const actions = libraryActions()
+  const geometry = new TrackGeometryService()
+  const library = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [track] }
+  const picker = createTrackLibraryModal(library, actions, geometry)
+  expect(picker.querySelector<HTMLButtonElement>('[data-action="select-race-ready"]')?.disabled).toBe(true)
+  expect(picker.querySelector('#track-status-ready')?.textContent).toContain('INCOMPLETE')
+
+  const workshop = createTrackLibraryModal({ ...library, overlay: { type: 'track-library', purpose: 'edit' } }, actions, geometry)
+  workshop.querySelector<HTMLButtonElement>('[data-action="select-edit-ready"]')?.click()
+  expect(actions.selectForEdit).toHaveBeenCalledExactlyOnceWith(track.id)
+})
+
 it('keeps workshop actions independent and shared originals read-only', () => {
   const shared = { ...ready, id: asTrackId('shared-track'), origin: 'imported' as const }
   const actions = libraryActions({ publish: vi.fn() })

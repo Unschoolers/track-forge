@@ -11,13 +11,17 @@ interface AttentionItem {
 
 function incidentItem(value: unknown): AttentionItem | undefined {
   if (!value || typeof value !== 'object' || !('status' in value) || value.status !== 'available' ||
-      !('groups' in value) || typeof value.groups !== 'number' || !Number.isSafeInteger(value.groups) ||
-      value.groups <= 0 || !('windowLabel' in value) || typeof value.windowLabel !== 'string') return
+      !('groups' in value) || !('windowLabel' in value) || typeof value.windowLabel !== 'string') return
   if (!['24 hours', '7 days', '30 days'].includes(value.windowLabel)) return
-  if ('rewardReconciliationGroups' in value && typeof value.rewardReconciliationGroups === 'number' && value.rewardReconciliationGroups > 0) {
+  const groups = 'uncheckedDegradedGroups' in value ? value.uncheckedDegradedGroups : value.groups
+  if (typeof groups !== 'number' || !Number.isSafeInteger(groups) || groups <= 0) return
+  const rewards = 'uncheckedRewardReconciliationGroups' in value
+    ? value.uncheckedRewardReconciliationGroups
+    : 'rewardReconciliationGroups' in value ? value.rewardReconciliationGroups : 0
+  if (typeof rewards === 'number' && rewards > 0) {
     return { id: 'health', title: 'Review reward request failures', detail: `Observed in ${value.windowLabel}. Reward delivery is unconfirmed.` }
   }
-  return { id: 'health', title: 'Review observed failures', detail: `${value.groups} incident group${value.groups === 1 ? '' : 's'} shown · ${value.windowLabel}` }
+  return { id: 'health', title: 'Review observed failures', detail: `${groups} incident group${groups === 1 ? '' : 's'} shown · ${value.windowLabel}` }
 }
 
 function cupItems(calendar: AdminCupCalendar | undefined): AttentionItem[] {

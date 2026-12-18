@@ -40,10 +40,10 @@ The host and guests remain connected after a race; the results screen stays open
 
 1. The host opens setup with **Next race** or **Select track**. Both routes show the full host settings before the ready lobby. Back returns to results without disconnecting. Cups follow their scheduled tracks.
 2. The host sets laps (1–10 on circuits), day or night, and clear weather, thunderstorm or snowstorm. **Host car & paint** temporarily matches the host's vehicle and paint. **Free choice** restores individual car selection. Neither changes the garage.
-3. **Prepare race** or **Next Cup race** opens the ready lobby for everyone. All devices must support Nearby race protocol 7. The preparation message carries the weather and optional locked car. The lineup supplies the paint.
+3. **Prepare race** or **Next Cup race** opens the ready lobby for everyone. All devices must support Nearby race protocol 8. The preparation message carries the weather and optional locked car. The lineup supplies the paint.
 4. Leaving from the race menu or results requires confirmation. Staying returns to the previous screen. Leaving as host closes the room for everyone.
 
-Every new race run (including **RACE AGAIN** on the same track with unchanged lighting) must recreate the Phaser race scene. The scene's create hook reports readiness again, allowing the host to schedule GO only after all rematch participants are armed. Countdown/pose snapshot updates within a run must not recreate the scene.
+Every new race run (including **RACE AGAIN** on the same track with unchanged lighting) must recreate the Phaser race scene. The scene's create hook reports readiness again, allowing the host to begin the [acknowledged start handshake](lan-multiplayer.md#shared-race-clock-synchronized-start-and-live-ranking-wire-v8) once all rematch participants are armed. Countdown/pose snapshot updates within a run must not recreate the scene.
 
 The first round uses the existing room lock; rematches reuse established peer connections without locking a second time. Each round increments a bounded, validated identifier carried on control messages. Previous-round finishes/ready messages are rejected while preparing or racing again. Existing untagged controls are treated as round zero for compatibility with the first round.
 
