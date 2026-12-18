@@ -1,4 +1,5 @@
 import type { GiftableReward, GiftCatalogPage, GiftReleaseSource } from '../../../../src/domain/progression/gifting.js'
+import { seasonalAvatarReward } from '../../../../src/domain/progression/seasonalQuest.js'
 import { giftCandidates } from '../../../../src/domain/progression/giftCatalog.js'
 import { isWeeklyCupId, PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { activeCupWeek } from '../cups/cupEffectiveSchedule.js'
@@ -36,9 +37,10 @@ function releasePage(start: number): number[] {
 
 function seasonalSources(features: ReturnType<typeof readSeasonalGiftFeatures>, now: number): GiftReleaseSource[] {
   return features.filter(feature => feature.gifting !== 'not-giftable' && feature.definition.endsAt <= now &&
-    isGiftableAvatarId(feature.definition.outfitId)).map(feature => ({
-    kind: 'avatar', id: feature.definition.outfitId, release: feature.id,
-  }))
+    isGiftableAvatarId(feature.definition.outfitId)).map<GiftReleaseSource>(feature => {
+    const { label, rarity } = seasonalAvatarReward(feature.definition)
+    return { kind: 'avatar', id: feature.definition.outfitId, release: feature.id, preview: { label, rarity } }
+  })
 }
 
 export async function readGiftCatalog(config: ApiConfig, now: number, beforeWeek?: number): Promise<GiftCatalogPage> {

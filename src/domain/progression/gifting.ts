@@ -15,7 +15,8 @@ export interface GiftableReward {
 /** Admin-only read model. Candidates are definitions; released sources are independently verified. */
 export type GiftReleaseSource =
   | { readonly kind: 'vehicle-skin' | 'racer-card'; readonly id: string; readonly release: number }
-  | { readonly kind: 'avatar'; readonly id: string; readonly release: string }
+  | { readonly kind: 'avatar'; readonly id: string; readonly release: string;
+    readonly preview?: { readonly label: string; readonly rarity: string } }
 
 export interface GiftCatalogPage {
   readonly candidates: readonly GiftableReward[]

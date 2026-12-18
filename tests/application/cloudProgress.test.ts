@@ -814,12 +814,12 @@ it('loads the server-selected current Cup without a nominal week filter and pres
 
 it('preserves a committed gift receipt when inventory refresh fails', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport, { mode: false, remembered: undefined, httpOptions: { sleep: async () => undefined } })
   await client.signIn()
   const gift = { key: 'a'.repeat(32), status: 'claimed', rewardKind: 'paint-can', color: 'red',
     quantity: 1, issuedAt: 1, expiresAt: 1 + INBOX_RETENTION_MS, claimedAt: 2 }
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ gift })))
-  transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+  transport.mockImplementation(async () => new Response('', { status: 503 }))
   const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   try {
     await expect(client.claimGift(gift.key)).resolves.toEqual({ gift, inventoryRefreshFailed: true })

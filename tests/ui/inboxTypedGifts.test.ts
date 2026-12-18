@@ -33,7 +33,7 @@ it('reveals claimed avatars with their actual rarity and advances to the receipt
   action(root, 'inbox-typed-claim-one').click()
   await vi.waitFor(() => expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary'))
   continueReveal(root)
-  expect(root.textContent).toContain('Winter · Legendary · claimed')
+  expect(root.textContent).toContain('Winter · Legendary · Claimed')
   expect(claim).toHaveBeenCalledOnce()
 })
 
@@ -45,7 +45,7 @@ it('reports already-owned gifts without playing a new reward reveal', async () =
   document.body.append(root)
   await vi.waitFor(() => expect(action(root, 'inbox-typed-claim-one').disabled).toBe(false))
   action(root, 'inbox-typed-claim-one').click()
-  await vi.waitFor(() => expect(root.textContent).toContain('Winter · Legendary · already-owned'))
+  await vi.waitFor(() => expect(root.textContent).toContain('Winter · Legendary · Already owned'))
   expect(root.querySelector('.racer-reveal-card')).toBeNull()
 })
 

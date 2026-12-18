@@ -35,17 +35,25 @@ function paintRewards(gift: GiftView): PaintReward[] {
   })
 }
 
+const GIFT_STATUS_LABEL: Record<GiftView['status'], string> = {
+  issued: 'Ready to claim', claimed: 'Claimed', 'already-owned': 'Already owned', revoked: 'Revoked', expired: 'Expired',
+}
+
 function giftRow(gift: GiftView, claim: (gifts: GiftView[]) => Promise<void>): HTMLElement {
   const row = createUiSurface('article', 'inbox-row inbox-typed-gift-row', 'dense')
   row.append(element('h3', 'inbox-title', giftTitle(gift)), element('p', 'inbox-description', gift.message ?? 'A gift from Track Forge'),
-    element('p', 'inbox-date', gift.status))
+    element('p', 'inbox-date', GIFT_STATUS_LABEL[gift.status]))
   const artwork = giftReceiptArtwork(gift)
   if (artwork) {
     const visual = element('div', 'inbox-gift-visual')
     visual.append(artwork)
     row.prepend(visual)
   }
-  if (gift.status === 'issued') row.append(button('Claim gift', `inbox-typed-claim-${gift.key}`, () => { void claim([gift]) }, 'button button-primary'))
+  if (gift.status === 'issued') {
+    const control = button('Claim gift', `inbox-typed-claim-${gift.key}`, () => { void claim([gift]) }, 'button button-primary')
+    control.setAttribute('aria-label', `Claim ${giftTitle(gift)}`)
+    row.append(control)
+  }
   return row
 }
 
@@ -53,7 +61,7 @@ function renderGiftReceipts(reveal: HTMLElement, receipts: GiftView[], dismiss: 
   const outfits = receipts.filter(gift => gift.status === 'claimed' &&
     (gift.rewardKind === 'avatar' || gift.rewardKind === 'racer-card'))
   const rewards = receipts.flatMap(paintRewards)
-  const summary = element('p', 'inbox-description', receipts.map(gift => `${giftTitle(gift)} · ${gift.status}`).join(' / '))
+  const summary = element('p', 'inbox-description', receipts.map(gift => `${giftTitle(gift)} · ${GIFT_STATUS_LABEL[gift.status]}`).join(' / '))
   let index = 0
   function next(): void {
     reveal.replaceChildren()

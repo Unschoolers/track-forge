@@ -12,9 +12,16 @@ import { createGiftCommand, giftOptions, type GiftOption } from './giftSelection
 export type GiftRequest = (route: string, body?: Record<string, unknown>) => Promise<unknown>
 export interface GiftRecipient { mode: 'name' | 'id'; value: string; token: string }
 
+function avatarPreview(option: GiftOption): { label: string; rarity: RacerCardRarity } | undefined {
+  const preview = option.source?.kind === 'avatar' ? option.source.preview : undefined
+  const rarity = RACER_CARD_RARITIES.find(candidate => candidate === preview?.rarity)
+  return preview && typeof preview.label === 'string' && rarity ? { label: preview.label, rarity } : undefined
+}
+
 function label(option: GiftOption): string {
   const { kind, id } = option.candidate
-  const title = rewardName(kind, id)
+  const preview = avatarPreview(option)
+  const title = preview ? `Avatar · ${preview.label} · ${preview.rarity}` : rewardName(kind, id)
   return [title, option.source ? `Release ${option.source.release}` : undefined].filter(value => value !== undefined).join(' · ')
 }
 
@@ -76,7 +83,9 @@ function createGiftFields() {
   const review = element('p', 'admin-muted')
   review.setAttribute('aria-live', 'polite')
   const history = element('div', 'admin-list')
-  return { status, search, select, quantity, message, review, history, preview }
+  const historyStatus = element('p', 'admin-status')
+  historyStatus.setAttribute('role', 'status')
+  return { status, search, select, quantity, message, review, history, preview, historyStatus }
 }
 
 interface GiftHistoryContext {
@@ -87,6 +96,8 @@ interface GiftHistoryContext {
   blocked: () => boolean
   run: (action: () => Promise<void>) => Promise<void>
   history: HTMLElement
+  historyStatus: HTMLElement
+  status: HTMLElement
   loadHistory: (cursor?: string) => Promise<void>
 }
 
@@ -99,7 +110,8 @@ async function readGiftHistory(context: GiftHistoryContext, cursor?: string): Pr
   history.querySelector('[data-action="admin-gift-more"]')?.remove()
   for (const gift of result.items) {
     const row = createUiSurface('article', 'admin-case admin-gift-history-row', 'dense')
-    row.append(element('strong', '', `${historyLabel(gift)} · ${gift.status}`), element('p', '', gift.message ?? ''), element('p', 'admin-muted', new Date(gift.issuedAt).toLocaleString()))
+    const title = element('strong', '', `${historyLabel(gift)} · ${gift.status}`)
+    row.append(title, element('p', '', gift.message ?? ''), element('p', 'admin-muted', new Date(gift.issuedAt).toLocaleString()))
     const artwork = giftReceiptArtwork(gift)
     if (artwork) row.prepend(artwork)
     if (gift.status === 'issued') row.append(button('Revoke gift', 'admin-gift-revoke', () => {
@@ -107,8 +119,12 @@ async function readGiftHistory(context: GiftHistoryContext, cursor?: string): Pr
       void run(async () => {
         const response = await request('gifts', { recipient, action: 'revoke', key: gift.key }) as { gift?: unknown }
         if (!valid()) return
-        if (decodeGiftView(response.gift)?.status !== 'revoked') throw new Error('Revocation not confirmed.')
-        await readGiftHistory(context)
+        const revoked = decodeGiftView(response.gift)
+        if (revoked?.status !== 'revoked' || revoked.key !== gift.key) throw new Error('Revocation not confirmed.')
+        title.textContent = `${historyLabel(revoked)} · revoked`
+        row.querySelector('[data-action="admin-gift-revoke"]')?.remove()
+        context.status.textContent = 'Gift revoked.'
+        await refreshGiftHistory(context)
       })
     }, 'tf-menu-action button-danger'))
     history.append(row)
@@ -117,10 +133,18 @@ async function readGiftHistory(context: GiftHistoryContext, cursor?: string): Pr
   if (next) history.append(button('More gifts', 'admin-gift-more', () => { if (!blocked()) void loadHistory(next) }, 'tf-menu-action'))
 }
 
+async function refreshGiftHistory(context: GiftHistoryContext, cursor?: string): Promise<void> {
+  context.historyStatus.textContent = ''
+  try { await readGiftHistory(context, cursor) }
+  catch (error) {
+    if (context.valid()) context.historyStatus.textContent = `History refresh failed · ${error instanceof Error ? error.message : 'Request failed.'}`
+  }
+}
+
 function syncGiftPreview(preview: HTMLElement, quantity: HTMLInputElement, option: GiftOption | undefined): void {
   const kind = option?.candidate.kind
   quantity.hidden = kind !== 'paint-can' && kind !== 'random-spray-can'
-  const artwork = option ? giftArtwork(option.candidate.kind, option.candidate.id, cardRarity(option.candidate.id)) : undefined
+  const artwork = option ? giftArtwork(option.candidate.kind, option.candidate.id, avatarPreview(option)?.rarity ?? cardRarity(option.candidate.id)) : undefined
   preview.replaceChildren(...(artwork ? [artwork] : []))
 }
 
@@ -153,6 +177,10 @@ function availableGiftOption(select: HTMLSelectElement, options: GiftOption[], o
   return option && !giftAlreadyOwned(option, ownership) ? option : undefined
 }
 
+function canCancelGiftReview(uncertain: boolean): boolean {
+  return !uncertain || window.confirm('The send may have succeeded. Retry the same gift to verify it. Canceling and sending again could duplicate it. Cancel review?')
+}
+
 function giftActionLabel(pending: GiftIssueCommand | undefined, option: GiftOption | undefined, retry: boolean): string {
   if (!option) return 'Review gift'
   if (!pending) return `Review ${label(option)}`
@@ -179,6 +207,7 @@ interface GiftComposerControls {
   refresh: HTMLButtonElement
   status: HTMLElement
   history: HTMLElement
+  historyStatus: HTMLElement
 }
 
 function mountGiftComposer(root: HTMLElement, name: string, fields: GiftComposerControls): void {
@@ -188,7 +217,7 @@ function mountGiftComposer(root: HTMLElement, name: string, fields: GiftComposer
     fields.load, fields.search, fields.select, fields.preview, fields.quantity, fields.message, fields.review,
     fields.send, fields.cancel, fields.older, fields.status)
   const history = createUiSurface('section', 'admin-list', 'dense')
-  history.append(element('h4', '', 'Gift history'), fields.refresh, fields.history)
+  history.append(element('h4', '', 'Gift history'), fields.refresh, fields.historyStatus, fields.history)
   root.append(element('h3', '', `Send gift to ${name}`), composer, history)
 }
 
@@ -256,7 +285,7 @@ function createGiftRunner(isBusy: () => boolean, setBusy: (value: boolean) => vo
 
 export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipient, name: string, current: () => boolean, ownership?: GiftOwnership): HTMLElement {
   const root = createUiSurface('section', 'admin-case')
-  const { status, search, select, quantity, message, review, history, preview } = createGiftFields()
+  const { status, search, select, quantity, message, review, history, preview, historyStatus } = createGiftFields()
   let options: GiftOption[] = []
   let nextWeek: number | undefined
   let pending: GiftIssueCommand | undefined
@@ -267,12 +296,12 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
   const { load, send, cancel, older, refresh } = createGiftActions({
     load: () => { if (!pending) void loadCatalog() },
     submit: () => void submit(),
-    cancel: () => { pending = undefined; sync() },
+    cancel: () => { if (canCancelGiftReview(retry)) { pending = undefined; retry = false; sync() } },
     older: () => void loadCatalog(nextWeek),
     history: () => void loadHistory(),
   })
   const selected = () => availableGiftOption(select, options, ownership)
-  const controls = { load, search, select, preview, quantity, message, review, send, cancel, older, refresh, status, history }
+  const controls = { load, search, select, preview, quantity, message, review, send, cancel, older, refresh, status, history, historyStatus }
   function sync(): void {
     syncGiftControls(controls, { busy, pending, nextWeek, catalogState, retry, name, option: selected() })
   }
@@ -321,11 +350,12 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
       const gift = decodeGiftView(result.gift)
       if (!gift || gift.key !== pending?.key) throw new Error('Gift receipt could not be verified. Retry the same request.')
       pending = undefined
+      select.value = ''
       status.textContent = `Gift saved · ${gift.status}`
       await readHistory()
     })
   }
-  const readHistory = (cursor?: string): Promise<void> => readGiftHistory({ request, recipient, name, valid, blocked: () => busy || Boolean(pending), run, history, loadHistory }, cursor)
+  const readHistory = (cursor?: string): Promise<void> => refreshGiftHistory({ request, recipient, name, valid, blocked: () => busy || Boolean(pending), run, history, historyStatus, status, loadHistory }, cursor)
   async function loadHistory(cursor?: string): Promise<void> { await run(() => readHistory(cursor)) }
   search.addEventListener('input', filter)
   select.addEventListener('change', sync)

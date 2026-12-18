@@ -34,7 +34,7 @@ beforeEach(() => {
 it('lists registered definitions and only authoritative released Cup and avatar sources in bounded pages', async () => {
   const page = await readGiftCatalog(config, now)
   expect(page.candidates).toContainEqual({ kind: 'reaction', id: 'seriously', availability: 'available' })
-  expect(page.released).toEqual([{ kind: 'avatar', id: 'red:winter', release: 'winter' }])
+  expect(page.released).toEqual([{ kind: 'avatar', id: 'red:winter', release: 'winter', preview: { label: 'Winter', rarity: 'Rare' } }])
   expect(page.nextWeek).toBe(first + 7)
   expect(requireReleasedGiftCup).toHaveBeenCalledTimes(4)
   const older = await readGiftCatalog(config, now, page.nextWeek)
@@ -47,4 +47,15 @@ it('does not hide unexpected release-read failure or accept future cursors', asy
   await expect(readGiftCatalog(config, now, current + 7)).rejects.toMatchObject({ status: 400 })
   vi.mocked(requireReleasedGiftCup).mockRejectedValue(new Error('Storage failure'))
   await expect(readGiftCatalog(config, now)).rejects.toThrow('Storage failure')
+})
+
+it('derives avatar previews from ended server definitions and defaults legacy rarity', async () => {
+  vi.mocked(readSeasonalGiftFeatures).mockReturnValue(decodeSeasonalQuestFeatures([
+    { id: 'legacy', title: 'Legacy event', startsAt: now - eventDurationMs, endsAt: now, activity: 'win', target: 2, outfitId: 'red:legacy' },
+    { id: 'future', title: 'Future event', startsAt: now, endsAt: now + eventDurationMs, activity: 'win', target: 2, outfitId: 'red:future', rarity: 'Legendary' },
+  ]))
+  const page = await readGiftCatalog(config, now)
+  expect(page.released).toContainEqual({ kind: 'avatar', id: 'red:legacy', release: 'legacy',
+    preview: { label: 'Legacy event', rarity: 'Common' } })
+  expect(page.released.some(source => source.id === 'red:future')).toBe(false)
 })
