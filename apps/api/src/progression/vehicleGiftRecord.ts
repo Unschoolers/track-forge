@@ -57,14 +57,14 @@ function validClaim(row: StoredVehicleGift): boolean {
 }
 export function validateVehicleGift(row: StoredVehicleGift, userId: string, key: string): StoredVehicleGift {
   if (row.id !== vehicleGiftId(key) || row.key !== key || row.userId !== userId ||
-      row.kind !== 'vehicle-gift' || row.schemaVersion !== 1 || row.ttl !== -1 || !row._etag ||
-      !isSkinId(row.skinId) || !isWeeklyCupId(row.releaseWeek) || !revisionPattern.test(row.releaseRevision) ||
+      row.kind !== 'vehicle-gift' || row.schemaVersion !== 1 || row.ttl !== -1 || typeof row._etag !== 'string' || !row._etag ||
+      !isSkinId(row.skinId) || !isWeeklyCupId(row.releaseWeek) || typeof row.releaseRevision !== 'string' || !revisionPattern.test(row.releaseRevision) ||
       !validTime(row.issuedAt) || row.expiresAt !== row.issuedAt + INBOX_RETENTION_MS || !validClaim(row))
     throw new Error('Invalid stored vehicle gift.')
   return row
 }
 export function createVehicleGift(userId: string, request: VehicleGiftRequest, releaseRevision: string, now: number): VehicleGiftRecord {
-  if (!validTime(now) || !revisionPattern.test(releaseRevision)) throw new Error('Invalid gift release evidence.')
+  if (!validTime(now) || !validTime(now + INBOX_RETENTION_MS) || !revisionPattern.test(releaseRevision)) throw new Error('Invalid gift release evidence.')
   return { id: vehicleGiftId(request.key), userId, kind: 'vehicle-gift', schemaVersion: 1, ttl: -1,
     ...request, releaseRevision, issuedAt: now, expiresAt: now + INBOX_RETENTION_MS, status: 'issued' }
 }
