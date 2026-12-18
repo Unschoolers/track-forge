@@ -10,13 +10,15 @@ import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_ST
 import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, VEHICLE_SKIN_SLOTS, equippedVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { getVehicleBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
-import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { getCarPaint, paintEffectTier, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
 import { equippedAvatar } from '@/domain/progression/outfits'
 import { createRewardHistory } from '@/ui/components/rewardHistory'
 import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { createPaintCollection } from '@/ui/components/paintCollection'
+import { createRaceIcon } from '@/ui/components/raceIcon'
+import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
 import { element, button, createUiSurface } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -112,6 +114,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const update = () => updateGarage(context)
   const setTab = (tab: GarageTab) => setGarageTab(context, tab)
   const view = createGarageView(frame, state, actions, { initialCar, tuneOnly: mode.tuneOnly, notice }, {
+    openHistory: () => openGarageHistory(context, 'paint'),
     selectCar: car => { state.selected = car; update() },
     tune: (attribute, delta) => {
       const { draft, selected } = state
@@ -156,6 +159,7 @@ function createGarageCarTabs(initialCar: CarId, tuneOnly: boolean, selectCar: (c
 
 function createGarageView(frame: GarageFrame, state: GarageState, actions: GarageActions,
   { initialCar, tuneOnly, notice }: { initialCar: CarId; tuneOnly: boolean; notice: string | null }, callbacks: {
+    openHistory: () => void
     selectCar: (car: CarId) => void
     tune: Parameters<typeof createGarageTuningPanel>[0]
     setTab: (tab: GarageTab) => void
@@ -164,9 +168,17 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   const hero = createUiSurface('section', 'garage-hero', 'artwork')
   const art = element('div', 'garage-art-slot')
   const title = element('h3', 'garage-car-name')
-  const role = element('p', 'garage-car-role')
-  const description = element('p', 'garage-car-description')
-  hero.append(art, title, role, description)
+  const cycle = (delta: number) => {
+    const index = (CAR_IDS.indexOf(state.selected) + delta + CAR_IDS.length) % CAR_IDS.length
+    const next = CAR_IDS[index]
+    if (next) callbacks.selectCar(next)
+  }
+  const previous = createMenuAction('‹', 'garage-previous', () => cycle(-1))
+  const next = createMenuAction('›', 'garage-next', () => cycle(1))
+  previous.setAttribute('aria-label', 'Previous car')
+  next.setAttribute('aria-label', 'Next car')
+  title.setAttribute('aria-live', 'polite')
+  hero.append(previous, title, next, art)
   const tuning = createGarageTuningPanel(callbacks.tune)
   const panel = tuning.element
   const modeTabs = element('nav', 'garage-mode-tabs')
@@ -186,7 +198,15 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   if (actions.reactions) { modeTabs.append(reactionTab); modeTabs.classList.add('garage-mode-tabs--reactions') }
   const reactionSection = element('div', 'garage-reaction-section')
   reactionSection.hidden = true
-  frame.header.append(modeTabs)
+  const tools = element('nav', 'garage-appearance-tools')
+  tools.setAttribute('aria-label', 'Paint inventory and history')
+  collectionTab.setAttribute('aria-label', 'My paints')
+  collectionTab.replaceChildren(createSprayCanIcon())
+  const historyButton = createMenuAction('', 'garage-appearance-history', () => callbacks.openHistory())
+  historyButton.setAttribute('aria-label', 'Reward history')
+  historyButton.append(createRaceIcon('completed', 'garage-history-icon'))
+  tools.append(collectionTab, historyButton)
+  frame.header.append(tools, modeTabs)
   const collectionPanel = createUiSurface('section', 'garage-collection-panel', 'dense')
   const paintPanel = createUiSurface('section', 'garage-paint-panel')
   paintPanel.setAttribute('aria-label', 'Car paint')
@@ -204,7 +224,7 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   const workspace = createUiSurface('div', 'garage-workspace', 'dense')
   workspace.append(tabs, layout)
   frame.body.append(error, workspace, collectionPanel, reactionSection)
-  return { tabs, choices, choiceStates, hero, art, title, role, description, tuning, panel, modeTabs, performanceTab, paintTab,
+  return { tools, historyButton, tabs, choices, choiceStates, hero, art, title, tuning, panel, modeTabs, performanceTab, paintTab,
     collectionTab, outfitTab, reactionTab, reactionSection, collectionPanel, paintPanel, paintContent, outfitPanel, layout, error, workspace }
 }
 
@@ -283,11 +303,23 @@ function openGarageHistory(context: GarageContext, from: GarageState['historyRet
   context.setTab('history')
 }
 
+function garageGlow(state: GarageState): PaintColor | undefined {
+  const paint = getCarPaint(state.paintSnapshot?.ledger.paintGarage, state.selected).equipped
+  if (paint === 'factory' || !paintEffectTier(state.selected, paint) || equippedVehicleSkin(state.paintSnapshot, state.selected)) return undefined
+  return state.neonColor ?? paint
+}
+
 function appendGarageNeonChoices(context: GarageContext): void {
   const { state, actions, view: { paintContent }, footer: { status } } = context
+  const glow = garageGlow(state)
+  const { art } = context.view
+  if (glow) art.style.setProperty('--underglow', PAINT_COLORS[glow].swatch)
+  else art.style.removeProperty('--underglow')
   if (actions.neon) {
     const heading = element('strong', 'garage-neon-heading', 'Neon color')
-    const hint = element('p', 'garage-neon-hint', 'Rare & super rare · Saved automatically')
+    const locked = equippedVehicleSkin(state.paintSnapshot, state.selected) ? 'Restore stock body to use paint effects' : 'Equip Rare or Super rare paint'
+    const selected = state.neonColor ? PAINT_COLORS[state.neonColor].label : 'Auto'
+    const hint = element('p', 'garage-neon-hint', glow ? selected : locked)
     const grid = element('div', 'garage-neon-grid')
     grid.setAttribute('role', 'group')
     grid.setAttribute('aria-label', 'Neon color')
@@ -301,6 +333,7 @@ function appendGarageNeonChoices(context: GarageContext): void {
         status.textContent = 'Neon saved'
       })
       choice.setAttribute('aria-label', `${name} neon`)
+      choice.disabled = !glow
       choice.classList.add('garage-neon-choice')
       choice.setAttribute('aria-pressed', String(color === state.neonColor))
       choice.style.setProperty('--neon-color', color ? PAINT_COLORS[color].swatch : '#d3e3f1')
@@ -313,16 +346,16 @@ function appendGarageNeonChoices(context: GarageContext): void {
 }
 
 
-function prependGarageVehicleSkin(context: GarageContext): void {
+function appendGarageVehicleSkin(context: GarageContext): void {
   const { state, actions, view: { paintContent } } = context
   const id = state.selected === 'yellow' ? VINTAGE_SKIN_ID : state.selected === 'green' ? MONSTER_TRUCK_SKIN_ID : undefined
   if (id) {
     const { field, stockId } = VEHICLE_SKIN_SLOTS[id]
     const skin = state.paintSnapshot?.[field]
-    if (id === MONSTER_TRUCK_SKIN_ID && !skin) return
+    if (!skin) return
     const section = element('div', 'garage-paint-choices garage-skin-section')
     const heading = element('div', 'garage-paint-heading')
-    heading.append(element('strong', undefined, 'Vehicle skins'), element('span', 'garage-paint-wallet', id === VINTAGE_SKIN_ID ? 'Vintage Cup exclusive' : 'Legendary'))
+    heading.append(element('strong', undefined, 'Body skin'), element('span', 'garage-paint-wallet', id === VINTAGE_SKIN_ID ? 'Vintage Cup exclusive' : 'Legendary'))
     const image = element('img', 'garage-skin-preview')
     image.src = SEASONAL_VEHICLE_ART[id].url
     image.alt = ''
@@ -331,26 +364,24 @@ function prependGarageVehicleSkin(context: GarageContext): void {
     control.classList.add('garage-skin-choice')
     control.setAttribute('aria-pressed', String(skin === 'equipped'))
     control.append(image, element('strong', undefined, VEHICLE_SKINS[id].label),
-      element('span', 'garage-skin-state', skin === 'equipped' ? 'Equipped · Tap to restore stock' : skin === 'owned' ? 'Equip' : 'Locked · Vintage Cup top 3'))
-    control.disabled = !skin || !actions.outfit || Boolean(state.paintSnapshot?.readOnly || state.paintSnapshot?.unavailable)
+      element('span', 'garage-skin-state', skin === 'equipped' ? 'Equipped · Tap to restore stock' : 'Equip'))
+    control.disabled = !actions.outfit || Boolean(state.paintSnapshot?.readOnly || state.paintSnapshot?.unavailable)
     const grid = element('div', 'garage-paint-grid')
     grid.append(control)
     section.append(heading, grid)
-    paintContent.prepend(section)
+    paintContent.append(section)
   }
 }
 
 
 function updateGaragePaintPanel(context: GarageContext): void {
-  const { state, actions, view: { paintContent, collectionTab, paintTab } } = context
+  const { state, actions, view: { paintContent, paintTab } } = context
   const focused = document.activeElement
   const action = focused instanceof HTMLElement && paintContent.contains(focused) ? focused.dataset.action : undefined
-  const historyAction = actions.history && state.paintSnapshot && !state.paintSnapshot.unavailable
-    ? createMenuAction('Reward history', 'garage-appearance-history', () => openGarageHistory(context, 'paint')) : undefined
-  historyAction?.setAttribute('aria-label', 'Reward history')
-  paintContent.replaceChildren(createGaragePaintPanel(state.selected, state.paintSnapshot, actions.paint, collectionTab, historyAction))
+  context.view.historyButton.hidden = !actions.history || !state.paintSnapshot || Boolean(state.paintSnapshot.unavailable)
+  paintContent.replaceChildren(createGaragePaintPanel(state.selected, state.paintSnapshot, actions.paint))
   appendGarageNeonChoices(context)
-  prependGarageVehicleSkin(context)
+  appendGarageVehicleSkin(context)
   if (action) {
     const replacement = [...paintContent.querySelectorAll<HTMLButtonElement>('button')].find(control => control.dataset.action === action)
     if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true })
@@ -437,7 +468,7 @@ function updateGarageCollection(context: GarageContext): void {
   collectionTab.setAttribute('aria-pressed', String(isPaintSubpage(state.activeTab)))
   collectionTab.disabled = !state.paintSnapshot || Boolean(state.paintSnapshot.unavailable)
   workspace.hidden = layout.hidden = isPaintSubpage(state.activeTab) || state.activeTab === 'reactions'
-  tabs.hidden = mode.tuneOnly || workspace.hidden
+  tabs.hidden = mode.tuneOnly || workspace.hidden || state.activeTab === 'paint'
   collectionPanel.hidden = !isPaintSubpage(state.activeTab)
   if (state.activeTab === 'collection' && state.paintSnapshot) {
     collectionPanel.replaceChildren(state.paintSnapshot.unavailable
@@ -493,7 +524,7 @@ function footerStatus(edits: number, tab: GarageTab, snapshot: QuestSnapshot | u
 
 
 function updateGarageArtwork(context: GarageContext): void {
-  const { state, frame, remaining, changed, view: { hero, art, title, role, description, choices, choiceStates } } = context
+  const { state, frame, remaining, changed, view: { hero, art, title, choices, choiceStates } } = context
   const spec = CAR_SPECS[state.selected]
   const equipped = getCarPaint(state.paintSnapshot?.ledger.paintGarage, state.selected).equipped
   const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
@@ -505,8 +536,6 @@ function updateGarageArtwork(context: GarageContext): void {
   if (state.activeTab === 'paint') state.artKey = key
   else state.artKey = ''
   title.textContent = skin ? VEHICLE_SKINS[skin].label : spec.name
-  role.textContent = spec.role
-  description.textContent = spec.description
   updateCarChoices(choices, choiceStates, state.selected, remaining, changed)
 }
 
@@ -574,6 +603,7 @@ function updateGarage(context: GarageContext): void {
   paintPanel.hidden = state.activeTab !== 'paint'
   updateGarageFooter(context, edits)
   modeTabs.hidden = mode.tuneOnly || !confirmation.hidden
+  context.view.tools.hidden = hero.hidden || !confirmation.hidden
   if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = reactionSection.hidden = true; frame.footer.hidden = true }
   else frame.footer.hidden = false
   if (state.activeTab === 'paint') updateGaragePaintPanel(context)

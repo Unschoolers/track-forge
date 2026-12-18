@@ -2,7 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
-import { createPaintInventory } from '@/domain/progression/carPaint'
+import { createPaintInventory, PAINT_COLORS } from '@/domain/progression/carPaint'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { awardOutfit } from '@/domain/progression/racerCards'
@@ -113,9 +113,29 @@ describe('garage modal', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
+  it('gates neon on the equipped finish and restores saved glow when cycling back', () => {
+    const neon = vi.fn(() => true)
+    const ledger = { ...newQuestLedger(0), paintGarage: { red: { owned: ['gold' as const], equipped: 'gold' as const } } }
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, { initialPaint: { ledger, error: null } })
+    const control = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+    const glow = () => requireFixture(modal.querySelector<HTMLElement>('.garage-art-slot')).style.getPropertyValue('--underglow')
+    control('garage-paint-tab').click()
+    expect(control('garage-neon-lime').disabled).toBe(true)
+    control('garage-neon-lime').click()
+    expect(neon).not.toHaveBeenCalled()
+    control('garage-next').click()
+    expect(glow()).toBe(PAINT_COLORS.gold.swatch)
+    control('garage-neon-lime').click()
+    expect(glow()).toBe(PAINT_COLORS.lime.swatch)
+    control('garage-previous').click()
+    expect(glow()).toBe('')
+    control('garage-next').click()
+    expect(glow()).toBe(PAINT_COLORS.lime.swatch)
+  })
+
   it('saves neon immediately without a Done button', () => {
     const neon = vi.fn(() => true)
-    const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
+    const ledger = { ...newQuestLedger(0), paintGarage: { blue: { owned: ['violet' as const], equipped: 'violet' as const } } }
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, { notice: null, initialPaint: { ledger, error: null } })
     const control = (name: string) => {
       const button = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
@@ -131,7 +151,7 @@ describe('garage modal', () => {
 
   it('keeps the garage open when saving a neon color fails', () => {
     const close = vi.fn()
-    const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
+    const ledger = { ...newQuestLedger(0), paintGarage: { blue: { owned: ['violet' as const], equipped: 'violet' as const } } }
     const modal = createGarageModal(undefined, 'blue', { close, save: vi.fn(), paint: vi.fn(), neon: () => false }, { notice: null, initialPaint: { ledger, error: null } })
     const click = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
     click('garage-paint-tab')
@@ -189,7 +209,7 @@ describe('garage modal', () => {
     expect(control('paint-blue-violet').textContent).toContain('Rare · 9%')
     expect(control('paint-blue-violet').textContent).toContain('100/30 cans')
     expect(Array.from(modal.querySelectorAll('.garage-mode-tabs button'), item => item.textContent)).toEqual(['Tune', 'Appearance', 'Racers'])
-    expect(control('garage-collection-tab').closest('.garage-paint-panel')).not.toBeNull()
+    expect(control('garage-collection-tab').closest('.modal-header')).not.toBeNull()
     control('garage-collection-tab').click()
     expect(control('garage-paint-tab').getAttribute('aria-pressed')).toBe('true')
     const collection = modal.querySelector<HTMLElement>('.garage-collection-panel')
@@ -413,17 +433,16 @@ it('automatically flips an earned card after mounting, without acknowledging it 
 })
 
 
-it('shows the locked Vintage body only for Yellow and equips it after cloud ownership arrives', () => {
+it('hides Vintage until cloud ownership arrives and only offers it on Yellow', () => {
   const outfit = vi.fn()
   const snapshot = { ledger: newQuestLedger(0), error: null, source: 'cloud' as const }
   const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn(), outfit, paint: vi.fn() }, { notice: null, initialPaint: snapshot })
   const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
   control('garage-paint-tab').click()
-  expect(control('garage-vintage-skin').disabled).toBe(true)
-  expect(control('garage-vintage-skin').textContent).toContain('Locked · Vintage Cup top 3')
+  expect(modal.querySelector('.garage-skin-section')).toBeNull()
+  refreshGarageModal(modal, { ...snapshot, vintageSkin: 'owned' }, null)
   expect(control('garage-vintage-skin').querySelector('.garage-skin-preview')).not.toBeNull()
   expect(control('garage-vintage-skin').querySelector('.garage-car-art')).toBeNull()
-  refreshGarageModal(modal, { ...snapshot, vintageSkin: 'owned' }, null)
   expect(control('garage-vintage-skin').disabled).toBe(false)
   expect(control('garage-vintage-skin').textContent).toContain('Equip')
   control('garage-vintage-skin').click()
@@ -467,7 +486,7 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
   }
   control('garage-paint-tab').click()
   const silver = control('paint-blue-silver')
-  expect(modal.querySelector('.garage-paint-equipped')?.textContent).toBe('Equipped · Silver')
+  expect(modal.querySelector('.garage-paint-equipped')?.textContent).toBe('Silver · Super rare')
   expect(silver.dataset.paintState).toBe('equipped')
   expect(silver.getAttribute('aria-pressed')).toBe('true')
   expect(silver.querySelector('progress')).toBeNull()

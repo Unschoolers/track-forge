@@ -1,20 +1,14 @@
 import type Phaser from 'phaser'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import type { CarId } from '@/domain/model'
-import { PAINT_COLORS, paintRarity, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, paintEffectTier, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { MONSTER_TRUCK_SKIN_ID, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkinId'
 import { cloudOpacity } from './cloudParticleArt'
 import { particleTexture } from './nativeRaceParticles'
 import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
-export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitter' | undefined {
-  if (paint === 'factory') return undefined
-  const rarity = paintRarity(car, paint)
-  if (rarity === 'Super rare') return 'glitter'
-  if (rarity === 'Rare') return 'neon'
-  return undefined
-}
+export { paintEffectTier } from '@/domain/progression/carPaint'
 
 const STAR_KEY = 'trackforge-paint-gold-star-v2'
 // Source artwork faces +X; outlets sit in the side gaps between the tires.
