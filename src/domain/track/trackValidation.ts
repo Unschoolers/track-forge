@@ -51,7 +51,7 @@ function validTrackData(track: Track): boolean {
 }
 
 /** Validate authored controls before expanding them into sampled road geometry. */
-export function validateTrackLayout(track: Track): TrackValidationResult | undefined {
+function validateTrackLayout(track: Track): TrackValidationResult | undefined {
   if (!validTrackData(track)) {
     return {
       ready: false,

@@ -3,7 +3,7 @@ import { asTrackId, type Track, type TrackPoint } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack, TRACK_EXPORT_FORMAT } from '@/domain/track/trackCodec'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
-import { validateTrack, validateTrackLayout } from '@/domain/track/trackValidation'
+import { validateTrack } from '@/domain/track/trackValidation'
 
 export const SCENARIO_IDS = ['starter', 'hairpin', 'bridge'] as const
 
@@ -17,8 +17,10 @@ export function authoredCheckpointsForPath(path: RoadPath): readonly number[] {
 export function prepareLanePath(track: Track): RoadPath {
 	if (track.points.length > 2000)
 		throw new Error(`${track.name}: QA control-point budget exceeded (2000)`)
-	const preliminary = validateTrackLayout(track)
-	if (preliminary)
+	// Matched physics runs this harness against both engines. Zero length stops
+	// validation after authored controls, before expanding any road samples.
+	const preliminary = validateTrack(track, 0)
+	if (preliminary.code !== 'too-short')
 		throw new Error(`${track.name}: ${preliminary.code}: ${preliminary.message}`)
 	const controls = track.points.slice(0, -1)
 	let estimatedSamples = 0
