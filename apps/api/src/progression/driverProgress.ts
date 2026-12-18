@@ -11,6 +11,9 @@ export const DRIVER_SESSION_MS = 30 * 60_000
 export const MAX_RECENT_RECEIPTS = MAX_HISTORY_RACES
 export const DRIVER_XP_HOURLY_LIMIT = 2000
 const HOUR_MS = 3600_000
+const MAX_DRIVER_SESSION_MS = 8 * HOUR_MS
+const DRIVER_SESSION_DURATION_FACTOR = 5
+const DRIVER_SESSION_GRACE_MS = 5 * 60_000
 
 interface DriverXpRateEntry { readonly at: number; readonly xp: number }
 
@@ -100,7 +103,10 @@ export function issueDriverRace(progress: DriverProgress, setup: DriverRaceSetup
   if (!setup.masteryEligible) throw new HttpError(HTTP_STATUS.badRequest, 'Course is not eligible for Career XP.')
   if (!validDriverCourse(setup.course)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid course identity.')
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid race authorization time.')
-  return { ...preserveLegacyReactions(progress), active: { ...setup, id: randomUUID(), issuedAt: now, expiresAt: now + DRIVER_SESSION_MS } }
+  // Allow slower driving plus countdown and submission time on longer races.
+  const durationMs = (setup.minimumElapsedMs ?? 0) * DRIVER_SESSION_DURATION_FACTOR + DRIVER_SESSION_GRACE_MS
+  const lifetimeMs = Math.min(MAX_DRIVER_SESSION_MS, Math.max(DRIVER_SESSION_MS, durationMs))
+  return { ...preserveLegacyReactions(progress), active: { ...setup, id: randomUUID(), issuedAt: now, expiresAt: now + lifetimeMs } }
 }
 
 /** Read-only receipt lookup for reconciliation. It cannot create XP. */
