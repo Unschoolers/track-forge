@@ -34,6 +34,7 @@ async function calendarSlot(config: ApiConfig, week: number, current: number, ad
   if (manifest) {
     const configuration = await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
       revision: manifest.revision, snapshot: manifest.snapshot,
+      ...(manifest.rewardOverride === undefined ? {} : { rewardOverride: manifest.rewardOverride }),
       ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
     const activeLocked = week === current && (usesCupPartition(week) || await isAdvancedSelection(config, week))
     const admission = activeLocked && manifest.admission === 'open' ? 'locked' : manifest.admission
