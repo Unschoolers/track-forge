@@ -516,7 +516,6 @@ function showInboxChallenge(context: InboxContext, message: InboxMessage, event:
   }
   const reveal = createInboxChallengeReveal(event, {
     ...(access.openChallenge ? { race: () => { void raceInboxChallenge(context, message.id, event.revision, signal) } } : {}),
-    back: dismiss,
   }, signal)
   state.reveal = reveal.element
   state.dismissChallenge = dismiss

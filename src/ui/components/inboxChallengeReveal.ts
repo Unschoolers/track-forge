@@ -1,10 +1,11 @@
+import { createRacerPortrait } from './racerPortrait'
 import type { InboxEvent } from '@/domain/progression/inbox'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createRaceReaction } from './raceReaction'
 
 type ChallengeEvent = Extract<InboxEvent, { kind: 'track-challenge' }>
-type RevealActions = { race?: () => void; back: () => void }
+type RevealActions = { race?: () => void }
 
 const ENVELOPE_OPEN_MS = 500
 const REACTION_REVEAL_MS = 1650
@@ -48,6 +49,20 @@ function settleReaction(frame: HTMLElement, previous: DOMRect): void {
   ], { duration: REACTION_SETTLE_MS, easing: 'cubic-bezier(.22,.75,.25,1)' })
 }
 
+function countMargin(panel: HTMLElement, signal: AbortSignal): void {
+  const number = panel.querySelector<HTMLElement>('.inbox-challenge-gap strong')
+  if (!number || !panel.isConnected || typeof requestAnimationFrame !== 'function') return
+  const final = Number(number.textContent)
+  const start = performance.now() + 170
+  function tick(now: number) {
+    if (signal.aborted || !number?.isConnected) return
+    const fraction = Math.min(1, Math.max(0, (now - start) / 560))
+    number.textContent = (final * (1 - (1 - fraction) ** 3)).toFixed(3)
+    if (fraction < 1) requestAnimationFrame(tick)
+  }
+  tick(performance.now())
+}
+
 export function createInboxChallengeReveal(event: ChallengeEvent, actions: RevealActions, signal: AbortSignal) {
   const root = createUiSurface('section', 'inbox-challenge-reveal', 'dense')
   const stage = createUiSurface('div', 'inbox-challenge-stage', 'artwork')
@@ -73,20 +88,22 @@ export function createInboxChallengeReveal(event: ChallengeEvent, actions: Revea
       ? `${event.sender} challenged you!` : `${event.sender} beat you by`)
     heading.tabIndex = -1
     const hero = createUiSurface('div', 'inbox-challenge-hero', 'dense')
+    const identity = element('span', 'inbox-racer-identity')
+    identity.append(createRacerPortrait(event.sender, event.senderAvatar))
     if (event.reaction) {
       reactionFrame ??= createReactionFrame(event.reaction)
-      hero.append(reactionFrame)
+      identity.append(reactionFrame)
     }
-    hero.append(heading, createChallengeScore(event))
+    hero.append(identity, heading, createChallengeScore(event))
     panel.append(hero)
     const controls = createUiSurface('div', 'inbox-challenge-actions', 'dense')
-    if (actions.race) controls.append(button('Race challenge', 'inbox-challenge-race', actions.race, 'button button-primary'))
-    controls.append(button('Back', 'inbox-challenge-back', actions.back))
-    panel.append(controls)
+    if (actions.race) controls.append(button(event.previousTargetTime === undefined ? 'Race challenge' : 'GET REVENGE', 'inbox-challenge-race', actions.race, 'button button-primary'))
+    if (actions.race) panel.append(controls)
     root.replaceChildren(panel)
     if (previous && reactionFrame) {
       panel.dataset.settling = 'true'
       settleReaction(reactionFrame, previous)
+      countMargin(panel, signal)
     }
     if (restoreFocus) heading.focus()
   }

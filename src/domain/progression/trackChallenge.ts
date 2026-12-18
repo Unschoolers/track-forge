@@ -1,5 +1,6 @@
 import { MAX_CREATOR_GHOST_SECONDS } from '../track/creatorGhostChallenge.js'
 import { normalizeDisplayName } from '../track/trackCreator.js'
+import { decodeFriendAvatar, type FriendAvatar } from './friends.js'
 
 export const DAILY_TRACK_CHALLENGE_LIMIT = 20
 export const CHALLENGE_SEND_LIMIT_MESSAGE = `You've reached your daily limit of ${DAILY_TRACK_CHALLENGE_LIMIT} challenges. Try again after midnight UTC.`
@@ -18,6 +19,7 @@ export interface TrackChallengeEvent {
   readonly kind: 'track-challenge'
   readonly sender: string
   readonly senderKey: string
+  readonly senderAvatar?: FriendAvatar
   readonly trackName: string
   readonly revision: string
   readonly targetTime: number
@@ -35,17 +37,23 @@ function validPreviousTargetTime(value: unknown, target: number): value is numbe
   return value === undefined || (validTargetTime(value) && value > target)
 }
 
+function validChallengeIdentity(v: Record<string, unknown>): v is Record<string, unknown> & Pick<TrackChallengeEvent, 'kind' | 'sender' | 'senderKey'> {
+  return v.kind === 'track-challenge' && typeof v.sender === 'string' && normalizeDisplayName(v.sender) === v.sender &&
+    typeof v.senderKey === 'string' && hash.test(v.senderKey)
+}
+
 export function decodeTrackChallengeEvent(value: unknown): TrackChallengeEvent | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Record<string, unknown>
-  if (v.kind !== 'track-challenge' || typeof v.sender !== 'string' || normalizeDisplayName(v.sender) !== v.sender ||
-      typeof v.senderKey !== 'string' || !hash.test(v.senderKey) ||
+  if (!validChallengeIdentity(v) ||
       typeof v.trackName !== 'string' || !v.trackName.trim() || v.trackName.length > 128 ||
       typeof v.revision !== 'string' || !hash.test(v.revision) ||
       !validTargetTime(v.targetTime)) return null
+  const senderAvatar = decodeFriendAvatar(v.senderAvatar)
+  if (v.senderAvatar !== undefined && !senderAvatar) return null
   if (!validPreviousTargetTime(v.previousTargetTime, v.targetTime)) return null
   if (v.reaction !== undefined && !isRaceReaction(v.reaction)) return null
-  return { kind: v.kind, sender: v.sender, senderKey: v.senderKey, trackName: v.trackName,
+  return { kind: v.kind, sender: v.sender, senderKey: v.senderKey, ...(senderAvatar ? { senderAvatar } : {}), trackName: v.trackName,
     revision: v.revision, targetTime: v.targetTime, ...(v.previousTargetTime === undefined ? {} : { previousTargetTime: v.previousTargetTime }),
     ...(v.reaction === undefined ? {} : { reaction: v.reaction }) }
 }

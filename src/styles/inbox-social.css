@@ -281,7 +281,7 @@
 .inbox-modal .gift-artwork { max-width: min(100%, 6rem); height: auto; object-fit: contain; }
 .inbox-modal :where(.inbox-gift-disclosure) .race-reaction { font-size: 2.5rem; animation: none; }
 
-/* Midnight paper, folded edges and a copper racing seal. */
+/* Midnight paper, folded edges and a copper chequered racing seal. */
 .inbox-challenge-envelope {
   position: relative;
   display: block;
@@ -289,31 +289,36 @@
   aspect-ratio: 1.42;
   border: 1px solid #ad7955;
   border-radius: .28rem;
-  background: linear-gradient(145deg, #283746, #101b28 65%);
-  box-shadow: 0 3px 8px #0007, inset 0 0 0 2px #ffffff0c;
+  background:
+    linear-gradient(112deg, transparent 64%, #e89b61 64% 66%, #6d412e 66% 67%, #e89b61 67% 68%, transparent 68%),
+    linear-gradient(145deg, #334657, #101b28 65%);
+  box-shadow: 0 3px 8px #0007, inset 0 0 0 2px #ffffff12;
   pointer-events: none;
 }
 .inbox-challenge-envelope::before, .inbox-challenge-envelope::after {
   position: absolute;
   content: '';
   inset: 0;
-  border-radius: inherit;
 }
 .inbox-challenge-envelope::before {
-  background: linear-gradient(160deg, #354554, #162332);
+  border-radius: inherit;
+  background:
+    linear-gradient(112deg, transparent 64%, #d88850 64% 66%, #653e2c 66% 67%, #eaa36c 67% 68%, transparent 68%),
+    linear-gradient(160deg, #405364, #182737);
   clip-path: polygon(0 100%, 0 24%, 50% 65%, 100% 24%, 100% 100%);
 }
 .inbox-challenge-envelope::after {
   inset: auto;
   top: 47%;
   left: 50%;
-  width: 24%;
+  width: 25%;
   aspect-ratio: 1;
   transform: translate(-50%, -50%) rotate(-12deg);
-  border: 1px solid #f2b883;
+  border: max(1px, .045em) solid #f2b883;
   border-radius: 50%;
-  background: repeating-linear-gradient(125deg, #d88e56 0 2px, #9c5733 2px 4px);
-  box-shadow: 0 1px 4px #0009, inset 0 0 0 1px #f3b586;
+  background:
+    conic-gradient(#f3c193 25%, #573725 0 50%, #f3c193 0 75%, #573725 0) center / 32% 32%;
+  box-shadow: 0 1px 5px #000a, inset 0 0 0 1px #9c5733;
 }
 .inbox-challenge-reveal {
   position: relative;
@@ -336,7 +341,7 @@
   text-align: center;
 }
 .inbox-challenge-reveal .inbox-challenge-envelope { width: clamp(8rem, 42vw, 19rem); }
-.inbox-challenge-reveal .race-reaction { font-size: min(78vw, 72vh, 32rem); }
+.inbox-challenge-reveal .race-reaction { font-size: min(55vw, 55vh, 16rem); }
 .inbox-challenge-details { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .inbox-challenge-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; width: 100%; }
 #app .inbox-modal .inbox-challenge-actions .button { min-height: 48px; min-width: 44px; width: auto; }
@@ -357,7 +362,9 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  background: linear-gradient(145deg, #405364, #182737);
+  background:
+    linear-gradient(112deg, transparent 64%, #e89b61 64% 66%, #6d412e 66% 67%, #e89b61 67% 68%, transparent 68%),
+    linear-gradient(145deg, #455b70, #182737);
   clip-path: polygon(0 0, 100% 0, 50% 58%);
   transform-origin: top center;
 }
@@ -400,8 +407,10 @@
 }
 .inbox-challenge-hero { display: grid; justify-items: center; gap: .65rem; min-width: 0; padding-block: 1rem; }
 .inbox-challenge-details :is(h2, h3, p) { margin: 0; }
-.inbox-challenge-details .inbox-challenge-reaction { z-index: 1; }
-.inbox-challenge-details .inbox-challenge-reaction .race-reaction { font-size: clamp(3rem, 20vw, 5rem); animation: none; }
+.inbox-racer-identity { display: grid; position: relative; }
+#app .inbox-racer-identity .racer-portrait { width: clamp(4rem, 23vw, 6rem); height: auto; aspect-ratio: 1; font-size: 2rem; }
+.inbox-challenge-details .inbox-challenge-reaction { position: absolute; right: -27%; bottom: -6%; z-index: 1; }
+.inbox-challenge-details .inbox-challenge-reaction .race-reaction { font-size: clamp(2.2rem, 12vw, 3.1rem); animation: none; }
 .inbox-challenge-details .inbox-challenge-actions { align-self: end; margin-block-start: 1rem; }
 #app .inbox-modal .inbox-challenge-actions .button-primary { flex: 1; }
 .inbox-challenge-details .inbox-challenge-sender {
@@ -434,6 +443,12 @@
 @media (prefers-reduced-motion: no-preference) {
   .inbox-challenge-details[data-settling='true'] :is(.inbox-challenge-sender, .inbox-challenge-score, .inbox-challenge-actions) { animation: inbox-score-arrive 360ms 110ms ease-out both; }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-challenge-details[data-settling='true'] .inbox-challenge-gap { animation: inbox-gap-impact 340ms 700ms ease-out; }
+}
+@keyframes inbox-gap-impact {
+  30% { transform: scale(1.08); color: #ffe4be; text-shadow: 0 0 1rem #ff721dc4; }
+}
 @keyframes inbox-score-arrive {
   from { opacity: 0; transform: translateY(.6rem); }
   to { opacity: 1; transform: none; }
@@ -451,7 +466,8 @@
   .inbox-challenge-reveal .inbox-challenge-envelope { width: min(32vw, 40vh, 14rem); }
   .inbox-challenge-reveal > .inbox-challenge-details { padding: .1rem; }
   .inbox-challenge-hero { gap: .25rem; padding-block: .2rem; }
-  .inbox-challenge-details .inbox-challenge-reaction .race-reaction { font-size: 2.6rem; }
+  #app .inbox-racer-identity .racer-portrait { width: 2.8rem; }
+  .inbox-challenge-details .inbox-challenge-reaction .race-reaction { font-size: 1.6rem; }
   .inbox-challenge-gap strong { font-size: 2.75rem; }
   .inbox-challenge-score { gap: .3rem; }
   .inbox-challenge-comparison { padding-block-start: .35rem; }
@@ -495,11 +511,11 @@
 #app .friends-modal .friends-profile-actions .button { width: auto; min-height: 44px; padding-inline: .8rem; }
 
 @supports (font-size: 1cqh) {
-  .inbox-challenge-reveal .race-reaction { font-size: min(78vw, 85cqh, 32rem); }
+  .inbox-challenge-reveal .race-reaction { font-size: min(55vw, 65cqh, 16rem); }
 }
 @media (max-height: 440px) and (orientation: landscape) {
   @supports (font-size: 1cqh) {
-    .inbox-challenge-reveal .race-reaction { font-size: min(55vw, 85cqh, 24rem); }
+    .inbox-challenge-reveal .race-reaction { font-size: min(45vw, 65cqh, 14rem); }
   }
 }
 
