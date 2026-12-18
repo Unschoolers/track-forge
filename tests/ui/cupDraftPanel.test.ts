@@ -276,7 +276,7 @@ it('offers published racers independently of the vehicle and previews the Common
   const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'nova-card', revision } } }, revision, state: 'published' as const, updatedAt: 1 }
   const older = { ...racer, revision: 'b'.repeat(64), updatedAt: 0 }
   const client = { listRacers: vi.fn().mockResolvedValue([older, racer, { ...racer, definition: { ...racer.definition, id: 'draft' }, state: 'draft' }]),
-    readAsset: vi.fn().mockResolvedValue({ state: 'draft', content: { kind: 'racer-card', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AA==' } } }) }
+    readAsset: vi.fn().mockResolvedValue({ state: 'draft', content: { kind: 'racer-card', car: 'blue', rarity: 'Common', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AA==' } } }) }
   const panel = createCupDraftPanel(vi.fn().mockResolvedValue({ items: [] }), () => true, undefined, undefined, { racerClient: client })
   await panel.refresh()
   const select = [...panel.element.querySelectorAll('select')].find(item => [...item.options].some(option => option.value === `nova:${revision}`))
@@ -286,4 +286,5 @@ it('offers published racers independently of the vehicle and previews the Common
   select.dispatchEvent(new Event('change'))
   await vi.waitFor(() => expect(panel.element.querySelector<HTMLImageElement>('img[alt="Nova Common racer card"]')?.hidden).toBe(false))
   expect(client.readAsset).toHaveBeenCalledWith(racer.definition.cards.Common)
+  expect(panel.element.querySelector('img[alt="Nova avatar"]')?.getAttribute('src')).toBeTruthy()
 })

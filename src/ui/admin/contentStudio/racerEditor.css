@@ -1,12 +1,71 @@
-.racer-editor { display: grid; gap: .65rem; max-width: 48rem; margin: auto; }
-.racer-editor__identity { display: flex; align-items: center; gap: .75rem; }
-.racer-editor__identity label, .racer-editor__artwork label { display: grid; gap: .3rem; flex: 1; min-width: 0; }
-.racer-editor__portrait { width: 3.5rem; height: 3.5rem; object-fit: cover; border-radius: 50%; }
-.racer-editor__preview { min-height: 12rem; display: grid; place-items: center; }
-.racer-editor__tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; }
-.racer-editor__tabs button { min-width: 0; padding: .45rem .1rem; font-size: .7rem; overflow-wrap: normal; word-break: normal; }
-.racer-editor__tabs button[aria-selected="true"] { outline: 2px solid currentColor; }
-.racer-editor__tabs small { display: block; opacity: .75; }
-.racer-editor__detail { margin: 0; }
-.racer-editor__artwork, .racer-editor__actions { display: grid; gap: .5rem; }
-@media (min-width: 40rem) { .racer-editor__actions { grid-template-columns: 1fr 1fr; } }
+.racer-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 48rem;
+  margin-inline: auto;
+}
+.racer-editor__header, .racer-editor__identity { display: flex; align-items: center; gap: .75rem; }
+.racer-editor__header { justify-content: space-between; }
+.racer-editor__header .admin-status { margin: 0; text-align: end; color: #ace3d1; font-size: .85rem; }
+.admin .studio-panel .racer-editor__header button { width: auto; flex: none; }
+.racer-editor__identity label { display: grid; gap: .25rem; flex: 1; min-width: 0; font-size: .82rem; color: #c1cedc; }
+.racer-editor__identity input, .racer-editor__artwork select { width: 100%; min-width: 0; max-width: 100%; font-size: 1rem; }
+.racer-editor__portrait { width: 3.75rem; height: 3.75rem; object-fit: cover; border-radius: 50%; }
+.racer-editor__showcase {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(6.75rem, 1fr);
+  align-items: center;
+  gap: .75rem;
+}
+.racer-editor__preview { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.racer-editor__preview .racer-reveal, .racer-editor__preview .racer-reveal-stage { width: 100%; min-width: 0; }
+.racer-editor__placeholder {
+  display: grid;
+  place-items: center;
+  aspect-ratio: .63;
+  border: 1px dashed #a0b9d6;
+  border-radius: 1rem;
+  background: #131e2c;
+  color: #b0c6dd;
+  margin: 0;
+  font-size: .85rem;
+}
+.racer-editor__tabs { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; }
+.admin .studio-panel .racer-editor__tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: .125rem;
+  padding: .375rem .5rem;
+  min-height: 3.25rem;
+  font-size: .85rem;
+  line-height: 1.2;
+  border-radius: .875rem;
+  color: inherit;
+}
+.racer-editor__tabs { --rarity: #84c2ff; }
+.racer-editor__tabs button[data-rarity='Rare'] { --rarity: #e7f5ff; }
+.racer-editor__tabs button[data-rarity='Super Rare'] { --rarity: #daaaff; }
+.racer-editor__tabs button[data-rarity='Legendary'] { --rarity: #ffdb83; }
+.admin .studio-panel .racer-editor__tabs button[aria-pressed='true'] {
+  outline: 2px solid var(--rarity);
+  outline-offset: -2px;
+  color: var(--rarity);
+  background: color-mix(in srgb, var(--rarity) 14%, #121923);
+}
+.racer-editor__tabs small { font-size: .75rem; font-weight: 450; color: #c1ccdb; }
+.racer-editor__detail { margin: 0; font-size: .9rem; line-height: 1.35; }
+.racer-editor__artwork, .racer-editor__actions { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); }
+.racer-editor__upload { position: relative; overflow: hidden; cursor: pointer; }
+.racer-editor__upload:focus-within { outline: 2px solid #9edbff; }
+.racer-editor__upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.racer-editor__actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 43rem) {
+  .racer-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .racer-editor__header { grid-column: 1 / -1; }
+  .racer-editor__showcase { grid-area: 2 / 1 / 5 / 2; }
+}

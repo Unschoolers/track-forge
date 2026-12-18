@@ -61,3 +61,10 @@ it('blocks replacing a verified manifest and publishing verified scoring into an
   expect((await previewCupPublication(config, verifiedDraft, snapshot.startsAt)).target.status).toBe('locked')
   expect((await previewCupPublication(config, verifiedDraft, snapshot.startsAt - 86400000)).target.status).toBe('replaceable')
 })
+
+it('includes the exact frozen custom racer in the publication preview', async () => {
+  const racerReward = { id: 'nova', revision: 'd'.repeat(64), label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const } }
+  const nextDefinition = { ...definition, racerReward }
+  const next = { ...draft, definition: nextDefinition, id: cupDraftRevision(nextDefinition, tracks) }
+  expect((await previewCupPublication(config, next, snapshot.startsAt - 300_001)).racerReward).toEqual(racerReward)
+})

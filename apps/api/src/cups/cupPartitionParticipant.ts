@@ -44,16 +44,21 @@ export function requireOpenGate(gate: ObservedCupGate, now: number) {
       state.finalization || state.committed || state.advanceToken !== null) cupConflict('Official Cup is not active.')
 }
 
-export async function partitionSelection(repository: CupRepository, gate: ObservedCupGate): Promise<WeeklyCupConfiguration> {
+export async function partitionSelectionWithReward(repository: CupRepository, gate: ObservedCupGate) {
   const observed = await repository.read<CupManifest>('manifest', gate.sessionToken)
   if (!observed) throw new Error('Missing partitioned Cup selection.')
   const manifest = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, gate.document.state.week)
   if (manifest.revision !== gate.document.revision || manifest.admission === 'closed')
     cupConflict('Cup selection changed or closed.')
-  return { schemaVersion: 1, source: 'published', revision: manifest.revision, snapshot: manifest.snapshot,
+  const configuration: WeeklyCupConfiguration = { schemaVersion: 1, source: 'published', revision: manifest.revision, snapshot: manifest.snapshot,
     effectiveWindow: gate.document.effectiveWindow, calendarAdjusted: true,
     ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }),
     ...(manifest.rewardOverride === undefined ? {} : { rewardOverride: manifest.rewardOverride }) }
+  return { configuration, racerReward: manifest.racerReward }
+}
+
+export async function partitionSelection(repository: CupRepository, gate: ObservedCupGate): Promise<WeeklyCupConfiguration> {
+  return (await partitionSelectionWithReward(repository, gate)).configuration
 }
 
 export async function readParticipant(repository: CupRepository, ref: OrderedAttemptRef, token: string) {

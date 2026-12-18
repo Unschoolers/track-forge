@@ -1,11 +1,5 @@
 @import './avatar-sticker.css';
-@font-face {
-  font-family: 'Track Forge Title';
-  src: url('../assets/title/open-sans-title.woff2') format('woff2');
-  font-weight: 800;
-  font-style: italic;
-  font-display: swap;
-}
+@import './title-font.css';
 
 html { background: #080b10; }
 

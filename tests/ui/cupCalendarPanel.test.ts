@@ -255,19 +255,20 @@ it('edits a scheduled prize only after confirmation and preserves the revision',
 it('edits the racer only for an eligible future Cup with a confirmed revision', async () => {
   const initial = calendar(), revision = 'b'.repeat(64)
   const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'card', revision } } }, revision, state: 'published' as const, updatedAt: 1 }
-  const request = async () => ({ ...initial, slots: initial.slots.map((slot, index) => index === 1 ? { ...slot, admission: 'open' as const, rewardEditAvailable: true } : slot) })
+  const request = async () => ({ ...initial, slots: initial.slots.map((slot, index) => index === 1 ? { ...slot, admission: 'open' as const, racerEditAvailable: true, racerReward: { id: 'other', label: 'Other', revision, avatar: { car: 'red' as const, rarity: 'Common' as const } } } : slot) })
   const apply = vi.fn()
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   try {
     const panel = createCupCalendarPanel(request, () => true, vi.fn(), apply, { racerClient: { listRacers: async () => [racer] } })
     await panel.refresh()
+    expect(panel.element.textContent).toContain('Other racer cards')
     const select = panel.element.querySelector<HTMLSelectElement>('[aria-label="Scheduled racer reward"]')
     if (!select) throw new Error('Missing racer selector')
-    await vi.waitFor(() => expect(select.options).toHaveLength(2))
+    await vi.waitFor(() => expect(select.options).toHaveLength(3))
     select.value = `nova:${revision}`
     select.dispatchEvent(new Event('change'))
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-racer"]')?.click()
-    expect(apply).toHaveBeenCalledWith({ action: 'edit-racer-reward', week: week + 7, revision: 'a'.repeat(64), confirmed: true, expectedRacer: null,
+    expect(apply).toHaveBeenCalledWith({ action: 'edit-racer-reward', week: week + 7, revision: 'a'.repeat(64), confirmed: true, expectedRacer: { id: 'other', label: 'Other', revision, avatar: { car: 'red', rarity: 'Common' } },
       racerReward: { id: 'nova', label: 'Nova', avatar: racer.definition.avatar, revision } })
   } finally { confirm.mockRestore() }
 })

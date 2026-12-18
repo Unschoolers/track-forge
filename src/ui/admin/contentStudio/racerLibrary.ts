@@ -6,6 +6,7 @@ import type { RacerAvatar, RacerDefinition, RacerRecord } from '@/domain/content
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import { racerPortrait } from '@/presentation/racerArtwork'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { builtInPortrait, loadRacerPortrait } from './racerEditorArtwork'
 import { createRacerEditor } from './racerEditor'
 import type { RacerClient } from './racerClient'
 
@@ -17,12 +18,6 @@ function avatarKey(avatar: RacerAvatar): string {
   if ('starterId' in avatar) return avatar.starterId
   if ('car' in avatar) return `cup:${avatar.car}:${avatar.rarity}`
   return `upload:${avatar.id}`
-}
-
-function builtInPortrait(avatar: RacerAvatar): string | undefined {
-  if ('starterId' in avatar) return starterAvatarArtwork(avatar.starterId)
-  if ('car' in avatar) return racerPortrait(avatar.car, avatar.rarity)
-  return undefined
 }
 
 function availableAvatars(assets: readonly StudioSummary[]): Entry[] {
@@ -94,11 +89,13 @@ export function createRacerLibrary(options: Options) {
   const list = element('div', 'racer-list')
   const { row, search, filters, grid, status } = controls(options.addAvatar)
   let entries: Entry[] = [], filter = 'All', generation = 0
+  let ready: Entry[] = []
   let editor: ReturnType<typeof createRacerEditor> | undefined
   function draw() {
     const query = search.value.trim().toLowerCase()
-    const matches = entries.filter(item => item.label.toLowerCase().includes(query) && (
-      filter === 'All' || (filter === 'No cards' ? !item.record?.definition.cards.Common : item.record?.state === 'published')))
+    const source = filter === 'Cup ready' ? ready : entries
+    const matches = source.filter(item => item.label.toLowerCase().includes(query) &&
+      (filter !== 'No cards' || !item.record?.definition.cards.Common))
     grid.replaceChildren(...matches.map(item => avatarTile(item, () => { void open(item) })))
     status.textContent = matches.length ? '' : 'No matching avatars.'
     for (const item of filters.querySelectorAll('button')) item.setAttribute('aria-pressed', String(item.textContent === filter))
@@ -112,13 +109,8 @@ export function createRacerLibrary(options: Options) {
     const token = ++generation
     try {
       const definition = await definitionFor(entry)
-      let portrait = entry.portrait
-      if (!portrait && 'id' in entry.avatar) {
-        const { content } = await options.client.readAsset(entry.avatar)
-        if (content.kind === 'avatar' && content.artwork.type === 'upload') portrait = content.artwork.dataUrl
-      }
+      const portrait = entry.portrait ?? await loadRacerPortrait(options.client, entry.avatar)
       if (token !== generation) return
-      if (!portrait) throw new Error('Avatar artwork unavailable.')
       editor = createRacerEditor({ client: options.client, definition, portrait, onBack: back, ...(entry.record ? { record: entry.record } : {}) })
       list.hidden = true; options.editing(true); root.append(editor)
       root.closest('.tf-menu-content')?.scrollTo?.(0, 0)
@@ -131,7 +123,9 @@ export function createRacerLibrary(options: Options) {
     try {
       const [records, assets] = await Promise.all([options.client.listRacers(), options.client.listAssets('avatar')])
       if (token !== generation) return
-      entries = catalog(records, assets); draw()
+      entries = catalog(records, assets)
+      ready = catalog(records.filter(item => item.state === 'published'), assets).filter(entry => entry.record)
+      draw()
     } catch (error) {
       if (token !== generation) return
       status.textContent = error instanceof Error ? error.message : 'Could not load racers.'

@@ -1,3 +1,5 @@
+import { populateRacerChoices } from './contentStudio/racerChoices'
+import { createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
 import { cardAsset, decodeRacerRef, racerRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
 import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
@@ -35,7 +37,7 @@ export function decodeCupSummary(value: unknown): Summary {
       !Array.isArray(row.tracks) || row.tracks.length < 1 || row.tracks.length > MAX_CUP_ROUNDS ||
       (row.definition.roundSettings === undefined ? row.tracks.length !== 3 : !decodeCupRoundSettings(row.definition.roundSettings, row.tracks.length)) ||
       row.tracks.some(track => typeof track?.name !== 'string' || typeof track?.revision !== 'string')) throw new Error('Invalid draft response.')
-  const racerReward = row.definition.racerReward === undefined ? undefined : decodeRacerRef(row.definition.racerReward)
+  const racerReward = row.definition.racerReward === undefined ? undefined : decodeRacerRef(row.definition.racerReward ?? null)
   return { id: row.id, definition: { ...row.definition, ...(racerReward ? { racerReward } : {}) }, tracks: row.tracks }
 }
 function field(label: string, control: HTMLElement) {
@@ -205,9 +207,11 @@ function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>) 
 
 function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'readAsset'> | undefined, includedRewards: HTMLElement, legendaryPreview: HTMLImageElement, resetReview: () => void) {
   const racer = element('select', 'admin-announcement-input')
-  racer.append(option('Use featured vehicle racer', ''))
+  racer.setAttribute('aria-label', 'Racer reward')
+  populateRacerChoices(racer, [])
   const racerStatus = element('p', 'admin-muted')
-  const racerPreview = element('img', 'admin-cup-racer-preview')
+  racerStatus.classList.add('admin-cup-racer-status')
+  const racerPreview = createUiSurface('div', 'admin-cup-racer-preview', 'dense')
   racerPreview.hidden = true
   let racers: readonly RacerRecord[] = []
   let previewGeneration = 0
@@ -221,11 +225,18 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
     if (!asset) { racerStatus.textContent = 'Common card unavailable.'; return }
     racerStatus.textContent = 'Loading Common card…'
     try {
-      const record = await racerClient.readAsset(asset)
+      const [record, portrait] = await Promise.all([racerClient.readAsset(asset), loadRacerPortrait(racerClient, selected.definition.avatar)])
       if (token !== previewGeneration) return
       if (record.content.kind !== 'racer-card' || record.content.artwork.type !== 'upload') throw new Error('Published Common card artwork unavailable.')
-      racerPreview.src = record.content.artwork.dataUrl
-      racerPreview.alt = `${selected.definition.label} Common racer card`
+      const card = createRacerEditorPreview(record, 'Common')
+      const art = card.querySelector('img')
+      if (art) art.alt = `${selected.definition.label} Common racer card`
+      const identity = element('div')
+      const avatar = element('img')
+      avatar.src = portrait
+      avatar.alt = `${selected.definition.label} avatar`
+      identity.append(avatar, element('strong', '', selected.definition.label), element('small', '', 'Card + avatar'), element('small', 'admin-muted', 'Top 3 earn Legendary'))
+      racerPreview.replaceChildren(card, identity)
       racerPreview.hidden = false
       racerStatus.textContent = ''
     } catch (error) { if (token === previewGeneration) racerStatus.textContent = error instanceof Error ? error.message : 'Could not load racer card.' }
@@ -233,9 +244,9 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
   async function loadRacers() {
     if (!racerClient) return
     try {
-      racers = (await racerClient.listRacers()).filter(item => item.state === 'published' && cardAsset(item.definition, 'Common')).sort((a, b) => b.updatedAt - a.updatedAt)
+      const items = await racerClient.listRacers()
       const selected = racer.value
-      racer.replaceChildren(option('Use featured vehicle racer', ''), ...racers.map(item => option(`${item.definition.label} · ${item.revision.slice(0, 8)}`, `${item.definition.id}:${item.revision}`)))
+      racers = populateRacerChoices(racer, items)
       racer.value = selected
       if (selected && racer.value !== selected) { racer.value = ''; resetReview(); racerStatus.textContent = 'Previously selected racer is no longer available.' }
       else await updateRacerPreview()
@@ -286,7 +297,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
     { title: 'Build the lineup', description: 'Choose the circuits in the order players will race them.',
       content: [lineup.root], validate: lineup.validate },
-    { title: 'Choose rewards', description: 'Racer cards are included. Add an optional featured-car skin.',
+    { title: 'Choose rewards', description: 'Pick a racer to award their card and avatar together.',
       content: [field('Racer reward', racer), racerStatus, racerPreview, includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
     { title: 'Review your Cup', description: 'Validate the exact lineup and save a private draft. Practice and publication remain separate.',
       content: [preview, review, save] },
@@ -528,7 +539,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
     preflight.replaceChildren()
     const value = await request({ action: 'publication-preview', id: row.id })
     if (current()) {
-      const result = publicationPreview(value, row.id, body => applyCupPublication(context, body))
+      const result = publicationPreview(value, row.id, body => applyCupPublication(context, body), row.definition.racerReward ?? null)
       preflight.replaceChildren(result)
       readiness.textContent = `${row.tracks.length} frozen exports validated · certification: see preflight below`
     }

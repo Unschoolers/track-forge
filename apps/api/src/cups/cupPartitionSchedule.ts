@@ -165,47 +165,20 @@ function requireEditableRewardGate(gate: ObservedCupGate | undefined, revision: 
   return gate
 }
 
-async function applyScheduledReward(config: ApiConfig, command: ReturnType<typeof rewardEditCommand>,
-  clock: () => number, beforeWrite: () => void): Promise<CupManifest | undefined> {
-  const { week, revision, expectedReward, reward } = command
-  const repository = createCupRepository(config, week)
-  const gate = requireEditableRewardGate(await readPartitionedCupGate(repository, week), revision, clock())
-  const observed = await repository.read<CupManifest>('manifest', gate.sessionToken)
-  if (!observed) throw new Error('Missing partitioned Cup selection.')
-  const previous = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
-  if (previous.revision !== revision || !selectionWindow(previous, gate.document.effectiveWindow))
-    throw new Error('Partitioned Cup selection and gate disagree.')
-  if (!isVerifiedCup(previous.snapshot) || previous.admission !== 'open')
-    throw new HttpError(HTTP_STATUS.conflict, 'Only a published, open Cup can change rewards.')
+function nextScheduledReward(previous: CupManifest, command: ReturnType<typeof rewardEditCommand>): CupManifest {
+  const { expectedReward, reward } = command
   if (!validCupRewardOverride(expectedReward, previous.snapshot.car) || !validCupRewardOverride(reward, previous.snapshot.car))
     throw new HttpError(HTTP_STATUS.badRequest, 'Choose a compatible podium skin and rank, or no extra reward.')
   const current = cupExtraReward(previous) ?? null
   if (!sameCupReward(current, expectedReward))
     throw new HttpError(HTTP_STATUS.conflict, 'Cup reward changed. Refresh the calendar.')
   if (sameCupReward(current, reward)) return previous
-  const { _etag: _, ...manifest } = previous
-  const next = { ...manifest, rewardOverride: reward === null ? null : { skinId: reward.skinId, topRank: reward.topRank } }
-  requireEditableRewardGate(gate, revision, clock())
-  beforeWrite()
-  const committed = await repository.commit([
-    { kind: 'replace', document: gate.document, etag: gate.etag },
-    { kind: 'replace', document: next, etag: observed.etag },
-  ])
-  // A definitive transaction conflict leaves neither document changed.
-  return committed ? next : undefined
+  return { ...previous, rewardOverride: reward === null ? null : { skinId: reward.skinId, topRank: reward.topRank } }
 }
 
-/** Change only a scheduled prize, preserving both certified race identity and
- * the immutable revision document. The global lock fences calendar handoffs. */
 export async function editScheduledCupReward(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
   const command = rewardEditCommand(body)
-  const next = await withCupScheduleLock(config, { action: 'reward-edit', week: command.week }, (beforeWrite, guard) => {
-    if (!guard.tail || guard.tail.week < command.week)
-      throw new HttpError(HTTP_STATUS.conflict, 'The target is outside the committed calendar.')
-    return applyScheduledReward(config, command, clock, beforeWrite)
-  })
-  if (!next) throw new HttpError(HTTP_STATUS.conflict, 'Cup changed concurrently. Refresh and retry.')
-  return next
+  return editScheduledPrize(config, command, clock, previous => nextScheduledReward(previous, command))
 }
 
 function racerEditCommand(body: Record<string, unknown>) {
@@ -219,23 +192,30 @@ function racerEditCommand(body: Record<string, unknown>) {
   } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer selection.') }
 }
 
-async function applyScheduledRacer(config: ApiConfig, command: ReturnType<typeof racerEditCommand>,
-  clock: () => number, beforeWrite: () => void): Promise<CupManifest | undefined> {
-  const { week, revision, expected, reward } = command
+function nextScheduledRacer(previous: CupManifest, command: ReturnType<typeof racerEditCommand>): CupManifest {
+  const { expected, reward } = command
+  if (JSON.stringify(previous.racerReward ?? null) !== JSON.stringify(expected))
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup racer changed. Refresh the calendar.')
+  if (JSON.stringify(previous.racerReward ?? null) === JSON.stringify(reward)) return previous
+  const { racerReward: _old, ...manifest } = previous
+  return { ...manifest, ...(reward ? { racerReward: reward } : {}) }
+}
+
+async function applyScheduledPrize(config: ApiConfig, command: { week: number; revision: string },
+  clock: () => number, beforeWrite: () => void, update: (previous: CupManifest) => CupManifest): Promise<CupManifest | undefined> {
+  const { week, revision } = command
   const repository = createCupRepository(config, week)
   const gate = requireEditableRewardGate(await readPartitionedCupGate(repository, week), revision, clock())
   const observed = await repository.read<CupManifest>('manifest', gate.sessionToken)
   if (!observed) throw new Error('Missing partitioned Cup selection.')
-  const previous = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
-  if (previous.revision !== revision || !selectionWindow(previous, gate.document.effectiveWindow))
+  const stored = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
+  if (stored.revision !== revision || !selectionWindow(stored, gate.document.effectiveWindow))
     throw new Error('Partitioned Cup selection and gate disagree.')
-  if (!isVerifiedCup(previous.snapshot) || previous.admission !== 'open')
+  if (!isVerifiedCup(stored.snapshot) || stored.admission !== 'open')
     throw new HttpError(HTTP_STATUS.conflict, 'Only a published, open Cup can change rewards.')
-  if (JSON.stringify(previous.racerReward ?? null) !== JSON.stringify(expected))
-    throw new HttpError(HTTP_STATUS.conflict, 'Cup racer changed. Refresh the calendar.')
-  if (JSON.stringify(previous.racerReward ?? null) === JSON.stringify(reward)) return previous
-  const { _etag: _, racerReward: _old, ...manifest } = previous
-  const next = { ...manifest, ...(reward ? { racerReward: reward } : {}) }
+  const { _etag: _, ...previous } = stored
+  const next = update(previous)
+  if (next === previous) return previous
   requireEditableRewardGate(gate, revision, clock())
   beforeWrite()
   const committed = await repository.commit([
@@ -245,16 +225,21 @@ async function applyScheduledRacer(config: ApiConfig, command: ReturnType<typeof
   return committed ? next : undefined
 }
 
-export async function editScheduledCupRacer(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
-  const command = racerEditCommand(body)
-  if (command.reward) await requirePublishedRacer(command.reward)
+async function editScheduledPrize(config: ApiConfig, command: { week: number; revision: string },
+  clock: () => number, update: (previous: CupManifest) => CupManifest): Promise<CupManifest> {
   const next = await withCupScheduleLock(config, { action: 'reward-edit', week: command.week }, (beforeWrite, guard) => {
     if (!guard.tail || guard.tail.week < command.week)
       throw new HttpError(HTTP_STATUS.conflict, 'The target is outside the committed calendar.')
-    return applyScheduledRacer(config, command, clock, beforeWrite)
+    return applyScheduledPrize(config, command, clock, beforeWrite, update)
   })
   if (!next) throw new HttpError(HTTP_STATUS.conflict, 'Cup changed concurrently. Refresh and retry.')
   return next
+}
+
+export async function editScheduledCupRacer(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
+  const command = racerEditCommand(body)
+  if (command.reward) await requirePublishedRacer(command.reward)
+  return editScheduledPrize(config, command, clock, previous => nextScheduledRacer(previous, command))
 }
 
 /** Internal create-only primitive. The future publication service must certify

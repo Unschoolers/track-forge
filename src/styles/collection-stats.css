@@ -51,13 +51,4 @@
   .racer-collection-modal .collection-card-scene .racer-reveal-foil { transition: transform .55s ease-in-out; }
   .racer-collection-modal [data-inspecting='true'] .collection-card-scene .racer-reveal-foil { transition: none; }
   .racer-collection-modal .racer-reveal-card[data-stats] .racer-reveal-foil { transform: translateX(-47%); }
-  #app:not([data-graphics-quality='low']) .collection-card-scene .racer-reveal-foil {
-    animation: racer-foil-sweep .85s ease-out;
-  }
-  #app:not([data-graphics-quality='low']) :is([data-inspecting='true'],[data-stats]) .collection-card-scene .racer-reveal-foil {
-    animation: none;
-  }
-  #app:not([data-graphics-quality='low']) .racer-reveal-card:not([data-stats]) .racer-reveal-front:is([data-rarity='Super Rare'],[data-rarity='Legendary'])::after {
-    animation: racer-foil-sparks .9s .32s both;
-  }
 }

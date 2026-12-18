@@ -80,10 +80,14 @@ function canReschedule(slot: AdminCupCalendarSlot, previous: AdminCupCalendarSlo
 
 async function rewardEditable(config: ApiConfig, slot: AdminCupCalendarSlot, now: number): Promise<boolean> {
   const { snapshot, revision, source } = slot.configuration
-  if (source !== 'published' || slot.admission !== 'open' || !usesCupPartition(snapshot.week) ||
-      !Object.values(VEHICLE_SKINS).some(skin => skin.car === snapshot.car)) return false
+  if (source !== 'published' || slot.admission !== 'open' || !usesCupPartition(snapshot.week)) return false
   const gate = await readPartitionedCupGate(createCupRepository(config, snapshot.week), snapshot.week)
   return !!gate && gate.document.revision === revision && scheduledCupRewardEditable(gate.document.effectiveWindow, gate.document.state, now)
+}
+
+export function rewardEditActions(editable: boolean, car: AdminCupCalendarSlot['configuration']['snapshot']['car']) {
+  return { ...(editable ? { racerEditAvailable: true } : {}),
+    ...(editable && Object.values(VEHICLE_SKINS).some(skin => skin.car === car) ? { rewardEditAvailable: true } : {}) }
 }
 
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
@@ -92,11 +96,12 @@ export async function readAdminCupCalendar(config: ApiConfig, now: number): Prom
   const adjustments = usesCupPartition(currentWeek) ? [] : await readCalendarAdjustments(config)
   const selected = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek, adjustments)))
-  const slots = await Promise.all(selected.map(async (slot, index) => ({
-    ...slot,
-    ...(canReschedule(slot, selected[index - 1], now, index) ? { rescheduleAvailable: true } : {}),
-    ...(index > 0 && await rewardEditable(config, slot, now) ? { rewardEditAvailable: true } : {}),
-  })))
+  const slots = await Promise.all(selected.map(async (slot, index) => {
+    const editable = index > 0 && await rewardEditable(config, slot, now)
+    return { ...slot,
+      ...(canReschedule(slot, selected[index - 1], now, index) ? { rescheduleAvailable: true } : {}),
+      ...rewardEditActions(editable, slot.configuration.snapshot.car) }
+  }))
   const active = slots[0]
   const endEditAvailable = usesCupPartition(currentWeek) ? canEditDedicatedEnd(active, slots[1], now) :
     Boolean(!usesCupPartition(currentWeek + 7) && active?.configuration.effectiveWindow && active.admission !== 'legacy' &&

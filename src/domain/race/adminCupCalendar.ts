@@ -11,6 +11,7 @@ export interface AdminCupCalendarSlot {
   readonly cancelAvailable?: boolean
   readonly rescheduleAvailable?: boolean
   readonly rewardEditAvailable?: boolean
+  readonly racerEditAvailable?: boolean
   readonly verification?: { readonly pending: number; readonly closure: 'open' | 'finalizing' | 'frozen' }
 }
 export interface AdminCupCalendar {
@@ -30,11 +31,12 @@ function decodeVerification(value: unknown): AdminCupCalendarSlot['verification'
       (value.closure !== 'open' && value.closure !== 'finalizing' && value.closure !== 'frozen')) return
   return { pending: value.pending, closure: value.closure }
 }
-function decodeSlotActions(value: Record<string, unknown>): Pick<AdminCupCalendarSlot, 'cancelAvailable' | 'rescheduleAvailable' | 'rewardEditAvailable'> | undefined {
-  if ([value.cancelAvailable, value.rescheduleAvailable, value.rewardEditAvailable].some(flag => flag !== undefined && typeof flag !== 'boolean')) return undefined
+function decodeSlotActions(value: Record<string, unknown>): Pick<AdminCupCalendarSlot, 'cancelAvailable' | 'rescheduleAvailable' | 'rewardEditAvailable' | 'racerEditAvailable'> | undefined {
+  if ([value.cancelAvailable, value.rescheduleAvailable, value.rewardEditAvailable, value.racerEditAvailable].some(flag => flag !== undefined && typeof flag !== 'boolean')) return undefined
   return { ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}),
     ...(value.rescheduleAvailable === true ? { rescheduleAvailable: true } : {}),
-    ...(value.rewardEditAvailable === true ? { rewardEditAvailable: true } : {}) }
+    ...(value.rewardEditAvailable === true ? { rewardEditAvailable: true } : {}),
+    ...(value.racerEditAvailable === true ? { racerEditAvailable: true } : {}) }
 }
 
 function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {

@@ -7,7 +7,7 @@ import { decodeAdminCupCalendar } from '../../../../../src/domain/race/adminCupC
 import { ADMIN_ORIGIN, authorizeModerator } from '../../../src/admin/adminIdentity.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../../src/cups/historicalCupManifest.js'
 import { readCupManifest } from '../../../src/cups/weeklyCupManifestStore.js'
-import { adminCupCalendarHandler } from '../../../src/admin/cups/adminCupCalendarRoutes.js'
+import { adminCupCalendarHandler, rewardEditActions } from '../../../src/admin/cups/adminCupCalendarRoutes.js'
 import { HttpError } from '../../../src/http/http.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../../../src/cups/cupStorageLocation.js'
 import { readCupLifecycle } from '../../../src/cups/cupLifecycleStore.js'
@@ -102,4 +102,11 @@ it('shows the projected adjusted new-epoch calendar without resolving an unpubli
   expect(calendar.endEditAvailable).toBeUndefined()
   expect(vi.mocked(readCupLifecycle).mock.calls.every(([, id]) => id < FIRST_PARTITIONED_CUP_WEEK)).toBe(true)
   expect(calendar.slots.slice(1).every(slot => slot.admission === 'unpublished' && !slot.cancelAvailable)).toBe(true)
+})
+
+
+it('allows future racer edits independently of the featured car skin catalog', () => {
+  expect(rewardEditActions(true, 'blue')).toEqual({ racerEditAvailable: true })
+  expect(rewardEditActions(false, 'blue')).toEqual({})
+  expect(rewardEditActions(true, 'yellow')).toEqual({ racerEditAvailable: true, rewardEditAvailable: true })
 })

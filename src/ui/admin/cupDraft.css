@@ -26,7 +26,16 @@
   cursor: pointer;
 }
 
-.admin-cup-legendary-preview, .admin-cup-racer-preview { width: 100%; height: 9rem; object-fit: contain; }
+.admin-cup-racer-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(6rem, 1fr);
+  align-items: center;
+  gap: .75rem;
+}
+.admin-cup-racer-preview .racer-reveal, .admin-cup-racer-preview .racer-reveal-stage { width: 100%; min-width: 0; }
+.admin-cup-racer-preview > div { display: grid; justify-items: center; gap: .35rem; text-align: center; overflow-wrap: anywhere; }
+.admin-cup-racer-preview > div img { width: 4.5rem; aspect-ratio: 1; object-fit: cover; border-radius: 50%; }
+.admin-cup-legendary-preview { width: 100%; height: 9rem; object-fit: contain; }
 
 .admin-cup-view, .admin-cup-wizard, .admin-cup-wizard-step { display: grid; gap: .75rem; min-width: 0; }
 .admin-cup-studio [hidden] { display: none; }
@@ -57,3 +66,4 @@
 .admin-cup-track-results { display: grid; gap: .35rem; }
 .admin-cup-track-results .admin-cup-track-option { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; text-align: left; min-width: 0; }
 .admin-cup-track-import summary { cursor: pointer; min-height: 44px; align-content: center; }
+.admin-cup-racer-status:empty { display: none; }

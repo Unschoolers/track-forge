@@ -1,4 +1,5 @@
-import { cardAsset, racerRef, type RacerRecord } from '@/domain/contentStudio/racers'
+import { populateRacerChoices } from './contentStudio/racerChoices'
+import { racerRef, type RacerRecord } from '@/domain/contentStudio/racers'
 import type { RacerClient } from './contentStudio/racerClient'
 import { decodeAdminCupCalendar, type AdminCupCalendar, type AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, cupExtraReward, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
@@ -75,7 +76,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const extra = cupExtraReward(configuration)
   card.append(heading,
     dates,
-    element('p', 'admin-muted', `${cup.trackIds.length} rounds · Top 3 · Legendary racer cards${extra ? ` · Top ${extra.topRank}: ${VEHICLE_SKINS[extra.skinId].label}` : ''}`))
+    element('p', 'admin-muted', `${cup.trackIds.length} rounds · ${slot.racerReward ? `${slot.racerReward.label} racer cards` : 'Top 3 · Legendary racer cards'}${extra ? ` · Top ${extra.topRank}: ${VEHICLE_SKINS[extra.skinId].label}` : ''}`))
   appendVerification(card, slot.verification)
   appendSlotActions(card, slot, active, selectDate, cancel)
   return card
@@ -166,9 +167,7 @@ function racerEditor(slot: AdminCupCalendarSlot, apply: (body: Record<string, un
   details.append(element('summary', '', 'Edit racer reward'), select, status, save)
   void client.listRacers().then(items => {
     if (!current()) return
-    racers = items.filter(item => item.state === 'published' && cardAsset(item.definition, 'Common')).sort((a, b) => b.updatedAt - a.updatedAt)
-    const none = element('option', '', 'Use featured vehicle racer'); none.value = ''; select.append(none)
-    for (const item of racers) { const option = element('option', '', `${item.definition.label} · ${item.revision.slice(0, 8)}`); option.value = `${item.definition.id}:${item.revision}`; select.append(option) }
+    racers = populateRacerChoices(select, items)
     if (expectedRacer && !racers.some(item => item.definition.id === expectedRacer.id && item.revision === expectedRacer.revision)) {
       const existing = element('option', '', `${expectedRacer.label} (current revision)`); existing.value = `${expectedRacer.id}:${expectedRacer.revision}`; select.append(existing)
     }
@@ -275,8 +274,9 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         if (rename) card.append(rename)
         if (index > 0 && slot.admission === 'open' && slot.rewardEditAvailable && cancel) {
           card.append(rewardEditor(slot, cancel, () => current() && token === generation))
-          if (racers) card.append(racerEditor(slot, cancel, () => current() && token === generation, racers))
         }
+        if (index > 0 && slot.admission === 'open' && (slot.racerEditAvailable ?? slot.rewardEditAvailable) && cancel && racers)
+          card.append(racerEditor(slot, cancel, () => current() && token === generation, racers))
         const previous = calendar.slots[index - 1]
         if (slot.rescheduleAvailable && previous && calendar.endEditPolicy && advance)
           card.append(createCupRescheduleEditor(slot, previous, calendar.endEditPolicy, advance, completed))
