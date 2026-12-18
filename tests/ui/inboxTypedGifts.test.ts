@@ -16,6 +16,12 @@ function action(root: HTMLElement, name: string): HTMLButtonElement {
   return button
 }
 
+function continueReveal(root: HTMLElement): void {
+  if (root.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed !== 'true')
+    action(root, 'racer-reveal-flip').click()
+  action(root, 'racer-reveal-flip').click()
+}
+
 afterEach(() => { document.body.replaceChildren() })
 
 it('reveals claimed avatars with their actual rarity and advances to the receipt summary', async () => {
@@ -26,7 +32,7 @@ it('reveals claimed avatars with their actual rarity and advances to the receipt
   await vi.waitFor(() => expect(action(root, 'inbox-typed-claim-one').disabled).toBe(false))
   action(root, 'inbox-typed-claim-one').click()
   await vi.waitFor(() => expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary'))
-  action(root, 'racer-reveal-flip').click()
+  continueReveal(root)
   expect(root.textContent).toContain('Winter · Legendary · claimed')
   expect(claim).toHaveBeenCalledOnce()
 })
@@ -65,9 +71,9 @@ it('claims gifts across pages and presents each claimed reward in order', async 
   action(root, 'inbox-typed-all').click()
   await vi.waitFor(() => expect(root.querySelector('.racer-reveal-card')).not.toBeNull())
   expect(claim.mock.calls.map(([key]) => key)).toEqual(['one', 'two'])
-  action(root, 'racer-reveal-flip').click()
+  continueReveal(root)
   expect(root.querySelector('.racer-reveal-card')).not.toBeNull()
-  action(root, 'racer-reveal-flip').click()
+  continueReveal(root)
   expect(root.querySelector('.racer-reveal-card')).toBeNull()
   action(root, 'inbox-typed-continue').click()
   expect(action(root, 'inbox-typed-refresh').disabled).toBe(false)
