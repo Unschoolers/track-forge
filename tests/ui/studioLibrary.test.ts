@@ -106,3 +106,20 @@ it('shows game skins once when a saved revision exists and filters game skins by
   search.value = 'no matching game skin'; click(root, 'studio-library-search'); await tick()
   expect(grid?.textContent).not.toContain('Monster Truck')
 })
+
+it('never shows previous category items during a pending or failed category request', async () => {
+  let rejectNext: (error: Error) => void = () => {}
+  const request = vi.fn((_body?: Record<string, unknown>, route?: string) => route?.includes('kind=reaction')
+    ? new Promise<unknown>((_resolve, reject) => { rejectNext = reject })
+    : Promise.resolve({ items: [summary] }))
+  const { root } = setup(request)
+  await root.refresh()
+  expect(root.querySelector('.studio-library-grid')?.textContent).toContain(skin.label)
+  root.setCategory('reaction')
+  const pending = root.refresh()
+  expect(root.querySelector('.studio-library-grid')?.childElementCount).toBe(0)
+  rejectNext(new Error('Could not load reactions'))
+  await pending
+  expect(root.querySelector('.studio-library-grid')?.childElementCount).toBe(0)
+  expect(root.textContent).toContain('Could not load reactions')
+})

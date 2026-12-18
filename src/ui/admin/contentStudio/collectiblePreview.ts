@@ -2,6 +2,8 @@ import '@/styles/player-topper.css'
 import '@/styles/results-menu.css'
 import '@/styles/racer-preview.css'
 import type { StudioContent } from '@/domain/contentStudio/catalog'
+import { ANTENNA } from '@/presentation/topperAtlas'
+import { vehicleBitmapBounds, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
 import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
 import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
@@ -30,6 +32,32 @@ function animateSprite(visual: HTMLElement, frames: number, columns: number, fps
   visual.append(style)
   visual.classList.add(name)
   visual.style.backgroundSize = `${columns * FULL_PERCENT}% ${rows * FULL_PERCENT}%`
+}
+
+function topperContext(content: StudioContent, visual: HTMLElement): HTMLElement {
+  const preview = element('div', 'topper-preview studio-topper-context')
+  const selected = element('div', 'topper-preview-selected')
+  const emblem = element('div', 'topper-preview-emblem')
+  emblem.append(visual.cloneNode(true))
+  selected.append(emblem)
+  const track = element('div', 'topper-preview-track')
+  const bounds = vehicleBitmapBounds(content.car)
+  const length = bounds.width
+  track.style.setProperty('--mount-top', `${FULL_PERCENT * (bounds.x + length - ANTENNA.mountX) / length}%`)
+  track.style.setProperty('--tip-left', `${50 + FULL_PERCENT * ANTENNA.tipY / length}%`)
+  track.style.setProperty('--mast', `${FULL_PERCENT * (ANTENNA.mountY - ANTENNA.tipY) / length}%`)
+  track.style.setProperty('--ornament', `${FULL_PERCENT * ANTENNA.size / length}%`)
+  const marker = element('div', 'topper-preview-race-marker')
+  marker.append(visual)
+  const car = element('img', 'topper-preview-car')
+  car.src = vehicleBitmapUrl(content.car)
+  car.alt = ''
+  car.draggable = false
+  track.append(marker, car)
+  preview.append(selected, track)
+  preview.setAttribute('role', 'img')
+  preview.setAttribute('aria-label', `${content.label} topper on stationary ${content.car} car, preview only`)
+  return preview
 }
 
 /** A purely presentational preview; it never creates or equips an award. */
@@ -75,10 +103,17 @@ export function createStudioCollectiblePreview(content: StudioContent): HTMLElem
       const columns = content.kind === 'reaction' ? (content.columns ?? frames) : 1
       const rows = Math.ceil(frames / columns)
       visual.style.aspectRatio = `${content.artwork.width / columns} / ${content.artwork.height / rows}`
-      visual.style.height = 'auto'
+      if (content.kind === 'reaction') visual.style.height = 'auto'
       animateSprite(visual, frames, columns, Math.max(1, content.fps ?? 1))
     }
-    root.append(visual, element('span', undefined, content.label))
+    if (content.kind === 'topper') root.append(topperContext(content, visual))
+    else {
+      const stage = element('div', 'nearby-reaction-stage studio-reaction-context')
+      visual.classList.add('nearby-reaction-emoji')
+      stage.append(visual)
+      root.append(stage)
+    }
+    root.append(element('span', 'studio-preview-label', `Preview only · ${content.label}`))
   }
   return root
 }

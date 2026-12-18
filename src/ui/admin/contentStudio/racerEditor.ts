@@ -2,6 +2,7 @@ import './racerEditor.css'
 import { STUDIO_RARITIES, type StudioRarity, type StudioSummary } from '@/domain/contentStudio/catalog'
 import { cardAsset, type RacerDefinition, type RacerRecord, type AssetRef, type RacerAvatar, type RacerCardSource } from '@/domain/contentStudio/racers'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createStudioEditorControls, createStudioPublishConfirmation } from './studioEditorControls'
 import { createRacerAvatarEditor } from './racerEditorAvatar'
 import { racerPreviewController, uploadRacerCard } from './racerEditorArtwork'
 import type { RacerClient } from './racerClient'
@@ -100,11 +101,11 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
     else { const avatarVariants = { ...definition.avatarVariants }; if (value) avatarVariants[selected] = value; else delete avatarVariants[selected]; definition = { ...definition, avatarVariants } }
     failedUpload = false; status.textContent = 'Unsaved changes'
   }
-  async function persist(publishing: boolean) {
+  async function persist() {
     if (busy || failedUpload) return
     busy = true
     refresh()
-    status.textContent = publishing ? 'Publishing…' : 'Saving draft…'
+    status.textContent = 'Saving draft…'
     try {
       const result = await options.client.saveRacer({ ...definition, label: name.value.trim() })
       record = result
@@ -112,8 +113,6 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
       name.value = definition.label
       saved = JSON.stringify(definition)
       published = result.state === 'published'
-      if (publishing) await options.client.publishRacer({ id: definition.id, revision: result.revision })
-      published = publishing || published
       status.textContent = published ? 'Published.' : 'Draft saved.'
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'Could not save racer.'
@@ -123,6 +122,13 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
     }
   }
   return {
+    async publish() {
+      if (record?.state !== 'draft' || busy || failedUpload || isDirty() || !definition.cards.Common) return
+      busy = true; refresh(); status.textContent = 'Publishing…'
+      try { record = await options.client.publishRacer({ id: record.definition.id, revision: record.revision }); published = true; status.textContent = 'Published.' }
+      catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not publish racer.' }
+      finally { busy = false; if (!disposed) refresh() }
+    },
     get definition() { return definition },
     get published() { return published },
     get record() { return record },
@@ -166,29 +172,35 @@ function bindCardPicker(picker: HTMLSelectElement, client: RacerClient, status: 
   })
 }
 
+function initialStatus(options: Options): string {
+  if (options.record?.state === 'published') return 'Published'
+  const common = options.definition.cards.Common
+  if (!options.record && common && 'car' in common) return 'Published game artwork. Save a draft to use this racer in a custom Cup.'
+  return options.record || Object.keys(options.definition.cards).length ? 'Draft' : 'Unpublished'
+}
+
 export function createRacerEditor(options: Options): HTMLElement & { dirty(): boolean; dispose(): void } {
   const root = createUiSurface('section', 'racer-editor', 'dense')
   const { identity, name, portrait } = identityFields(options)
   const { artwork, detail, caption, upload, picker } = artworkFields()
-  const header = element('div', 'racer-editor__header')
-  const status = element('p', 'admin-status', options.record?.state === 'published' || !options.record && options.definition.cards.Common && 'car' in options.definition.cards.Common ? 'Published' : options.record ? 'Draft' : 'Unpublished')
+  const header = element('div', 'racer-editor__header'); const status = element('p', 'admin-status', initialStatus(options))
   status.setAttribute('role', 'status')
   const showcase = element('div', 'racer-editor__showcase')
-  const preview = element('div', 'racer-editor__preview'); const actions = element('div', 'racer-editor__actions')
+  const preview = element('div', 'racer-editor__preview')
   const previewController = racerPreviewController(preview, options.client)
   const draft = createRacerDraft(options, name, status, renderControls)
-  const { persist, isDirty } = draft; const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
+  const { isDirty } = draft; const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
   const rarities = rarityOptions(rarity => { draft.selected = rarity; render() })
   const back = button('‹ Racers', 'racer-back', () => {
     if (!isDirty() || window.confirm('Discard unsaved changes?')) options.onBack()
   }, 'tf-menu-action')
   const remove = button('Remove artwork', 'racer-remove', () => setCard(), 'tf-menu-action')
   const dismiss = button('Keep previous artwork', 'racer-dismiss', draft.dismiss, 'tf-menu-action')
-  const deleteDraft = button('Delete draft', 'racer-delete', () => { void draft.remove() }, 'tf-menu-action button-danger')
-  const save = button('Save draft', 'racer-save', () => { void persist(false) }, 'tf-menu-action')
-  const publish = button('Publish', 'racer-publish', () => { void persist(true) }, 'tf-menu-action tf-menu-action--primary')
+  const confirmation = createStudioPublishConfirmation({ prefix: 'racer', onConfirm: () => { confirmation.hide(); void draft.publish() } })
+  const { root: actions, save, publish, deleteDraft } = createStudioEditorControls({ prefix: 'racer', status, onSave: () => { void draft.persist() }, onPublish: () => { const record = draft.record; if (record) confirmation.show(record.definition.label, 'This publishes the saved draft.') }, onDelete: () => { void draft.remove() } })
+
   function setCard(ref?: RacerCardSource) {
-    draft.setCard(ref)
+    confirmation.hide(); draft.setCard(ref)
     render()
   }
   async function importCard(file: File) {
@@ -206,15 +218,16 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   }
   function renderControls() {
     const { busy, failedUpload, published, definition } = draft
+    if (isDirty()) confirmation.hide()
     name.disabled = upload.disabled = picker.disabled = back.disabled = busy
     avatarEditor.render()
     deleteDraft.hidden = !draft.record || published; deleteDraft.disabled = busy
     dismiss.hidden = !failedUpload
-    actions.hidden = published && !isDirty()
+    publish.textContent = published && !isDirty() ? 'Published' : 'Publish'
     dismiss.disabled = busy
     remove.disabled = busy || failedUpload
-    save.disabled = busy || failedUpload || !name.value.trim()
-    publish.disabled = save.disabled || !definition.cards.Common
+    save.disabled = busy || failedUpload || !name.value.trim() || published && !isDirty()
+    publish.disabled = save.disabled || !definition.cards.Common || !draft.record || isDirty() || published
     for (const { tab } of rarities.buttons) tab.disabled = busy || failedUpload
   }
   function render() {
@@ -230,6 +243,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     void previewController.show(cardAsset(definition, selected), selected)
   }
   name.addEventListener('input', () => {
+    confirmation.hide()
     if (!draft.failedUpload) status.textContent = isDirty() ? 'Unsaved changes' : 'No changes'
     renderControls()
   })
@@ -239,10 +253,9 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     upload.value = ''
     if (file && !draft.busy) void importCard(file)
   })
-  header.append(back, status)
+  actions.classList.add('racer-editor__actions'); header.append(back)
   showcase.append(preview, rarities.tabs)
   artwork.append(remove, dismiss)
-  actions.append(save, publish, deleteDraft)
-  root.append(header, identity, showcase, avatarEditor.root, artwork, actions); render()
+  root.append(header, identity, showcase, avatarEditor.root, artwork, confirmation.root, actions); render()
   return Object.assign(root, { dirty: isDirty, dispose: () => { draft.dispose(); previewController.dispose() } })
 }

@@ -18,7 +18,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
-function setup(extraCards: readonly (typeof card)[] = []) {
+function setup(extraCards: readonly (typeof card)[] = [], extraAvatars: readonly (typeof avatar)[] = []) {
   let published = false
   const revised = { ...draft, definition: { ...definition, cards: { Common: { id: card.id, revision: card.revision } } }, revision: 'd'.repeat(64), updatedAt: 3 }
   const request = vi.fn(async (body?: Record<string, unknown>, route?: string) => {
@@ -32,9 +32,9 @@ function setup(extraCards: readonly (typeof card)[] = []) {
       return { record: { ...revised, state: 'published' } }
     }
     if (route === 'racers') return { items: published ? [{ ...revised, state: 'published' }, draft] : [draft] }
-    if (route === 'content-studio?search=avatar') return { items: [], nextCursor: 'second' }
-    if (route === 'content-studio?search=avatar&cursor=second') return { items: [avatar] }
-    if (route === 'content-studio?search=racer-card') return { items: [card, ...extraCards] }
+    if (route === 'content-studio?kind=avatar') return { items: [], nextCursor: 'second' }
+    if (route === 'content-studio?kind=avatar&cursor=second') return { items: [avatar, ...extraAvatars] }
+    if (route === 'content-studio?kind=racer-card') return { items: [card, ...extraCards] }
     throw new Error('Unexpected studio request')
   })
   const editing = vi.fn()
@@ -73,7 +73,11 @@ it('links an existing Common card to a thumbnail-less avatar, publishes one revi
   picker.value = `${card.id}@${card.revision}`
   picker.dispatchEvent(new Event('change'))
   expect(root.dirty()).toBe(true)
+  expect(publish.disabled).toBe(true)
+  root.querySelector<HTMLButtonElement>('[data-action=racer-save]')?.click()
+  await tick()
   publish.click()
+  root.querySelector<HTMLButtonElement>('[data-action=racer-confirm-publish]')?.click()
   await tick()
   expect(request).toHaveBeenCalledWith({ action: 'save', definition: { ...definition, cards: { Common: { id: card.id, revision: card.revision } } } }, 'racers')
   expect(request).toHaveBeenCalledWith({ action: 'publish', id: 'nova', revision: 'd'.repeat(64) }, 'racers')
@@ -85,7 +89,8 @@ it('links an existing Common card to a thumbnail-less avatar, publishes one revi
   tiles()[0]?.click()
   await tick()
   expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Common')
-  expect(root.querySelector('.racer-editor__actions')?.hasAttribute('hidden')).toBe(true)
+  expect(root.querySelector<HTMLButtonElement>('[data-action=racer-publish]')?.textContent).toBe('Published')
+  expect(root.querySelector<HTMLButtonElement>('[data-action=racer-save]')?.disabled).toBe(true)
   root.dispose()
 })
 
@@ -96,7 +101,8 @@ it('opens one bundled racer with its actual Common and Legendary cards and portr
   await vi.waitFor(() => expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Common'))
   const common = root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src
   expect(common).toBeTruthy()
-  expect(root.querySelector('[data-action=racer-publish]')).not.toHaveProperty('disabled', true)
+  expect(root.querySelector('[data-action=racer-publish]')).toHaveProperty('disabled', true)
+  expect(root.textContent).toContain('Save a draft to use this racer in a custom Cup')
   root.querySelector<HTMLButtonElement>('[data-rarity=Legendary]')?.click()
   await vi.waitFor(() => expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary'))
   await vi.waitFor(() => expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).not.toBe(common))
@@ -117,5 +123,16 @@ it('suggests unambiguous previously imported Precision Driver artwork in one til
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'read', id: common.id, revision: common.revision }, 'content-studio'))
   expect(root.querySelector('[data-rarity=Legendary]')?.textContent).toContain('Saved art')
   expect(request.mock.calls.every(([body]) => body?.action !== 'save' && body?.action !== 'publish')).toBe(true)
+  root.dispose()
+})
+
+it('does not suggest card artwork when two racer identities have the same name', async () => {
+  const common = { ...card, id: 'racer-card:precision-common', label: 'Precision Driver' }
+  const other = { ...avatar, id: 'avatar:other-precision', label: 'Precision Driver', revision: 'e'.repeat(64) }
+  const { root, tiles } = setup([common], [other])
+  await root.refresh()
+  const precision = tiles().filter(tile => tile.textContent?.includes('Precision Driver'))
+  expect(precision).toHaveLength(2)
+  for (const tile of precision) expect(tile.textContent).toContain('Unpublished')
   root.dispose()
 })

@@ -39,6 +39,21 @@ function card(title: string, detail: string, image: string | undefined, action: 
   node.append(element('strong', '', title), element('span', '', detail))
   return node
 }
+function addGameSkins(grid: HTMLElement, seen: Set<string>, query: string, onImport: (content: StudioContent) => void): void {
+  for (const skin of bundledStudioSkins().filter(item => !seen.has(item.id) && `${item.label} ${item.id} vehicle skin`.toLowerCase().includes(query))) {
+    grid.append(card(skin.label, 'Published', bundledImages[skin.id], () => onImport(skin)))
+  }
+}
+function matchesCategory(item: StudioSummary, category: AssetCategory): boolean {
+  return category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category
+}
+function listRoute(category: AssetCategory, query: string, cursor?: string): string {
+  const params = new URLSearchParams()
+  if (category !== 'legacy') params.set('kind', category)
+  if (query) params.set('search', query)
+  if (cursor) params.set('cursor', cursor)
+  return params.size ? `${ROUTE}?${params}` : ROUTE
+}
 export function createStudioLibrary(options: { request: Request; onOpen: (record: StudioRecord) => void; onNew: (kind: StudioKind) => void; onImport: (content: StudioContent) => void; onRacers?: () => void }): StudioLibrary {
   const root = createUiSurface('section', 'studio-library', 'dense')
   const status = element('p', 'admin-status'); status.setAttribute('role', 'status')
@@ -59,17 +74,14 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
   }
   async function load(after?: string): Promise<void> {
     const token = ++generation; status.textContent = 'Loading content…'; next.hidden = true
-    const params = new URLSearchParams(); if (category !== 'legacy') params.set('kind', category); if (query) params.set('search', query); if (after) params.set('cursor', after)
+    if (!after) { grid.replaceChildren(); seenIds.clear(); cursor = undefined }
     try {
-      const result = page(await options.request(undefined, params.size ? `${ROUTE}?${params}` : ROUTE))
+      const result = page(await options.request(undefined, listRoute(category, query, after)))
       if (!active || token !== generation) return
-      if (!after) { grid.replaceChildren(); seenIds.clear() }
       for (const item of result.items) seenIds.add(item.id)
-      for (const item of result.items.filter(item => category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category)) grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
+      for (const item of result.items.filter(item => matchesCategory(item, category))) grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
       cursor = result.nextCursor; next.hidden = !cursor
-      if (!cursor && category === 'vehicle-skin') {
-        for (const skin of bundledStudioSkins().filter(item => !seenIds.has(item.id) && `${item.label} ${item.id} vehicle skin`.toLowerCase().includes(query))) grid.append(card(skin.label, 'Published', bundledImages[skin.id], () => options.onImport(skin)))
-      }
+      if (!cursor && category === 'vehicle-skin') addGameSkins(grid, seenIds, query, options.onImport)
       status.textContent = grid.childElementCount ? '' : query ? 'No matching content.' : 'No saved items yet.'
     } catch (error) { if (active && token === generation) { status.textContent = error instanceof Error ? error.message : 'Could not load content.'; retry.hidden = false } }
   }

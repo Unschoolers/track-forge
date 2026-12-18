@@ -37,6 +37,20 @@ describe('studio collectible preview', () => {
     expect(root.querySelector<HTMLElement>('.racer-portrait')?.dataset.rarity).toBe('Rare')
     expect(root.querySelector('.racer-portrait img')?.getAttribute('src')).toBe(base.artwork.type === 'upload' && base.artwork.dataUrl)
   })
+  it('shows the topper on the production stationary car and labels the preview', () => {
+    const root = createStudioCollectiblePreview({ ...base, kind: 'topper' })
+    const context = root.querySelector('.studio-topper-context')
+    expect(context?.getAttribute('aria-label')).toContain('preview only')
+    expect(context?.querySelector('.topper-preview-race-marker .topper-marker')?.getAttribute('style')).toContain('data:image/png')
+    expect(context?.querySelector<HTMLImageElement>('.topper-preview-car')?.getAttribute('src')).toBeTruthy()
+    expect(context?.querySelector<HTMLElement>('.topper-preview-track')?.style.getPropertyValue('--mount-top')).not.toBe('')
+    expect(root.textContent).toContain('Preview only')
+  })
+  it('uses the in-game reaction stage and renderer', () => {
+    const root = createStudioCollectiblePreview({ ...base, kind: 'reaction' })
+    expect(root.querySelector('.nearby-reaction-stage .race-reaction.nearby-reaction-emoji')).not.toBeNull()
+    expect(root.textContent).toContain('Preview only')
+  })
   it('preserves the bundled topper atlas sizing', () => {
     const root = createStudioCollectiblePreview({ ...base, kind: 'topper', artwork: { type: 'bundled' } })
     expect(root.querySelector<HTMLElement>('.topper-marker')?.style.backgroundSize).not.toBe('100% 100%')

@@ -1,3 +1,4 @@
+import { createStudioEditorControls, createStudioPublishConfirmation } from './studioEditorControls'
 import './studioPanel.css'
 import { CAR_IDS } from '@/domain/carId'
 import { decodeStudioContent, STUDIO_KINDS, STUDIO_RARITIES, type StudioContent, type StudioRecord, type StudioKind, type StudioLightAnchors } from '@/domain/contentStudio/catalog'
@@ -7,7 +8,7 @@ import { copyBundledVehicleArtwork, createStudioVehiclePreview } from './vehicle
 import { createStudioCollectiblePreview } from './collectiblePreview'
 import { createStudioLibrary } from './studioLibrary'
 import { studioSections } from './racerLibrary'
-import { createRacerClient, responseRecord, saveRecord } from './racerClient'
+import { confirmDeleted, createRacerClient, responseRecord, saveRecord, verifyPublished } from './racerClient'
 import { resolveVehicleLightAnchors } from '@/presentation/vehicleArtwork'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 
@@ -53,14 +54,14 @@ function editorFields() {
   Array.from(kind.options).forEach((option, index) => { option.textContent = kindLabels[index] ?? option.value })
   const id = element('input'), label = element('input'), upload = element('input')
   upload.type = 'file'; upload.accept = 'image/png,image/webp'
-  const normalize = element('input'); normalize.type = 'checkbox'; const advanced = element('details'); advanced.append(element('summary', '', 'Advanced'))
+  const normalize = element('input'); normalize.type = 'checkbox'; normalize.checked = true; const advanced = element('details'); advanced.append(element('summary', '', 'Advanced'))
   const frames = element('input'), fps = element('input'), columns = element('input')
   frames.type = fps.type = columns.type = 'number'; frames.min = fps.min = columns.min = '1'; frames.max = columns.max = '64'; fps.max = '60'
   const coords = Array.from({ length: 8 }, coordinateInput)
-  const reactionFields = element('div'); reactionFields.append(field('Frames', frames), field('Columns', columns), field('FPS', fps), element('p', '', 'Frames play row by row; leave columns blank for a horizontal strip.'))
+  const reactionFields = element('div', 'studio-reaction-fields'); reactionFields.append(field('Frames', frames), field('Columns', columns), field('FPS', fps), element('p', '', 'Frames play row by row; leave columns blank for a horizontal strip.'))
   const lightFields = element('div')
   coords.forEach((input, index) => { lightFields.append(field(`${index < 4 ? 'Headlight' : 'Taillight'} ${Math.floor(index % 4 / 2) + 1} ${index % 2 ? 'Y' : 'X'} (local)`, input)) })
-  advanced.append(field('ID (automatic unless edited)', id), reactionFields, lightFields)
+  advanced.append(field('ID (automatic unless edited)', id), field('Automatically resize oversized artwork', normalize), lightFields)
   return { kind, rarity, car, id, label, upload, normalize, advanced, frames, fps, columns, coords, reactionFields, lightFields }
 }
 
@@ -82,7 +83,7 @@ function previewController(host: HTMLElement, content: () => StudioContent, onLi
 
 async function publishRecord(request: Request, selected: StudioRecord): Promise<StudioRecord> {
   const record = responseRecord(await request({ action: 'publish', id: selected.content.id, revision: selected.revision }, ROUTE))
-  if (record.content.id !== selected.content.id || record.revision !== selected.revision || record.state !== 'published') throw new Error('Published record does not match the selected revision.')
+  verifyPublished({ id: record.content.id, revision: record.revision, state: record.state }, { id: selected.content.id, revision: selected.revision }, 'Published record does not match the selected revision.')
   return record
 }
 function writeLights(coords: HTMLInputElement[], lights: StudioLightAnchors): void {
@@ -106,25 +107,30 @@ function bindEditorInputs(fields: ReturnType<typeof editorFields>, callbacks: { 
   for (const input of fields.coords) input.addEventListener('input', callbacks.lights)
   fields.car.addEventListener('change', callbacks.car)
 }
+function publicationDetail(content: StudioContent): string {
+  if (content.kind === 'vehicle-skin' && !(content.id in VEHICLE_SKINS))
+    return 'This publishes to the owner catalog only. It is not available in Cups or Garage and does not grant ownership.'
+  if (content.kind === 'reaction' || content.kind === 'topper')
+    return 'This publishes to the owner catalog only. It does not make the item available to players or grant ownership.'
+  return 'This publishes to the owner catalog and does not grant ownership or change existing availability.'
+}
 type EditorCallbacks = { deleteDraft: () => void; save: () => void; confirm: () => void; duplicate: () => void; keep: () => void; back: () => void; leave: () => void; reset: () => void; selected: () => StudioRecord | undefined }
 function buildEditor({ editor, preview, heading, status, confirmation, discard, fields, callbacks }: { editor: HTMLElement; preview: HTMLElement; heading: HTMLElement; status: HTMLElement; confirmation: HTMLElement; discard: HTMLElement; fields: ReturnType<typeof editorFields>; callbacks: EditorCallbacks }) {
-  const save = button('Save draft', 'studio-save', callbacks.save, 'tf-menu-action tf-menu-action--primary')
-  const confirmText = element('p')
-  const publish = button('Publish', 'studio-publish', () => {
+  const publication = createStudioPublishConfirmation({ onConfirm: callbacks.confirm, onCancel: () => { confirmation.hidden = true } })
+  confirmation.append(publication.root)
+  const controls = createStudioEditorControls({ status, onSave: callbacks.save, onDelete: callbacks.deleteDraft, onPublish: () => {
     const selected = callbacks.selected(); if (!selected) return
-    confirmText.textContent = `Publish ${selected.content.label} (${selected.content.id}), revision ${selected.revision} to the catalog? This does not grant ownership.`
+    publication.show(`${selected.content.label} (${selected.content.id}), revision ${selected.revision.slice(0, 12)}`, publicationDetail(selected.content))
     confirmation.hidden = false
-  }, 'tf-menu-action')
-  const deleteDraft = button('Delete draft', 'studio-delete', callbacks.deleteDraft, 'tf-menu-action button-danger')
+  } })
+  const { save, publish, deleteDraft } = controls
+  const { confirm } = publication
   const keepArtwork = button('Keep previous artwork', 'studio-keep-artwork', callbacks.keep, 'tf-menu-action')
   const duplicate = button('Duplicate as new skin', 'studio-duplicate', callbacks.duplicate, 'tf-menu-action')
-  const confirm = button('Confirm catalog publication', 'studio-confirm-publish', callbacks.confirm, 'tf-menu-action tf-menu-action--primary')
-  confirmation.append(confirmText, confirm, button('Cancel', 'studio-cancel-publish', () => { confirmation.hidden = true }, 'tf-menu-action'))
   discard.setAttribute('role', 'alert'); discard.append(element('p', '', 'Discard unsaved changes?'), button('Discard changes', 'studio-discard', callbacks.leave, 'tf-menu-action'), button('Keep editing', 'studio-keep-editing', () => { discard.hidden = true }, 'tf-menu-action'))
   const reset = button('Reset to defaults', 'studio-reset-lights', callbacks.reset, 'tf-menu-action'); fields.lightFields.append(reset)
-  const controls = element('div', 'studio-editor-actions'); const actionRow = element('div', 'studio-editor-action-row'); actionRow.append(save, publish, deleteDraft); controls.append(status, actionRow)
   const backButton = button('Back to library', 'studio-back', callbacks.back, 'tf-menu-action')
-  editor.append(backButton, heading, discard, preview, field('Name', fields.label), field('Base car', fields.car), field('Rarity', fields.rarity), field('Artwork (PNG or WebP)', fields.upload), field('Resize or compress oversized artwork', fields.normalize), duplicate, keepArtwork, fields.advanced, confirmation, controls)
+  editor.append(backButton, heading, element('p', 'studio-editor-guide', 'Add a name and artwork, then review the preview before saving.'), discard, preview, field('Name', fields.label), field('Base car', fields.car), field('Rarity', fields.rarity), field('Artwork (PNG or WebP)', fields.upload), fields.reactionFields, duplicate, keepArtwork, fields.advanced, confirmation, controls.root)
   return { save, publish, confirm, duplicate, keepArtwork, reset, backButton, deleteDraft }
 }
 
@@ -148,15 +154,18 @@ function createPerformer(options: { blocked: () => boolean; begin: () => void; e
 function updateDeleteAction(control: HTMLButtonElement, selected: StudioRecord | undefined, busy: boolean, importing: boolean): void {
   control.hidden = selected?.state !== 'draft'; control.disabled = busy || importing
 }
+function updatePublicationActions(controls: ReturnType<typeof buildEditor>, selected: StudioRecord | undefined, blocked: boolean, valid: boolean): void {
+  controls.save.disabled = blocked || !valid || selected?.state === 'published'
+  controls.publish.disabled = blocked || !selected || selected.state === 'published'
+  controls.publish.textContent = selected?.state === 'published' ? 'Published' : 'Publish'
+}
 function updateEditorActions(options: { fields: ReturnType<typeof editorFields>; controls: ReturnType<typeof buildEditor>; discard: HTMLElement; preview: HTMLElement; content: () => StudioContent; busy: boolean; importing: boolean; uploadError: boolean; artwork: StudioContent['artwork'] | undefined; selected: StudioRecord | undefined; lockedIdentity: boolean }): void {
   const { fields, controls, discard, preview, content, busy, importing, uploadError, artwork, selected, lockedIdentity } = options
   let valid = true
   try { content() } catch { valid = false }
-  controls.save.disabled = busy || importing || uploadError || !valid
+  updatePublicationActions(controls, selected, busy || importing, valid && !uploadError)
   controls.keepArtwork.hidden = !uploadError || !artwork; preview.inert = busy
   updateDeleteAction(controls.deleteDraft, selected, busy, importing)
-  controls.publish.disabled = busy || importing || !selected || selected.state === 'published'
-  controls.publish.textContent = selected?.state === 'published' ? 'Published' : 'Publish'
   for (const control of [fields.label, fields.rarity, fields.normalize, fields.frames, fields.fps, fields.columns, ...fields.coords]) control.disabled = busy
   fields.id.disabled = fields.car.disabled = busy || lockedIdentity || artwork?.type === 'bundled'
   fields.upload.disabled = busy || artwork?.type === 'bundled'
@@ -175,22 +184,24 @@ function fillFields(fields: ReturnType<typeof editorFields>, heading: HTMLElemen
 }
 function editorOperations(request: Request, content: () => StudioContent, selected: () => StudioRecord | undefined, done: (record: StudioRecord, message: string) => void) {
   return {
-    save: async () => { done(await saveRecord(request, content()), 'Draft saved.') },
-    publish: async () => { const record = selected(); if (!record) throw new Error('Save a revision first.'); done(await publishRecord(request, record), 'Published to catalog.') },
+    save: async () => { const record = await saveRecord(request, content()); done(record, record.state === 'published' ? 'Published revision.' : 'Draft saved.') },
+    publish: async () => { const record = selected(); if (!record) throw new Error('Save a revision first.'); done(await publishRecord(request, record), `Published. ${publicationDetail(record.content)}`) },
   }
 }
 async function deleteStudioDraft(request: Request, record: StudioRecord, leave: () => void): Promise<void> {
   const result = await request({ action: 'delete', id: record.content.id, revision: record.revision }, 'content-studio')
-  if (!result || typeof result !== 'object' || !('deleted' in result) || result.deleted !== true) throw new Error('Could not confirm asset deletion.')
+  confirmDeleted(result, 'asset')
   leave()
 }
 export interface ContentStudioPanelElement extends HTMLElement { refresh(): Promise<void>; resume(): void; suspend(): void; dispose(): void }
+
+const newTitles: Record<StudioKind, string> = { 'vehicle-skin': 'New car skin', avatar: 'New racer avatar', 'racer-card': 'New racer card', reaction: 'New reaction', topper: 'New topper' }
 
 function showKindFields(fields: ReturnType<typeof editorFields>): void {
   fields.reactionFields.hidden = fields.kind.value !== 'reaction'
   fields.lightFields.hidden = fields.kind.value !== 'vehicle-skin'
   const car = fields.car.closest('label')
-  if (car) car.hidden = fields.kind.value === 'avatar' || fields.kind.value === 'racer-card'
+  if (car) car.hidden = fields.kind.value !== 'vehicle-skin'
 }
 
 export function createContentStudioPanel(request: Request): ContentStudioPanelElement {
@@ -209,11 +220,11 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
   const defaults = () => resetLights(f)
   const renderer = previewController(preview, content, lights => { if (busy) return; writeLights(coords, lights); lightsOverride = true; changed(false) })
   function changed(redraw = true): void {
-    heading.textContent = label.value || 'New item'
+    heading.textContent = label.value || newTitles[kind.value as StudioKind]
     dirty = true; selected = undefined; confirmation.hidden = true
     if (!id.disabled && !manualId) id.value = automaticId(label.value, kind.value, car.value)
     actions(); if (redraw && active) renderer.update()
-    if (!uploadError) { try { content(); status.textContent = '' } catch (error) { status.textContent = !label.value.trim() ? 'Add a name.' : !artwork ? 'Choose artwork.' : error instanceof Error ? error.message : 'Invalid draft.' } }
+    if (!uploadError) { try { content(); status.textContent = 'Unsaved changes' } catch (error) { status.textContent = !label.value.trim() ? 'Add a name.' : !artwork ? 'Choose artwork.' : error instanceof Error ? error.message : 'Invalid draft.' } }
   }
   function showEditor(): void {
     library.suspend(); library.hidden = true; editor.hidden = false; discard.hidden = true
@@ -225,13 +236,13 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     if (value.lights) writeLights(coords, value.lights); else defaults()
     showKindFields(f); confirmation.hidden = true; showEditor(); actions(); if (active) renderer.update()
   }
-  function open(value: StudioContent, record?: StudioRecord): void { populate(value, record); status.textContent = record ? record.state === 'published' ? 'Published revision.' : 'Saved draft selected.' : 'Imported into editor.' }
+  function open(value: StudioContent, record?: StudioRecord): void { populate(value, record); status.textContent = record ? record.state === 'published' ? `Published revision. ${publicationDetail(record.content)}` : 'Draft' : 'Published game artwork. Save a draft to make a catalog revision.' }
   function newItem(value: StudioKind): void {
-    kind.value = value; id.value = label.value = ''; heading.textContent = 'New item'; rarity.value = 'Common'; car.value = CAR_IDS[0] ?? ''
+    kind.value = value; id.value = label.value = ''; heading.textContent = newTitles[value]; rarity.value = 'Common'; car.value = CAR_IDS[0] ?? ''
     artwork = undefined; uploadError = false; selected = undefined; dirty = false; manualId = false; lightsOverride = false; lockedIdentity = false
-    id.disabled = false; kind.disabled = true; car.disabled = false; upload.value = ''; frames.value = fps.value = columns.value = ''
+    id.disabled = false; kind.disabled = true; car.disabled = false; upload.value = ''; normalize.checked = true; frames.value = fps.value = columns.value = ''
     defaults(); showKindFields(f); renderer.dispose()
-    showEditor(); actions(); status.textContent = 'Name your item and add artwork to start.'
+    showEditor(); actions(); status.textContent = 'Unpublished · Add a name and import PNG or WebP artwork.'
   }
   function leave(): void {
     importer.cancel(); importing = false; renderer.dispose()
@@ -260,7 +271,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     finish: () => { importing = false; actions() },
   })
   const controls = buildEditor({ editor, preview, heading, status, confirmation, discard, fields: f, callbacks: {
-    deleteDraft: () => { const record = selected; if (record?.state === 'draft' && window.confirm('Delete this draft asset? This cannot be undone.')) void perform(() => deleteStudioDraft(request, record, leave)) },
+    deleteDraft: () => { const record = selected; if (record?.state === 'draft' && window.confirm('Hide this draft revision from the catalog? Linked racers retain its artwork.')) void perform(() => deleteStudioDraft(request, record, leave)) },
     save: () => { void perform(operations.save) }, confirm: () => { void perform(operations.publish) }, duplicate: duplicateItem,
     keep: () => { uploadError = false; status.textContent = ''; actions() }, back, leave,
     reset: () => { lightsOverride = false; defaults(); changed() }, selected: () => selected,

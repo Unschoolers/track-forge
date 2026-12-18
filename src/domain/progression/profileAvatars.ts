@@ -1,4 +1,4 @@
-import { avatarAsset, type RacerRef } from '../contentStudio/racers.js'
+import { avatarAsset, type AssetRef, type RacerRef } from '../contentStudio/racers.js'
 import type { CarId } from '../carId.js'
 import { canonicalOutfit, equippedAvatar, outfitCar, podiumOutfit, legendaryOutfit, type OutfitSelection } from './outfits.js'
 import { RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, awardOutfit, type RacerCardAward, type RacerCardRarity } from './racerCards.js'
@@ -32,11 +32,11 @@ export function profileAvatarOptions(progress: Progress | null | undefined): rea
 type ProfileOption = { id: string; label: string; portrait: ProfileAvatar }
 const variantSuffix = { Common: 'common', Rare: 'rare', 'Super Rare': 'super-rare', Legendary: 'legendary' } as const
 
-function uploadedProfileId(ref: RacerRef, tier: RacerCardRarity, assetId: string): string {
-  if ('id' in ref.avatar && ref.avatar.id === assetId) return `racer:${ref.id}`
+function uploadedProfileId(ref: RacerRef, tier: RacerCardRarity, selected: AssetRef): string {
+  if ('id' in ref.avatar && ref.avatar.id === selected.id && ref.avatar.revision === selected.revision) return `racer:${ref.id}`
   const first = RACER_CARD_RARITIES.find(rarity => {
     const asset = ref.avatarVariants?.[rarity]
-    return asset && 'id' in asset && asset.id === assetId
+    return asset && 'id' in asset && asset.id === selected.id && asset.revision === selected.revision
   }) ?? tier
   return `racer:${ref.id}:${variantSuffix[first]}`
 }
@@ -48,7 +48,7 @@ function cardProfileOption(card: RacerCardAward): ProfileOption | undefined {
   const avatar = avatarAsset(ref, tier)
   if ('starterId' in avatar) return { id: avatar.starterId, label: ref.label, portrait: { starterId: avatar.starterId, rarity: 'Common' } }
   if ('car' in avatar) return { id: racerCardOutfit(avatar.car, avatar.rarity), label: `${avatar.car} ${avatar.rarity}`, portrait: { car: avatar.car, rarity: avatar.rarity } }
-  return { id: uploadedProfileId(ref, tier, avatar.id), label: ref.label, portrait: { car: 'blue', rarity: tier, racerReward: ref } }
+  return { id: uploadedProfileId(ref, tier, avatar), label: ref.label, portrait: { car: 'blue', rarity: tier, racerReward: ref } }
 }
 
 function addCustomOptions(progress: Progress | null | undefined, options: ProfileOption[], seen: Set<string>): void {

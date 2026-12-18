@@ -73,6 +73,20 @@ function suggestCards(entry: Entry, cards: readonly StudioSummary[]): Entry {
   return Object.keys(suggested).length ? { ...entry, suggestedCards: suggested } : entry
 }
 
+function applyCardSuggestions(entries: readonly Entry[], records: readonly RacerRecord[], cards: readonly StudioSummary[]): Entry[] {
+  const names = new Map<string, number>()
+  const used = new Set<string>()
+  for (const entry of entries) {
+    const name = entry.label.trim().toLowerCase()
+    names.set(name, (names.get(name) ?? 0) + 1)
+  }
+  for (const record of records) {
+    for (const source of Object.values(record.definition.cards)) if (source && 'id' in source) used.add(source.id)
+  }
+  const unlinked = cards.filter(card => !used.has(card.id))
+  return entries.map(entry => names.get(entry.label.trim().toLowerCase()) === 1 ? suggestCards(entry, unlinked) : entry)
+}
+
 async function definitionFor(entry: Entry): Promise<RacerDefinition> {
   if (entry.record) return entry.record.definition
   const id = await stableId(entry.avatar)
@@ -152,7 +166,7 @@ export function createRacerLibrary(options: Options) {
       if (token !== generation) return
       const [all, published] = await Promise.all([catalog(records, assets), catalog(records.filter(item => item.state === 'published'), assets)])
       if (token !== generation) return
-      entries = all.map(entry => suggestCards(entry, cards))
+      entries = applyCardSuggestions(all, records, cards)
       ready = published.filter(entry => entry.record)
       draw()
     } catch (error) {

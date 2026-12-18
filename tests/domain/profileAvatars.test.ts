@@ -75,3 +75,14 @@ it('reuses starter or bundled portrait IDs for tier variants without duplication
   expect(profileAvatarOptions(progress).filter(option => option.id === 'red:s1-rare')).toHaveLength(1)
   expect(profileAvatarOptions(progress).some(option => option.id === 'racer:nova')).toBe(false)
 })
+
+it('keeps different revisions of the same uploaded asset as distinct earned portraits', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'portrait', revision: 'b'.repeat(64) }, avatarVariants: { Rare: { id: 'portrait', revision: 'c'.repeat(64) } } }
+  const common = { week: 1, car: 'red' as const, rank: 10, entrants: 10, revealed: true, racerReward }
+  const rare = { ...common, week: 8, rank: 4, entrants: 16 }
+  const progress = { ownedOutfits: ['blue:racer-nova-c', 'blue:racer-nova-r'], racerCards: [common, rare] }
+  const options = profileAvatarOptions(progress)
+  expect(options.find(option => option.id === 'racer:nova')?.portrait).toMatchObject({ rarity: 'Common' })
+  expect(options.find(option => option.id === 'racer:nova:rare')?.portrait).toMatchObject({ rarity: 'Rare' })
+  expect(selectProfileAvatar({ ...progress, profileAvatarId: 'racer:nova:rare' })).toMatchObject({ rarity: 'Rare' })
+})
