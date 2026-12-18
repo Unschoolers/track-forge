@@ -1,3 +1,4 @@
+import type { RecentPlayers } from './recentPlayers'
 import { lookupFields } from './playerLookup'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { playerProfile } from './playerProfile'
@@ -6,7 +7,17 @@ import type { RaceLookup } from './races/raceEvidence'
 
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
-export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void): HTMLElement {
+function reopenLookup(field: HTMLInputElement, mode: HTMLSelectElement, available: () => boolean, load: () => Promise<void>) {
+  return (target: RaceLookup) => {
+    if (!available()) return
+    mode.value = target.mode
+    mode.dispatchEvent(new Event('change'))
+    field.value = target.value
+    void load()
+  }
+}
+
+export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void, recent?: RecentPlayers) {
   const root = element('div', 'admin-list')
   const lookup = createUiSurface('section', 'admin-case admin-player-lookup', 'dense')
   lookup.setAttribute('aria-label', 'Player lookup')
@@ -20,16 +31,17 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   form.addEventListener('submit', event => { event.preventDefault(); void load() })
   form.append(mode, field, submit)
   lookup.append(form, element('p', 'admin-muted', 'Exact matches only · Read-only player data'))
-  const change = button('Find another player', 'admin-player-change', () => {
+  const change = button('Find another player', 'admin-player-change', showLookup, 'tf-menu-action')
+  function showLookup() {
+    if (busy) return
     lookup.hidden = false
     details.hidden = true
     details.replaceChildren()
     change.hidden = true
     status.classList.remove('admin-sr-only')
     status.textContent = ''
-    field.focus()
-    field.select()
-  }, 'tf-menu-action')
+    field.value = ''
+  }
   change.hidden = true
   root.append(lookup, status, change, details)
   let busy = false
@@ -42,20 +54,19 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     submit.disabled = field.disabled = mode.disabled = true
     details.hidden = true
     details.replaceChildren()
+    status.classList.remove('admin-sr-only')
     status.textContent = 'Loading player progress…'
     try {
       const result = await request({ mode: mode.value, value })
       if (!isCurrent()) return
-      if (!result || typeof result !== 'object') throw new Error('Invalid player response.')
-      const data = result as Record<string, unknown>
-      if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
-      const progress = data.progress as Record<string, unknown>
-      const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
-      const id = mode.value === 'id' && typeof data.id === 'string' ? data.id : undefined
-      details.append(playerProfile(name, id, progress, playerTechnicalDetails(progress)))
+      const { name, id, progress } = playerInfo(result, mode.value)
+      const profile = playerProfile(name, id, progress, playerTechnicalDetails(progress))
+      details.append(profile)
+      const playerLookup: RaceLookup = { mode: mode.value === 'id' ? 'id' : 'name', value }
+      const portrait = profile.querySelector<HTMLImageElement>('.admin-driver-avatar img')
+      recent?.remember(playerLookup, name, portrait?.getAttribute('src') ?? undefined, id)
       if (inspectRaces) {
-        const lookup: RaceLookup = { mode: mode.value === 'id' ? 'id' : 'name', value }
-        details.prepend(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(lookup), 'tf-menu-action'))
+        details.prepend(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(playerLookup), 'tf-menu-action'))
       }
       details.hidden = false
       lookup.hidden = true
@@ -64,11 +75,26 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
       status.textContent = 'Player progress loaded.'
       status.classList.add('admin-sr-only')
     } catch (error) {
-      if (isCurrent()) status.textContent = error instanceof Error ? error.message : 'Player lookup failed.'
+      if (isCurrent()) {
+        lookup.hidden = false
+        change.hidden = true
+        status.textContent = error instanceof Error ? error.message : 'Player lookup failed.'
+      }
     } finally {
       busy = false
       submit.disabled = field.disabled = mode.disabled = false
     }
   }
-  return root
+
+  return Object.assign(root, { showLookup, openLookup: reopenLookup(field, mode, () => !busy && isCurrent(), load) })
+}
+
+function playerInfo(result: unknown, mode: string) {
+  if (!result || typeof result !== 'object') throw new Error('Invalid player response.')
+  const data = result as Record<string, unknown>
+  if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
+  const progress = data.progress as Record<string, unknown>
+  const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
+  const id = mode === 'id' && typeof data.id === 'string' ? data.id : undefined
+  return { name, id, progress }
 }

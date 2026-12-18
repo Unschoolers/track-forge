@@ -6,6 +6,10 @@ const localTime = new Intl.DateTimeFormat(undefined, {
   hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 })
 
+const localDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+
+export function adminDate(time: number): string { return localDay.format(time) }
+
 /** Local time is visible immediately. Expand to inspect the exact UTC instant. */
 export function adminTime(time: number): HTMLElement {
   const date = new Date(time)

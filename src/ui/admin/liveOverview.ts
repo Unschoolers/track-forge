@@ -17,7 +17,7 @@ export function createLiveOverview(nav: HTMLElement, read: Read, open: (id: stri
   const schedule = createHomeSchedule(() => read(undefined, 'cup-calendar'), week => open('cups', week), value => {
     calendar = value
     update()
-  })
+  }, body => read(body, 'cup-drafts'))
 
   function update() {
     const panel = adminAttention(calendar, incidents, open)
@@ -52,6 +52,7 @@ export function createLiveOverview(nav: HTMLElement, read: Read, open: (id: stri
   }
 
   return {
+    rewardFailures: () => incidents?.status === 'available' && incidents.rewardReconciliationGroups > 0,
     notices, monitoring, banner: schedule.element, readCalendar: schedule.read, reset,
     refresh(explicit = false) { return Promise.all([schedule.refresh(), refreshIncidents(explicit)]) },
     setReports(count: number) { reports = count; update() },

@@ -1,0 +1,41 @@
+.admin .admin-enter { animation: admin-enter 180ms ease-out; }
+@keyframes admin-enter {
+  from { opacity: .55; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.admin-count-accessible {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.admin-success {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  padding: .65rem .8rem;
+  border-radius: 14px;
+  border: 1px solid var(--color-good);
+}
+.admin-success-mark {
+  color: var(--color-good);
+  font-size: 1.25rem;
+  font-weight: 750;
+  animation: admin-check 220ms ease-out;
+}
+.admin-success-message { flex: 1 1 8rem; overflow-wrap: anywhere; }
+.admin-success .tf-menu-action { min-height: 44px; }
+@keyframes admin-check {
+  from { opacity: 0; transform: scale(.65); }
+  to { opacity: 1; transform: scale(1); }
+}
+.admin .tf-menu-action:active:not(:disabled) { transform: scale(.98); }
+@media (prefers-reduced-motion: reduce) {
+  .admin .admin-enter, .admin-success-mark { animation: none; }
+  .admin .tf-menu-action:active:not(:disabled) { transform: none; }
+}

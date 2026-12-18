@@ -1,0 +1,11 @@
+.admin-recent-players { min-width: 0; padding: .85rem; }
+.admin-recent-players[hidden] { display: none; }
+.admin-recent-players h2 { font-size: 1rem; }
+.admin-recent-player-list { display: flex; gap: .5rem; overflow-x: auto; padding: .3rem .15rem; }
+.admin-recent-player-list .tf-menu-action { flex: 0 0 auto; max-width: 15rem; min-height: 44px; overflow-wrap: anywhere; gap: .5rem; }
+.admin-recent-player-avatar {
+  position: relative; display: grid; place-items: center; flex: 0 0 2rem;
+  width: 2rem; height: 2rem; overflow: hidden; border-radius: 50%;
+  background: var(--color-panel); color: var(--tf-accent); font-weight: 700;
+}
+.admin-recent-player-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

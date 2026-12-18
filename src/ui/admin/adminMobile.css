@@ -55,6 +55,8 @@
 @media (max-width: 759px) {
   #app .admin .admin-home-tools .admin-shortcut:last-child { border-bottom: 0; }
   #app .admin .admin-home-tools .admin-shortcut:focus-visible { outline-offset: -3px; }
+}
+@media (max-width: 759px) and (prefers-reduced-motion: no-preference) {
   #app .admin .admin-home-tools .admin-shortcut:active { transform: scale(.985); }
 }
 

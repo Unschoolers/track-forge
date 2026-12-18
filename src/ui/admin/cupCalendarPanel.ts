@@ -9,7 +9,7 @@ import { CAR_SPECS } from '@/domain/config'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { adminStatus } from './adminComponents'
-import { adminTime } from './adminTime'
+import { adminDate, adminTime } from './adminTime'
 import './cupCalendar.css'
 
 const labels = {
@@ -60,7 +60,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const heading = element('summary', 'admin-calendar-heading')
   const car = element('span', 'admin-calendar-car', CAR_SPECS[cup.car].name)
   car.style.setProperty('--car-paint', CAR_SPECS[cup.car].color)
-  heading.append(element('span', 'admin-kicker', active ? 'CURRENT CUP' : calendarDate.format(window.startsAt)),
+  heading.append(element('span', 'admin-kicker', active ? 'CURRENT CUP' : adminDate(window.startsAt)),
     element('strong', '', cupDisplayTitle(configuration)), car,
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : active ? 'healthy' : 'neutral'))
   const dates = element('div', 'admin-calendar-dates')

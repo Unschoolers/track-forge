@@ -1,3 +1,4 @@
+import type { PreviewRequest } from './homeCoursePreviews'
 import { decodeAdminCupCalendar, type AdminCupCalendar } from '@/domain/race/adminCupCalendar'
 import { button, element } from '@/ui/dom'
 import { createHomeCupBanner } from './homeCupBanner'
@@ -7,6 +8,7 @@ export function createHomeSchedule(
   request: () => Promise<unknown>,
   open: (week?: number) => void,
   changed: (calendar?: AdminCupCalendar) => void,
+  preview?: PreviewRequest,
 ) {
   const host = element('div', 'admin-schedule-host')
   let sequence = 0
@@ -26,7 +28,7 @@ export function createHomeSchedule(
     const previous = host.querySelector<HTMLElement>('[data-week]')
     const selected = Number(previous?.dataset.week)
     const followCurrent = selected === currentWeek
-    const banner = createHomeCupBanner(calendar, open, followCurrent ? undefined : selected)
+    const banner = createHomeCupBanner(calendar, open, followCurrent ? undefined : selected, preview)
     if (banner.dataset.week === previous?.dataset.week && previous?.querySelector('.admin-banner-details[open]')) {
       banner.querySelector('details.admin-banner-details')?.setAttribute('open', '')
     }
@@ -34,10 +36,12 @@ export function createHomeSchedule(
     currentWeek = calendar.currentWeek
     const active = calendar.slots[0]?.configuration
     const endsAt = active?.effectiveWindow?.endsAt ?? active?.snapshot.endsAt
-    if (endsAt && endsAt > Date.now()) {
+    // A badly skewed device clock must never overflow the browser timer.
+    const delay = (endsAt ?? 0) - Date.now()
+    if (delay > 0 && delay <= 14 * 86_400_000) {
       rollover = setTimeout(() => {
         if (host.isConnected && !document.hidden) void refresh()
-      }, endsAt - Date.now() + 1000)
+      }, delay + 1000)
     }
   }
 

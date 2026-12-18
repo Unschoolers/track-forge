@@ -1,5 +1,6 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import './adminNavigation.css'
+import { attachShortcutHold, createAdminShortcuts } from './adminShortcuts'
 import { adminIcon } from './adminIcons'
 
 export interface AdminNavigationDestination {
@@ -37,9 +38,14 @@ function createNavigationGroup(
 export function createAdminNavigation(
   destinations: readonly AdminNavigationDestination[],
   open: (id: string) => void,
+  quickAction?: (action: string) => void,
 ): { element: HTMLElement; select(id: string): void } {
   const nav = createUiSurface('nav', 'admin-nav-shell')
   nav.setAttribute('aria-label', 'Admin navigation')
+  const shortcuts = quickAction ? createAdminShortcuts(action => {
+    setExpanded(false)
+    quickAction(action)
+  }, destinations.map(destination => destination.id)) : undefined
   const desktop = element('div', 'admin-nav-rail')
   const mobile = element('div', 'admin-nav-mobile')
   const mobilePanel = createUiSurface('div', 'admin-nav-mobile-panel', 'dense')
@@ -56,6 +62,9 @@ export function createAdminNavigation(
     const label = compact ? dockLabels.get(destination.id) ?? destination.label : destination.label
     const control = button(label, destination.action, () => openDestination(destination.id), `tf-menu-action admin-nav-link${compact ? ' admin-nav-dock-link' : ''}`)
     control.prepend(adminIcon(destination.id))
+    if (shortcuts) {
+      attachShortcutHold(control, () => shortcuts.show(destination.id === 'overview' ? undefined : destination.id, control))
+    }
     control.dataset.destinationId = destination.id
     const matches = controls.get(destination.id) ?? []
     matches.push(control)
@@ -67,12 +76,13 @@ export function createAdminNavigation(
   function setExpanded(expanded: boolean): void {
     mobilePanel.hidden = !expanded
     more.setAttribute('aria-expanded', String(expanded))
-    if (expanded) mobilePanel.querySelector<HTMLButtonElement>('.admin-nav-link')?.focus()
+    if (expanded) mobilePanel.querySelector<HTMLButtonElement>('button')?.focus()
     else if (mobilePanel.contains(document.activeElement)) more.focus()
   }
 
   function openDestination(id: string): void {
     if (!destinationById.has(id)) return
+    if (!mobilePanel.hidden) setExpanded(false)
     select(id)
     open(id)
   }
@@ -89,21 +99,16 @@ export function createAdminNavigation(
     const destination = destinationById.get(id)
     if (destination) addDestination(mobile, destination, true)
   }
+  if (shortcuts) {
+    appendQuickActions(shortcuts, desktop, mobilePanel, more, () => setExpanded(false))
+    nav.append(shortcuts.element)
+  }
   mobile.append(more)
   mobile.append(mobilePanel)
   nav.append(desktop, mobile)
-  nav.addEventListener('focusout', event => {
-    if (!mobilePanel.hidden && event.relatedTarget instanceof Node && !nav.contains(event.relatedTarget)) setExpanded(false)
-  })
-  nav.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || mobilePanel.hidden) return
-    event.preventDefault()
-    event.stopPropagation()
-    setExpanded(false)
-  })
+  dismissMenu(nav, mobilePanel, () => setExpanded(false))
 
   function select(id: string): void {
-    if (!mobilePanel.hidden) setExpanded(false)
     for (const [destinationId, destinationControls] of controls) {
       for (const control of destinationControls) {
         if (destinationId === id) control.setAttribute('aria-current', 'page')
@@ -114,4 +119,30 @@ export function createAdminNavigation(
   }
 
   return { element: nav, select }
+}
+
+function dismissMenu(nav: HTMLElement, mobilePanel: HTMLElement, close: () => void) {
+  nav.addEventListener('focusout', event => {
+    if (!mobilePanel.hidden && event.relatedTarget instanceof Node && !nav.contains(event.relatedTarget)) close()
+  })
+  nav.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || mobilePanel.hidden || nav.querySelector('dialog[open]')) return
+    event.preventDefault()
+    event.stopPropagation()
+    close()
+  })
+}
+
+function appendQuickActions(shortcuts: ReturnType<typeof createAdminShortcuts>, desktop: HTMLElement,
+  mobilePanel: HTMLElement, more: HTMLButtonElement, close: () => void) {
+  const quick = button('Quick actions', 'admin-nav-quick-actions', () => {
+    close()
+    shortcuts.show(undefined, more)
+  }, 'tf-menu-action admin-nav-quick-actions')
+  quick.prepend(adminIcon('quick'))
+  mobilePanel.prepend(quick)
+  const desktopQuick = button('Quick actions', 'admin-nav-desktop-quick-actions',
+    () => shortcuts.show(undefined, desktopQuick), 'tf-menu-action admin-nav-quick-actions')
+  desktopQuick.prepend(adminIcon('quick'))
+  desktop.prepend(desktopQuick)
 }

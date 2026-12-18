@@ -103,3 +103,9 @@ these endpoints. Race Inspector is under Operations (More on mobile); Players ca
 Home puts the review queue, Cup shortcut and everyday tasks first. Expand Activity, health & recent updates for operational detail. Queue timing lives under Reports. Home, Players and Reports stay in the dock. More groups the remaining destinations. Tap the active destination to return to the top. Short phones in landscape use a side dock.
 
 Cup Studio opens on Schedule when the calendar is available. Expand a week to inspect exact UTC times and actions. The current week starts open. Drafts remain private until publication. Player and race searches share an exact-name or numeric account ID field.
+
+Home and Cup Studio both read the owner Cup calendar. Swipe or use the arrows to browse its eight weeks, then open the selected week in Studio. Dates use the device time zone. Expand a timestamp for exact UTC. Scheduling controls and confirmation times retain their explicit UTC labels. Calendar errors offer a retry and never substitute an estimated rotation.
+
+Expanding Tracks & rewards loads bundled outlines locally. For published custom courses, the read-only `course-previews` action on `POST /admin/cup-drafts` checks the calendar horizon and published revision, then returns names, IDs and bounded outlines. Deploy the API with the admin site. Home badges reflect review counts, pending verifications, missing publication or observed failures. Incident evidence can be incomplete and does not establish whether a reward was delivered.
+
+Hold a navigation button for shortcuts or open Quick actions in More. The five recent players, scroll positions, expanded weeks and filters live in memory for the current owner session. Undo restores a cleared marketplace search. Schedule, moderation and publication actions keep their separate safeguards.

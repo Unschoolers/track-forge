@@ -54,3 +54,19 @@ it('supports horizontal swipes without reacting to vertical scrolling', () => {
   touch('touchend', 80, 25)
   expect(banner.dataset.week).toBe(String(WEEKLY_CUP_START + 7))
 })
+
+it('loads only selected custom previews on demand and uses the frozen order and revision', async () => {
+  const data = calendar()
+  const slot = data.slots[0]
+  if (!slot) throw new Error('Missing Cup')
+  const id = `official-event-${'c'.repeat(64)}`
+  slot.configuration.snapshot.trackIds = [id, 'official-harbor-grid']
+  const preview = { environmentId: 'grass', closed: true, points: [{ x: 0, y: 0 }, { x: 10, y: 5 }, { x: 12, y: 30 }] }
+  const read = vi.fn().mockResolvedValue({ items: [{ id, name: 'Frozen course', preview }] })
+  const banner = createHomeCupBanner(data, vi.fn(), undefined, read)
+  expect(read).not.toHaveBeenCalled()
+  banner.querySelector<HTMLElement>('.admin-banner-details summary')?.click()
+  await vi.waitFor(() => expect(banner.querySelectorAll('.track-preview')).toHaveLength(2))
+  expect(read).toHaveBeenCalledWith({ action: 'course-previews', week: data.currentWeek, revision: slot.configuration.revision })
+  expect(banner.querySelector('.admin-banner-route')?.textContent).toBe('Frozen course')
+})

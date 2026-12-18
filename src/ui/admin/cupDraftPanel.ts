@@ -1,3 +1,4 @@
+import { confirmStatus } from './adminFeedback'
 import { VERIFIED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
@@ -269,8 +270,8 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
         ((body.action === 'cancel-scheduled' || body.action === 'initialize-automatic') && result.week !== body.week) ||
         (body.action === 'initialize-automatic' && result.revision !== body.confirmed))
       throw new Error('Publication response could not be verified. Refresh the calendar.')
-    status.textContent = body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
-      body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.'
+    confirmStatus(status, body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
+      body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.')
     await Promise.all([load(), refreshCalendar()])
   })
 }
@@ -283,7 +284,7 @@ async function renamePublishedCup(context: CupDraftContext, body: Record<string,
     if (!result || typeof result !== 'object' || !('revision' in result) || result.revision !== body.revision ||
         !('week' in result) || result.week !== body.week || !('title' in result) || result.title !== body.title)
       throw new Error('Title update could not be verified. Refresh the calendar.')
-    status.textContent = 'Cup title updated.'
+    confirmStatus(status, 'Cup title updated.')
     await refreshCalendar()
   })
 }
@@ -347,7 +348,7 @@ async function saveCupDraft(context: CupDraftContext): Promise<void> {
     await request({ action: 'save', draft: next.draft, confirmed: next.row.id })
     if (!current()) return
     resetReview()
-    status.textContent = 'Private draft saved.'
+    confirmStatus(status, 'Private draft saved.')
     await load()
   })
 }
@@ -392,7 +393,7 @@ function draftMetadataEditor(context: CupDraftContext, row: Summary): HTMLElemen
       if (!context.current()) return
       if (result.definition.title !== nextTitle || result.definition.date !== nextDate)
         throw new Error('The metadata update could not be verified.')
-      context.status.textContent = 'Private draft copy saved. Check publication readiness for retained certificates.'
+      confirmStatus(context.status, 'Private draft copy saved. Check publication readiness for retained certificates.')
       await context.load()
     })
   }, 'tf-menu-action')
@@ -426,7 +427,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
     if (state.busy || !current() || !window.confirm(`Permanently delete private draft ${row.definition.title}?`)) return
     void run(async () => {
       await request({ action: 'delete', id: row.id, confirmed: row.id })
-      if (current()) { status.textContent = 'Draft deleted.'; await load() }
+      if (current()) { confirmStatus(status, 'Draft deleted.'); await load() }
     })
   }, 'tf-menu-action button-danger'))
   const preflight = element('div', 'admin-cup-review')

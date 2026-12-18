@@ -1,10 +1,11 @@
+import { loadRoutes, type PreviewRequest } from './homeCoursePreviews'
 import type { AdminCupCalendar, AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { cupArtwork } from './cupArtwork'
-import { adminTime } from './adminTime'
+import { adminDate, adminTime } from './adminTime'
 import { adminIcon } from './adminIcons'
 import './homeCupBanner.css'
 
@@ -17,7 +18,7 @@ function weekLabel(slot: AdminCupCalendarSlot, index: number) {
   if (index === 0) return 'Current Cup'
   if (index === 1) return 'Next Cup'
   const date = slot.configuration.effectiveWindow ?? slot.configuration.snapshot
-  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(date.startsAt)
+  return adminDate(date.startsAt)
 }
 
 function navigation(change: (step: number) => void) {
@@ -47,29 +48,7 @@ function rewardPreview(slot: AdminCupCalendarSlot) {
   return row
 }
 
-// Only built-in courses have local geometry. Published custom courses may be absent.
-async function loadRoutes(target: HTMLElement, slot: AdminCupCalendarSlot) {
-  const [{ OFFICIAL_COURSES }, { TrackGeometryService }, { createTrackPreview }] = await Promise.all([
-    import('@/domain/track/officialCircuits'), import('@/domain/track/trackGeometryService'),
-    import('@/ui/components/trackSummary'),
-  ])
-  if (!target.isConnected && !target.parentElement) return
-  const geometry = new TrackGeometryService()
-  const rows = slot.configuration.snapshot.trackIds.map(id => {
-    const track = OFFICIAL_COURSES.find(course => course.track.id === id)?.track
-    const row = element('li', 'admin-banner-route')
-    if (!track) {
-      row.append(element('span', 'admin-muted', `${id} · Preview unavailable`))
-      return row
-    }
-    row.append(createTrackPreview(geometry.get(track).path, track.points[0], track.environmentId),
-      element('span', '', track.name))
-    return row
-  })
-  target.replaceChildren(...rows)
-}
-
-function routeDetails(slot: AdminCupCalendarSlot) {
+function routeDetails(slot: AdminCupCalendarSlot, request?: PreviewRequest) {
   const details = element('details', 'admin-banner-details')
   const routes = element('ol', 'admin-banner-routes', 'Loading course previews…')
   let loaded = false
@@ -77,15 +56,15 @@ function routeDetails(slot: AdminCupCalendarSlot) {
   details.addEventListener('toggle', () => {
     if (!details.open || loaded) return
     loaded = true
-    void loadRoutes(routes, slot).catch(() => {
-      routes.replaceChildren(element('li', 'admin-muted', 'Course previews unavailable.'))
+    void loadRoutes(routes, slot.configuration, request).catch(error => {
+      routes.replaceChildren(element('li', 'admin-muted', error instanceof Error ? error.message : 'Course previews unavailable.'))
       loaded = false
     })
   })
   return details
 }
 
-export function createHomeCupBanner(calendar: AdminCupCalendar, open: (week: number) => void, preferredWeek?: number): HTMLElement {
+export function createHomeCupBanner(calendar: AdminCupCalendar, open: (week: number) => void, preferredWeek?: number, request?: PreviewRequest): HTMLElement {
   const root = createUiSurface('section', 'admin-home-cup-banner', 'dense')
   root.setAttribute('aria-label', 'Cup calendar')
   const initial = calendar.slots.findIndex(slot => slot.configuration.snapshot.week === preferredWeek)
@@ -120,10 +99,12 @@ export function createHomeCupBanner(calendar: AdminCupCalendar, open: (week: num
     const verb = admission === 'closed' ? 'Ended' : active ? 'Ends' : 'Starts'
     timing.querySelector('summary')?.prepend(`${verb} `)
     const state = active && admission === 'open' ? 'Active' : statusLabels[admission]
-    info.append(element('p', 'admin-banner-state', state), timing, routeDetails(slot))
+    copy.querySelector('.admin-kicker')?.append(` · ${state}`)
+    info.append(timing, routeDetails(slot, request))
     content.replaceChildren(art, info)
     nav.previous.disabled = selected === 0
     nav.next.disabled = selected === calendar.slots.length - 1
+    nav.position.style.setProperty('--week-position', `${selected * 100 / (calendar.slots.length - 1)}%`)
     nav.position.textContent = `Week ${selected + 1} of ${calendar.slots.length}`
   }
 

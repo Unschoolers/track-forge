@@ -21,3 +21,13 @@
   top: .15rem;
   right: .15rem;
 }
+
+.admin .admin-attention h2 { font-size: 1rem; margin: .2rem 0; }
+#app .admin .admin-attention-action {
+  display: grid; white-space: normal; width: 100%; text-align: left; line-height: 1.35;
+  padding: .7rem .9rem; min-height: 44px; gap: .15rem; justify-content: stretch;
+}
+.admin-attention-action strong { color: var(--tf-accent); }
+.admin-home-notices { min-width: 0; }
+.admin .admin-nav-rail .admin-attention-badge { top: 50%; transform: translateY(-50%); }
+.admin .admin-nav-mobile-panel .admin-nav-link:has(.admin-attention-badge) { padding-right: 1rem; }

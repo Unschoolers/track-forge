@@ -1,4 +1,5 @@
 const iconPaths: Record<string, string> = {
+  quick: '<path d="M14 2 4 14h7l-1 8 10-12h-7z"/>',
   overview: '<path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',
   refresh: '<path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/>',
   account: '<circle cx="12" cy="7" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/>',
