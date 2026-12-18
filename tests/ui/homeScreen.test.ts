@@ -23,6 +23,16 @@ const state: AppSnapshot = {
 }
 
 describe('home screen', () => {
+  it('opens Collection from the main navigation with a new-card indicator', () => {
+    const collection = vi.fn()
+    const screen = createHomeScreen(state, { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), collection })
+    const control = screen.querySelector<HTMLButtonElement>('nav [data-action="collection"]')
+    expect(control?.textContent).toBe('Collection')
+    expect(control?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    expect(control?.classList.contains('home-collection-unread')).toBe(false)
+    control?.click()
+    expect(collection).toHaveBeenCalledOnce()
+  })
   it('uses the session startup artwork on every home rebuild, without rerolling', () => {
     const root = document.createElement('div')
     const chosen = applySessionTitleArtwork(root)
