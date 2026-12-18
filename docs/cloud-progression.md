@@ -277,7 +277,7 @@ Tap an unlocked collection tile with at least 10 spare cans, select Convert, the
 ### EconomyDaily projection
 
 Before deploying, provision an empty `analytics` container in the API database
-with partition key `/projection`, TTL disabled and API managed identity data
+with partition key `/projection`, TTL off or on without a default and API managed identity data
 read/write access. Keep the existing players feed readable by that identity.
 No connection string, trigger lease container or player write changes are required.
 
@@ -303,3 +303,18 @@ The broader grant denominator includes gifts, driver levels and live events.
 Purchases and conversions are separate, imports are excluded. Sum counts
 before computing multi-day percentages. Daily buckets cannot resolve partial
 days at cup boundaries or reconstruct historical guild membership.
+
+### ActivityDaily projection
+
+The separate five-minute timer `trackForgeProjectActivityDaily` uses the same
+players feed and analytics store with its own `activity-daily-v1` partition
+and atomic checkpoint. Each projection incurs its own feed reads. No new
+container, player request or client update is required. The economy checkpoint
+and storage format are unchanged.
+
+Activity receipts now include a small classification alongside the unchanged
+fingerprint. The UTC occurrence date determines the bucket. Only synced quest
+activities are covered. Race finishes with no car are counted as unknown.
+Standalone win notifications do not count as finishes. Older receipts without
+classification contribute only to the legacy count. They cannot be decoded
+from their fingerprint. These are reported events, not verified race results.

@@ -116,3 +116,18 @@ Hold a navigation button for shortcuts or open Quick actions in More. The five r
 ## Content Studio (owner-only)
 
 Import existing bundled skins or author cosmetic artwork with Normal and Advanced controls, bounded PNG/WebP validation, an optional local resize/compress step, shared game-render previews and immutable owner catalog revisions. Catalog publication does not release an item, replace bundled game assets or grant it to players. See [Content Studio MVP](content-studio.md) for the scope, verification and release boundary.
+
+### Data analytics
+
+In Operations, open Data analytics. Economy shows paint grants by color and
+source, spending and conversions. Gameplay shows synced quest finishes, builds,
+vehicle share and coverage gaps. Choose 1, 7 or 30 UTC days ending on the
+selected date. Drag the trend chart or use arrow keys to inspect a day.
+The current day is partial. Each sync time refers to that report's feed.
+Players retains the separate estimated 7, 30 and 90 day activity windows.
+
+Owner-authenticated GET /api/trackforge/admin/analytics accepts report=economy
+or report=activity, days and end (YYYY-MM-DD). A request without report keeps
+the original rolling activity response for Overview. Reports read a checkpoint
+and a bounded date range in one analytics partition, returning aggregate counts
+only. Shares use summed counts across the entire window.

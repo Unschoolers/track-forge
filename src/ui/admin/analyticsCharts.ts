@@ -1,0 +1,107 @@
+import { PAINT_COLORS, type PaintColor } from '@/domain/progression/paintColors'
+import { CAR_IDS } from '@/domain/carId'
+import { createUiSurface, element } from '@/ui/dom'
+import { adminMetric } from './adminComponents'
+import { type ReportData, sourceLabels } from './analyticsData'
+
+type Entry = { label: string; value: number; color?: string }
+const carLabels = { red: 'Race car', green: 'Drift', blue: 'All-rounder', yellow: 'Pickup' }
+
+function section(title: string) {
+  const node = createUiSurface('section', 'admin-case data-card', 'dense')
+  node.append(element('h2', '', title))
+  return node
+}
+
+function breakdown(title: string, entries: Entry[]) {
+  const card = section(title)
+  const total = entries.reduce((sum, row) => sum + row.value, 0)
+  if (!total) {
+    card.append(element('p', 'admin-muted', 'No data for this period.'))
+    return card
+  }
+  for (const item of entries.sort((a, b) => b.value - a.value)) {
+    const row = element('div', 'data-row')
+    const share = item.value / total * 100
+    const track = element('span', 'data-track')
+    const fill = element('span', 'data-fill')
+    fill.style.width = `${share}%`
+    if (item.color) row.style.setProperty('--series', item.color)
+    track.append(fill)
+    row.append(element('span', 'data-label', item.label), track, element('strong', '', item.value.toLocaleString()),
+      element('span', 'admin-muted', `${share.toFixed(1)}%`))
+    card.append(row)
+  }
+  return card
+}
+
+function trendChart(data: ReportData) {
+  const card = section(data.report === 'economy' ? 'Paint granted' : 'Reported finishes')
+  const max = Math.max(1, ...data.trend.map(row => row.count))
+  const chart = element('div', 'data-trend')
+  const dates = element('div', 'data-dates admin-muted')
+  const readout = element('output', 'data-inspect')
+  const bars = data.trend.map(({ date, count }) => {
+    const bar = element('span', 'data-column')
+    bar.style.setProperty('--height', `${count / max * 100}%`)
+    bar.title = `${date} · ${count}`
+    return bar
+  })
+  const slider = element('input', 'data-slider')
+  slider.type = 'range'
+  slider.min = '0'
+  slider.max = String(bars.length - 1)
+  slider.value = slider.max
+  slider.setAttribute('aria-label', 'Inspect daily totals')
+  const inspect = () => {
+    bars.forEach((bar, index) => { bar.classList.toggle('selected', index === slider.valueAsNumber) })
+    readout.textContent = bars[slider.valueAsNumber]?.title ?? ""
+    slider.setAttribute('aria-valuetext', readout.textContent)
+  }
+  slider.addEventListener('input', inspect)
+  inspect()
+  chart.append(...bars, slider)
+  for (const day of [data.trend[0], data.trend.at(-1)]) dates.append(element('span', '', day?.date.slice(5)))
+  card.append(readout, chart, dates)
+  return card
+}
+
+function economy(data: Extract<ReportData, {report: 'economy'}>) {
+  const metrics = createUiSurface('div', 'data-metrics', 'dense')
+  const total = Object.values(data.granted).reduce((a, b) => a + b, 0)
+  metrics.append(adminMetric('Cans granted', total), adminMetric('Spent on skins', data.spent))
+  const colors = breakdown('Paint distribution', (Object.keys(PAINT_COLORS) as PaintColor[]).map(id =>
+    ({ label: PAINT_COLORS[id].label, color: PAINT_COLORS[id].swatch, value: data.granted[id] })))
+  const sources = breakdown('Grant sources', (Object.keys(sourceLabels) as (keyof typeof sourceLabels)[]).map(id => ({ label: sourceLabels[id], value: data.sources[id] })))
+  sources.append(element('p', 'admin-muted', `Conversions excluded · ${data.convertedOut} cans traded for ${data.convertedIn}.`))
+  return { metrics, primary: colors, secondary: sources }
+}
+
+function activity(data: Extract<ReportData, {report: 'activity'}>) {
+  const metrics = createUiSurface('div', 'data-metrics', 'dense')
+  metrics.append(adminMetric('Race finishes', data.finishes), adminMetric('Track builds', data.builds))
+  const entries: Entry[] = CAR_IDS.map(id => ({ label: carLabels[id], color: PAINT_COLORS[id].swatch, value: data.byCar[id] }))
+  if (data.unknownCar) entries.push({ label: 'Unknown', value: data.unknownCar })
+  const primary = breakdown('Vehicle share of finishes', entries)
+  const secondary = section('Activity coverage')
+  secondary.append(element('p', 'admin-muted', 'Based on synced quest activity. Offline or unsent races may be missing.'),
+    element('p', '', `${data.legacy} older reports have no event details. ${data.winOnly} win-only reports are excluded from finishes.`))
+  return { metrics, primary, secondary }
+}
+
+export function renderReport(data: ReportData) {
+  const root = createUiSurface('div', 'data-results', 'dense')
+  const sync = data.caughtUpAt
+  const stale = !sync || Date.now() - sync > 15 * 60_000
+  const note = sync ? `Last sync · ${new Date(sync).toLocaleString()}` : 'Waiting for the first sync. Totals may be incomplete.'
+  root.append(element('p', stale ? 'data-warning' : 'admin-muted', stale && sync ? `Delayed · ${note}` : note))
+  if (!sync && !data.trend.some(row => row.count) && data.report === 'economy' && !data.spent && !data.convertedOut) return root
+  const { metrics, primary, secondary } = data.report === 'economy' ? economy(data) : activity(data)
+  const grid = createUiSurface('div', 'data-grid', 'dense')
+  const side = createUiSurface('div', 'data-side', 'dense')
+  if (data.trend.length > 1) side.append(trendChart(data))
+  side.append(secondary)
+  grid.append(primary, side)
+  root.append(metrics, grid)
+  return root
+}

@@ -1,6 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { createHash } from 'node:crypto'
+import type { ActivitySummary } from './activityDaily.js'
 import { QUEST_KINDS, periodIds, type QuestEvent } from '../../../../src/domain/progression/quests.js'
 import { HttpError } from '../http/http.js'
 
@@ -17,6 +18,13 @@ export interface ActivityReceipt {
   readonly kind: 'activity-receipt'
   readonly fingerprint: string
   readonly occurredAt: number
+  readonly summary?: ActivitySummary
+}
+
+function raceSummary(event: Extract<QuestEvent, { kind: 'race' }>): ActivitySummary {
+  if (event.car !== undefined && !isCarId(event.car)) throw new Error('Invalid verified car.')
+  if (!event.activities.includes('finish')) return { kind: 'win-only' }
+  return event.car ? { kind: 'finish', car: event.car } : { kind: 'finish' }
 }
 
 export function activityReceipt(userId: string, activity: VerifiedActivity, now: number, casual = false): ActivityReceipt {
@@ -24,18 +32,21 @@ export function activityReceipt(userId: string, activity: VerifiedActivity, now:
       activity.occurredAt < 0 || activity.occurredAt > now) throw new Error('Invalid verified activity identity or time.')
   const event = activity.event
   let canonical: unknown
+  let summary: ActivitySummary
   if (event.kind === 'build') {
     if (typeof event.trackId !== 'string' || !event.trackId || event.trackId.length > 128) throw new Error('Invalid verified track.')
     canonical = ['build', event.trackId]
+    summary = { kind: 'build' }
   } else if (event.kind === 'race') {
     if (!Array.isArray(event.activities) || (!event.activities.includes('finish') && !(casual && event.activities.length === 1 && event.activities[0] === 'win')) ||
         event.activities.some(kind => !QUEST_KINDS.some(candidate => candidate === kind && candidate !== 'build'))) {
       throw new Error('Invalid verified race activities.')
     }
+    summary = raceSummary(event)
     canonical = ['race', [...new Set(event.activities)].sort(), ...(event.car === undefined ? [] : [event.car])]
   } else throw new Error('Invalid verified activity kind.')
   return { id: `activity:${createHash('sha256').update(activity.id).digest('hex')}`, userId,
-    kind: 'activity-receipt', occurredAt: activity.occurredAt,
+    kind: 'activity-receipt', occurredAt: activity.occurredAt, summary,
     fingerprint: createHash('sha256').update(JSON.stringify([activity.occurredAt, canonical])).digest('hex') }
 }
 
