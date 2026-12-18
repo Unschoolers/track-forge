@@ -144,9 +144,7 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
   }
   function render(): void {
     list.replaceChildren()
-    for (const gift of rows.values()) {
-      list.append(giftRow(gift, claim))
-    }
+    for (const gift of rows.values()) list.append(giftRow(gift, claim))
     sync()
   }
   async function run(action: () => Promise<void>): Promise<void> {
@@ -169,11 +167,6 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
       render()
     })
   }
-  function showReceipts(receipts: GiftView[]): void {
-    if (!alive() || !receipts.length) return
-    renderGiftReceipts(reveal, receipts, () => { reveal.replaceChildren(); sync() })
-    sync()
-  }
   async function claimAll(): Promise<void> {
     await run(async () => {
       await loadRemainingGiftPages(cursor, access, signal, alive, page => {
@@ -194,7 +187,10 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
       render()
     }, (receipts, complete) => {
       if (complete && alive()) status.textContent = 'Gift claim complete.'
-      showReceipts(receipts)
+      if (alive() && receipts.length) {
+        renderGiftReceipts(reveal, receipts, () => { reveal.replaceChildren(); sync() })
+        sync()
+      }
     })
   }
   root.append(element('h2', 'inbox-title', 'Gifts'), status, warning, reveal, list, all, refresh, more)
