@@ -195,29 +195,58 @@ it('uses one shared Vintage texture for the local Yellow player, preserving riva
   expect(scene.textures.remove).not.toHaveBeenCalledWith('trackforge-vehicle-yellow-vintage')
 })
 
-it('renders Legendary star trails for both local and nearby Vintage skins', () => {
-  const { scene } = fakeScene()
-  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
-  const vintage = { id: 'yellow:vintage' as const, car: 'yellow' as const, bitmap: image, bounds: vehicleBitmapBounds('yellow', true) }
-  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
-  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { nearbyPaints: [], skin: vintage, sun: undefined, rarityEffects: effects as never })
-  renderer.beginFrame(.1, true)
-  renderer.drawPlayer('yellow', 0, 0, { angle: 0, scaleX: 1, scaleY: 1, depth: 5, moving: true })
-  renderer.drawPaint('yellow', 'blue', 10, { y: 0, angle: 0, scaleX: 1, scaleY: 1, depth: 5, skinId: 'yellow:vintage', neonColor: 'cyan' })
-  expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(2)
-  renderer.drawGhost({ car: 'yellow', t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
-    appearance: { paint: 'factory', skin: 'yellow:vintage' } }, 1, 5)
-  expect(effects.drawLegendarySkin).toHaveBeenLastCalledWith(expect.any(Object), false, 'yellow:vintage')
-  expect(effects.draw).not.toHaveBeenCalled()
-  renderer.destroy()
-})
+it.each([
+  ['yellow', 'yellow:vintage', 'blue', 'red', 'vintage'],
+  ['green', 'green:monster-truck', 'yellow', 'green', 'green:monster-truck'],
+] as const)('pairs %s paint with the right body, neon, normal map and trail across local, Nearby and ghost draws',
+  (car, id, paint, peerPaint, normal) => {
+    const { scene, images } = fakeScene()
+    const stock = document.createElement('img')
+    const skin = { id, car, bitmap: document.createElement('img'), bounds: SEASONAL_VEHICLE_ART[id].bounds() }
+    const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+    const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
+    const painter = vi.mocked(createPaintedVehicleBitmap).mockClear()
+    const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => stock,
+      { [car]: { owned: [paint], equipped: paint } }, {
+        skin, neonColor: 'cyan', sun: sun as never, rarityEffects: effects as never,
+        nearbyPaints: [{ car, paint: peerPaint, skin: id }, { car, paint }],
+      })
+    const pose = { angle: 0, scaleX: 1, scaleY: 1, depth: 5 }
+    const ghost = { car, t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
+      appearance: { paint, skin: id, neonColor: 'orange' as const } }
+    renderer.beginFrame(.1, true)
+    renderer.drawPlayer(car, 0, 0, pose)
+    renderer.drawPaint(car, peerPaint, 10, { ...pose, y: 0, skinId: id, neonColor: 'magenta' })
+    renderer.drawGhost(ghost, 1, 5)
+    renderer.drawPaint(car, paint, 30, { ...pose, y: 0 })
+    renderer.endFrame()
+    const [local, peer, replay, rival] = images
+    expect(painter).toHaveBeenCalledWith(skin.bitmap, car, paint, expect.objectContaining({ skin: id }))
+    expect(painter).toHaveBeenCalledWith(skin.bitmap, car, peerPaint, expect.objectContaining({ skin: id }))
+    expect(painter).toHaveBeenCalledWith(stock, car, paint, expect.any(Object))
+    expect(local?.texture.key).toBe(replay?.texture.key)
+    expect(local?.texture.key).not.toBe(rival?.texture.key)
+    expect(local?.texture.key).not.toBe(peer?.texture.key)
+    expect(local?.displayWidth).toBe(skin.bounds.width)
+    expect(sun.texture).toHaveBeenCalledWith(local?.texture.key, normal)
+    expect(effects.drawLegendarySkin.mock.calls.map(call => call.slice(1))).toEqual([[true, id], [true, id], [false, id]])
+    expect(effects.draw.mock.calls.map(call => [call[1], call[3].neonColor, call[3].moving])).toEqual([
+      [paint, 'cyan', false], [peerPaint, 'magenta', false], [paint, 'orange', false], [paint, undefined, true],
+    ])
+    expect(effects.draw.mock.calls[2]?.[3].alpha).toBe(REPLAY_GHOST_ALPHA)
+    renderer.beginFrame()
+    renderer.drawPlayer(car, 0, 0, pose)
+    expect(painter).toHaveBeenCalledTimes(3)
+    renderer.destroy()
+    for (const sprite of images) expect(scene.textures.exists(sprite.texture.key)).toBe(false)
+  })
 
 function metallicPaintFixture() {
   const mask = document.createElement('canvas')
   mask.width = 768
   mask.height = 384
-  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, paint, _night, onMask) => {
-    if (paint === 'silver') onMask?.(mask)
+  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, paint, options) => {
+    if (paint === 'silver') options?.onMetallicMask?.(mask)
     return document.createElement('canvas')
   })
   const context = { canvas: mask, drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn(),

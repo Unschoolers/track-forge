@@ -878,8 +878,10 @@ describe('Nearby Arcade', () => {
         expect(start.track.points).toEqual(track.points)
         expect(start.startsAt).toBeUndefined()
         expect(device.standings()).toHaveLength(4)
-        expect(device.paintChoices()).toEqual(players.map(({ car }, slot) => ({ car, paint: paints[car], local: slot === device.localSlot() })))
-        expect(device.skinChoices()).toEqual([{ car: 'yellow', skin: 'yellow:vintage' }])
+        expect(device.paintChoices()).toEqual(players.map(({ car }, slot) => ({
+          car, paint: paints[car], local: slot === device.localSlot(),
+          ...(car === 'yellow' ? { skin: 'yellow:vintage' } : {}),
+        })))
         expect(device.standings().map(({ identity }) => identity)).toEqual(players.map(({ identity }) => identity))
         expect(device.standings().map(({ name }) => name)).toEqual(['JulienQC', 'Racer 1', 'Racer 2', 'Racer 3'])
         expect(device.snapshot().phase).toBe('staging')

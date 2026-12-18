@@ -1,8 +1,12 @@
+import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
+import { recolorVintagePanels } from './vintageBodyPaint'
 import type { CarId } from '@/domain/model'
 import { PAINT_COLORS, paintRarity, type PaintColor } from '@/domain/progression/carPaint'
 import { drawMetallicReflection, METALLIC_STUDIO_ANGLE } from './metallicVehicleFinish'
 
 const FACTORY_HUE: Record<CarId, number> = { blue: 210, red: 0, green: 110, yellow: 50 }
+
+const MONSTER_TRUCK_HUE = 75
 
 const NEUTRAL_PAINT: Partial<Record<PaintColor, readonly [number, number]>> = {
   black: [12, .24], white: [135, .47], silver: [55, .72],
@@ -26,9 +30,8 @@ function bodyHue(r: number, g: number, b: number, max: number, delta: number): n
 
 /** Preserve alpha, highlights and value; only recolor pixels near the factory body hue.
  * A supplied mask records the same body pixels before their hue changes. */
-export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray): void {
+export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray, source = FACTORY_HUE[car]): void {
   const target = PAINT_COLORS[paint].hue
-  const source = FACTORY_HUE[car]
   const neutral = NEUTRAL_PAINT[paint]
   const saturation = paint === 'gold' ? .82 : 1
   for (let i = 0; i + 3 < data.length; i += 4) {
@@ -68,8 +71,12 @@ export function createVehiclePaintContext(width: number, height: number): Canvas
 
 /** Paint canvases and reflection masks are prepared outside the race render tick. */
 export function createPaintedVehicleBitmap(
-  image: HTMLImageElement, car: CarId, paint: PaintColor, night = false,
-  onMetallicMask?: (mask: HTMLCanvasElement) => void,
+  image: HTMLImageElement, car: CarId, paint: PaintColor,
+  { skin, night = false, onMetallicMask }: {
+    skin?: VehicleSkinId | undefined
+    night?: boolean
+    onMetallicMask?: ((mask: HTMLCanvasElement) => void) | undefined
+  } = {},
 ): HTMLCanvasElement {
   const width = image.naturalWidth
   const height = image.naturalHeight
@@ -77,10 +84,16 @@ export function createPaintedVehicleBitmap(
   context.drawImage(image, 0, 0)
   const pixels = context.getImageData(0, 0, width, height)
   const metallic = paintRarity(car, paint) === 'Super rare'
-  const mask = metallic ? context.createImageData(width, height) : undefined
-  recolorBodyPixels(pixels.data, car, paint, mask?.data)
+  let mask: ImageData | undefined
+  if (skin === VINTAGE_SKIN_ID) {
+    mask = recolorVintagePanels(context, pixels, paint)
+  } else {
+    if (metallic) mask = context.createImageData(width, height)
+    const source = skin === MONSTER_TRUCK_SKIN_ID ? MONSTER_TRUCK_HUE : FACTORY_HUE[car]
+    recolorBodyPixels(pixels.data, car, paint, mask?.data, source)
+  }
   context.putImageData(pixels, 0, 0)
-  if (mask) {
+  if (metallic && mask) {
     const body = createVehiclePaintContext(width, height)
     body.putImageData(mask, 0, 0)
     if (onMetallicMask) onMetallicMask(body.canvas)

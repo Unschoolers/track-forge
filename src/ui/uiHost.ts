@@ -6,7 +6,7 @@ import { CareerPresenter } from './careerPresenter'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRacerReveal } from '@/ui/components/racerReveal'
-import type { PaintColor, PaintReward } from '@/domain/progression/carPaint'
+import { getCarPaint, type PaintColor, type PaintReward } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
@@ -62,6 +62,11 @@ import { CupResultsPresenter } from './cupResultsPresenter'
 import { isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
+
+function flyoverAppearance(state: AppSnapshot, car: CarId) {
+  return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped,
+    neonColor: state.preferences.neonColor }
+}
 
 export class DomUiHost implements UiHost {
   private readonly inboxIndicator: InboxIndicator
@@ -768,7 +773,7 @@ export class DomUiHost implements UiHost {
     const track = lobby.lobbyTrack
     const geometry = track && this.runtime.geometry.get(track)
     const flyover = track && geometry && geometry.path.points.length > 1
-      ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, skin: equippedVehicleSkin(state.quests, lobby.localCar) })
+      ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, ...flyoverAppearance(state, lobby.localCar) })
       : undefined
     return createNearbyRaceModal(nearby, {
       close,
@@ -853,7 +858,7 @@ export class DomUiHost implements UiHost {
           { lighting,
           ghost: preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
           retainCanvas: true,
-          skin: equippedVehicleSkin(state.quests, preferences.car) },
+          ...flyoverAppearance(state, preferences.car) },
         )
       : undefined
     const prepareFlyoverRace = () => {

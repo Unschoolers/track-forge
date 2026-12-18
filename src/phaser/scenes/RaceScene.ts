@@ -270,24 +270,19 @@ export class RaceScene extends Phaser.Scene {
     }
     const setup = this.raceSession.snapshot().setup
     const skin = seasonalVehicleBitmap(equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car))
-    const { paints, skins } = this.remoteVehicleArtwork()
     this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
-      { nearbyPaints: paints, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
+      { nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
-      }, neonColor: snapshot.preferences.neonColor, nearbySkins: skins })
+      }, neonColor: snapshot.preferences.neonColor })
   }
 
   /** Include the recorded opponent in the same one-time texture staging as Nearby cars. */
   private remoteVehicleArtwork() {
     const paints = [...(this.raceSession.nearbyPaints?.() ?? [])]
-    const skins = [...(this.raceSession.nearbySkins?.() ?? [])]
     const ghost = this.raceSession.snapshot().ghost
-    if (ghost?.appearance) {
-      paints.push({ car: ghost.car, paint: ghost.appearance.paint })
-      if (ghost.appearance.skin) skins.push({ car: ghost.car, skin: ghost.appearance.skin })
-    }
-    return { paints, skins }
+    if (ghost?.appearance) paints.push({ car: ghost.car, ...ghost.appearance })
+    return paints
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {

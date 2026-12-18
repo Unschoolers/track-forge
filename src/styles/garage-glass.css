@@ -310,11 +310,10 @@
   grid-column: 1 / -1; grid-row: 2; width: min(86vw, 44svh, 28rem);
   max-width: 100%; position: relative; justify-self: center; isolation: isolate;
 }
-.garage-hero .garage-art-slot::before {
-  content: ''; position: absolute; inset: 7% 7%; z-index: -1; border-radius: 30%;
-  background: var(--underglow, transparent); box-shadow: 0 0 20px 10px var(--underglow, transparent);
+.garage-hero .garage-art-slot .garage-car-art {
+  height: auto; max-height: 25svh;
+  filter: drop-shadow(0 5px 4px #000b) drop-shadow(0 0 5px var(--underglow, transparent)) drop-shadow(0 0 12px var(--underglow, transparent));
 }
-.garage-hero .garage-art-slot .garage-car-art { height: auto; max-height: 25svh; filter: drop-shadow(0 5px 4px #000b); }
 #app .garage-modal[data-garage-view='paint'] .garage-paint-panel { padding: clamp(.65rem, 3vw, 1rem); }
 .garage-paint-panel .garage-paint-choices { grid-template-columns: auto 1fr; gap: .7rem .35rem; align-items: center; }
 .garage-paint-choices > :not(.garage-finish-title, .garage-paint-equipped) { grid-column: 1 / -1; }

@@ -15,7 +15,7 @@ Status: registered for verified Cup settlement; no Cup has been configured or re
 
 ## Phase 3 — presentation
 - Make vehicleBitmapArt, vehicleArtwork and picker/flyover use the registered skin rather than a Vintage boolean. Generalize raceSun normal-map key and vehicleSpriteRenderer seasonal lookup; keep shared pooled textures. Extend offline normal generator to reproduce the monster profile independently of livery.
-- Use existing Legendary effects by rarity, not a Vintage ID condition; no new render pass. Reuse garage, picker, setup, nearby, ghost and admin presentation paths. Keep existing paint/skin precedence. Review local visual lamp anchors and shadow footprint without modifying simulation.
+- Use existing Legendary effects by rarity, not a Vintage ID condition; no new render pass. Reuse garage, picker, setup, nearby, ghost and admin presentation paths. Apply the equipped Green finish and eligible neon to the truck while keeping its smoke trail. Review local visual lamp anchors and shadow footprint without modifying simulation.
 - Extend nearby control validation, replay metadata and shared server codecs to validate each registered skin and car. Preserve old ghosts and mixed-client fallback policy; no silent errors.
 
 ## Phase 4 — verification and release
