@@ -88,7 +88,7 @@ function renderGiftReceipts(reveal: HTMLElement, receipts: GiftView[], dismiss: 
 
 async function collectGiftReceipts(
   gifts: GiftView[], access: TypedGiftAccess, signal: AbortSignal, alive: () => boolean,
-  received: (result: GiftClaimResult) => void, finish: (receipts: GiftView[], complete: boolean) => void,
+  callbacks: { received: (result: GiftClaimResult) => void; finish: (receipts: GiftView[], complete: boolean) => void },
 ): Promise<void> {
   const receipts: GiftView[] = []
   let complete = false
@@ -98,10 +98,10 @@ async function collectGiftReceipts(
       const result = await access.claim(gift.key, signal)
       if (!alive()) return
       receipts.push(result.gift)
-      received(result)
+      callbacks.received(result)
     }
     complete = true
-  } finally { finish(receipts, complete) }
+  } finally { callbacks.finish(receipts, complete) }
 }
 
 async function loadRemainingGiftPages(
@@ -117,6 +117,17 @@ async function loadRemainingGiftPages(
     apply(page)
     cursor = page.nextCursor
   }
+}
+
+function giftStatus(): HTMLParagraphElement {
+  const status = element('p', 'inbox-status')
+  status.setAttribute('role', 'status')
+  return status
+}
+
+function updateGiftCount(disclosure: HTMLDetailsElement, count: number): void {
+  const summary = disclosure.querySelector('summary')
+  if (summary) summary.textContent = count ? `Gifts · ${count} available` : 'Gifts'
 }
 
 function createGiftDisclosure(root: HTMLElement, ...content: HTMLElement[]): HTMLDetailsElement {
@@ -152,16 +163,15 @@ function syncGiftControls({ root, reveal, busy, cursor, rows, showHistory, more,
 
 export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSignal, current: () => boolean): HTMLElement {
   const root = createUiSurface('section', 'inbox-list', 'dense')
-  const status = element('p', 'inbox-status')
-  status.setAttribute('role', 'status')
-  const warning = element('p', 'inbox-status')
-  warning.setAttribute('role', 'status')
+  const status = giftStatus()
+  const warning = giftStatus()
   const list = element('div', 'inbox-list')
   const reveal = element('div')
   const rows = new Map<string, GiftView>()
   let cursor: string | undefined
   let busy = false
   let loaded = false
+  let pendingCount = 0
   let showHistory = false
   const alive = () => !signal.aborted && current()
   const refresh = button('Refresh gifts', 'inbox-typed-refresh', () => { void load() })
@@ -172,8 +182,7 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
     syncGiftControls({ root, reveal, busy, cursor, rows, showHistory, more, history, all })
   }
   function render(): void {
-    list.replaceChildren()
-    for (const gift of rows.values()) if (showHistory || gift.status === 'issued') list.append(giftRow(gift, claim))
+    list.replaceChildren(...[...rows.values()].filter(gift => showHistory || gift.status === 'issued').map(gift => giftRow(gift, claim))
     sync()
   }
   async function run(action: () => Promise<void>): Promise<void> {
@@ -189,7 +198,11 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
       const page = await access.list(before, signal)
       if (!alive()) return
       if (before && page.nextCursor === before) throw new Error('Gift pagination did not advance.')
-      if (!loaded) { disclosure.open = page.items.some(gift => gift.status === 'issued'); loaded = true }
+      if (!before) {
+        pendingCount = page.pendingCount ?? page.items.filter(gift => gift.status === 'issued').length
+        updateGiftCount(disclosure, pendingCount)
+        if (!loaded) { disclosure.open = pendingCount > 0; loaded = true }
+      }
       if (!before) rows.clear()
       for (const gift of page.items) rows.set(gift.key, gift)
       cursor = page.nextCursor
@@ -207,22 +220,21 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
       if (alive()) await claimReceipts([...rows.values()].filter(gift => gift.status === 'issued'))
     })
   }
-  async function claim(gifts: GiftView[]): Promise<void> {
-    await run(() => claimReceipts(gifts))
-  }
+  async function claim(gifts: GiftView[]): Promise<void> { await run(() => claimReceipts(gifts)) }
   async function claimReceipts(gifts: GiftView[]): Promise<void> {
-    await collectGiftReceipts(gifts, access, signal, alive, result => {
+    await collectGiftReceipts(gifts, access, signal, alive, { received: result => {
+      if (result.gift.status !== 'issued') updateGiftCount(disclosure, pendingCount = Math.max(0, pendingCount - 1))
       rows.set(result.gift.key, result.gift)
       if (result.inventoryRefreshFailed) warning.textContent = 'Gift claimed. Inventory could not refresh. Reconnect to refresh your inventory.'
       render()
-    }, (receipts, complete) => {
+    }, finish: (receipts, complete) => {
       if (complete && alive()) status.textContent = 'Gift claim complete.'
       if (alive() && receipts.length) {
         disclosure.open = true
         renderGiftReceipts(reveal, receipts, () => { reveal.replaceChildren(); sync() })
         sync()
       }
-    })
+    } })
   }
   const disclosure = createGiftDisclosure(root, status, warning, reveal, list, all, history, refresh, more)
   void load()
