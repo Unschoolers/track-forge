@@ -4,7 +4,7 @@ import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import type { GhostAppearance } from '@/domain/race/ghostAppearance'
 import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
-import type { PaintChoice } from '@/domain/progression/carPaint'
+import type { RaceVehicleFinish } from '@/application/multiplayer/nearbyRaceLineup'
 import { createPlayerTuning, resolvePlayerTuning } from '@/domain/race/playerTuning'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_IDS, normalizeRouteKind, type RouteKind } from '@/domain/model'
@@ -72,14 +72,13 @@ export interface RaceSessionPort {
   /** Optional render-only interpolation for display refresh rates above or below 60 Hz. */
   presentationState?(): RaceState | null
   nearbyGhosts?(): readonly GhostPose[]
-  nearbyPaints?(): readonly { car: CarId; paint: PaintChoice; local?: boolean }[]
-  nearbySkins?(): readonly { car: CarId; skin: import('@/domain/progression/vehicleSkins').VehicleSkinId }[]
+  nearbyPaints?(): readonly RaceVehicleFinish[]
   subscribe(listener: (snapshot: RaceSessionSnapshot) => void): Unsubscribe
   destroy(): void
 }
 
 export interface RaceSessionDependencies {
-  readonly nearby?: (Pick<NearbyRace, 'update' | 'remotePoses' | 'recovered' | 'finish' | 'captureFinalFrame'> & Partial<Pick<NearbyRace, 'livePosition' | 'synchronizedElapsed' | 'paintChoices' | 'skinChoices'>>) | undefined
+  readonly nearby?: (Pick<NearbyRace, 'update' | 'remotePoses' | 'recovered' | 'finish' | 'captureFinalFrame'> & Partial<Pick<NearbyRace, 'livePosition' | 'synchronizedElapsed' | 'paintChoices'>>) | undefined
   readonly scoreStore: ScoreStore
   readonly random: RandomSource
   readonly feedback: FeedbackPort
@@ -717,12 +716,8 @@ export class RaceSession implements RaceSessionPort {
       : { ...snapshot, result: { ...result, standings: snapshot.standings, rivalsFinishing } })
   }
 
-  nearbyPaints(): readonly { car: CarId; paint: PaintChoice; local?: boolean }[] {
+  nearbyPaints(): readonly RaceVehicleFinish[] {
     return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.paintChoices?.() ?? [] : []
-  }
-
-  nearbySkins(): readonly { car: CarId; skin: import('@/domain/progression/vehicleSkins').VehicleSkinId }[] {
-    return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.skinChoices?.() ?? [] : []
   }
 
   nearbyGhosts(): readonly GhostPose[] {

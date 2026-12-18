@@ -9,6 +9,8 @@ import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
 import { createRaceFlyover, type RaceFlyoverPlayback } from '@/ui/components/raceFlyover'
+import * as vehicleBitmaps from '@/presentation/vehicleBitmapArt'
+import * as vehiclePaint from '@/presentation/vehiclePaintArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 
 function canvas() {
@@ -209,6 +211,28 @@ describe('race flyover renderer', () => {
     const camera = frame.methods.get('translate')?.mock.calls[1]
     expect(camera?.[0]).toBeCloseTo(-(last.x + first.x) / 2, 4)
     expect(camera?.[1]).toBeCloseTo(-(last.y + first.y) / 2, 4)
+  })
+
+  it('caches the selected paint and neon while leaving rival artwork unchanged', () => {
+    const track = createStarterTrack(asTrackId('paint-flyover'), 1)
+    const geometry = new TrackGeometryService().get(track)
+    const source = document.createElement('img')
+    const painted = document.createElement('canvas')
+    vi.spyOn(vehicleBitmaps, 'getVehicleBodyBitmap').mockReturnValue(source)
+    const paint = vi.spyOn(vehiclePaint, 'createPaintedVehicleBitmap').mockReturnValue(painted)
+    const render = createRaceFlyoverRenderer(geometry, track, 'night')
+    const frame = canvas()
+    const options = { elapsedSeconds: 0, car: 'blue', ghost: false, paint: 'violet', neonColor: 'gold' } as const
+
+    render(frame.ctx, 320, 150, options)
+    render(frame.ctx, 320, 150, { ...options, elapsedSeconds: 1 })
+    expect(paint).toHaveBeenCalledTimes(1)
+    expect(paint).toHaveBeenCalledWith(source, 'blue', 'violet', { skin: undefined, night: true })
+    expect(frame.methods.get('drawImage')?.mock.calls.filter(([image]) => image === painted)).toHaveLength(2)
+    expect(frame.colors).toContain('#ff4f4f')
+
+    render(frame.ctx, 320, 150, { ...options, paint: 'cyan' })
+    expect(paint).toHaveBeenCalledTimes(2)
   })
 
   it('draws the selected car and rivals in normal mode but only the selected car in ghost mode', () => {

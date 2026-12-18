@@ -10,6 +10,14 @@ import { RemoteGhost } from './raceWire'
 
 export type RaceLineup = Omit<Extract<Control, { type: 'lineup' }>, 'type' | 'round'>
 
+/** Retain the pairing even when several racers share a car model. */
+export interface RaceVehicleFinish {
+  readonly car: CarId
+  readonly paint: PaintChoice
+  readonly skin?: VehicleSkinId
+  readonly local?: boolean
+}
+
 interface LocalCosmetics {
   name: string | undefined
   paint(car: CarId): PaintChoice

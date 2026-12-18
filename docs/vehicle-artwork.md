@@ -61,7 +61,7 @@ Super rare retains its original size and emission rate. Both use the same two
 height-layer pools and combined 8/16/32 live particle cap, visual clock and
 520 ms lifetime. No additional shader, texture pass or continuous bloom.
 Reduced motion and Canvas omit animated stars; translucent ghost bodies never
-emit Legendary particles. Vintage retains its own paint treatment. Compare
+emit Legendary particles. Vintage retains its signature trail with every finish. Compare
 Playroom at the same camera zoom, quality and device before/after; check
 visibility, bridge layering and frame interval p95/p99. Device verification
 remains required.
@@ -73,9 +73,20 @@ The existing paint palette order remains authoritative: Rare adds
 paint-matched neon under the car. Super rare adds the same neon, tiny
 five-point gold stars trailing the rear and a metallic body finish. Factory, Common, Uncommon and legacy
 paints are unchanged. No drop rate, ownership,
-protocol, physics or replay changes. The Vintage skin overrides paint artwork
-and its effects. Solid Nearby players use the paint already in their lineup;
-AI and saved translucent ghosts do not gain these effects.
+protocol, physics or replay changes. The Garage, picker, live flyover and race
+paint the selected body. Rare and Super rare unlock automatic or custom neon
+on both stock and Legendary bodies. Legendary stars or smoke take precedence
+over ordinary glitter. AI stays stock. Recorded ghosts retain dimmed neon and
+reflections without emitting particles.
+
+The Vintage body uses a panel mask authored against its 256 × 116 bitmap.
+Update the paths in `vintageBodyPaint.ts` if the art changes. The charcoal
+panels lack a distinct hue, so their shading drives the new finish while the
+leather, strap and lamps stay original. The Monster Truck uses the lime body
+hue and preserves its decals. Each metallic mask follows the same panels as
+the paint. Nearby and recorded racers stage their own body and paint together
+so identical models with different finishes can share a scene. Reverting the
+presentation changes requires no inventory migration.
 
 The neon is a cached 64 × 64 color-specific soft-light texture and a pooled
 Phaser image, not a camera bloom/filter pass. The light follows the body
@@ -87,7 +98,7 @@ local car must move before emitting. Reduced motion and Canvas retain the
 static glow but omit glitter. Scene teardown releases images and emitters;
 small reusable textures are retained. No extra full-screen render target.
 
-Metallic paint uses the existing factory-hue paint mask so reflected bands
+Metallic paint uses the body-specific paint mask so reflected bands
 stay on painted panels. Medium/High WebGL uses one reduced mask per equipped
 Super rare body and a pooled, body-sized shader quad per visible metallic car.
 The light direction varies continuously with the car's heading. Nearby cars

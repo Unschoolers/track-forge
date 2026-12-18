@@ -21,7 +21,7 @@ import { NearbyPoseSync, type PoseRacer } from './nearbyPoseSync'
 import { NearbyRaceDiagnostics } from './nearbyRaceDiagnostics'
 import { TrackReceiver } from './trackTransfer'
 import { DEFAULT_PLAYER_IDENTITY, normalizePlayerIdentity, type PlayerIdentity } from './playerIdentity'
-import { createHostLineup, populateLineupRacers, type RaceLineup } from './nearbyRaceLineup'
+import { createHostLineup, populateLineupRacers, type RaceLineup, type RaceVehicleFinish } from './nearbyRaceLineup'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { DEFAULT_WEATHER, isWeatherId, type WeatherId } from '@/domain/race/weather'
 import { decodeControl, encodeControl, validLineupPositions, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
@@ -248,12 +248,11 @@ export class NearbyRace {
 
   setNeonColorProvider(provider: () => PaintColor | undefined): void { this.localNeonColor = provider }
 
-  paintChoices(): readonly { car: CarId; paint: PaintChoice; local: boolean }[] {
-    return [...this.racers].map(([slot, racer]) => ({ local: slot === this.slot, car: racer.ghost.car, paint: racer.paint ?? 'factory' }))
-  }
-
-  skinChoices(): readonly { car: CarId; skin: VehicleSkinId }[] {
-    return [...this.racers.values()].flatMap(racer => racer.skin ? [{ car: racer.ghost.car, skin: racer.skin }] : [])
+  paintChoices(): readonly RaceVehicleFinish[] {
+    return [...this.racers].map(([slot, racer]) => ({
+      local: slot === this.slot, car: racer.ghost.car, paint: racer.paint ?? 'factory',
+      ...(racer.skin ? { skin: racer.skin } : {}),
+    }))
   }
 
   setDisplayName(name: unknown): void {

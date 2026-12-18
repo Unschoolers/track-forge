@@ -104,3 +104,9 @@ export function seasonalVehicleBitmap(id: VehiclePreviewSkinId | undefined): Sea
   if (!bitmap) throw new Error(`Seasonal vehicle artwork is not loaded: ${id}`)
   return { id, car: VEHICLE_SKIN_FEATURES[id].definition.car, bitmap, bounds: adapter.bounds() }
 }
+
+/** Resolve the actual body before painting. Pre-boot UI can still use its image URL. */
+export function getVehicleBodyBitmap(car: CarId, skin?: VehiclePreviewSkinId): HTMLImageElement | undefined {
+  if (skin && VEHICLE_SKIN_FEATURES[skin].definition.car === car) return SEASONAL_VEHICLE_ART[skin].bitmap()
+  return getVehicleBitmap(car)
+}

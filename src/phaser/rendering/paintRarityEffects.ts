@@ -1,8 +1,9 @@
 import type Phaser from 'phaser'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import type { CarId } from '@/domain/model'
-import { PAINT_COLORS, paintEffectTier, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { paintEffectTier, resolvePaintNeon, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { MONSTER_TRUCK_SKIN_ID, type VehiclePreviewSkinId } from '@/domain/progression/vehicleSkinId'
+import { paintVehicleNeon, VEHICLE_NEON_TEXTURE_SIZE, vehicleNeonAlpha, vehicleNeonSize } from '@/presentation/vehicleNeon'
 import { cloudOpacity } from './cloudParticleArt'
 import { particleTexture } from './nativeRaceParticles'
 import { createRainRandom } from '@/presentation/raceWeather'
@@ -19,18 +20,9 @@ const glowKey = (paint: PaintColor) => `trackforge-paint-neon-v1-${paint}`
 function neonTexture(scene: Phaser.Scene, paint: PaintColor): string {
   const key = glowKey(paint)
   if (scene.textures.exists(key)) return key
-  const texture = scene.textures.createCanvas(key, 64, 64)
+  const texture = scene.textures.createCanvas(key, VEHICLE_NEON_TEXTURE_SIZE, VEHICLE_NEON_TEXTURE_SIZE)
   if (!texture) throw new Error('Could not create paint neon texture')
-  const ctx = texture.context
-  const color = PAINT_COLORS[paint].swatch
-  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 31)
-  gradient.addColorStop(0, color)
-  gradient.addColorStop(.44, `${color}f0`)
-  gradient.addColorStop(.65, `${color}b0`)
-  gradient.addColorStop(.82, `${color}40`)
-  gradient.addColorStop(1, `${color}00`)
-  ctx.fillStyle = gradient
-  ctx.fillRect(0, 0, 64, 64)
+  paintVehicleNeon(texture.context, paint)
   texture.refresh()
   return key
 }
@@ -110,8 +102,9 @@ export class PaintRarityEffects {
     alpha?: number | undefined
   }): void {
     const tier = paintEffectTier(car, paint)
-    if (!tier || paint === 'factory') return
-    const key = neonTexture(this.scene, neonColor ?? paint)
+    const color = resolvePaintNeon(car, paint, neonColor)
+    if (!color) return
+    const key = neonTexture(this.scene, color)
     let glow = this.glows[this.used++]
     if (!glow) {
       glow = this.scene.add.image(pose.x, pose.y, key)
@@ -121,9 +114,10 @@ export class PaintRarityEffects {
     // Both bridge layers place the light above contact shadows, below every body.
     const depth = pose.depth - .15
     if (glow.depth !== depth) glow.setDepth(depth)
+    const size = vehicleNeonSize(pose.width, pose.height)
     glow.setPosition(pose.x, pose.y).setRotation(pose.angle)
-      .setDisplaySize(pose.width * 1.55, pose.height * 2.05)
-      .setAlpha((this.night ? .93 : .68) * alpha).setVisible(true)
+      .setDisplaySize(size.width, size.height)
+      .setAlpha(vehicleNeonAlpha(this.night) * alpha).setVisible(true)
     if (tier === 'glitter' && moving && this.emit) this.emitStar(pose)
   }
 

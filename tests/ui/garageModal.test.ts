@@ -8,8 +8,39 @@ import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { awardOutfit } from '@/domain/progression/racerCards'
 import { createRacerReveal } from '@/ui/components/racerReveal'
 import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
+import * as bitmapArt from '@/presentation/vehicleBitmapArt'
+import * as paintArt from '@/presentation/vehiclePaintArt'
 
 describe('garage modal', () => {
+  it.each([
+    ['yellow', 'vintageSkin', 'red', 'blue', 'white', 'yellow:vintage', 'Vintage 1920'],
+    ['green', 'monsterTruckSkin', 'green', 'yellow', 'lime', 'green:monster-truck', 'Monster Truck 1980'],
+  ] as const)('paints the %s seasonal body and enables neon only for rare finishes', (car, field, rare, superRare, common, skin, name) => {
+    const bitmap = {} as HTMLImageElement
+    const resolve = vi.spyOn(bitmapArt, 'getVehicleBodyBitmap').mockReturnValue(bitmap)
+    const paint = vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockImplementation(() => document.createElement('canvas'))
+    const neon = vi.fn(() => true)
+    const ledger = { ...newQuestLedger(0), paintGarage: { [car]: { owned: [rare, superRare, common], equipped: rare } } }
+    const snapshot = { ledger, error: null, [field]: 'equipped' as const }
+    try {
+      const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, { initialPaint: snapshot })
+      const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
+      control('garage-paint-tab').click()
+      expect(resolve).toHaveBeenCalledWith(car, skin)
+      expect(paint).toHaveBeenCalledWith(bitmap, car, rare, { skin })
+      expect(modal.querySelector('.garage-art-slot [role="img"]')?.getAttribute('aria-label')).toBe(`${name} in ${PAINT_COLORS[rare].label}`)
+      expect(control('garage-neon-cyan').disabled).toBe(false)
+      control('garage-neon-cyan').click()
+      expect(neon).toHaveBeenCalledWith('cyan')
+      refreshGarageModal(modal, { ...snapshot, ledger: { ...ledger, paintGarage: { [car]: { owned: [rare, superRare, common], equipped: superRare } } } }, null)
+      expect(control('garage-neon-cyan').disabled).toBe(false)
+      refreshGarageModal(modal, { ...snapshot, ledger: { ...ledger, paintGarage: { [car]: { owned: [rare, superRare, common], equipped: common } } } }, null)
+      expect(control('garage-neon-cyan').disabled).toBe(true)
+    } finally {
+      resolve.mockRestore()
+      paint.mockRestore()
+    }
+  })
   it('keeps Tune focused on the selected build, with vehicle artwork only in Appearance', () => {
     const snapshot = { ledger: newQuestLedger(0), error: null }
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, { notice: null, initialPaint: snapshot, showCards: true })

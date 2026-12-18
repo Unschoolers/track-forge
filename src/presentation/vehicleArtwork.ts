@@ -244,7 +244,7 @@ export function drawVehicleArtworkOnCanvas(
   car: CarId,
   braking = false,
   skinOrVintage: VehicleSkinId | boolean = false,
-  preview?: { bitmap: HTMLImageElement; bounds: ReturnType<typeof vehicleBitmapBounds>; lights: VehicleLightAnchors },
+  preview?: { bitmap: HTMLImageElement | HTMLCanvasElement; bounds: ReturnType<typeof vehicleBitmapBounds>; lights?: VehicleLightAnchors | undefined },
 ): void {
   const art = getVehicleArtwork(car)
   const requested = skinOrVintage === true ? VINTAGE_SKIN_ID : skinOrVintage || undefined
@@ -258,7 +258,7 @@ export function drawVehicleArtworkOnCanvas(
   drawVehicleLights(ctx, art, braking)
 }
 
-function drawVehicleBitmap(ctx: CanvasRenderingContext2D, bitmap: HTMLImageElement,
+function drawVehicleBitmap(ctx: CanvasRenderingContext2D, bitmap: HTMLImageElement | HTMLCanvasElement,
   options: { bounds: ReturnType<typeof vehicleBitmapBounds>; art: VehicleArtwork; braking: boolean }): void {
   const { bounds, art, braking } = options
   ctx.drawImage(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)

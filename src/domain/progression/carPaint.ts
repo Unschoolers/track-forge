@@ -190,3 +190,9 @@ export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitt
   if (rarity === 'Rare') return 'neon'
   return undefined
 }
+
+/** Auto follows the equipped finish. Changing bodywork never changes eligibility. */
+export function resolvePaintNeon(car: CarId, paint: PaintChoice, neonColor?: PaintColor): PaintColor | undefined {
+  if (paint === 'factory' || !paintEffectTier(car, paint)) return undefined
+  return neonColor ?? paint
+}

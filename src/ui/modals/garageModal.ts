@@ -9,9 +9,9 @@ import { CAR_SPECS } from '@/domain/config'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
   PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, VEHICLE_SKIN_SLOTS, equippedVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
-import { getVehicleBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
+import { getVehicleBodyBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
-import { getCarPaint, paintEffectTier, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { getCarPaint, resolvePaintNeon, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
 import { equippedAvatar } from '@/domain/progression/outfits'
 import { createRewardHistory } from '@/ui/components/rewardHistory'
@@ -303,8 +303,7 @@ function openGarageHistory(context: GarageContext, from: GarageState['historyRet
 
 function garageGlow(state: GarageState): PaintColor | undefined {
   const paint = getCarPaint(state.paintSnapshot?.ledger.paintGarage, state.selected).equipped
-  if (paint === 'factory' || !paintEffectTier(state.selected, paint) || equippedVehicleSkin(state.paintSnapshot, state.selected)) return undefined
-  return state.neonColor ?? paint
+  return resolvePaintNeon(state.selected, paint, state.neonColor)
 }
 
 function appendGarageNeonChoices(context: GarageContext): void {
@@ -315,7 +314,7 @@ function appendGarageNeonChoices(context: GarageContext): void {
   else art.style.removeProperty('--underglow')
   if (actions.neon) {
     const heading = element('strong', 'garage-neon-heading', 'Neon color')
-    const locked = equippedVehicleSkin(state.paintSnapshot, state.selected) ? 'Restore stock body to use paint effects' : 'Equip Rare or Super rare paint'
+    const locked = 'Equip Rare or Super rare paint'
     const selected = state.neonColor ? PAINT_COLORS[state.neonColor].label : 'Auto'
     const hint = element('p', 'garage-neon-hint', glow ? selected : locked)
     const grid = element('div', 'garage-neon-grid')
@@ -556,16 +555,18 @@ function syncVehicleArtwork({ tab, key, previousKey, target, car, paint, skin, n
 }): void {
   if (tab !== 'paint') { target.replaceChildren(); return }
   if (previousKey === key) return
-  const bitmap = getVehicleBitmap(car)
-  const preview = !skin && bitmap && paint !== 'factory' ? createPaintedVehicleBitmap(bitmap, car, paint) : element('img')
+  const bitmap = getVehicleBodyBitmap(car, skin)
+  const preview = bitmap && paint !== 'factory' ? createPaintedVehicleBitmap(bitmap, car, paint, { skin }) : element('img')
   preview.classList.add('garage-car-art')
+  const bodyName = skin ? VEHICLE_SKINS[skin].label : name
+  const label = paint === 'factory' ? bodyName : `${bodyName} in ${PAINT_COLORS[paint].label}`
   if (preview instanceof HTMLImageElement) {
     preview.src = skin ? SEASONAL_VEHICLE_ART[skin].url : vehicleBitmapUrl(car)
-    preview.alt = skin ? VEHICLE_SKINS[skin].label : name
+    preview.alt = label
     preview.draggable = false
   } else {
     preview.setAttribute('role', 'img')
-    preview.setAttribute('aria-label', `${name} in ${paint}`)
+    preview.setAttribute('aria-label', label)
   }
   target.replaceChildren(preview)
 }

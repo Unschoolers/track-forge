@@ -1,8 +1,8 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
-import { equippedVehicleSkin, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
-import { getVehicleBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
+import { equippedVehicleSkin, VEHICLE_SKINS, type VehicleSkinOwnership, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { getVehicleBodyBitmap, vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
@@ -20,10 +20,9 @@ function carSilhouette(car: CarId, skin: VehicleSkinId | undefined): HTMLImageEl
 
 function carArtwork(car: CarId, skin: VehicleSkinId | undefined, paint: PaintChoice | undefined): HTMLImageElement {
   const image = carSilhouette(car, skin)
-  if (skin) return image
   if (paint && paint !== 'factory') {
-    const bitmap = getVehicleBitmap(car)
-    if (bitmap) image.src = createPaintedVehicleBitmap(bitmap, car, paint).toDataURL('image/png')
+    const bitmap = getVehicleBodyBitmap(car, skin)
+    if (bitmap) image.src = createPaintedVehicleBitmap(bitmap, car, paint, { skin }).toDataURL('image/png')
     image.dataset.paint = paint
   }
   return image
@@ -39,11 +38,10 @@ export function appendCarMasteryIndicator(choice: HTMLElement): void {
   choice.title = description
 }
 
-function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint?: PaintChoice, skin?: VehicleSkinId): void {
-  if (!paint || paint === 'factory' || skin) return
-  const label = `${PAINT_COLORS[paint].label} paint`
-  choice.append(element('span', 'car-choice-paint', label))
-  choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${label}`)
+function appendPaintLabel(choice: HTMLButtonElement, car: CarId, paint: PaintChoice | undefined, skin: VehicleSkinId | undefined): void {
+  const label = paint && paint !== 'factory' ? `${PAINT_COLORS[paint].label} paint` : undefined
+  if (label) choice.append(element('span', 'car-choice-paint', label))
+  if (label || skin) choice.setAttribute('aria-label', [CAR_SPECS[car].name, skin && VEHICLE_SKINS[skin].label, label].filter(Boolean).join(', '))
 }
 
 export function createCarPicker(
