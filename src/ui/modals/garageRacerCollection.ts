@@ -1,6 +1,6 @@
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { CAR_SPECS } from '@/domain/config'
-import type { CarId } from '@/domain/model'
+import { CAR_IDS, type CarId } from '@/domain/model'
 import { awardOutfit, racerCardOutfit, RACER_CARD_RARITIES, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
 import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, equippedOutfit, legendaryOutfit } from '@/domain/progression/outfits'
 import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
@@ -39,7 +39,7 @@ function describeCollection(selected: CarId, snapshot: QuestSnapshot | undefined
 }
 type Collection = ReturnType<typeof describeCollection>
 
-function createLegendaryPreview(model: Collection, equip: OutfitAction | undefined): HTMLElement {
+function createLegendaryPreview(model: Collection, equip: OutfitAction | undefined, neutral = false): HTMLElement {
   const { selected, owned, legendary, current, groups, canEquip } = model
   const spec = CAR_SPECS[selected]
   const unlocked = owned.includes(legendary)
@@ -50,11 +50,11 @@ function createLegendaryPreview(model: Collection, equip: OutfitAction | undefin
   card.dataset.compact = String(groups.size > 0)
   const portrait = element('img', 'garage-racer-art racer-preview')
   portrait.src = racerArtwork(selected, 'Legendary')
-  portrait.alt = `${spec.name}${unlocked ? ' Legendary racer' : ' locked Legendary racer preview'}`
+  portrait.alt = neutral ? 'Legendary racer' : `${spec.name}${unlocked ? ' Legendary racer' : ' locked Legendary racer preview'}`
   portrait.draggable = false
   const details = element('div', 'garage-racer-details')
-  details.append(element('span', 'garage-racer-rarity', 'Legendary · Top 3'),
-    element('h3', '', `${spec.name} Legendary racer`),
+  details.append(element('span', 'garage-racer-rarity', neutral ? 'Legendary' : 'Legendary · Top 3'),
+    element('h3', '', neutral ? 'Legendary racer' : `${spec.name} Legendary racer`),
     element('p', 'garage-racer-status', current === legendary ? '✓ Displayed' : unlocked ? 'Owned' : 'Worldwide Weekly Cup top 3'))
   if (current === legendary) details.append(element('span', 'garage-equipped-badge', 'Displayed'))
   const action = createMenuAction(current === legendary ? 'Displayed' : unlocked ? 'Display at home' : 'Locked', `garage-outfit-${legendary}`, () => equip?.(selected, legendary))
@@ -86,7 +86,7 @@ function createAccountAvatar(model: Collection, equip: OutfitAction | undefined)
   const clearAvatar = createMenuAction('Remove from home', 'garage-clear-avatar', () => equip?.(activeAvatar.car, defaultOutfit(activeAvatar.car)))
   clearAvatar.disabled = !canEquip
   clearAvatar.classList.add('garage-avatar-clear')
-  panel.append(heading, portrait, element('p', 'garage-racer-status', `Displayed at home · ${CAR_SPECS[activeAvatar.car].name} ${activeLabel}`), clearAvatar)
+  panel.append(heading, portrait, element('p', 'garage-racer-status', `Displayed at home · ${activeLabel}`), clearAvatar)
   return panel
 }
 
@@ -204,4 +204,34 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
 
 export function createFeaturedHomeArtwork(snapshot: QuestSnapshot | undefined, equip: OutfitAction | undefined): HTMLElement {
   return createAccountAvatar(describeCollection('blue', snapshot, equip), equip)
+}
+
+/** A single gallery shares the existing ownership, card, gift and history renderers. */
+export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot | undefined, actions: RacerCollectionActions): void {
+  const gallery = createUiSurface('section', 'racer-collection', 'artwork')
+  gallery.setAttribute('aria-label', 'Racer cards')
+  panel.replaceChildren(gallery)
+  const entries: { node: HTMLElement; week: number }[] = []
+  for (const car of CAR_IDS) {
+    const model = describeCollection(car, snapshot, actions.equip)
+    const next = model.unopened[0]
+    if (next && model.groups.get(awardOutfit(next))?.some(card => card.revealed)) {
+      const reveal = createMenuAction('Reveal new card', `garage-reveal-racer-${car}`, () => actions.inspectCard(next, reveal))
+      entries.push({ node: reveal, week: next.week })
+    }
+    for (const [id, history] of model.groups) {
+      const tile = createCardTile(id, history, model.current, actions.inspectCard)
+      if (tile) entries.push({ node: tile, week: Math.max(...history.filter(card => card.revealed).map(card => card.week), 0) })
+    }
+    for (const reward of model.giftedCards) entries.push({ node: createGiftedCardTile(model, reward, actions), week: 0 })
+    if (model.owned.includes(model.legendary) && !model.groups.has(model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) {
+      entries.push({ node: createLegendaryPreview(model, actions.equip, true), week: 0 })
+    }
+    const other = element('div')
+    appendOtherOutfits(other, model, actions)
+    for (const node of [...other.children]) if (node instanceof HTMLElement) entries.push({ node, week: 0 })
+  }
+  entries.sort((a, b) => b.week - a.week)
+  gallery.append(...entries.map(entry => entry.node))
+  if (!gallery.childElementCount) gallery.append(element('p', 'garage-racer-status', 'Cards and artwork you earn appear here.'))
 }

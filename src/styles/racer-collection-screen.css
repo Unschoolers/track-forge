@@ -1,9 +1,11 @@
+#app .racer-collection-modal [hidden] { display: none; }
+
 .racer-collection-screen {
   display: grid;
   gap: 1rem;
 }
 
-.racer-collection-car {
+.racer-collection-gallery {
   min-width: 0;
 }
 

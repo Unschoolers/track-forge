@@ -11,6 +11,7 @@ interface CardViewerActions {
   readonly acknowledge: (award: RacerCardAward) => void
   readonly close: () => void
   readonly displayLabel?: string
+  readonly neutral?: boolean
 }
 
 const SWIPE_DISTANCE = 48
@@ -104,7 +105,7 @@ export function createGarageCardViewer(initial: RacerCardAward, actions: CardVie
   }
 
   function render(): void {
-    const reveal = createRacerReveal(current.car, dismiss, current, { fullscreen: true, equip: actions.canEquip(current) ? equip : undefined })
+    const reveal = createRacerReveal(current.car, dismiss, current, { fullscreen: true, neutral: actions.neutral, equip: actions.canEquip(current) ? equip : undefined })
     const nav = navigation()
     if (nav) reveal.append(nav)
     root.replaceChildren(reveal)

@@ -1,6 +1,6 @@
 # Player reward and progression history
 
-The Garage History shortcut opens the same read-only screen from Appearance, My paints and Racers. The All filter displays the sources in sections; individual filters show paint, collectibles, or XP and stars. Keep the sections separate when time semantics differ rather than presenting an invented chronological order.
+The dedicated Collection presents owned racer cards together in one gallery, accessed through Profile, Cup or inbox. Historical car identifiers remain internal to current card ownership; the gallery does not group cards by car. The Garage History shortcut opens the same read-only screen from Appearance, My paints and Racers. The All filter displays the sources in sections; individual filters show paint, collectibles, or XP and stars. Keep the sections separate when time semantics differ rather than presenting an invented chronological order.
 
 | Source | Authority | Time semantics |
 | --- | --- | --- |

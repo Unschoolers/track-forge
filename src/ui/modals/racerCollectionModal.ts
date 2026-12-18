@@ -1,12 +1,12 @@
 import type { QuestSnapshot } from '@/application/progression/questService'
-import { CAR_IDS, type CarId } from '@/domain/model'
+import type { CarId } from '@/domain/model'
 import { awardOutfit } from '@/domain/progression/racerCards'
-import { canonicalOwnedOutfits, equippedAvatar, isCollectibleOutfit, outfitCar } from '@/domain/progression/outfits'
+import { equippedAvatar } from '@/domain/progression/outfits'
 import { createRewardReveal } from '@/ui/components/racerReveal'
-import { createUiSurface, element } from '@/ui/dom'
+import { element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewer'
-import { createFeaturedHomeArtwork, renderGarageRacerCollection } from './garageRacerCollection'
+import { createFeaturedHomeArtwork, renderRacerGallery } from './garageRacerCollection'
 
 interface Actions {
   close: () => void
@@ -40,12 +40,8 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
   function render(): void {
     content.replaceChildren()
     content.append(createFeaturedHomeArtwork(snapshot, actions.outfit))
-    const owned = canonicalOwnedOutfits(snapshot?.ownedOutfits ?? []).filter(isCollectibleOutfit)
-    const cars = CAR_IDS.filter(car => owned.some(id => outfitCar(id) === car))
-    if (!cars.length) content.append(element('p', 'garage-racer-status', 'Cards and artwork you earn appear here.'))
-    for (const car of cars) {
-      const section = createUiSurface('section', 'racer-collection-car', 'artwork')
-      renderGarageRacerCollection(section, car, snapshot, {
+    const gallery = element('div', 'racer-collection-gallery')
+    renderRacerGallery(gallery, snapshot, {
         equip: actions.outfit,
         inspectCard: (award, trigger) => {
           const close = () => { viewer?.root.remove(); viewer = undefined; content.hidden = false; render(); content.querySelector<HTMLButtonElement>(`[data-action="${trigger.dataset.action}"]`)?.focus() }
@@ -53,7 +49,7 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
             snapshot: () => snapshot,
             canEquip: card => canDisplay(awardOutfit(card)),
             equip: card => actions.outfit?.(card.car, awardOutfit(card), card.revealed ? undefined : card.week),
-            acknowledge: card => actions.revealCard?.(card.week), close, displayLabel: 'Display at home',
+            acknowledge: card => actions.revealCard?.(card.week), close, displayLabel: 'Display at home', neutral: true,
           })
           content.hidden = true
           frame.body.append(viewer.root)
@@ -67,15 +63,14 @@ export function createRacerCollectionModal(initial: QuestSnapshot | undefined, a
           const reveal = createRewardReveal(reward, () => {
             reveal.remove(); activeGift = undefined; content.hidden = false; render()
             content.querySelector<HTMLButtonElement>(`[data-action="${triggerAction}"]`)?.focus()
-          }, canDisplay(reward.outfitId) ? () => actions.outfit?.(reward.car, reward.outfitId) : undefined)
+          }, canDisplay(reward.outfitId) ? () => actions.outfit?.(reward.car, reward.outfitId) : undefined, false, { fullscreen: false, neutral: true })
           const display = reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
           if (display) display.textContent = 'Display at home'
           reveal.dataset.collectionGift = reward.outfitId
           frame.body.append(reveal)
         },
-      }, { showFeatured: false, dedicated: true })
-      content.append(section)
-    }
+      })
+    content.append(gallery)
   }
   function refresh(next: QuestSnapshot | undefined, nextNotice: string | null): void {
     snapshot = next

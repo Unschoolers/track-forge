@@ -1226,6 +1226,18 @@ describe('AppController', () => {
     controller.destroy()
   })
 
+  it('opens the same Collection from Garage and returns to the garage', () => {
+    const { controller } = setup()
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    const garage = controller.snapshot().overlay
+    expect(garage.type).toBe('garage')
+    controller.dispatch({ type: 'open-collection' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'racer-collection', returnTo: garage })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual(garage)
+    controller.destroy()
+  })
+
   it('saves the new route kind and launches a one-run Time Trial', () => {
     const starter = createStarterTrack(asTrackId('new-route'), 1)
     const track: Track = {

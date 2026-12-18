@@ -141,7 +141,7 @@ export class AppNavigation {
   }
 
   private canOpenCollectionFromGarage(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'garage' }> {
-    return overlay.type === 'garage' && overlay.returnTo === 'home' && !overlay.draft
+    return overlay.type === 'garage' && !overlay.draft
   }
 
   private setProfileAvatar(avatarId: string | null, overlay: Extract<AppSnapshot['overlay'], { type: 'profile-avatar' }>): void {
