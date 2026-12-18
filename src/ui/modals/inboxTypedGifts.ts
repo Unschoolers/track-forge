@@ -119,6 +119,37 @@ async function loadRemainingGiftPages(
   }
 }
 
+function createGiftDisclosure(root: HTMLElement, ...content: HTMLElement[]): HTMLDetailsElement {
+  const disclosure = element('details', 'inbox-gift-disclosure')
+  disclosure.append(element('summary', 'inbox-title', 'Gifts'), ...content)
+  root.append(disclosure)
+  return disclosure
+}
+
+function createGiftHistoryToggle(change: (show: boolean) => void): HTMLButtonElement {
+  let show = false
+  const control = button('Show gift history', 'inbox-typed-history', () => {
+    show = !show
+    control.textContent = show ? 'Hide gift history' : 'Show gift history'
+    change(show)
+  })
+  return control
+}
+
+function syncGiftControls({ root, reveal, busy, cursor, rows, showHistory, more, history, all }: {
+  root: HTMLElement; reveal: HTMLElement; busy: boolean; cursor: string | undefined
+  rows: Map<string, GiftView>; showHistory: boolean
+  more: HTMLButtonElement; history: HTMLButtonElement; all: HTMLButtonElement
+}): void {
+  const locked = busy || reveal.childElementCount > 0
+  for (const control of root.querySelectorAll<HTMLButtonElement>('button')) {
+    if (!reveal.contains(control)) control.disabled = locked
+  }
+  more.hidden = !cursor || !showHistory
+  history.hidden = !cursor && ![...rows.values()].some(gift => gift.status !== 'issued')
+  all.hidden = !cursor && ![...rows.values()].some(gift => gift.status === 'issued')
+}
+
 export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSignal, current: () => boolean): HTMLElement {
   const root = createUiSurface('section', 'inbox-list', 'dense')
   const status = element('p', 'inbox-status')
@@ -130,21 +161,19 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
   const rows = new Map<string, GiftView>()
   let cursor: string | undefined
   let busy = false
+  let loaded = false
+  let showHistory = false
   const alive = () => !signal.aborted && current()
   const refresh = button('Refresh gifts', 'inbox-typed-refresh', () => { void load() })
   const more = button('More gifts', 'inbox-typed-more', () => { void load(cursor) })
+  const history = createGiftHistoryToggle(show => { showHistory = show; render() })
   const all = button('Claim available gifts', 'inbox-typed-all', () => { void claimAll() }, 'button button-primary')
   function sync(): void {
-    const locked = busy || reveal.childElementCount > 0
-    for (const control of root.querySelectorAll<HTMLButtonElement>('button')) {
-      if (!reveal.contains(control)) control.disabled = locked
-    }
-    more.hidden = !cursor
-    all.hidden = !cursor && ![...rows.values()].some(gift => gift.status === 'issued')
+    syncGiftControls({ root, reveal, busy, cursor, rows, showHistory, more, history, all })
   }
   function render(): void {
     list.replaceChildren()
-    for (const gift of rows.values()) list.append(giftRow(gift, claim))
+    for (const gift of rows.values()) if (showHistory || gift.status === 'issued') list.append(giftRow(gift, claim))
     sync()
   }
   async function run(action: () => Promise<void>): Promise<void> {
@@ -160,6 +189,7 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
       const page = await access.list(before, signal)
       if (!alive()) return
       if (before && page.nextCursor === before) throw new Error('Gift pagination did not advance.')
+      if (!loaded) { disclosure.open = page.items.some(gift => gift.status === 'issued'); loaded = true }
       if (!before) rows.clear()
       for (const gift of page.items) rows.set(gift.key, gift)
       cursor = page.nextCursor
@@ -188,12 +218,13 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
     }, (receipts, complete) => {
       if (complete && alive()) status.textContent = 'Gift claim complete.'
       if (alive() && receipts.length) {
+        disclosure.open = true
         renderGiftReceipts(reveal, receipts, () => { reveal.replaceChildren(); sync() })
         sync()
       }
     })
   }
-  root.append(element('h2', 'inbox-title', 'Gifts'), status, warning, reveal, list, all, refresh, more)
+  const disclosure = createGiftDisclosure(root, status, warning, reveal, list, all, history, refresh, more)
   void load()
   return root
 }
