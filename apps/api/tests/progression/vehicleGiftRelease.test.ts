@@ -62,3 +62,8 @@ it('accepts frozen early closure only for the exact completed manifest beyond gr
   vi.mocked(readCupLifecycle).mockResolvedValue({ state: { ...state, committed: { ...pending, verifiedPending: true } }, etag: 'lifecycle' })
   await expect(requireVehicleGiftRelease(config, VINTAGE_SKIN_ID, week, releaseAt)).rejects.toMatchObject({ status: 409 })
 })
+
+it('does not release a removed vehicle prize even after the Cup closes', async () => {
+  vi.mocked(readCupManifest).mockResolvedValue({ ...manifest, rewardOverride: null })
+  await expect(requireVehicleGiftRelease(config, VINTAGE_SKIN_ID, week, now)).rejects.toMatchObject({ status: 409 })
+})

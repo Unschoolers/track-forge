@@ -1,5 +1,5 @@
 import { isWeeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
-import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { cupExtraReward, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { type VehicleSkinId, VEHICLE_SKIN_FEATURES } from '../../../../src/domain/progression/vehicleSkins.js'
 import type { CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import type { StoredManifest } from '../cups/cupManifestRecord.js'
@@ -45,6 +45,6 @@ export async function requireReleasedGiftCup(config: ApiConfig, week: number, no
 export async function requireVehicleGiftRelease(config: ApiConfig, skin: VehicleSkinId, week: number, now: number): Promise<string> {
   if (!allowsGift(VEHICLE_SKIN_FEATURES[skin])) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid vehicle gift release.')
   const manifest = await requireReleasedGiftCup(config, week, now)
-  if (manifest.snapshot.extraReward?.skinId !== skin) throw new HttpError(HTTP_STATUS.conflict, 'No matching published Cup reward.')
+  if (cupExtraReward(manifest)?.skinId !== skin) throw new HttpError(HTTP_STATUS.conflict, 'No matching published Cup reward.')
   return manifest.revision
 }
