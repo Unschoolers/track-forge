@@ -15,6 +15,12 @@ export function createIncidentTrackingHandler(snapshots: ReturnType<typeof creat
       if (body.action === 'read' && Object.keys(body).length === 2) {
         return response(HTTP_STATUS.ok, { schemaVersion: 1, tracking: trackingEvidence(group, await store.read(group)) }, origin)
       }
+      if (body.action === 'check' && Object.keys(body).length === 2) {
+        const previous = await store.read(group)
+        const update = previous ? trackingUpdate({ ...previous }, Date.now()) : { state: 'investigating' as const, note: '' }
+        const saved = await store.save(group, { ...update, checkedThrough: new Date(group.lastSeen).toISOString() }, previous?.revision)
+        return response(HTTP_STATUS.ok, { schemaVersion: 1, tracking: trackingEvidence(group, saved) }, origin)
+      }
       if (body.action !== 'save' || Object.keys(body).some(key => !['action', 'reference', 'revision', 'state', 'pr', 'deployedAt', 'note'].includes(key))) {
         throw new HttpError(HTTP_STATUS.badRequest, 'Invalid incident tracking request.')
       }

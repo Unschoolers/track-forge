@@ -125,7 +125,13 @@ let incidentFilters: IncidentFilters = {}
 let playersPanel: ReturnType<typeof createPlayersPanel> | undefined
 const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
-}, players: createPlayersPanel, health: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => createOperationsPanel(send, valid, (route, body) => request(body, route), incidentFilters), analytics: createAnalyticsPanel, market: createMarketPanel }
+}, players: createPlayersPanel, health: createHealthTool, analytics: createAnalyticsPanel, market: createMarketPanel }
+function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) {
+  const session = epoch
+  return createOperationsPanel(send, valid, (route, body) => request(body, route), incidentFilters, () => {
+    if (session === epoch && authenticated && !authBusy) void live.refreshIncidents(true)
+  })
+}
 let raceLookup: RaceLookup | undefined
 const panelCache = new AdminPanelCache<'races' | 'lab', HTMLElement>()
 const decisionFeedback = new AdminDecisionFeedback()

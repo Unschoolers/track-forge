@@ -5,7 +5,7 @@ import type { IncidentGroup } from './incidentQuery.js'
 
 export const TRACKING_STATES = ['investigating', 'monitoring', 'resolved'] as const
 export type TrackingState = typeof TRACKING_STATES[number]
-export interface TrackingUpdate { state: TrackingState; pr?: number; deployedAt?: string; note: string }
+export interface TrackingUpdate { state: TrackingState; pr?: number; deployedAt?: string; note: string; checkedThrough?: string }
 export interface IncidentTracking extends TrackingUpdate {
   revision: string
   updatedAt: string
@@ -29,10 +29,18 @@ export function trackingUpdate(body: Record<string, unknown>, now: number): Trac
   return { state, pr, deployedAt: typeof deployedAt === 'string' ? new Date(deployedAt).toISOString() : undefined, note: body.note.trim() }
 }
 
+export function incidentIsChecked(group: IncidentGroup, tracking?: IncidentTracking): boolean {
+  if (!tracking) return false
+  if (tracking.checkedThrough !== undefined && Date.parse(group.lastSeen) <= Date.parse(tracking.checkedThrough)) return true
+  return tracking.state === 'resolved' && tracking.deployedAt !== undefined &&
+    Date.parse(group.lastSeen) <= Date.parse(tracking.deployedAt)
+}
+
 export function trackingEvidence(group: IncidentGroup, tracking?: IncidentTracking) {
-  if (!tracking) return { state: 'active' as const }
+  const checked = incidentIsChecked(group, tracking)
+  if (!tracking) return { state: 'active' as const, checked }
   const recurrence = tracking.state !== 'investigating' && tracking.deployedAt !== undefined &&
     Date.parse(group.lastSeen) > Date.parse(tracking.deployedAt)
-  return { ...tracking, state: recurrence ? 'reopened' as const : tracking.state,
+  return { ...tracking, checked, state: recurrence ? 'reopened' as const : tracking.state,
     recordedState: tracking.state, recurrence: recurrence ? (group.fingerprint ? 'matching-fingerprint' : 'matching-http-symptom') : undefined }
 }

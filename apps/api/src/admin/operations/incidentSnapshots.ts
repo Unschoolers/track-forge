@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { HttpError } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
+import { incidentIsChecked, incidentTrackingId, type IncidentTracking } from './incidentTracking.js'
+import type { IncidentTrackingStore } from './incidentTrackingStore.js'
 import { PAGE_LIMIT, readIncidentWindow, type IncidentGroup, type IncidentScope, type IncidentWindow } from './incidentQuery.js'
 
 const CACHE_MS = 60_000
@@ -9,9 +11,12 @@ const MAX_SNAPSHOTS = 12
 const TOKEN_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const SERVICES = ['all', 'rewards', 'career', 'authentication', 'verification', 'other'] as const
 const SEVERITIES = ['all', 'degraded', 'informational'] as const
+const REVIEWS = ['all', 'unchecked', 'checked'] as const
+const TRACKING_READ_BATCH = 8
 type Service = typeof SERVICES[number]
 type Severity = typeof SEVERITIES[number]
-interface Filters { window: IncidentWindow; service: Service; severity: Severity }
+type Review = typeof REVIEWS[number]
+interface Filters { window: IncidentWindow; service: Service; severity: Severity; review: Review }
 interface Group extends IncidentGroup { reference: string; classification: 'degraded' | 'informational' }
 interface Snapshot { id: string; owner: string; window: IncidentWindow; scope: IncidentScope; groups: Group[]; truncated: boolean; created: number }
 const SUSTAINED_MS = 300_000
@@ -25,12 +30,13 @@ export function monitoringOwner(authorization: string | null) {
 }
 
 export function parseFilters(body: Record<string, unknown>): Filters {
-  if (Object.keys(body).some(key => !['window', 'service', 'severity', 'cursor'].includes(key))) bad()
+  if (Object.keys(body).some(key => !['window', 'service', 'severity', 'review', 'cursor'].includes(key))) bad()
   const window = readIncidentWindow({ window: body.window })
   const service = SERVICES.find(value => value === (body.service === undefined ? 'all' : body.service))
   const severity = SEVERITIES.find(value => value === (body.severity === undefined ? 'all' : body.severity))
-  if (!service || !severity) return bad()
-  return { window, service, severity }
+  const review = REVIEWS.find(value => value === (body.review === undefined ? 'all' : body.review))
+  if (!service || !severity || !review) return bad()
+  return { window, service, severity, review }
 }
 
 export function readReference(value: unknown): string {
@@ -55,17 +61,46 @@ function matches(group: Group, filters: Filters) {
     (filters.severity === 'all' || group.classification === filters.severity)
 }
 
-function page(snapshot: Snapshot, filters: Filters, offset: number) {
-  const matching = snapshot.groups.filter(group => matches(group, filters))
-  const groups = matching.slice(offset, offset + PAGE_LIMIT)
-  const next = offset + PAGE_LIMIT
-  const estimated = snapshot.groups.reduce((sum, row) => sum + row.estimated, 0)
-  if (!Number.isSafeInteger(estimated)) throw new Error('Invalid incident total.')
-  return { groups, truncated: snapshot.truncated, matchingGroups: matching.length, summary: { groups: snapshot.groups.length, estimated },
-    nextCursor: next < matching.length ? `${snapshot.id}:${filters.service}:${filters.severity}:${next}` : undefined }
+async function trackingFor(groups: Group[], store?: IncidentTrackingStore): Promise<ReadonlyMap<string, IncidentTracking>> {
+  if (!store) return new Map()
+  if (store.readMany) return store.readMany(groups)
+  const records = new Map<string, IncidentTracking>()
+  for (let start = 0; start < groups.length; start += TRACKING_READ_BATCH) {
+    const batch = groups.slice(start, start + TRACKING_READ_BATCH)
+    const results = await Promise.all(batch.map(async group => [incidentTrackingId(group), await store.read(group)] as const))
+    for (const [id, tracking] of results) if (tracking) records.set(id, tracking)
+  }
+  return records
 }
 
-export function createIncidentSnapshots(now = Date.now) {
+async function page(snapshot: Snapshot, filters: Filters, offset: number, store?: IncidentTrackingStore) {
+  const tracking = await trackingFor(snapshot.groups, store)
+  const reviewed = snapshot.groups.map(group => ({
+    ...group, checked: incidentIsChecked(group, tracking.get(incidentTrackingId(group))),
+  }))
+  const candidates = reviewed.filter(group => matches(group, filters))
+  const eligible = (group: typeof reviewed[number]) => filters.review === 'all' || group.checked === (filters.review === 'checked')
+  const matching = candidates.filter(eligible)
+  if (offset && offset >= candidates.length) return stale()
+  const groups: typeof reviewed = []
+  let next = offset
+  while (next < candidates.length && groups.length < PAGE_LIMIT) {
+    const group = candidates[next++]
+    if (group && eligible(group)) groups.push(group)
+  }
+  const hasMore = candidates.slice(next).some(eligible)
+  const estimated = reviewed.reduce((sum, row) => sum + row.estimated, 0)
+  if (!Number.isSafeInteger(estimated)) throw new Error('Invalid incident total.')
+  const unchecked = reviewed.filter(group => !group.checked)
+  const degraded = unchecked.filter(group => group.classification === 'degraded')
+  return { groups, truncated: snapshot.truncated, matchingGroups: matching.length,
+    summary: { groups: reviewed.length, estimated, uncheckedGroups: unchecked.length,
+      checkedGroups: reviewed.length - unchecked.length, uncheckedDegradedGroups: degraded.length,
+      uncheckedRewardReconciliationGroups: degraded.filter(group => group.operation === 'Reward reconciliation').length },
+    nextCursor: hasMore ? `${snapshot.id}:${filters.service}:${filters.severity}${filters.review === 'all' ? '' : `:${filters.review}`}:${next}` : undefined }
+}
+
+export function createIncidentSnapshots(now = Date.now, store?: IncidentTrackingStore) {
   const snapshots = new Map<string, Snapshot>()
   function get(id: string, owner: string): Snapshot {
     const snapshot = snapshots.get(id)
@@ -83,30 +118,33 @@ export function createIncidentSnapshots(now = Date.now) {
     }
   }
   return {
-    cached(owner: string, filters: Filters) {
+    async cached(owner: string, filters: Filters) {
       for (const snapshot of snapshots.values()) {
         if (snapshot.owner === owner && snapshot.window === filters.window && now() - snapshot.created < CACHE_MS) {
-          return { scope: snapshot.scope, evidence: page(snapshot, filters, 0) }
+          return { scope: snapshot.scope, evidence: await page(snapshot, filters, 0, store) }
         }
       }
       return undefined
     },
-    save(owner: string, filters: Filters, scope: IncidentScope, groups: IncidentGroup[], truncated: boolean) {
+    async save(owner: string, filters: Filters, scope: IncidentScope, groups: IncidentGroup[], truncated: boolean) {
       prune()
       const snapshot: Snapshot = { id: randomUUID(), owner, window: filters.window, scope, created: now(), truncated,
         groups: groups.map(group => ({ ...group, reference: randomUUID(), classification: classify(group) })) }
       snapshots.set(snapshot.id, snapshot)
-      return page(snapshot, filters, 0)
+      return page(snapshot, filters, 0, store)
     },
-    next(owner: string, filters: Filters, cursor: unknown) {
+    async next(owner: string, filters: Filters, cursor: unknown) {
       if (typeof cursor !== 'string' || cursor.length > 100) return bad()
-      const [id, service, severity, raw, extra] = cursor.split(':')
-      if (extra !== undefined || !/^\d{1,3}$/.test(raw ?? '')) return bad()
+      const parts = cursor.split(':')
+      if (parts.length !== 4 && parts.length !== 5) return bad()
+      const [id, service, severity] = parts
+      const review = parts.length === 4 ? 'all' : parts[3]
+      const raw = parts[parts.length - 1]
+      if (!/^\d{1,3}$/.test(raw ?? '')) return bad()
       const snapshot = get(readReference(id), owner)
       const offset = Number(raw)
-      if (snapshot.window !== filters.window || service !== filters.service || severity !== filters.severity || offset < PAGE_LIMIT || offset % PAGE_LIMIT) return stale()
-      if (offset >= snapshot.groups.filter(group => matches(group, filters)).length) return stale()
-      return { scope: snapshot.scope, evidence: page(snapshot, filters, offset) }
+      if (snapshot.window !== filters.window || service !== filters.service || severity !== filters.severity || review !== filters.review || offset < PAGE_LIMIT || (filters.review === 'all' && offset % PAGE_LIMIT)) return stale()
+      return { scope: snapshot.scope, evidence: await page(snapshot, filters, offset, store) }
     },
     detail(owner: string, reference: string) {
       for (const snapshot of snapshots.values()) {

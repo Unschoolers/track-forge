@@ -45,3 +45,34 @@ it('counts only degraded observations and identifies reward reconciliation witho
   expect(adminAttention(undefined, result, vi.fn()).textContent).toContain('Reward delivery is unconfirmed')
   expect(decodeHomeIncidents({ schemaVersion: 1, window: '24h', status: 'unavailable' })).toEqual({ status: 'unavailable' })
 })
+
+it('clears checked incident badges while preserving moderation and Cup attention', () => {
+  const nav = document.createElement('nav')
+  nav.innerHTML = '<button data-destination-id="health"></button><button data-destination-id="moderation"></button><button data-destination-id="cups"></button><button class="admin-nav-more"></button>'
+  const incidents = { status: 'available', groups: 2, rewardReconciliationGroups: 1, windowLabel: '24 hours',
+    uncheckedDegradedGroups: 0, uncheckedRewardReconciliationGroups: 0 }
+  expect(adminAttention(undefined, incidents, vi.fn()).hidden).toBe(true)
+  paintBadges(nav, 2, calendar(), incidents)
+  expect(nav.querySelector('[data-destination-id="health"] .admin-attention-badge')).toBeNull()
+  expect(nav.querySelector('[data-destination-id="moderation"] .admin-attention-badge')).not.toBeNull()
+  expect(nav.querySelector('[data-destination-id="cups"] .admin-attention-badge')).not.toBeNull()
+  expect(nav.querySelector('.admin-nav-more .admin-attention-badge')).not.toBeNull()
+  paintBadges(nav, 0, undefined, incidents)
+  expect(nav.querySelectorAll('.admin-attention-badge')).toHaveLength(0)
+})
+
+it('keeps unchecked failures visible without attributing checked reward failures', () => {
+  const incidents = { status: 'available', groups: 3, rewardReconciliationGroups: 1, windowLabel: '24 hours',
+    uncheckedDegradedGroups: 2, uncheckedRewardReconciliationGroups: 0 }
+  const panel = adminAttention(undefined, incidents, vi.fn())
+  expect(panel.textContent).toContain('2 incident groups')
+  expect(panel.textContent).not.toContain('Review reward request failures')
+})
+
+it('uses the full unchecked summary when the current page has no degraded groups', () => {
+  const incidents = { status: 'available', groups: 0, rewardReconciliationGroups: 0, windowLabel: '24 hours',
+    uncheckedDegradedGroups: 1, uncheckedRewardReconciliationGroups: 1 }
+  const panel = adminAttention(undefined, incidents, vi.fn())
+  expect(panel.hidden).toBe(false)
+  expect(panel.textContent).toContain('Review reward request failures')
+})
