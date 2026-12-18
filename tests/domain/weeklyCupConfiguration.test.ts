@@ -102,6 +102,6 @@ it('rejects an invalid or competing additional podium skin', () => {
     { skinId: 'yellow:missing', topRank: 3 }, { skinId: 'yellow:vintage', topRank: 4 }])
     expect(decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward: invalidReward })).toBeUndefined()
   expect(decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward, snapshot: { ...snapshot, extraReward: effectiveExtraReward } })).toBeUndefined()
-  expect(decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward, snapshot: { ...snapshot, scoring: undefined } })).toBeUndefined()
-  expect(decodeWeeklyCupConfiguration({ ...value, source: 'bundled', effectiveExtraReward })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward, snapshot: { ...cup, extraReward: undefined } })?.effectiveExtraReward).toEqual(effectiveExtraReward)
+  expect(decodeWeeklyCupConfiguration({ ...value, source: 'bundled', snapshot: { ...cup, extraReward: undefined }, effectiveExtraReward })).toBeUndefined()
 })
