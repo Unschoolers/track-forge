@@ -42,9 +42,9 @@ export function cupDisplayTitle(configuration: Pick<WeeklyCupConfiguration, 'sna
   return configuration.displayTitle ?? configuration.snapshot.title
 }
 
-/** Only a verified Cup with no configured skin prize may receive an additional prize. */
+/** Only a Cup with no configured skin prize may receive an additional prize. */
 export function validCupExtraRewardAmendment(value: unknown, snapshot: CupSnapshot): value is CupReward {
-  return isVerifiedCup(snapshot) && snapshot.extraReward === undefined && validCupReward(value, snapshot.car)
+  return snapshot.extraReward === undefined && validCupReward(value, snapshot.car)
 }
 
 export function cupExtraReward(configuration: Pick<WeeklyCupConfiguration, 'snapshot' | 'effectiveExtraReward'>): CupReward | undefined {
@@ -97,7 +97,7 @@ function decodeConfigurationMetadata(value: Record<string, unknown>, snapshot: C
   Pick<WeeklyCupConfiguration, 'displayTitle' | 'effectiveExtraReward'> | undefined {
   const { displayTitle, effectiveExtraReward } = value
   if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
-  if (effectiveExtraReward !== undefined && !validCupExtraRewardAmendment(effectiveExtraReward, snapshot)) return undefined
+  if (effectiveExtraReward !== undefined && (value.source !== 'published' || !validCupExtraRewardAmendment(effectiveExtraReward, snapshot))) return undefined
   return { ...(displayTitle === undefined ? {} : { displayTitle }),
     ...(effectiveExtraReward === undefined ? {} : { effectiveExtraReward: { skinId: effectiveExtraReward.skinId, topRank: effectiveExtraReward.topRank } }) }
 }
