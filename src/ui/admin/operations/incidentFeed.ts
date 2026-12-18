@@ -69,7 +69,7 @@ function decodeFeed(value: unknown, window: Window) {
     matchingGroups: evidence.matchingGroups === undefined ? groups.length : nonnegative(evidence.matchingGroups),
     totalGroups: summary ? nonnegative(summary.groups) : groups.length,
     totalEstimated: summary ? nonnegative(summary.estimated) : groups.reduce((sum, row) => sum + row.estimated, 0),
-    reviewSummary: decodeReviewSummary(summary),
+    reviewSummary: decodeReviewSummary(summary), reviewAvailable: evidence.reviewStatus !== 'unavailable',
     from: date(data.from), to: date(data.to) }
 }
 
@@ -106,7 +106,17 @@ function incidentDescription(operation: string): string {
   return 'Requests failed. The effect on players has not been established.'
 }
 
-function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest | undefined, current: () => boolean, tracking?: DetailRequest, onChecked?: () => void, refresh?: () => void) {
+interface IncidentActions {
+  detail?: DetailRequest
+  tracking?: DetailRequest
+  current: () => boolean
+  onChecked: () => void
+  refresh: () => void
+  reviewAvailable: boolean
+}
+
+function incidentRow(row: ReturnType<typeof decodeGroup>, actions: IncidentActions) {
+  const { detail: request, tracking, current, onChecked, refresh, reviewAvailable } = actions
   const item = createUiSurface('article', 'admin-operations-group', 'dense')
   const title = element('div', 'admin-incident-title')
   const symptom = row.code === HTTP_THROTTLED ? 'Request throttled' : 'Server request failed'
@@ -124,7 +134,7 @@ function incidentRow(row: ReturnType<typeof decodeGroup>, request: DetailRequest
   if (request && row.reference) attachIncidentDetail(details, row.reference, request, { operation: row.operation, code: row.code, observed: row.observed, estimated: row.estimated, firstSeen: row.firstSeen, lastSeen: row.lastSeen, stage: row.stage, reason: row.reason, fingerprint: row.fingerprint }, current)
   if (tracking && row.reference) attachIncidentTracking(details, row.reference, tracking, current)
   if (row.checked) item.append(element('p', 'admin-muted', 'Checked'))
-  else if (tracking && row.reference && onChecked && refresh) item.append(createIncidentCheck(row.reference, tracking, current, onChecked, refresh))
+  else if (tracking && row.reference && reviewAvailable) item.append(createIncidentCheck(row.reference, tracking, current, onChecked, refresh))
   item.append(details)
   return item
 }
@@ -136,20 +146,20 @@ function setFeedState(state: HTMLElement, headline: string, detail: string, tone
 
 interface FeedRenderTargets { state: HTMLElement; rows: HTMLElement }
 
-function renderFeed(data: ReturnType<typeof decodeFeed>, { state, rows }: FeedRenderTargets, request: DetailRequest | undefined, current: () => boolean, tracking?: DetailRequest, onChecked?: () => void, refresh?: () => void) {
+function renderFeed(data: ReturnType<typeof decodeFeed>, { state, rows }: FeedRenderTargets, actions: IncidentActions, review: string) {
   if (data.status === 'unavailable') {
     setFeedState(state, 'Monitoring unavailable', monitoringAdvice(data.reason), 'attention')
     return
   }
-  const period = `${data.from} – ${data.to} (local time)`
+  const period = `${data.from} – ${data.to} (local time)${data.reviewAvailable ? '' : '. Review tracking unavailable. Checked status may be incomplete'}`
   if (!data.groups.length) {
-    setFeedState(state, 'No matching failures observed', `${period}. ${data.truncated ? 'Snapshot capped; more groups may exist. ' : ''}This does not establish service health.`, 'neutral')
+    setFeedState(state, review === 'unchecked' ? 'No unchecked incidents match' : 'No matching failures observed', `${period}. ${data.truncated ? 'Snapshot capped; more groups may exist. ' : ''}This does not establish service health.`, 'neutral')
     return
   }
   const countLabel = data.matchingGroups === 1 ? 'failure group' : 'failure groups'
   const shown = data.truncated ? 'Snapshot limit reached; more results exist.' : data.nextCursor ? 'More matching groups available.' : 'End of matching groups.'
-  setFeedState(state, `${data.matchingGroups} ${countLabel} observed`, `${period}. ${shown}`, 'attention')
-  rows.replaceChildren(...data.groups.map(row => incidentRow(row, request, current, tracking, onChecked, refresh))
+  setFeedState(state, `${data.matchingGroups} ${countLabel} observed`, `${period}. ${shown}`, review === 'checked' ? 'neutral' : 'attention')
+  rows.replaceChildren(...data.groups.map(row => incidentRow(row, actions))
 }
 
 function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): IncidentSummary {
@@ -157,7 +167,7 @@ function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): Inc
   if (data.status === 'unavailable') return { status: 'unavailable', windowLabel }
   const estimated = data.totalEstimated
   if (!Number.isSafeInteger(estimated)) throw new Error('Invalid total estimate.')
-  return { status: 'available', windowLabel, groups: data.totalGroups, estimated, truncated: data.truncated, uncheckedGroups: data.reviewSummary?.uncheckedGroups ?? data.totalGroups }
+  return { status: 'available', windowLabel, groups: data.totalGroups, estimated, truncated: data.truncated, uncheckedGroups: data.reviewAvailable ? data.reviewSummary?.uncheckedGroups ?? data.totalGroups : undefined }
 }
 
 /** Summarize the returned page of degraded observations for Home. */
@@ -165,12 +175,12 @@ export function decodeHomeIncidents(value: unknown) {
   const data = decodeFeed(value, '24h')
   if (data.status === 'unavailable') return { status: 'unavailable' as const }
   const degraded = data.groups.filter(group => group.classification === 'degraded')
-  const unchecked = degraded.filter(group => !group.checked)
+  const unchecked = degraded.filter(group => !data.reviewAvailable || !group.checked)
   const fallback = { uncheckedGroups: data.totalGroups, checkedGroups: 0, uncheckedDegradedGroups: unchecked.length,
     uncheckedRewardReconciliationGroups: unchecked.filter(group => group.operation === 'Reward reconciliation').length }
   return { status: 'available' as const, windowLabel: '24 hours', groups: degraded.length,
     rewardReconciliationGroups: degraded.filter(group => group.operation === 'Reward reconciliation').length,
-    ...(data.reviewSummary ?? fallback), truncated: data.truncated || Boolean(data.nextCursor) }
+    ...(data.reviewAvailable ? data.reviewSummary ?? fallback : fallback), truncated: data.truncated || Boolean(data.nextCursor) }
 }
 
 function filterSelect(label: string, entries: readonly (readonly [string, string])[]) {
@@ -185,17 +195,22 @@ function filterSelect(label: string, entries: readonly (readonly [string, string
   return { root, select }
 }
 
+function createFeedFilters() {
+  const service = filterSelect('Service', [['all', 'All services'], ['rewards', 'Rewards & Cup'], ['career', 'Career'], ['authentication', 'Authentication'], ['verification', 'Verification'], ['other', 'Other API operations']])
+  const severity = filterSelect('Severity', [['all', 'All observations'], ['degraded', 'Degraded'], ['informational', 'Informational']])
+  const review = filterSelect('Review', [['unchecked', 'Unchecked'], ['checked', 'Checked history'], ['all', 'All observations']])
+  const options = element('div', 'admin-incident-filters')
+  options.append(service.root, severity.root, review.root)
+  return { service, severity, review, options }
+}
+
 export function createIncidentFeed(request: DetailRequest, isCurrent: () => boolean, onSummary?: (summary: IncidentSummary) => void,
   detailRequest?: DetailRequest, config?: FeedOptions) {
   const panel = createUiSurface('section', 'admin-case admin-operations-incidents', 'dense')
   const filter = createUiSurface('div', 'admin-category admin-operations-windows')
   filter.setAttribute('role', 'group')
   filter.setAttribute('aria-label', 'Observation window')
-  const service = filterSelect('Service', [['all', 'All services'], ['rewards', 'Rewards & Cup'], ['career', 'Career'], ['authentication', 'Authentication'], ['verification', 'Verification'], ['other', 'Other API operations']])
-  const severity = filterSelect('Severity', [['all', 'All observations'], ['degraded', 'Degraded'], ['informational', 'Informational']])
-  const review = filterSelect('Review', [['unchecked', 'Unchecked'], ['checked', 'Checked history'], ['all', 'All observations']])
-  const options = element('div', 'admin-incident-filters')
-  options.append(service.root, severity.root, review.root)
+  const { service, severity, review, options } = createFeedFilters()
   const state = element('div', 'admin-incident-state')
   state.setAttribute('role', 'status')
   const rows = element('div', 'admin-incident-list')
@@ -231,6 +246,10 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
     if (cursor) pagination.append(button('First page', 'admin-incidents-first', () => { void load(selectedWindow) }, 'tf-menu-action'))
     if (data.nextCursor) pagination.append(button('Next page', 'admin-incidents-next', () => { void load(selectedWindow, data.nextCursor) }, 'tf-menu-action'))
   }
+  function onChecked() {
+    config?.onChecked?.()
+    refresh()
+  }
   function refresh() {
     if (pending) refreshQueued = true
     else void load(selectedWindow)
@@ -248,10 +267,8 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
       const data = decodeFeed(await request(query(window, cursor)), window)
       if (!isCurrent()) return
       onSummary?.(summarizeFeed(data, window))
-      renderFeed(data, { state, rows }, detailRequest, isCurrent, config?.track, () => {
-        config?.onChecked?.()
-        refresh()
-      }, refresh)
+      renderFeed(data, { state, rows }, { detail: detailRequest, tracking: config?.track, current: isCurrent,
+        onChecked, refresh, reviewAvailable: data.status === 'available' && data.reviewAvailable }, review.select.value)
       showPages(data, cursor)
     } catch {
       if (isCurrent()) {
