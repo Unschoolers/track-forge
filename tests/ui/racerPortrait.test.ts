@@ -35,3 +35,11 @@ it('renders a published uploaded portrait and falls back on load failure', () =>
   image?.dispatchEvent(new Event('error'))
   expect(portrait.textContent).toBe('A')
 })
+
+it('renders the uploaded avatar override for the selected tier', () => {
+  const racerReward = { id: 'night-racer', revision: 'a'.repeat(64), label: 'Night Racer',
+    avatar: { starterId: 'starter:street-racer' },
+    avatarVariants: { Rare: { id: 'rare-avatar', revision: 'b'.repeat(64) } } }
+  const portrait = createRacerPortrait('Alex', { car: 'blue', rarity: 'Rare', racerReward })
+  expect(portrait.querySelector('img')?.getAttribute('src')).toContain(`/trackforge/racer-art/night-racer/${'a'.repeat(64)}/avatar-rare`)
+})

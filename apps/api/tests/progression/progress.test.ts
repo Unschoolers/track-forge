@@ -170,3 +170,13 @@ it('requires a custom racer card reveal before equipping its stable outfit', () 
   const revealed = acknowledgeRacerCard(player, { week: 100 })
   expect(equipProfileAvatar(revealed, { avatarId: 'racer:nova' }).profileAvatarId).toBe('racer:nova')
 })
+
+it('only permits equipping an earned, revealed tier avatar variant', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'base', revision: 'b'.repeat(64) }, avatarVariants: { Rare: { id: 'rare', revision: 'c'.repeat(64) } } }
+  const card = { week: 100, car: 'red' as const, rank: 4, entrants: 16, revealed: false, racerReward }
+  const player = grantRacerCard(createProgress('player', Date.now()), card)
+  expect(() => equipProfileAvatar(player, { avatarId: 'racer:nova:rare' })).toThrow()
+  const revealed = acknowledgeRacerCard(player, { week: 100 })
+  expect(equipProfileAvatar(revealed, { avatarId: 'racer:nova:rare' }).profileAvatarId).toBe('racer:nova:rare')
+  expect(() => equipProfileAvatar(revealed, { avatarId: 'racer:nova' })).toThrow()
+})

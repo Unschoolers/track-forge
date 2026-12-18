@@ -52,3 +52,20 @@ it('rejects mismatched responses and ignores a stale search', async () => {
   expect(onOpen).not.toHaveBeenCalled()
   expect(root.textContent).toContain('Unexpected content revision')
 })
+
+it('groups card artwork in the legacy view and sends new racers to Racers', async () => {
+  const cardSummary = { ...summary, id: 'racer:card', kind: 'racer-card', label: 'Precision Driver' }
+  const request = vi.fn().mockResolvedValue({ items: [summary, cardSummary] })
+  const onRacers = vi.fn()
+  const root = createStudioLibrary({ request, onOpen: vi.fn(), onNew: vi.fn(), onImport: vi.fn(), onRacers })
+  await root.refresh()
+  expect(root.textContent).not.toContain('Precision Driver')
+  click(root, 'studio-library-legacy'); await tick()
+  expect(root.textContent).toContain('Precision Driver')
+  expect(root.textContent).toContain('Legacy card artwork')
+  expect(root.textContent).not.toContain(skin.label + 'Vehicle skin')
+  click(root, 'studio-library-legacy'); await tick()
+  expect(root.textContent).not.toContain('Precision Driver')
+  const select = root.querySelector<HTMLSelectElement>('[aria-label="New item kind"]')!
+  select.value = 'racers'; click(root, 'studio-library-new'); expect(onRacers).toHaveBeenCalledOnce()
+})

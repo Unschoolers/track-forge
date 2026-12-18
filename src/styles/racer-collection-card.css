@@ -71,7 +71,7 @@
 }
 :is(.racer-collection-gallery .racer-collection-rarity, :is(.racer-collection-modal, .racer-card-preview) .collection-card-scene .racer-reveal-caption) {
   color: inherit;
-  font: italic 800 clamp(.65rem,6.2cqw,.92rem)/1.25 var(--menu-control-font);
+  font: italic 800 min(6.2cqw,.92rem)/1.25 var(--menu-control-font);
   text-transform: uppercase;
   letter-spacing: .16em;
 }
@@ -123,6 +123,7 @@
   padding: 0;
   background: transparent;
 }
+:is(.racer-collection-modal, .racer-card-preview) .collection-card-scene .racer-reveal-caption { font-size: min(4.1cqw,.92rem); white-space: nowrap; }
 :is(.racer-collection-modal, .racer-card-preview) .collection-card-scene .racer-card-rank { font-size: 9.5cqw; overflow-wrap: anywhere; }
 #app :is(.racer-collection-modal, .racer-card-preview) .collection-card-scene .modal-subtitle {
   position: absolute;

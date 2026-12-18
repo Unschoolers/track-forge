@@ -1,6 +1,6 @@
 import { populateRacerChoices } from './contentStudio/racerChoices'
-import { createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
-import { cardAsset, decodeRacerRef, racerRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
+import { createBundledRacerPreview, createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
+import { avatarAsset, cardAsset, decodeRacerRef, racerRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
 import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
 import { VERIFIED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
@@ -225,10 +225,11 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
     if (!asset) { racerStatus.textContent = 'Common card unavailable.'; return }
     racerStatus.textContent = 'Loading Common card…'
     try {
-      const [record, portrait] = await Promise.all([racerClient.readAsset(asset), loadRacerPortrait(racerClient, selected.definition.avatar)])
+      const [record, portrait] = await Promise.all(['id' in asset ? racerClient.readAsset(asset) : undefined, loadRacerPortrait(racerClient, avatarAsset(selected.definition, 'Common'))])
       if (token !== previewGeneration) return
-      if (record.content.kind !== 'racer-card' || record.content.artwork.type !== 'upload') throw new Error('Published Common card artwork unavailable.')
-      const card = createRacerEditorPreview(record, 'Common')
+      if (record && (record.content.kind !== 'racer-card' || record.content.artwork.type !== 'upload')) throw new Error('Published Common card artwork unavailable.')
+      const card = 'car' in asset ? createBundledRacerPreview(asset, 'Common') : record ? createRacerEditorPreview(record, 'Common') : undefined
+      if (!card) throw new Error('Common card artwork unavailable.')
       const art = card.querySelector('img')
       if (art) art.alt = `${selected.definition.label} Common racer card`
       const identity = element('div')

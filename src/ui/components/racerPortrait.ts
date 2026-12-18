@@ -8,7 +8,7 @@ export function createRacerPortrait(name: string, picture?: ProfileAvatar, artwo
   const avatar = element('span', 'racer-portrait cup-leaderboard-avatar', initial)
   avatar.setAttribute('aria-hidden', 'true')
   const valid = decodeProfileAvatar(picture)
-  const src = valid && ('starterId' in valid ? starterAvatarArtwork(valid.starterId) : (valid.racerReward ? racerRewardPortrait(valid.racerReward) : racerPortrait(valid.car, valid.rarity)))
+  const src = valid && ('starterId' in valid ? starterAvatarArtwork(valid.starterId) : (valid.racerReward ? racerRewardPortrait(valid.racerReward, valid.rarity) : racerPortrait(valid.car, valid.rarity)))
   if (valid && src) {
     const image = element('img', 'racer-portrait-image cup-leaderboard-portrait')
     image.alt = ''

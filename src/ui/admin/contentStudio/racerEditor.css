@@ -17,11 +17,12 @@
 .racer-editor__portrait { width: 3.75rem; height: 3.75rem; object-fit: cover; border-radius: 50%; }
 .racer-editor__showcase {
   display: grid;
-  grid-template-columns: minmax(0, 11rem) minmax(6.75rem, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "tiers" "preview";
   align-items: center;
   gap: .75rem;
 }
-.racer-editor__preview { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.racer-editor__preview { grid-area: preview; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; width: min(100%, 18rem); margin-inline: auto; }
 .racer-editor__preview .racer-reveal, .racer-editor__preview .racer-reveal-stage { width: 100%; min-width: 0; }
 .racer-editor__placeholder {
   display: grid;
@@ -34,7 +35,7 @@
   margin: 0;
   font-size: .85rem;
 }
-.racer-editor__tabs { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; }
+.racer-editor__tabs { grid-area: tiers; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem; }
 .admin .studio-panel .racer-editor__tabs button {
   display: flex;
   flex-direction: column;
@@ -59,7 +60,7 @@
 }
 .racer-editor__tabs small { font-size: .75rem; font-weight: 450; color: #c1ccdb; }
 .racer-editor__detail { margin: 0; font-size: .9rem; line-height: 1.35; }
-.racer-editor__artwork, .racer-editor__actions { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); }
+.racer-editor__artwork, .racer-editor__avatar-controls, .racer-editor__actions { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); }
 .racer-editor__upload { position: relative; overflow: hidden; cursor: pointer; }
 .racer-editor__upload:focus-within { outline: 2px solid #9edbff; }
 .racer-editor__upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

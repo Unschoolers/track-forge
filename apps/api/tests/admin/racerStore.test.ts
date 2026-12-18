@@ -30,3 +30,17 @@ it('requires Common to publish and rejects wrong asset kinds', async () => {
   vi.mocked(readStudio).mockResolvedValueOnce({ content: { id: 'art', kind: 'avatar', label: 'Art', rarity: 'Common', car: 'yellow', artwork: { type: 'upload', dataUrl: image, width: 1, height: 1 } }, state: 'draft', revision: ref.revision, updatedAt: 1 })
   await expect(saveRacer(definition)).rejects.toMatchObject({ status: 400 })
 })
+
+it('validates variant uploads and serves only released uploaded variants', async () => {
+  const avatarRef = { id: 'portrait', revision: 'b'.repeat(64) }
+  vi.mocked(readStudio).mockImplementation(async id => ({ content: { id: String(id), kind: 'avatar', label: 'Art', rarity: 'Rare', car: 'yellow', artwork: { type: 'upload', dataUrl: image, width: 1, height: 1 } }, state: 'draft', revision: avatarRef.revision, updatedAt: 1 }))
+  const draft = await saveRacer({ ...definition, cards: { Common: { car: 'yellow', rarity: 'Common' } }, avatarVariants: { Legendary: avatarRef } })
+  expect(readStudio).toHaveBeenCalledTimes(1)
+  await expect(releasedArtwork(draft.definition.id, draft.revision, 'avatar-legendary')).rejects.toMatchObject({ status: 404 })
+  const published = await publishRacer(draft.definition.id, draft.revision)
+  await releaseRacer(racerRef(published))
+  expect(await releasedArtwork(draft.definition.id, draft.revision, 'avatar-legendary')).toBe(image)
+  await expect(releasedArtwork(draft.definition.id, draft.revision, 'legendary')).rejects.toMatchObject({ status: 404 })
+  await expect(releasedArtwork(draft.definition.id, draft.revision, 'avatar-rare')).rejects.toMatchObject({ status: 404 })
+  await expect(requirePublishedRacer({ ...racerRef(published), bundledCards: {} })).rejects.toMatchObject({ status: 400 })
+})

@@ -5,9 +5,11 @@ import { STUDIO_RARITIES, type StudioRarity } from './catalog.js'
 
 export type AssetRef = { readonly id: string; readonly revision: string }
 export type RacerAvatar = AssetRef | { readonly starterId: string } | { readonly car: CarId; readonly rarity: StudioRarity }
-type RacerIdentity = { readonly id: string; readonly label: string; readonly avatar: RacerAvatar }
-export type RacerRef = RacerIdentity & AssetRef
-export type RacerDefinition = RacerIdentity & { readonly cards: Readonly<Partial<Record<StudioRarity, AssetRef>>> }
+export type BundledRacerCard = { readonly car: CarId; readonly rarity: 'Common' | 'Legendary' }
+export type RacerCardSource = AssetRef | BundledRacerCard
+export type RacerIdentity = { readonly id: string; readonly label: string; readonly avatar: RacerAvatar; readonly avatarVariants?: Readonly<Partial<Record<StudioRarity, RacerAvatar>>> }
+export type RacerRef = RacerIdentity & AssetRef & { readonly bundledCards?: Readonly<Partial<Record<StudioRarity, BundledRacerCard>>> }
+export type RacerDefinition = RacerIdentity & { readonly cards: Readonly<Partial<Record<StudioRarity, RacerCardSource>>> }
 export interface RacerRecord {
   readonly definition: RacerDefinition
   readonly revision: string
@@ -50,23 +52,44 @@ function avatar(raw: unknown): RacerAvatar {
   return asset(raw)
 }
 
+function bundledCard(raw: unknown): BundledRacerCard {
+  const value = fields(raw, ['car', 'rarity'])
+  if (!isCarId(value.car) || (value.rarity !== 'Common' && value.rarity !== 'Legendary')) throw new Error('Invalid bundled racer card.')
+  return { car: value.car, rarity: value.rarity }
+}
+function card(raw: unknown): RacerCardSource {
+  return raw && typeof raw === 'object' && 'car' in raw ? bundledCard(raw) : asset(raw)
+}
+function variants(raw: unknown): Partial<Record<StudioRarity, RacerAvatar>> {
+  const values = fields(raw, STUDIO_RARITIES.filter(tier => tier !== 'Common'))
+  const result: Partial<Record<StudioRarity, RacerAvatar>> = {}
+  for (const tier of STUDIO_RARITIES) if (Object.hasOwn(values, tier)) result[tier] = avatar(values[tier])
+  return result
+}
+function bundledCards(raw: unknown): Partial<Record<StudioRarity, BundledRacerCard>> {
+  const values = fields(raw, STUDIO_RARITIES)
+  const result: Partial<Record<StudioRarity, BundledRacerCard>> = {}
+  for (const tier of STUDIO_RARITIES) if (Object.hasOwn(values, tier)) result[tier] = bundledCard(values[tier])
+  return result
+}
+
 function identity(value: Record<string, unknown>): RacerIdentity {
   if (typeof value.id !== 'string' || value.id.length > 48 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.id)) throw new Error('Invalid racer identifier.')
   if (typeof value.label !== 'string' || value.label.trim() !== value.label || !value.label || value.label.length > 80) throw new Error('Enter a racer name of up to 80 characters.')
-  return { id: value.id, label: value.label, avatar: avatar(value.avatar) }
+  return { id: value.id, label: value.label, avatar: avatar(value.avatar), ...(Object.hasOwn(value, 'avatarVariants') ? { avatarVariants: variants(value.avatarVariants) } : {}) }
 }
 
 export function decodeRacerDefinition(raw: unknown): RacerDefinition {
-  const value = fields(raw, ['id', 'label', 'avatar', 'cards'])
+  const value = fields(raw, ['id', 'label', 'avatar', 'avatarVariants', 'cards'])
   const images = fields(value.cards, STUDIO_RARITIES)
-  const cards: Partial<Record<StudioRarity, AssetRef>> = {}
-  for (const rarity of STUDIO_RARITIES) if (Object.hasOwn(images, rarity)) cards[rarity] = asset(images[rarity])
+  const cards: Partial<Record<StudioRarity, RacerCardSource>> = {}
+  for (const rarity of STUDIO_RARITIES) if (Object.hasOwn(images, rarity)) cards[rarity] = card(images[rarity])
   return { ...identity(value), cards }
 }
 
 export function decodeRacerRef(raw: unknown): RacerRef {
-  const value = fields(raw, ['id', 'label', 'avatar', 'revision'])
-  return { ...identity(value), revision: revision(value.revision) }
+  const value = fields(raw, ['id', 'label', 'avatar', 'avatarVariants', 'revision', 'bundledCards'])
+  return { ...identity(value), revision: revision(value.revision), ...(Object.hasOwn(value, 'bundledCards') ? { bundledCards: bundledCards(value.bundledCards) } : {}) }
 }
 
 export function decodeRacerRecord(raw: unknown): RacerRecord {
@@ -79,10 +102,19 @@ export function decodeRacerRecord(raw: unknown): RacerRecord {
 }
 
 export function racerRef(record: RacerRecord): RacerRef {
-  const { id, label, avatar } = record.definition
-  return { id, label, avatar, revision: record.revision }
+  const { id, label, avatar, avatarVariants } = record.definition
+  const bundled: Partial<Record<StudioRarity, BundledRacerCard>> = {}
+  for (const tier of STUDIO_RARITIES) {
+    const source = cardAsset(record.definition, tier)
+    if (source && 'car' in source) bundled[tier] = source
+  }
+  return { id, label, avatar, ...(avatarVariants !== undefined ? { avatarVariants } : {}), revision: record.revision, ...(Object.keys(bundled).length ? { bundledCards: bundled } : {}) }
 }
 
-export function cardAsset(definition: RacerDefinition, rarity: StudioRarity): AssetRef | undefined {
+export function avatarAsset(identity: Pick<RacerIdentity, 'avatar' | 'avatarVariants'>, rarity: StudioRarity): RacerAvatar {
+  return identity.avatarVariants?.[rarity] ?? identity.avatar
+}
+
+export function cardAsset(definition: RacerDefinition, rarity: StudioRarity): RacerCardSource | undefined {
   return definition.cards[rarity] ?? definition.cards.Common
 }

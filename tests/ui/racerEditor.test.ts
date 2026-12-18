@@ -55,3 +55,45 @@ it('blocks saving stale artwork after a failed replacement until the owner expli
   root.dispose()
   root.remove()
 })
+
+it('edits a rarity avatar and resets it to the Common portrait', async () => {
+  const avatarRef = { id: 'avatar:rare', revision: 'b'.repeat(64) }
+  const avatarSummary = { ...avatarRef, label: 'Rare avatar', rarity: 'Rare', kind: 'avatar', car: 'yellow', state: 'draft', updatedAt: 1 }
+  const avatarRecord = { ...asset, content: { ...asset.content, id: avatarRef.id, kind: 'avatar', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 } } }
+  const client = { listAssets: vi.fn(async (kind: string) => kind === 'avatar' ? [avatarSummary] : []), readAsset: vi.fn(async (value: typeof ref) => value.id === avatarRef.id ? avatarRecord : asset), saveAsset: vi.fn(), saveRacer: vi.fn(async (value: RacerDefinition) => ({ definition: value, revision: ref.revision, state: 'draft', updatedAt: 1 })), publishRacer: vi.fn() } as unknown as RacerClient
+  const root = createRacerEditor({ client, definition, portrait: 'avatar.png', onBack: vi.fn() }); document.body.append(root); await tick()
+  click(root, 'rarity-rare')
+  expect(root.textContent).toContain('Rare avatar uses Common')
+  const picker = root.querySelector<HTMLSelectElement>('[aria-label="Choose existing avatar"]')
+  if (!picker) throw new Error('Missing avatar picker')
+  picker.value = `${avatarRef.id}@${avatarRef.revision}`; picker.dispatchEvent(new Event('change')); await tick()
+  expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).toBe('data:image/png;base64,AAAA')
+  click(root, 'racer-save'); await tick()
+  expect(client.saveRacer).toHaveBeenCalledWith({ ...definition, avatarVariants: { Rare: avatarRef } })
+  click(root, 'avatar-reset'); await tick()
+  expect(root.textContent).toContain('Rare avatar uses Common')
+  expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).not.toBe('data:image/png;base64,AAAA')
+  root.dispose(); root.remove()
+})
+
+it('retains Common bundled card artwork when previewing Legendary effects', async () => {
+  const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn(), saveAsset: vi.fn(), saveRacer: vi.fn(), publishRacer: vi.fn() } as unknown as RacerClient
+  const root = createRacerEditor({ client, definition: { ...definition, cards: { Common: { car: 'yellow', rarity: 'Common' } } }, portrait: 'avatar.png', onBack: vi.fn() }); document.body.append(root)
+  await tick(); const original = root.querySelector<HTMLImageElement>('.racer-reveal-front img')?.src
+  click(root, 'rarity-legendary'); await tick()
+  expect(root.querySelector<HTMLImageElement>('.racer-reveal-front img')?.src).toBe(original)
+  expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
+  expect(client.readAsset).not.toHaveBeenCalled()
+  root.dispose(); root.remove()
+})
+
+it('can replace the Common avatar with a bundled portrait', async () => {
+  const { root, client } = setup(); await tick()
+  const picker = root.querySelector<HTMLSelectElement>('[aria-label="Choose existing avatar"]')
+  if (!picker) throw new Error('Missing avatar picker')
+  picker.value = 'car:blue:Legendary'; picker.dispatchEvent(new Event('change'))
+  click(root, 'racer-save'); await tick()
+  expect(client.saveRacer).toHaveBeenCalledWith({ ...definition, avatar: { car: 'blue', rarity: 'Legendary' } })
+  expect(Array.from(picker.options).some(option => option.value.startsWith('starter:'))).toBe(true)
+  root.dispose(); root.remove()
+})

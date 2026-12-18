@@ -5,7 +5,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { readStudio } from './contentStudioStore.js'
-import { cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, racerRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
+import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, racerRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { StudioRarity } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-racers-v1'
@@ -31,9 +31,13 @@ export async function readRacer(id: unknown, revision: unknown): Promise<RacerRe
   return verify(r, id, revision as string)
 }
 async function validateAssets(definition: RacerDefinition) {
-  const avatar = definition.avatar
-  const refs = [...('id' in avatar ? [{ ref: avatar, kind: 'avatar' }] : []), ...Object.values(definition.cards).filter((x): x is NonNullable<typeof x> => !!x).map(ref => ({ ref, kind: 'racer-card' }))]
+  const avatars = [definition.avatar, ...Object.values(definition.avatarVariants ?? {})]
+  const refs = [
+    ...avatars.filter(ref => ref && 'id' in ref).map(ref => ({ ref, kind: 'avatar' })),
+    ...Object.values(definition.cards).filter(ref => ref && 'id' in ref).map(ref => ({ ref, kind: 'racer-card' })),
+  ]
   for (const { ref, kind } of refs) {
+    if (!ref || !('id' in ref)) continue
     const asset = await readStudio(ref.id, ref.revision)
     if (asset.content.kind !== kind || asset.content.artwork.type !== 'upload') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer artwork reference.')
   }
@@ -90,9 +94,12 @@ export async function releasedArtwork(id: string, revision: string, slot: string
   if (marker?.kind !== 'racer-release' || marker.racerId !== id || marker.revision !== revision) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
   const record = await readRacer(id, revision)
   const rarities: Record<string, StudioRarity> = { common: 'Common', rare: 'Rare', 'super-rare': 'Super Rare', legendary: 'Legendary' }
-  const ref = slot === 'avatar' ? ('id' in record.definition.avatar ? record.definition.avatar : undefined) : Object.hasOwn(rarities, slot) ? cardAsset(record.definition, rarities[slot] as StudioRarity) : undefined
-  if (!ref) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
+  const avatarSlot = slot === 'avatar' || slot.startsWith('avatar-')
+  const tierSlot = slot.startsWith('avatar-') ? slot.slice(7) : slot
+  const tier = Object.hasOwn(rarities, tierSlot) ? rarities[tierSlot] : undefined
+  const ref = slot === 'avatar' ? record.definition.avatar : tier ? (avatarSlot ? avatarAsset(record.definition, tier) : cardAsset(record.definition, tier)) : undefined
+  if (!ref || !('id' in ref)) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
   const asset = await readStudio(ref.id, ref.revision)
-  if (asset.content.kind !== (slot === 'avatar' ? 'avatar' : 'racer-card') || asset.content.artwork.type !== 'upload') throw new Error('Invalid released artwork.')
+  if (asset.content.kind !== (avatarSlot ? 'avatar' : 'racer-card') || asset.content.artwork.type !== 'upload') throw new Error('Invalid released artwork.')
   return asset.content.artwork.dataUrl
 }

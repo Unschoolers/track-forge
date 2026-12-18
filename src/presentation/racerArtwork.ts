@@ -1,4 +1,4 @@
-import type { RacerRef } from '@/domain/contentStudio/racers'
+import { avatarAsset, type RacerRef } from '@/domain/contentStudio/racers'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
@@ -36,14 +36,18 @@ export function racerPortrait(car: CarId, rarity?: RacerCardRarity): string {
 }
 
 export function racerRewardArtwork(ref: RacerRef, rarity: RacerCardRarity): string {
+  const bundled = ref.bundledCards?.[rarity]
+  if (bundled) return racerArtwork(bundled.car, bundled.rarity)
   const slot = rarity.toLowerCase().replace(' ', '-')
   return `${TRACKFORGE_API_BASE}/trackforge/racer-art/${encodeURIComponent(ref.id)}/${encodeURIComponent(ref.revision)}/${slot}`
 }
 
-export function racerRewardPortrait(ref: RacerRef): string | undefined {
-  if ('starterId' in ref.avatar) return starterAvatarArtwork(ref.avatar.starterId)
-  if ('car' in ref.avatar) return racerPortrait(ref.avatar.car, ref.avatar.rarity)
-  return `${TRACKFORGE_API_BASE}/trackforge/racer-art/${encodeURIComponent(ref.id)}/${encodeURIComponent(ref.revision)}/avatar`
+export function racerRewardPortrait(ref: RacerRef, rarity: RacerCardRarity): string | undefined {
+  const avatar = avatarAsset(ref, rarity)
+  if ('starterId' in avatar) return starterAvatarArtwork(avatar.starterId)
+  if ('car' in avatar) return racerPortrait(avatar.car, avatar.rarity)
+  const slot = ref.avatarVariants?.[rarity] ? `avatar-${rarity.toLowerCase().replace(' ', '-')}` : 'avatar'
+  return `${TRACKFORGE_API_BASE}/trackforge/racer-art/${encodeURIComponent(ref.id)}/${encodeURIComponent(ref.revision)}/${slot}`
 }
 
 /** Fall back to bundled art when remote art is unavailable. */

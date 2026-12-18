@@ -1,7 +1,8 @@
 import './racerEditor.css'
 import { STUDIO_RARITIES, type StudioRarity, type StudioSummary } from '@/domain/contentStudio/catalog'
-import { cardAsset, type RacerDefinition, type RacerRecord, type AssetRef } from '@/domain/contentStudio/racers'
+import { cardAsset, type RacerDefinition, type RacerRecord, type AssetRef, type RacerAvatar, type RacerCardSource } from '@/domain/contentStudio/racers'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createRacerAvatarEditor } from './racerEditorAvatar'
 import { racerPreviewController, uploadRacerCard } from './racerEditorArtwork'
 import type { RacerClient } from './racerClient'
 
@@ -19,7 +20,7 @@ function identityFields(options: Options) {
   const label = element('label', '', 'Racer name')
   label.append(name)
   identity.append(portrait, label)
-  return { identity, name }
+  return { identity, name, portrait }
 }
 
 function artworkFields() {
@@ -45,7 +46,7 @@ function populatePicker(picker: HTMLSelectElement, assets: readonly StudioSummar
   picker.replaceChildren(placeholder)
   for (const item of assets) {
     const option = element('option', '', `${item.label} · ${item.rarity} · ${item.revision.slice(0, 8)}`)
-    option.value = item.revision
+    option.value = `${item.id}@${item.revision}`
     picker.append(option)
   }
   picker.hidden = !assets.length
@@ -66,14 +67,15 @@ function rarityOptions(select: (rarity: StudioRarity) => void) {
   function render(cards: RacerDefinition['cards'], selected: StudioRarity) {
     for (const { tab, source, rarity } of buttons) {
       tab.setAttribute('aria-pressed', String(selected === rarity))
-      source.textContent = rarity === 'Common' ? (cards.Common ? 'Base art' : 'Required') : (cards[rarity] ? 'Custom art' : 'Uses Common')
+      const card = cards[rarity]
+      source.textContent = card ? ('car' in card ? 'Bundled' : 'Saved art') : rarity === 'Common' ? 'Required' : 'Uses Common'
     }
   }
   return { tabs, buttons, render }
 }
 
-function artworkDetail(rarity: StudioRarity, hasArtwork: boolean): string {
-  if (hasArtwork) return `${rarity} artwork`
+function artworkDetail(rarity: StudioRarity, artwork: RacerCardSource | undefined): string {
+  if (artwork) return `${rarity} card · ${'car' in artwork ? 'Bundled artwork' : 'Saved artwork'}`
   return rarity === 'Common' ? 'Add Common artwork to publish.' : `${rarity} uses Common artwork until you add a custom card.`
 }
 
@@ -84,13 +86,18 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
   let selected: StudioRarity = 'Common'
   let busy = false, disposed = false, failedUpload = false
   const isDirty = () => busy || failedUpload || JSON.stringify({ ...definition, label: name.value }) !== saved
-  function setCard(ref?: AssetRef) {
+  function setCard(ref?: RacerCardSource) {
     const cards = { ...definition.cards }
     if (ref) cards[selected] = ref
     else delete cards[selected]
     definition = { ...definition, cards }
     failedUpload = false
     status.textContent = isDirty() ? 'Unsaved changes' : 'Artwork unchanged.'
+  }
+  function setAvatar(value?: RacerAvatar) {
+    if (selected === 'Common') { if (value) definition = { ...definition, avatar: value } }
+    else { const avatarVariants = { ...definition.avatarVariants }; if (value) avatarVariants[selected] = value; else delete avatarVariants[selected]; definition = { ...definition, avatarVariants } }
+    failedUpload = false; status.textContent = 'Unsaved changes'
   }
   async function persist(publishing: boolean) {
     if (busy || failedUpload) return
@@ -129,7 +136,7 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
       status.textContent = error instanceof Error ? error.message : 'Could not upload artwork.'
     },
     endUpload: () => { busy = false; if (!disposed) refresh() },
-    setCard, persist, isDirty,
+    setCard, setAvatar, persist, isDirty,
   }
 }
 
@@ -137,7 +144,7 @@ function bindCardPicker(picker: HTMLSelectElement, client: RacerClient, status: 
   draft: ReturnType<typeof createRacerDraft>, setCard: (ref: AssetRef) => void) {
   let assets: readonly StudioSummary[] = []
   picker.addEventListener('change', () => {
-    const asset = assets.find(item => item.revision === picker.value)
+    const asset = assets.find(item => `${item.id}@${item.revision}` === picker.value)
     if (asset) setCard({ id: asset.id, revision: asset.revision })
   })
   void client.listAssets('racer-card').then(items => {
@@ -151,7 +158,7 @@ function bindCardPicker(picker: HTMLSelectElement, client: RacerClient, status: 
 
 export function createRacerEditor(options: Options): HTMLElement & { dirty(): boolean; dispose(): void } {
   const root = createUiSurface('section', 'racer-editor', 'dense')
-  const { identity, name } = identityFields(options)
+  const { identity, name, portrait } = identityFields(options)
   const { artwork, detail, caption, upload, picker } = artworkFields()
   const header = element('div', 'racer-editor__header')
   const status = element('p', 'admin-status', options.record?.state === 'published' ? 'Published' : 'Draft')
@@ -162,6 +169,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   const previewController = racerPreviewController(preview, options.client)
   const draft = createRacerDraft(options, name, status, renderControls)
   const { persist, isDirty } = draft
+  const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
   const rarities = rarityOptions(rarity => { draft.selected = rarity; render() })
   const back = button('‹ Racers', 'racer-back', () => {
     if (!isDirty() || window.confirm('Discard unsaved changes?')) options.onBack()
@@ -170,8 +178,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   const dismiss = button('Keep previous artwork', 'racer-dismiss', draft.dismiss, 'tf-menu-action')
   const save = button('Save draft', 'racer-save', () => { void persist(false) }, 'tf-menu-action')
   const publish = button('Publish', 'racer-publish', () => { void persist(true) }, 'tf-menu-action tf-menu-action--primary')
-
-  function setCard(ref?: AssetRef) {
+  function setCard(ref?: RacerCardSource) {
     draft.setCard(ref)
     render()
   }
@@ -191,6 +198,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   function renderControls() {
     const { busy, failedUpload, published, definition } = draft
     name.disabled = upload.disabled = picker.disabled = back.disabled = busy
+    avatarEditor.render()
     dismiss.hidden = !failedUpload
     actions.hidden = published && !isDirty()
     dismiss.disabled = busy
@@ -203,7 +211,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     const { selected, definition } = draft
     const hasArtwork = !!definition.cards[selected]
     rarities.render(definition.cards, selected)
-    detail.textContent = artworkDetail(selected, hasArtwork)
+    detail.textContent = artworkDetail(selected, definition.cards[selected])
     caption.textContent = hasArtwork ? 'Replace artwork' : 'Upload artwork'
     remove.hidden = !hasArtwork
     remove.textContent = selected === 'Common' ? 'Remove artwork' : 'Use Common instead'
@@ -225,7 +233,6 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   showcase.append(preview, rarities.tabs)
   artwork.append(remove, dismiss)
   actions.append(save, publish)
-  root.append(header, identity, showcase, artwork, actions)
-  render()
+  root.append(header, identity, showcase, avatarEditor.root, artwork, actions); render()
   return Object.assign(root, { dirty: isDirty, dispose: () => { draft.dispose(); previewController.dispose() } })
 }

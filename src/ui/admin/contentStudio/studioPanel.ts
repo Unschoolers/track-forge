@@ -191,7 +191,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
   let dirty = false, manualId = false, lightsOverride = false, lockedIdentity = false, uploadError = false
   let busy = false, importing = false, active = true, disposed = false
   const content = () => draftContent({ coords, id, kind, label, rarity, car, artwork, frames, fps, columns, lightsOverride })
-  const assets = createStudioLibrary({ request, onOpen: record => open(record.content, record), onNew: newItem, onImport: value => open(value) })
+  const assets = createStudioLibrary({ request, onOpen: record => open(record.content, record), onNew: newItem, onImport: value => open(value), onRacers: () => library.querySelector<HTMLButtonElement>('[data-action=studio-racers]')?.click() })
   const library = studioSections(createRacerClient(request), assets, () => newItem('avatar'))
   function actions(): void {
     updateEditorActions({ fields: f, controls, discard, preview, content, busy, importing, uploadError, artwork, selected, lockedIdentity })

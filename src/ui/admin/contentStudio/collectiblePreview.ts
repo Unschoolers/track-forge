@@ -10,7 +10,8 @@ import { createRaceReaction } from '@/ui/components/raceReaction'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
-import { createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
+import { createRacerEditorPreview } from './racerEditorArtwork'
 import './collectiblePreview.css'
 
 const FULL_PERCENT = 100
@@ -36,11 +37,23 @@ export function createStudioCollectiblePreview(content: StudioContent): HTMLElem
   const root = createUiSurface('section', 'studio-collectible-preview', 'artwork')
   root.setAttribute('aria-label', `${content.label} preview`)
   const artwork = content.artwork.type === 'upload' ? content.artwork.dataUrl : undefined
-  if (content.kind === 'avatar' || content.kind === 'racer-card') {
+  if (content.kind === 'racer-card') {
+    const preview = createRacerEditorPreview({ content, revision: '', state: 'draft', updatedAt: 0 }, content.rarity)
+    root.append(preview)
+    const replay = button('Replay reveal', 'studio-replay-reveal', () => {
+      const award = { ...RACER_CARD_FEATURES[content.rarity].preview, car: content.car, week: PODIUM_CUP_START, revealed: false }
+      const reward: RewardReveal = { kind: 'card', car: content.car, rarity: content.rarity, preview: true, revealed: false, award }
+      const reveal = createRewardReveal(reward, () => root.querySelector('.studio-replay')?.remove(), undefined, false, { fullscreen: false, neutral: false, ...(artwork ? { artworkOverride: artwork } : {}) })
+      root.querySelector('.studio-replay')?.remove()
+      const section = element('section', 'studio-replay')
+      section.setAttribute('aria-label', 'Simulated reward reveal')
+      section.append(reveal)
+      root.append(section)
+    })
+    root.append(replay)
+  } else if (content.kind === 'avatar') {
     const base = { car: content.car, rarity: content.rarity, preview: true, revealed: false } as const
-    const reward: RewardReveal = content.kind === 'racer-card'
-      ? { ...base, kind: 'card', award: { ...RACER_CARD_FEATURES[content.rarity].preview, car: content.car, week: PODIUM_CUP_START, revealed: false } }
-      : { ...base, kind: 'avatar', outfitId: '', label: content.label }
+    const reward: RewardReveal = { ...base, kind: 'avatar', outfitId: '', label: content.label }
     const renderReveal = (): void => {
       const reveal = createRewardReveal(reward, renderReveal, undefined, false, { fullscreen: false, neutral: false, continueLabel: 'Replay reveal', ...(artwork ? { artworkOverride: artwork } : {}) })
       const previous = root.querySelector('.racer-reveal')
@@ -48,7 +61,7 @@ export function createStudioCollectiblePreview(content: StudioContent): HTMLElem
       else root.append(reveal)
     }
     renderReveal()
-    if (content.kind === 'avatar') root.append(createRacerPortrait(content.label, { car: content.car, rarity: content.rarity }, artwork))
+    root.append(createRacerPortrait(content.label, { car: content.car, rarity: content.rarity }, artwork))
   } else {
     const visual = content.kind === 'reaction' ? createRaceReaction('smile') : createTopperMarker(DEFAULT_PLAYER_IDENTITY)
     visual.setAttribute('role', 'img')

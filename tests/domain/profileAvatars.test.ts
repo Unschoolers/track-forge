@@ -53,3 +53,25 @@ it('keeps a selected racer available while later tiers or artwork revisions arri
   expect(profileAvatarOptions(progress).filter(option => option.id === 'racer:nova')).toHaveLength(1)
   expect(selectProfileAvatar({ ...progress, racerCards: [first, { ...later, revealed: true }] })).toMatchObject({ racerReward: later.racerReward })
 })
+
+it('unlocks only the revealed tier avatar, retaining the base selection', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'base', revision: 'b'.repeat(64) }, avatarVariants: { Rare: { id: 'rare', revision: 'c'.repeat(64) } } }
+  const base = { week: 1, car: 'red' as const, rank: 10, entrants: 10, revealed: true, racerReward }
+  const variant = { ...base, week: 8, rank: 4, entrants: 16, revealed: false }
+  const progress = { ownedOutfits: ['blue:racer-nova-c', 'blue:racer-nova-r'], racerCards: [base, variant], profileAvatarId: 'racer:nova' }
+  expect(profileAvatarOptions(progress).some(option => option.id === 'racer:nova:rare')).toBe(false)
+  expect(selectProfileAvatar(progress)).toMatchObject({ rarity: 'Common' })
+  const revealed = { ...progress, racerCards: [base, { ...variant, revealed: true }] }
+  expect(profileAvatarOptions(revealed).find(option => option.id === 'racer:nova:rare')?.portrait).toMatchObject({ rarity: 'Rare', racerReward })
+  expect(selectProfileAvatar(revealed)).toMatchObject({ rarity: 'Common' })
+  expect(decodeProfileAvatar({ car: 'blue', rarity: 'Rare', racerReward })).toMatchObject({ racerReward })
+})
+
+it('reuses starter or bundled portrait IDs for tier variants without duplication', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'base', revision: 'b'.repeat(64) }, avatarVariants: { Rare: { starterId: 'starter:rebel' }, Legendary: { car: 'red' as const, rarity: 'Rare' as const } } }
+  const base = { week: 1, car: 'blue' as const, rank: 4, entrants: 16, revealed: true, racerReward }
+  const progress = { ownedOutfits: ['blue:racer-nova-r', 'blue:racer-nova-l'], racerCards: [base, { ...base, week: 8, rank: 1 }] }
+  expect(profileAvatarOptions(progress).filter(option => option.id === 'starter:rebel')).toHaveLength(1)
+  expect(profileAvatarOptions(progress).filter(option => option.id === 'red:s1-rare')).toHaveLength(1)
+  expect(profileAvatarOptions(progress).some(option => option.id === 'racer:nova')).toBe(false)
+})

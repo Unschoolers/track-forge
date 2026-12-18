@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { webcrypto } from 'node:crypto'
 import { STARTER_AVATARS } from '@/domain/progression/starterAvatars'
 import { CAR_IDS } from '@/domain/carId'
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
@@ -12,14 +13,17 @@ const avatar = { ...metadata, id: 'avatar:nova', label: 'Nova', kind: 'avatar', 
 const card = { ...metadata, id: 'racer-card:nova', label: 'Original card', kind: 'racer-card', revision: 'b'.repeat(64) }
 const definition: RacerDefinition = { id: 'nova', label: 'Nova', avatar: { id: avatar.id, revision: avatar.revision }, cards: {} }
 const draft = { definition, revision: 'c'.repeat(64), updatedAt: 2, state: 'draft' }
+beforeEach(() => { vi.stubGlobal('crypto', webcrypto) })
+afterEach(() => { vi.unstubAllGlobals() })
+
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
-function setup() {
+function setup(extraCards: readonly (typeof card)[] = []) {
   let published = false
   const revised = { ...draft, definition: { ...definition, cards: { Common: { id: card.id, revision: card.revision } } }, revision: 'd'.repeat(64), updatedAt: 3 }
   const request = vi.fn(async (body?: Record<string, unknown>, route?: string) => {
     if (body?.action === 'read') {
-      const { revision, state, updatedAt, ...content } = body.id === avatar.id ? avatar : card
+      const { revision, state, updatedAt, ...content } = body.id === avatar.id ? avatar : extraCards.find(item => item.id === body.id) ?? card
       return { record: { revision, state, updatedAt, content: { ...content, artwork: image } } }
     }
     if (body?.action === 'save') return { record: revised }
@@ -30,7 +34,7 @@ function setup() {
     if (route === 'racers') return { items: published ? [{ ...revised, state: 'published' }, draft] : [draft] }
     if (route === 'content-studio?search=avatar') return { items: [], nextCursor: 'second' }
     if (route === 'content-studio?search=avatar&cursor=second') return { items: [avatar] }
-    if (route === 'content-studio?search=racer-card') return { items: [card] }
+    if (route === 'content-studio?search=racer-card') return { items: [card, ...extraCards] }
     throw new Error('Unexpected studio request')
   })
   const editing = vi.fn()
@@ -40,15 +44,14 @@ function setup() {
   return { root, request, editing, tiles, filter }
 }
 
-it('keeps every starter, both portraits per Cup car and an uploaded avatar visible without writes', async () => {
+it('keeps every starter and one bundled racer per Cup car visible without writes', async () => {
   const { root, request, tiles, filter } = setup()
   await root.refresh()
-  filter('No cards')
-  expect(tiles()).toHaveLength(STARTER_AVATARS.length + CAR_IDS.length * 2 + 1)
+  expect(tiles()).toHaveLength(STARTER_AVATARS.length + CAR_IDS.length + 1)
   for (const { label } of STARTER_AVATARS) expect(root.textContent).toContain(label)
-  for (const car of CAR_IDS) for (const tier of ['Common', 'Legendary']) {
-    expect(root.textContent?.toLowerCase()).toContain(`${car} · ${tier.toLowerCase()}`)
-  }
+  for (const car of CAR_IDS) expect(root.textContent?.toLowerCase()).toContain(`${car} racer`)
+  filter('No cards')
+  expect(tiles()).toHaveLength(STARTER_AVATARS.length + 1)
   filter('Cup ready')
   expect(tiles()).toHaveLength(0)
   expect(request.mock.calls.every(([body]) => !body)).toBe(true)
@@ -63,10 +66,10 @@ it('links an existing Common card to a thumbnail-less avatar, publishes one revi
   expect(editing).toHaveBeenCalledWith(true)
   expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).toBe(image.dataUrl)
   const publish = root.querySelector<HTMLButtonElement>('[data-action=racer-publish]')
-  const picker = root.querySelector('select')
+  const picker = root.querySelector<HTMLSelectElement>('[aria-label="Choose existing racer card"]')
   if (!publish || !picker) throw new Error('Missing card controls')
   expect(publish.disabled).toBe(true)
-  picker.value = card.revision
+  picker.value = `${card.id}@${card.revision}`
   picker.dispatchEvent(new Event('change'))
   expect(root.dirty()).toBe(true)
   publish.click()
@@ -82,5 +85,36 @@ it('links an existing Common card to a thumbnail-less avatar, publishes one revi
   await tick()
   expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Common')
   expect(root.querySelector('.racer-editor__actions')?.hasAttribute('hidden')).toBe(true)
+  root.dispose()
+})
+
+it('opens one bundled racer with its actual Common and Legendary cards and portraits', async () => {
+  const { root, request, tiles } = setup()
+  await root.refresh()
+  tiles().find(tile => tile.textContent?.includes('Blue Racer'))?.click()
+  await vi.waitFor(() => expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Common'))
+  const common = root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src
+  expect(common).toBeTruthy()
+  expect(root.querySelector('[data-action=racer-publish]')).not.toHaveProperty('disabled', true)
+  root.querySelector<HTMLButtonElement>('[data-rarity=Legendary]')?.click()
+  await vi.waitFor(() => expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary'))
+  await vi.waitFor(() => expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).not.toBe(common))
+  expect(root.dirty()).toBe(false)
+  expect(request.mock.calls.every(([body]) => !body)).toBe(true)
+  root.dispose()
+})
+
+it('suggests unambiguous previously imported Precision Driver artwork in one tile without writing', async () => {
+  const common = { ...card, id: 'racer-card:precision-common', label: 'Precision Driver', revision: 'e'.repeat(64) }
+  const legendary = { ...common, id: 'racer-card:precision-legendary', rarity: 'Legendary', revision: 'f'.repeat(64) }
+  const { root, request, tiles } = setup([legendary, common])
+  await root.refresh()
+  const precision = tiles().filter(tile => tile.textContent?.includes('Precision Driver'))
+  expect(precision).toHaveLength(1)
+  expect(precision[0]?.textContent).toContain('Review cards')
+  precision[0]?.click()
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'read', id: common.id, revision: common.revision }, 'content-studio'))
+  expect(root.querySelector('[data-rarity=Legendary]')?.textContent).toContain('Saved art')
+  expect(request.mock.calls.every(([body]) => body?.action !== 'save' && body?.action !== 'publish')).toBe(true)
   root.dispose()
 })
