@@ -6,6 +6,7 @@ import { CAREER_REACTIONS, isCareerReactionId } from '@/domain/progression/caree
 import { isPaintColor, paintOwner, paintRarity } from '@/domain/progression/carPaint'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, type RacerCardRarity } from '@/domain/progression/racerCards'
 import { giftArtwork, giftReceiptArtwork } from '@/ui/components/giftArtwork'
+import { giftAlreadyOwned, type GiftOwnership } from './giftOwnership'
 import { createGiftCommand, giftOptions, type GiftOption } from './giftSelection'
 
 export type GiftRequest = (route: string, body?: Record<string, unknown>) => Promise<unknown>
@@ -133,16 +134,23 @@ function mergeGiftOptions(options: GiftOption[], page: GiftCatalogPage): GiftOpt
   return [...merged.values()]
 }
 
-function renderGiftOptions(select: HTMLSelectElement, options: GiftOption[], query: string): void {
+function renderGiftOptions(select: HTMLSelectElement, options: GiftOption[], query: string, ownership?: GiftOwnership): void {
   const placeholder = element('option', '', 'Choose reward')
   placeholder.value = ''
   select.replaceChildren(placeholder)
   options.forEach((option, index) => {
     if (!label(option).toLowerCase().includes(query.toLowerCase())) return
-    const item = element('option', '', label(option))
+    const owned = giftAlreadyOwned(option, ownership)
+    const item = element('option', '', `${label(option)}${owned ? ' · Already owned' : ''}`)
+    item.disabled = owned
     item.value = String(index)
     select.append(item)
   })
+}
+
+function availableGiftOption(select: HTMLSelectElement, options: GiftOption[], ownership?: GiftOwnership): GiftOption | undefined {
+  const option = select.value === '' ? undefined : options[Number(select.value)]
+  return option && !giftAlreadyOwned(option, ownership) ? option : undefined
 }
 
 function giftActionLabel(pending: GiftIssueCommand | undefined, option: GiftOption | undefined, retry: boolean): string {
@@ -176,7 +184,7 @@ interface GiftComposerControls {
 function mountGiftComposer(root: HTMLElement, name: string, fields: GiftComposerControls): void {
   const composer = element('section', 'admin-list')
   composer.append(element('h4', '', 'Gift details'),
-    element('p', 'admin-muted', 'Seasonal rewards require a verified release. Existing ownership is checked when the gift is claimed.'),
+    element('p', 'admin-muted', 'Unreleased seasonal rewards are hidden. Owned rewards are disabled using the player lookup snapshot. The server checks ownership again when claimed.'),
     fields.load, fields.search, fields.select, fields.preview, fields.quantity, fields.message, fields.review,
     fields.send, fields.cancel, fields.older, fields.status)
   const history = element('section', 'admin-list')
@@ -213,7 +221,7 @@ function syncGiftControls(controls: GiftComposerControls, state: {
   refresh.disabled = locked
   cancel.hidden = !pending
   cancel.disabled = busy
-  send.disabled = busy || (!pending && !select.value)
+  send.disabled = busy || (!pending && !option)
   send.textContent = busy && retry && pending ? 'Sending gift…' : giftActionLabel(pending, option, retry)
   syncGiftPreview(preview, quantity, option)
   review.textContent = pending && option ? giftReview(name, option, pending, quantity) : ''
@@ -246,7 +254,7 @@ function createGiftRunner(isBusy: () => boolean, setBusy: (value: boolean) => vo
   }
 }
 
-export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipient, name: string, current: () => boolean): HTMLElement {
+export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipient, name: string, current: () => boolean, ownership?: GiftOwnership): HTMLElement {
   const root = createUiSurface('section', 'admin-case')
   const { status, search, select, quantity, message, review, history, preview } = createGiftFields()
   let options: GiftOption[] = []
@@ -263,13 +271,13 @@ export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipi
     older: () => void loadCatalog(nextWeek),
     history: () => void loadHistory(),
   })
-  const selected = () => select.value === '' ? undefined : options[Number(select.value)]
+  const selected = () => availableGiftOption(select, options, ownership)
   const controls = { load, search, select, preview, quantity, message, review, send, cancel, older, refresh, status, history }
   function sync(): void {
     syncGiftControls(controls, { busy, pending, nextWeek, catalogState, retry, name, option: selected() })
   }
   function filter(): void {
-    renderGiftOptions(select, options, search.value)
+    renderGiftOptions(select, options, search.value, ownership)
     sync()
   }
   const run = createGiftRunner(() => busy, value => { busy = value }, valid, sync, status)
