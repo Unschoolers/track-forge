@@ -1,3 +1,4 @@
+import { isRaceReaction, type RaceReaction } from './raceReactions.js'
 import { MAX_CREATOR_GHOST_SECONDS } from '../track/creatorGhostChallenge.js'
 import { normalizeDisplayName } from '../track/trackCreator.js'
 import { decodeFriendAvatar, type FriendAvatar } from './friends.js'
@@ -6,13 +7,7 @@ export const DAILY_TRACK_CHALLENGE_LIMIT = 20
 export const CHALLENGE_SEND_LIMIT_MESSAGE = `You've reached your daily limit of ${DAILY_TRACK_CHALLENGE_LIMIT} challenges. Try again after midnight UTC.`
 export const CHALLENGE_RECEIVE_LIMIT_MESSAGE = `This friend has reached their daily limit of ${DAILY_TRACK_CHALLENGE_LIMIT} received challenges. Try again after midnight UTC.`
 
-export const RACE_REACTIONS = { kiss: '😘', smile: '😀', cry: '😭', angry: '😡', skull: '💀', peace: '✌️', cool: '😎', taunt: '😜',
-  seriously: '😒', 'brake-failure': '😱', overheated: '🥵', frozen: '🥶', 'wiggly-toes': '👣',
-  'speeding-police': '🚨', 'off-the-rails': '🛤️', 'trash-talk': '📢' } as const
-export type RaceReaction = keyof typeof RACE_REACTIONS
-export function isRaceReaction(value: unknown): value is RaceReaction {
-  return typeof value === 'string' && Object.hasOwn(RACE_REACTIONS, value)
-}
+export { RACE_REACTIONS, isRaceReaction, type RaceReaction } from './raceReactions.js'
 
 /** Inbox metadata only: the signed course and replay are downloaded on explicit request. */
 export interface TrackChallengeEvent {
