@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest'
 import { bundledStudioSkins, type StudioContent, type StudioKind, type StudioRecord } from '@/domain/contentStudio/catalog'
+import { bundledStudioCosmetics } from '@/domain/contentStudio/bundledCosmetics'
 import { createContentStudioPanel } from '@/ui/admin/contentStudio/studioPanel'
 
-const mocks = vi.hoisted(() => ({ options: undefined as undefined | { onOpen: (record: StudioRecord) => void; onImport: (content: StudioContent) => void; onNew: (kind: StudioKind) => void }, import: vi.fn(), copy: vi.fn(), update: vi.fn(), dispose: vi.fn() }))
+const mocks = vi.hoisted(() => ({ options: undefined as undefined | { onOpen: (record: StudioRecord) => void; onImport: (content: StudioContent) => void; onNew: (kind: StudioKind) => void }, import: vi.fn(), copy: vi.fn(), cosmeticCopy: vi.fn(), topperCopy: vi.fn(), update: vi.fn(), dispose: vi.fn() }))
 vi.mock('@/ui/admin/contentStudio/studioLibrary', () => ({
   createStudioLibrary: (options: typeof mocks.options) => { mocks.options = options; return Object.assign(document.createElement('section'), { refresh: vi.fn(async () => {}), suspend: vi.fn(), resume: vi.fn() }) },
   createStudioThumbnail: vi.fn(async () => undefined),
 }))
 vi.mock('@/ui/admin/contentStudio/artworkImport', () => ({ importStudioArtwork: mocks.import }))
 vi.mock('@/ui/admin/contentStudio/vehiclePreview', () => ({ createStudioVehiclePreview: () => Object.assign(document.createElement('div'), { update: mocks.update, dispose: mocks.dispose }), copyBundledVehicleArtwork: mocks.copy }))
+vi.mock('@/ui/admin/contentStudio/studioBundledReaction', () => ({ copyBundledReactionArtwork: mocks.cosmeticCopy }))
+vi.mock('@/ui/admin/contentStudio/studioBundledTopper', () => ({ copyBundledTopperArtwork: mocks.topperCopy }))
 vi.mock('@/ui/admin/contentStudio/collectiblePreview', () => ({ createStudioCollectiblePreview: () => document.createElement('div') }))
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII='
 const image = { type: 'upload' as const, dataUrl: png, width: 2, height: 1 }
@@ -159,5 +162,25 @@ it('reports a published result accurately when saving an existing revision', asy
   click(root, 'studio-save'); await tick()
   expect(status(root)).toBe('Published revision.')
   expect(root.querySelector<HTMLButtonElement>('[data-action=studio-save]')?.disabled).toBe(true)
+  root.dispose()
+})
+
+
+it('opens published game cosmetics read-only and duplicates to a separate editable identity', async () => {
+  const request = vi.fn(async () => ({}))
+  const root = createContentStudioPanel(request)
+  const topper = bundledStudioCosmetics().find(item => item.id === 'game:topper:flame')
+  if (!topper) throw new Error('Missing topper')
+  mocks.options?.onImport(topper)
+  expect(status(root)).toContain('Published game artwork')
+  expect(control(root, 'Name')?.disabled).toBe(true)
+  expect(root.querySelector<HTMLButtonElement>('[data-action=studio-save]')?.hidden).toBe(true)
+  mocks.topperCopy.mockResolvedValue(image)
+  click(root, 'studio-duplicate'); await tick()
+  expect(mocks.topperCopy).toHaveBeenCalledWith(topper.id, 'cyan')
+  expect(control(root, 'ID (automatic')?.value).toBe('topper:inferno-cyan-copy')
+  expect(control(root, 'Name')?.disabled).toBe(false)
+  expect(root.querySelector<HTMLButtonElement>('[data-action=studio-save]')?.hidden).toBe(false)
+  expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'save' }), expect.anything())
   root.dispose()
 })

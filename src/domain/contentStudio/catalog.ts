@@ -1,3 +1,4 @@
+import { bundledStudioCosmetics } from './bundledCosmetics.js'
 import { pngDimensions, webpDimensions } from './raster.js'
 import { isCarId, type CarId } from '../carId.js'
 import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
@@ -90,7 +91,7 @@ function identity(value: Record<string, unknown>): StudioIdentity {
   if (typeof value.id !== 'string' || !/^[a-z0-9]+(?:[-:][a-z0-9]+)*$/.test(value.id) || value.id.length > 80) throw new Error('Invalid id')
   if (value.kind === 'vehicle-skin' && !value.id.startsWith(`${value.car}:`)) throw new Error('Skin id must start with its car')
   if (typeof value.label !== 'string' || !value.label.trim() || value.label.length > 80 || value.label !== value.label.trim()) throw new Error('Invalid label')
-  const builtIn = bundledStudioSkins().find(skin => skin.id === value.id)
+  const builtIn = [...bundledStudioSkins(), ...bundledStudioCosmetics()].find(skin => skin.id === value.id)
   if (builtIn && (value.kind !== builtIn.kind || value.car !== builtIn.car)) throw new Error('Invalid bundled identity')
   return { id: value.id, kind: value.kind as StudioKind, label: value.label, rarity: value.rarity as StudioRarity, car: value.car }
 }
@@ -103,7 +104,7 @@ function metadata(value: Record<string, unknown>): Pick<StudioRecord, 'revision'
   return { revision: value.revision, state: value.state, updatedAt, ...(publishedAt === undefined ? {} : { publishedAt }) }
 }
 function validateContentFields(base: StudioIdentity, image: StudioArtwork, value: Record<string, unknown>): void {
-  const builtIn = bundledStudioSkins().some(skin => skin.id === base.id)
+  const builtIn = [...bundledStudioSkins(), ...bundledStudioCosmetics()].some(skin => skin.id === base.id)
   if (builtIn !== (image.type === 'bundled')) throw new Error('Invalid bundled artwork')
   if (base.kind !== 'vehicle-skin' && value.lights !== undefined) throw new Error('Lights require a vehicle skin')
   if (base.kind !== 'reaction' && (value.frames !== undefined || value.columns !== undefined || value.fps !== undefined)) throw new Error('Animation requires a reaction')

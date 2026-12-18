@@ -1,6 +1,7 @@
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { CAREER_REACTIONS, isCareerReaction } from '@/domain/progression/reactionLoadout'
 import { element } from '@/ui/dom'
+import baseAtlas from '@/assets/ui/helmet-reactions.webp'
 import seriously from '@/assets/ui/reactions/seriously.webp'
 import brakeFailure from '@/assets/ui/reactions/brake-failure.webp'
 import overheated from '@/assets/ui/reactions/overheated.webp'
@@ -14,6 +15,10 @@ const rows = { smile: 0, cry: 1, angry: 2, kiss: 3, skull: 4, peace: 5, cool: 6,
 const atlases = { seriously, 'brake-failure': brakeFailure, overheated, frozen,
   'wiggly-toes': wigglyToes, 'speeding-police': speedingPolice, 'off-the-rails': offTheRails,
   'trash-talk': trashTalk } as const
+
+export function reactionAtlas(id: RaceReaction): { source: string; row?: number } {
+  return isCareerReaction(id) ? { source: atlases[id] } : { source: baseAtlas, row: rows[id] }
+}
 
 export function createRaceReaction(id: RaceReaction, decorative = false) {
   const icon = element('span', 'race-reaction')

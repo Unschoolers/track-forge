@@ -4,6 +4,9 @@ import { CAR_IDS } from '@/domain/carId'
 import { decodeStudioContent, STUDIO_KINDS, STUDIO_RARITIES, type StudioContent, type StudioRecord, type StudioKind, type StudioLightAnchors } from '@/domain/contentStudio/catalog'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { importStudioArtwork } from './artworkImport'
+import { copyBundledReactionArtwork } from './studioBundledReaction'
+import { copyBundledTopperArtwork } from './studioBundledTopper'
+import { DEFAULT_PLAYER_IDENTITY, type TopperColor } from '@/application/multiplayer/playerIdentity'
 import { copyBundledVehicleArtwork, createStudioVehiclePreview } from './vehiclePreview'
 import { createStudioCollectiblePreview } from './collectiblePreview'
 import { createStudioLibrary } from './studioLibrary'
@@ -65,7 +68,7 @@ function editorFields() {
   return { kind, rarity, car, id, label, upload, normalize, advanced, frames, fps, columns, coords, reactionFields, lightFields }
 }
 
-function previewController(host: HTMLElement, content: () => StudioContent, onLightsChange: (lights: StudioLightAnchors) => void) {
+function previewController(host: HTMLElement, content: () => StudioContent, onLightsChange: (lights: StudioLightAnchors) => void, color: { current: () => TopperColor; change: (color: TopperColor) => void }) {
   let node: (HTMLElement & { update?: (value: StudioContent) => void; dispose?: () => void }) | undefined
   let key = ''
   function dispose(): void { node?.dispose?.(); node = undefined; key = ''; host.replaceChildren() }
@@ -75,7 +78,7 @@ function previewController(host: HTMLElement, content: () => StudioContent, onLi
     const next = JSON.stringify([draft.kind, draft.car, draft.artwork, draft.artwork.type === 'bundled' ? draft.id : ''])
     if (node && key === next && node.update) { node.update(draft); return }
     dispose()
-    node = draft.kind === 'vehicle-skin' ? createStudioVehiclePreview(draft, { onLightsChange }) : createStudioCollectiblePreview(draft)
+    node = draft.kind === 'vehicle-skin' ? createStudioVehiclePreview(draft, { onLightsChange }) : createStudioCollectiblePreview(draft, { topperColor: color.current(), onTopperColor: color.change })
     key = next; host.replaceChildren(node)
   }
   return { update, dispose }
@@ -130,8 +133,9 @@ function buildEditor({ editor, preview, heading, status, confirmation, discard, 
   discard.setAttribute('role', 'alert'); discard.append(element('p', '', 'Discard unsaved changes?'), button('Discard changes', 'studio-discard', callbacks.leave, 'tf-menu-action'), button('Keep editing', 'studio-keep-editing', () => { discard.hidden = true }, 'tf-menu-action'))
   const reset = button('Reset to defaults', 'studio-reset-lights', callbacks.reset, 'tf-menu-action'); fields.lightFields.append(reset)
   const backButton = button('Back to library', 'studio-back', callbacks.back, 'tf-menu-action')
-  editor.append(backButton, heading, element('p', 'studio-editor-guide', 'Add a name and artwork, then review the preview before saving.'), discard, preview, field('Name', fields.label), field('Base car', fields.car), field('Rarity', fields.rarity), field('Artwork (PNG or WebP)', fields.upload), fields.reactionFields, duplicate, keepArtwork, fields.advanced, confirmation, controls.root)
-  return { save, publish, confirm, duplicate, keepArtwork, reset, backButton, deleteDraft }
+  const guide = element('p', 'studio-editor-guide')
+  editor.append(backButton, heading, guide, discard, preview, field('Name', fields.label), field('Base car', fields.car), field('Rarity', fields.rarity), field('Artwork (PNG or WebP)', fields.upload), fields.reactionFields, duplicate, keepArtwork, fields.advanced, confirmation, controls.root)
+  return { save, publish, confirm, duplicate, keepArtwork, reset, backButton, deleteDraft, guide }
 }
 
 function panelSurfaces() {
@@ -159,14 +163,23 @@ function updatePublicationActions(controls: ReturnType<typeof buildEditor>, sele
   controls.publish.disabled = blocked || !selected || selected.state === 'published'
   controls.publish.textContent = selected?.state === 'published' ? 'Published' : 'Publish'
 }
+function showStockCosmeticControls(fields: ReturnType<typeof editorFields>, controls: ReturnType<typeof buildEditor>, stockCosmetic: boolean): void {
+  controls.save.hidden = controls.publish.hidden = stockCosmetic
+  controls.guide.textContent = stockCosmetic ? 'Published · Original game artwork' : 'Add a name and artwork, then review the preview before saving.'
+  for (const field of [fields.label, fields.rarity, fields.upload]) { const wrapper = field.closest('label'); if (wrapper) wrapper.hidden = stockCosmetic }
+  fields.advanced.hidden = stockCosmetic
+  controls.duplicate.textContent = fields.kind.value === 'vehicle-skin' ? 'Duplicate as new skin' : 'Duplicate as new draft'
+}
 function updateEditorActions(options: { fields: ReturnType<typeof editorFields>; controls: ReturnType<typeof buildEditor>; discard: HTMLElement; preview: HTMLElement; content: () => StudioContent; busy: boolean; importing: boolean; uploadError: boolean; artwork: StudioContent['artwork'] | undefined; selected: StudioRecord | undefined; lockedIdentity: boolean }): void {
   const { fields, controls, discard, preview, content, busy, importing, uploadError, artwork, selected, lockedIdentity } = options
   let valid = true
   try { content() } catch { valid = false }
-  updatePublicationActions(controls, selected, busy || importing, valid && !uploadError)
+  const stockCosmetic = artwork?.type === 'bundled' && (fields.kind.value === 'reaction' || fields.kind.value === 'topper')
+  updatePublicationActions(controls, selected, busy || importing || stockCosmetic, valid && !uploadError)
+  showStockCosmeticControls(fields, controls, stockCosmetic)
   controls.keepArtwork.hidden = !uploadError || !artwork; preview.inert = busy
   updateDeleteAction(controls.deleteDraft, selected, busy, importing)
-  for (const control of [fields.label, fields.rarity, fields.normalize, fields.frames, fields.fps, fields.columns, ...fields.coords]) control.disabled = busy
+  for (const control of [fields.label, fields.rarity, fields.normalize, fields.frames, fields.fps, fields.columns, ...fields.coords]) control.disabled = busy || stockCosmetic
   fields.id.disabled = fields.car.disabled = busy || lockedIdentity || artwork?.type === 'bundled'
   fields.upload.disabled = busy || artwork?.type === 'bundled'
   for (const control of [controls.backButton, controls.duplicate, controls.confirm, controls.reset, controls.keepArtwork]) control.disabled = busy
@@ -181,6 +194,15 @@ function fillFields(fields: ReturnType<typeof editorFields>, heading: HTMLElemen
   fields.kind.value = value.kind; fields.id.value = value.id; fields.label.value = value.label; heading.textContent = value.label; fields.rarity.value = value.rarity; fields.car.value = value.car
   fields.id.disabled = !!record || value.artwork.type === 'bundled'; fields.kind.disabled = true; fields.car.disabled = fields.id.disabled
   fields.frames.value = value.frames?.toString() ?? ''; fields.fps.value = value.fps?.toString() ?? ''; fields.columns.value = value.columns?.toString() ?? ''; fields.upload.value = ''
+}
+function copyLabel(content: StudioContent, color: TopperColor): string {
+  const suffix = content.kind === 'topper' ? ` ${color} copy` : ' copy'
+  return content.label.slice(0, 80 - suffix.length).trimEnd() + suffix
+}
+function copyBundledArtwork(content: StudioContent, color: TopperColor): Promise<StudioContent['artwork']> {
+  if (content.kind === 'reaction') return copyBundledReactionArtwork(content.id)
+  if (content.kind === 'topper') return copyBundledTopperArtwork(content.id, color)
+  return copyBundledVehicleArtwork(content)
 }
 function editorOperations(request: Request, content: () => StudioContent, selected: () => StudioRecord | undefined, done: (record: StudioRecord, message: string) => void) {
   return {
@@ -211,6 +233,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
   let artwork: StudioContent['artwork'] | undefined, selected: StudioRecord | undefined
   let dirty = false, manualId = false, lightsOverride = false, lockedIdentity = false, uploadError = false
   let busy = false, importing = false, active = true, disposed = false
+  let topperColor = DEFAULT_PLAYER_IDENTITY.color
   const content = () => draftContent({ coords, id, kind, label, rarity, car, artwork, frames, fps, columns, lightsOverride })
   const assets = createStudioLibrary({ request, onOpen: record => open(record.content, record), onNew: newItem, onImport: value => open(value) })
   const library = studioSections(createRacerClient(request), assets, () => newItem('avatar'))
@@ -218,7 +241,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     updateEditorActions({ fields: f, controls, discard, preview, content, busy, importing, uploadError, artwork, selected, lockedIdentity })
   }
   const defaults = () => resetLights(f)
-  const renderer = previewController(preview, content, lights => { if (busy) return; writeLights(coords, lights); lightsOverride = true; changed(false) })
+  const renderer = previewController(preview, content, lights => { if (busy) return; writeLights(coords, lights); lightsOverride = true; changed(false) }, { current: () => topperColor, change: color => { topperColor = color } })
   function changed(redraw = true): void {
     heading.textContent = label.value || newTitles[kind.value as StudioKind]
     dirty = true; selected = undefined; confirmation.hidden = true
@@ -230,13 +253,13 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     library.suspend(); library.hidden = true; editor.hidden = false; discard.hidden = true
   }
   function populate(value: StudioContent, record?: StudioRecord): void {
-    if (disposed) return; importer.cancel(); importing = false; selected = record; dirty = !record; manualId = false; lockedIdentity = !!record
-    fillFields(f, heading, value, record); artwork = value.artwork; uploadError = false
+    if (disposed) return; importer.cancel(); importing = false; selected = record; dirty = !record && !(value.artwork.type === 'bundled' && value.kind !== 'vehicle-skin'); manualId = false; lockedIdentity = !!record
+    fillFields(f, heading, value, record); topperColor = DEFAULT_PLAYER_IDENTITY.color; artwork = value.artwork; uploadError = false
     lightsOverride = !!value.lights
     if (value.lights) writeLights(coords, value.lights); else defaults()
     showKindFields(f); confirmation.hidden = true; showEditor(); actions(); if (active) renderer.update()
   }
-  function open(value: StudioContent, record?: StudioRecord): void { populate(value, record); status.textContent = record ? record.state === 'published' ? `Published revision. ${publicationDetail(record.content)}` : 'Draft' : 'Published game artwork. Save a draft to make a catalog revision.' }
+  function open(value: StudioContent, record?: StudioRecord): void { populate(value, record); status.textContent = record ? record.state === 'published' ? `Published revision. ${publicationDetail(record.content)}` : 'Draft' : value.kind === 'vehicle-skin' ? 'Published game artwork. Save a draft to make a catalog revision.' : 'Published game artwork. Duplicate to create an editable draft without changing the original.' }
   function newItem(value: StudioKind): void {
     kind.value = value; id.value = label.value = ''; heading.textContent = newTitles[value]; rarity.value = 'Common'; car.value = CAR_IDS[0] ?? ''
     artwork = undefined; uploadError = false; selected = undefined; dirty = false; manualId = false; lightsOverride = false; lockedIdentity = false
@@ -252,10 +275,10 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
   function duplicateItem(): void {
     void perform(async () => {
       const original = content()
-      const copied = await copyBundledVehicleArtwork(original)
-      artwork = copied; selected = undefined; lockedIdentity = false; manualId = false; lightsOverride = true
-      label.value = `${label.value.slice(0, 75).trimEnd()} copy`; heading.textContent = label.value; id.value = automaticId(label.value, kind.value, car.value)
-      dirty = true; actions(); if (active) renderer.update(); status.textContent = 'Created a new skin with a copy of the artwork.'
+      const copied = await copyBundledArtwork(original, topperColor)
+      artwork = copied; selected = undefined; lockedIdentity = false; manualId = false; lightsOverride = original.kind === 'vehicle-skin'
+      label.value = copyLabel(original, topperColor); heading.textContent = label.value; id.value = automaticId(label.value, kind.value, car.value)
+      dirty = true; actions(); if (active) renderer.update(); status.textContent = 'Created an editable copy. The original game artwork is unchanged.'
     })
   }
   const perform = createPerformer({ blocked: () => busy || importing, begin: () => { busy = true; status.textContent = 'Working…'; actions() },

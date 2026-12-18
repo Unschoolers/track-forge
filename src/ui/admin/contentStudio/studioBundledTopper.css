@@ -1,0 +1,3 @@
+.studio-topper-colors { display: flex; flex-wrap: wrap; gap: .5rem; }
+.studio-topper-color { min-height: 44px; min-width: 44px; border-bottom: .3rem solid var(--studio-topper-color); }
+.studio-topper-color[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }

@@ -1,6 +1,10 @@
 import './studioLibrary.css'
 import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { bundledStudioSkins, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioSummary, type StudioThumbnail } from '@/domain/contentStudio/catalog'
+import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
+import { bundledStudioCosmetics } from '@/domain/contentStudio/bundledCosmetics'
+import { createBundledReactionVisual } from './studioBundledReaction'
+import { createBundledTopperVisual } from './studioBundledTopper'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 const ROUTE = 'content-studio'
@@ -44,8 +48,25 @@ function addGameSkins(grid: HTMLElement, seen: Set<string>, query: string, onImp
     grid.append(card(skin.label, 'Published', bundledImages[skin.id], () => onImport(skin)))
   }
 }
+function addGameCosmetics(grid: HTMLElement, seen: Set<string>, query: string, category: AssetCategory, onImport: (content: StudioContent) => void): void {
+  for (const item of bundledStudioCosmetics()) {
+    if (item.kind !== category || seen.has(item.id) || !`${item.label} ${item.id} ${item.kind}`.toLowerCase().includes(query)) continue
+    const node = card(item.label, item.kind === 'topper' ? `Published · ${Object.keys(TOPPER_COLORS).length} colors` : 'Published', undefined, () => onImport(item))
+    node.dataset.bundledCosmetic = item.id
+    const visual = item.kind === 'reaction' ? createBundledReactionVisual(item.id, true) : createBundledTopperVisual(item.id)
+    if (visual) { visual.classList.add('studio-library-bundled-visual'); node.firstElementChild?.replaceWith(visual) }
+    grid.append(node)
+  }
+}
 function matchesCategory(item: StudioSummary, category: AssetCategory): boolean {
   return category === 'legacy' ? item.kind === 'racer-card' || item.kind === 'avatar' : item.kind === category
+}
+function appendSavedItems(grid: HTMLElement, items: StudioSummary[], category: AssetCategory, seenIds: Set<string>, open: (item: StudioSummary) => Promise<void>): void {
+  for (const item of items.filter(item => matchesCategory(item, category) && !seenIds.has(item.id))) {
+    seenIds.add(item.id)
+    grid.querySelector(`[data-bundled-cosmetic="${item.id}"]`)?.remove()
+    grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
+  }
 }
 function listRoute(category: AssetCategory, query: string, cursor?: string): string {
   const params = new URLSearchParams()
@@ -78,10 +99,10 @@ export function createStudioLibrary(options: { request: Request; onOpen: (record
     try {
       const result = page(await options.request(undefined, listRoute(category, query, after)))
       if (!active || token !== generation) return
-      for (const item of result.items) seenIds.add(item.id)
-      for (const item of result.items.filter(item => matchesCategory(item, category))) grid.append(card(item.label, `${labels[item.kind]} · ${item.rarity}\n${item.state === 'published' ? 'Published' : 'Draft'} · ${new Date(item.updatedAt).toLocaleDateString()}${category === 'legacy' ? `\nRevision ${item.revision.slice(0, 8)}` : ''}`, item.thumbnail?.dataUrl ?? bundledImages[item.id], () => { void open(item) }))
+      appendSavedItems(grid, result.items, category, seenIds, open)
       cursor = result.nextCursor; next.hidden = !cursor
       if (!cursor && category === 'vehicle-skin') addGameSkins(grid, seenIds, query, options.onImport)
+      if (!after && (category === 'reaction' || category === 'topper')) addGameCosmetics(grid, seenIds, query, category, options.onImport)
       status.textContent = grid.childElementCount ? '' : query ? 'No matching content.' : 'No saved items yet.'
     } catch (error) { if (active && token === generation) { status.textContent = error instanceof Error ? error.message : 'Could not load content.'; retry.hidden = false } }
   }

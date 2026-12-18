@@ -4,7 +4,7 @@ import '@/styles/racer-preview.css'
 import type { StudioContent } from '@/domain/contentStudio/catalog'
 import { ANTENNA } from '@/presentation/topperAtlas'
 import { vehicleBitmapBounds, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
-import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
+import { DEFAULT_PLAYER_IDENTITY, type TopperColor } from '@/application/multiplayer/playerIdentity'
 import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
 import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
 import type { RewardReveal } from '@/domain/progression/rewardReveal'
@@ -14,6 +14,8 @@ import { createRewardReveal } from '@/ui/components/racerReveal'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createRacerEditorPreview } from './racerEditorArtwork'
+import { createBundledReactionVisual } from './studioBundledReaction'
+import { createBundledTopperVisual, createTopperColorSelector } from './studioBundledTopper'
 import './collectiblePreview.css'
 
 const FULL_PERCENT = 100
@@ -60,8 +62,52 @@ function topperContext(content: StudioContent, visual: HTMLElement): HTMLElement
   return preview
 }
 
+type CosmeticOptions = { topperColor?: TopperColor; onTopperColor?: (color: TopperColor) => void }
+function appendTopperPreview(root: HTMLElement, content: StudioContent, visual: HTMLElement, options: CosmeticOptions): void {
+  let context = topperContext(content, visual)
+  root.append(context)
+  if (content.artwork.type !== 'bundled') return
+  root.append(createTopperColorSelector(options.topperColor ?? DEFAULT_PLAYER_IDENTITY.color, color => {
+    const marker = createBundledTopperVisual(content.id, color); if (!marker) return
+    const next = topperContext(content, marker); context.replaceWith(next); context = next
+    options.onTopperColor?.(color)
+  }))
+}
+function cosmeticVisual(content: StudioContent, color?: TopperColor): HTMLElement {
+  if (content.artwork.type === 'bundled') {
+    const visual = content.kind === 'reaction' ? createBundledReactionVisual(content.id) : createBundledTopperVisual(content.id, color)
+    if (!visual) throw new Error('Unknown bundled cosmetic.')
+    return visual
+  }
+  const visual = content.kind === 'reaction' ? createRaceReaction('smile') : createTopperMarker(DEFAULT_PLAYER_IDENTITY)
+  const { dataUrl, width, height } = content.artwork
+  const frames = content.kind === 'reaction' ? Math.max(1, content.frames ?? 1) : 1
+  const columns = content.kind === 'reaction' ? content.columns ?? frames : 1
+  const rows = Math.ceil(frames / columns)
+  visual.classList.add('studio-uploaded-sprite')
+  visual.style.backgroundImage = `url("${dataUrl}")`
+  visual.style.backgroundPosition = '0% 0%'
+  visual.style.aspectRatio = `${width / columns} / ${height / rows}`
+  if (content.kind === 'reaction') visual.style.height = 'auto'
+  animateSprite(visual, frames, columns, Math.max(1, content.fps ?? 1))
+  return visual
+}
+function appendCosmeticPreview(root: HTMLElement, content: StudioContent, options: CosmeticOptions): void {
+  const visual = cosmeticVisual(content, options.topperColor)
+  visual.setAttribute('role', 'img')
+  visual.setAttribute('aria-label', content.label)
+  visual.removeAttribute('aria-hidden')
+  if (content.kind === 'topper') appendTopperPreview(root, content, visual, options)
+  else {
+    const stage = element('div', 'nearby-reaction-stage studio-reaction-context')
+    visual.classList.add('nearby-reaction-emoji')
+    stage.append(visual); root.append(stage)
+  }
+  root.append(element('span', 'studio-preview-label', `Preview only · ${content.label}`))
+}
+
 /** A purely presentational preview; it never creates or equips an award. */
-export function createStudioCollectiblePreview(content: StudioContent): HTMLElement {
+export function createStudioCollectiblePreview(content: StudioContent, options: CosmeticOptions = {}): HTMLElement {
   const root = createUiSurface('section', 'studio-collectible-preview', 'artwork')
   root.setAttribute('aria-label', `${content.label} preview`)
   const artwork = content.artwork.type === 'upload' ? content.artwork.dataUrl : undefined
@@ -91,29 +137,7 @@ export function createStudioCollectiblePreview(content: StudioContent): HTMLElem
     renderReveal()
     root.append(createRacerPortrait(content.label, { car: content.car, rarity: content.rarity }, artwork))
   } else {
-    const visual = content.kind === 'reaction' ? createRaceReaction('smile') : createTopperMarker(DEFAULT_PLAYER_IDENTITY)
-    visual.setAttribute('role', 'img')
-    visual.setAttribute('aria-label', content.label)
-    visual.removeAttribute('aria-hidden')
-    if (artwork && content.artwork.type === 'upload') {
-      visual.classList.add('studio-uploaded-sprite')
-      visual.style.backgroundImage = `url("${artwork}")`
-      visual.style.backgroundPosition = '0% 0%'
-      const frames = content.kind === 'reaction' ? Math.max(1, content.frames ?? 1) : 1
-      const columns = content.kind === 'reaction' ? (content.columns ?? frames) : 1
-      const rows = Math.ceil(frames / columns)
-      visual.style.aspectRatio = `${content.artwork.width / columns} / ${content.artwork.height / rows}`
-      if (content.kind === 'reaction') visual.style.height = 'auto'
-      animateSprite(visual, frames, columns, Math.max(1, content.fps ?? 1))
-    }
-    if (content.kind === 'topper') root.append(topperContext(content, visual))
-    else {
-      const stage = element('div', 'nearby-reaction-stage studio-reaction-context')
-      visual.classList.add('nearby-reaction-emoji')
-      stage.append(visual)
-      root.append(stage)
-    }
-    root.append(element('span', 'studio-preview-label', `Preview only · ${content.label}`))
+    appendCosmeticPreview(root, content, options)
   }
   return root
 }

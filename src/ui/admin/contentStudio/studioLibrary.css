@@ -9,3 +9,5 @@
 .studio-library-controls button { flex: 0 0 auto; min-height: 44px; }
 .studio-library-card > span { font-size: 0.8rem; color: var(--color-text-muted, #b8c7d6); }
 .studio-library h4 { margin: 0.25rem 0 0; }
+
+.studio-library-card .studio-library-bundled-visual { width: 80px; height: 80px; flex: 0 0 80px; align-self: center; }
