@@ -12,6 +12,7 @@ import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError, response } from '../../http/http.js'
 import { cupCalendarReleasePolicy, cupPublicationReleasePolicy, cupShiftedAdvanceReleasePolicy } from '../../cups/cupPublicationRelease.js'
+import type { CupManifest } from '../../cups/cupManifestRecord.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { VEHICLE_SKINS } from '../../../../../src/domain/progression/vehicleSkins.js'
 import { createCupRepository } from '../../cups/cupPartitionRepository.js'
@@ -32,13 +33,17 @@ async function verifiedStatus(config: ApiConfig, week: number, revision: string)
     closure: frozen !== undefined ? 'frozen' : identity ? 'finalizing' : 'open' }
 }
 
+function publishedCalendarConfiguration(config: ApiConfig, manifest: CupManifest) {
+  return withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
+    revision: manifest.revision, snapshot: manifest.snapshot,
+    ...(manifest.rewardOverride === undefined ? {} : { rewardOverride: manifest.rewardOverride }),
+    ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
+}
+
 async function calendarSlot(config: ApiConfig, week: number, current: number, adjustments: readonly CupCalendarAdjustment[]): Promise<AdminCupCalendarSlot> {
   const manifest = await readCupManifest(config, week)
   if (manifest) {
-    const configuration = await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
-      revision: manifest.revision, snapshot: manifest.snapshot,
-      ...(manifest.rewardOverride === undefined ? {} : { rewardOverride: manifest.rewardOverride }),
-      ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
+    const configuration = await publishedCalendarConfiguration(config, manifest)
     const activeLocked = week === current && (usesCupPartition(week) || await isAdvancedSelection(config, week))
     const admission = activeLocked && manifest.admission === 'open' ? 'locked' : manifest.admission
     const verification = isVerifiedCup(manifest.snapshot) ? await verifiedStatus(config, week, manifest.revision) : undefined

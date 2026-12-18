@@ -28,20 +28,24 @@ function decodeVerification(value: unknown): AdminCupCalendarSlot['verification'
       (value.closure !== 'open' && value.closure !== 'finalizing' && value.closure !== 'frozen')) return
   return { pending: value.pending, closure: value.closure }
 }
+function decodeSlotActions(value: Record<string, unknown>): Pick<AdminCupCalendarSlot, 'cancelAvailable' | 'rescheduleAvailable' | 'rewardEditAvailable'> | undefined {
+  if ([value.cancelAvailable, value.rescheduleAvailable, value.rewardEditAvailable].some(flag => flag !== undefined && typeof flag !== 'boolean')) return undefined
+  return { ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}),
+    ...(value.rescheduleAvailable === true ? { rescheduleAvailable: true } : {}),
+    ...(value.rewardEditAvailable === true ? { rewardEditAvailable: true } : {}) }
+}
+
 function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!object(value)) return undefined
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
   const admission = value.admission
   if (!configuration || (admission !== 'legacy' && admission !== 'automatic' && admission !== 'unpublished' && admission !== 'open' &&
       admission !== 'locked' && admission !== 'closed')) return undefined
-  if (value.cancelAvailable !== undefined && typeof value.cancelAvailable !== 'boolean') return undefined
-  if (value.rescheduleAvailable !== undefined && typeof value.rescheduleAvailable !== 'boolean') return undefined
-  if (value.rewardEditAvailable !== undefined && typeof value.rewardEditAvailable !== 'boolean') return undefined
+  const actions = decodeSlotActions(value)
+  if (!actions) return undefined
   const verification = decodeVerification(value.verification)
   if (value.verification !== undefined && !verification) return undefined
-  return { configuration, admission, ...(verification ? { verification } : {}), ...(value.cancelAvailable === true ? { cancelAvailable: true } : {}),
-    ...(value.rescheduleAvailable === true ? { rescheduleAvailable: true } : {}),
-    ...(value.rewardEditAvailable === true ? { rewardEditAvailable: true } : {}) }
+  return { configuration, admission, ...(verification ? { verification } : {}), ...actions }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||
