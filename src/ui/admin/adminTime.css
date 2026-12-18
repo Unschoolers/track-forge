@@ -1,0 +1,7 @@
+.admin-time { color: var(--tf-muted); font-size: .85rem; min-width: 0; overflow-wrap: anywhere; }
+.admin-time > .admin-time-local {
+  display: list-item; cursor: pointer; min-height: 44px; padding-block: .55rem;
+  box-sizing: border-box; font-weight: 450; line-height: 1.4;
+}
+.admin-time > .admin-time-local:focus-visible { outline: 2px solid var(--tf-accent); outline-offset: 2px; }
+.admin-time-utc { display: block; font-variant-numeric: tabular-nums; padding: .15rem 0 .5rem; }

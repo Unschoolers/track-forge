@@ -41,11 +41,11 @@ describe('admin navigation', () => {
     expect(navigation.element.querySelector('.admin-nav-more')?.hasAttribute('data-current')).toBe(true)
 
     navigation.select('overview')
-    expect(navigation.element.querySelectorAll('[aria-current="page"]')).toHaveLength(3)
+    expect(navigation.element.querySelectorAll('[aria-current="page"]')).toHaveLength(2)
     expect(navigation.element.querySelector('.admin-nav-more')?.hasAttribute('data-current')).toBe(false)
   })
 
-  it('makes all tools reachable from More and closes with Escape, restoring focus', () => {
+  it('makes all tools reachable across the dock and More and closes with Escape, restoring focus', () => {
     const navigation = createAdminNavigation(destinations, vi.fn())
     document.body.append(navigation.element)
     const more = navigation.element.querySelector<HTMLButtonElement>('.admin-nav-more')
@@ -54,7 +54,8 @@ describe('admin navigation', () => {
     more?.click()
     expect(panel?.hidden).toBe(false)
     expect(more?.getAttribute('aria-expanded')).toBe('true')
-    expect(panel?.querySelectorAll('.admin-nav-link')).toHaveLength(destinations.length)
+    const mobile = navigation.element.querySelectorAll<HTMLElement>('.admin-nav-mobile [data-destination-id]')
+    expect([...mobile].map(item => item.dataset.destinationId).sort()).toEqual(destinations.map(item => item.id).sort())
     expect(document.activeElement).toBe(panel?.querySelector('.admin-nav-link'))
 
     panel?.querySelector('.admin-nav-link')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

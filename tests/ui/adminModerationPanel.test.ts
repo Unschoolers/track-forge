@@ -12,7 +12,7 @@ it('keeps decisions separate from evidence inspection and retains manual actions
   const inspect = vi.fn()
   const decide = vi.fn()
   const panel = createModerationPanel({ items: [item], total: 1, needsReview: 1 }, false, { inspect, decide })
-  const decisions = panel.querySelector<HTMLDetailsElement>('details')
+  const decisions = panel.querySelector<HTMLDetailsElement>('.admin-moderation-decisions')
   expect(decisions?.open).toBe(false)
   expect(panel.querySelector('[data-priority="urgent"]')?.textContent).toBe('Urgent')
   panel.querySelector<HTMLButtonElement>('[data-action="admin-inspect"]')?.click()

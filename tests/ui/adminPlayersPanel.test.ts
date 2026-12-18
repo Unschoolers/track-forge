@@ -94,3 +94,17 @@ it('keeps name results private, exposes optional history failures and resets the
   expect(request).toHaveBeenCalledOnce()
   expect(panel.querySelector('.admin-technical')).toBeNull()
 })
+
+it('requests the numeric keyboard only for account IDs', () => {
+  const panel = createPlayersPanel(vi.fn(), () => true)
+  const mode = panel.querySelector('select')
+  const field = panel.querySelector('input')
+  if (!mode || !field) throw new Error('Missing player lookup')
+  expect(field.enterKeyHint).toBe('search')
+  mode.value = 'id'
+  mode.dispatchEvent(new Event('change'))
+  expect(field.inputMode).toBe('numeric')
+  mode.value = 'name'
+  mode.dispatchEvent(new Event('change'))
+  expect(field.inputMode).toBe('text')
+})

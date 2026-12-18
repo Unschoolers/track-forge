@@ -1,3 +1,4 @@
+import { adminTime } from './adminTime'
 import { adminMetric, adminStatus } from './adminComponents'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
@@ -55,7 +56,8 @@ function createModerationCase(item: ModerationCase, actions: ModerationActions):
   for (const metric of [{ label: '24h', value: item.reporters24h }, { label: '7 days', value: item.reporters7d }, { label: 'All time', value: item.reporters }]) {
     metrics.append(adminMetric(metric.label, metric.value))
   }
-  const oldest = element('p', 'admin-muted admin-moderation-oldest', `Oldest report · ${new Date(item.oldest).toLocaleString()}`)
+  const oldest = element('div', 'admin-muted admin-moderation-oldest')
+  oldest.append(element('span', '', 'Oldest report'), adminTime(item.oldest))
 
   const evidence = createUiSurface('section', 'admin-evidence admin-moderation-evidence', 'dense')
   evidence.setAttribute('aria-label', 'Evidence preview')

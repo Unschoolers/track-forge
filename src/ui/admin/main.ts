@@ -1,4 +1,10 @@
+import { shortcutDestination } from './adminShortcuts'
+import { createRecentPlayers } from './recentPlayers'
+import { AdminPlaces } from './adminPlaces'
+import { enterAdminWorkspace, adminSuccess } from './adminFeedback'
+import type { IncidentFilters } from './operations/incidentFeed'
 import { createMigrationsPanel } from './migrationsPanel'
+import { adminIcon } from './adminIcons'
 import { overviewInsights } from './overviewInsights'
 import { createAdminNavigation } from './adminNavigation'
 import { adminMetric } from './adminComponents'
@@ -12,12 +18,14 @@ import type { RaceLookup } from './races/raceEvidence'
 import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
 import './admin.css'
+import './adminMobile.css'
 import '@/styles/racer-preview.css'
 import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
-import { cupSpotlight, overviewMetrics } from './overviewPanel'
+import { createLiveOverview } from './liveOverview'
+import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -56,12 +64,13 @@ const status = element('p', 'admin-status', 'Sign in with the owner account.')
 status.setAttribute('role', 'status')
 const summary = createUiSurface('section', 'admin-summary', 'dense')
 const list = element('div', 'admin-workspace')
+const outcome = element('div', 'admin-outcome')
 const toolbar = element('div', 'admin-actions')
 const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf-menu-action')
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab(true) }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
 const destinations = [
-  { id: 'overview', label: 'Overview', action: 'admin-overview' },
+  { id: 'overview', label: 'Home', action: 'admin-overview' },
   { id: 'players', label: 'Players', action: 'admin-players' },
   { id: 'races', label: 'Race Inspector', action: 'admin-races' },
   { id: 'health', label: 'Incidents & Health', action: 'admin-health' },
@@ -77,16 +86,30 @@ function openDestination(id: string) {
   const destination = destinations.find(item => item.id === id)
   if (destination) void switchTab(destination.id)
 }
-const navigation = createAdminNavigation(destinations, openDestination)
+const places = new AdminPlaces(layout.content)
+const recent = createRecentPlayers()
+const navigation = createAdminNavigation(destinations, openDestination, routeShortcut)
+const live = createLiveOverview(navigation.element, request, (id, week) => {
+  if (id === 'cups') void openCupStudio('schedule', week)
+  else {
+    incidentFilters = { window: '24h', severity: 'degraded', service: live.rewardFailures() ? 'rewards' : 'all' }
+    places.forget('health')
+    openDestination(id)
+  }
+})
 const account = element('details', 'admin-account')
 const accountLabel = element('summary', 'admin-account-label', 'Account')
+refresh.replaceChildren(adminIcon('refresh'), element('span', '', 'Refresh'))
+refresh.setAttribute('aria-label', 'Refresh')
+accountLabel.replaceChildren(adminIcon('account'), element('span', '', 'Account'))
+accountLabel.setAttribute('aria-label', 'Account')
 account.append(accountLabel, signout)
 signout.addEventListener('click', () => { account.open = false })
 headerTools.append(refresh, account)
 const pageHeader = element('div', 'admin-page-heading')
 pageHeader.append(heading, status)
 toolbar.append(toggle)
-layout.content.append(pageHeader, auth, summary, toolbar, list)
+layout.content.append(pageHeader, auth, outcome, summary, toolbar, list)
 layout.actions.append(navigation.element)
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
 const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undefined
@@ -98,11 +121,13 @@ let queueMs: number | undefined
 let queue: ModerationQueue | undefined
 let showMonitoring = false
 let tab: typeof destinations[number]['id'] = 'overview'
+let incidentFilters: IncidentFilters = {}
+let playersPanel: ReturnType<typeof createPlayersPanel> | undefined
 const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
-}, players: createPlayersPanel, health: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => createOperationsPanel(send, valid, (route, body) => request(body, route)), analytics: createAnalyticsPanel, market: createMarketPanel }
+}, players: createPlayersPanel, health: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => createOperationsPanel(send, valid, (route, body) => request(body, route), incidentFilters), analytics: createAnalyticsPanel, market: createMarketPanel }
 let raceLookup: RaceLookup | undefined
-const panelCache = new AdminPanelCache<'players' | 'lab', HTMLElement>()
+const panelCache = new AdminPanelCache<'races' | 'lab', HTMLElement>()
 const decisionFeedback = new AdminDecisionFeedback()
 let marketPanel: MarketPanelElement | undefined
 function mountTool(id: keyof typeof tools): void {
@@ -113,19 +138,22 @@ function mountTool(id: keyof typeof tools): void {
     marketPanel ??= createMarketPanel(send, validSession, (content, target) => renderEvidence({ content }, session, target))
     list.replaceChildren(marketPanel)
   } else if (id === 'players') {
-    list.replaceChildren(panelCache.get('players', () => tools.players(send, validSession, openPlayerRaces, (route, body) => request(body, route))))
+    playersPanel ??= tools.players(send, validSession, openPlayerRaces, (route, body) => request(body, route), recent)
+    list.replaceChildren(playersPanel)
   } else {
     list.replaceChildren(tools[id](send, () => validSession() && tab === id))
   }
 }
 function openPlayerRaces(lookup: RaceLookup): void {
+  places.forget('races')
+  panelCache.delete('races')
   raceLookup = lookup
   void switchTab('races')
 }
 function mountRaceInspector(): void {
   const session = epoch
-  list.replaceChildren(createRaceInspector((action, body) => request(body, `races/${action}`),
-    () => authenticated && !authBusy && session === epoch && tab === 'races', raceLookup))
+  list.replaceChildren(panelCache.get('races', () => createRaceInspector((action, body) => request(body, `races/${action}`),
+    () => authenticated && !authBusy && session === epoch && tab === 'races', raceLookup)))
   raceLookup = undefined
 }
 function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn(tools, id) }
@@ -140,19 +168,16 @@ let epoch = 0
 const navigationCoordinator = new AdminNavigationCoordinator<typeof destinations[number]['id']>(tab)
 function renderModerationSummary(): void {
   summary.replaceChildren()
-  if (queue) {
-    const stats = element('div', 'admin-stats')
-    stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
-    if (tab === 'overview') {
-      const metrics = overviewMetrics(Date.now(), queueMs)
-      const response = metrics[0]
-      if (response) stats.append(adminMetric(response.label, response.value))
-      stats.append(button('Review reports', 'admin-overview-moderation', () => openDestination('moderation'),
-        queue.needsReview ? 'tf-menu-action tf-menu-action--primary' : 'tf-menu-action'))
-      stats.append(button('Find player', 'admin-overview-players', () => openDestination('players'), 'tf-menu-action'))
-    }
-    summary.prepend(stats)
+  if (!queue) return
+  if (tab === 'overview') {
+    summary.append(reportShortcut(queue, openDestination))
+    return
   }
+  if (tab !== 'moderation') return
+  const stats = element('div', 'admin-stats')
+  stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
+  stats.append(adminMetric('Report queue response', queueResponse(queueMs)))
+  summary.append(stats)
 }
 
 function render(): void {
@@ -192,9 +217,14 @@ function overviewView(): HTMLElement {
   if (overviewPanel) return overviewPanel
   overviewLoadedAt = Date.now()
   overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
-  const cup = cupSpotlight(overviewMetrics(overviewLoadedAt, queueMs), () => openDestination('cups'))
-  if (cup) overviewPanel.append(cup)
-  overviewPanel.append(overviewInsights((route, body) => request(body, route), openDestination))
+  overviewPanel.append(live.notices, live.banner)
+  const activity = element('details', 'admin-home-activity')
+  activity.append(element('summary', '', 'Activity, health & recent updates'), live.monitoring,
+    overviewInsights((route, body) => request(body, route), openDestination))
+  overviewPanel.append(recent.element, overviewTools(id => {
+    if (id === 'players') routeShortcut('find-player')
+    else openDestination(id)
+  }), activity)
   return overviewPanel
 }
 
@@ -205,17 +235,30 @@ function moderationActions() {
   }
 }
 
+function clearOwnerViews() {
+  outcome.replaceChildren()
+  live.reset()
+  places.reset()
+  recent.clear()
+  navigation.element.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+  playersPanel = undefined
+  raceLookup = undefined
+  incidentFilters = {}
+  showMonitoring = false
+  queueMs = undefined
+}
+
 function resetDashboard(message: string): void {
   epoch++
   navigationCoordinator.select('overview')
   navigationCoordinator.invalidate()
   authenticated = false
   queue = undefined
+  clearOwnerViews()
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
   marketPanel = undefined
-  raceLookup = undefined
   panelCache.clear()
   decisionFeedback.clear()
   tab = 'overview'
@@ -294,8 +337,31 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
   }
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
+function routeShortcut(action: string) {
+  if (!authenticated || authBusy) return
+  if (action === 'cup-create') return void openCupStudio('create')
+  if (action === 'cup-schedule') return void openCupStudio('schedule')
+  if (action === 'cup-drafts') return void openCupStudio('drafts')
+  const destination = shortcutDestination(action)
+  if (!destination) return
+  places.forget(destination)
+  openDestination(destination)
+  if (action === 'find-player') playersPanel?.showLookup()
+}
+
+async function openCupStudio(view: 'schedule' | 'create' | 'drafts', week?: number) {
+  places.forget('cups')
+  const selected = switchTab('cups')
+  cupPanel?.showView(view)
+  await selected
+  if (tab === 'cups' && week !== undefined) cupPanel?.revealWeek(week)
+}
+
 async function switchTab(next: typeof tab): Promise<void> {
-  if (authBusy || !authenticated || next === tab) return
+  if (authBusy || !authenticated) return
+  if (next === tab) { places.stop(); layout.content.scrollTop = 0; return }
+  places.leave(tab)
+  outcome.replaceChildren()
   account.open = false
   tab = next
   navigationCoordinator.select(next)
@@ -305,22 +371,21 @@ async function switchTab(next: typeof tab): Promise<void> {
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
-    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', () => request(undefined, 'cup-calendar'), body => request(body, 'cup-advance'), body => request(body, 'operations/cup-verification'))
+    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', live.readCalendar, body => request(body, 'cup-advance'), body => request(body, 'operations/cup-verification'))
   }
   if (tab === 'announcements' && !announcementPanel) {
     const session = epoch
     announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
   }
   render()
-  if (!isTool(tab) && tab !== 'races') await refreshTab()
+  enterAdminWorkspace(list)
+  const ready = !isTool(tab) && tab !== 'races' ? refreshTab() : undefined
+  places.restore(tab, list)
+  await ready
 }
 function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
   if (!authenticated || authBusy || tab === 'races') return Promise.resolve()
-  if (tab === 'overview' && (explicitRefresh || Date.now() - overviewLoadedAt >= 60_000)) {
-    overviewPanel = undefined
-    renderActiveTab()
-  }
   if (isTool(tab)) {
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
@@ -328,8 +393,18 @@ function refreshTab(explicitRefresh = false): Promise<void> {
   }
   if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
   if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
+  if (tab === 'overview') return refreshHome(explicitRefresh)
   if (tab !== 'lab') return loadQueue()
   return refreshLab(explicitRefresh)
+}
+async function refreshHome(explicit = false) {
+  if (explicit || Date.now() - overviewLoadedAt >= 60_000) {
+    const expanded = overviewPanel?.querySelector<HTMLDetailsElement>('.admin-home-activity')?.open
+    overviewPanel = undefined
+    renderActiveTab()
+    if (expanded) list.querySelector('.admin-home-activity')?.setAttribute('open', '')
+  }
+  await Promise.all([loadQueue(), live.refresh(explicit)])
 }
 function refreshLab(explicitRefresh: boolean) {
   if (shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) return loadLab()
@@ -366,6 +441,7 @@ async function loadQueue(): Promise<void> {
     if (session !== epoch || !navigationCoordinator.isCurrent(destination, ticket)) return
     queueMs = performance.now() - started
     queue = next
+    live.setReports(next.needsReview)
     status.textContent = decisionFeedback.current || rememberWarning || `Updated ${new Date().toLocaleTimeString()}`
     render()
   } catch (error) { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) status.textContent = decisionFeedback.queueRefreshFailure(error instanceof Error ? error.message : 'Request failed.') }
@@ -429,13 +505,13 @@ async function inspect(item: ModerationCase, index: number, target: HTMLElement)
 async function decide(item: ModerationCase, action: Decision): Promise<void> {
   if (busy || !window.confirm(`${action.replaceAll('-', ' ')} — ${item.title}? This applies to the reports in this case.`)) return
   busy = true
+  outcome.replaceChildren()
   decisionFeedback.clear()
   const session = epoch
   try {
     await request({ action, caseId: item.id, lookup: item.lookup })
     if (session === epoch && tab === 'moderation') {
-      decisionFeedback.set('Decision saved.')
-      status.textContent = decisionFeedback.current
+      adminSuccess(outcome, `Decision saved for ${item.title}.`)
     }
   } catch (error) {
     if (session === epoch && tab === 'moderation') {
@@ -453,6 +529,7 @@ async function startDashboard(): Promise<void> {
   authenticated = true
   busy = false
   queue = undefined
+  clearOwnerViews()
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
@@ -462,8 +539,14 @@ async function startDashboard(): Promise<void> {
   tab = 'overview'
   overviewPanel = undefined
   authBusy = false
+  recent.onOpen(lookup => {
+    if (authBusy || !authenticated) return
+    places.forget('players')
+    void switchTab('players')
+    playersPanel?.openLookup(lookup)
+  })
   render()
-  await loadQueue()
+  await refreshHome()
 }
 async function enroll(credential: string): Promise<void> {
   if (!sessionClient || authBusy || authenticated) return

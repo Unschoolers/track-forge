@@ -5,11 +5,13 @@ import { adminCupDraftHandler } from '../../../src/admin/cups/adminCupDraftRoute
 import { adminPublicationReadiness, mutateCupPublication } from '../../../src/admin/cups/adminCupPublicationActions.js'
 import { initializeAutomaticCup } from '../../../src/cups/automaticCupSchedule.js'
 import { HttpError } from '../../../src/http/http.js'
+import { adminCupCoursePreviews } from '../../../src/admin/cups/adminCupCoursePreviews.js'
 import { cupTrackCatalog } from '../../../src/admin/cups/adminCupTrackCatalog.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://admin.example', authorizeModerator: vi.fn() }))
 vi.mock('../../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
+vi.mock('../../../src/admin/cups/adminCupCoursePreviews.js', () => ({ adminCupCoursePreviews: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupTrackCatalog.js', () => ({ cupTrackCatalog: vi.fn() }))
 vi.mock('../../../src/cups/automaticCupSchedule.js', () => ({ initializeAutomaticCup: vi.fn() }))
 vi.mock('../../../src/admin/cups/adminCupPublicationActions.js', () => ({ adminPublicationReadiness: vi.fn(), mutateCupPublication: vi.fn() }))
@@ -55,4 +57,15 @@ it('keeps both catalog actions inside the owner-only draft authorization boundar
   expect(cupTrackCatalog).not.toHaveBeenCalled()
   expect((await adminCupDraftHandler(request(list), context)).status).toBe(200)
   expect(cupTrackCatalog).toHaveBeenCalledWith(expect.anything(), list, context)
+})
+
+it('requires owner authorization before serving course previews', async () => {
+  const body = { action: 'course-previews', week: 20820, revision: 'a'.repeat(64) }
+  vi.mocked(adminCupCoursePreviews).mockResolvedValue({ items: [] })
+  expect((await adminCupDraftHandler(request(body, 'https://other.example'), context)).status).toBe(403)
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Administrator access required.'))
+  expect((await adminCupDraftHandler(request(body), context)).status).toBe(403)
+  expect(adminCupCoursePreviews).not.toHaveBeenCalled()
+  expect((await adminCupDraftHandler(request(body), context)).status).toBe(200)
+  expect(adminCupCoursePreviews).toHaveBeenCalledWith(expect.anything(), body, expect.any(Number))
 })

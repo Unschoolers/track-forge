@@ -1,3 +1,5 @@
+import { confirmStatus } from './adminFeedback'
+import { adminTime } from './adminTime'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { announcementId } from '@/domain/progression/inbox'
 import './announcement.css'
@@ -85,7 +87,7 @@ interface AnnouncementPanelState {
   validationAttempted: boolean
 }
 
-type AnnouncementStatus = (message: string, error?: boolean) => void
+type AnnouncementStatus = (message: string, error?: boolean, confirmed?: boolean) => void
 type AnnouncementContext = {
   request: AdminRequest
   current: () => boolean
@@ -105,9 +107,10 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   status.setAttribute('role', 'status')
   const history = element('div', 'admin-list')
   const state: AnnouncementPanelState = { audience: undefined, busy: false, draftId: undefined, editing: undefined, validationAttempted: false }
-  function setStatus(message: string, error = false) {
+  function setStatus(message: string, error = false, confirmed = false) {
     status.classList.toggle('admin-announcement-error-summary', error)
-    status.textContent = message
+    if (confirmed) confirmStatus(status, message)
+    else status.textContent = message
   }
   const composer = createAnnouncementComposer(state, current, setStatus, {
     show: showComposer, hide: hideComposer, reset: () => resetAnnouncementComposer(context), setBusy,
@@ -286,7 +289,7 @@ function renderAnnouncementRows(history: HTMLElement, items: Announcement[], act
     const summary = element('div', 'admin-announcement-row-summary')
     const delivery = item.state === 'sending' ? `Sending · ${item.audience} eligible` : `Published · ${item.audience} eligible`
     summary.append(element('div', '', ''), element('span', 'admin-announcement-state', delivery))
-    summary.firstElementChild?.append(element('h3', '', item.title), element('p', 'admin-muted', new Date(item.createdAt).toLocaleString()))
+    summary.firstElementChild?.append(element('h3', '', item.title), adminTime(item.createdAt))
     row.append(summary, element('p', 'admin-announcement-body admin-announcement-history-body', item.body),
       element('p', 'admin-muted admin-announcement-gift', item.challenge ? describeLiveChallenge(item.challenge) : item.sprayCans ? `${item.sprayCans} spray cans per player` : 'No gift attached'))
     const menu = element('details', 'admin-row-actions')
@@ -340,7 +343,7 @@ async function publishAnnouncement(context: AnnouncementContext, item: Announcem
   try {
     const next = await sendAnnouncement(item, request, current, setStatus)
     if (!current()) return
-    setStatus(`Published for ${next.audience} eligible players.`)
+    setStatus(`Published for ${next.audience} eligible players.`, false, true)
     if (state.draftId === item.id) {
       state.draftId = undefined
       resetAnnouncementComposer(context)
@@ -413,7 +416,7 @@ async function saveAnnouncementEdit(context: AnnouncementContext, item: Announce
     if (!current()) return
     resetAnnouncementComposer(context)
     hideComposer()
-    setStatus('Announcement updated for everyone.')
+    setStatus('Announcement updated for everyone.', false, true)
     await update()
   } catch (error) { if (current()) setStatus(error instanceof Error ? error.message : 'Edit failed.', true) }
   finally { setBusy(false) }
@@ -432,7 +435,7 @@ async function retractAnnouncement(context: AnnouncementContext, item: Announcem
       resetAnnouncementComposer(context)
       hideComposer()
     }
-    setStatus('Announcement deleted.')
+    setStatus('Announcement deleted.', false, true)
     await update()
   } catch (error) { if (current()) setStatus(error instanceof Error ? error.message : 'Delete failed.', true) }
   finally { setBusy(false) }

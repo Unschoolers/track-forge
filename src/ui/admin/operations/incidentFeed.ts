@@ -7,6 +7,8 @@ import { attachIncidentDetail, type DetailRequest } from './incidentDetail'
 
 const WINDOWS = ['24h', '7d', '30d'] as const
 type Window = typeof WINDOWS[number]
+export interface IncidentFilters { window?: Window; severity?: string; service?: string }
+interface FeedOptions { track: DetailRequest; filters: IncidentFilters | undefined }
 const MAX_GROUPS = 25
 const UUID = /^[0-9a-f-]{36}$/i
 const CURSOR = /^[0-9a-f-]{36}:(?:all|rewards|career|authentication|verification|other):(?:all|degraded|informational):\d{1,3}$/i
@@ -143,6 +145,16 @@ function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): Inc
   return { status: 'available', windowLabel, groups: data.totalGroups, estimated, truncated: data.truncated }
 }
 
+/** Summarize the returned page of degraded observations for Home. */
+export function decodeHomeIncidents(value: unknown) {
+  const data = decodeFeed(value, '24h')
+  if (data.status === 'unavailable') return { status: 'unavailable' as const }
+  const degraded = data.groups.filter(group => group.classification === 'degraded')
+  return { status: 'available' as const, windowLabel: '24 hours', groups: degraded.length,
+    rewardReconciliationGroups: degraded.filter(group => group.operation === 'Reward reconciliation').length,
+    truncated: data.truncated || Boolean(data.nextCursor) }
+}
+
 function filterSelect(label: string, entries: readonly (readonly [string, string])[]) {
   const root = element('label', 'admin-incident-filter', label)
   const select = element('select', 'admin-announcement-input')
@@ -156,7 +168,7 @@ function filterSelect(label: string, entries: readonly (readonly [string, string
 }
 
 export function createIncidentFeed(request: DetailRequest, isCurrent: () => boolean, onSummary?: (summary: IncidentSummary) => void,
-  detailRequest?: DetailRequest, trackingRequest?: DetailRequest) {
+  detailRequest?: DetailRequest, config?: FeedOptions) {
   const panel = createUiSurface('section', 'admin-case admin-operations-incidents', 'dense')
   const filter = createUiSurface('div', 'admin-category admin-operations-windows')
   filter.setAttribute('role', 'group')
@@ -170,7 +182,10 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
   const rows = element('div', 'admin-incident-list')
   const pagination = element('div', 'admin-actions')
   let pending = false
-  let selectedWindow: Window = '24h'
+  const filters = config?.filters
+  service.select.value = filters?.service ?? 'all'
+  severity.select.value = filters?.severity ?? 'all'
+  let selectedWindow: Window = filters?.window ?? '24h'
   const controls = WINDOWS.map(window => button(WINDOW_LABELS[window], `admin-incidents-${window}`,
     () => { void load(window) }, 'tf-menu-action'))
   filter.append(...controls)
@@ -197,6 +212,7 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
   async function load(window: Window, cursor?: string) {
     if (pending || !isCurrent()) return
     selectedWindow = window
+    if (filters) Object.assign(filters, { window, service: service.select.value, severity: severity.select.value })
     setBusy(true)
     onSummary?.({ status: 'loading', windowLabel: WINDOW_LABELS[window] })
     setFeedState(state, 'Loading observations…', 'Reading production monitoring.', 'neutral')
@@ -206,7 +222,7 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
       const data = decodeFeed(await request(query(window, cursor)), window)
       if (!isCurrent()) return
       onSummary?.(summarizeFeed(data, window))
-      renderFeed(data, { state, rows }, detailRequest, isCurrent, trackingRequest)
+      renderFeed(data, { state, rows }, detailRequest, isCurrent, config?.track)
       showPages(data, cursor)
     } catch {
       if (isCurrent()) {
@@ -217,6 +233,6 @@ export function createIncidentFeed(request: DetailRequest, isCurrent: () => bool
       setBusy(false)
     }
   }
-  void load('24h')
+  void load(selectedWindow)
   return panel
 }

@@ -106,3 +106,14 @@ export async function prepareCupCourse(content: string, id: string) {
     return { valid: false as const, reason: 'Cup courses must stay within 40,000 road units and 8,000 terrain cells.' }
   return { valid: true as const, content: JSON.stringify(freezeCupCourse(track, id)) }
 }
+
+/** Project a previously validated, immutable Cup course into a bounded thumbnail. */
+export function previewFrozenCupCourse(content: string, id: string) {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  if (!track || track.id !== id || roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH)
+    throw new Error('Invalid frozen Cup course.')
+  const points = roadPointsForPreview(track)
+  if (!points.length) throw new Error('Invalid frozen Cup route.')
+  const road = buildRoadPath(points, track.terrain, 100_000, track.routeKind)
+  return { name: track.name, preview: createCatalogPreview(road, track.environmentId) }
+}

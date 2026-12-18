@@ -1,3 +1,4 @@
+import { adminTime } from './adminTime'
 import { button, createUiSurface, element } from '@/ui/dom'
 import './overviewRecent.css'
 
@@ -49,9 +50,6 @@ function decodeAnnouncements(value: unknown): Announcement[] {
       sprayCans: row.sprayCans, audience: row.audience, state: row.state }
   })
 }
-function date(value: number): string {
-  return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-}
 /** Dense summaries use the APIs' established descending order and never hydrate track payloads. */
 export function overviewRecent(request: Request, open: (id: string) => void): HTMLElement {
   const root = createUiSurface('section', 'admin-overview-recent', 'dense')
@@ -84,7 +82,7 @@ export function overviewRecent(request: Request, open: (id: string) => void): HT
       const row = createUiSurface('article', 'admin-overview-recent-row', 'dense')
       row.append(element('strong', '', item.name), element('p', 'admin-muted',
         `${item.author} · ${item.shortCode ?? 'No code'} · ${item.score} votes${item.hidden ? ' · Hidden' : ''}`),
-      element('time', 'admin-muted', date(item.publishedAt)))
+      adminTime(item.publishedAt))
       tracksRows.append(row)
     }
     tracksStatus.textContent = `${items.length} publication${items.length === 1 ? '' : 's'} shown.`
@@ -101,7 +99,8 @@ export function overviewRecent(request: Request, open: (id: string) => void): HT
     for (const item of items) {
       const row = createUiSurface('article', 'admin-overview-recent-row', 'dense')
       row.append(element('strong', '', item.title),
-        element('p', 'admin-muted', `${date(item.createdAt)} · ${item.audience} eligible · ${item.sprayCans} cans · ${item.state}`))
+        adminTime(item.createdAt),
+        element('p', 'admin-muted', `${item.audience} eligible · ${item.sprayCans} cans · ${item.state}`))
       announcementRows.append(row)
     }
     announcementsStatus.textContent = `${items.length} announcement${items.length === 1 ? '' : 's'} shown.`

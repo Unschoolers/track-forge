@@ -142,7 +142,7 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 }
 @media (max-width: 759px) {
   .admin { --tf-gap: .7rem; }
-  .admin .tf-menu-content { padding-inline: .15rem; }
+  .admin .tf-menu-content { padding-inline: .32rem; }
   .admin-brand::before { width: 1.25rem; height: 1.65rem; }
   .admin-brand { column-gap: .35rem; }
   .admin-brand > strong { font-size: 1rem; }

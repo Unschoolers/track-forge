@@ -41,6 +41,7 @@ export function createRaceInspector(request: RaceRequest, isCurrent: () => boole
     } catch (error) {
       if (current()) status.textContent = error instanceof Error ? error.message : 'Race evidence unavailable.'
     } finally {
+      if (!current()) status.textContent = ''
       busy = false
       search.disable(false)
       for (const control of previousControls) control.disabled = false

@@ -65,9 +65,10 @@
     bottom: calc(100% + .55rem);
     left: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: .9rem .5rem;
-    max-height: min(65dvh, 34rem);
+    max-height: min(72dvh, 34rem);
+    overscroll-behavior: contain;
     overflow-y: auto;
     background: var(--color-panel);
     border: 1px solid var(--color-line);
@@ -78,8 +79,11 @@
   .admin-nav-mobile-panel .admin-nav-group-title { padding-inline: .5rem; }
 }
 
-@media (max-width: 380px) {
-  .admin-nav-mobile-panel { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 759px) {
+  .admin-nav-mobile-panel .admin-nav-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-nav-mobile-panel .admin-nav-link { gap: .5rem; }
+  .admin-nav-mobile-panel .admin-nav-link svg { color: var(--tf-accent); }
+  .admin-nav-mobile-panel .admin-nav-group + .admin-nav-group { border-top: 1px solid var(--color-line); padding-top: .75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -89,6 +93,24 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .admin-nav-shell, .admin-nav-mobile-panel { background: #171d26; }
 }
+
+.admin-shortcuts-dialog {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 1.5rem));
+  max-height: min(80dvh, 36rem);
+  overflow: auto;
+  padding: 0;
+  color: var(--color-text);
+  background: transparent;
+  border: 0;
+  border-radius: 20px;
+}
+.admin-shortcuts-content { padding: 1rem; border-radius: 20px; background: var(--color-panel); }
+.admin-shortcuts-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+.admin-shortcuts-list { display: grid; gap: 0; margin: .35rem 0 0; }
+.admin-shortcuts-list .tf-menu-action, .admin-nav-quick-actions { gap: .65rem; }
+#app .admin .admin-shortcuts-list .tf-menu-action { min-height: 44px; justify-content: flex-start; }
+.admin-nav-quick-actions { min-height: 44px; }
 
 /* One shared glass surface for the whole navigation group. */
 #app .admin .admin-nav-shell .tf-menu-action {
@@ -110,4 +132,15 @@
 @media (max-width: 759px) {
   .admin .admin-nav-mobile-panel .admin-nav-link { min-width: 0; padding-inline: .5rem; overflow-wrap: anywhere; }
   #app .admin .admin-nav-mobile-panel .admin-nav-link { font-size: .83rem; }
+}
+
+.admin-shortcuts-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.admin .admin-shortcuts-heading h2 { font-size: 1.15rem; }
+.admin-shortcuts-list svg, .admin-nav-quick-actions svg {
+  width: 21px; height: 21px; flex: none; stroke: var(--tf-accent); stroke-width: 1.65;
+  fill: none; stroke-linecap: round; stroke-linejoin: round;
+}
+#app .admin .admin-shortcuts-list button.tf-menu-action {
+  justify-content: flex-start; text-align: left; border-radius: 0;
+  width: 100%; border-bottom: 1px solid var(--color-line); padding: .6rem .3rem;
 }

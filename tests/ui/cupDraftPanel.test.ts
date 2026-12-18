@@ -263,3 +263,10 @@ it('copies draft metadata with explicit confirmation and refreshes the saved dra
     expect(confirmation).toHaveBeenCalledOnce()
   } finally { confirmation.mockRestore() }
 })
+
+it('opens on the schedule when a calendar is available and keeps creation one tap away', () => {
+  const panel = createCupDraftPanel(vi.fn(), () => true, vi.fn()).element
+  expect(panel.querySelector('[aria-pressed="true"]')?.textContent).toBe('Schedule')
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-view-0"]')?.click()
+  expect(panel.querySelector('[aria-pressed="true"]')?.textContent).toBe('Create Cup')
+})
