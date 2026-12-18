@@ -63,6 +63,11 @@ import { isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFri
 
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
+function flyoverAppearance(state: AppSnapshot, car: CarId) {
+  return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped,
+    neonColor: state.preferences.neonColor }
+}
+
 export class DomUiHost implements UiHost {
   private readonly inboxIndicator: InboxIndicator
   private readonly cupResults: CupResultsPresenter
@@ -768,7 +773,7 @@ export class DomUiHost implements UiHost {
     const track = lobby.lobbyTrack
     const geometry = track && this.runtime.geometry.get(track)
     const flyover = track && geometry && geometry.path.points.length > 1
-      ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, skin: equippedVehicleSkin(state.quests, lobby.localCar), paint: getCarPaint(state.quests?.ledger.paintGarage, lobby.localCar).equipped, neonColor: state.preferences.neonColor })
+      ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, ...flyoverAppearance(state, lobby.localCar) })
       : undefined
     return createNearbyRaceModal(nearby, {
       close,
@@ -853,7 +858,7 @@ export class DomUiHost implements UiHost {
           { lighting,
           ghost: preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
           retainCanvas: true,
-          skin: equippedVehicleSkin(state.quests, preferences.car), paint: getCarPaint(state.quests?.ledger.paintGarage, preferences.car).equipped, neonColor: preferences.neonColor },
+          ...flyoverAppearance(state, preferences.car) },
         )
       : undefined
     const prepareFlyoverRace = () => {

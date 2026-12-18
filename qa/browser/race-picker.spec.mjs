@@ -578,3 +578,44 @@ test('nearby entry optics and lobby car cards fit mobile', async ({ page }, test
   })
 })
 
+
+test('Legendary paint and metallic masks follow the actual panels and preserve trim', async ({ page }) => {
+  await page.goto('/?qa')
+  const samples = await page.evaluate(async () => {
+    const { loadVehicleBitmapArt, seasonalVehicleBitmap } = await import('/src/presentation/vehicleBitmapArt.ts')
+    const { createPaintedVehicleBitmap } = await import('/src/presentation/vehiclePaintArt.ts')
+    await loadVehicleBitmapArt()
+    function inspect(skin, paint, panel, details) {
+      const { bitmap, car } = seasonalVehicleBitmap(skin)
+      const source = document.createElement('canvas')
+      source.width = bitmap.naturalWidth
+      source.height = bitmap.naturalHeight
+      source.getContext('2d').drawImage(bitmap, 0, 0)
+      let mask
+      const painted = createPaintedVehicleBitmap(bitmap, car, paint, { skin, onMetallicMask: canvas => { mask = canvas } })
+      const pixel = (canvas, [x, y]) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data]
+      return {
+        paint: pixel(painted, panel), coverage: pixel(mask, panel)[3],
+        preserved: details.every(point => {
+          const result = pixel(painted, point)
+          return pixel(mask, point)[3] === 0 && pixel(source, point).every((channel, i) => result[i] === channel)
+        }),
+      }
+    }
+    return {
+      // Hood, then leather seat, strap, tire and transparent corner.
+      vintage: inspect('yellow:vintage', 'blue', [188, 48], [[78, 55], [205, 40], [46, 6], [0, 0]]),
+      // Hood, then lightning decal, windshield, tread and transparent corner.
+      monster: inspect('green:monster-truck', 'yellow', [625, 307], [[262, 306], [464, 305], [183, 76], [0, 0]]),
+    }
+  })
+  expect(samples.vintage).toMatchObject({ coverage: 255, preserved: true })
+  expect(samples.monster).toMatchObject({ coverage: 255, preserved: true })
+  const [red, green, blue, alpha] = samples.vintage.paint
+  expect(blue).toBeGreaterThan(green)
+  expect(green).toBeGreaterThan(red)
+  expect(alpha).toBe(255)
+  const [truckRed, truckGreen, truckBlue] = samples.monster.paint
+  expect(truckRed).toBeGreaterThan(truckGreen)
+  expect(truckGreen).toBeGreaterThan(truckBlue)
+})

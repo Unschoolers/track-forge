@@ -16,6 +16,9 @@ const PANEL_MIDTONE = 65
 const HIGHLIGHT_RANGE = 130
 const BYTE_MAX = 255
 const CHANNELS = 4
+const ALPHA = CHANNELS - 1
+const HEX_CHANNEL_LENGTH = 2
+const RGB_STARTS = [1, 3, 5] as const
 
 /** Keep the source shadows and specular highlights, including on white/black finishes. */
 export function recolorVintagePanels(context: CanvasRenderingContext2D, pixels: ImageData, paint: PaintColor): ImageData {
@@ -24,18 +27,19 @@ export function recolorVintagePanels(context: CanvasRenderingContext2D, pixels: 
   context.fill(new Path2D(PANELS))
   const mask = context.getImageData(0, 0, width, height)
   const swatch = PAINT_COLORS[paint].swatch
-  const rgb = [1, 3, 5].map(start => Number.parseInt(swatch.slice(start, start + 2), 16))
+  const rgb = RGB_STARTS.map(start => Number.parseInt(swatch.slice(start, start + HEX_CHANNEL_LENGTH), 16))
   for (let i = 0; i < data.length; i += CHANNELS) {
-    const coverage = (mask.data[i + 3] ?? 0) / BYTE_MAX
+    const coverage = (mask.data[i + ALPHA] ?? 0) / BYTE_MAX
     if (!coverage) continue
     const value = data[i + 1] ?? 0
     const shade = Math.min(1, value / PANEL_MIDTONE)
     const highlight = Math.min(1, Math.max(0, (value - PANEL_MIDTONE) / HIGHLIGHT_RANGE))
-    for (const [channel, tint] of rgb.entries()) {
+    for (let channel = 0; channel < rgb.length; channel++) {
+      const tint = rgb[channel] ?? 0
       const finish = tint * shade + (BYTE_MAX - tint) * highlight
       data[i + channel] = (data[i + channel] ?? 0) * (1 - coverage) + finish * coverage
     }
-    mask.data[i + 3] = coverage * (data[i + 3] ?? 0)
+    mask.data[i + ALPHA] = coverage * (data[i + ALPHA] ?? 0)
   }
   return mask
 }

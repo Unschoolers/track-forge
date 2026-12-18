@@ -69,21 +69,21 @@ function buildTerrainRuns(track: Track) {
   return runs
 }
 
-/** Preview-only presentation: no race bitmap baking or cast shadows.
- * Prepared terrain, road and scenery do not depend on the selected car. */
-export function createRaceFlyoverRenderer(
-  geometry: TrackGeometry,
-  track: Track,
-  lighting: LightingMode,
-): (ctx: CanvasRenderingContext2D, width: number, height: number, options: {
-  elapsedSeconds: number
-  car: CarId
-  ghost: boolean
+export interface FlyoverAppearance {
   vintage?: boolean | undefined
   skin?: VehicleSkinId | undefined
   paint?: PaintChoice | undefined
   neonColor?: PaintColor | undefined
-}) => void {
+}
+
+interface FlyoverFrame extends FlyoverAppearance {
+  elapsedSeconds: number
+  car: CarId
+  ghost: boolean
+}
+
+/** Prepared terrain, road and scenery do not depend on the selected car. */
+export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track, lighting: LightingMode) {
   const path = geometry.path
   const direction = geometry.start.reversed ? -1 : 1
   const night = lighting === 'night'
@@ -95,9 +95,8 @@ export function createRaceFlyoverRenderer(
   const drawRoad = createFlyoverRoadPainter(path, environmentId, night)
   const drawScenery = createFlyoverSceneryPainter(track, environmentId, lighting)
   const drawLandmarks = createFlyoverLandmarkPainter(geometry, environmentId, night, pointAt)
-  function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, { elapsedSeconds, car, ghost, vintage = false, skin, paint = 'factory', neonColor }: {
-    elapsedSeconds: number; car: CarId; ghost: boolean; vintage?: boolean | undefined; skin?: VehicleSkinId | undefined; paint?: PaintChoice | undefined; neonColor?: PaintColor | undefined
-  }): void {
+  function drawFrame(ctx: CanvasRenderingContext2D, width: number, height: number, frame: FlyoverFrame): void {
+    const { elapsedSeconds, car, ghost } = frame
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
     const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
@@ -147,10 +146,10 @@ export function createRaceFlyoverRenderer(
       drawCar(ctx, position(distance + direction * 100), car === 'red' ? 'yellow' : 'red', -14)
       drawCar(ctx, position(distance - direction * 95), car === 'green' ? 'blue' : 'green', 14)
     }
-    drawCar(ctx, player, car, 0, { skin: skin ?? (vintage ? VINTAGE_SKIN_ID : undefined), paint, neonColor })
+    drawCar(ctx, player, car, 0, frame)
     ctx.restore()
   }
-  return (ctx, width, height, options) => drawFrame(ctx, width, height, options)
+  return drawFrame
 }
 
 function createFlyoverRoute(geometry: TrackGeometry) {
@@ -192,12 +191,6 @@ function createFlyoverRoute(geometry: TrackGeometry) {
   return { pointAt, position }
 }
 
-interface FlyoverAppearance {
-  skin: VehicleSkinId | undefined
-  paint: PaintChoice
-  neonColor: PaintColor | undefined
-}
-
 function createFlyoverCarPainter(night: boolean) {
   let cachedKey = ''
   let bitmap: HTMLCanvasElement | undefined
@@ -217,7 +210,7 @@ function createFlyoverCarPainter(night: boolean) {
     ctx.restore()
   }
 
-  function drawPlayer(ctx: CanvasRenderingContext2D, car: CarId, { skin, paint, neonColor }: FlyoverAppearance): void {
+  function drawPlayer(ctx: CanvasRenderingContext2D, car: CarId, { vintage, skin = vintage ? VINTAGE_SKIN_ID : undefined, paint = 'factory', neonColor }: FlyoverAppearance): void {
     const validSkin = skin && VEHICLE_SKINS[skin].car === car ? skin : undefined
     const key = `${car}:${validSkin ?? ''}:${paint}`
     if (key !== cachedKey) {
