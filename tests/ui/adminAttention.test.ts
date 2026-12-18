@@ -68,3 +68,11 @@ it('keeps unchecked failures visible without attributing checked reward failures
   expect(panel.textContent).toContain('2 incident groups')
   expect(panel.textContent).not.toContain('Review reward request failures')
 })
+
+it('uses the full unchecked summary when the current page has no degraded groups', () => {
+  const incidents = { status: 'available', groups: 0, rewardReconciliationGroups: 0, windowLabel: '24 hours',
+    uncheckedDegradedGroups: 1, uncheckedRewardReconciliationGroups: 1 }
+  const panel = adminAttention(undefined, incidents, vi.fn())
+  expect(panel.hidden).toBe(false)
+  expect(panel.textContent).toContain('Review reward request failures')
+})
