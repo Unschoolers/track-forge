@@ -152,9 +152,9 @@
     repeating-linear-gradient(125deg, transparent 0 24px, #ffffff06 24px 26px),
     #111b24;
 }
-#app .cup-leaderboard [data-podium='gold'] { --rank-tone: #f5d58c; }
-#app .cup-leaderboard [data-podium='silver'] { --rank-tone: #c8d9e8; }
-#app .cup-leaderboard [data-podium='bronze'] { --rank-tone: #e1ac86; }
+#app :is(.cup-leaderboard, .cup-hero-podium) [data-podium='gold'] { --rank-tone: #f5d58c; }
+#app :is(.cup-leaderboard, .cup-hero-podium) [data-podium='silver'] { --rank-tone: #c8d9e8; }
+#app :is(.cup-leaderboard, .cup-hero-podium) [data-podium='bronze'] { --rank-tone: #e1ac86; }
 #app .cup-rank-showcase { display: grid; justify-items: center; gap: .2rem; min-width: 0; }
 #app .cup-rank-showcase .cup-eyebrow { color: var(--rank-tone); }
 #app .cup-rank-crown { color: var(--rank-tone); font-size: 2rem; line-height: 1; }
@@ -196,9 +196,9 @@
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 43%);
-  grid-template-rows: auto auto auto;
-  gap: .6rem;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto;
+  gap: .75rem;
   align-items: center;
   padding: clamp(.75rem, 3vw, 1.25rem);
   overflow: hidden;
@@ -216,7 +216,7 @@
     repeating-linear-gradient(125deg, transparent 0 23px, #ffffff0b 23px 26px),
     linear-gradient(145deg, #111b24 20%, color-mix(in srgb, var(--cup-accent) 45%, #111b24));
 }
-#app .cup-featured > :is(.cup-featured-copy, .cup-featured-art, .cup-rank-lockup, .cup-featured-enter) {
+#app .cup-featured > :is(.cup-featured-copy, .cup-featured-details, .cup-featured-enter) {
   position: relative;
   z-index: 1;
 }
@@ -229,20 +229,33 @@
   overflow-wrap: anywhere;
 }
 #app .cup-modal .cup-featured-title {
-  font-size: clamp(1.75rem, 7.4vw, 3.5rem);
-  line-height: .98;
+  font-size: clamp(1.65rem, 9.4vw, 3.25rem);
+  line-height: .99;
   letter-spacing: -.035em;
-  overflow-wrap: break-word;
+  text-wrap: balance;
+  text-shadow: 0 3px 10px #07101a;
 }
-#app .cup-featured-copy { align-self: center; gap: .55rem; }
-#app .cup-featured-prize { color: var(--cup-accent); font-size: .75rem; font-weight: 700; }
+#app .cup-featured-copy {
+  width: 60%; align-self: center; gap: .85rem;
+  min-height: clamp(12rem, 30dvh, 19rem); align-content: center;
+}
+#app .cup-featured-details { display: grid; gap: .35rem; min-width: 0; }
+#app .cup-featured-prize { color: var(--cup-accent); font-size: .78rem; font-weight: 700; }
 #app .cup-featured-art {
-  grid-column: 2; grid-row: 1 / 3;
-  display: grid; align-content: center; justify-items: center; color: var(--cup-accent);
-  min-width: 0; text-align: center;
+  position: absolute; inset: 0 0 0 30%; pointer-events: none;
+  display: grid; place-items: center end; color: var(--cup-accent);
+  background: radial-gradient(ellipse at 80% 25%, color-mix(in srgb, var(--cup-accent) 50%, transparent), transparent 66%);
+  mask-image: linear-gradient(black 50%, transparent 84%);
 }
-#app .cup-featured-art .cup-icon { width: 1.6rem; height: 1.6rem; }
-#app .cup-featured-racer { width: 100%; height: clamp(10rem, 30vh, 18rem); object-fit: contain; filter: drop-shadow(0 .45rem .7rem #0008); }
+#app .cup-featured-art .cup-icon { width: 6rem; height: 6rem; margin-right: 8%; }
+#app .cup-featured-racer {
+  position: absolute; top: 2%; right: 0; width: 78%; height: 96%;
+  object-fit: contain; object-position: right top;
+  filter: drop-shadow(0 .45rem .7rem #0008);
+}
+#app .cup-featured-skin .cup-featured-racer {
+  top: 6%; right: 2%; width: 68%; height: 54%;
+}
 #app .cup-rank-lockup {
   display: grid; gap: .15rem; justify-items: start;
   min-width: 0; color: var(--cup-accent);
@@ -455,91 +468,63 @@
   background: color-mix(in srgb, var(--cup-accent) 15%, transparent);
 }
 
-/* Featured event artwork and public podium are static content inside the hub. */
+/* Medal colors belong to the steps. Portrait rings keep their earned rarity. */
 #app .cup-hub-featured {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  gap: .65rem;
-  min-width: 0;
-}
-#app .cup-modal .cup-hub-featured .cup-featured {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
-  grid-template-rows: auto auto auto;
-  gap: .65rem;
-  padding: clamp(.8rem, 3vw, 1.35rem);
-}
-#app .cup-hub-featured .cup-featured-art {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  align-self: stretch;
-}
-#app .cup-hub-featured .cup-featured-racer {
-  height: clamp(13rem, 38vh, 22rem);
-  max-width: 100%;
-}
-#app .cup-hub-featured .cup-rank-lockup {
-  grid-column: 1;
-  grid-row: 2;
+  display: grid; grid-template-rows: 1fr auto auto; min-width: 0; gap: .65rem;
 }
 #app .cup-hero-podium-section {
-  display: grid;
-  gap: .45rem;
-  min-width: 0;
+  display: grid; min-width: 0; gap: .6rem; align-content: center;
 }
 #app .cup-hero-podium-heading {
-  margin: 0;
-  color: var(--cup-ink);
-  font-size: 1rem;
-  line-height: 1.3;
+  display: flex; align-items: center; gap: .65rem; margin: 0;
+  color: var(--cup-ink); font: italic 800 1.15rem/1.2 'Track Forge Title', system-ui, sans-serif;
+  text-transform: uppercase;
+}
+#app .cup-hero-podium-heading::before, #app .cup-hero-podium-heading::after {
+  content: ''; flex: 1; height: 1px; background: #dbeafe55;
 }
 #app .cup-hero-podium {
-  display: grid;
-  gap: .3rem;
-  min-width: 0;
+  display: flex; justify-content: center; align-items: end; gap: .25rem; min-width: 0;
 }
 #app .cup-hero-podium-row {
-  --podium-tone: #a9c8de;
-  display: grid;
-  grid-template-columns: 2rem 2.75rem minmax(0, 1fr);
-  align-items: center;
-  gap: .5rem;
-  min-width: 0;
-  min-height: 3.4rem;
-  padding: .3rem .55rem;
-  border: 1px solid color-mix(in srgb, var(--podium-tone) 30%, #17222e);
-  border-radius: .75rem;
-  background: linear-gradient(100deg, color-mix(in srgb, var(--podium-tone) 12%, #17222e), #17222e);
+  --step: 1.2rem;
+  --portrait: clamp(3.25rem, 16vw, 4.75rem);
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center;
+  flex: 1; min-width: 0; max-width: 50%; position: relative; isolation: isolate;
+  padding: 0 .15rem var(--step); color: var(--cup-ink);
 }
-#app .cup-hero-podium-row[data-podium='gold'] { --podium-tone: #f5d58c; }
-#app .cup-hero-podium-row[data-podium='silver'] { --podium-tone: #c8d9e8; }
-#app .cup-hero-podium-row[data-podium='bronze'] { --podium-tone: #e1ac86; }
+#app .cup-hero-podium-row::before {
+  content: ''; position: absolute; inset: calc(var(--portrait) - .45rem) 0 0;
+  border-top: 2px solid var(--rank-tone); border-radius: .65rem .65rem .25rem .25rem;
+  background: linear-gradient(color-mix(in srgb, var(--rank-tone) 24%, #101925), #101925);
+  z-index: -1;
+}
+#app .cup-hero-podium-row[data-podium='gold'] {
+  --portrait: clamp(4rem, 20vw, 5.75rem); --step: 2rem;
+}
+#app .cup-hero-podium-row[data-podium='bronze'] { --step: .75rem; }
+#app .cup-hero-podium-row:nth-child(2):not(:last-child) { order: -1; }
 #app .cup-hero-podium-row .racer-portrait {
-  width: 2.75rem;
-  height: 2.75rem;
-  font-size: 1rem;
+  grid-row: 1; width: var(--portrait); height: var(--portrait); font-size: 1.5rem;
+  box-shadow: 0 .2rem .5rem #0008;
 }
 #app .cup-hero-podium-rank {
-  color: var(--podium-tone);
-  font-weight: 850;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+  grid-row: 2; margin: .25rem 0 .15rem; color: var(--rank-tone);
+  font: italic 900 1.3rem/1 'Track Forge Title', system-ui, sans-serif;
 }
 #app .cup-hero-podium-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--cup-ink);
-  font-size: .95rem;
-  font-weight: 750;
+  width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: center; font-size: clamp(.75rem, 3.4vw, .9rem); font-weight: 750;
 }
 #app .cup-hero-podium-status {
-  margin: 0;
-  padding: .65rem 0;
-  color: var(--cup-muted);
-  font-size: .75rem;
-  text-align: center;
+  margin: 0; padding: .65rem; text-align: center; font-size: .85rem;
+  background: #101925; border-radius: .75rem;
 }
+#app .cup-modal .cup-show-modes {
+  justify-self: center; display: flex; gap: .6rem; align-items: center;
+  min-height: 44px; padding: .35rem 1rem; font-size: .85rem;
+}
+#app .cup-show-modes .cup-chevron { transform: rotate(90deg); line-height: 1; }
 #app .cup-secondary-modes {
   display: grid;
   gap: .45rem;
@@ -572,64 +557,31 @@
 #app .cup-secondary-modes .cup-destination-copy strong { font-size: .85rem; }
 #app .cup-secondary-modes .cup-destination-copy small { font-size: .7rem; }
 
-@media (max-width: 480px) {
-  #app .cup-modal .cup-hub-featured .cup-featured {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-    gap: .55rem;
-  }
-  #app .cup-hub-featured .cup-featured-art {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  #app .cup-hub-featured .cup-featured-racer {
-    width: 100%;
-    height: clamp(12rem, 34vh, 20rem);
-  }
-  #app .cup-hub-featured .cup-rank-lockup {
-    grid-column: 1;
-    grid-row: auto;
-    display: flex;
-    align-items: baseline;
-    gap: .45rem;
-  }
+@media (max-height: 700px) {
+  #app .cup-hub-featured { gap: .4rem; }
+  #app .cup-modal .cup-featured { padding: .65rem; gap: .5rem; }
+  #app .cup-featured-art { mask-image: linear-gradient(black 38%, transparent 60%); }
+  #app .cup-featured-copy { min-height: 9rem; gap: .5rem; }
+  #app .cup-modal .cup-featured-title { font-size: clamp(1.5rem, 8.5vw, 2rem); }
+  #app .cup-hero-podium-section { gap: .35rem; }
 }
-@media (max-width: 340px) {
-  #app .cup-hero-podium-row {
-    grid-template-columns: 1.6rem 2.4rem minmax(0, 1fr);
-    gap: .3rem;
-    padding-inline: .35rem;
-  }
-  #app .cup-hero-podium-row .racer-portrait { width: 2.4rem; height: 2.4rem; }
-}
-@media (max-width: 360px) {
-  #app .cup-modal .cup-hub-featured .cup-featured {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
-    grid-template-rows: auto auto auto;
-  }
-  #app .cup-hub-featured .cup-featured-title { font-size: 1.35rem; }
-  #app .cup-hub-featured .cup-featured-art { grid-column: 2; grid-row: 1 / 3; }
-  #app .cup-hub-featured .cup-featured-racer { height: 11rem; }
-  #app .cup-hub-featured .cup-rank-lockup { grid-row: 2; }
-}
-@media (max-height: 420px) and (min-width: 481px) {
+@media (max-height: 420px) and (min-width: 600px) {
   #app .cup-hub-featured {
-    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-    grid-template-rows: auto;
-    align-items: start;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
   }
-  #app .cup-modal .cup-hub-featured .cup-featured { gap: .35rem; padding: .65rem; }
-  #app .cup-modal .cup-hub-featured .cup-featured-title { font-size: 1.6rem; }
-  #app .cup-hub-featured .cup-featured-racer { height: 8.5rem; }
-  #app .cup-hub-featured .cup-featured-rank.is-ranked { font-size: 1.75rem; }
-  #app .cup-hub-featured .cup-rank-lockup { display: flex; align-items: baseline; gap: .45rem; }
+  #app .cup-hub-featured .cup-featured { grid-row: 1 / 3; }
+  #app .cup-modal .cup-featured-title { font-size: 1.6rem; }
+  #app .cup-featured-copy { min-height: 7rem; }
+  #app .cup-featured-rank.is-ranked { font-size: 1.6rem; }
+  #app .cup-featured .cup-rank-lockup { display: flex; align-items: baseline; gap: .45rem; }
 }
 @supports (height: 1cqh) {
-  @media (orientation: portrait) {
+  @media (min-height: 300px) {
     #app .cup-modal[data-cup-view='hub'] .modal-body:has(.cup-hub-featured) { container-type: size; }
     #app .cup-hub-featured { min-height: 100cqh; }
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  #app .cup-hero-podium-row { background: #17222e; }
+  #app .cup-hero-podium-row::before { background: #17222e; }
 }

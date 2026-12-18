@@ -295,7 +295,9 @@ function appendFeaturedCup(context: CupModalContext): void {
     featured.dataset.week = String(weekly.week)
     const copy = element('span', 'cup-featured-copy')
     copy.append(element('span', 'cup-eyebrow', weekly.special ? 'Special event' : 'Featured event'),
-      element('strong', 'cup-featured-title', weekly.title),
+      element('strong', 'cup-featured-title', weekly.title), createWeeklyRank())
+    const details = element('span', 'cup-featured-details')
+    details.append(
       element('span', 'cup-format-note', `${capitalize(weekly.car)} only · ${weekly.trackIds.length} solo time trials · Global competition`),
       createEventDeadline(weekly.endsAt),
       element('span', 'cup-featured-prize', extraReward ? `Exclusive ${VEHICLE_SKINS[extraReward.skinId].label} · Top ${extraReward.topRank}` : weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week'))
@@ -304,12 +306,12 @@ function appendFeaturedCup(context: CupModalContext): void {
       const eventArt = element('img', 'cup-featured-racer')
       eventArt.src = extraReward ? skinArtwork[extraReward.skinId] : racerArtwork(weekly.car)
       eventArt.alt = extraReward ? `${VEHICLE_SKINS[extraReward.skinId].label} vehicle skin` : `${capitalize(weekly.car)} racer card`
+      if (extraReward) art.classList.add('cup-featured-skin')
       art.append(eventArt)
     } else art.append(cupIcon('weekly'))
-    const rank = createWeeklyRank()
     const enter = element('span', 'cup-featured-enter', 'Enter Cup')
     enter.append(element('span', 'cup-chevron', '›'))
-    featured.append(copy, art, rank, enter)
+    featured.append(copy, art, details, enter)
     const spotlight = createUiSurface('section', 'cup-hub-featured', 'artwork')
     spotlight.dataset.featuredCar = weekly.car
     spotlight.append(featured, createHeroPodium())
@@ -350,6 +352,17 @@ function appendCupDestinations(context: CupModalContext): HTMLElement {
   secondary.append(links)
   if (state.cupProgress?.bestPlacement) secondary.append(element('p', 'cup-format-note', `Best local placement: ${state.cupProgress.bestPlacement}`))
   frame.body.append(secondary)
+  const spotlight = frame.body.querySelector('.cup-hub-featured')
+  if (spotlight) {
+    const more = button('More cups', 'cup-show-modes', () => {
+      choices.querySelector('button')?.focus({ preventScroll: true })
+      secondary.scrollIntoView({ block: 'start' })
+    }, 'button cup-show-modes')
+    const chevron = element('span', 'cup-chevron', '›')
+    chevron.setAttribute('aria-hidden', 'true')
+    more.append(chevron)
+    spotlight.append(more)
+  }
   return frame.overlay
 }
 

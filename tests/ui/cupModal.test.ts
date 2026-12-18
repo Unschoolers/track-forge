@@ -182,11 +182,30 @@ describe('Championship event presentation', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('scrolls to more cups and focuses the first choice without entering it', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 15))
+      const callbacks = actions()
+      const hub = createCupModal(state([]), callbacks)
+      document.body.append(hub)
+      const modes = hub.querySelector<HTMLElement>('.cup-secondary-modes')
+      if (!modes) throw new Error('Missing championship modes')
+      modes.scrollIntoView = vi.fn()
+      hub.querySelector<HTMLButtonElement>('[data-action="cup-show-modes"]')?.click()
+      expect(modes.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+      expect(document.activeElement).toBe(modes.querySelector('[data-action="cup-select-classic"]'))
+      expect(callbacks.navigate).not.toHaveBeenCalled()
+      hub.remove()
+    } finally { vi.useRealTimers() }
+  })
+
   it('keeps unavailable modes out of the hub', () => {
     const { hostNearby: _hostNearby, startWeekly: _startWeekly, ...callbacks } = actions()
     const overlay = createCupModal(state([]), callbacks)
     expect(overlay.querySelector('.cup-featured')).toBeNull()
     expect(overlay.querySelector('[data-cup-hero-podium]')).toBeNull()
+    expect(overlay.querySelector('[data-action="cup-show-modes"]')).toBeNull()
     expect(overlay.querySelector('[data-action="cup-select-nearby"]')).toBeNull()
     expect(overlay.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(3)
   })
