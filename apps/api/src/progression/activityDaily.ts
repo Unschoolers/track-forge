@@ -1,9 +1,5 @@
 import { CAR_IDS, isCarId, type CarId } from '../../../../src/domain/carId.js'
-
-export type ActivitySummary =
-  | { readonly kind: 'build' }
-  | { readonly kind: 'win-only' }
-  | { readonly kind: 'finish'; readonly car?: CarId }
+import { matchLegacyRace, type ActivitySummary } from './activityIdentity.js'
 
 export type ActivityDaily = {
   legacy: number
@@ -41,12 +37,14 @@ function applySummary(totals: ActivityDaily, summary: ActivitySummary | undefine
   else totals.byCar[summary.car]++
 }
 
-export function activityChange(change: { kind?: string; occurredAt?: number; summary?: unknown }):
+export function activityChange(change: { kind?: string; occurredAt?: number; summary?: unknown; fingerprint?: unknown }):
   { date: string; apply: (totals: ActivityDaily) => void } | null {
   if (change.kind !== 'activity-receipt') return null
   if (!Number.isSafeInteger(change.occurredAt) || change.occurredAt === undefined || change.occurredAt < 0 ||
       !Number.isFinite(new Date(change.occurredAt).getTime())) throw new Error('Invalid activity time.')
   const date = new Date(change.occurredAt).toISOString().split('T')[0]
-  const summary = change.summary === undefined ? undefined : decodeSummary(change.summary)
+  const summary = change.summary === undefined
+    ? matchLegacyRace(change.occurredAt, change.fingerprint)
+    : decodeSummary(change.summary)
   return { date, apply: totals => applySummary(totals, summary) }
 }

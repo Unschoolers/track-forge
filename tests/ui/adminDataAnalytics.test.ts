@@ -47,3 +47,15 @@ it('shows sync state and can recover from an unavailable report', async () => {
   await Promise.resolve()
   expect(panel.textContent).toContain('Waiting for the first sync')
 })
+
+it('does not present unknown historical activity as zero finishes or an empty chart', async () => {
+  const read = vi.fn().mockResolvedValue({ report: 'activity', caughtUpAt: Date.now(),
+    trend: economy.trend.map(({ date }) => ({ date, count: 0 })), legacy: 615, winOnly: 0, builds: 0,
+    finishes: 0, unknownCar: 0, byCar: { blue: 0, green: 0, red: 0, yellow: 0 } })
+  const panel = createDataAnalytics(read, () => true)
+  panel.querySelector<HTMLButtonElement>('[data-action=analytics-activity]')?.click()
+  await Promise.resolve()
+  expect(panel.querySelector('.data-metrics strong')?.textContent).toBe('—')
+  expect(panel.querySelector('.data-trend')).toBeNull()
+  expect(panel.textContent).toContain('615 older reports remain unclassified')
+})

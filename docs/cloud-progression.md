@@ -307,7 +307,7 @@ days at cup boundaries or reconstruct historical guild membership.
 ### ActivityDaily projection
 
 The separate five-minute timer `trackForgeProjectActivityDaily` uses the same
-players feed and analytics store with its own `activity-daily-v1` partition
+players feed and analytics store with its own `activity-daily-v2` partition
 and atomic checkpoint. Each projection incurs its own feed reads. No new
 container, player request or client update is required. The economy checkpoint
 and storage format are unchanged.
@@ -316,5 +316,9 @@ Activity receipts now include a small classification alongside the unchanged
 fingerprint. The UTC occurrence date determines the bucket. Only synced quest
 activities are covered. Race finishes with no car are counted as unknown.
 Standalone win notifications do not count as finishes. Older receipts without
-classification contribute only to the legacy count. They cannot be decoded
-from their fingerprint. These are reported events, not verified race results.
+classification are compared against the original receipt writer’s canonical
+race formats at the stored timestamp. Exact matches restore finishes and
+win-only notifications. A missing car stays unknown. All other receipts,
+including historical builds, stay unclassified. The v2 partition starts from
+retained history automatically. Leave activity-daily-v1 and its checkpoint
+untouched. The economy projection does not replay.
