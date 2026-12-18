@@ -31,6 +31,7 @@ export interface PlayerProgress {
   liveEventProgress?: LiveEventProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
+  giftedAvatarRewards?: AvatarReward[];
   driverProgress?: DriverProgress;
   weeklyCupXp?: Readonly<Record<string, { readonly xp: number; readonly settled: boolean }>>;
   communityPolicyAcceptance?: { version: string; acceptedAt: number };
@@ -193,7 +194,7 @@ export function acceptCommunityPolicy(current: PlayerProgress, version: unknown,
 }
 
 export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId) {
-  const avatarRewards = earnedSeasonalAvatars(current).filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId && !isRetiredParticipationOutfit(reward.outfitId));
+  const avatarRewards = earnedAndGiftedAvatars(current).filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId && !isRetiredParticipationOutfit(reward.outfitId));
   return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
@@ -203,9 +204,9 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
     ...(avatarRewards.length ? { avatarRewards } : {}) };
 }
 
-/** Read-only presentation metadata; legacy completed events keep a Common reveal. */
-function earnedSeasonalAvatars(current: PlayerProgress): AvatarReward[] {
-  const rewards = new Map<string, AvatarReward>()
+/** Gifted cosmetics have no fabricated seasonal completion or Cup placement. */
+function earnedAndGiftedAvatars(current: PlayerProgress): AvatarReward[] {
+  const rewards = new Map((current.giftedAvatarRewards ?? []).map(reward => [reward.outfitId, reward]))
   for (const event of current.seasonalProgress ?? []) {
     const id = event.rewardOutfitId
     if (!event.completed || !id || !current.ownedOutfits.includes(id) || isRetiredParticipationOutfit(id)) continue

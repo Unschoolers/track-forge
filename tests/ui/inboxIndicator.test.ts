@@ -1,3 +1,4 @@
+import type { GiftHistoryPage } from '@/domain/progression/giftWire'
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
@@ -7,7 +8,7 @@ import type { InboxPage } from '@/domain/progression/inbox'
 const home = { mode: 'home', overlay: { type: 'none' } } as const
 const race = { mode: 'race', overlay: { type: 'none' } } as const
 
-function setup() {
+function setup(gifts?: (cursor?: string, signal?: AbortSignal) => Promise<GiftHistoryPage>) {
   vi.useFakeTimers()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
@@ -15,7 +16,7 @@ function setup() {
   let epoch = 1
   const inbox = vi.fn<(_before?: string, _signal?: AbortSignal, _unreadOnly?: boolean) => Promise<InboxPage>>()
     .mockResolvedValue({ items: [], unread: 3 })
-  const indicator = new InboxIndicator({ snapshot: () => account, accountEpoch: () => epoch, inbox }, vi.fn())
+  const indicator = new InboxIndicator({ snapshot: () => account, accountEpoch: () => epoch, inbox, ...(gifts ? { gifts } : {}) }, vi.fn())
   indicator.mount()
   return { indicator, inbox, switchAccount: () => { account = { ...account, userId: '456' }; epoch++ } }
 }
@@ -65,6 +66,26 @@ describe('inbox badge refresh budget', () => {
       resolveOld({ items: [], unread: 8 })
       await vi.advanceTimersByTimeAsync(0)
       expect(indicator.unread).toBe(3)
+    } finally { indicator.destroy() }
+  })
+})
+
+describe('typed gift badge', () => {
+  it('counts pending gifts independently of unread messages and refreshes after claims', async () => {
+    const gifts = vi.fn<() => Promise<GiftHistoryPage>>()
+      .mockResolvedValueOnce({ items: [], pendingCount: 42, nextCursor: 'next' })
+      .mockResolvedValue({ items: [], pendingCount: 0 })
+    const { indicator } = setup(gifts)
+    try {
+      indicator.sync(home)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(indicator.unread).toBe(45)
+      indicator.setUnread(2)
+      expect(indicator.unread).toBe(44)
+      indicator.invalidateGifts()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(indicator.unread).toBe(3)
+      expect(gifts).toHaveBeenCalledTimes(2)
     } finally { indicator.destroy() }
   })
 })

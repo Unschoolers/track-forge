@@ -7,7 +7,7 @@ import { RED_FURY_CHALLENGE, RED_FURY_CHALLENGE_ID } from './liveChallenge.js'
 import type { SeasonalFeature, SeasonalFeatureKind } from './seasonalFeature.js'
 
 const LIVE_CHALLENGE_FEATURES = [
-  { kind: 'live-challenge', id: RED_FURY_CHALLENGE_ID, definition: RED_FURY_CHALLENGE, preview: { mode: 'read-only', title: 'Red Fury' } },
+  { kind: 'live-challenge', gifting: 'not-giftable', id: RED_FURY_CHALLENGE_ID, definition: RED_FURY_CHALLENGE, preview: { mode: 'read-only', title: 'Red Fury' } },
 ] as const satisfies readonly SeasonalFeature<'live-challenge'>[]
 
 /** The registry assembles authoritative production definitions, not a second seasonal catalog. */

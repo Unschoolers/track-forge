@@ -1,0 +1,365 @@
+import { button, createUiSurface, element } from '@/ui/dom'
+import { decodeGiftHistoryPage, decodeGiftView, type GiftIssueCommand, type GiftView } from '@/domain/progression/giftWire'
+import { MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, type GiftCatalogPage } from '@/domain/progression/gifting'
+import { VEHICLE_SKINS, vehicleSkinSelection } from '@/domain/progression/vehicleSkins'
+import { CAREER_REACTIONS, isCareerReactionId } from '@/domain/progression/careerReactions'
+import { isPaintColor, paintOwner, paintRarity } from '@/domain/progression/carPaint'
+import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, type RacerCardRarity } from '@/domain/progression/racerCards'
+import { giftArtwork, giftReceiptArtwork } from '@/ui/components/giftArtwork'
+import { giftAlreadyOwned, type GiftOwnership } from './giftOwnership'
+import { createGiftCommand, giftOptions, type GiftOption } from './giftSelection'
+
+export type GiftRequest = (route: string, body?: Record<string, unknown>) => Promise<unknown>
+export interface GiftRecipient { mode: 'name' | 'id'; value: string; token: string }
+
+function avatarPreview(option: GiftOption): { label: string; rarity: RacerCardRarity } | undefined {
+  const preview = option.source?.kind === 'avatar' ? option.source.preview : undefined
+  const rarity = RACER_CARD_RARITIES.find(candidate => candidate === preview?.rarity)
+  return preview && typeof preview.label === 'string' && rarity ? { label: preview.label, rarity } : undefined
+}
+
+function label(option: GiftOption): string {
+  const { kind, id } = option.candidate
+  const preview = avatarPreview(option)
+  const title = preview ? `Avatar · ${preview.label} · ${preview.rarity}` : rewardName(kind, id)
+  return [title, option.source ? `Release ${option.source.release}` : undefined].filter(value => value !== undefined).join(' · ')
+}
+
+function rewardName(kind: GiftOption['candidate']['kind'], id: string): string {
+  const skin = kind === 'vehicle-skin' ? vehicleSkinSelection(id) : undefined
+  if (skin === id) return VEHICLE_SKINS[skin].label
+  if (kind === 'reaction' && isCareerReactionId(id)) return `Reaction · ${CAREER_REACTIONS[id].label}`
+  if (kind === 'paint-can' && isPaintColor(id)) return `Paint · ${id} · ${paintRarity(paintOwner(id), id)}`
+  if (kind === 'random-spray-can') return 'Random spray can'
+  const rarity = cardRarity(id)
+  if (kind === 'racer-card' && rarity) return `Racer card · ${id.split(':')[0]} · ${rarity}`
+  const category = kind === 'racer-card' ? 'Racer card' : kind === 'avatar' ? 'Avatar' : kind
+  return `${category} · ${readableRewardId(id)}`
+}
+
+function readableRewardId(id: string): string {
+  return id.replaceAll(':', ' · ').replaceAll('-', ' ')
+}
+
+function cardRarity(id: string): RacerCardRarity | undefined {
+  const featureId = id.split(':').at(-1)
+  return RACER_CARD_RARITIES.find(rarity => RACER_CARD_FEATURES[rarity].id === featureId)
+}
+
+function historyLabel(gift: GiftView): string {
+  switch (gift.rewardKind) {
+    case 'racer-card':
+    case 'avatar': return `${gift.reward.label} · ${gift.reward.rarity}`
+    case 'vehicle-skin': return rewardName(gift.rewardKind, gift.skinId)
+    case 'reaction': return CAREER_REACTIONS[gift.reactionId].label
+    case 'paint-can': return `${rewardName(gift.rewardKind, gift.color)} × ${gift.quantity}`
+    case 'random-spray-can': return `Random spray can × ${gift.quantity}`
+  }
+}
+
+function giftKey(): string {
+  return crypto.randomUUID().replaceAll('-', '')
+}
+
+function createGiftFields() {
+  const status = element('p', 'admin-status')
+  status.setAttribute('role', 'status')
+  const search = element('input', 'admin-announcement-input')
+  search.placeholder = 'Search rewards'
+  search.setAttribute('aria-label', 'Search rewards')
+  const select = element('select', 'admin-announcement-input')
+  select.setAttribute('aria-label', 'Reward')
+  const quantity = element('input', 'admin-announcement-input')
+  quantity.type = 'number'
+  quantity.min = '1'
+  quantity.max = String(MAX_PAINT_GIFT_QUANTITY)
+  quantity.value = '1'
+  quantity.setAttribute('aria-label', 'Quantity')
+  const message = element('textarea', 'admin-announcement-input')
+  message.maxLength = MAX_GIFT_MESSAGE_LENGTH
+  message.placeholder = 'Optional gift message'
+  message.setAttribute('aria-label', 'Gift message')
+  const preview = createUiSurface('div', 'admin-gift-preview', 'artwork')
+  const review = element('p', 'admin-muted')
+  review.setAttribute('aria-live', 'polite')
+  const history = element('div', 'admin-list')
+  const historyStatus = element('p', 'admin-status')
+  historyStatus.setAttribute('role', 'status')
+  return { status, search, select, quantity, message, review, history, preview, historyStatus }
+}
+
+interface GiftHistoryContext {
+  request: GiftRequest
+  recipient: GiftRecipient
+  name: string
+  valid: () => boolean
+  blocked: () => boolean
+  run: (action: () => Promise<void>) => Promise<void>
+  history: HTMLElement
+  historyStatus: HTMLElement
+  status: HTMLElement
+  loadHistory: (cursor?: string) => Promise<void>
+}
+
+async function readGiftHistory(context: GiftHistoryContext, cursor?: string): Promise<void> {
+  const { request, recipient, name, valid, blocked, run, history, loadHistory } = context
+  const result = decodeGiftHistoryPage(await request('gifts', { recipient, action: 'history', ...(cursor ? { cursor } : {}) }))
+  if (!valid()) return
+  if (!result) throw new Error('Invalid gift history.')
+  if (!cursor) history.replaceChildren()
+  history.querySelector('[data-action="admin-gift-more"]')?.remove()
+  for (const gift of result.items) {
+    const row = createUiSurface('article', 'admin-case admin-gift-history-row', 'dense')
+    const title = element('strong', '', `${historyLabel(gift)} · ${gift.status}`)
+    row.append(title, element('p', '', gift.message ?? ''), element('p', 'admin-muted', new Date(gift.issuedAt).toLocaleString()))
+    const artwork = giftReceiptArtwork(gift)
+    if (artwork) row.prepend(artwork)
+    if (gift.status === 'issued') row.append(button('Revoke gift', 'admin-gift-revoke', () => {
+      if (!valid() || blocked() || !window.confirm(`Revoke ${historyLabel(gift)} for ${name}?`)) return
+      void run(async () => {
+        const response = await request('gifts', { recipient, action: 'revoke', key: gift.key }) as { gift?: unknown }
+        if (!valid()) return
+        const revoked = decodeGiftView(response.gift)
+        if (revoked?.status !== 'revoked' || revoked.key !== gift.key) throw new Error('Revocation not confirmed.')
+        title.textContent = `${historyLabel(revoked)} · revoked`
+        row.querySelector('[data-action="admin-gift-revoke"]')?.remove()
+        context.status.textContent = 'Gift revoked.'
+        await refreshGiftHistory(context)
+      })
+    }, 'tf-menu-action button-danger'))
+    history.append(row)
+  }
+  const next = result.nextCursor
+  if (next) history.append(button('More gifts', 'admin-gift-more', () => { if (!blocked()) void loadHistory(next) }, 'tf-menu-action'))
+}
+
+async function refreshGiftHistory(context: GiftHistoryContext, cursor?: string): Promise<void> {
+  context.historyStatus.textContent = ''
+  try { await readGiftHistory(context, cursor) }
+  catch (error) {
+    if (context.valid()) context.historyStatus.textContent = `History refresh failed · ${error instanceof Error ? error.message : 'Request failed.'}`
+  }
+}
+
+function syncGiftPreview(preview: HTMLElement, quantity: HTMLInputElement, option: GiftOption | undefined): void {
+  const kind = option?.candidate.kind
+  quantity.hidden = kind !== 'paint-can' && kind !== 'random-spray-can'
+  const artwork = option ? giftArtwork(option.candidate.kind, option.candidate.id, avatarPreview(option)?.rarity ?? cardRarity(option.candidate.id)) : undefined
+  preview.replaceChildren(...(artwork ? [artwork] : []))
+}
+
+function optionKey(option: GiftOption): string {
+  return JSON.stringify([option.candidate.kind, option.candidate.id, option.source?.release])
+}
+
+function mergeGiftOptions(options: GiftOption[], page: GiftCatalogPage): GiftOption[] {
+  const merged = new Map(options.map(option => [optionKey(option), option]))
+  for (const option of giftOptions(page)) merged.set(optionKey(option), option)
+  return [...merged.values()]
+}
+
+function renderGiftOptions(select: HTMLSelectElement, options: GiftOption[], query: string, ownership?: GiftOwnership): void {
+  const placeholder = element('option', '', 'Choose reward')
+  placeholder.value = ''
+  select.replaceChildren(placeholder)
+  options.forEach((option, index) => {
+    if (!label(option).toLowerCase().includes(query.toLowerCase())) return
+    const owned = giftAlreadyOwned(option, ownership)
+    const item = element('option', '', `${label(option)}${owned ? ' · Already owned' : ''}`)
+    item.disabled = owned
+    item.value = String(index)
+    select.append(item)
+  })
+}
+
+function availableGiftOption(select: HTMLSelectElement, options: GiftOption[], ownership?: GiftOwnership): GiftOption | undefined {
+  const option = select.value === '' ? undefined : options[Number(select.value)]
+  return option && !giftAlreadyOwned(option, ownership) ? option : undefined
+}
+
+function canCancelGiftReview(uncertain: boolean): boolean {
+  return !uncertain || window.confirm('The send may have succeeded. Retry the same gift to verify it. Canceling and sending again could duplicate it. Cancel review?')
+}
+
+function giftActionLabel(pending: GiftIssueCommand | undefined, option: GiftOption | undefined, retry: boolean): string {
+  if (!option) return 'Review gift'
+  if (!pending) return `Review ${label(option)}`
+  const action = retry ? 'Retry sending' : 'Confirm sending'
+  return `${action} ${label(option)}`
+}
+
+function giftReview(name: string, option: GiftOption, command: GiftIssueCommand, quantity: HTMLInputElement): string {
+  const count = quantity.hidden ? '' : ` × ${quantity.value}`
+  return `Send ${label(option)}${count} to ${name}. Message: ${command.message ?? 'None'}.`
+}
+
+interface GiftComposerControls {
+  load: HTMLButtonElement
+  search: HTMLInputElement
+  select: HTMLSelectElement
+  preview: HTMLElement
+  quantity: HTMLInputElement
+  message: HTMLTextAreaElement
+  review: HTMLElement
+  send: HTMLButtonElement
+  cancel: HTMLButtonElement
+  older: HTMLButtonElement
+  refresh: HTMLButtonElement
+  status: HTMLElement
+  history: HTMLElement
+  historyStatus: HTMLElement
+}
+
+function mountGiftComposer(root: HTMLElement, name: string, fields: GiftComposerControls): void {
+  const composer = createUiSurface('section', 'admin-list', 'dense')
+  composer.append(element('h4', '', 'Gift details'),
+    element('p', 'admin-muted', 'Unreleased seasonal rewards are hidden. Owned rewards are disabled using the player lookup snapshot. The server checks ownership again when claimed.'),
+    fields.load, fields.search, fields.select, fields.preview, fields.quantity, fields.message, fields.review,
+    fields.send, fields.cancel, fields.older, fields.status)
+  const history = createUiSurface('section', 'admin-list', 'dense')
+  history.append(element('h4', '', 'Gift history'), fields.refresh, fields.historyStatus, fields.history)
+  root.append(element('h3', '', `Send gift to ${name}`), composer, history)
+}
+
+function catalogActionLabel(state: 'idle' | 'loading' | 'loaded' | 'failed'): string {
+  switch (state) {
+    case 'loading': return 'Loading rewards…'
+    case 'failed': return 'Retry catalog'
+    case 'loaded': return 'Reload catalog'
+    case 'idle': return 'Load reward catalog'
+  }
+}
+
+function syncGiftControls(controls: GiftComposerControls, state: {
+  busy: boolean
+  pending: GiftIssueCommand | undefined
+  nextWeek: number | undefined
+  catalogState: 'idle' | 'loading' | 'loaded' | 'failed'
+  retry: boolean
+  name: string
+  option: GiftOption | undefined
+}): void {
+  const { load, search, select, preview, quantity, message, review, send, cancel, older, refresh } = controls
+  const { busy, pending, nextWeek, catalogState, retry, name, option } = state
+  const locked = busy || pending !== undefined
+  search.disabled = select.disabled = locked || catalogState === 'idle'
+  quantity.disabled = message.disabled = locked
+  load.disabled = locked
+  load.textContent = catalogActionLabel(catalogState)
+  older.disabled = locked || nextWeek === undefined
+  refresh.disabled = locked
+  cancel.hidden = !pending
+  cancel.disabled = busy
+  send.disabled = busy || (!pending && !option)
+  send.textContent = busy && retry && pending ? 'Sending gift…' : giftActionLabel(pending, option, retry)
+  syncGiftPreview(preview, quantity, option)
+  review.textContent = pending && option ? giftReview(name, option, pending, quantity) : ''
+}
+
+function createGiftActions(actions: {
+  load: () => void
+  submit: () => void
+  cancel: () => void
+  older: () => void
+  history: () => void
+}) {
+  return {
+    load: button('Load reward catalog', 'admin-gift-load', actions.load, 'tf-menu-action'),
+    send: button('Review gift', 'admin-gift-review', actions.submit, 'tf-menu-action tf-menu-action--primary'),
+    cancel: button('Cancel review', 'admin-gift-cancel', actions.cancel, 'tf-menu-action'),
+    older: button('Load older releases', 'admin-gift-older', actions.older, 'tf-menu-action'),
+    refresh: button('Gift history', 'admin-gift-history', actions.history, 'tf-menu-action'),
+  }
+}
+
+function createGiftRunner(isBusy: () => boolean, setBusy: (value: boolean) => void, valid: () => boolean, sync: () => void, status: HTMLElement) {
+  return async (action: () => Promise<void>): Promise<void> => {
+    if (isBusy() || !valid()) return
+    setBusy(true)
+    sync()
+    try { await action() }
+    catch (error) { if (valid()) status.textContent = error instanceof Error ? error.message : 'Gift request failed.' }
+    finally { setBusy(false); sync() }
+  }
+}
+
+export function createAdminGiftPanel(request: GiftRequest, recipient: GiftRecipient, name: string, current: () => boolean, ownership?: GiftOwnership): HTMLElement {
+  const root = createUiSurface('section', 'admin-case')
+  const { status, search, select, quantity, message, review, history, preview, historyStatus } = createGiftFields()
+  let options: GiftOption[] = []
+  let nextWeek: number | undefined
+  let pending: GiftIssueCommand | undefined
+  let busy = false
+  let catalogState: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle'
+  let retry = false
+  const valid = () => current() && root.parentElement !== null
+  const { load, send, cancel, older, refresh } = createGiftActions({
+    load: () => { if (!pending) void loadCatalog() },
+    submit: () => void submit(),
+    cancel: () => { if (canCancelGiftReview(retry)) { pending = undefined; retry = false; sync() } },
+    older: () => void loadCatalog(nextWeek),
+    history: () => void loadHistory(),
+  })
+  const selected = () => availableGiftOption(select, options, ownership)
+  const controls = { load, search, select, preview, quantity, message, review, send, cancel, older, refresh, status, history, historyStatus }
+  function sync(): void {
+    syncGiftControls(controls, { busy, pending, nextWeek, catalogState, retry, name, option: selected() })
+  }
+  function filter(): void {
+    renderGiftOptions(select, options, search.value, ownership)
+    sync()
+  }
+  const run = createGiftRunner(() => busy, value => { busy = value }, valid, sync, status)
+  async function loadCatalog(week?: number): Promise<void> {
+    if (busy || !valid()) return
+    catalogState = 'loading'
+    status.textContent = 'Loading reward catalog…'
+    await run(async () => {
+      try {
+        const page = await request(week === undefined ? 'gift-catalog' : `gift-catalog?beforeWeek=${week}`) as GiftCatalogPage
+        if (!valid()) return
+        if (!Array.isArray(page.candidates) || !Array.isArray(page.released)) throw new Error('Invalid gift catalog.')
+        options = mergeGiftOptions(options, page)
+        nextWeek = page.nextWeek
+        catalogState = 'loaded'
+        filter()
+        status.textContent = 'Catalog loaded.'
+      } catch (error) {
+        catalogState = 'failed'
+        throw error
+      }
+    })
+  }
+  async function submit(): Promise<void> {
+    if (!valid() || busy) return
+    if (!pending) {
+      try {
+        const option = selected()
+        if (!option) throw new Error('Choose a reward.')
+        retry = false
+        pending = createGiftCommand(option, giftKey(), quantity.hidden ? 1 : Number(quantity.value), message.value)
+        sync()
+      }
+      catch (error) { status.textContent = error instanceof Error ? error.message : 'Invalid gift.' }
+      return
+    }
+    await run(async () => {
+      retry = true
+      const result = await request('gifts', { recipient, action: 'issue', gift: pending }) as { gift?: unknown }
+      if (!valid()) return
+      const gift = decodeGiftView(result.gift)
+      if (!gift || gift.key !== pending?.key) throw new Error('Gift receipt could not be verified. Retry the same request.')
+      pending = undefined
+      select.value = ''
+      status.textContent = `Gift saved · ${gift.status}`
+      await readHistory()
+    })
+  }
+  const readHistory = (cursor?: string): Promise<void> => refreshGiftHistory({ request, recipient, name, valid, blocked: () => busy || Boolean(pending), run, history, historyStatus, status, loadHistory }, cursor)
+  async function loadHistory(cursor?: string): Promise<void> { await run(() => readHistory(cursor)) }
+  search.addEventListener('input', filter)
+  select.addEventListener('change', sync)
+  mountGiftComposer(root, name, controls)
+  filter()
+  return root
+}

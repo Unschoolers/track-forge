@@ -1,13 +1,15 @@
 import type { OperationInput } from '@azure/cosmos'
+import { isGiftKey } from './giftReceipt.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
 import { validWeeklyCupXpReceipts } from '../cups/weeklyCupXp.js';
 import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../../src/domain/progression/driverXp.js';
+import { decodeAvatarRewards } from '../../../../src/domain/progression/seasonalQuest.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../../src/domain/progression/paintTransaction.js';
-import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS } from '../../../../src/domain/progression/carPaint.js';
+import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS, type PaintInventory } from '../../../../src/domain/progression/carPaint.js';
 import { randomInt } from 'node:crypto';
 import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../../src/domain/progression/quests.js';
 import { resolveFeaturedPaintCar } from '../cups/featuredPaintResolution.js';
@@ -38,15 +40,20 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 }
 
 type StoredProgress = PlayerProgress & { _etag?: string; accountDeletionRequestedAt?: number };
-function validateStoredCollections(resource: StoredProgress): void {
-  if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.monsterTruckSkin !== undefined && resource.monsterTruckSkin !== 'owned' && resource.monsterTruckSkin !== 'equipped') throw new Error('Invalid Monster Truck skin state.');
   if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
-  if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
   if (resource.racerCards !== undefined) {
     const cards = decodeRacerCardAwards(resource.racerCards);
     if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
   }
+  if (resource.giftedAvatarRewards !== undefined && !decodeAvatarRewards(resource.giftedAvatarRewards, resource.ownedOutfits)) throw new Error('Invalid gifted avatar collection.');
+}
+
+function validateStoredCollections(resource: StoredProgress): void {
+  if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+  validateStoredCosmetics(resource);
+  if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
   if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
   if (resource.weeklyCupXp !== undefined && !validWeeklyCupXpReceipts(resource.weeklyCupXp)) throw new Error('Invalid Cup XP receipts.');
 }
@@ -174,6 +181,21 @@ export async function readPaintTransaction(config: ApiConfig, userId: string, id
   } catch (error) { if (isNotFoundError(error)) return null; throw error; }
 }
 
+/** Prepare only the wallet projection and its matching immutable receipt. The caller
+ * must include both operations in the same fenced owner batch as the gift claim. */
+export function paintGiftOperations(current: StoredProgress, inventory: PaintInventory, key: string, now: number): OperationInput[] {
+  if (!isGiftKey(key) || !current._etag || !current.paintSequence ||
+      current.accountDeletionRequestedAt !== undefined) throw new Error('Invalid paint gift progress fence.')
+  const next = { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
+  const transaction = entry(current, next, now, { type: 'inbox-gift', sourceId: `admin-gift:${key}` })
+  if (!decodePaintTransaction(transaction)) throw new Error('Invalid paint gift transaction.')
+  const document = { ...nextDocument(current, next), paintSequence: transaction.sequence }
+  return [
+    { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(transaction)) },
+    { operationType: 'Replace', id: current.id, ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
+  ]
+}
+
 /** Shared atomic receipt + ETag-protected projection commit. Unknown outcomes must be retried by stable ID. */
 async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress): Promise<boolean> {
   try {
@@ -196,6 +218,7 @@ async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt
 export async function ensurePaintLedger(config: ApiConfig, userId: string, now: number): Promise<StoredProgress | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId);
+    if (current?.accountDeletionRequestedAt !== undefined) throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.');
     if (!current || current.paintSequence !== undefined) return current;
     const inventory = decodePaintInventory(current.ledger.inventory);
     if (!inventory || current.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid opening paint inventory.');
@@ -322,6 +345,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(next.weeklyCupXp === undefined ? {} : { weeklyCupXp: next.weeklyCupXp }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
+    ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(next.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: next.monsterTruckSkin }),

@@ -40,7 +40,8 @@ function purchaseIssue(tx: PaintTransaction): PaintEconomyIssue | undefined {
 }
 
 function validGiftSource(sourceId: string): boolean {
-  return sourceId.startsWith('inbox:') && Boolean(announcementId(sourceId.slice(6)))
+  return /^admin-gift:[a-f0-9]{32}$/.test(sourceId) ||
+    (sourceId.startsWith('inbox:') && Boolean(announcementId(sourceId.slice(6))))
 }
 
 function meanUnlockAge(openingAt: number | undefined, purchaseTimes: readonly number[]): number | null {

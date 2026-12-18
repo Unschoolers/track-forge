@@ -25,7 +25,7 @@ import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
-import { createInboxModal } from '@/ui/modals/inboxModal'
+import { createHostInboxOverlay } from './uiHostInbox'
 import { createTrackShareModal } from '@/ui/modals/trackShareModal'
 import { menuRacerAvatar } from '@/presentation/racerArtwork'
 import { createFriendsModal } from '@/ui/modals/friendsModal'
@@ -81,6 +81,9 @@ export class DomUiHost implements UiHost {
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
   private readonly updates: UpdateGate
   private previousOverlayType: AppSnapshot['overlay']['type'] = 'none'
+  private inboxAccount: string | undefined
+  private inboxEpoch: number | undefined
+  private inboxAllowed: boolean | undefined
   private garageAccount: string | undefined
   private garageEpoch: number | undefined
   private marketAccount: string | undefined
@@ -371,9 +374,19 @@ export class DomUiHost implements UiHost {
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
-    if (this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
+    if (this.canReuseInbox(previous, state) || this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.refreshExistingGarage(previous, state)) return true
     return this.refreshExistingRaceSetup(previous, state)
+  }
+
+  private canReuseInbox(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    const cloud = this.runtime.cloudProgress
+    const account = cloud?.snapshot()
+    return Boolean(previous?.mode === 'home' && state.mode === 'home' &&
+      previous.overlay.type === 'inbox' && state.overlay.type === 'inbox' &&
+      previous.preferences.graphicsQuality === state.preferences.graphicsQuality &&
+      this.inboxAccount === account?.userId && this.inboxEpoch === cloud?.accountEpoch?.() &&
+      this.inboxAllowed === account?.inboxAllowed && this.root.querySelector('.inbox-modal'))
   }
 
   private canReuseMarket(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
@@ -565,32 +578,16 @@ export class DomUiHost implements UiHost {
 
   private renderInboxOverlay(close: () => void): HTMLElement {
     const cloud = this.runtime.cloudProgress
-    const owner = cloud?.snapshot()?.userId
-    const epoch = cloud?.accountEpoch?.()
-    if (!cloud?.inbox || !cloud.markInboxRead || !owner) {
-      const frame = createModalFrame('Inbox', 'Connect your account to see messages.', close)
-      return frame.overlay
-    }
-    const list = cloud.inbox.bind(cloud)
-    const read = cloud.markInboxRead.bind(cloud)
-    const downloadChallenge = cloud.downloadTrackChallenge?.bind(cloud)
-    const importChallenge = this.controller.importInboxChallenge?.bind(this.controller)
-    const current = () => this.mounted && this.controller.snapshot().mode === 'home' &&
-      this.controller.snapshot().overlay.type === 'inbox' &&
-      cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
-    const modal = createInboxModal({
-      list, read, current,
-      ...(cloud.claimInboxGift ? { claim: cloud.claimInboxGift.bind(cloud) } : {}),
-      ...(downloadChallenge && importChallenge ? { openChallenge: async (id, revision, signal) => {
-        const content = await downloadChallenge(id, revision, signal)
-        if (current() && !signal.aborted) await importChallenge(content, owner, epoch, () => current() && !signal.aborted, id)
-      } } : {}),
-      ...(cloud.blockChallengeSender ? { blockChallenge: cloud.blockChallengeSender.bind(cloud) } : {}),
-      ...(cloud.reportChallengeSender ? { reportChallenge: cloud.reportChallengeSender.bind(cloud) } : {}),
-      ...(cloud.actOnFriend ? { resolveFriend: cloud.actOnFriend.bind(cloud) } : {}),
-      changed: count => this.inboxIndicator.setUnread(count),
+    const account = cloud?.snapshot()
+    this.inboxAccount = account?.userId
+    this.inboxEpoch = cloud?.accountEpoch?.()
+    this.inboxAllowed = account?.inboxAllowed
+    const modal = createHostInboxOverlay({
+      cloud, controller: this.controller, close, isMounted: () => this.mounted,
+      invalidateGifts: () => this.inboxIndicator.invalidateGifts(),
+      setUnread: count => this.inboxIndicator.setUnread(count),
       navigate: action => this.navigateInbox(action),
-    }, close)
+    })
     this.overlayCleanup = modal.dispose
     return modal.element
   }

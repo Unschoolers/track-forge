@@ -1,3 +1,4 @@
+import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
 import type { CareerRaceDiagnostics } from './driverRaceJournal'
 import { WEEKLY_CUP_XP } from '@/domain/progression/weeklyCupXp'
@@ -220,6 +221,8 @@ export interface CloudConnectionDiagnostics {
   readonly lastAccountFailure?: { readonly route: 'session' | 'inventory'; readonly status: number | null }
 }
 
+export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefreshFailed: boolean }
+
 export interface CloudProgressPort {
   acceptCommunityPolicy?(): Promise<void>
   issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
@@ -268,6 +271,8 @@ export interface CloudProgressPort {
   downloadTrackChallenge?(id: string, revision: string, signal?: AbortSignal): Promise<string>
   blockChallengeSender?(id: string, signal?: AbortSignal): Promise<void>
   reportChallengeSender?(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void>
+  gifts?(cursor?: string, signal?: AbortSignal): Promise<GiftHistoryPage>
+  claimGift?(key: string, signal?: AbortSignal): Promise<GiftClaimResult>
   claimInboxGift?(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined>
   markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>

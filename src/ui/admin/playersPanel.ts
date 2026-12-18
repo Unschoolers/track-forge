@@ -1,11 +1,41 @@
 import { button, createUiSurface, element } from '@/ui/dom'
+import { createAdminGiftPanel, type GiftRequest } from './adminGiftPanel'
+import { decodeGiftOwnership } from './giftOwnership'
 import { playerProfile } from './playerProfile'
 import { playerTechnicalDetails } from './playerTechnicalDetails'
 import type { RaceLookup } from './races/raceEvidence'
 
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
 
-export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void): HTMLElement {
+interface PlayerResultContext {
+  details: HTMLElement
+  mode: 'name' | 'id'
+  value: string
+  inspectRaces: ((lookup: RaceLookup) => void) | undefined
+  giftRequest: GiftRequest | undefined
+  isCurrent: () => boolean
+}
+
+function renderPlayerResult(result: unknown, context: PlayerResultContext): void {
+  if (!result || typeof result !== 'object') throw new Error('Invalid player response.')
+  const data = result as Record<string, unknown>
+  if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
+  const { details, mode, value, inspectRaces, giftRequest, isCurrent } = context
+  const progress = data.progress as Record<string, unknown>
+  const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
+  const id = mode === 'id' && typeof data.id === 'string' ? data.id : undefined
+  details.append(playerProfile(name, id, progress, playerTechnicalDetails(progress)))
+  if (inspectRaces) {
+    const lookup: RaceLookup = { mode, value }
+    details.prepend(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(lookup), 'tf-menu-action'))
+  }
+  if (giftRequest && typeof data.giftRecipientToken === 'string') {
+    const recipient = { mode, value, token: data.giftRecipientToken }
+    details.append(createAdminGiftPanel(giftRequest, recipient, name, isCurrent, decodeGiftOwnership(progress)))
+  }
+}
+
+export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void, giftRequest?: GiftRequest): HTMLElement {
   const root = element('div', 'admin-list')
   const lookup = createUiSurface('section', 'admin-case admin-player-lookup', 'dense')
   lookup.setAttribute('aria-label', 'Player lookup')
@@ -60,17 +90,7 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     try {
       const result = await request({ mode: mode.value, value })
       if (!isCurrent()) return
-      if (!result || typeof result !== 'object') throw new Error('Invalid player response.')
-      const data = result as Record<string, unknown>
-      if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
-      const progress = data.progress as Record<string, unknown>
-      const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
-      const id = mode.value === 'id' && typeof data.id === 'string' ? data.id : undefined
-      details.append(playerProfile(name, id, progress, playerTechnicalDetails(progress)))
-      if (inspectRaces) {
-        const lookup: RaceLookup = { mode: mode.value === 'id' ? 'id' : 'name', value }
-        details.prepend(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(lookup), 'tf-menu-action'))
-      }
+      renderPlayerResult(result, { details, mode: mode.value === 'id' ? 'id' : 'name', value, inspectRaces, giftRequest, isCurrent })
       details.hidden = false
       lookup.hidden = true
       change.hidden = false
