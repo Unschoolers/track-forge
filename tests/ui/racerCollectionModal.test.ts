@@ -46,20 +46,18 @@ describe('racer collection', () => {
     expect([...modal.querySelectorAll<HTMLElement>('.racer-collection-card')].filter(card => !card.hidden).every(card => card.dataset.rarity === filters[1]?.textContent)).toBe(true)
   })
 
-  it('keeps the reveal open on refresh and labels controls when browsing cards', () => {
+  function collectionFixture() {
     const week = PODIUM_CUP_START
     const first = { week, car: 'blue' as const, rank: 1, entrants: 100, revealed: true }
     const second = { week: week + 28, car: 'red' as const, rank: 1, entrants: 100, revealed: true }
     const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [awardOutfit(first), awardOutfit(second)], racerCards: [first, second] }
     const modal = createRacerCollectionModal(snapshot, { close: vi.fn(), outfit: vi.fn() })
     const action = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
-    expect(modal.querySelectorAll('.racer-collection')).toHaveLength(1)
-    expect(modal.querySelectorAll('.racer-collection-card')).toHaveLength(2)
-    const tile = modal.querySelector('.racer-collection-card')
-    expect(tile?.querySelector('.racer-gallery-card-trigger .racer-collection-art')).not.toBeNull()
-    expect(tile?.querySelectorAll('.racer-gallery-card-trigger')).toHaveLength(1)
-    expect(tile?.querySelector('button')?.getAttribute('aria-label')).toContain('View')
-    expect(modal.textContent).not.toMatch(/Blue racer collection|Red racer collection/)
+    return { modal, action, snapshot, second }
+  }
+
+  it('tilts the artwork and stops inspection on the stats face', () => {
+    const { modal, action, second } = collectionFixture()
     action(`garage-inspect-${awardOutfit(second)}`)?.click()
     expect(action('racer-reveal-flip')).toBeNull()
     const stage = modal.querySelector<HTMLElement>('.racer-reveal-stage')
@@ -73,11 +71,23 @@ describe('racer collection', () => {
     stage.click()
     inspect()
     expect(card.dataset.inspecting).toBeUndefined()
-    expect(stage?.querySelector('.racer-reveal-back')?.getAttribute('aria-hidden')).toBe('false')
-    expect(stage?.querySelector('.stats-results')?.textContent).toContain('#1 / 100')
-    expect(stage?.querySelectorAll('.stats-results li')).toHaveLength(1)
+    expect(stage.querySelector('.racer-reveal-back')?.getAttribute('aria-hidden')).toBe('false')
+    expect(stage.querySelector('.stats-results')?.textContent).toContain('#1 / 100')
+    expect(stage.querySelectorAll('.stats-results li')).toHaveLength(1)
     action('collection-flip')?.click()
-    expect(stage?.querySelector('.racer-reveal-front')?.getAttribute('aria-hidden')).toBe('false')
+    expect(stage.querySelector('.racer-reveal-front')?.getAttribute('aria-hidden')).toBe('false')
+  })
+
+  it('keeps the reveal open on refresh and labels controls when browsing cards', () => {
+    const { modal, action, snapshot, second } = collectionFixture()
+    expect(modal.querySelectorAll('.racer-collection')).toHaveLength(1)
+    expect(modal.querySelectorAll('.racer-collection-card')).toHaveLength(2)
+    const tile = modal.querySelector('.racer-collection-card')
+    expect(tile?.querySelector('.racer-gallery-card-trigger .racer-collection-art')).not.toBeNull()
+    expect(tile?.querySelectorAll('.racer-gallery-card-trigger')).toHaveLength(1)
+    expect(tile?.querySelector('button')?.getAttribute('aria-label')).toContain('View')
+    expect(modal.textContent).not.toMatch(/Blue racer collection|Red racer collection/)
+    action(`garage-inspect-${awardOutfit(second)}`)?.click()
     expect(modal.querySelector('.collection-cup-history')).toBeNull()
     expect(modal.querySelector('.collection-card-scene .racer-reveal-title')?.textContent).toBe('Weekly Cup')
     expect(modal.querySelector('.collection-card-scene .racer-card-rank')?.textContent).toBe('World #1')
