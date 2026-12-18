@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { StudioContent } from '@/domain/contentStudio/catalog'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { racerArtwork } from '@/presentation/racerArtwork'
@@ -52,8 +52,14 @@ describe('studio collectible preview', () => {
     expect(root.textContent).toContain('Preview only')
   })
   it('preserves the bundled topper atlas sizing', () => {
-    const root = createStudioCollectiblePreview({ ...base, kind: 'topper', artwork: { type: 'bundled' } })
+    const onTopperColor = vi.fn()
+    const root = createStudioCollectiblePreview({ ...base, id: 'game:topper:flame', kind: 'topper', artwork: { type: 'bundled' } }, { onTopperColor })
+    const original = root.querySelector<HTMLElement>('.topper-marker')?.style.backgroundPosition
     expect(root.querySelector<HTMLElement>('.topper-marker')?.style.backgroundSize).not.toBe('100% 100%')
+    root.querySelector<HTMLButtonElement>('[aria-label="gold topper color"]')?.click()
+    expect(onTopperColor).toHaveBeenCalledWith('gold')
+    expect(root.querySelector<HTMLElement>('.topper-marker')?.style.backgroundPosition).not.toBe(original)
+    expect(root.querySelectorAll('.topper-marker')).toHaveLength(2)
   })
   it('keeps a static first frame when reduced motion is requested', () => {
     const css = readFileSync('src/ui/admin/contentStudio/collectiblePreview.css', 'utf8')

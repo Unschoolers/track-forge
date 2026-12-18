@@ -123,3 +123,42 @@ it('never shows previous category items during a pending or failed category requ
   expect(root.querySelector('.studio-library-grid')?.childElementCount).toBe(0)
   expect(root.textContent).toContain('Could not load reactions')
 })
+
+
+it('shows all game reactions, searchable and static, even with no saved items', async () => {
+  const { root, onImport } = setup(vi.fn(async () => ({ items: [] })))
+  root.setCategory('reaction'); await root.refresh()
+  const grid = root.querySelector('.studio-library-grid')
+  expect(grid?.querySelectorAll('button')).toHaveLength(16)
+  expect(grid?.querySelectorAll('.race-reaction[style*="animation: none"]')).toHaveLength(16)
+  expect(grid?.textContent?.match(/Published/g)).toHaveLength(16)
+  const search = root.querySelector<HTMLInputElement>('input[type=search]')
+  if (!search) throw new Error('Missing search')
+  search.value = 'off the rails'; click(root, 'studio-library-search'); await tick()
+  expect(grid?.querySelectorAll('button')).toHaveLength(1)
+  grid?.querySelector('button')?.click()
+  expect(onImport).toHaveBeenCalledWith(expect.objectContaining({ id: 'game:reaction:off-the-rails', frames: 16, columns: 4, fps: 10 }))
+})
+
+it('shows one tile per topper, not one per color', async () => {
+  const { root, onImport } = setup(vi.fn(async () => ({ items: [] })))
+  root.setCategory('topper'); await root.refresh()
+  const grid = root.querySelector('.studio-library-grid')
+  expect(grid?.querySelectorAll('button')).toHaveLength(11)
+  expect(grid?.querySelectorAll('.topper-marker')).toHaveLength(11)
+  expect(grid?.textContent?.match(/Published · 6 colors/g)).toHaveLength(11)
+  const card = Array.from(grid?.querySelectorAll('button') ?? []).find(button => button.textContent?.includes('Burnout'))
+  card?.click()
+  expect(onImport).toHaveBeenCalledWith(expect.objectContaining({ id: 'game:topper:winged-tire' }))
+})
+
+it('preserves custom reaction records with the same label as a game reaction', async () => {
+  const custom = { ...summary, id: 'reaction:smile', kind: 'reaction', label: 'Smile' }
+  const request = vi.fn(async (_body?: Record<string, unknown>, route?: string) => route?.includes('cursor=') ? { items: [custom] } : { items: [custom], nextCursor: 'page2' })
+  const { root } = setup(request)
+  root.setCategory('reaction'); await root.refresh()
+  click(root, 'studio-library-next'); await tick()
+  const grid = root.querySelector('.studio-library-grid')
+  expect(grid?.querySelectorAll('button')).toHaveLength(17)
+  expect(Array.from(grid?.querySelectorAll('strong') ?? []).filter(item => item.textContent === 'Smile')).toHaveLength(2)
+})

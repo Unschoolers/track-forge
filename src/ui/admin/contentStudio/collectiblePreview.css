@@ -24,4 +24,5 @@
 
 .studio-topper-context { width: min(100%, 24rem); --topper-accent: #a9ddff; }
 .studio-preview-label { font-size: .85rem; }
-.studio-reaction-context { width: 7rem; }
+.studio-collectible-preview .studio-reaction-context { width: min(100%, 10rem); height: 9rem; }
+.studio-reaction-context .nearby-reaction-emoji { font-size: 8rem; }
