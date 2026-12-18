@@ -12,7 +12,7 @@ export interface AdminNavigationDestination {
 const groups = [
   { label: 'Operations', ids: ['overview', 'players', 'races', 'health', 'analytics', 'migrations'] },
   { label: 'Community', ids: ['moderation', 'market', 'announcements'] },
-  { label: 'Studio', ids: ['lab', 'cups'] },
+  { label: 'Studio', ids: ['lab', 'content', 'cups'] },
 ] as const
 
 const dockLabels = new Map([['overview', 'Home'], ['players', 'Players'], ['moderation', 'Reports']])

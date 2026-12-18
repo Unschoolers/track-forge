@@ -571,8 +571,8 @@ export class RaceScene extends Phaser.Scene {
       .filter(({ id }) => upperVehicles.has(id) === raised)
       .sort((a, b) => Number(a.player) - Number(b.player))
     this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
-    renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites)
-    renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites)
+    renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites, this.playerSkin())
+    renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites, this.playerSkin())
     this.renderMissedCheckpointIndicator(race, player, time)
     if (player) {
       this.topperSprites?.draw(upperVehicles.has(player.id) ? upperVehicleGraphics : vehicleGraphics, player,
@@ -644,11 +644,17 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
+  private playerSkin() {
+    const setup = this.raceSession.snapshot().setup
+    const snapshot = this.snapshot
+    return setup?.previewSkin ?? (snapshot ? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car) : undefined)
+  }
+
   private renderNightVehicleLights(race: RaceState, visibleVehicles: readonly RaceVehicle[]): readonly VehicleLightTransform[] {
     this.nightLightGraphics?.clear()
     if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.nightLightGraphics) return []
     const lights = visibleVehicles.map(vehicle =>
-      transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path)))
+      transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path), vehicle.player ? this.playerSkin() : undefined))
     const playerIndex = visibleVehicles.findIndex(vehicle => vehicle.player)
     const player = visibleVehicles[playerIndex]
     const blockers = player && this.snapshot?.preferences.graphicsQuality !== 'low' &&

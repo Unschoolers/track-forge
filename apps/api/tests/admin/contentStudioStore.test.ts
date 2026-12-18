@@ -1,0 +1,61 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { bundledStudioSkins } from '../../../../src/domain/contentStudio/catalog.js'
+import { publishStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
+
+type Row = { id: string; _etag?: string; record: { content: { label: string }; state: string } }
+const db = vi.hoisted(() => ({ rows: new Map<string, Row>(), race: false, retryRead: false, ambiguousCreate: false, writes: 0 }))
+vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
+vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: () => ({
+  item: (id: string) => ({
+    read: async () => { if (db.retryRead) { db.retryRead = false; throw { code: 429, retryAfterInMs: 0 } } const row = db.rows.get(id); if (!row) throw { code: 404 }; return { resource: structuredClone(row) } },
+    replace: async (row: Row, options: { accessCondition: { condition: string } }) => {
+      db.writes++
+      const previous = db.rows.get(id)
+      if (db.race) { db.race = false; db.rows.set(id, { ...row, _etag: 'race' }); throw { code: 412 } }
+      if (previous?._etag !== options.accessCondition.condition) throw { code: 412 }
+      db.rows.set(id, { ...row, _etag: 'next' })
+    },
+  }),
+  items: { create: async (row: Row) => { db.writes++; if (db.rows.has(row.id)) throw { code: 409 }; db.rows.set(row.id, { ...row, _etag: 'initial' }); if (db.ambiguousCreate) { db.ambiguousCreate = false; throw { code: 503, retryAfterInMs: 0 } } } },
+}) }))
+beforeEach(() => { db.rows.clear(); db.race = false; db.retryRead = false; db.ambiguousCreate = false; db.writes = 0 })
+it('validates, preserves revisions, and publishes idempotently under a race', async () => {
+  await expect(saveStudio({})).rejects.toMatchObject({ status: 400 })
+  expect(db.writes).toBe(0)
+  const content = bundledStudioSkins()[0]
+  const draft = await saveStudio(content)
+  expect(draft.state).toBe('draft')
+  expect(draft.revision).toMatch(/^[a-f0-9]{64}$/)
+  expect(await saveStudio(content)).toEqual(draft)
+  expect(db.writes).toBe(1)
+  const changed = await saveStudio({ ...content, label: 'Changed' })
+  expect(changed.revision).not.toBe(draft.revision)
+  db.race = true
+  const published = await publishStudio(draft.content.id, draft.revision)
+  expect(published.state).toBe('published')
+  expect(await publishStudio(draft.content.id, draft.revision)).toEqual(published)
+  expect((await readStudio(changed.content.id, changed.revision)).state).toBe('draft')
+})
+
+it('rejects tampered stored records and wrong revision identities', async () => {
+  const saved = await saveStudio(bundledStudioSkins()[0])
+  const row = [...db.rows.values()][0]
+  if (!row) throw new Error('Missing row')
+  row.record.content.label = 'Tampered'
+  await expect(readStudio(saved.content.id, saved.revision)).rejects.toThrow('Invalid content studio record')
+  await expect(readStudio('green:monster-truck', saved.revision)).rejects.toMatchObject({ status: 404 })
+})
+
+it('retries transient reads and recovers an ambiguous create', async () => {
+  db.ambiguousCreate = true
+  const saved = await saveStudio(bundledStudioSkins()[0])
+  expect(db.writes).toBe(2)
+  db.retryRead = true
+  expect(await readStudio(saved.content.id, saved.revision)).toEqual(saved)
+})
+
+it('rejects an upload containing only a PNG header before saving', async () => {
+  const content = { id: 'yellow:fake', kind: 'vehicle-skin', label: 'Fake', rarity: 'Rare', car: 'yellow', artwork: { type: 'upload', width: 1, height: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ' } }
+  await expect(saveStudio(content)).rejects.toMatchObject({ status: 400 })
+  expect(db.writes).toBe(0)
+})

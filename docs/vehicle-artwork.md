@@ -116,8 +116,7 @@ on Medium/High and alternating outlets on Low. Smoke and stars share the
 existing 8/16/32 live cap across both bridge layers; stationary, paused,
 reduced-motion and translucent ghost bodies emit no new particles. The artwork
 has no unambiguous exhaust tips; the side-gap locations are art direction
-and should be verified on-device. The local Monster Truck also uses one pooled, body-sized tread overlay on Medium/High WebGL when reduced motion is off. It scrolls a repeating interior strip from the existing artwork using signed speed and the unpaused presentation delta; speed-dependent blur reduces strobing. Tire edges, fenders, base lighting and physics remain unchanged. Low quality, Canvas, reduced motion, ghosts and remote peers retain static tires. No per-frame canvas work or texture uploads. Existing lamp and shadow geometry remains stock-based;
-check alignment in day/night races on a device.
+and should be verified on-device. The local Monster Truck also uses one pooled, body-sized tread overlay on Medium/High WebGL when reduced motion is off. It scrolls a repeating interior strip from the existing artwork using signed speed and the unpaused presentation delta; speed-dependent blur reduces strobing. Tire edges, fenders, base lighting and physics remain unchanged. Low quality, Canvas, reduced motion, ghosts and remote peers retain static tires. No per-frame canvas work or texture uploads. The local car now resolves cosmetic skin-specific headlight and brake-lamp anchors in day/night rendering. All four stock-car anchor sets and shadow geometry remain unchanged; verify the skin-specific artwork alignment on a device. Nearby remote light geometry remains stock-based.
 
 ## Recorded ghost appearance
 

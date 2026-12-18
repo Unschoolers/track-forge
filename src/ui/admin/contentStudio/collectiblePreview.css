@@ -1,0 +1,25 @@
+.studio-collectible-preview { display: grid; justify-items: center; gap: .75rem; }
+.studio-collectible-preview > .race-reaction,
+.studio-collectible-preview > .topper-marker { width: 6rem; height: 6rem; font-size: 6rem; }
+.studio-collectible-preview .studio-uploaded-sprite {
+  background-size: calc(var(--studio-frames) * 100%) 100%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-collectible-preview .studio-uploaded-sprite {
+    animation: studio-sprite var(--studio-duration) steps(var(--studio-frames)) infinite;
+  }
+}
+@keyframes studio-sprite { to { background-position: var(--studio-end) 0; } }
+.studio-collectible-preview .tf-menu-action {
+  color: #f5f8ff;
+  background: #263b57;
+  border: 1px solid #8aabc9;
+}
+.studio-collectible-preview .tf-menu-action--primary {
+  color: #101827;
+  background: #a9ddff;
+  border-color: #d4efff;
+}

@@ -1,0 +1,8 @@
+.studio-vehicle-preview { display: grid; gap: .65rem; min-width: 0; }
+.studio-vehicle-preview__canvas { width: 100%; aspect-ratio: 16 / 9; background: #182432; border-radius: .75rem; }
+.studio-vehicle-preview__controls { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.studio-vehicle-preview__controls label { display: flex; gap: .4rem; align-items: center; }
+.studio-vehicle-preview__status { margin: 0; font-size: .85rem; }
+.studio-vehicle-preview__track { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .75rem; }
+.studio-vehicle-preview__track canvas { display: block; width: 100%; height: 100%; }
+.studio-vehicle-preview__track[hidden], .studio-vehicle-preview__canvas[hidden] { display: none; }
