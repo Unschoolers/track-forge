@@ -1,4 +1,4 @@
-import { isCareerReactionId, type CareerReaction } from './careerReactions.js'
+import { CAREER_REACTIONS, isCareerReactionId, type CareerReaction } from './careerReactions.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
 /** Compiled road centerline length for one lap or stage, not total race distance. */
@@ -128,7 +128,7 @@ function validLegacyReactionLevel(value: unknown, totalXp: number): value is num
 }
 
 function validGiftedReactions(value: unknown): value is readonly CareerReaction[] | undefined {
-  return value === undefined || (Array.isArray(value) && value.every(isCareerReactionId) && new Set(value).size === value.length)
+  return value === undefined || (Array.isArray(value) && value.length <= Object.keys(CAREER_REACTIONS).length && value.every(isCareerReactionId) && new Set(value).size === value.length)
 }
 
 /** Reject malformed cloud snapshots rather than resetting earned progression. */

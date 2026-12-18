@@ -7,7 +7,7 @@ import { writePlayerOwnerBatch } from '../../src/infrastructure/playerOwnerBatch
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { decodeDriverProgress } from '../../../../src/domain/progression/driverXp.js'
-import { ownsReaction } from '../../../../src/domain/progression/reactionLoadout.js'
+import { DEFAULT_REACTION_LOADOUT, equippedReactions, replaceReactionSlot, ownsReaction } from '../../../../src/domain/progression/reactionLoadout.js'
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -60,6 +60,10 @@ it('claims independently of XP and preserves all driver state through public dec
   const decoded = decodeDriverProgress(projected)
   expect(ownsReaction('trash-talk', decoded)).toBe(true)
   expect(ownsReaction('off-the-rails', decoded)).toBe(false)
+  if (!decoded) throw new Error('Expected a valid driver snapshot.')
+  expect(replaceReactionSlot(DEFAULT_REACTION_LOADOUT, 0, 'trash-talk', decoded)).toContain('trash-talk')
+  expect(equippedReactions({ owner: userId, ids: ['trash-talk', ...DEFAULT_REACTION_LOADOUT.slice(1)] }, userId, decoded)[0]).toBe('trash-talk')
+  expect(equippedReactions({ owner: userId, ids: ['off-the-rails', ...DEFAULT_REACTION_LOADOUT.slice(1)] }, userId, decoded)[0]).toBe('kiss')
   expect(publicProgress({ ...player, driverProgress: updated }).driverProgress.totalXp).toBe(123)
   expect(decodeDriverProgress({ ...projected, giftedReactionIds: ['trash-talk', 'trash-talk'] })).toBeUndefined()
   expect(decodeDriverProgress({ ...projected, giftedReactionIds: ['smile'] })).toBeUndefined()

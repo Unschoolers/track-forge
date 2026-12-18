@@ -1,11 +1,12 @@
-import { CAREER_REACTIONS, type CareerReaction } from './careerReactions.js'
-export { CAREER_REACTIONS, type CareerReaction } from './careerReactions.js'
 import { driverLevel, type DriverProgressSnapshot } from './driverXp.js'
 import { isRaceReaction, type RaceReaction } from './trackChallenge.js'
+import { CAREER_REACTIONS, isCareerReactionId, type CareerReaction } from './careerReactions.js'
+
+export { CAREER_REACTIONS, type CareerReaction } from './careerReactions.js'
 
 export const DEFAULT_REACTION_LOADOUT = ['kiss', 'smile', 'cry', 'angry', 'skull', 'peace', 'cool', 'taunt'] as const
 export function isCareerReaction(id: RaceReaction): id is CareerReaction {
-  return Object.hasOwn(CAREER_REACTIONS, id)
+  return isCareerReactionId(id)
 }
 export function reactionLabel(id: RaceReaction): string {
   return isCareerReaction(id) ? CAREER_REACTIONS[id].label : id.charAt(0).toUpperCase() + id.slice(1)
