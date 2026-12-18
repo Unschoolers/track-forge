@@ -11,8 +11,7 @@ interface AttentionItem {
 
 function incidentItem(value: unknown): AttentionItem | undefined {
   if (!value || typeof value !== 'object' || !('status' in value) || value.status !== 'available' ||
-      !('groups' in value) || typeof value.groups !== 'number' || !Number.isSafeInteger(value.groups) ||
-      value.groups <= 0 || !('windowLabel' in value) || typeof value.windowLabel !== 'string') return
+      !('groups' in value) || !('windowLabel' in value) || typeof value.windowLabel !== 'string') return
   if (!['24 hours', '7 days', '30 days'].includes(value.windowLabel)) return
   const groups = 'uncheckedDegradedGroups' in value ? value.uncheckedDegradedGroups : value.groups
   if (typeof groups !== 'number' || !Number.isSafeInteger(groups) || groups <= 0) return
