@@ -135,6 +135,10 @@ export class NearbyRaceClock {
     if (request) this.ports.sendControl([this.hostId], { type: 'clock-probe', round: this.round, probe: request.probe })
   }
 
+  waitingForGo(): boolean {
+    return this.sharedStartAt !== null && this.ports.now() < this.sharedStartAt
+  }
+
   /** Real elapsed race time; independent of capped physics catch-up. */
   synchronizedElapsed(): number | null {
     if (this.finalClockElapsed !== null) return this.finalClockElapsed
