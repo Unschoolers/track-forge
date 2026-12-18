@@ -29,7 +29,7 @@ function object(value: unknown): value is Record<string, unknown> {
 function name(value: unknown): value is string {
   return typeof value === 'string' && normalizeDisplayName(value) === value
 }
-function avatar(value: unknown): FriendAvatar | undefined {
+export function decodeFriendAvatar(value: unknown): FriendAvatar | undefined {
   if (!object(value) || !isCarId(value.car)) return undefined
   const rarity = RACER_CARD_RARITIES.find(item => item === value.rarity)
   return rarity ? { car: value.car, rarity } : undefined
@@ -45,7 +45,7 @@ export function decodeFriend(value: unknown): Friend | null {
   if (!object(value) || !relationshipId(value.id) || !name(value.name)) return null
   const state = value.state
   if (state !== 'accepted' && state !== 'incoming' && state !== 'outgoing') return null
-  const picture = avatar(value.avatar)
+  const picture = decodeFriendAvatar(value.avatar)
   const day = value.lastActiveDay
   const reference = value.playerReference
   if (!validPlayerReference(reference, state)) return null

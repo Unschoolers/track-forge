@@ -11,7 +11,7 @@ import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/c
 import { racerCardRarity } from '@/domain/progression/racerCards'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
-
+import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIcon'
 import { createInboxChallengeReveal } from '@/ui/components/inboxChallengeReveal'
 
 interface InboxAccess {
@@ -93,10 +93,11 @@ interface InboxContext {
 
 export function createInboxModal(access: InboxAccess, close: () => void) {
   const state: InboxState = { cursor: undefined, busy: false, unread: 0, filter: 'new', reveal: undefined, dismissChallenge: undefined }
-  const frame = createModalFrame('Inbox', 'Your race news and rewards', () => {
+  const frame = createModalFrame('Inbox', '', () => {
     if (state.dismissChallenge) state.dismissChallenge()
     else close()
   }, 'inbox-modal')
+  frame.header.querySelector('.modal-subtitle')?.remove()
   const status = element('p', 'inbox-status', 'Loading messages…')
   status.setAttribute('role', 'status')
   const list = createUiSurface('section', 'inbox-list', 'dense')
@@ -125,9 +126,15 @@ function createInboxControls(frame: ReturnType<typeof createModalFrame>, state: 
   load: (before?: string) => Promise<void>; completeAll: () => Promise<void>; selectFilter: (next: InboxState['filter']) => void
 }) {
   const more = button('Load more', 'inbox-more', () => { void actions.load(state.cursor) })
-  const retry = button('Refresh', 'inbox-refresh', () => { void actions.load(undefined) })
-  const all = button('Mark messages read and claim message gifts', 'inbox-read-all', () => { void actions.completeAll() })
-  const filters = element('div', 'inbox-filters')
+  const retry = button('', 'inbox-refresh', () => { void actions.load(undefined) }, 'button inbox-icon-button tf-menu-icon-action')
+  retry.setAttribute('aria-label', 'Refresh inbox')
+  retry.append(createSocialIcon('refresh'))
+  const headerActions = element('div', 'inbox-header-actions')
+  headerActions.append(retry)
+  frame.header.append(headerActions)
+  const all = button('Read & claim all', 'inbox-read-all', () => { void actions.completeAll() })
+  all.setAttribute('aria-label', 'Mark messages read and claim message gifts')
+  const filters = createUiSurface('div', 'inbox-filters')
   filters.setAttribute('role', 'group')
   filters.setAttribute('aria-label', 'Filter messages')
   const newMessages = button('Unread & gifts', 'inbox-filter-new', () => actions.selectFilter('new'), 'setup-choice active')
@@ -138,9 +145,39 @@ function createInboxControls(frame: ReturnType<typeof createModalFrame>, state: 
   all.disabled = true
   more.hidden = true
   frame.body.append(filters, status, list)
-  frame.footer.append(all, retry, more)
+  frame.footer.append(all, more)
 
   return { more, retry, all, filters, newMessages, allMessages }
+}
+
+function createChallengeOpen(message: InboxMessage, sender: string, date: HTMLElement, open: (message: InboxMessage, navigate: boolean) => Promise<void>): HTMLButtonElement {
+  const control = button('', `inbox-open-${message.id}`, () => { void open(message, true) }, 'inbox-challenge-open')
+  control.setAttribute('aria-label', `Open challenge from ${sender}${message.readAt === null ? ', unread' : ''}`)
+  const envelope = element('span', 'inbox-challenge-envelope')
+  envelope.dataset.uiSurface = 'artwork'
+  envelope.setAttribute('aria-hidden', 'true')
+  const copy = element('span', 'inbox-challenge-copy')
+  const meta = element('span', 'inbox-challenge-meta')
+  meta.append(element('span', 'inbox-challenge-kind', message.readAt === null ? 'New challenge' : 'Challenge'), date)
+  copy.append(element('span', 'inbox-challenge-sender', sender), meta)
+  const chevron = element('span', 'inbox-challenge-chevron', '›')
+  chevron.setAttribute('aria-hidden', 'true')
+  control.append(envelope, copy, chevron)
+  return control
+}
+
+function appendGift(message: InboxMessage, row: HTMLElement, actions: HTMLElement, claim: ((message: InboxMessage) => Promise<void>) | undefined): void {
+  const { event } = message
+  if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
+    const gift = element('div', 'inbox-gift')
+    gift.append(createRewardStatus(event.sprayCans, event.claimed ? 'earned' : 'claimable', event.claimed ? 'Gift claimed' : 'Spray cans'))
+    row.append(gift)
+    if (!event.claimed && claim) {
+      const collect = button('Claim gift', `inbox-claim-${message.id}`, () => { void claim(message) }, 'button button-primary')
+      collect.setAttribute('aria-label', `Claim ${event.sprayCans} spray cans`)
+      actions.append(collect)
+    }
+  }
 }
 
 function createInboxMessageRenderer(access: InboxAccess, callbacks: {
@@ -150,47 +187,48 @@ function createInboxMessageRenderer(access: InboxAccess, callbacks: {
   moderate: (id: string, action: 'block' | 'report', reason?: CommunityReportReason) => Promise<void>
 }) {
   const { open, claim, resolveFriend, moderate } = callbacks
-  function appendGift(message: InboxMessage, row: HTMLElement, actions: HTMLElement): void {
-    const { event } = message
-    if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
-      const gift = element('div', 'inbox-gift')
-      gift.append(createRewardStatus(event.sprayCans, event.claimed ? 'earned' : 'claimable', event.claimed ? 'Gift claimed' : 'Spray cans'))
-      row.append(gift)
-      if (!event.claimed && access.claim) {
-        const collect = button('Claim gift', `inbox-claim-${message.id}`, () => { void claim(message) }, 'button button-primary')
-        collect.setAttribute('aria-label', `Claim ${event.sprayCans} spray cans`)
-        actions.append(collect)
-      }
-    }
-  }
-
   function createMessageRow(message: InboxMessage): HTMLElement {
     const labels = copy(message)
     const row = createUiSurface('article', 'inbox-row', 'dense')
     row.dataset.unread = String(message.readAt === null)
-    const date = element('time', 'inbox-date', new Date(message.createdAt).toLocaleDateString())
+    const date = element('time', 'inbox-date', new Date(message.createdAt).toLocaleDateString(undefined, message.event.kind === 'track-challenge' ? { month: 'short', day: 'numeric' } : undefined))
     date.dateTime = new Date(message.createdAt).toISOString()
+    date.title = new Date(message.createdAt).toLocaleString()
     const heading = element('h3', 'inbox-title', labels.title)
     const { event } = message
     if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
     if (event.kind === 'track-challenge') {
       row.classList.add('inbox-challenge-sealed')
-      const envelope = createUiSurface('div', 'inbox-challenge-envelope', 'artwork')
-      envelope.setAttribute('aria-hidden', 'true')
-      row.append(envelope, date, heading)
-    } else row.append(date, heading, element('p', 'inbox-description', labels.description))
+      row.append(createChallengeOpen(message, event.sender, date, open))
+      const options = createChallengeOptions(message)
+      if (options) row.append(options)
+      return row
+    }
+    row.append(date, heading, element('p', 'inbox-description', labels.description))
     appendEventChallenge(event, row)
     const actions = createMessageActions(message, event, labels.action)
-    appendGift(message, row, actions)
+    appendGift(message, row, actions, access.claim ? claim : undefined)
     if (message.readAt === null) actions.append(button('Mark read', `inbox-read-${message.id}`, () => { void open(message, false) }))
     row.append(actions)
     return row
   }
 
+  function createChallengeOptions(message: InboxMessage): HTMLElement | undefined {
+    if (message.readAt !== null && !access.blockChallenge && !access.reportChallenge) return
+    const details = element('details', 'inbox-challenge-options')
+    const summary = element('summary')
+    summary.setAttribute('aria-label', 'Message options')
+    summary.append(createSocialMoreIcon())
+    const menu = createUiSurface('div', 'inbox-challenge-menu', 'dense')
+    if (message.readAt === null) menu.append(button('Mark read', `inbox-read-${message.id}`, () => { void open(message, false) }))
+    appendSafetyActions(menu, message.id)
+    details.append(summary, menu)
+    return details
+  }
+
   function createMessageActions(message: InboxMessage, event: InboxMessage['event'], label: string | undefined): HTMLElement {
     const actions = element('div', 'inbox-actions')
-    if (label) actions.append(button(label, `inbox-open-${message.id}`, () => { void open(message, true) }, event.kind === 'track-challenge' ? 'button button-primary' : 'button'))
-    if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
+    if (label) actions.append(button(label, `inbox-open-${message.id}`, () => { void open(message, true) }))
     if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
     return actions
   }
@@ -206,8 +244,7 @@ function createInboxMessageRenderer(access: InboxAccess, callbacks: {
 
   function appendSafetyActions(actions: HTMLElement, id: string): void {
     if (!access.blockChallenge && !access.reportChallenge) return
-    const details = element('details')
-    details.append(element('summary', '', 'Safety options'))
+    const details = element('div', 'inbox-safety-actions')
     if (access.blockChallenge) details.append(button('Block sender', `inbox-block-${id}`, () => { void moderate(id, 'block') }, 'button button-danger'))
     if (access.reportChallenge) {
       const reasons = element('select', 'name-input')
@@ -252,7 +289,8 @@ function showInboxRows(context: InboxContext): void {
   const visible = visibleInboxMessages(context)
   for (const message of visible) list.append(createMessageRow(message))
   const count = state.unread >= 8 ? '8+' : String(state.unread)
-  newMessages.textContent = `Unread & gifts${state.unread ? ` · ${count} unread` : ''}`
+  newMessages.textContent = `Unread & gifts${state.unread ? ` · ${count}` : ''}`
+  newMessages.setAttribute('aria-label', `Unread & gifts${state.unread ? `, ${count} unread` : ''}`)
   status.textContent = inboxStatus(state, visible.length, count)
   more.hidden = !state.cursor || (state.filter === 'new' && state.unread === 0)
   updateInboxControls(context)
@@ -261,7 +299,7 @@ function showInboxRows(context: InboxContext): void {
 
 function inboxStatus(state: InboxState, visibleCount: number, count: string): string {
   if (visibleCount && state.filter === 'new' && state.unread === 0) return 'Unclaimed gifts'
-  if (visibleCount) return `${count} unread`
+  if (visibleCount) return ''
   if (state.filter === 'all') return 'No messages yet.'
   if (state.unread > 0) return `${count} unread · Load more to see older messages.`
   return 'You’re all caught up.'
@@ -270,6 +308,7 @@ function inboxStatus(state: InboxState, visibleCount: number, count: string): st
 
 function updateInboxControls(context: InboxContext): void {
   const { state, rows, list, controls: { retry, more, newMessages, allMessages, all } } = context
+  retry.hidden = Boolean(state.reveal)
   retry.disabled = more.disabled = newMessages.disabled = allMessages.disabled = state.busy || Boolean(state.reveal)
   const canComplete = Boolean(state.unread > 0 || state.cursor || [...rows.values()].some(hasUnclaimedGift))
   all.disabled = state.busy || Boolean(state.reveal) || !canComplete
@@ -302,11 +341,11 @@ function showInboxGiftReceipts(context: InboxContext, receipts: ReadonlyMap<stri
   state.reveal = createPaintRewardReveal(rewards, () => {
     state.reveal?.remove()
     state.reveal = undefined
-    filters.hidden = list.hidden = frame.footer.hidden = false
+    filters.hidden = list.hidden = frame.footer.hidden = retry.hidden = status.hidden = false
     updateInboxControls(context)
     retry.focus()
   })
-  filters.hidden = list.hidden = frame.footer.hidden = true
+  filters.hidden = list.hidden = frame.footer.hidden = retry.hidden = status.hidden = true
   frame.body.append(state.reveal)
   state.reveal.querySelector('button')?.focus()
   updateInboxControls(context)
@@ -477,7 +516,6 @@ function showInboxChallenge(context: InboxContext, message: InboxMessage, event:
   }
   const reveal = createInboxChallengeReveal(event, {
     ...(access.openChallenge ? { race: () => { void raceInboxChallenge(context, message.id, event.revision, signal) } } : {}),
-    back: dismiss,
   }, signal)
   state.reveal = reveal.element
   state.dismissChallenge = dismiss

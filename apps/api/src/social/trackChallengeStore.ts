@@ -12,7 +12,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
-import { challengeFriend, requireAcceptedFriend } from './friendService.js'
+import { challengeFriend, earnedAvatar, requireAcceptedFriend } from './friendService.js'
 import { cosmosPublicContentSafety, creatorSafetyKey } from '../moderation/publicContentSafety.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { assertWinningChallengeReply, prepareTrackChallenge } from './trackChallengeContent.js'
@@ -27,6 +27,7 @@ type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: str
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
 type ChallengePayload = { readonly content: string; readonly reaction?: RaceReaction | undefined }
 type ChallengeReply = ChallengePayload & { readonly id: string }
+type ChallengeDelivery = ChallengePayload & { readonly previousTargetTime?: number }
 
 function messageId(sourceId: string, createdAt: number): string {
   return `${String(createdAt).padStart(13, '0')}:${digest(JSON.stringify(['track-challenge', sourceId]))}`
@@ -125,16 +126,21 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
   const source = decodeContent(original.payload, MAX_TRACK_BYTES)
   if (digest(source) !== original.event.revision) throw new Error('Track challenge content is corrupted.')
   assertWinningChallengeReply(source, content, original.event.targetTime)
-  await deliverTrackChallenge(config, sender, original.owner, reply, now)
+  await deliverTrackChallenge(config, sender, original.owner, { content, reaction, previousTargetTime: original.event.targetTime }, now)
 }
 
-async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengePayload, now: number): Promise<void> {
-  const { content, reaction } = payload
+async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengeDelivery, now: number): Promise<void> {
+  const { content, reaction, previousTargetTime } = payload
   const senderName = await registeredPlayerName(config, sender)
   if (!senderName) throw new HttpError(HTTP_STATUS.conflict, 'Choose your registered player name first.')
   if (!recipient || recipient === sender) throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable for challenges.')
   await checkDelivery(config, sender, recipient)
   const prepared = await prepareTrackChallenge(sender, senderName, content)
+  const senderAvatar = await earnedAvatar(config, sender)
+  const event = decodeTrackChallengeEvent({ ...prepared.event, ...(senderAvatar ? { senderAvatar } : {}),
+    ...(reaction === undefined ? {} : { reaction }),
+    ...(previousTargetTime === undefined ? {} : { previousTargetTime }) })
+  if (!event) throw new Error('Invalid challenge delivery metadata.')
   const sourceId = digest(JSON.stringify([sender, recipient, prepared.event.revision, Math.floor(now / DAY)]))
   const receipt = await commitWithQuota<Receipt>(config, { id: `challenge-sent:${sourceId}`, userId: sender,
     kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }, 'send', now)
@@ -144,7 +150,7 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   const expiresAt = createdAt + INBOX_RETENTION_MS
   const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: recipient,
     kind: 'track-challenge', owner: sender, sourceId, createdAt, expiresAt,
-    ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared, event: { ...prepared.event, ...(reaction === undefined ? {} : { reaction }) } }
+    ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared, event }
   ensureDocumentFits(record)
   await checkDelivery(config, sender, recipient)
   await requireAcceptedFriend(config, sender, recipient, now)
