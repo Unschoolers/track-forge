@@ -10,7 +10,7 @@ import { createCupVerificationRecovery } from './cupVerificationRecovery'
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
 type OperationsRequest = (route: 'operations/cup-verification' | 'operations/health' | 'incidents/list' | 'incidents/detail' | 'operations/metrics' | 'incidents/runtime' | 'incidents/tracking', body: Record<string, unknown>) => Promise<unknown>
 
-export function createOperationsPanel(request: Request, isCurrent: () => boolean, operationsRequest: OperationsRequest, filters?: IncidentFilters) {
+export function createOperationsPanel(request: Request, isCurrent: () => boolean, operationsRequest: OperationsRequest, filters?: IncidentFilters, onChecked?: () => void) {
   const panel = element('div', 'admin-operations-page')
   const production = createProductionStatus()
   const apiRow = element('div')
@@ -30,7 +30,7 @@ export function createOperationsPanel(request: Request, isCurrent: () => boolean
     createServiceObservations(body => operationsRequest('operations/metrics', body), isCurrent),
     createCupVerificationRecovery(body => operationsRequest('operations/cup-verification', body), isCurrent))
   workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents,
-    body => operationsRequest('incidents/detail', body), { track: body => operationsRequest('incidents/tracking', body), filters }), checks)
+    body => operationsRequest('incidents/detail', body), { track: body => operationsRequest('incidents/tracking', body), filters, onChecked }), checks)
   panel.append(production.element, workspace, createRuntimeEvidence(body => operationsRequest('incidents/runtime', body), isCurrent), diagnostics)
   return panel
 }
