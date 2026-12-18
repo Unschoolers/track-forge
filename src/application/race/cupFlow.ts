@@ -3,7 +3,7 @@ import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import { activeWeeklyCup, sameWeeklyCup, WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
-import { cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupExtraReward, cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 import { compatibleWeeklyCupRevision, requireLegacyCupRace } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
@@ -36,13 +36,19 @@ interface CupPublicationRequest {
 
 type ReadyWeeklyMenu = Extract<NonNullable<AppSnapshot['weeklyCupMenu']>, { status: 'ready' }>
 const MENU_FRESH_MS = 30_000
+function sameMenuReward(previous: WeeklyCupConfiguration, next: WeeklyCupConfiguration): boolean {
+  const before = cupExtraReward(previous)
+  const after = cupExtraReward(next)
+  return before?.skinId === after?.skinId && before?.topRank === after?.topRank
+}
+
 function sameMenuPresentation(previous: AppSnapshot['weeklyCupMenu'], next: NonNullable<AppSnapshot['weeklyCupMenu']>): boolean {
   if (!previous || previous.week !== next.week || previous.status !== next.status) return false
   if (previous.status !== 'ready' || next.status !== 'ready') return true
   const before = previous.configuration.effectiveWindow ?? previous.configuration.snapshot
   const after = next.configuration.effectiveWindow ?? next.configuration.snapshot
   return previous.configuration.revision === next.configuration.revision &&
-    previous.configuration.displayTitle === next.configuration.displayTitle &&
+    previous.configuration.displayTitle === next.configuration.displayTitle && sameMenuReward(previous.configuration, next.configuration) &&
     before.startsAt === after.startsAt && before.endsAt === after.endsAt &&
     previous.courses === next.courses && previous.courseStatus === next.courseStatus && previous.rank === next.rank
 }
@@ -607,9 +613,10 @@ case 'cup-discard-publication': {
 
   private observeCupSwitch(configuration: WeeklyCupConfiguration, signal: AbortSignal): void {
     const menu = this.state.weeklyCupMenu
-    if (signal === this.menuRequest?.signal || menu?.status !== 'ready' ||
-        sameWeeklyCup(menu.configuration, configuration) || !activeWeeklyCup(configuration, Date.now())) return
-    this.resetMenuResources()
+    if (signal === this.menuRequest?.signal || menu?.status !== 'ready' || !activeWeeklyCup(configuration, Date.now())) return
+    const sameRevision = sameWeeklyCup(menu.configuration, configuration)
+    if (sameRevision && sameMenuReward(menu.configuration, configuration)) return
+    if (!sameRevision) this.resetMenuResources()
     void this.refreshWeeklyMenu(true, true, configuration)
   }
 
