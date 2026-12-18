@@ -1,3 +1,4 @@
+import { INBOX_RETENTION_MS } from '@/domain/progression/inbox'
 import { requireFixture } from '../fixtures/requireFixture'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import { CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE } from '@/domain/progression/trackChallenge'
@@ -809,4 +810,30 @@ it('loads the server-selected current Cup without a nominal week filter and pres
   transport.mockResolvedValueOnce(new Response(JSON.stringify(configuration)))
   await expect(client.currentWeeklyCupConfiguration()).resolves.toEqual(configuration)
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/weekly-cup', expect.objectContaining({ method: 'GET' }))
+})
+
+it('preserves a committed gift receipt when inventory refresh fails', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const gift = { key: 'a'.repeat(32), status: 'claimed', rewardKind: 'paint-can', color: 'red',
+    quantity: 1, issuedAt: 1, expiresAt: 1 + INBOX_RETENTION_MS, claimedAt: 2 }
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ gift })))
+  transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    await expect(client.claimGift(gift.key)).resolves.toEqual({ gift, inventoryRefreshFailed: true })
+    expect(client.needsRefresh()).toBe(true)
+    expect(log).toHaveBeenCalled()
+  } finally { log.mockRestore() }
+})
+
+it('returns the committed gift with a refreshed inventory on success', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const gift = { key: 'a'.repeat(32), status: 'claimed', rewardKind: 'paint-can', color: 'red',
+    quantity: 1, issuedAt: 1, expiresAt: 1 + INBOX_RETENTION_MS, claimedAt: 2 }
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ gift })))
+  await expect(client.claimGift(gift.key)).resolves.toEqual({ gift, inventoryRefreshFailed: false })
 })
