@@ -3,7 +3,7 @@ import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import { racerPortrait } from '@/presentation/racerArtwork'
 import { element } from '@/ui/dom'
 
-export function createRacerPortrait(name: string, picture?: ProfileAvatar): HTMLElement {
+export function createRacerPortrait(name: string, picture?: ProfileAvatar, artworkOverride?: string): HTMLElement {
   const initial = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? '?'
   const avatar = element('span', 'racer-portrait cup-leaderboard-avatar', initial)
   avatar.setAttribute('aria-hidden', 'true')
@@ -20,7 +20,7 @@ export function createRacerPortrait(name: string, picture?: ProfileAvatar): HTML
       avatar.textContent = initial
     }, { once: true })
     avatar.replaceChildren(image)
-    image.src = src
+    image.src = artworkOverride ?? src
   }
   return avatar
 }

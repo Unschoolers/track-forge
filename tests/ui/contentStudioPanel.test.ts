@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, it, vi } from 'vitest'
+import { bundledStudioSkins, type StudioContent, type StudioKind, type StudioRecord } from '@/domain/contentStudio/catalog'
+import { createContentStudioPanel } from '@/ui/admin/contentStudio/studioPanel'
+
+const mocks = vi.hoisted(() => ({ options: undefined as undefined | { onOpen: (record: StudioRecord) => void; onImport: (content: StudioContent) => void; onNew: (kind: StudioKind) => void }, import: vi.fn(), copy: vi.fn(), update: vi.fn(), dispose: vi.fn() }))
+vi.mock('@/ui/admin/contentStudio/studioLibrary', () => ({
+  createStudioLibrary: (options: typeof mocks.options) => { mocks.options = options; return Object.assign(document.createElement('section'), { refresh: vi.fn(async () => {}), suspend: vi.fn(), resume: vi.fn() }) },
+  createStudioThumbnail: vi.fn(async () => undefined),
+}))
+vi.mock('@/ui/admin/contentStudio/artworkImport', () => ({ importStudioArtwork: mocks.import }))
+vi.mock('@/ui/admin/contentStudio/vehiclePreview', () => ({ createStudioVehiclePreview: () => Object.assign(document.createElement('div'), { update: mocks.update, dispose: mocks.dispose }), copyBundledVehicleArtwork: mocks.copy }))
+vi.mock('@/ui/admin/contentStudio/collectiblePreview', () => ({ createStudioCollectiblePreview: () => document.createElement('div') }))
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII='
+const image = { type: 'upload' as const, dataUrl: png, width: 2, height: 1 }
+const record = (content: StudioContent): StudioRecord => ({ content, revision: 'a'.repeat(64), state: 'draft', updatedAt: 1 })
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const click = (root: HTMLElement, action: string) => root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
+const control = (root: HTMLElement, text: string) => [...root.querySelectorAll('label')].find(node => node.textContent?.startsWith(text))?.querySelector<HTMLInputElement>('input')
+const status = (root: HTMLElement) => root.querySelector('.studio-editor [role=status]')?.textContent
+const uploaded = (): StudioContent => ({ id: 'blue:test', kind: 'vehicle-skin', car: 'blue', label: 'Test', rarity: 'Common', artwork: image })
+beforeEach(() => { vi.clearAllMocks(); mocks.options = undefined })
+
+it('opens a bundled skin with inherited lights and saves its unchanged identity', async () => {
+  const skin = bundledStudioSkins()[0]; if (!skin) throw new Error('Missing skin')
+  const request = vi.fn(async () => ({ record: record(skin) }))
+  const root = createContentStudioPanel(request); mocks.options?.onImport(skin)
+  expect(control(root, 'Headlight 1 X')?.value).not.toBe('')
+  expect(root.querySelector<HTMLInputElement>('input[type=file]')?.disabled).toBe(true)
+  click(root, 'studio-save'); await tick()
+  expect(request).toHaveBeenCalledWith({ action: 'save', content: skin }, 'content-studio')
+  click(root, 'studio-publish')
+  expect(root.textContent).toContain('a'.repeat(64))
+  root.dispose()
+})
+it('blocks save while importing and preserves old image and error when import fails', async () => {
+  let reject!: (reason: Error) => void
+  mocks.import.mockReturnValue(new Promise((_resolve, fail) => { reject = fail }))
+  const request = vi.fn(async () => ({ record: record(uploaded()) }))
+  const root = createContentStudioPanel(request); mocks.options?.onOpen(record(uploaded()))
+  const upload = root.querySelector<HTMLInputElement>('input[type=file]'); if (!upload) throw new Error('Missing upload')
+  Object.defineProperty(upload, 'files', { configurable: true, value: [new File(['bad'], 'bad.png', { type: 'image/png' })] })
+  upload.dispatchEvent(new Event('change'))
+  expect(root.querySelector<HTMLButtonElement>('[data-action=studio-save]')?.disabled).toBe(true)
+  expect(root.querySelector<HTMLButtonElement>('[data-action=studio-publish]')?.disabled).toBe(true)
+  click(root, 'studio-save'); expect(request).not.toHaveBeenCalled()
+  reject(new Error('Invalid image')); await tick()
+  expect(status(root)).toBe('Invalid image')
+  click(root, 'studio-keep-artwork'); click(root, 'studio-save'); await tick()
+  expect(request).toHaveBeenCalledWith({ action: 'save', content: uploaded() }, 'content-studio')
+  root.dispose()
+})
+it('duplicates bundled artwork under a new identity and guards unsaved edits', async () => {
+  mocks.copy.mockResolvedValue(image)
+  const root = createContentStudioPanel(vi.fn(async () => ({}))); mocks.options?.onImport(bundledStudioSkins()[0] as StudioContent)
+  click(root, 'studio-duplicate'); await tick()
+  expect(control(root, 'ID (automatic')?.disabled).toBe(false)
+  expect(control(root, 'ID (automatic')?.value).toContain('copy')
+  click(root, 'studio-back')
+  expect(root.querySelector('[role=alert]')?.textContent).toContain('Discard unsaved changes')
+  click(root, 'studio-keep-editing'); expect(root.querySelector<HTMLElement>('.studio-editor')?.hidden).toBe(false)
+  click(root, 'studio-back'); click(root, 'studio-discard')
+  expect(root.querySelector<HTMLElement>('.studio-editor')?.hidden).toBe(true)
+  root.dispose()
+})
+it('retains the vehicle preview on edits and invalidates publication', () => {
+  const root = createContentStudioPanel(vi.fn(async () => ({}))); mocks.options?.onOpen(record(uploaded()))
+  const preview = root.querySelector('.studio-preview')?.firstElementChild
+  const name = control(root, 'Name'); if (!name) throw new Error('Missing name'); name.value = 'Renamed'; name.dispatchEvent(new Event('input'))
+  expect(root.querySelector('.studio-preview')?.firstElementChild).toBe(preview)
+  expect(mocks.update).toHaveBeenCalled()
+  expect(root.querySelector<HTMLButtonElement>('[data-action=studio-publish]')?.disabled).toBe(true)
+  root.dispose()
+})
+it('reports invalid drafts without submitting', async () => {
+  const request = vi.fn(async () => ({})); const root = createContentStudioPanel(request)
+  mocks.options?.onNew('avatar'); const name = control(root, 'Name'); if (!name) throw new Error('Missing name'); name.value = 'Test'; name.dispatchEvent(new Event('input')); click(root, 'studio-save'); await tick()
+  expect(status(root)).toMatch(/Choose artwork/); expect(request).not.toHaveBeenCalled()
+  root.dispose()
+})
+
+it('publishes only the explicitly confirmed revision', async () => {
+  const skin = bundledStudioSkins()[0]; if (!skin) throw new Error('Missing skin')
+  const current = record(skin)
+  const request = vi.fn(async () => ({ record: { ...current, state: 'published', publishedAt: 2 } }))
+  const root = createContentStudioPanel(request); mocks.options?.onOpen(current)
+  click(root, 'studio-publish')
+  expect(request).not.toHaveBeenCalled()
+  click(root, 'studio-confirm-publish'); await tick()
+  expect(request).toHaveBeenCalledWith({ action: 'publish', id: skin.id, revision: current.revision }, 'content-studio')
+  root.dispose()
+})

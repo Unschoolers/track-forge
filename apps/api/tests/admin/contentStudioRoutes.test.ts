@@ -1,0 +1,51 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
+import { adminContentStudioHandler } from '../../src/admin/contentStudioRoutes.js'
+import { listStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
+import { HttpError } from '../../src/http/http.js'
+vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('../../src/admin/adminIdentity.js', async original => ({ ...(await original<typeof import('../../src/admin/adminIdentity.js')>()), authorizeModerator: vi.fn() }))
+vi.mock('../../src/admin/contentStudioStore.js', () => ({ listStudio: vi.fn(), readStudio: vi.fn(), saveStudio: vi.fn(), publishStudio: vi.fn() }))
+const context = { error: vi.fn() } as unknown as InvocationContext
+const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) => ({ method, headers: new Headers({ origin }), query: new URLSearchParams(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
+afterEach(() => vi.clearAllMocks())
+it('requires the exact origin and owner authorization before accessing records', async () => {
+  expect(await adminContentStudioHandler(request('GET', {}, 'https://evil.example'), context)).toMatchObject({ status: 403 })
+  expect(authorizeModerator).not.toHaveBeenCalled()
+  vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Forbidden'))
+  expect(await adminContentStudioHandler(request('GET'), context)).toMatchObject({ status: 403 })
+  expect(listStudio).not.toHaveBeenCalled()
+})
+it('dispatches only supported actions and list summaries', async () => {
+  vi.mocked(listStudio).mockResolvedValueOnce({ items: [] })
+  expect(await adminContentStudioHandler(request('GET'), context)).toMatchObject({ status: 200, jsonBody: { items: [] } })
+  expect(await adminContentStudioHandler(request('POST', { action: 'invalid' }), context)).toMatchObject({ status: 400 })
+  expect(saveStudio).not.toHaveBeenCalled()
+  vi.mocked(readStudio).mockRejectedValueOnce(new HttpError(400, 'Invalid revision'))
+  expect(await adminContentStudioHandler(request('POST', { action: 'read', id: 'x', revision: 'bad' }), context)).toMatchObject({ status: 400 })
+})
+it('rejects extra action fields before touching storage', async () => {
+  expect(await adminContentStudioHandler(request('POST', { action: 'read', id: 'x', revision: 'x', unexpected: true }), context)).toMatchObject({ status: 400 })
+  expect(readStudio).not.toHaveBeenCalled()
+})
+
+it('rejects invalid cursors and forwards valid continuation tokens', async () => {
+  const bad = request('GET')
+  bad.query.append('cursor', 'x'.repeat(8193))
+  expect(await adminContentStudioHandler(bad, context)).toMatchObject({ status: 400 })
+  expect(listStudio).not.toHaveBeenCalled()
+  const good = request('GET')
+  good.query.append('cursor', 'opaque-token')
+  vi.mocked(listStudio).mockResolvedValueOnce({ items: [], nextCursor: 'next' })
+  expect(await adminContentStudioHandler(good, context)).toMatchObject({ status: 200, jsonBody: { items: [], nextCursor: 'next' } })
+  expect(listStudio).toHaveBeenCalledWith('opaque-token')
+})
+it('bounds searches and forwards normalized terms and cursors', async () => {
+  const bad = request('GET'); bad.query.set('search', 'x'.repeat(81))
+  expect(await adminContentStudioHandler(bad, context)).toMatchObject({ status: 400 })
+  const good = request('GET'); good.query.set('search', '  VINTAGE '); good.query.set('cursor', 'next')
+  vi.mocked(listStudio).mockResolvedValueOnce({ items: [] })
+  expect(await adminContentStudioHandler(good, context)).toMatchObject({ status: 200 })
+  expect(listStudio).toHaveBeenCalledWith('next', 'vintage')
+})

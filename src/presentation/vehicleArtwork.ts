@@ -1,6 +1,6 @@
 import { CAR_SPECS } from '@/domain/config'
 import type { CarId, Vector2 } from '@/domain/model'
-import { VINTAGE_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { getVehicleBitmap, SEASONAL_VEHICLE_ART, vehicleBitmapBounds } from './vehicleBitmapArt'
 
 /** Purely cosmetic size shared by real races and the setup flyover. */
@@ -33,6 +33,19 @@ export interface VehicleArtwork {
   /** Maintains the existing shadow projection proportions, not wheel physics. */
   readonly wheelbase: number
   readonly layers: readonly VehiclePaintLayer[]
+}
+
+export type VehicleLightAnchors = Pick<VehicleArtwork, 'headlights' | 'taillights'>
+
+// Approximate lamp centers measured from the source bitmaps, in body coordinates.
+const SKIN_LIGHT_ANCHORS: Record<VehicleSkinId, VehicleLightAnchors> = {
+  [VINTAGE_SKIN_ID]: { headlights: [{ x: 22.5, y: -7.1 }, { x: 22.5, y: 7.1 }], taillights: [{ x: -22.3, y: -4.9 }, { x: -22.3, y: 4.9 }] },
+  [MONSTER_TRUCK_SKIN_ID]: { headlights: [{ x: 20.9, y: -5.8 }, { x: 20.9, y: 5.8 }], taillights: [{ x: -20.3, y: -5.8 }, { x: -20.3, y: 5.8 }] },
+}
+
+export function resolveVehicleLightAnchors(car: CarId, skin?: VehicleSkinId, override?: VehicleLightAnchors): VehicleLightAnchors {
+  if (skin && VEHICLE_SKINS[skin]?.car !== car) return getVehicleArtwork(car)
+  return override ?? (skin ? SKIN_LIGHT_ANCHORS[skin] : undefined) ?? getVehicleArtwork(car)
 }
 
 function poly(...values: number[]): readonly Vector2[] {
@@ -231,13 +244,14 @@ export function drawVehicleArtworkOnCanvas(
   car: CarId,
   braking = false,
   skinOrVintage: VehicleSkinId | boolean = false,
+  preview?: { bitmap: HTMLImageElement; bounds: ReturnType<typeof vehicleBitmapBounds>; lights: VehicleLightAnchors },
 ): void {
   const art = getVehicleArtwork(car)
   const requested = skinOrVintage === true ? VINTAGE_SKIN_ID : skinOrVintage || undefined
   const skin = requested && VEHICLE_SKINS[requested].car === car ? SEASONAL_VEHICLE_ART[requested] : undefined
-  const bitmap = skin ? skin.bitmap() : getVehicleBitmap(car)
+  const bitmap = preview?.bitmap ?? (skin ? skin.bitmap() : getVehicleBitmap(car))
   if (bitmap) {
-    drawVehicleBitmap(ctx, bitmap, { bounds: skin?.bounds() ?? vehicleBitmapBounds(car), art, braking })
+    drawVehicleBitmap(ctx, bitmap, { bounds: preview?.bounds ?? skin?.bounds() ?? vehicleBitmapBounds(car), art: { ...art, ...resolveVehicleLightAnchors(car, skin ? requested : undefined, preview?.lights) }, braking })
     return
   }
   drawVehicleLayers(ctx, car, art.layers)

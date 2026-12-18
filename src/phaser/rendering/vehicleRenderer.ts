@@ -7,9 +7,10 @@ import { projectSunShadow, projectSunShadowOntoTerrain } from '@/phaser/renderin
 import type { RoadPath } from '@/domain/track/pathBuilder'
 export { isVehicleAboveStructures } from '@/domain/race/trackContext'
 import type { GhostPose } from '@/application/race/ghostReplay'
-import { getVehicleArtwork, vehiclePaintColor, VEHICLE_VISUAL_SCALE, type VehicleArtwork } from '@/presentation/vehicleArtwork'
+import { getVehicleArtwork, resolveVehicleLightAnchors, vehiclePaintColor, VEHICLE_VISUAL_SCALE, type VehicleArtwork, type VehicleLightAnchors } from '@/presentation/vehicleArtwork'
 
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { VehicleBodyPainter } from './vehicleSpriteRenderer'
 
 export type VehicleGeometry = VehicleArtwork
@@ -83,8 +84,10 @@ export function transformVehicleLights(
   pose: Vector2 & { readonly angle: number },
   braking: boolean,
   scale: Vector2 = { x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE },
+  skinOrOptions?: VehicleSkinId | { skin?: VehicleSkinId | undefined; override?: VehicleLightAnchors | undefined },
 ): VehicleLightTransform {
-  const geometry = getVehicleGeometry(car)
+  const options = typeof skinOrOptions === 'string' ? { skin: skinOrOptions } : skinOrOptions
+  const geometry = resolveVehicleLightAnchors(car, options?.skin, options?.override)
   return {
     headlights: [
       transform(geometry.headlights[0], pose, scale),
@@ -183,6 +186,7 @@ export function renderVehicles(
   vehicles: readonly RaceVehicle[],
   path: RoadPath,
   painter?: VehicleBodyPainter,
+  playerSkin?: VehicleSkinId,
 ): void {
   for (const vehicle of vehicles) {
     const { x: scaleX, y: scaleY } = vehicleScaleOnPath(vehicle, path)
@@ -197,7 +201,7 @@ export function renderVehicles(
     if (!painted) drawVehicleBody(graphics, vehicle.car, vehicle.braking, 1)
     else {
       graphics.fillStyle(0xff3038, 1)
-      for (const lamp of getVehicleGeometry(vehicle.car).taillights) graphics.fillCircle(lamp.x, lamp.y, 2.1)
+      for (const lamp of resolveVehicleLightAnchors(vehicle.car, vehicle.player ? playerSkin : undefined).taillights) graphics.fillCircle(lamp.x, lamp.y, 2.1)
     }
     graphics.restore()
   }

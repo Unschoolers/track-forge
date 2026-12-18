@@ -25,6 +25,7 @@ import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { restoreRememberedAdminSession } from './adminSessionRestore'
 import { createFeatureLabPanel } from './featureLabPanel'
+import { createContentStudioPanel, type ContentStudioPanelElement } from './contentStudio/studioPanel'
 import { createLiveOverview } from './liveOverview'
 import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
@@ -80,6 +81,7 @@ const destinations = [
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
   { id: 'lab', label: 'Feature Lab', action: 'admin-feature-lab' },
+  { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
 ] as const
@@ -168,6 +170,7 @@ function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn
 let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
+let contentStudioPanel: ContentStudioPanelElement | undefined
 let overviewPanel: HTMLElement | undefined
 let overviewLoadedAt = 0
 let busy = false
@@ -216,6 +219,7 @@ function activePanel(): HTMLElement | undefined {
   if (tab === 'overview') return overviewView()
   if (tab === 'cups') return cupPanel?.element
   if (tab === 'announcements') return announcementPanel?.element
+  if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }
   if (tab === 'lab') return seasonalEvents ? panelCache.get('lab', () => createFeatureLabPanel(seasonalEvents ?? [])) : undefined
   return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
 }
@@ -265,6 +269,8 @@ function resetDashboard(message: string): void {
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
+  contentStudioPanel?.dispose()
+  contentStudioPanel = undefined
   marketPanel = undefined
   panelCache.clear()
   decisionFeedback.clear()
@@ -367,6 +373,7 @@ async function openCupStudio(view: 'schedule' | 'create' | 'drafts', week?: numb
 async function switchTab(next: typeof tab): Promise<void> {
   if (authBusy || !authenticated) return
   if (next === tab) { places.stop(); layout.content.scrollTop = 0; return }
+  if (tab === 'content') contentStudioPanel?.suspend()
   places.leave(tab)
   outcome.replaceChildren()
   account.open = false
@@ -385,6 +392,7 @@ async function switchTab(next: typeof tab): Promise<void> {
     announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
   }
   render()
+  if (tab === 'content') contentStudioPanel?.resume()
   enterAdminWorkspace(list)
   const ready = !isTool(tab) && tab !== 'races' ? refreshTab() : undefined
   places.restore(tab, list)
@@ -398,11 +406,15 @@ function refreshTab(explicitRefresh = false): Promise<void> {
     mountTool(tab)
     return Promise.resolve()
   }
+  if (tab === 'content') return refreshContentStudio(explicitRefresh)
   if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
   if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
   if (tab === 'overview') return refreshHome(explicitRefresh)
   if (tab !== 'lab') return loadQueue()
   return refreshLab(explicitRefresh)
+}
+function refreshContentStudio(explicit: boolean): Promise<void> {
+  return explicit ? contentStudioPanel?.refresh() ?? Promise.resolve() : Promise.resolve()
 }
 async function refreshHome(explicit = false) {
   if (explicit || Date.now() - overviewLoadedAt >= 60_000) {
@@ -541,6 +553,8 @@ async function startDashboard(): Promise<void> {
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
+  contentStudioPanel?.dispose()
+  contentStudioPanel = undefined
   marketPanel = undefined
   panelCache.clear()
   decisionFeedback.clear()

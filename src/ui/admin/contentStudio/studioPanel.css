@@ -1,0 +1,32 @@
+.studio-panel, .studio-editor, .studio-list, .studio-imports { display: grid; gap: 0.75rem; min-width: 0; }
+.studio-panel .admin-category { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.studio-panel .tf-menu-action { min-height: 44px; }
+.studio-field { display: grid; gap: 0.25rem; min-width: 0; }
+.studio-field input, .studio-field select { min-height: 44px; min-width: 0; width: 100%; }
+.studio-editor details { display: grid; gap: 0.5rem; }
+.studio-editor summary { min-height: 44px; cursor: pointer; }
+.studio-confirm { display: grid; gap: 0.5rem; }
+.studio-confirm[hidden] { display: none; }
+.studio-panel .admin-category [aria-pressed='true'] { outline: 2px solid #9edbff; }
+.studio-editor { border-top: 1px solid rgba(255, 255, 255, 0.25); padding-top: 1rem; }
+.studio-editor details > div { display: grid; gap: 0.5rem; }
+.studio-editor details > div[hidden] { display: none; }
+.studio-field input[type='checkbox'] { width: 1.5rem; min-height: 1.5rem; }
+.studio-editor[hidden], .studio-panel [hidden] { display: none; }
+.studio-preview { min-width: 0; }
+.studio-editor-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem; background: #182432; z-index: 1; }
+.studio-editor-actions > button { flex: 1 1 10rem; }
+@media (min-width: 64rem) {
+  .studio-editor { grid-template-columns: minmax(0, 1fr) minmax(18rem, 1fr); align-items: start; }
+  .studio-preview { grid-column: 1 / -1; }
+  .studio-editor-actions, .studio-confirm { grid-column: 1 / -1; }
+}
+.studio-editor-title { margin: 0; font-size: 1.1rem; }
+.studio-editor-actions { display: block; }
+.studio-editor-action-row { display: flex; gap: 0.5rem; }
+.studio-editor-action-row > button { flex: 1 1 0; min-width: 0; }
+.studio-editor-actions .admin-status { margin: 0 0 0.25rem; }
+.studio-editor-actions .admin-status:empty { display: none; }
+.studio-field input:not([type='checkbox']):not([type='file']), .studio-field select { color: #f3f8ff; background: #1c3040; border: 1px solid #637b8d; border-radius: 0.5rem; padding: 0.5rem; }
+.studio-preview:empty { display: none; }
+.studio-editor > [data-action='studio-back'] { justify-self: start; }

@@ -1,0 +1,20 @@
+.studio-vehicle-preview { display: grid; gap: .65rem; min-width: 0; }
+.studio-vehicle-preview__canvas { width: 100%; aspect-ratio: 16 / 9; background: #182432; border-radius: .75rem; }
+.studio-vehicle-preview__controls { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.studio-vehicle-preview__controls label { display: flex; gap: .4rem; align-items: center; }
+.studio-vehicle-preview__status { margin: 0; font-size: .85rem; }
+.studio-vehicle-preview__track { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .75rem; }
+.studio-vehicle-preview__track canvas { display: block; width: 100%; height: 100%; }
+.studio-vehicle-preview__track[hidden], .studio-vehicle-preview__canvas[hidden] { display: none; }
+.studio-vehicle-preview__stage { position: relative; min-width: 0; }
+.studio-vehicle-preview__overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.studio-vehicle-preview__overlay[hidden] { display: none; }
+.studio-vehicle-preview__controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+.studio-vehicle-preview__modes, .studio-vehicle-preview__actions { display: flex; gap: .35rem; width: 100%; }
+.studio-vehicle-preview__modes > *, .studio-vehicle-preview__actions > * { flex: 1 1 0; min-width: 0; }
+.studio-vehicle-preview__controls label { width: 100%; }
+.studio-vehicle-preview__controls label input { flex: 1; min-width: 0; }
+.studio-vehicle-preview__instructions { margin: 0; font-size: .8rem; }
+.studio-vehicle-preview__actions > [hidden] { display: none; }
+#app .admin .studio-vehicle-preview__modes > .tf-menu-action[aria-pressed='true'] { border-color: var(--garage-accent, #83ddff); box-shadow: inset 0 -3px 0 var(--garage-accent, #83ddff); color: var(--garage-accent, #83ddff); }
+.studio-vehicle-preview__status:empty { display: none; }

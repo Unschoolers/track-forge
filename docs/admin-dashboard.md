@@ -111,3 +111,8 @@ Home and Cup Studio both read the owner Cup calendar. Swipe or use the arrows to
 Expanding Tracks & rewards loads bundled outlines locally. For published custom courses, the read-only `course-previews` action on `POST /admin/cup-drafts` checks the calendar horizon and published revision, then returns names, IDs and bounded outlines. Deploy the API with the admin site. Home badges reflect review counts, pending verifications, missing publication or observed failures. Incident evidence can be incomplete and does not establish whether a reward was delivered.
 
 Hold a navigation button for shortcuts or open Quick actions in More. The five recent players, scroll positions, expanded weeks and filters live in memory for the current owner session. Undo restores a cleared marketplace search. Schedule, moderation and publication actions keep their separate safeguards.
+
+
+## Content Studio (owner-only)
+
+Import existing bundled skins or author cosmetic artwork with Normal and Advanced controls, bounded PNG/WebP validation, an optional local resize/compress step, shared game-render previews and immutable owner catalog revisions. Catalog publication does not release an item, replace bundled game assets or grant it to players. See [Content Studio MVP](content-studio.md) for the scope, verification and release boundary.
