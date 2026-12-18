@@ -3,6 +3,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
+import { podiumOutfit } from '@/domain/progression/outfits'
 import type { AdminCupCalendar } from '@/domain/race/adminCupCalendar'
 import { createCupCalendarPanel } from '@/ui/admin/cupCalendarPanel'
 
@@ -225,4 +226,28 @@ it('marks unpublished forecasts without exposing automatic initialization, renam
   next.querySelector<HTMLButtonElement>('[data-action="admin-cup-calendar-draft"]')?.click()
   expect(select).toHaveBeenCalledWith(new Date((week + 7) * 86400000).toISOString().slice(0, 10))
   expect(mutate).not.toHaveBeenCalled()
+})
+
+it('edits a scheduled prize only after confirmation and preserves the revision', async () => {
+  const initial = calendar()
+  const next = requireFixture(initial.slots[1])
+  const snapshot = { ...next.configuration.snapshot, car: 'green' as const, reward: 'green:world-cup-racer', podiumReward: podiumOutfit('green'), extraReward: undefined }
+  const configuration = { ...next.configuration, source: 'published' as const, snapshot }
+  const mutate = vi.fn()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  try {
+    const panel = createCupCalendarPanel(async () => ({ ...initial, slots: initial.slots.map((slot, index) =>
+      index === 1 ? { ...slot, configuration, admission: 'open' as const, rewardEditAvailable: true } : slot) }), () => true, vi.fn(), mutate)
+    await panel.refresh()
+    const skin = requireFixture(panel.element.querySelector<HTMLSelectElement>('[aria-label="Optional extra vehicle skin"]'))
+    const save = requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-reward"]'))
+    expect(save.disabled).toBe(true)
+    skin.value = 'green:monster-truck'
+    skin.dispatchEvent(new Event('change'))
+    save.click()
+    expect(mutate).not.toHaveBeenCalled()
+    save.click()
+    expect(mutate).toHaveBeenCalledWith({ action: 'edit-podium-reward', week: snapshot.week, revision: configuration.revision,
+      expectedReward: null, reward: { skinId: 'green:monster-truck', topRank: 3 }, confirmed: true })
+  } finally { confirm.mockRestore() }
 })

@@ -12,6 +12,7 @@ import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { newCupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import { planEarlyCupAdvance } from '../../../../src/domain/race/cupEarlyAdvance.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
+import { podiumOutfit } from '../../../../src/domain/progression/outfits.js'
 import { awardOutfit } from '../../../../src/domain/progression/racerCards.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
 import { partitionedNaturalWeekAt } from '../../src/cups/cupPartitionCalendar.js'
@@ -469,4 +470,20 @@ it('uses the existing placement reward rules under the dedicated owner fence', a
   expect(awards.get(ref.userId)).toMatchObject({ week: next, rank: 2, entrants: 4 })
   expect(standingsQueries).not.toHaveBeenCalled()
   expect(changeProgress).not.toHaveBeenCalled()
+})
+
+it('settles the amended dedicated Cup skin without changing its certified revision', async () => {
+  const next = FIRST_PARTITIONED_CUP_WEEK
+  const snapshot = { ...weeklyCup(next), car: 'green' as const, scoring: VERIFIED_CUP_SCORING, extraReward: undefined, reward: 'green:world-cup-racer', podiumReward: podiumOutfit('green') }
+  const revision = cupSnapshotRevision(snapshot)
+  const configuration = { schemaVersion: 1 as const, source: 'published' as const, snapshot, revision,
+    rewardOverride: { skinId: 'green:monster-truck' as const, topRank: 3 as const } }
+  vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration, frozenTimes: [100, 200, 300, 400], timeMs: 100 })
+  await settlePodium(config, '111', next, 'normal', snapshot.endsAt + 300000)
+  expect(grants.has('111:green:monster-truck')).toBe(true)
+  expect(awards.get('111')).toMatchObject({ cupRevision: revision })
+  vi.mocked(readPartitionedPlacement).mockResolvedValue({ configuration: { ...configuration, rewardOverride: null },
+    frozenTimes: [100, 200, 300, 400], timeMs: 200 })
+  await settlePodium(config, '222', next, 'normal', snapshot.endsAt + 300000)
+  expect(grants.has('222:green:monster-truck')).toBe(false)
 })

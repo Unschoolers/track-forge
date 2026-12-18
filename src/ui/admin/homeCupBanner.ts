@@ -1,6 +1,6 @@
 import { loadRoutes, type PreviewRequest } from './homeCoursePreviews'
 import type { AdminCupCalendar, AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
-import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { cupDisplayTitle, cupExtraReward } from '@/domain/race/weeklyCupConfiguration'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -42,7 +42,7 @@ function rewardPreview(slot: AdminCupCalendarSlot) {
   image.alt = ''
   image.src = racerArtwork(car, 'Legendary')
   image.loading = 'lazy'
-  const reward = slot.configuration.snapshot.extraReward
+  const reward = cupExtraReward(slot.configuration)
   const label = reward ? `Legendary cards · Top 3 · ${VEHICLE_SKINS[reward.skinId].label} · Top ${reward.topRank}` : 'Legendary cards · Top 3'
   row.append(image, element('span', '', label))
   return row

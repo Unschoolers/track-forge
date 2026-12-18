@@ -3,7 +3,7 @@ import { FIRST_PARTITIONED_CUP_START } from './cupPartitionCalendar.js'
 import { usesCupPartition } from './cupStorageLocation.js'
 import { readPartitionedPlacement, reconcilePartitionedCompletions } from './cupPartitionRewards.js'
 import { cupOwnerRewardFence } from './cupOwnerInventory.js'
-import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { cupExtraReward, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readOrderedCupAttempt } from './cupOrderedAttemptStore.js'
 import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { rewardStep } from '../progression/rewardFailure.js'
@@ -133,7 +133,7 @@ async function settlePartitionedPodium(config: ApiConfig, ref: { userId: string;
   if (!placement) return null
   const { configuration, frozenTimes, timeMs } = placement
   const { entrants, faster } = frozenCupCounts(frozenTimes, timeMs)
-  const reward = placementRewardForCup(configuration.snapshot, faster + 1, entrants)
+  const reward = placementRewardForCup({ ...configuration.snapshot, extraReward: cupExtraReward(configuration) }, faster + 1, entrants)
   await grantPodiumProgress(config, ref.userId, configuration, reward)
   return reward.cardOutfitId
 }

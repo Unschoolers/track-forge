@@ -1,4 +1,4 @@
-import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeCupSnapshot, isVerifiedCup, validCupDisplayTitle, validCupRewardOverride, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupSnapshotRevision, cupWeekPartition, type HistoricalCupManifest } from './historicalCupManifest.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
@@ -20,7 +20,10 @@ export function decodeStoredCupManifest(row: StoredManifest | undefined, week: n
       !['open', 'locked', 'closed'].includes(row.admission) || !row._etag || row.revision !== cupSnapshotRevision(snapshot))
     throw new Error('Invalid stored Cup manifest.')
   if (row.displayTitle !== undefined && !validCupDisplayTitle(row.displayTitle)) throw new Error('Invalid stored Cup display title.')
-  return { ...row, snapshot }
+  const override = row.rewardOverride
+  if (override !== undefined && !validCupRewardOverride(override, snapshot.car)) throw new Error('Invalid stored Cup reward override.')
+  const rewardOverride = override === undefined || override === null ? override : { skinId: override.skinId, topRank: override.topRank }
+  return { ...row, snapshot, ...(rewardOverride === undefined ? {} : { rewardOverride }) }
 }
 
 export function openManifest(value: CupSnapshot, certified = false): CupManifest {

@@ -14,6 +14,8 @@ import { adminPublicationReadiness, mutateCupPublication } from './adminCupPubli
 import { privatePracticeCourse } from './adminCupPublicationPreview.js'
 import { editCupDraftMetadata } from './adminCupDraftMetadata.js'
 import { adminCupCoursePreviews } from './adminCupCoursePreviews.js'
+import { editScheduledCupReward } from '../../cups/cupPartitionSchedule.js'
+import { cupExtraReward } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupTrackCatalog } from './adminCupTrackCatalog.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
 
@@ -31,6 +33,10 @@ export async function canPrepareActiveReplacement(config: ApiConfig, draft: unkn
 
 async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin: string, context: InvocationContext) {
   const body = await readBody(request, MAX_CUP_DRAFT_BYTES + 4096)
+  if (body.action === 'edit-podium-reward') {
+    const manifest = await editScheduledCupReward(config, body)
+    return response(HTTP_STATUS.ok, { week: manifest.snapshot.week, revision: manifest.revision, reward: cupExtraReward(manifest) ?? null }, origin)
+  }
   if (body.action === 'course-previews')
     return response(HTTP_STATUS.ok, await adminCupCoursePreviews(config, body, Date.now()), origin)
   if (body.action === 'track-list' || body.action === 'track-select')

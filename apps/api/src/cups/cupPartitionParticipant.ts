@@ -52,7 +52,8 @@ export async function partitionSelection(repository: CupRepository, gate: Observ
     cupConflict('Cup selection changed or closed.')
   return { schemaVersion: 1, source: 'published', revision: manifest.revision, snapshot: manifest.snapshot,
     effectiveWindow: gate.document.effectiveWindow, calendarAdjusted: true,
-    ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) }
+    ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }),
+    ...(manifest.rewardOverride === undefined ? {} : { rewardOverride: manifest.rewardOverride }) }
 }
 
 export async function readParticipant(repository: CupRepository, ref: OrderedAttemptRef, token: string) {

@@ -3,7 +3,7 @@ import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import { activeWeeklyCup, sameWeeklyCup, WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
-import { cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupExtraReward, cupSnapshotRevisionPayload, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 import { compatibleWeeklyCupRevision, requireLegacyCupRace } from '@/application/race/weeklyCupCompatibility'
 import { decodeWeeklySubmissionGhosts, type WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
@@ -41,7 +41,10 @@ function sameMenuPresentation(previous: AppSnapshot['weeklyCupMenu'], next: NonN
   if (previous.status !== 'ready' || next.status !== 'ready') return true
   const before = previous.configuration.effectiveWindow ?? previous.configuration.snapshot
   const after = next.configuration.effectiveWindow ?? next.configuration.snapshot
-  return previous.configuration.revision === next.configuration.revision &&
+  const previousReward = cupExtraReward(previous.configuration)
+  const nextReward = cupExtraReward(next.configuration)
+  return previousReward?.skinId === nextReward?.skinId && previousReward?.topRank === nextReward?.topRank &&
+    previous.configuration.revision === next.configuration.revision &&
     previous.configuration.displayTitle === next.configuration.displayTitle &&
     before.startsAt === after.startsAt && before.endsAt === after.endsAt &&
     previous.courses === next.courses && previous.courseStatus === next.courseStatus && previous.rank === next.rank

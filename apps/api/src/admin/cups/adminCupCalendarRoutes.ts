@@ -12,7 +12,11 @@ import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { HttpError, response } from '../../http/http.js'
 import { cupCalendarReleasePolicy, cupPublicationReleasePolicy, cupShiftedAdvanceReleasePolicy } from '../../cups/cupPublicationRelease.js'
+import type { CupManifest } from '../../cups/cupManifestRecord.js'
 import { readCupManifest } from '../../cups/weeklyCupManifestStore.js'
+import { VEHICLE_SKINS } from '../../../../../src/domain/progression/vehicleSkins.js'
+import { createCupRepository } from '../../cups/cupPartitionRepository.js'
+import { readPartitionedCupGate, scheduledCupRewardEditable } from '../../cups/cupPartitionSchedule.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { naturalPartitionedWindow, projectedPartitionedWindow } from '../../cups/cupPartitionCalendar.js'
 import { activeCupWeek, isAdvancedSelection, readCalendarAdjustments, withEffectiveCupWindow } from '../../cups/cupEffectiveSchedule.js'
@@ -29,12 +33,17 @@ async function verifiedStatus(config: ApiConfig, week: number, revision: string)
     closure: frozen !== undefined ? 'frozen' : identity ? 'finalizing' : 'open' }
 }
 
+function publishedCalendarConfiguration(config: ApiConfig, manifest: CupManifest) {
+  return withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
+    revision: manifest.revision, snapshot: manifest.snapshot,
+    ...(manifest.rewardOverride === undefined ? {} : { rewardOverride: manifest.rewardOverride }),
+    ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
+}
+
 async function calendarSlot(config: ApiConfig, week: number, current: number, adjustments: readonly CupCalendarAdjustment[]): Promise<AdminCupCalendarSlot> {
   const manifest = await readCupManifest(config, week)
   if (manifest) {
-    const configuration = await withEffectiveCupWindow(config, { schemaVersion: CUP_SNAPSHOT_VERSION, source: 'published',
-      revision: manifest.revision, snapshot: manifest.snapshot,
-      ...(manifest.displayTitle === undefined ? {} : { displayTitle: manifest.displayTitle }) })
+    const configuration = await publishedCalendarConfiguration(config, manifest)
     const activeLocked = week === current && (usesCupPartition(week) || await isAdvancedSelection(config, week))
     const admission = activeLocked && manifest.admission === 'open' ? 'locked' : manifest.admission
     const verification = isVerifiedCup(manifest.snapshot) ? await verifiedStatus(config, week, manifest.revision) : undefined
@@ -69,13 +78,25 @@ function canReschedule(slot: AdminCupCalendarSlot, previous: AdminCupCalendarSlo
     start !== undefined && start > now + 300_000
 }
 
+async function rewardEditable(config: ApiConfig, slot: AdminCupCalendarSlot, now: number): Promise<boolean> {
+  const { snapshot, revision, source } = slot.configuration
+  if (source !== 'published' || slot.admission !== 'open' || !usesCupPartition(snapshot.week) ||
+      !Object.values(VEHICLE_SKINS).some(skin => skin.car === snapshot.car)) return false
+  const gate = await readPartitionedCupGate(createCupRepository(config, snapshot.week), snapshot.week)
+  return !!gate && gate.document.revision === revision && scheduledCupRewardEditable(gate.document.effectiveWindow, gate.document.state, now)
+}
+
 export async function readAdminCupCalendar(config: ApiConfig, now: number): Promise<AdminCupCalendar> {
   const currentWeek = await activeCupWeek(config, now)
   if (!isWeeklyCupId(currentWeek)) throw new HttpError(HTTP_STATUS.notFound, 'Weekly Cup calendar unavailable.')
   const adjustments = usesCupPartition(currentWeek) ? [] : await readCalendarAdjustments(config)
   const selected = await Promise.all(Array.from({ length: ADMIN_CUP_CALENDAR_WEEKS }, (_, index) =>
     calendarSlot(config, currentWeek + index * 7, currentWeek, adjustments)))
-  const slots = selected.map((slot, index) => canReschedule(slot, selected[index - 1], now, index) ? { ...slot, rescheduleAvailable: true } : slot)
+  const slots = await Promise.all(selected.map(async (slot, index) => ({
+    ...slot,
+    ...(canReschedule(slot, selected[index - 1], now, index) ? { rescheduleAvailable: true } : {}),
+    ...(index > 0 && await rewardEditable(config, slot, now) ? { rewardEditAvailable: true } : {}),
+  })))
   const active = slots[0]
   const endEditAvailable = usesCupPartition(currentWeek) ? canEditDedicatedEnd(active, slots[1], now) :
     Boolean(!usesCupPartition(currentWeek + 7) && active?.configuration.effectiveWindow && active.admission !== 'legacy' &&
