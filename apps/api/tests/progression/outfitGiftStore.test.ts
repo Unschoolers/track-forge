@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
-import { createProgress, publicProgress, equipOutfit } from '../../src/progression/progress.js'
+import { createProgress, publicProgress, equipOutfit, equipProfileAvatar } from '../../src/progression/progress.js'
 import { selectCupAvatar } from '../../src/cups/cupLeaderboardAvatars.js'
 import { readProgress } from '../../src/progression/repository.js'
 import { issueOutfitGift, claimOutfitGift } from '../../src/progression/outfitGiftStore.js'
@@ -64,7 +64,10 @@ it('grants cosmetic ownership and presentation metadata, never Cup rank, quest c
   expect(publicProgress(equipped).racerCards).toBeUndefined()
   expect(equipped.weeklyCupXp).toBeUndefined()
   expect(equipped.seasonalProgress).toBeUndefined()
-  expect(selectCupAvatar(equipped)).toEqual({ car: 'blue', rarity: 'Legendary' })
+  expect(selectCupAvatar(equipped)).toBeUndefined()
+  const profiled = equipProfileAvatar(equipped, { avatarId: reward.outfitId })
+  expect(selectCupAvatar(profiled)).toEqual({ car: 'blue', rarity: 'Legendary' })
+  expect(profiled.equippedOutfits).toEqual(equipped.equippedOutfits)
 })
 
 it('keeps a legacy podium entitlement and refuses duplicate gifted ownership', async () => {

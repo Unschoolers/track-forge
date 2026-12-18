@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
