@@ -99,7 +99,9 @@ export function createIncidentCheck(reference: string, request: DetailRequest, c
     try {
       const result = playerRecord(await request({ action: 'check', reference }))
       if (result?.schemaVersion !== 1 || playerRecord(result.tracking)?.checked !== true) throw new Error('Invalid check response.')
-      if (current()) onChecked()
+      // The owner may leave this panel while the durable write is in flight.
+      // The outer refresh callback checks session identity and local panel lifetime.
+      onChecked()
     } catch {
       if (current()) {
         status.textContent = 'Could not mark as checked. Refresh observations before retrying.'
