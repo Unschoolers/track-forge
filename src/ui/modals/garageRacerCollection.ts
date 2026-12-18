@@ -186,7 +186,7 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
     const reveal = createMenuAction(`Reveal new card · ${model.unopened.length}`, 'garage-reveal-racer', () => actions.inspectCard(next, reveal), 'primary')
     panel.append(reveal)
   }
-  panel.append(createCardCollection(model))
+  panel.append(createCardCollection(model, actions))
   // A historical entitlement may not have a dated card receipt. Never fabricate one.
   if (!model.groups.has(model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
   appendOtherOutfits(panel, model, actions)
