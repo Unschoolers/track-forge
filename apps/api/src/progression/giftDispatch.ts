@@ -11,7 +11,7 @@ import { decodePaintGiftRequest, validatePaintGift, type PaintGiftRecord, type S
 import { issueVehicleGift, claimVehicleGift, revokeVehicleGift } from './vehicleGiftStore.js'
 import { issueOutfitGift, claimOutfitGift, revokeOutfitGift } from './outfitGiftStore.js'
 import { issuePaintGift, claimPaintGift, revokePaintGift } from './paintGiftStore.js'
-import { issueReactionGift, claimReactionGift, revokeReactionGift, validateReactionGift, type ReactionGiftRecord } from './reactionGiftStore.js'
+import { issueReactionGift, claimReactionGift, revokeReactionGift, decodeReactionGiftRequest, validateReactionGift, type ReactionGiftRecord } from './reactionGiftStore.js'
 
 export type GiftRecord = VehicleGiftRecord | OutfitGiftRecord | ReactionGiftRecord | PaintGiftRecord
 export type StoredGiftRecord = GiftRecord & { readonly _etag: string }
@@ -58,8 +58,10 @@ export async function issueGift(config: ApiConfig, userId: string, raw: unknown,
     case 'vehicle-skin':
       decodeVehicleGiftRequest(fields)
       return issueVehicleGift(config, userId, fields, now, ownerMessage)
-    case 'reaction':
-      return issueReactionGift(config, userId, fields, now, ownerMessage)
+    case 'reaction': {
+      const request = decodeReactionGiftRequest(fields)
+      return issueReactionGift(config, userId, request, now, ownerMessage)
+    }
     case 'racer-card':
     case 'avatar': {
       const request = decodeOutfitGiftRequest({ ...fields, rewardKind })
