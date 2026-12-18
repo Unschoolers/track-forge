@@ -1,6 +1,7 @@
 import { normalizeDisplayName } from '../track/trackCreator.js'
 import { isCarId, type CarId } from '../carId.js'
 import { RACER_CARD_RARITIES, type RacerCardRarity } from './racerCards.js'
+import { isPlayerReference } from './playerReference.js'
 
 export const MAX_FRIENDS = 100
 export const FRIEND_REQUEST_MS = 30 * 86_400_000
@@ -13,6 +14,7 @@ export interface Friend {
   readonly state: FriendState
   readonly lastActiveDay?: number
   readonly avatar?: FriendAvatar
+  readonly playerReference?: string
 }
 export interface FriendRequestEvent { readonly kind: 'friend-request'; readonly sender: string; readonly relationshipId: string }
 export function relationshipId(value: unknown): value is string {
@@ -36,15 +38,21 @@ export function decodeFriendRequest(value: unknown): FriendRequestEvent | null {
   return object(value) && value.kind === 'friend-request' && name(value.sender) && relationshipId(value.relationshipId)
     ? { kind: 'friend-request', sender: value.sender, relationshipId: value.relationshipId } : null
 }
+function validPlayerReference(value: unknown, state: FriendState): boolean {
+  return value === undefined || (state === 'accepted' && isPlayerReference(value))
+}
 export function decodeFriend(value: unknown): Friend | null {
   if (!object(value) || !relationshipId(value.id) || !name(value.name)) return null
   const state = value.state
   if (state !== 'accepted' && state !== 'incoming' && state !== 'outgoing') return null
   const picture = avatar(value.avatar)
   const day = value.lastActiveDay
+  const reference = value.playerReference
+  if (!validPlayerReference(reference, state)) return null
   if (value.avatar !== undefined && (!picture || state !== 'accepted')) return null
   if (day !== undefined && (state !== 'accepted' || typeof day !== 'number' || !Number.isSafeInteger(day) || day < 0)) return null
-  return { id: value.id, name: value.name, state, ...(picture ? { avatar: picture } : {}), ...(typeof day === 'number' ? { lastActiveDay: day } : {}) }
+  return { id: value.id, name: value.name, state, ...(picture ? { avatar: picture } : {}),
+    ...(typeof day === 'number' ? { lastActiveDay: day } : {}), ...(typeof reference === 'string' ? { playerReference: reference } : {}) }
 }
 export function decodeFriends(value: unknown): readonly Friend[] | null {
   if (!object(value) || !Array.isArray(value.items) || value.items.length > MAX_FRIENDS) return null
