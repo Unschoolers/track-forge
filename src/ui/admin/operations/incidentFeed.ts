@@ -132,7 +132,7 @@ function incidentRow(row: ReturnType<typeof decodeGroup>, actions: IncidentActio
     element('p', '', 'Next step: compare the operation and observation time with production logs before retrying or changing rewards.'))
   if (row.fingerprint) details.append(element('p', 'admin-muted', `Stack fingerprint: ${row.fingerprint.slice(0, 12)}`))
   if (request && row.reference) attachIncidentDetail(details, row.reference, request, { operation: row.operation, code: row.code, observed: row.observed, estimated: row.estimated, firstSeen: row.firstSeen, lastSeen: row.lastSeen, stage: row.stage, reason: row.reason, fingerprint: row.fingerprint }, current)
-  if (tracking && row.reference) attachIncidentTracking(details, row.reference, tracking, current)
+  if (tracking && row.reference) attachIncidentTracking(details, row.reference, tracking, current, onChecked)
   if (row.checked) item.append(element('p', 'admin-muted', 'Checked'))
   else if (tracking && row.reference && reviewAvailable) item.append(createIncidentCheck(row.reference, tracking, current, onChecked, refresh))
   item.append(details)
