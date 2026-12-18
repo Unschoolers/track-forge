@@ -17,7 +17,7 @@ export function reactionGarageActions(controller: Pick<UiControllerPort, 'snapsh
     const progress = account?.progress?.driverProgress
     const totalXp = progress?.totalXp ?? 0
     const legacyReactionLevel = progress?.legacyReactionLevel ?? 0
-    return { totalXp, legacyReactionLevel, equipped: equippedReactions(controller.snapshot().preferences.reactionLoadout, account?.userId, progress),
+    return { totalXp, legacyReactionLevel, giftedReactionIds: progress?.giftedReactionIds ?? [], equipped: equippedReactions(controller.snapshot().preferences.reactionLoadout, account?.userId, progress),
       canEdit: Boolean(account && progress) }
   }
   return { read, save(ids) {

@@ -27,7 +27,7 @@ export interface CosmeticGiftAdapter<Request extends GiftRequest, Receipt extend
 }
 
 /** Cosmetic adapters can only mutate ownership/presentation fields, never XP or race results. */
-export type GiftPatch = { readonly op: 'set'; readonly path: '/vintageSkin' | '/monsterTruckSkin' | '/ownedOutfits' | '/giftedAvatarRewards'; readonly value: unknown }
+export type GiftPatch = { readonly op: 'set'; readonly path: '/vintageSkin' | '/monsterTruckSkin' | '/ownedOutfits' | '/giftedAvatarRewards' | '/driverProgress'; readonly value: unknown }
 
 async function requirePlayer(config: ApiConfig, userId: string) {
   const current = await readProgress(config, userId)

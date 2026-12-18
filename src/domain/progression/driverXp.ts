@@ -1,3 +1,4 @@
+import { isCareerReactionId, type CareerReaction } from './careerReactions.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
 /** Compiled road centerline length for one lap or stage, not total race distance. */
@@ -78,6 +79,7 @@ export const MAX_DRIVER_MASTERY_COURSES = 4096
 export interface DriverProgressSnapshot {
   readonly totalXp: number
   readonly claimedLevels?: readonly number[]
+  readonly giftedReactionIds?: readonly CareerReaction[]
   /** Highest reaction milestone reached before the XP curve changed. */
   readonly legacyReactionLevel?: number
   readonly mastery: Readonly<Record<string, TrackMastery>>
@@ -129,6 +131,8 @@ function validLegacyReactionLevel(value: unknown, totalXp: number): value is num
 export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | undefined {
   if (!object(value) || typeof value.totalXp !== 'number' || !Number.isSafeInteger(value.totalXp) ||
       value.totalXp < 0 || !object(value.mastery)) return undefined
+  const gifted = value.giftedReactionIds
+  if (gifted !== undefined && (!Array.isArray(gifted) || !gifted.every(isCareerReactionId) || new Set(gifted).size !== gifted.length)) return undefined
   const claimed = value.claimedLevels
   const legacyReactionLevel = value.legacyReactionLevel
   if (!validLegacyReactionLevel(legacyReactionLevel, value.totalXp)) return undefined
@@ -143,7 +147,7 @@ export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | u
     if (!validDriverCourse(course) || !validTrackMastery(progress)) return undefined
     mastery[course] = progress
   }
-  return { totalXp: value.totalXp, mastery, ...(claimed === undefined ? {} : { claimedLevels: claimed }),
+  return { totalXp: value.totalXp, mastery, ...(gifted === undefined ? {} : { giftedReactionIds: gifted }), ...(claimed === undefined ? {} : { claimedLevels: claimed }),
     ...(legacyReactionLevel === undefined ? {} : { legacyReactionLevel }) }
 }
 
