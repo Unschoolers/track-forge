@@ -4,6 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
 import { validWeeklyCupXpReceipts } from '../cups/weeklyCupXp.js';
 import { decodeDriverProgress, DRIVER_REWARD_POLICY } from '../../../../src/domain/progression/driverXp.js';
+import { decodeAvatarRewards } from '../../../../src/domain/progression/seasonalQuest.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../../src/domain/progression/paintTransaction.js';
@@ -47,6 +48,7 @@ function validateStoredCollections(resource: StoredProgress): void {
     const cards = decodeRacerCardAwards(resource.racerCards);
     if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
   }
+  if (resource.giftedAvatarRewards !== undefined && !decodeAvatarRewards(resource.giftedAvatarRewards, resource.ownedOutfits)) throw new Error('Invalid gifted avatar collection.');
   if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
   if (resource.weeklyCupXp !== undefined && !validWeeklyCupXpReceipts(resource.weeklyCupXp)) throw new Error('Invalid Cup XP receipts.');
 }
@@ -322,6 +324,7 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(next.weeklyCupXp === undefined ? {} : { weeklyCupXp: next.weeklyCupXp }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
+    ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
     ...(next.liveEventProgress === undefined ? {} : { liveEventProgress: next.liveEventProgress }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(next.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: next.monsterTruckSkin }),
