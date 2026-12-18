@@ -47,6 +47,26 @@ describe('inbox challenge reveal', () => {
     } finally { reveal.dispose() }
   })
 
+  it('settles the same reaction into the verified reply margin without spoiling it early', () => {
+    vi.useFakeTimers()
+    const reveal = createInboxChallengeReveal({ ...challenge, previousTargetTime: 85.382, reaction: 'taunt' },
+      { race: vi.fn(), back: vi.fn() }, new AbortController().signal)
+    try {
+      expect(reveal.element.textContent).not.toContain('1.000')
+      vi.advanceTimersToNextTimer()
+      const reaction = reveal.element.querySelector('.race-reaction')
+      expect(reaction).not.toBeNull()
+      expect(reveal.element.textContent).not.toContain('1.000')
+      expect(reveal.element.textContent).not.toContain(challenge.trackName)
+      vi.runAllTimers()
+      expect(reveal.element.querySelector('.race-reaction')).toBe(reaction)
+      expect(reveal.element.querySelector('.inbox-challenge-gap')?.textContent).toBe('1.000s')
+      expect(reveal.element.textContent).toContain('Racer One beat you by')
+      expect(reveal.element.textContent).toContain('01:25.382')
+      expect(reveal.element.textContent).toContain('01:24.382')
+    } finally { reveal.dispose() }
+  })
+
   it('skips the animation and cancels pending transitions on abort', () => {
     vi.useFakeTimers()
     const abort = new AbortController()

@@ -33,7 +33,8 @@ describe('inbox typed events', () => {
     const list = vi.fn(async () => ({ items: [old, message], unread: 1 }))
     const modal = createInboxModal({ list, read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
     const select = (filter: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-filter-${filter}"]`)
-    await vi.waitFor(() => expect(select('new')?.textContent).toBe('Unread & gifts · 1 unread'))
+    await vi.waitFor(() => expect(select('new')?.textContent).toBe('Unread & gifts · 1'))
+    expect(select('new')?.getAttribute('aria-label')).toBe('Unread & gifts, 1 unread')
     expect(select('new')?.getAttribute('aria-pressed')).toBe('true')
     expect(modal.element.textContent).not.toContain('Old news')
     select('all')?.click()
@@ -55,6 +56,23 @@ describe('inbox typed events', () => {
     expect(modal.element.querySelector('.inbox-row')?.getAttribute('data-unread')).toBe('true')
     expect(list).toHaveBeenNthCalledWith(2, old.id, expect.any(AbortSignal))
     modal.dispose()
+  })
+
+  it('refreshes from the header and presents the unread count only in the filter', async () => {
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [message], unread: 1 })
+      .mockResolvedValueOnce({ items: [{ ...message, readAt: now }], unread: 0 })
+    const modal = createInboxModal({ list, read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const refresh = () => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-refresh"]')
+    try {
+      await vi.waitFor(() => expect(refresh()?.disabled).toBe(false))
+      expect(refresh()?.getAttribute('aria-label')).toBe('Refresh inbox')
+      expect(modal.element.querySelector('[data-action="inbox-filter-new"]')?.getAttribute('aria-label')).toBe('Unread & gifts, 1 unread')
+      expect(modal.element.querySelector('.inbox-status')?.textContent).toBe('')
+      refresh()?.click()
+      await vi.waitFor(() => expect(modal.element.textContent).toContain('all caught up'))
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally { modal.dispose() }
   })
 
   it('loads the next retained page without dropping or duplicating earlier messages', async () => {
@@ -99,7 +117,7 @@ describe('inbox typed events', () => {
     const changed = vi.fn()
     const modal = createInboxModal({ list, read, navigate, changed, current: () => true }, vi.fn())
     await vi.waitFor(() => expect(modal.element.textContent).toContain('2 paint cans'))
-    const action = [...modal.element.querySelectorAll('button')].find(button => button.textContent === 'Open Garage')
+    const action = modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-open-${message.id}"]`)
     expect(action).toBeDefined()
     action?.click()
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ kind: 'view-garage' }))
@@ -127,6 +145,8 @@ describe('inbox typed events', () => {
       expect(row.textContent).toContain('Racer One')
       expect(row.textContent).not.toContain('City Harbor')
       expect(row.textContent).not.toContain('Try to beat my score!')
+      expect(row.textContent).not.toContain('84.382')
+      expect(row.outerHTML).not.toContain('b'.repeat(64))
       expect(row.querySelector('.race-reaction')).toBeNull()
       action(`inbox-open-${challenge.id}`)?.click()
       await vi.waitFor(() => expect(modal.element.querySelector('.inbox-challenge-reveal')?.getAttribute('data-phase')).toBe('opening'))
@@ -175,7 +195,7 @@ describe('inbox typed events', () => {
       const report = () => modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-report-${challenge.id}"]`)
       await vi.waitFor(() => expect(report()?.disabled).toBe(false))
       const safety = requireFixture(report()?.closest('details'))
-      expect(safety.querySelector('summary')?.textContent).toBe('Safety options')
+      expect(safety.querySelector('summary')?.getAttribute('aria-label')).toBe('Message options')
       safety.open = true
       const reason = requireFixture(safety.querySelector('select'))
       reason.value = 'spam'
@@ -184,6 +204,34 @@ describe('inbox typed events', () => {
       await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-block-${challenge.id}"]`)?.disabled).toBe(false))
       modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-block-${challenge.id}"]`)?.click()
       await vi.waitFor(() => expect(blockChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal)))
+      expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
+    } finally { modal.dispose() }
+  })
+
+  it('offers one primary challenge tap and keeps read and safety actions in a disclosure', async () => {
+    const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision: 'b'.repeat(64), targetTime: 84.382 } }
+    const read = vi.fn(async () => undefined)
+    const modal = createInboxModal({ list: async () => ({ items: [challenge], unread: 1 }), read,
+      reportChallenge: vi.fn(), blockChallenge: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    try {
+      await vi.waitFor(() => expect(modal.element.querySelector('.inbox-row')).not.toBeNull())
+      const row = requireFixture(modal.element.querySelector('.inbox-row'))
+      const primary = requireFixture(row.querySelector<HTMLButtonElement>(`[data-action="inbox-open-${challenge.id}"]`))
+      const disclosure = requireFixture(row.querySelector('details'))
+      expect(primary.tagName).toBe('BUTTON')
+      expect(primary.querySelector('button, a, summary, select')).toBeNull()
+      expect([...row.querySelectorAll('button, a, summary, select')].filter(node => !disclosure.contains(node))).toEqual([primary])
+      expect(disclosure.open).toBe(false)
+      expect(disclosure.querySelector(`[data-action="inbox-read-${challenge.id}"]`)).not.toBeNull()
+      expect(disclosure.querySelector(`[data-action="inbox-report-${challenge.id}"]`)).not.toBeNull()
+      expect(disclosure.querySelector(`[data-action="inbox-block-${challenge.id}"]`)).not.toBeNull()
+      expect(row.textContent).not.toContain('City Harbor')
+      expect(row.querySelector('.inbox-unread')).toBeNull()
+      expect(modal.element.querySelector('[data-action="inbox-refresh"]')).not.toBeNull()
+      expect(modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-read-all"]')?.disabled).toBe(false)
+      disclosure.open = true
+      disclosure.querySelector<HTMLButtonElement>(`[data-action="inbox-read-${challenge.id}"]`)?.click()
+      await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal)))
       expect(modal.element.querySelector('.inbox-challenge-reveal')).toBeNull()
     } finally { modal.dispose() }
   })
@@ -303,7 +351,7 @@ describe('inbox typed events', () => {
       expect(inboxAction(event)).toEqual({ kind: 'view-quests' })
       expect(modal.element.querySelector('.inbox-event-objective')?.textContent).toBe('Win 3 races')
       expect(modal.element.querySelector('.inbox-event-reward')?.textContent).toContain('Reward · 1 can · Red · Super rare · Gold paint')
-      const action = [...modal.element.querySelectorAll('button')].find(button => button.textContent === 'View event')
+      const action = modal.element.querySelector<HTMLButtonElement>(`[data-action="inbox-open-${challenge.id}"]`)
       action?.click()
       await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ kind: 'view-quests' }))
       expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
@@ -349,7 +397,8 @@ describe('inbox typed events', () => {
     const modal = createInboxModal({ list, claim, read, changed, navigate: vi.fn(), current: () => true }, vi.fn())
     const all = modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-read-all"]')
     await vi.waitFor(() => expect(all?.disabled).toBe(false))
-    expect(modal.element.textContent).toContain('Unclaimed gifts')
+    expect(all?.textContent).toBe('Read & claim all')
+    expect(modal.element.querySelector('.inbox-status')?.textContent).toBe('Unclaimed gifts')
     expect(modal.element.querySelector('.inbox-gift .reward-status-amount')?.textContent).toBe('+100')
     expect(modal.element.querySelector('.inbox-gift [data-reward-state="claimable"]')).not.toBeNull()
     all?.click()

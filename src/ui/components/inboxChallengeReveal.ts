@@ -6,14 +6,54 @@ import { createRaceReaction } from './raceReaction'
 type ChallengeEvent = Extract<InboxEvent, { kind: 'track-challenge' }>
 type RevealActions = { race?: () => void; back: () => void }
 
-const ENVELOPE_OPEN_MS = 350
+const ENVELOPE_OPEN_MS = 500
 const REACTION_REVEAL_MS = 1650
+const REACTION_SETTLE_MS = 380
+
+function createReactionFrame(id: NonNullable<ChallengeEvent['reaction']>): HTMLElement {
+  const frame = createUiSurface('div', 'inbox-challenge-reaction', 'artwork')
+  frame.append(createRaceReaction(id))
+  return frame
+}
+
+function createChallengeScore(event: ChallengeEvent): HTMLElement {
+  const score = createUiSurface('div', 'inbox-challenge-score', 'dense')
+  const previous = event.previousTargetTime
+  const time = element('p', 'inbox-challenge-time')
+  time.append(element('span', 'inbox-score-label', 'Target'), element('strong', undefined, formatRaceTime(event.targetTime)))
+  if (previous !== undefined) {
+    score.dataset.reply = 'true'
+    const margin = Math.round((previous - event.targetTime) * 1000) / 1000
+    const gap = element('p', 'inbox-challenge-gap')
+    gap.append(element('strong', undefined, margin.toFixed(3)), element('span', undefined, 's'))
+    const comparison = element('div', 'inbox-challenge-comparison')
+    const old = element('p', 'inbox-challenge-time')
+    old.append(element('span', 'inbox-score-label', 'Your time'), element('strong', undefined, formatRaceTime(previous)))
+    comparison.append(old, time)
+    score.append(gap, element('h3', 'inbox-challenge-track', event.trackName), comparison)
+  } else {
+    score.append(time, element('h3', 'inbox-challenge-track', event.trackName))
+  }
+  return score
+}
+
+function settleReaction(frame: HTMLElement, previous: DOMRect): void {
+  const next = frame.getBoundingClientRect()
+  if (!next.width || !previous.width || typeof frame.animate !== 'function') return
+  const dx = previous.x + previous.width / 2 - next.x - next.width / 2
+  const dy = previous.y + previous.height / 2 - next.y - next.height / 2
+  frame.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(${previous.width / next.width})` },
+    { transform: 'none' },
+  ], { duration: REACTION_SETTLE_MS, easing: 'cubic-bezier(.22,.75,.25,1)' })
+}
 
 export function createInboxChallengeReveal(event: ChallengeEvent, actions: RevealActions, signal: AbortSignal) {
   const root = createUiSurface('section', 'inbox-challenge-reveal', 'dense')
   const stage = createUiSurface('div', 'inbox-challenge-stage', 'artwork')
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+  let reactionFrame: HTMLElement | undefined
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
   function dispose() {
@@ -22,25 +62,32 @@ export function createInboxChallengeReveal(event: ChallengeEvent, actions: Revea
     signal.removeEventListener('abort', dispose)
   }
 
-  function details() {
+  function details(animate = false) {
     if (disposed || root.dataset.phase === 'details') return
     clearTimeout(timer)
+    const previous = animate && !reducedMotion ? reactionFrame?.getBoundingClientRect() : undefined
     root.dataset.phase = 'details'
     const restoreFocus = document.activeElement === skip
     const panel = createUiSurface('div', 'inbox-challenge-details', 'dense')
-    const heading = element('h2', 'inbox-challenge-sender', `${event.sender} challenged you!`)
+    const heading = element('h2', 'inbox-challenge-sender', event.previousTargetTime === undefined
+      ? `${event.sender} challenged you!` : `${event.sender} beat you by`)
     heading.tabIndex = -1
-    panel.append(
-      heading,
-      element('p', undefined, 'Try to beat my score!'),
-      element('h3', 'inbox-challenge-track', event.trackName),
-      element('p', 'inbox-challenge-time', `Target ${formatRaceTime(event.targetTime)}`),
-    )
+    const hero = createUiSurface('div', 'inbox-challenge-hero', 'dense')
+    if (event.reaction) {
+      reactionFrame ??= createReactionFrame(event.reaction)
+      hero.append(reactionFrame)
+    }
+    hero.append(heading, createChallengeScore(event))
+    panel.append(hero)
     const controls = createUiSurface('div', 'inbox-challenge-actions', 'dense')
     if (actions.race) controls.append(button('Race challenge', 'inbox-challenge-race', actions.race, 'button button-primary'))
     controls.append(button('Back', 'inbox-challenge-back', actions.back))
     panel.append(controls)
     root.replaceChildren(panel)
+    if (previous && reactionFrame) {
+      panel.dataset.settling = 'true'
+      settleReaction(reactionFrame, previous)
+    }
     if (restoreFocus) heading.focus()
   }
 
@@ -48,21 +95,18 @@ export function createInboxChallengeReveal(event: ChallengeEvent, actions: Revea
     if (disposed || root.dataset.phase !== 'opening') return
     if (!event.reaction) { details(); return }
     root.dataset.phase = 'reaction'
-    const frame = createUiSurface('div', 'inbox-challenge-reaction', 'artwork')
-    const icon = createRaceReaction(event.reaction)
-    if (reducedMotion) icon.style.animation = 'none'
-    frame.append(icon)
-    stage.replaceChildren(frame)
-    timer = setTimeout(details, REACTION_REVEAL_MS)
+    reactionFrame = createReactionFrame(event.reaction)
+    stage.replaceChildren(reactionFrame)
+    timer = setTimeout(() => details(true), REACTION_REVEAL_MS)
   }
 
   root.dataset.phase = 'opening'
   root.dataset.reducedMotion = String(reducedMotion)
   const envelope = createUiSurface('div', 'inbox-challenge-envelope', 'artwork')
   envelope.setAttribute('aria-hidden', 'true')
-  envelope.append(element('span', 'inbox-challenge-flap'))
+  envelope.append(element('span', 'inbox-challenge-letter'), element('span', 'inbox-challenge-flap'))
   stage.append(envelope)
-  const skip = button('Skip animation', 'inbox-challenge-skip', details)
+  const skip = button('Skip animation', 'inbox-challenge-skip', () => details())
   root.append(stage, skip)
   if (signal.aborted) dispose()
   else {

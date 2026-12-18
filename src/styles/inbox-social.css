@@ -13,93 +13,158 @@
 .friends-modal .inbox-status { margin: 0; }
 #app :is(.inbox-modal, .friends-modal) [hidden] { display: none; }
 
-.inbox-modal .modal-card { width: min(42rem, 100%); }
-.inbox-modal .modal-body { display: grid; align-content: start; gap: .65rem; min-height: 0; }
-.inbox-modal .modal-subtitle:empty { display: none; }
+#app .inbox-modal {
+  isolation: isolate;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #080d14 center / cover no-repeat;
+}
+#app .inbox-modal > .modal-card {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: rgb(12 19 28 / 20%);
+  box-shadow: none;
+}
+#app .inbox-modal > :where(.modal-card) > :is(.modal-header, .modal-body, .modal-footer) {
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+}
+#app .inbox-modal > :where(.modal-card) > .modal-header {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: clamp(.85rem, 3vw, 1.6rem) clamp(.85rem, 4vw, 2rem);
+}
+#app .inbox-modal .modal-title {
+  font: italic 800 clamp(1.9rem, 6vw, 3.5rem)/1 'Track Forge Title', system-ui, sans-serif;
+  letter-spacing: -.045em;
+}
+#app .inbox-modal .modal-header > .inbox-header-actions { display: flex; gap: .35rem; margin-inline-start: auto; flex: 0 0 auto; }
+
+#app .inbox-modal .inbox-icon-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+#app .inbox-modal > :where(.modal-card) > .modal-body {
+  display: grid;
+  align-content: start;
+  gap: .8rem;
+  min-height: 0;
+  padding: .65rem clamp(.85rem, 4vw, 2rem) 1rem;
+  overscroll-behavior-y: contain;
+}
+.inbox-modal .modal-subtitle:empty, .inbox-modal .inbox-status:empty { display: none; }
 .inbox-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(5rem, .7fr);
-  gap: .4rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem;
+  padding: .2rem;
+  border-radius: 999px;
   margin: 0;
 }
-.inbox-filters .setup-choice { min-width: 0; min-height: 48px; padding-inline: .7rem; }
-.inbox-modal .inbox-list { display: grid; align-content: start; gap: 0; min-width: 0; }
-.inbox-modal .inbox-row {
+.inbox-filters .setup-choice { min-width: 0; min-height: 44px; padding-inline: .4rem; }
+.inbox-modal .inbox-list { display: grid; align-content: start; gap: .5rem; min-width: 0; }
+#app .inbox-modal .inbox-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: .22rem .75rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .25rem;
   min-width: 0;
-  padding: .85rem .15rem;
-  border-bottom: 1px solid rgb(220 239 255 / 12%);
+  padding: .3rem 0;
+  border: 0;
+  border-bottom: 1px solid rgb(220 239 255 / 18%);
   background: transparent;
 }
-.inbox-modal .inbox-row[data-unread='true'] {
-  padding-inline-start: .7rem;
-  border-inline-start: 3px solid var(--menu-control-selection-border);
+#app .inbox-modal .inbox-row.inbox-challenge-sealed {
+  padding: .15rem .25rem .15rem .5rem;
+  border: 1px solid #a9c8de32;
+  border-radius: .9rem;
+  background: linear-gradient(120deg, #152432e8, #0e1824b5);
 }
-.inbox-modal .inbox-date {
-  color: var(--menu-muted);
-  font-size: .72rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.inbox-modal .inbox-title {
+#app .inbox-modal .inbox-row.inbox-challenge-sealed[data-unread='true'] { border-inline-start: 3px solid #ff925c; }
+#app .inbox-modal .inbox-challenge-open {
+  display: grid;
+  grid-template-columns: 4.7rem minmax(0, 1fr) .8rem;
+  align-items: center;
+  gap: clamp(.45rem, 2vw, .85rem);
   min-width: 0;
-  margin: 0;
-  font-size: .98rem;
-  line-height: 1.28;
+  min-height: 88px;
+  width: 100%;
+  padding: .45rem .2rem;
+  text-align: start;
+  color: var(--menu-ink);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+.inbox-challenge-copy { display: grid; gap: .2rem; min-width: 0; }
+.inbox-challenge-sender {
+  color: var(--menu-ink);
+  font: italic 750 clamp(1.18rem, 4.5vw, 1.5rem)/1.12 'Track Forge Title', system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
-.inbox-modal .inbox-unread {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.25rem;
-  margin-inline-start: .35rem;
-  padding-inline: .4rem;
-  border: 1px solid var(--menu-control-selection-border);
-  border-radius: 999px;
-  color: var(--menu-control-selection-border);
-  font-size: .65rem;
-  font-weight: 750;
+.inbox-challenge-kind, .inbox-modal .inbox-date {
+  color: var(--menu-muted);
+  font-size: .75rem;
+  line-height: 1.25;
+}
+.inbox-modal .inbox-date { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inbox-challenge-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .5rem; }
+.inbox-challenge-meta .inbox-date { opacity: .85; }
+.inbox-challenge-chevron { color: #ffab78; font-size: 1.65rem; line-height: 1; }
+.inbox-row[data-unread='true'] .inbox-challenge-kind::before {
+  content: '';
+  display: inline-block;
+  width: .45rem;
+  height: .45rem;
+  margin-inline-end: .35rem;
+  border-radius: 50%;
+  background: #ff925c;
   vertical-align: .08rem;
 }
-.inbox-modal .inbox-description {
-  grid-column: 1 / -1;
-  margin: .12rem 0 .2rem;
-  color: var(--menu-control-ink);
-  font-size: .84rem;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.inbox-modal .inbox-gift { grid-column: 1 / -1; margin: .15rem 0 .3rem; }
-.inbox-modal .inbox-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .4rem;
-  min-width: 0;
-  margin-block-start: .15rem;
-}
-.inbox-modal .inbox-actions > .button { width: auto; min-width: 44px; min-height: 44px; }
-.inbox-modal .inbox-actions summary { min-height: 44px; padding: .65rem .8rem; cursor: pointer; }
-.inbox-modal .inbox-actions details:not([open]) summary { font-size: .8rem; }
-.inbox-modal .inbox-actions details { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.inbox-modal .inbox-actions select { min-height: 44px; max-width: 100%; }
-.inbox-modal .inbox-actions .button-primary { min-width: min(9rem, 100%); }
-.inbox-modal .modal-footer {
+.inbox-challenge-options { position: relative; }
+.inbox-challenge-options summary { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; color: var(--menu-muted); border-radius: 50%; }
+.inbox-challenge-options summary:focus-visible { outline: 2px solid var(--menu-control-accent); }
+.inbox-challenge-options[open] { z-index: 2; }
+.inbox-challenge-options .inbox-challenge-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + .25rem);
+  width: min(14rem, 75vw);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: .5rem;
-  padding-block-end: max(1rem, env(safe-area-inset-bottom));
+  gap: .4rem;
+  padding: .6rem;
+  border: 1px solid #a9c8de55;
+  border-radius: .75rem;
+  background: #142231;
+  box-shadow: 0 8px 24px #0008;
 }
-.inbox-modal .modal-footer .button { width: auto; min-height: 48px; padding-inline: .85rem; }
-.inbox-modal [data-action='inbox-read-all'] { justify-self: stretch; }
-.inbox-modal [data-action='inbox-more'],
-.inbox-modal [data-action='inbox-refresh'] { min-width: 44px; }
-
+.inbox-challenge-menu .inbox-safety-actions { display: grid; gap: .4rem; min-width: 0; }
+.inbox-challenge-menu .name-input { min-width: 0; width: 100%; min-height: 44px; }
+#app .inbox-modal .inbox-row:not(.inbox-challenge-sealed) { grid-template-columns: minmax(0, 1fr); }
+.inbox-modal .inbox-title { min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.inbox-modal .inbox-description { grid-column: 1 / -1; margin: .2rem 0; color: var(--menu-control-ink); font-size: .85rem; line-height: 1.45; overflow-wrap: anywhere; }
+.inbox-modal .inbox-gift { grid-column: 1 / -1; }
+.inbox-modal .inbox-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.inbox-modal .inbox-actions > .button, .inbox-modal .inbox-actions select { width: auto; min-height: 44px; min-width: 44px; max-width: 100%; }
+#app .inbox-modal > :where(.modal-card) > .modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: .5rem;
+  padding: .5rem clamp(.85rem, 4vw, 2rem) .75rem;
+}
 /* Friends is a destination: its bounds are independent of asynchronous content.
    The static artwork is the optical source; only controls and the tabs use lenses. */
 #app .friends-modal {
@@ -141,7 +206,7 @@
   padding: 0;
   border-radius: 50%;
 }
-.friends-modal > :where(.modal-card) > .modal-body {
+#app .friends-modal > :where(.modal-card) > .modal-body {
   display: grid;
   align-content: start;
   gap: .65rem;
@@ -162,17 +227,16 @@
 #app .friends-modal .friends-avatar { display: grid; place-items: center; flex: 0 0 48px; width: 48px; height: 48px; overflow: hidden; border: 1px solid var(--menu-control-border); border-radius: 50%; background: #ffffff14; color: var(--menu-control-ink); font-size: 1.2rem; font-weight: 750; }
 .friends-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .friends-row-actions { flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
-.friends-modal .social-icon, .friends-modal .social-more-icon { width: 22px; height: 22px; }
+:is(.friends-modal, .inbox-modal) :is(.social-icon, .social-more-icon) { width: 22px; height: 22px; }
 .friends-secondary { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; margin-block-start: .35rem; }
 .friends-modal .friends-secondary .button { width: auto; min-height: 44px; }
+#app .inbox-modal .modal-footer .button { flex: 0 1 auto; width: auto; min-height: 44px; padding-inline: .85rem; }
 .friends-search .name-input { min-width: 0; width: 100%; }
-.friends-modal .modal-footer:empty { display: none; }
+#app .friends-modal .modal-footer:empty { display: none; }
 .friends-modal .inbox-status:empty, .friends-modal .modal-subtitle:empty { display: none; }
 @media (max-width: 420px) {
   .inbox-modal .modal-header, .friends-modal .modal-header { padding: .8rem .9rem .65rem; }
   .inbox-modal .modal-body, .friends-modal .modal-body { padding: .75rem .9rem; }
-  .inbox-modal .modal-footer { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-inline: .9rem; }
-  .inbox-modal [data-action='inbox-read-all'] { grid-column: 1 / -1; }
 }
 .friends-row-main[data-state="incoming"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .friends-row-main[data-state="incoming"] .friends-row-actions { display: grid; grid-template-columns: 1fr 1fr auto; }
@@ -217,45 +281,40 @@
 .inbox-modal .gift-artwork { max-width: min(100%, 6rem); height: auto; object-fit: contain; }
 .inbox-modal :where(.inbox-gift-disclosure) .race-reaction { font-size: 2.5rem; animation: none; }
 
-/* Challenge envelopes are decorative artwork. The shared modal and buttons
-   retain their existing material and accessibility behavior. */
-.inbox-modal .inbox-challenge-sealed {
-  grid-template-columns: 3.25rem minmax(0, 1fr);
-  align-items: center;
-}
+/* Midnight paper, folded edges and a copper racing seal. */
 .inbox-challenge-envelope {
   position: relative;
   display: block;
-  width: 3rem;
-  aspect-ratio: 1.35;
-  border: 1px solid #e8c598;
-  border-radius: .3rem;
-  background: #bd8050;
-  box-shadow: 0 2px 5px #0005;
-  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 1.42;
+  border: 1px solid #ad7955;
+  border-radius: .28rem;
+  background: linear-gradient(145deg, #283746, #101b28 65%);
+  box-shadow: 0 3px 8px #0007, inset 0 0 0 2px #ffffff0c;
   pointer-events: none;
 }
-.inbox-challenge-envelope::before,
-.inbox-challenge-envelope::after {
+.inbox-challenge-envelope::before, .inbox-challenge-envelope::after {
   position: absolute;
   content: '';
   inset: 0;
+  border-radius: inherit;
 }
 .inbox-challenge-envelope::before {
-  background: #e4b786;
-  clip-path: polygon(0 100%, 50% 38%, 100% 100%);
+  background: linear-gradient(160deg, #354554, #162332);
+  clip-path: polygon(0 100%, 0 24%, 50% 65%, 100% 24%, 100% 100%);
 }
 .inbox-challenge-envelope::after {
-  background: #f0cb9d;
-  clip-path: polygon(0 0, 100% 0, 50% 58%);
-  transform-origin: top center;
+  inset: auto;
+  top: 47%;
+  left: 50%;
+  width: 24%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(-12deg);
+  border: 1px solid #f2b883;
+  border-radius: 50%;
+  background: repeating-linear-gradient(125deg, #d88e56 0 2px, #9c5733 2px 4px);
+  box-shadow: 0 1px 4px #0009, inset 0 0 0 1px #f3b586;
 }
-:where(.inbox-modal .inbox-challenge-sealed) > .inbox-challenge-envelope { grid-row: 1 / 3; }
-.inbox-modal .inbox-challenge-sealed > .inbox-title { grid-column: 2; }
-.inbox-modal .inbox-challenge-sealed > .inbox-date { grid-column: 2; }
-
-/* A bounded static scrim keeps the sprite readable without sampling the
-   live scene. The existing sprite animation supplies the reaction frames. */
 .inbox-challenge-reveal {
   position: relative;
   display: grid;
@@ -263,100 +322,104 @@
   min-height: 0;
   min-width: 0;
   place-items: center;
-  padding: .5rem .5rem 3.75rem;
-  background: #080d14ef;
+  padding: .75rem .75rem 3.75rem;
+  background: linear-gradient(#080d1477, #080d14b0);
   overflow: auto;
 }
 .inbox-challenge-stage {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: .8rem;
+  gap: 1rem;
   width: min(100%, 42rem);
   min-width: 0;
   text-align: center;
 }
-.inbox-challenge-reveal .inbox-challenge-envelope {
-  width: clamp(6rem, 32vw, 18rem);
-}
-.inbox-challenge-reveal .race-reaction {
-  font-size: min(65vw, 62vh, 32rem);
-}
-.inbox-challenge-details {
-  width: 100%;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.inbox-challenge-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: .5rem;
-  width: 100%;
-}
+.inbox-challenge-reveal .inbox-challenge-envelope { width: clamp(8rem, 42vw, 19rem); }
+.inbox-challenge-reveal .race-reaction { font-size: min(78vw, 72vh, 32rem); }
+.inbox-challenge-details { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.inbox-challenge-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; width: 100%; }
 #app .inbox-modal .inbox-challenge-actions .button { min-height: 48px; min-width: 44px; width: auto; }
-@media (prefers-reduced-motion: no-preference) {
-  .inbox-challenge-reveal[data-phase='reaction'] .race-reaction { animation-iteration-count: 1; }
-}
+#app .inbox-modal .inbox-challenge-actions .button-primary { min-width: min(15rem, 100%); min-height: 56px; font-size: 1.05rem; }
 @keyframes inbox-envelope-open {
   from { transform: rotateX(0); }
   to { transform: rotateX(160deg); }
 }
-@media (max-width: 360px) {
-  .inbox-challenge-stage { gap: .55rem; }
-  .inbox-modal .inbox-challenge-sealed { grid-template-columns: 2.75rem minmax(0, 1fr); }
-  :where(.inbox-modal .inbox-challenge-sealed) > .inbox-challenge-envelope { width: 2.5rem; }
-}
-@media (max-height: 440px) and (orientation: landscape) {
-  .inbox-challenge-reveal { padding-block: .25rem 3.5rem; }
-  .inbox-challenge-stage { gap: .4rem; }
-  .inbox-challenge-reveal .race-reaction { font-size: min(55vw, 70vh, 24rem); }
-  .inbox-challenge-reveal .inbox-challenge-envelope { width: min(32vw, 40vh, 14rem); }
-}
-
 .inbox-challenge-reveal > [data-action='inbox-challenge-skip'] {
   position: absolute;
   inset-inline-end: max(1rem, env(safe-area-inset-right));
   inset-block-end: max(1rem, env(safe-area-inset-bottom));
   min-height: 48px;
 }
-.inbox-challenge-reveal .inbox-challenge-envelope::after { content: none; }
+.inbox-challenge-reveal .inbox-challenge-envelope::before { z-index: 2; }
+.inbox-challenge-reveal .inbox-challenge-envelope::after { z-index: 4; }
 .inbox-challenge-flap {
   position: absolute;
   inset: 0;
-  background: #f0cb9d;
+  z-index: 3;
+  background: linear-gradient(145deg, #405364, #182737);
   clip-path: polygon(0 0, 100% 0, 50% 58%);
   transform-origin: top center;
 }
+.inbox-challenge-letter {
+  position: absolute;
+  z-index: 1;
+  inset: 9% 9% 4%;
+  border-radius: .2rem;
+  border: 1px solid #ffb881;
+  background: linear-gradient(145deg, #e8f3ff, #a5b6c7);
+  box-shadow: 0 .3rem 1rem #0006;
+  opacity: 0;
+}
+@keyframes inbox-letter-slide {
+  0% { transform: translateY(0); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-62%); opacity: 1; }
+}
+@keyframes inbox-seal-release {
+  0% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
+}
 @media (prefers-reduced-motion: no-preference) {
-  .inbox-challenge-reveal[data-phase='opening'] .inbox-challenge-flap {
-    animation: inbox-envelope-open 350ms ease-out both;
-  }
+  .inbox-challenge-reveal[data-phase='opening'] .inbox-challenge-flap { animation: inbox-envelope-open 500ms ease-out both; }
+  .inbox-challenge-reveal[data-phase='opening'] .inbox-challenge-letter { animation: inbox-letter-slide 500ms ease-out both; }
+  .inbox-challenge-reveal[data-phase='opening'] .inbox-challenge-envelope::after { animation: inbox-seal-release 180ms ease-out both; }
+  .inbox-challenge-reveal[data-phase='reaction'] .race-reaction { animation-iteration-count: 2; }
+  .inbox-challenge-reveal[data-phase='reaction'] .race-reaction[data-reaction-grid='4'] { animation-iteration-count: 1; }
 }
 .inbox-challenge-reaction { display: grid; place-items: center; }
+.inbox-challenge-reveal[data-phase='details'] { padding: 0 1rem 1rem; }
 .inbox-challenge-reveal > .inbox-challenge-details {
+  display: grid;
+  grid-template-rows: minmax(min-content, 1fr) auto;
+  align-items: center;
   width: min(100%, 32rem);
-  max-height: 100%;
-  overflow: auto;
-  padding: clamp(1rem, 4vw, 2rem);
+  min-height: 100%;
+  padding-block: .75rem;
   text-align: center;
 }
-.inbox-challenge-details :is(h2, h3, p) { margin: 0 0 .65rem; }
-.inbox-challenge-time { font-variant-numeric: tabular-nums; }
-
-/* Opening a challenge keeps the inbox navigation and its status in view. */
-#app .inbox-modal[data-challenge-open='true'] {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: #080d14;
+.inbox-challenge-hero { display: grid; justify-items: center; gap: .65rem; min-width: 0; padding-block: 1rem; }
+.inbox-challenge-details :is(h2, h3, p) { margin: 0; }
+.inbox-challenge-details .inbox-challenge-reaction { z-index: 1; }
+.inbox-challenge-details .inbox-challenge-reaction .race-reaction { font-size: clamp(3rem, 20vw, 5rem); animation: none; }
+.inbox-challenge-details .inbox-challenge-actions { align-self: end; margin-block-start: 1rem; }
+#app .inbox-modal .inbox-challenge-actions .button-primary { flex: 1; }
+.inbox-challenge-details .inbox-challenge-sender {
+  font: italic 800 clamp(1.45rem, 6vw, 2.3rem)/1.12 'Track Forge Title', system-ui, sans-serif;
+  letter-spacing: -.035em;
+  color: var(--menu-ink);
 }
-#app .inbox-modal[data-challenge-open='true'] > .modal-card {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  max-height: 100%;
-  border: 0;
-  border-radius: 0;
-}
+.inbox-challenge-score { display: grid; justify-items: center; gap: .7rem; width: 100%; }
+.inbox-challenge-details .inbox-challenge-track { color: var(--menu-ink); font-size: clamp(1rem, 4vw, 1.35rem); }
+.inbox-challenge-time { display: grid; gap: .2rem; color: var(--menu-ink); font-variant-numeric: tabular-nums; }
+.inbox-score-label { color: var(--menu-muted); font: 650 .72rem/1.15 var(--menu-control-font); letter-spacing: .06em; text-transform: uppercase; }
+.inbox-challenge-gap { display: flex; align-items: baseline; gap: .25rem; color: #ffab78; }
+.inbox-challenge-gap strong { font: italic 800 clamp(2.5rem, 13vw, 4.6rem)/1 'Track Forge Title', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.inbox-challenge-gap span { font-size: 1.35rem; font-weight: 750; }
+.inbox-challenge-time strong { font: 750 clamp(1.75rem, 10vw, 3rem)/1.1 var(--menu-mono); }
+.inbox-challenge-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: .7rem; padding-block-start: .75rem; border-top: 1px solid #a9c8de40; }
+.inbox-challenge-comparison .inbox-challenge-time strong { font-size: clamp(.95rem, 5vw, 1.45rem); }
+.inbox-challenge-comparison .inbox-challenge-time:first-child { color: var(--menu-muted); }
 #app .inbox-modal[data-challenge-open='true'] .modal-body {
   display: flex;
   flex-direction: column;
@@ -365,26 +428,35 @@
   padding: 0;
   container-type: size;
 }
-#app .inbox-modal[data-challenge-open='true'] .modal-footer,
-#app .inbox-modal[data-challenge-open='true'] .inbox-status:empty { display: none; }
+#app .inbox-modal[data-challenge-open='true'] .modal-footer { display: none; }
 #app .inbox-modal[data-challenge-open='true'] .inbox-status:not(:empty) { padding: .4rem .85rem; }
-.inbox-challenge-details .inbox-challenge-sender {
-  font: italic 800 clamp(1.5rem, 5vw, 2.6rem)/1.08 'Track Forge Title', system-ui, sans-serif;
-  letter-spacing: -.035em;
-  color: var(--menu-ink);
+#app .inbox-modal .inbox-header-actions > [hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-challenge-details[data-settling='true'] :is(.inbox-challenge-sender, .inbox-challenge-score, .inbox-challenge-actions) { animation: inbox-score-arrive 360ms 110ms ease-out both; }
 }
-.inbox-challenge-details .inbox-challenge-track { font-size: clamp(1.15rem, 3.5vw, 1.7rem); }
-.inbox-challenge-details .inbox-challenge-time {
-  color: var(--menu-muted);
-  font-size: clamp(.9rem, 3vw, 1.1rem);
+@keyframes inbox-score-arrive {
+  from { opacity: 0; transform: translateY(.6rem); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 360px) {
+  #app .inbox-modal .inbox-challenge-open { grid-template-columns: 3.6rem minmax(0, 1fr) .65rem; gap: .35rem; }
+  .inbox-modal .inbox-date { font-size: .68rem; }
+  #app .inbox-modal .modal-header { gap: .3rem; }
 }
 @media (max-height: 440px) and (orientation: landscape) {
-  #app .inbox-modal[data-challenge-open='true'] .modal-header { padding-block: .35rem; }
-  #app .inbox-modal[data-challenge-open='true'] .modal-title { font-size: 1.4rem; }
-  .inbox-challenge-reveal > .inbox-challenge-details { padding: .65rem; }
-  .inbox-challenge-details :is(h2, h3, p) { margin-block-end: .3rem; }
+  #app .inbox-modal > :where(.modal-card) > .modal-header { padding-block: .35rem; }
+  #app .inbox-modal .modal-title { font-size: 1.5rem; }
+  .inbox-challenge-reveal { padding-block: .25rem 2.75rem; }
+  .inbox-challenge-stage { gap: .4rem; }
+  .inbox-challenge-reveal .inbox-challenge-envelope { width: min(32vw, 40vh, 14rem); }
+  .inbox-challenge-reveal > .inbox-challenge-details { padding: .1rem; }
+  .inbox-challenge-hero { gap: .25rem; padding-block: .2rem; }
+  .inbox-challenge-details .inbox-challenge-reaction .race-reaction { font-size: 2.6rem; }
+  .inbox-challenge-gap strong { font-size: 2.75rem; }
+  .inbox-challenge-score { gap: .3rem; }
+  .inbox-challenge-comparison { padding-block-start: .35rem; }
+  .inbox-challenge-details .inbox-challenge-actions { margin-block-start: .4rem; }
 }
-
 /* Profile actions stay within the row and use the standard button material. */
 #app .friends-modal .friends-profile-toggle {
   display: grid;
@@ -423,7 +495,7 @@
 #app .friends-modal .friends-profile-actions .button { width: auto; min-height: 44px; padding-inline: .8rem; }
 
 @supports (font-size: 1cqh) {
-  .inbox-challenge-reveal .race-reaction { font-size: min(65vw, 85cqh, 32rem); }
+  .inbox-challenge-reveal .race-reaction { font-size: min(78vw, 85cqh, 32rem); }
 }
 @media (max-height: 440px) and (orientation: landscape) {
   @supports (font-size: 1cqh) {
@@ -432,7 +504,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .inbox-challenge-reaction { animation: inbox-reaction-arrive 300ms cubic-bezier(.17, .67, .3, 1.25) both; }
+  .inbox-challenge-reveal[data-phase='reaction'] .inbox-challenge-reaction { animation: inbox-reaction-arrive 300ms cubic-bezier(.17, .67, .3, 1.25) both; }
 }
 @keyframes inbox-reaction-arrive {
   from { transform: scale(.5); opacity: .5; }

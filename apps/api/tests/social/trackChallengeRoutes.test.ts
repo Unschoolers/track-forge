@@ -1,0 +1,39 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
+import { trackChallengeHandler } from '../../src/social/trackChallengeRoutes.js'
+import { gameUser } from '../../src/auth/auth.js'
+import { getConfig } from '../../src/infrastructure/config.js'
+import { replyTrackChallenge } from '../../src/social/trackChallengeStore.js'
+
+vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
+vi.mock('../../src/social/trackChallengeStore.js', () => ({
+  blockChallengeSender: vi.fn(), downloadTrackChallenge: vi.fn(), reportChallengeSender: vi.fn(),
+  replyTrackChallenge: vi.fn(), sendTrackChallenge: vi.fn(),
+}))
+
+const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'test', googleClientId: 'test' }
+const context = {} as InvocationContext
+function request(body: Record<string, unknown>): HttpRequest {
+  return { method: 'POST', headers: new Headers(), params: { messageId: 'message-id' },
+    text: async () => JSON.stringify(body) } as unknown as HttpRequest
+}
+function setup() {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('123')
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
+
+it('accepts a reply without accepting client-supplied previous target metadata', async () => {
+  setup()
+  const body = { action: 'reply', content: 'signed reply', policyVersion: COMMUNITY_POLICY_VERSION }
+  expect((await trackChallengeHandler(request({ ...body, previousTargetTime: 100 }), context)).status).toBe(400)
+  expect((await trackChallengeHandler(request({ ...body, reaction: 'smile', previousTargetTime: 100 }), context)).status).toBe(400)
+  expect(replyTrackChallenge).not.toHaveBeenCalled()
+  expect((await trackChallengeHandler(request({ ...body, reaction: 'smile' }), context)).status).toBe(200)
+  expect(replyTrackChallenge).toHaveBeenCalledExactlyOnceWith(config, '123',
+    { type: 'reply', id: 'message-id', content: 'signed reply', reaction: 'smile' }, expect.any(Number))
+})

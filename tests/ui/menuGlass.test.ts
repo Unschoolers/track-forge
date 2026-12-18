@@ -286,7 +286,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
 
-  it.each(['nearby-static-modal', 'cup-modal', 'race-setup-modal'])(
+  it.each(['nearby-static-modal', 'cup-modal', 'race-setup-modal', 'inbox-modal'])(
     'automatically styles body and footer actions on %s without decorating content cards', async className => {
       const { root } = setup()
       const screen = document.createElement('div')
@@ -297,7 +297,7 @@ describe('LiquidGlass.dev menu adapter', () => {
       expect(screen.dataset.menuMaterial).toBe('static')
       await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
       expect(screen.querySelector('.track-card lg-panel, .setup-choice lg-panel')).toBeNull()
-      if (className === 'cup-modal' || className === 'nearby-static-modal') {
+      if (className === 'cup-modal' || className === 'nearby-static-modal' || className === 'inbox-modal') {
         expect(screen.querySelector('.modal-footer lg-panel')?.getAttribute('backdrop')).toBe(`.${className}`)
       }
       cleanup()

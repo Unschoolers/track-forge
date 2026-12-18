@@ -17,6 +17,17 @@ it.each(['cool', 'taunt', 'trash-talk', 'off-the-rails'] as const)('roundtrips %
   expect(decodeTrackChallengeEvent(event)).toEqual(event)
 })
 
+it('accepts optional previous target times only for genuine improvements', () => {
+  const event = { kind: 'track-challenge', sender: 'Julien', senderKey: 'a'.repeat(64), trackName: 'Rally',
+    revision: 'b'.repeat(64), targetTime: 42 }
+  expect(decodeTrackChallengeEvent(event)).toEqual(event)
+  expect(decodeTrackChallengeEvent({ ...event, previousTargetTime: 43.125 })).toEqual({ ...event, previousTargetTime: 43.125 })
+  expect(decodeTrackChallengeEvent({ ...event, previousTargetTime: 86400 })).toEqual({ ...event, previousTargetTime: 86400 })
+  for (const previousTargetTime of [42, 41, 0, -1, Infinity, NaN, '43', null, 86401, Number.MAX_VALUE]) {
+    expect(decodeTrackChallengeEvent({ ...event, previousTargetTime })).toBeNull()
+  }
+})
+
 it('unlocks at exact cumulative XP thresholds without a separate claim', () => {
   expect(ownsReaction('smile', { totalXp: 0 })).toBe(true)
   expect(ownsReaction('seriously', { totalXp: 5999 })).toBe(false)
