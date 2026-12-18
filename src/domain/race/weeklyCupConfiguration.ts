@@ -2,7 +2,7 @@ import { decodeCupRoundSettings, validWeeklyCupLineup } from './cupRoundSettings
 import { isCarId } from '../carId.js'
 import { podiumOutfit } from '../progression/outfits.js'
 import { isWeeklyCupId, type weeklyCup } from './cupLeaderboard.js'
-import { validCupReward } from './weeklyEvents.js'
+import { validCupReward, type CupReward } from './weeklyEvents.js'
 
 export const CUP_VERIFIED_CLIENT_CONTRACT = 2
 export const MAX_VERIFIED_CUP_RESTARTS = 3
@@ -26,6 +26,8 @@ export interface WeeklyCupConfiguration {
   readonly calendarAdjusted?: true
   /** Presentation only; the immutable snapshot and its revision are unchanged. */
   readonly displayTitle?: string
+  /** Additional podium prize; never changes the competition snapshot or its revision. */
+  readonly effectiveExtraReward?: CupReward
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -38,6 +40,15 @@ export function validCupDisplayTitle(value: unknown): value is string {
 }
 export function cupDisplayTitle(configuration: Pick<WeeklyCupConfiguration, 'snapshot' | 'displayTitle'>): string {
   return configuration.displayTitle ?? configuration.snapshot.title
+}
+
+/** Only a verified Cup with no configured skin prize may receive an additional prize. */
+export function validCupExtraRewardAmendment(value: unknown, snapshot: CupSnapshot): value is CupReward {
+  return isVerifiedCup(snapshot) && snapshot.extraReward === undefined && validCupReward(value, snapshot.car)
+}
+
+export function cupExtraReward(configuration: Pick<WeeklyCupConfiguration, 'snapshot' | 'effectiveExtraReward'>): CupReward | undefined {
+  return configuration.effectiveExtraReward ?? configuration.snapshot.extraReward
 }
 
 function validSpecial(value: unknown): value is string | null {
@@ -93,8 +104,12 @@ export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfigura
   if (value.effectiveWindow !== undefined && !effectiveWindow) return undefined
   const displayTitle = value.displayTitle
   if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
+  const effectiveExtraReward = value.effectiveExtraReward
+  if (effectiveExtraReward !== undefined && !validCupExtraRewardAmendment(effectiveExtraReward, snapshot)) return undefined
   return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: value.revision, source: value.source, snapshot,
-    ...(effectiveWindow ? { effectiveWindow } : {}), ...(value.calendarAdjusted === true ? { calendarAdjusted: true as const } : {}), ...(displayTitle === undefined ? {} : { displayTitle }) }
+    ...(effectiveWindow ? { effectiveWindow } : {}), ...(value.calendarAdjusted === true ? { calendarAdjusted: true as const } : {}),
+    ...(displayTitle === undefined ? {} : { displayTitle }),
+    ...(effectiveExtraReward === undefined ? {} : { effectiveExtraReward: { skinId: effectiveExtraReward.skinId, topRank: effectiveExtraReward.topRank } }) }
 }
 
 /** Canonical bytes used by the server to identify an exact ruleset.
