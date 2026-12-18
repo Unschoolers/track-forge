@@ -57,14 +57,26 @@ function validMetrics(row: PracticeCertificate): boolean {
     Number.isSafeInteger(row.ticks) && row.ticks > 0 && row.ticks <= MAX_REPLAY_TICKS &&
     Number.isSafeInteger(row.proofBytes) && row.proofBytes > 0 && row.proofBytes <= MAX_REPLAY_BYTES
 }
+/** Reviewed forward compatibility for completed practice certificates only.
+ * The archived production verifier bundles differ solely in the Monster Truck
+ * cosmetic registry/description. Existing accepted courses and replay behavior
+ * are unchanged. Any other verifier digest still requires fresh certification.
+ * Never use this exception for issued sessions, pending proofs or race scoring.
+ */
+function compatiblePracticeVerifier(certified: string, current: string): boolean {
+  return certified === current ||
+    (certified === 'b5696474481cfa7cd356f90c30a9a2287c70eb1d4f60ba786b380655ebd82de5' &&
+      current === '5fd028fe82d72e494540debe340d4a41b4ec20b25be8ef3027b9284781265d94')
+}
+
 export function matchPracticeCertificate(row: PracticeCertificateDocument, identity: PracticeCertificateIdentity): PracticeCertificate | null {
   if (row.id !== certificateId(identity) || row.kind !== 'cup-practice-certificate' || row.schemaVersion !== 1 ||
       row.userId !== identity.userId || row.draftId !== identity.draftId || row.roundIndex !== identity.roundIndex ||
       !validMetrics(row)) throw new Error('Invalid stored practice certificate.')
-  if (row.revision !== identity.revision || row.physicsVersion !== identity.physicsVersion || row.courseDigest !== identity.courseDigest)
+  if (row.revision !== identity.revision || !compatiblePracticeVerifier(row.physicsVersion, identity.physicsVersion) || row.courseDigest !== identity.courseDigest)
     return null
   const { timeMicros, proofHash, verificationMs, ticks, proofBytes } = row
-  return { ...identity, timeMicros, proofHash, verificationMs, ticks, proofBytes }
+  return { ...identity, physicsVersion: row.physicsVersion, timeMicros, proofHash, verificationMs, ticks, proofBytes }
 }
 export async function readPracticeCertificate(config: ApiConfig, identity: PracticeCertificateIdentity): Promise<PracticeCertificate | null> {
   await requireAccountNotDeleting(config, identity.userId)

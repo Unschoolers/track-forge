@@ -51,3 +51,21 @@ it('retains separate edited drafts but supersedes obsolete physics within a draf
   expect(matchPracticeCertificate(original, certificateIdentity(draftId, upgradedSession))).toBeNull()
   expect(matchPracticeCertificate(upgraded, certificateIdentity(draftId, upgradedSession))).not.toBeNull()
 })
+
+// Exact production bundle digests from the reviewed cosmetic-only registry change.
+const previousVerifier = 'b5696474481cfa7cd356f90c30a9a2287c70eb1d4f60ba786b380655ebd82de5'
+const cosmeticVerifier = '5fd028fe82d72e494540debe340d4a41b4ec20b25be8ef3027b9284781265d94'
+
+it('preserves completed certificates across the reviewed cosmetic-only deployment without rewriting provenance', () => {
+  const oldSession = { ...session, physicsVersion: previousVerifier }
+  const certificate = certificateDocument({ ...certified, session: oldSession })
+  const identity = { ...certificateIdentity(draftId, oldSession), physicsVersion: cosmeticVerifier }
+  expect(matchPracticeCertificate(certificate, identity)).toMatchObject({
+    physicsVersion: previousVerifier, timeMicros: certificate.timeMicros, proofHash: certificate.proofHash,
+  })
+  expect(matchPracticeCertificate(certificate, { ...identity, revision: digest('changed revision') })).toBeNull()
+  expect(matchPracticeCertificate(certificate, { ...identity, courseDigest: digest('changed course') })).toBeNull()
+  expect(matchPracticeCertificate(certificate, { ...identity, physicsVersion: digest('future verifier') })).toBeNull()
+  const currentCertificate = certificateDocument({ ...certified, session: { ...session, physicsVersion: cosmeticVerifier } })
+  expect(matchPracticeCertificate(currentCertificate, { ...identity, physicsVersion: previousVerifier })).toBeNull()
+})
