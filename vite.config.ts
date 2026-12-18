@@ -8,6 +8,7 @@ export default defineConfig({
     },
   },
   test: {
+    isolate: false,
     environment: 'node',
     include: process.env.AI_BENCHMARK === '1'
       ? ['qa/lanes/*.benchmark.ts']
