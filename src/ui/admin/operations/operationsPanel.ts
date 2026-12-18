@@ -30,7 +30,7 @@ export function createOperationsPanel(request: Request, isCurrent: () => boolean
     createServiceObservations(body => operationsRequest('operations/metrics', body), isCurrent),
     createCupVerificationRecovery(body => operationsRequest('operations/cup-verification', body), isCurrent))
   workspace.append(createIncidentFeed(body => operationsRequest('incidents/list', body), isCurrent, production.setIncidents,
-    body => operationsRequest('incidents/detail', body), { track: body => operationsRequest('incidents/tracking', body), filters, onChecked }), checks)
+    body => operationsRequest('incidents/detail', body), { track: body => operationsRequest('incidents/tracking', body), filters, ...(onChecked ? { onChecked } : {}) }), checks)
   panel.append(production.element, workspace, createRuntimeEvidence(body => operationsRequest('incidents/runtime', body), isCurrent), diagnostics)
   return panel
 }
