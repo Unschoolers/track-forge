@@ -29,3 +29,9 @@ test('only the verified vehicle gift owner may import the skin grant primitive',
   assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/progression/vehicleGiftStore.ts', source), [])
   assert.equal(inspectSeasonalBoundaries('apps/api/src/admin/giftRoutes.ts', source).length, 1)
 })
+
+test('allows the verified outfit gift owner but not an arbitrary gift route to import the outfit grant', () => {
+  const source = "import { grantVerifiedOutfit } from './progress.js'"
+  assert.deepEqual(inspectSeasonalBoundaries('apps/api/src/progression/outfitGiftStore.ts', source), [])
+  assert.equal(inspectSeasonalBoundaries('apps/api/src/admin/giftRoutes.ts', source).length, 1)
+})
