@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { HttpError } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
+import { serviceErrorDetails } from '../../infrastructure/serviceErrorDetails.js'
 import { incidentIsChecked, incidentTrackingId, type IncidentTracking } from './incidentTracking.js'
 import type { IncidentTrackingStore } from './incidentTrackingStore.js'
 import { PAGE_LIMIT, readIncidentWindow, type IncidentGroup, type IncidentScope, type IncidentWindow } from './incidentQuery.js'
@@ -73,8 +74,16 @@ async function trackingFor(groups: Group[], store?: IncidentTrackingStore): Prom
   return records
 }
 
+async function observedTracking(groups: Group[], store?: IncidentTrackingStore) {
+  try { return { tracking: await trackingFor(groups, store), reviewStatus: 'available' as const } }
+  catch (error) {
+    return { tracking: new Map<string, IncidentTracking>(), reviewStatus: 'unavailable' as const,
+      reviewError: serviceErrorDetails(error) }
+  }
+}
+
 async function page(snapshot: Snapshot, filters: Filters, offset: number, store?: IncidentTrackingStore) {
-  const tracking = await trackingFor(snapshot.groups, store)
+  const { tracking, ...review } = await observedTracking(snapshot.groups, store)
   const reviewed = snapshot.groups.map(group => ({
     ...group, checked: incidentIsChecked(group, tracking.get(incidentTrackingId(group))),
   }))
@@ -93,7 +102,7 @@ async function page(snapshot: Snapshot, filters: Filters, offset: number, store?
   if (!Number.isSafeInteger(estimated)) throw new Error('Invalid incident total.')
   const unchecked = reviewed.filter(group => !group.checked)
   const degraded = unchecked.filter(group => group.classification === 'degraded')
-  return { groups, truncated: snapshot.truncated, matchingGroups: matching.length,
+  return { groups, ...review, truncated: snapshot.truncated, matchingGroups: matching.length,
     summary: { groups: reviewed.length, estimated, uncheckedGroups: unchecked.length,
       checkedGroups: reviewed.length - unchecked.length, uncheckedDegradedGroups: degraded.length,
       uncheckedRewardReconciliationGroups: degraded.filter(group => group.operation === 'Reward reconciliation').length },
