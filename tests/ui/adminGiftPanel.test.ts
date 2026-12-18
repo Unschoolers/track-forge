@@ -23,9 +23,12 @@ describe('admin gift panel', () => {
     select.dispatchEvent(new Event('change'))
     expect(quantity?.hidden).toBe(false)
     click('review')
+    expect(panel.textContent).toContain('Send Random spray can × 1 to Alex.')
+    expect(panel.querySelector('[data-action="admin-gift-review"]')?.textContent).toContain('Confirm sending Random spray can')
     expect(request).toHaveBeenCalledTimes(1)
     click('review')
     await vi.waitFor(() => expect(panel.textContent).toContain('Connection lost'))
+    expect(panel.querySelector('[data-action="admin-gift-review"]')?.textContent).toContain('Retry sending Random spray can')
     click('review')
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3))
     expect(request.mock.calls[1]).toEqual(request.mock.calls[2])
@@ -46,5 +49,22 @@ describe('admin gift panel', () => {
     select.value = '0'
     select.dispatchEvent(new Event('change'))
     expect(panel.querySelector<HTMLInputElement>('[aria-label="Quantity"]')?.hidden).toBe(true)
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-review"]')?.click()
+    expect(panel.textContent).toContain('Send Reaction · Seriously? to Alex.')
+  })
+  it('offers a catalog retry after a failed load', async () => {
+    const request = vi.fn<GiftRequest>().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+      candidates: [],
+      released: [],
+    })
+    const panel = createAdminGiftPanel(request, { mode: 'name', value: 'Alex', token: 'token' }, 'Alex', () => true)
+    document.createElement('div').append(panel)
+    const load = panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-load"]')
+    if (!load) throw new Error('Missing catalog action')
+    load.click()
+    await vi.waitFor(() => expect(load.textContent).toBe('Retry catalog'))
+    expect(panel.textContent).toContain('Offline')
+    load.click()
+    await vi.waitFor(() => expect(load.textContent).toBe('Reload catalog'))
   })
 })
