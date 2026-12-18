@@ -230,9 +230,13 @@ it('reopens a matching observation after its checked watermark and validates rev
   expect(read).toHaveBeenCalledTimes(1)
 })
 
-it('fails the list when tracking cannot be read instead of treating unknown state as unchecked', async () => {
+it('keeps raw evidence and explicitly reports review storage unavailable without checking any incidents', async () => {
   const store = { readMany: vi.fn().mockRejectedValue(new Error('storage unavailable')), read: vi.fn(), save: vi.fn() }
   const read = vi.fn().mockResolvedValue({ status: 'available', evidence: { groups: [group(503)], truncated: false } })
   const { list } = createIncidentHandlers({ read }, store)
-  expect((await list(request({ window: '24h' }), context)).status).toBe(503)
+  const result = await list(request({ window: '24h' }), context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ evidence: { reviewStatus: 'unavailable', groups: [{ checked: false }],
+    summary: { groups: 1, checkedGroups: 0, uncheckedGroups: 1 } } })
+  expect(JSON.stringify(result.jsonBody)).not.toContain('storage unavailable')
 })
