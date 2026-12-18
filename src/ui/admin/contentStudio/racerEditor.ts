@@ -82,7 +82,8 @@ function artworkDetail(rarity: StudioRarity, artwork: RacerCardSource | undefine
 function createRacerDraft(options: Options, name: HTMLInputElement, status: HTMLElement, refresh: () => void) {
   let definition = options.definition
   let saved = JSON.stringify(definition)
-  let published = options.record?.state === 'published'
+  let record = options.record
+  let published = record?.state === 'published'
   let selected: StudioRarity = 'Common'
   let busy = false, disposed = false, failedUpload = false
   const isDirty = () => busy || failedUpload || JSON.stringify({ ...definition, label: name.value }) !== saved
@@ -106,6 +107,7 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
     status.textContent = publishing ? 'Publishing…' : 'Saving draft…'
     try {
       const result = await options.client.saveRacer({ ...definition, label: name.value.trim() })
+      record = result
       definition = result.definition
       name.value = definition.label
       saved = JSON.stringify(definition)
@@ -123,6 +125,7 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
   return {
     get definition() { return definition },
     get published() { return published },
+    get record() { return record },
     get busy() { return busy },
     get failedUpload() { return failedUpload },
     get selected() { return selected },
@@ -136,6 +139,13 @@ function createRacerDraft(options: Options, name: HTMLInputElement, status: HTML
       status.textContent = error instanceof Error ? error.message : 'Could not upload artwork.'
     },
     endUpload: () => { busy = false; if (!disposed) refresh() },
+    async remove() {
+      if (record?.state !== 'draft' || busy || !window.confirm('Delete this draft racer? This cannot be undone.')) return
+      busy = true; refresh(); status.textContent = 'Deleting draft…'
+      try { await options.client.deleteRacer({ id: record.definition.id, revision: record.revision }); if (!disposed) options.onBack() }
+      catch (error) { if (!disposed) status.textContent = error instanceof Error ? error.message : 'Could not delete draft.' }
+      finally { busy = false; if (!disposed) refresh() }
+    },
     setCard, setAvatar, persist, isDirty,
   }
 }
@@ -164,18 +174,17 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   const status = element('p', 'admin-status', options.record?.state === 'published' ? 'Published' : 'Draft')
   status.setAttribute('role', 'status')
   const showcase = element('div', 'racer-editor__showcase')
-  const preview = element('div', 'racer-editor__preview')
-  const actions = element('div', 'racer-editor__actions')
+  const preview = element('div', 'racer-editor__preview'); const actions = element('div', 'racer-editor__actions')
   const previewController = racerPreviewController(preview, options.client)
   const draft = createRacerDraft(options, name, status, renderControls)
-  const { persist, isDirty } = draft
-  const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
+  const { persist, isDirty } = draft; const avatarEditor = createRacerAvatarEditor(options.client, draft, portrait, render)
   const rarities = rarityOptions(rarity => { draft.selected = rarity; render() })
   const back = button('‹ Racers', 'racer-back', () => {
     if (!isDirty() || window.confirm('Discard unsaved changes?')) options.onBack()
   }, 'tf-menu-action')
   const remove = button('Remove artwork', 'racer-remove', () => setCard(), 'tf-menu-action')
   const dismiss = button('Keep previous artwork', 'racer-dismiss', draft.dismiss, 'tf-menu-action')
+  const deleteDraft = button('Delete draft', 'racer-delete', () => { void draft.remove() }, 'tf-menu-action button-danger')
   const save = button('Save draft', 'racer-save', () => { void persist(false) }, 'tf-menu-action')
   const publish = button('Publish', 'racer-publish', () => { void persist(true) }, 'tf-menu-action tf-menu-action--primary')
   function setCard(ref?: RacerCardSource) {
@@ -199,6 +208,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
     const { busy, failedUpload, published, definition } = draft
     name.disabled = upload.disabled = picker.disabled = back.disabled = busy
     avatarEditor.render()
+    deleteDraft.hidden = !draft.record || published; deleteDraft.disabled = busy
     dismiss.hidden = !failedUpload
     actions.hidden = published && !isDirty()
     dismiss.disabled = busy
@@ -232,7 +242,7 @@ export function createRacerEditor(options: Options): HTMLElement & { dirty(): bo
   header.append(back, status)
   showcase.append(preview, rarities.tabs)
   artwork.append(remove, dismiss)
-  actions.append(save, publish)
+  actions.append(save, publish, deleteDraft)
   root.append(header, identity, showcase, avatarEditor.root, artwork, actions); render()
   return Object.assign(root, { dirty: isDirty, dispose: () => { draft.dispose(); previewController.dispose() } })
 }

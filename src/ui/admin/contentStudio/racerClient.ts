@@ -57,6 +57,10 @@ export function createRacerClient(request: Request) {
       if (JSON.stringify(record.definition) !== JSON.stringify(definition)) throw new Error('Saved racer does not match the draft.')
       return record
     },
+    async deleteRacer({ id, revision }: AssetRef): Promise<void> {
+      const result = await request({ action: 'delete', id, revision }, RACERS)
+      if (!result || typeof result !== 'object' || !('deleted' in result) || result.deleted !== true) throw new Error('Could not confirm racer deletion.')
+    },
     async publishRacer({ id, revision }: AssetRef): Promise<RacerRecord> {
       const record = decodeRacerRecord(recordBody(await request({ action: 'publish', id, revision }, RACERS)))
       if (record.definition.id !== id || record.revision !== revision || record.state !== 'published') throw new Error('Unexpected published racer revision.')

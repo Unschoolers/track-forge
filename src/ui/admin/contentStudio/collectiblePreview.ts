@@ -45,7 +45,7 @@ export function createStudioCollectiblePreview(content: StudioContent): HTMLElem
       const reward: RewardReveal = { kind: 'card', car: content.car, rarity: content.rarity, preview: true, revealed: false, award }
       const reveal = createRewardReveal(reward, () => root.querySelector('.studio-replay')?.remove(), undefined, false, { fullscreen: false, neutral: false, ...(artwork ? { artworkOverride: artwork } : {}) })
       root.querySelector('.studio-replay')?.remove()
-      const section = element('section', 'studio-replay')
+      const section = createUiSurface('section', 'studio-replay', 'artwork')
       section.setAttribute('aria-label', 'Simulated reward reveal')
       section.append(reveal)
       root.append(section)

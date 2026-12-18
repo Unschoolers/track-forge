@@ -69,6 +69,22 @@ export async function publishRacer(id: unknown, revision: unknown): Promise<Race
   catch (e) { if (!isConflictError(e) && !isPreconditionFailedError(e)) throw e; const latest = await readRacer(id, revision); if (latest.state === 'published') return latest; throw new HttpError(HTTP_STATUS.conflict, 'Racer changed. Retry.') }
   return record
 }
+export async function deleteRacer(id: unknown, revision: unknown): Promise<void> {
+  check(id, revision)
+  const current = await row(id, revision as string)
+  if (!current) throw new HttpError(HTTP_STATUS.notFound, 'Racer revision not found.')
+  const record = verify(current, id, revision as string)
+  if (record.state !== 'draft') throw new HttpError(HTTP_STATUS.conflict, 'Published racers cannot be deleted.')
+  const etag = current._etag
+  if (!etag) throw new Error('Invalid racer record.')
+  try {
+    await withCosmosRetry(() => container().item(current.id, partition).delete({ accessCondition: { type: 'IfMatch', condition: etag } }))
+  } catch (error) {
+    if (isNotFoundError(error)) return
+    if (isPreconditionFailedError(error) || isConflictError(error)) throw new HttpError(HTTP_STATUS.conflict, 'Racer changed. Reload and try again.')
+    throw error
+  }
+}
 export async function listRacers(cursor?: string) {
   const page = await withCosmosRetry(() => container().items.query({ query: 'SELECT * FROM c WHERE c.kind = @kind ORDER BY c.record.updatedAt DESC', parameters: [{ name: '@kind', value: 'racer' }] }, { partitionKey: partition, maxItemCount: 50, continuationTokenLimitInKB: 8, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext())
   if (page.continuationToken && page.continuationToken === cursor) throw new Error('Racer continuation did not advance.')

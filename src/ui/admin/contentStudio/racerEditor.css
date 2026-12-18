@@ -22,7 +22,7 @@
   align-items: center;
   gap: .75rem;
 }
-.racer-editor__preview { grid-area: preview; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; width: min(100%, 18rem); margin-inline: auto; }
+.racer-editor__preview { grid-area: preview; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; width: min(100%, 18rem, max(10rem, calc((100svh - 11rem) * .63))); margin-inline: auto; }
 .racer-editor__preview .racer-reveal, .racer-editor__preview .racer-reveal-stage { width: 100%; min-width: 0; }
 .racer-editor__placeholder {
   display: grid;

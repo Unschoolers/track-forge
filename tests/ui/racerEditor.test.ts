@@ -97,3 +97,16 @@ it('can replace the Common avatar with a bundled portrait', async () => {
   expect(Array.from(picker.options).some(option => option.value.startsWith('starter:'))).toBe(true)
   root.dispose(); root.remove()
 })
+
+it('confirms draft deletion, reports failure, and returns after success', async () => {
+  const current = { definition, revision: ref.revision, state: 'draft' as const, updatedAt: 1 }
+  const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn().mockResolvedValue(asset), deleteRacer: vi.fn().mockRejectedValueOnce(new Error('Delete failed')).mockResolvedValueOnce(undefined) } as unknown as RacerClient
+  const onBack = vi.fn(); const root = createRacerEditor({ client, definition, record: current, portrait: 'avatar.png', onBack })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  click(root, 'racer-delete'); expect(client.deleteRacer).not.toHaveBeenCalled()
+  click(root, 'racer-delete'); await tick(); expect(root.textContent).toContain('Delete failed'); expect(onBack).not.toHaveBeenCalled()
+  click(root, 'racer-delete'); await tick(); expect(client.deleteRacer).toHaveBeenCalledWith({ id: definition.id, revision: ref.revision }); expect(onBack).toHaveBeenCalledOnce()
+  root.dispose(); confirm.mockRestore()
+  const published = createRacerEditor({ client, definition, record: { ...current, state: 'published' }, portrait: 'avatar.png', onBack })
+  expect(published.querySelector<HTMLButtonElement>('[data-action=racer-delete]')?.hidden).toBe(true); published.dispose()
+})

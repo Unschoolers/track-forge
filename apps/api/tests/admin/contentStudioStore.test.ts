@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { bundledStudioSkins } from '../../../../src/domain/contentStudio/catalog.js'
-import { publishStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
+import { deleteStudio, publishStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
 
 type Row = { id: string; _etag?: string; record: { content: { label: string }; state: string } }
 const db = vi.hoisted(() => ({ rows: new Map<string, Row>(), race: false, retryRead: false, ambiguousCreate: false, writes: 0 }))
@@ -77,4 +77,29 @@ it('accepts a concurrent identical thumbnail backfill without losing the revisio
   const thumbnail = { dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=', width: 2, height: 1 }
   db.race = true
   expect(await saveStudio(content, thumbnail)).toEqual({ ...saved, thumbnail })
+})
+
+it('discards only drafts without deleting immutable artwork and restores on explicit save', async () => {
+  const content = bundledStudioSkins()[0]
+  const saved = await saveStudio(content)
+  await deleteStudio(saved.content.id, saved.revision)
+  await deleteStudio(saved.content.id, saved.revision)
+  expect(await readStudio(saved.content.id, saved.revision)).toEqual(saved)
+  await expect(publishStudio(saved.content.id, saved.revision)).rejects.toMatchObject({ status: 409 })
+  expect(await saveStudio(content)).toEqual(saved)
+  await publishStudio(saved.content.id, saved.revision)
+  await expect(deleteStudio(saved.content.id, saved.revision)).rejects.toMatchObject({ status: 409 })
+})
+
+it('keeps an exact discarded asset reference usable by a linked racer', async () => {
+  const { saveRacer, publishRacer } = await import('../../src/admin/racerStore.js')
+  const content = { id: 'card-art', kind: 'racer-card', label: 'Card', rarity: 'Common', car: 'blue', artwork: { type: 'upload', width: 2, height: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP8z8Dwn4GBgQEADQUCAOAHawIAAAAASUVORK5CYII=' } }
+  const asset = await saveStudio(content)
+  const definition = { id: 'nova', label: 'Nova', avatar: { starterId: 'starter:rebel' }, cards: { Common: { id: asset.content.id, revision: asset.revision } } }
+  const racer = await saveRacer(definition)
+  await deleteStudio(asset.content.id, asset.revision)
+  expect(await readStudio(asset.content.id, asset.revision)).toEqual(asset)
+  expect(await saveRacer(definition)).toEqual(racer)
+  expect((await publishRacer(racer.definition.id, racer.revision)).state).toBe('published')
+  await expect(publishStudio(asset.content.id, asset.revision)).rejects.toMatchObject({ status: 409 })
 })

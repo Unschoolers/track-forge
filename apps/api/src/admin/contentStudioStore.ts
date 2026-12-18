@@ -10,11 +10,11 @@ const partition = 'admin-content-studio-v1'
 const address = (id: string, revision: string) => `${hash(id)}-${revision}`
 const validRevision = (revision: unknown): revision is string => typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)
 const container = () => cosmosContainer(getConfig(), 'inbox')
-interface Document { id: string; userId: string; kind: string; record: StudioRecord; _etag?: string; ttl: number }
+interface Document { id: string; userId: string; kind: string; record: StudioRecord; _etag?: string; ttl: number; discarded?: boolean }
 function conflict(): never { throw new HttpError(HTTP_STATUS.conflict, 'Content changed. Reload and try again.') }
 function decoded(row: Document, id: string, revision: string): StudioRecord {
   const record = decodeStudioRecord(row.record)
-  if (!record || row.userId !== partition || row.kind !== 'admin-content-studio' || row.id !== address(id, revision) || record.content.id !== id || record.revision !== revision || hash(stable(record.content)) !== revision || !row._etag) throw new Error('Invalid content studio record.')
+  if (!record || row.userId !== partition || row.kind !== 'admin-content-studio' || row.id !== address(id, revision) || record.content.id !== id || record.revision !== revision || hash(stable(record.content)) !== revision || !row._etag || (row.discarded !== undefined && typeof row.discarded !== 'boolean') || (row.discarded && record.state === 'published')) throw new Error('Invalid content studio record.')
   return record
 }
 async function readDocument(id: string, revision: string): Promise<Document | undefined> {
@@ -25,7 +25,7 @@ function checkKey(id: unknown, revision: unknown): asserts id is string {
   if (typeof id !== 'string' || !id || id.length > 200 || !validRevision(revision)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid content revision.')
 }
 export async function listStudio(cursor?: string, search?: string) {
-  const query = { query: `SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label, c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision, c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt, c.record.thumbnail AS thumbnail FROM c WHERE c.kind = @kind AND (@search = '' OR CONTAINS(LOWER(c.record.content.label), @search) OR CONTAINS(LOWER(c.record.content.id), @search) OR CONTAINS(LOWER(c.record.content.kind), @search) OR CONTAINS(REPLACE(LOWER(c.record.content.kind), '-', ' '), @search)) ORDER BY c.record.updatedAt DESC`, parameters: [{ name: '@kind', value: 'admin-content-studio' }, { name: '@search', value: search ?? '' }] }
+  const query = { query: `SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label, c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision, c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt, c.record.thumbnail AS thumbnail FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.discarded) OR c.discarded = false) AND (@search = '' OR CONTAINS(LOWER(c.record.content.label), @search) OR CONTAINS(LOWER(c.record.content.id), @search) OR CONTAINS(LOWER(c.record.content.kind), @search) OR CONTAINS(REPLACE(LOWER(c.record.content.kind), '-', ' '), @search)) ORDER BY c.record.updatedAt DESC`, parameters: [{ name: '@kind', value: 'admin-content-studio' }, { name: '@search', value: search ?? '' }] }
   const page = await withCosmosRetry(() => container().items.query(query, { partitionKey: partition, maxItemCount: 50, continuationTokenLimitInKB: 8, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext())
   if (page.continuationToken && page.continuationToken === cursor) throw new Error('Content Studio continuation did not advance.')
   return { items: page.resources.map(decodeStudioSummary), ...(page.continuationToken ? { nextCursor: page.continuationToken } : {}) }
@@ -38,19 +38,19 @@ export async function readStudio(id: unknown, revision: unknown): Promise<Studio
 }
 async function existingStudio(row: Document, id: string, revision: string, thumbnail: ReturnType<typeof decodeStudioThumbnail> | undefined): Promise<StudioRecord> {
   const current = decoded(row, id, revision)
-  if (!thumbnail || current.thumbnail) return current
-  const record = { ...current, thumbnail }
+  if ((!thumbnail || current.thumbnail) && !row.discarded) return current
+  const record = thumbnail && !current.thumbnail ? { ...current, thumbnail } : current
   const etag = row._etag
   if (!etag) throw new Error('Invalid content studio record.')
   try {
-    await withCosmosRetry(() => container().item(row.id, partition).replace({ ...row, record }, { accessCondition: { type: 'IfMatch', condition: etag } }))
+    await withCosmosRetry(() => container().item(row.id, partition).replace({ ...row, record, discarded: false }, { accessCondition: { type: 'IfMatch', condition: etag } }))
     return record
   } catch (error) {
     if (!isPreconditionFailedError(error) && !isConflictError(error)) throw error
     const latest = await readDocument(id, revision)
     if (!latest) return conflict()
     const verified = decoded(latest, id, revision)
-    if (verified.thumbnail) return verified
+    if (!latest.discarded && (!thumbnail || verified.thumbnail)) return verified
     return conflict()
   }
 }
@@ -75,6 +75,7 @@ export async function publishStudio(id: unknown, revision: unknown): Promise<Stu
   if (!row) throw new HttpError(HTTP_STATUS.notFound, 'Content revision not found.')
   const current = decoded(row, id, revision as string)
   if (current.state === 'published') return current
+  if (row.discarded) throw new HttpError(HTTP_STATUS.conflict, 'Content draft was discarded. Save it again before publishing.')
   const now = Date.now()
   const record: StudioRecord = { ...current, state: 'published', updatedAt: now, publishedAt: now }
   const etag = row._etag
@@ -90,4 +91,23 @@ export async function publishStudio(id: unknown, revision: unknown): Promise<Stu
     return conflict()
   }
   return record
+}
+
+/** Retain immutable artwork for existing racer references; only hide the draft. */
+export async function deleteStudio(id: unknown, revision: unknown): Promise<void> {
+  checkKey(id, revision)
+  const row = await readDocument(id, revision as string)
+  if (!row) throw new HttpError(HTTP_STATUS.notFound, 'Content revision not found.')
+  const record = decoded(row, id, revision as string)
+  if (record.state === 'published') throw new HttpError(HTTP_STATUS.conflict, 'Published content cannot be discarded.')
+  if (row.discarded) return
+  const etag = row._etag
+  if (!etag) throw new Error('Invalid content studio record.')
+  try { await withCosmosRetry(() => container().item(row.id, partition).replace({ ...row, discarded: true }, { accessCondition: { type: 'IfMatch', condition: etag } })) }
+  catch (error) {
+    if (!isPreconditionFailedError(error) && !isConflictError(error)) throw error
+    const latest = await readDocument(id, revision as string)
+    if (latest && decoded(latest, id, revision as string).state === 'draft' && latest.discarded) return
+    return conflict()
+  }
 }

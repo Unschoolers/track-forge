@@ -16,3 +16,8 @@
   background: #a9ddff;
   border-color: #d4efff;
 }
+
+.studio-collectible-preview > .racer-card-preview {
+  width: min(100%, 24rem, max(10rem, calc((100svh - 11rem) * .63)));
+}
+.studio-collectible-preview > .racer-card-preview .racer-reveal-stage { width: 100%; }
