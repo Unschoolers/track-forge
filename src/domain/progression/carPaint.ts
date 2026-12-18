@@ -182,3 +182,11 @@ export function decodePaintGarage(value: unknown): PaintGarage | null {
   }
   return garage
 }
+
+export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitter' | undefined {
+  if (paint === 'factory') return undefined
+  const rarity = paintRarity(car, paint)
+  if (rarity === 'Super rare') return 'glitter'
+  if (rarity === 'Rare') return 'neon'
+  return undefined
+}
