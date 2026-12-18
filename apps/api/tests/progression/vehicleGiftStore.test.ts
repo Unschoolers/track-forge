@@ -163,16 +163,25 @@ it('revokes with the receipt and progress fences without changing ownership', as
   expect(operations?.slice(0, 2)).toEqual([expect.objectContaining({ operationType: 'Create' }), { operationType: 'Delete', id: 'account-deletion-v1' }])
 })
 
-it('rejects revocation of claimed, already-owned, expired and newly owned gifts', async () => {
+it('rejects revocation of claimed, already-owned and expired gifts', async () => {
   for (const status of ['claimed', 'already-owned'] as const) {
     read.mockResolvedValue({ resource: { ...gift, status, claimedAt: now } })
     await expect(revokeVehicleGift(config, userId, request.key, now + 1)).rejects.toMatchObject({ status: 409 })
   }
   read.mockResolvedValue({ resource: gift })
   await expect(revokeVehicleGift(config, userId, request.key, gift.expiresAt)).rejects.toMatchObject({ status: 409 })
-  vi.mocked(readProgress).mockResolvedValue({ ...player, vintageSkin: 'equipped' })
-  await expect(revokeVehicleGift(config, userId, request.key, now + 1)).rejects.toMatchObject({ status: 409 })
   expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
+})
+
+it('revokes an unclaimed gift without changing independently acquired ownership', async () => {
+  read.mockResolvedValue({ resource: gift })
+  vi.mocked(readProgress).mockResolvedValue({ ...player, vintageSkin: 'equipped' })
+  await expect(revokeVehicleGift(config, userId, request.key, now + 1)).resolves.toMatchObject({ status: 'revoked' })
+  const operations = vi.mocked(writePlayerOwnerBatch).mock.calls[0]?.[2]
+  expect(operations).toContainEqual({ operationType: 'Patch', id: player.id, ifMatch: player._etag, resourceBody: {
+    condition: 'FROM c WHERE NOT IS_DEFINED(c.accountDeletionRequestedAt)',
+    operations: [{ op: 'set', path: '/revision', value: player.revision }],
+  } })
 })
 
 it('returns a revocation on retry and rejects a subsequent claim', async () => {
