@@ -1,5 +1,5 @@
 import type { AppSnapshot } from '@/application/appState'
-import { DEFAULT_PLAYER_IDENTITY, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
+import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS, TOPPER_ICONS, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import { CAR_SPECS } from '@/domain/config'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createTopperChoices, createTopperMarker } from '@/ui/components/playerTopperPicker'
@@ -21,21 +21,31 @@ export function createTopperSelectionModal(
   save: (identity: PlayerIdentity) => void,
   close: () => void,
 ): HTMLElement {
-  const frame = createModalFrame('Choose your topper', 'Preview your racing emblem.', close, 'topper-selection-modal')
+  const frame = createModalFrame('Topper', 'Choose your racing emblem.', close, 'topper-selection-modal')
   let draft = state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY
   const preview = createUiSurface('div', 'topper-preview', 'artwork')
+  const selected = element('div', 'topper-preview-selected')
   const emblem = element('div', 'topper-preview-emblem')
+  const name = element('strong', 'topper-preview-name')
+  const color = element('span', 'topper-preview-color')
+  selected.append(emblem, name, color)
+  const track = element('div', 'topper-preview-track')
+  const raceMarker = element('div', 'topper-preview-race-marker')
   const car = element('img', 'topper-preview-car')
   car.src = vehicleBitmapUrl(state.preferences.car)
   car.alt = ''
   car.draggable = false
-  const caption = element('p', 'modal-subtitle', CAR_SPECS[state.preferences.car].name)
+  track.append(raceMarker, car)
   const renderPreview = () => {
     emblem.replaceChildren(createTopperMarker(draft))
+    raceMarker.replaceChildren(createTopperMarker(draft))
+    name.textContent = TOPPER_ICONS[draft.icon]
+    color.textContent = draft.color
+    preview.style.setProperty('--topper-accent', `#${TOPPER_COLORS[draft.color].toString(16).padStart(6, '0')}`)
     preview.setAttribute('aria-label', `${draft.color} ${draft.icon} topper on ${CAR_SPECS[state.preferences.car].name}`)
   }
   preview.setAttribute('role', 'img')
-  preview.append(emblem, car, caption)
+  preview.append(selected, track)
   renderPreview()
   const choices = createTopperChoices(draft, identity => {
     draft = identity

@@ -5,7 +5,7 @@ import { attachOpticalButtonPress, type OpticalSpringFactory } from '@/ui/menu/o
 /** Static artwork is a screen capability, not a per-button allowlist.
  * All standard actions share one policy; the track library also opts its
  * visible selectable tiles in. Explicit shared groups use one lens; live canvases stay excluded. */
-const standardActions = 'button.tf-menu-action, button.button, button.modal-close, button[data-menu-action-intent]:not(.setup-choice, .track-mini-button, .car-choice, .lighting-toggle)'
+const standardActions = 'button.tf-menu-action, button.button, button.modal-close, button[data-menu-action-intent]:not([data-ui-surface="artwork"], .setup-choice, .track-mini-button, .car-choice, .lighting-toggle)'
 const explicitGlassGroups = '[data-ui-surface="glass"]'
 const liveContent = '[data-ui-surface="live"], .race-flyover-panel'
 const menuSurfaces = [

@@ -9,6 +9,7 @@ export function createTopperMarker(identity: PlayerIdentity): HTMLSpanElement {
   const frame = topperAtlasFrame(identity)
   const column = frame % TOPPER_ATLAS_COLUMNS
   const row = Math.floor(frame / TOPPER_ATLAS_COLUMNS)
+  marker.style.backgroundSize = `${TOPPER_ATLAS_COLUMNS * FULL_PERCENT}% ${TOPPER_ATLAS_ROWS * FULL_PERCENT}%`
   marker.style.backgroundImage = `url("${TOPPER_ATLAS_URL}")`
   marker.style.backgroundPosition = `${column * FULL_PERCENT / (TOPPER_ATLAS_COLUMNS - 1)}% ${row * FULL_PERCENT / (TOPPER_ATLAS_ROWS - 1)}%`
   marker.setAttribute('aria-hidden', 'true')

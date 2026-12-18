@@ -142,6 +142,19 @@ describe('LiquidGlass.dev menu adapter', () => {
     cleanup()
   })
 
+  it('keeps collection artwork crisp while applying shared glass to navigation', async () => {
+    const { root } = setup('high')
+    const frame = createModalFrame('Collection', '', vi.fn(), 'racer-collection-modal', 'screen')
+    const inspect = uiButton('View card', 'inspect', vi.fn(), 'racer-gallery-card-trigger')
+    inspect.dataset.uiSurface = 'artwork'
+    frame.body.append(inspect)
+    root.append(frame.overlay)
+    const cleanup = attachMenuGlass(root, frame.overlay, loadGlass)
+    await vi.waitFor(() => expect(frame.header.querySelector('.modal-close > lg-panel')).not.toBeNull())
+    expect(inspect.querySelector('lg-panel')).toBeNull()
+    cleanup()
+  })
+
   it('preserves the native button and removes the decorative lens on cleanup', async () => {
     const { root, screen, button, media } = setup()
     const click = vi.fn()

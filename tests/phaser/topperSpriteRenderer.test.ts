@@ -54,7 +54,7 @@ describe('topper sprites', () => {
     renderer.endFrame()
     expect(images).toHaveLength(2)
     expect(images[0]?.setRotation).toHaveBeenCalledWith(-Math.PI / 2)
-    expect(images[0]?.setPosition).toHaveBeenCalledWith(-3, 30)
+    expect(images[0]?.setPosition).toHaveBeenCalledWith(-12, expect.closeTo(30))
     expect(images[0]?.setDepth).toHaveBeenCalledWith(5.1)
     renderer.beginFrame()
     renderer.draw(graphics, { x: 20, y: 30 }, 1, 0, { icon: 'bolt', color: 'cyan' })
@@ -65,6 +65,21 @@ describe('topper sprites', () => {
     renderer.destroy()
     expect(images[0]?.destroy).toHaveBeenCalledOnce()
     expect(images[1]?.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('keeps emblems readable in logical pixels across zoom levels', () => {
+    const { scene, graphics, images } = fixture()
+    const renderer = new TopperSpriteRenderer(scene)
+    const identity = { icon: 'star', color: 'cyan' } as const
+    renderer.beginFrame(0.5)
+    renderer.draw(graphics, { x: 0, y: 0 }, 1, 0, identity)
+    expect(images[0]?.setDisplaySize).toHaveBeenLastCalledWith(68, 68)
+    renderer.beginFrame(2)
+    renderer.draw(graphics, { x: 0, y: 0 }, 1, 0, identity)
+    expect(images[0]?.setDisplaySize).toHaveBeenLastCalledWith(20, 20)
+    renderer.beginFrame(Number.NaN)
+    renderer.draw(graphics, { x: 0, y: 0 }, 1, 0, identity)
+    expect(images[0]?.setDisplaySize).toHaveBeenLastCalledWith(34, 34)
   })
 
   it('draws a marker when the atlas is unavailable', () => {

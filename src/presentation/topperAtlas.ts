@@ -1,8 +1,8 @@
 import { TOPPER_COLORS, TOPPER_ICONS, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
-import atlasUrl from '@/assets/ui/toppers/atlas.png?url&no-inline'
+import atlasUrl from '@/assets/ui/toppers/atlas.webp?url&no-inline'
 
 export const TOPPER_ATLAS_URL = atlasUrl
-export const TOPPER_ATLAS_CELL_SIZE = 64
+export const TOPPER_ATLAS_CELL_SIZE = 128
 const icons = Object.keys(TOPPER_ICONS)
 const colors = Object.keys(TOPPER_COLORS)
 export const TOPPER_ATLAS_COLUMNS = icons.length

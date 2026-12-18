@@ -23,6 +23,7 @@ interface HomeActions {
   readonly discover?: (() => void) | undefined
   readonly nearby?: (() => void) | undefined
   readonly garage?: () => void
+  readonly collection?: () => void
   readonly inbox?: (() => void) | undefined
   readonly friends?: (() => void) | undefined
   readonly unreadInbox?: number
@@ -204,11 +205,16 @@ function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: 
   const addDestination = (label: string, kind: HomeNavigationIconKind, invoke: () => void) => {
     const control = createMenuAction(label, kind, invoke)
     control.prepend(createHomeNavigationIcon(kind))
+    if (kind === 'collection' && state.quests?.racerCards?.some(card => !card.revealed)) {
+      control.classList.add('home-collection-unread')
+      control.setAttribute('aria-label', 'Collection · New racer cards')
+    }
     navigationDock.append(control)
   }
   if (actions.discover) addDestination('Discover', 'discover', actions.discover)
   addDestination('Create', 'editor', actions.edit)
   if (actions.garage) addDestination('Garage', 'garage', actions.garage)
+  if (actions.collection) addDestination('Collection', 'collection', actions.collection)
   footer.append(play, navigationDock)
 }
 

@@ -21,7 +21,7 @@ export function refreshAvatarSelectionModal(modal: HTMLElement, state: AppSnapsh
 }
 
 export function createAvatarSelectionModal(state: AppSnapshot, select: (avatarId: string | null) => void, close: () => void): HTMLElement {
-  const frame = createModalFrame('Choose your avatar', 'Select a portrait, then save your choice.', close, 'avatar-selection-modal', 'dismiss')
+  const frame = createModalFrame('Avatar', 'Choose your racer portrait.', close, 'avatar-selection-modal')
   const body = element('div', 'avatar-picker-container')
   const notice = element('p', 'name-error')
   notice.setAttribute('role', 'status')

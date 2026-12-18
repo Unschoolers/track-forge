@@ -57,6 +57,7 @@ it('shows equipped identity independently of the draft selection in the gallery'
   const initial = requireFixture(picker.querySelector<HTMLButtonElement>('[aria-label="No avatar"]'))
   expect(picker.classList.contains('avatar-picker-gallery')).toBe(true)
   expect(initial.querySelector('.avatar-picker-empty')?.textContent).toBe('J')
+  expect([...picker.querySelectorAll('button')].map(button => button.getAttribute('aria-label'))).toEqual(['No avatar', 'Racer One', 'Gold Racer'])
   expect(equipped.dataset.equipped).toBe('true')
   expect(equipped.getAttribute('aria-pressed')).toBe('false')
   expect(draft.getAttribute('aria-pressed')).toBe('true')

@@ -3,6 +3,10 @@ import { TOPPER_COLORS, type PlayerIdentity } from '@/application/multiplayer/pl
 import { TOPPER_ATLAS_CELL_SIZE, TOPPER_ATLAS_URL, topperAtlasFrame } from '@/presentation/topperAtlas'
 
 const TEXTURE_KEY = 'trackforge-topper-atlas'
+// The atlas has transparent margins around each emblem.
+const MIN_EMBLEM_SIZE = 34
+const MAX_EMBLEM_SIZE = 40
+const CAR_EMBLEM_RATIO = 30
 
 /** Load once through Phaser's shared texture manager. */
 export function preloadTopperAtlas(scene: Phaser.Scene): void {
@@ -18,11 +22,13 @@ export function preloadTopperAtlas(scene: Phaser.Scene): void {
 export class TopperSpriteRenderer {
   private readonly sprites: Phaser.GameObjects.Image[] = []
   private used = 0
+  private logicalZoom = 1
 
   constructor(private readonly scene: Phaser.Scene) {}
 
-  beginFrame(): void {
+  beginFrame(logicalZoom = 1): void {
     this.used = 0
+    this.logicalZoom = Number.isFinite(logicalZoom) && logicalZoom > 0 ? logicalZoom : 1
   }
 
   draw(graphics: Phaser.GameObjects.Graphics, pose: { readonly x: number; readonly y: number }, scale: number,
@@ -30,15 +36,19 @@ export class TopperSpriteRenderer {
     const { x, y } = pose
     const sin = Math.sin(cameraRotation)
     const cos = Math.cos(cameraRotation)
-    const distance = 23 * scale
+    const size = Math.max(MIN_EMBLEM_SIZE, Math.min(MAX_EMBLEM_SIZE, CAR_EMBLEM_RATIO * scale * this.logicalZoom)) / this.logicalZoom
+    const unit = 1 / this.logicalZoom
+    const tipDistance = 11 * scale
+    const baseDistance = tipDistance + 5 * unit
+    const distance = baseDistance + size / 2 - unit
     const cx = x - sin * distance
     const cy = y - cos * distance
-    const rightX = cos * 3 * scale
-    const rightY = -sin * 3 * scale
-    const tipX = x - sin * 11 * scale
-    const tipY = y - cos * 11 * scale
-    const baseX = x - sin * 17 * scale
-    const baseY = y - cos * 17 * scale
+    const rightX = cos * 3 * unit
+    const rightY = -sin * 3 * unit
+    const tipX = x - sin * tipDistance
+    const tipY = y - cos * tipDistance
+    const baseX = x - sin * baseDistance
+    const baseY = y - cos * baseDistance
     graphics.fillStyle(0x14202b, 0.95)
     graphics.fillTriangle(baseX - rightX * 1.5, baseY - rightY * 1.5,
       baseX + rightX * 1.5, baseY + rightY * 1.5, tipX, tipY)
@@ -48,10 +58,10 @@ export class TopperSpriteRenderer {
     if (!this.scene.textures.exists(TEXTURE_KEY)) {
       // Canvas-only or failed asset loads still retain a readable identity marker.
       graphics.fillStyle(TOPPER_COLORS[identity.color], 1)
-      graphics.fillTriangle(cx - cos * 5 * scale, cy + sin * 5 * scale,
-        cx + cos * 5 * scale, cy - sin * 5 * scale, cx - sin * 6 * scale, cy - cos * 6 * scale)
-      graphics.fillTriangle(cx - cos * 5 * scale, cy + sin * 5 * scale,
-        cx + cos * 5 * scale, cy - sin * 5 * scale, cx + sin * 6 * scale, cy + cos * 6 * scale)
+      graphics.fillTriangle(cx - cos * size * 0.2, cy + sin * size * 0.2,
+        cx + cos * size * 0.2, cy - sin * size * 0.2, cx - sin * size * 0.24, cy - cos * size * 0.24)
+      graphics.fillTriangle(cx - cos * size * 0.2, cy + sin * size * 0.2,
+        cx + cos * size * 0.2, cy - sin * size * 0.2, cx + sin * size * 0.24, cy + cos * size * 0.24)
       return
     }
 
@@ -64,7 +74,7 @@ export class TopperSpriteRenderer {
     this.used++
     if (Number(sprite.frame.name) !== frame) sprite.setFrame(frame)
     if (sprite.depth !== graphics.depth + 0.1) sprite.setDepth(graphics.depth + 0.1)
-    sprite.setPosition(cx, cy).setRotation(-cameraRotation).setDisplaySize(23 * scale, 23 * scale).setVisible(true)
+    sprite.setPosition(cx, cy).setRotation(-cameraRotation).setDisplaySize(size, size).setVisible(true)
   }
 
   endFrame(): void {

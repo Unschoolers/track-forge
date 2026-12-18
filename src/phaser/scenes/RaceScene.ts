@@ -550,6 +550,11 @@ export class RaceScene extends Phaser.Scene {
     effectGraphics.restore()
   }
 
+  private beginTopperFrame(): void {
+    const zoom = this.cameras?.main?.zoom ?? 1
+    this.topperSprites?.beginFrame(zoom / (this.renderPixelRatio?.() ?? 1))
+  }
+
   private renderVehicleLayers(
     race: RaceState,
     player: RaceVehicle | undefined,
@@ -568,7 +573,7 @@ export class RaceScene extends Phaser.Scene {
     const forPaint = (raised: boolean) => visibleVehicles
       .filter(({ id }) => upperVehicles.has(id) === raised)
       .sort((a, b) => Number(a.player) - Number(b.player))
-    this.topperSprites?.beginFrame()
+    this.beginTopperFrame()
     this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
     renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites)
     renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites)

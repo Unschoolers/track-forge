@@ -105,3 +105,8 @@
 .avatar-picker-gallery [data-rarity='Rare'] .avatar-picker-rarity { color: #74b2eb; }
 .avatar-picker-gallery [data-rarity='Super Rare'] .avatar-picker-rarity { color: #d6a8ff; }
 .avatar-picker-gallery [data-rarity='Legendary'] .avatar-picker-rarity { color: #ffe096; }
+
+.avatar-picker-gallery .avatar-picker-initial { grid-column: 1 / -1; grid-template-columns: 2.5rem minmax(0, 1fr); grid-template-rows: auto; align-items: center; gap: .75rem; text-align: left; }
+.avatar-picker-gallery .avatar-picker-initial .avatar-picker-empty { width: 2.5rem; font-size: 1.1rem; }
+.avatar-picker-gallery .avatar-picker-initial .avatar-picker-details { justify-items: start; }
+.avatar-picker-gallery [aria-pressed='true'] :is(.avatar-picker-rarity, .avatar-picker-equipped) { color: var(--menu-control-selection-ink); }

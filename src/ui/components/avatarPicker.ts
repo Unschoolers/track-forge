@@ -51,6 +51,11 @@ function updateSelection(grid: HTMLElement, item: HTMLButtonElement): void {
   }
 }
 
+function galleryPriority(choice: AvatarChoice, equipped: string | null): number {
+  if (choice.id === equipped) return 0
+  return choice.portrait && 'starterId' in choice.portrait ? 2 : 1
+}
+
 export function createAvatarPicker(
   options: readonly { id: string; label: string; portrait: ProfileAvatar }[],
   selected: string | null,
@@ -62,7 +67,8 @@ export function createAvatarPicker(
   grid.classList.toggle('avatar-picker-gallery', gallery !== undefined)
   grid.setAttribute('role', 'group')
   grid.setAttribute('aria-label', 'Profile avatar')
-  const choices = [{ id: null, label: 'No avatar', portrait: undefined }, ...options]
+  const ordered = gallery ? [...options].sort((a, b) => galleryPriority(a, gallery.equipped) - galleryPriority(b, gallery.equipped)) : options
+  const choices = [{ id: null, label: 'No avatar', portrait: undefined }, ...ordered]
   for (const choice of choices) {
     const item = button('', 'choose-avatar', () => {
       updateSelection(grid, item)
