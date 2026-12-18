@@ -45,3 +45,25 @@ it('keeps the draft while saving and permits retry after an error', async () => 
   save.click()
   expect(select).toHaveBeenCalledWith('starter:street-racer')
 })
+
+it('shows equipped identity independently of the draft selection in the gallery', () => {
+  const select = vi.fn()
+  const picker = createAvatarPicker([
+    { id: 'starter-one', label: 'Racer One', portrait: { starterId: 'starter-one', rarity: 'Common' } },
+    { id: 'legend', label: 'Gold Racer', portrait: { car: 'green', rarity: 'Legendary' } },
+  ], 'legend', select, false, { equipped: 'starter-one', displayName: 'Julien' })
+  const equipped = requireFixture(picker.querySelector<HTMLButtonElement>('[aria-label="Racer One"]'))
+  const draft = requireFixture(picker.querySelector<HTMLButtonElement>('[aria-label="Gold Racer"]'))
+  const initial = requireFixture(picker.querySelector<HTMLButtonElement>('[aria-label="No avatar"]'))
+  expect(picker.classList.contains('avatar-picker-gallery')).toBe(true)
+  expect(initial.querySelector('.avatar-picker-empty')?.textContent).toBe('J')
+  expect([...picker.querySelectorAll('button')].map(button => button.getAttribute('aria-label'))).toEqual(['No avatar', 'Racer One', 'Gold Racer'])
+  expect(equipped.dataset.equipped).toBe('true')
+  expect(equipped.getAttribute('aria-pressed')).toBe('false')
+  expect(draft.getAttribute('aria-pressed')).toBe('true')
+  expect(draft.querySelector('.avatar-picker-rarity')?.textContent).toBe('Legendary')
+  initial.click()
+  expect(select).toHaveBeenLastCalledWith(null)
+  expect(equipped.dataset.equipped).toBe('true')
+  expect(initial.getAttribute('aria-pressed')).toBe('true')
+})

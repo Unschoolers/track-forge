@@ -2,7 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { decodeControl, encodeControl, MAX_PLAYERS, NEARBY_WIRE_PROTOCOL_VERSION, validLineupPositions, type Control } from '@/application/multiplayer/controlProtocol'
 import { Packet } from '@/application/multiplayer/raceWire'
-import { DEFAULT_PLAYER_IDENTITY as identity } from '@/application/multiplayer/playerIdentity'
+import { DEFAULT_PLAYER_IDENTITY as identity, TOPPER_ICONS, type TopperIcon } from '@/application/multiplayer/playerIdentity'
 
 function packet(value: unknown): Uint8Array {
   const encoded = new TextEncoder().encode(JSON.stringify(value))
@@ -15,10 +15,24 @@ const names = Array.from({ length: MAX_PLAYERS }, (_, i) => `Player ${i + 1}`)
 const positions = [7, 0, 6, 1, 5, 2, 4, 3]
 const lineup: Control = { type: 'lineup', cars: [...cars], identities, names, positions }
 
+it('round-trips every topper in ready and lineup controls and rejects unknown IDs', () => {
+  for (const icon of Object.keys(TOPPER_ICONS) as TopperIcon[]) {
+    const selected = { icon, color: 'gold' } as const
+    const ready: Control = { type: 'ready', car: 'blue', identity: selected }
+    const roster: Control = { ...lineup, identities: identities.map(() => selected) }
+    expect(decodeControl(encodeControl(ready))).toEqual(ready)
+    expect(decodeControl(encodeControl(roster))).toEqual(roster)
+  }
+  for (const icon of ['unknown', '__proto__', 'constructor', null]) {
+    expect(decodeControl(packet({ type: 'ready', car: 'blue', identity: { icon, color: 'gold' } }))).toBeNull()
+    expect(decodeControl(packet({ ...lineup, identities: [{ icon, color: 'gold' }, ...identities.slice(1)] }))).toBeNull()
+  }
+})
+
 describe('nearby eight-player control protocol', () => {
   it('round-trips an eight-player lobby and validates unique starting positions', () => {
     expect(MAX_PLAYERS).toBe(8)
-    expect(NEARBY_WIRE_PROTOCOL_VERSION).toBe(8)
+    expect(NEARBY_WIRE_PROTOCOL_VERSION).toBe(9)
     expect(validLineupPositions(cars, positions)).toBe(true)
     expect(decodeControl(encodeControl(lineup))).toEqual(lineup)
     expect(decodeControl(packet({ ...lineup, positions: [0, 0, 2, 3, 4, 5, 6, 7] }))).toBeNull()

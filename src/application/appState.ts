@@ -1,3 +1,4 @@
+import type { PlayerIdentity } from './multiplayer/playerIdentity'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
 import type { CareerRunStatus } from '@/application/progression/driverRaceTransport'
 import type { DriverProgressSnapshot } from '@/domain/progression/driverXp'
@@ -69,6 +70,7 @@ type GarageOverlay = { readonly type: 'garage'; readonly returnTo: 'home' | 'rac
 export type AppOverlay =
   | GarageOverlay
   | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
+  | { readonly type: 'profile-topper'; readonly returnTo: OptionsOverlay }
   | { readonly type: 'racer-collection'; readonly returnTo: OptionsOverlay | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView } | { readonly type: 'inbox' } | { readonly type: 'none' } }
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
@@ -252,6 +254,8 @@ export type AppCommand =
   | { readonly type: 'close-overlay' }
   | { readonly type: 'open-player-name' }
   | { readonly type: 'set-player-name'; readonly name: string; readonly avatarId?: string | null }
+  | { readonly type: 'open-profile-topper' }
+  | { readonly type: 'set-profile-topper'; readonly identity: PlayerIdentity }
   | { readonly type: 'open-profile-avatar' }
   | { readonly type: 'set-profile-avatar'; readonly avatarId: string | null }
   | { readonly type: 'open-collection' }

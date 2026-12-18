@@ -1,69 +1,67 @@
 import { TOPPER_COLORS, TOPPER_ICONS, type PlayerIdentity, type TopperColor, type TopperIcon } from '@/application/multiplayer/playerIdentity'
-import { button, element } from '@/ui/dom'
+import { TOPPER_ATLAS_COLUMNS, TOPPER_ATLAS_ROWS, TOPPER_ATLAS_URL, topperAtlasFrame } from '@/presentation/topperAtlas'
+import { button, createUiSurface, element } from '@/ui/dom'
 
-/** Emoji renderers ignore CSS color on Android. Draw the bolt as a tintable icon. */
-function createTopperGlyph(icon: TopperIcon): HTMLElement | SVGSVGElement {
-  if (icon !== 'bolt') return element('span', undefined, TOPPER_ICONS[icon])
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.classList.add('topper-glyph')
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('fill', 'currentColor')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('focusable', 'false')
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  path.setAttribute('d', 'M13.5 1.5 4.5 13h6.5l-1 9.5L20 9h-6.5V1.5z')
-  svg.append(path)
-  return svg
-}
+const FULL_PERCENT = 100
 
 export function createTopperMarker(identity: PlayerIdentity): HTMLSpanElement {
   const marker = element('span', 'topper-marker')
-  marker.style.color = `#${TOPPER_COLORS[identity.color].toString(16).padStart(6, '0')}`
-  marker.append(createTopperGlyph(identity.icon))
+  const frame = topperAtlasFrame(identity)
+  const column = frame % TOPPER_ATLAS_COLUMNS
+  const row = Math.floor(frame / TOPPER_ATLAS_COLUMNS)
+  marker.style.backgroundSize = `${TOPPER_ATLAS_COLUMNS * FULL_PERCENT}% ${TOPPER_ATLAS_ROWS * FULL_PERCENT}%`
+  marker.style.backgroundImage = `url("${TOPPER_ATLAS_URL}")`
+  marker.style.backgroundPosition = `${column * FULL_PERCENT / (TOPPER_ATLAS_COLUMNS - 1)}% ${row * FULL_PERCENT / (TOPPER_ATLAS_ROWS - 1)}%`
+  marker.setAttribute('aria-hidden', 'true')
   return marker
 }
 
-export function createTopperSelector(
-  identity: PlayerIdentity,
-  customizing: boolean,
-  toggle?: () => void,
-  change?: (identity: PlayerIdentity) => void,
-  actionPrefix: 'nearby' | 'options' = 'nearby',
-): HTMLElement {
-  const section = element('section', 'setup-section topper-section')
-  const current = element('div', 'topper-current')
-  const marker = createTopperMarker(identity)
-  current.append(marker, element('span', 'modal-subtitle', `Your topper · ${identity.icon} / ${identity.color}`))
-  if (toggle) current.append(button(customizing ? 'DONE' : 'CHANGE', `${actionPrefix}-customize-topper`, toggle, 'button'))
-  section.append(current)
-  if (!customizing || !change) return section
+function choiceGroup(label: string, className: string): HTMLElement {
+  const group = createUiSurface('div', `topper-options ${className}`, 'dense')
+  group.setAttribute('role', 'group')
+  group.setAttribute('aria-label', label)
+  return group
+}
 
-  const icons = element('div', 'topper-options')
-  icons.setAttribute('role', 'group')
-  icons.setAttribute('aria-label', 'Topper icon')
+/** Choices retain their DOM nodes while the draft changes, preserving keyboard focus. */
+export function createTopperChoices(initial: PlayerIdentity, change: (identity: PlayerIdentity) => void): HTMLElement {
+  let draft = initial
+  const root = element('div', 'topper-choices')
+  const icons = choiceGroup('Topper icon', 'topper-icons')
+  const colors = choiceGroup('Topper color', 'topper-colors')
+  const sync = () => {
+    for (const choice of root.querySelectorAll<HTMLButtonElement>('button')) {
+      const selected = choice.dataset.icon === draft.icon || choice.dataset.color === draft.color
+      choice.classList.toggle('active', selected)
+      choice.setAttribute('aria-pressed', String(selected))
+      const icon = choice.dataset.icon as TopperIcon | undefined
+      const marker = choice.querySelector('.topper-marker')
+      if (icon) marker?.replaceWith(createTopperMarker({ icon, color: draft.color }))
+    }
+  }
+  const update = (identity: PlayerIdentity) => {
+    draft = identity
+    sync()
+    change(draft)
+  }
   for (const icon of Object.keys(TOPPER_ICONS) as TopperIcon[]) {
-    const choice = button('', `${actionPrefix}-topper-icon-${icon}`,
-      () => change({ ...identity, icon }), `setup-choice topper-choice${icon === identity.icon ? ' active' : ''}`)
-    choice.append(createTopperGlyph(icon))
-    choice.title = `${icon} topper`
-    choice.setAttribute('aria-label', `${icon} topper`)
-    choice.setAttribute('aria-pressed', String(icon === identity.icon))
+    const choice = button('', `topper-icon-${icon}`, () => update({ ...draft, icon }), 'setup-choice topper-choice')
+    choice.dataset.icon = icon
+    choice.setAttribute('aria-label', `${TOPPER_ICONS[icon]} topper`)
+    choice.title = TOPPER_ICONS[icon]
+    choice.append(createTopperMarker({ ...initial, icon }), element('span', 'topper-choice-label', TOPPER_ICONS[icon]))
     icons.append(choice)
   }
-  section.append(element('p', 'setup-label', 'TOPPER ICON'), icons)
-
-  const colors = element('div', 'topper-options topper-colors')
-  colors.setAttribute('role', 'group')
-  colors.setAttribute('aria-label', 'Topper color')
   for (const color of Object.keys(TOPPER_COLORS) as TopperColor[]) {
-    const choice = button(`${color.charAt(0).toUpperCase()}${color.slice(1)}`, `${actionPrefix}-topper-color-${color}`,
-      () => change({ ...identity, color }), `setup-choice topper-choice topper-color-choice${color === identity.color ? ' active' : ''}`)
+    const choice = button('', `topper-color-${color}`, () => update({ ...draft, color }), 'setup-choice topper-choice topper-color-choice')
+    choice.dataset.color = color
     choice.style.setProperty('--topper-choice-color', `#${TOPPER_COLORS[color].toString(16).padStart(6, '0')}`)
     choice.setAttribute('aria-label', `${color} topper color`)
-    choice.setAttribute('aria-pressed', String(color === identity.color))
+    choice.append(element('span', 'topper-swatch'), element('span', 'topper-choice-label', color))
     colors.append(choice)
   }
-  section.append(element('p', 'setup-label', 'TOPPER COLOR'), colors)
-  return section
+  root.append(element('h3', 'setup-label', 'Icon'), icons, element('h3', 'setup-label', 'Color'), colors)
+  sync()
+  return root
 }
 

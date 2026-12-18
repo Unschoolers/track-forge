@@ -1,3 +1,4 @@
+import { isPlayerIdentity, type PlayerIdentity } from './multiplayer/playerIdentity'
 import { isStarterAvatarId, profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { profileAvatarContext } from './progression/profileAvatarContext'
 import type { AppCommand, AppSnapshot } from './appState'
@@ -122,6 +123,12 @@ export class AppNavigation {
   private dispatchCosmetics(command: AppCommand): boolean {
     const { overlay } = this.state
     switch (command.type) {
+      case 'open-profile-topper':
+        if (overlay.type === 'options') this.dependencies.update({ ...this.state, overlay: { type: 'profile-topper', returnTo: { ...overlay, tab: 'profile' } }, notice: null })
+        return true
+      case 'set-profile-topper':
+        if (overlay.type === 'profile-topper') this.setProfileTopper(command.identity, overlay)
+        return true
       case 'open-profile-avatar':
         if (overlay.type === 'options') this.dependencies.update({ ...this.state, overlay: { type: 'profile-avatar', returnTo: { ...overlay, tab: 'profile' } }, notice: null })
         return true
@@ -137,6 +144,16 @@ export class AppNavigation {
         return true
       default:
         return false
+    }
+  }
+
+  private setProfileTopper(identity: PlayerIdentity, overlay: Extract<AppSnapshot['overlay'], { type: 'profile-topper' }>): void {
+    if (!isPlayerIdentity(identity)) {
+      this.dependencies.update({ ...this.state, notice: 'Topper unavailable.' })
+      return
+    }
+    if (this.setPreferences({ ...this.state.preferences, playerIdentity: identity })) {
+      this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
     }
   }
 
@@ -198,7 +215,7 @@ export class AppNavigation {
   }
 
   private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
-    if (overlay.type === 'profile-avatar' || overlay.type === 'racer-collection') {
+    if (overlay.type === 'profile-avatar' || overlay.type === 'profile-topper' || overlay.type === 'racer-collection') {
       this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
       return true
     }
@@ -298,14 +315,15 @@ export class AppNavigation {
 
   private setPreferences(
     preferences: Preferences,
-  ): void {
+  ): boolean {
     if (!this.dependencies.preferencesStore.save(preferences)) {
       this.dependencies.update({ ...this.state, notice: 'Preferences could not be saved on this device.' })
-      return
+      return false
     }
     this.dependencies.nearby?.setIdentity(preferences.playerIdentity)
     this.dependencies.nearby?.setDisplayName(preferences.displayName)
     this.dependencies.update({ ...this.state, preferences })
+    return true
   }
 }
 

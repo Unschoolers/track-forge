@@ -1,7 +1,7 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { asTrackId } from '@/domain/model'
-import { randomPlayerIdentity } from '@/application/multiplayer/playerIdentity'
+import { randomPlayerIdentity, TOPPER_ICONS, type TopperIcon } from '@/application/multiplayer/playerIdentity'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import {
   BrowserPreferencesRepository,
@@ -153,6 +153,16 @@ it('selects icon and color independently from a randomized first-launch seed', (
   const picks = [0.4, 0.8]
   const selection = randomPlayerIdentity(() => picks.shift() ?? 0)
   expect(selection).toEqual({ icon: 'bolt', color: 'violet' })
+})
+
+it('preserves every selectable topper across saves and reloads', () => {
+  const memory = new MemoryStore()
+  const repository = new BrowserPreferencesRepository(memory)
+  for (const icon of Object.keys(TOPPER_ICONS) as TopperIcon[]) {
+    const playerIdentity = { icon, color: 'gold' } as const
+    expect(repository.save({ ...repository.load(), playerIdentity })).toBe(true)
+    expect(new BrowserPreferencesRepository(memory).load().playerIdentity).toEqual(playerIdentity)
+  }
 })
 
 it('randomizes the first topper once, retaining the saved choice on later launches', () => {

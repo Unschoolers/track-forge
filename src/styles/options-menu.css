@@ -248,3 +248,29 @@
 .options-modal .options-display-name { font-size: 1rem; overflow-wrap: anywhere; }
 .options-modal .options-name-edit { display: inline-grid; place-items: center; flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
 .options-modal .options-name-edit svg { width: 1.15rem; height: 1.15rem; }
+.options-modal .options-profile-action {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: initial;
+  gap: .75rem;
+  min-height: 5rem;
+  width: 100%;
+  padding: .65rem .85rem;
+  border-radius: 1.15rem;
+  text-align: left;
+  text-transform: none;
+}
+.options-modal .options-profile-action-copy { display: grid; gap: .2rem; min-width: 0; }
+.options-modal .options-profile-summary { color: var(--menu-muted); font-size: .8rem; overflow-wrap: anywhere; }
+.options-modal .options-profile-action .racer-portrait {
+  width: 3.5rem;
+  height: 3.5rem;
+  justify-self: center;
+}
+.options-modal .options-profile-action .topper-marker {
+  width: 3.5rem;
+  height: 3.5rem;
+  font-size: 2rem;
+}
+.options-modal .options-profile-chevron { color: var(--menu-muted); font-size: 1.6rem; line-height: 1; }

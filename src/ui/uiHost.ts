@@ -29,7 +29,7 @@ import { createHostInboxOverlay } from './uiHostInbox'
 import { createTrackShareModal } from '@/ui/modals/trackShareModal'
 import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
 import { profileAvatarContext } from '@/application/progression/profileAvatarContext'
-import { ProfileCollectionPresenter } from './profileCollectionPresenter'
+import { isProfileCollectionOverlay, ProfileCollectionPresenter } from './profileCollectionPresenter'
 import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
@@ -548,10 +548,9 @@ export class DomUiHost implements UiHost {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
     if (isTrackOverlay(state.overlay)) return this.renderTrackOverlay(state, close)
     if (this.isProgressOverlay(state.overlay)) return this.renderProgressOverlay(state, close)
+    if (isProfileCollectionOverlay(state.overlay)) return this.profileCollection.render(state, this.controller, this.runtime.cloudProgress, close)
     switch (state.overlay.type) {
       case 'none': return undefined
-      case 'profile-avatar':
-      case 'racer-collection': return this.profileCollection.render(state, this.controller, this.runtime.cloudProgress, close)
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
       case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
       case 'inbox': return this.renderInboxOverlay(close)
@@ -889,7 +888,7 @@ export class DomUiHost implements UiHost {
       previewVolume: (setting, volume) => this.runtime.previewAudioVolume?.(setting, volume),
       editPlayerName: () => this.controller.dispatch({ type: 'open-player-name' }),
       editAvatar: () => this.controller.dispatch({ type: 'open-profile-avatar' }),
-      openCollection: () => this.controller.dispatch({ type: 'open-collection' }),
+      editTopper: () => this.controller.dispatch({ type: 'open-profile-topper' }),
       setVolume: (setting, volume) => this.controller.dispatch({
         type: 'set-preferences',
         preferences: {

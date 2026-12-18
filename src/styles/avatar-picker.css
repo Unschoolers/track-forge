@@ -47,3 +47,66 @@
   cursor: pointer;
 }
 .avatar-profile-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* Profile gallery uses the same selection controls as the compact onboarding picker. */
+.avatar-picker.avatar-picker-gallery {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+.avatar-picker-gallery .avatar-picker-initial,
+.avatar-picker-gallery .avatar-picker-choice {
+  display: grid;
+  grid-column: auto;
+  grid-template-rows: auto 1fr;
+  justify-self: stretch;
+  justify-items: stretch;
+  align-content: start;
+  gap: .45rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: .5rem;
+  border-radius: var(--menu-control-rounding);
+  text-align: center;
+}
+.avatar-picker-gallery :is(.racer-portrait, .avatar-picker-empty) {
+  justify-self: center;
+  width: min(100%, 10rem);
+  height: auto;
+  aspect-ratio: 1;
+}
+.avatar-picker-empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed #8293a6;
+  border-radius: 50%;
+  color: var(--menu-muted);
+  font-size: 2rem;
+}
+.avatar-picker-details {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: .15rem;
+}
+.avatar-picker-gallery .avatar-picker-label {
+  font-size: .95rem;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.avatar-picker-rarity,
+.avatar-picker-equipped {
+  font-size: .75rem;
+  line-height: 1.3;
+}
+.avatar-picker-rarity { color: var(--menu-muted); }
+.avatar-picker-equipped { color: #edf2f8; font-weight: 700; }
+.avatar-picker-gallery [aria-pressed='true'] .avatar-picker-label::before { content: '✓ '; }
+.avatar-selection-modal .modal-card { width: min(100%, 38rem); }
+.avatar-picker-gallery [data-rarity='Rare'] .avatar-picker-rarity { color: #74b2eb; }
+.avatar-picker-gallery [data-rarity='Super Rare'] .avatar-picker-rarity { color: #d6a8ff; }
+.avatar-picker-gallery [data-rarity='Legendary'] .avatar-picker-rarity { color: #ffe096; }
+
+.avatar-picker-gallery .avatar-picker-initial { grid-column: 1 / -1; grid-template-columns: 2.5rem minmax(0, 1fr); grid-template-rows: auto; align-items: center; gap: .75rem; text-align: left; }
+.avatar-picker-gallery .avatar-picker-initial .avatar-picker-empty { width: 2.5rem; font-size: 1.1rem; }
+.avatar-picker-gallery .avatar-picker-initial .avatar-picker-details { justify-items: start; }
+.avatar-picker-gallery [aria-pressed='true'] :is(.avatar-picker-rarity, .avatar-picker-equipped) { color: var(--menu-control-selection-ink); }
