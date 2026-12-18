@@ -25,3 +25,4 @@ const store = cosmeticGiftStore<VehicleGiftRequest, VehicleGiftRecord>({
 export const readVehicleGift = store.read
 export const issueVehicleGift = store.issue
 export const claimVehicleGift = store.claim
+export const revokeVehicleGift = store.revoke
