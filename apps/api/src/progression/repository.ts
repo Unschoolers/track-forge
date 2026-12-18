@@ -1,4 +1,5 @@
 import type { OperationInput } from '@azure/cosmos'
+import { isGiftKey } from './giftReceipt.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { preserveLegacyReactions } from './driverProgress.js';
@@ -8,7 +9,7 @@ import { decodeAvatarRewards } from '../../../../src/domain/progression/seasonal
 import { awardOutfit, decodeRacerCardAwards } from '../../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../../src/domain/progression/paintTransaction.js';
-import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS } from '../../../../src/domain/progression/carPaint.js';
+import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS, type PaintInventory } from '../../../../src/domain/progression/carPaint.js';
 import { randomInt } from 'node:crypto';
 import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../../src/domain/progression/quests.js';
 import { resolveFeaturedPaintCar } from '../cups/featuredPaintResolution.js';
@@ -180,6 +181,21 @@ export async function readPaintTransaction(config: ApiConfig, userId: string, id
   } catch (error) { if (isNotFoundError(error)) return null; throw error; }
 }
 
+/** Prepare only the wallet projection and its matching immutable receipt. The caller
+ * must include both operations in the same fenced owner batch as the gift claim. */
+export function paintGiftOperations(current: StoredProgress, inventory: PaintInventory, key: string, now: number): OperationInput[] {
+  if (!isGiftKey(key) || !current._etag || !current.paintSequence ||
+      current.accountDeletionRequestedAt !== undefined) throw new Error('Invalid paint gift progress fence.')
+  const next = { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
+  const transaction = entry(current, next, now, { type: 'inbox-gift', sourceId: `admin-gift:${key}` })
+  if (!decodePaintTransaction(transaction)) throw new Error('Invalid paint gift transaction.')
+  const document = { ...nextDocument(current, next), paintSequence: transaction.sequence }
+  return [
+    { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(transaction)) },
+    { operationType: 'Replace', id: current.id, ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
+  ]
+}
+
 /** Shared atomic receipt + ETag-protected projection commit. Unknown outcomes must be retried by stable ID. */
 async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress): Promise<boolean> {
   try {
@@ -202,6 +218,7 @@ async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt
 export async function ensurePaintLedger(config: ApiConfig, userId: string, now: number): Promise<StoredProgress | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId);
+    if (current?.accountDeletionRequestedAt !== undefined) throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted.');
     if (!current || current.paintSequence !== undefined) return current;
     const inventory = decodePaintInventory(current.ledger.inventory);
     if (!inventory || current.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid opening paint inventory.');
