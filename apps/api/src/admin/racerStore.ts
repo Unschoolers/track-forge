@@ -5,7 +5,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { readStudio } from './contentStudioStore.js'
-import { cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, racerRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
+import { avatarAsset, cardAsset, decodeRacerDefinition, decodeRacerRecord, decodeRacerRef, racerRef, type RacerDefinition, type RacerRecord, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { StudioRarity } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-racers-v1'
@@ -31,9 +31,13 @@ export async function readRacer(id: unknown, revision: unknown): Promise<RacerRe
   return verify(r, id, revision as string)
 }
 async function validateAssets(definition: RacerDefinition) {
-  const avatar = definition.avatar
-  const refs = [...('id' in avatar ? [{ ref: avatar, kind: 'avatar' }] : []), ...Object.values(definition.cards).filter((x): x is NonNullable<typeof x> => !!x).map(ref => ({ ref, kind: 'racer-card' }))]
+  const avatars = [definition.avatar, ...Object.values(definition.avatarVariants ?? {})]
+  const refs = [
+    ...avatars.filter(ref => ref && 'id' in ref).map(ref => ({ ref, kind: 'avatar' })),
+    ...Object.values(definition.cards).filter(ref => ref && 'id' in ref).map(ref => ({ ref, kind: 'racer-card' })),
+  ]
   for (const { ref, kind } of refs) {
+    if (!ref || !('id' in ref)) continue
     const asset = await readStudio(ref.id, ref.revision)
     if (asset.content.kind !== kind || asset.content.artwork.type !== 'upload') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer artwork reference.')
   }
@@ -65,6 +69,22 @@ export async function publishRacer(id: unknown, revision: unknown): Promise<Race
   catch (e) { if (!isConflictError(e) && !isPreconditionFailedError(e)) throw e; const latest = await readRacer(id, revision); if (latest.state === 'published') return latest; throw new HttpError(HTTP_STATUS.conflict, 'Racer changed. Retry.') }
   return record
 }
+export async function deleteRacer(id: unknown, revision: unknown): Promise<void> {
+  check(id, revision)
+  const current = await row(id, revision as string)
+  if (!current) throw new HttpError(HTTP_STATUS.notFound, 'Racer revision not found.')
+  const record = verify(current, id, revision as string)
+  if (record.state !== 'draft') throw new HttpError(HTTP_STATUS.conflict, 'Published racers cannot be deleted.')
+  const etag = current._etag
+  if (!etag) throw new Error('Invalid racer record.')
+  try {
+    await withCosmosRetry(() => container().item(current.id, partition).delete({ accessCondition: { type: 'IfMatch', condition: etag } }))
+  } catch (error) {
+    if (isNotFoundError(error)) return
+    if (isPreconditionFailedError(error) || isConflictError(error)) throw new HttpError(HTTP_STATUS.conflict, 'Racer changed. Reload and try again.')
+    throw error
+  }
+}
 export async function listRacers(cursor?: string) {
   const page = await withCosmosRetry(() => container().items.query({ query: 'SELECT * FROM c WHERE c.kind = @kind ORDER BY c.record.updatedAt DESC', parameters: [{ name: '@kind', value: 'racer' }] }, { partitionKey: partition, maxItemCount: 50, continuationTokenLimitInKB: 8, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext())
   if (page.continuationToken && page.continuationToken === cursor) throw new Error('Racer continuation did not advance.')
@@ -90,9 +110,12 @@ export async function releasedArtwork(id: string, revision: string, slot: string
   if (marker?.kind !== 'racer-release' || marker.racerId !== id || marker.revision !== revision) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
   const record = await readRacer(id, revision)
   const rarities: Record<string, StudioRarity> = { common: 'Common', rare: 'Rare', 'super-rare': 'Super Rare', legendary: 'Legendary' }
-  const ref = slot === 'avatar' ? ('id' in record.definition.avatar ? record.definition.avatar : undefined) : Object.hasOwn(rarities, slot) ? cardAsset(record.definition, rarities[slot] as StudioRarity) : undefined
-  if (!ref) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
+  const avatarSlot = slot === 'avatar' || slot.startsWith('avatar-')
+  const tierSlot = slot.startsWith('avatar-') ? slot.slice(7) : slot
+  const tier = Object.hasOwn(rarities, tierSlot) ? rarities[tierSlot] : undefined
+  const ref = slot === 'avatar' ? record.definition.avatar : tier ? (avatarSlot ? avatarAsset(record.definition, tier) : cardAsset(record.definition, tier)) : undefined
+  if (!ref || !('id' in ref)) throw new HttpError(HTTP_STATUS.notFound, 'Artwork not found.')
   const asset = await readStudio(ref.id, ref.revision)
-  if (asset.content.kind !== (slot === 'avatar' ? 'avatar' : 'racer-card') || asset.content.artwork.type !== 'upload') throw new Error('Invalid released artwork.')
+  if (asset.content.kind !== (avatarSlot ? 'avatar' : 'racer-card') || asset.content.artwork.type !== 'upload') throw new Error('Invalid released artwork.')
   return asset.content.artwork.dataUrl
 }

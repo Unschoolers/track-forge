@@ -15,11 +15,6 @@ export class AdminPanelCache<K extends string, T extends HTMLElement> {
   clear(): void { this.panels.clear() }
 }
 
-/** Explicit refreshes may reload Feature Lab data; lifecycle refreshes preserve simulations. */
-export function shouldLoadFeatureLab(hasLoadedData: boolean, explicitRefresh: boolean): boolean {
-  return !hasLoadedData || explicitRefresh
-}
-
 /** Keeps decision outcomes visible while the queue is refreshed after an action. */
 export class AdminDecisionFeedback {
   private message = ''

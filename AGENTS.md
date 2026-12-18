@@ -32,7 +32,7 @@ Track Forge is a mobile-first game. Phones and touch input are the primary desig
 
 ## Seasonal feature release contract
 
-Every new seasonal reward, car/skin, card tier, or event mechanic must implement the typed SeasonalFeature contract and exhaustive registry/preview adapters before release. Production and Feature Lab consume the same registered definitions. All card/avatar reveals must use RewardReveal and createRewardReveal with the reward's actual rarity. Never add direct grant paths or a duplicate reveal animation. Add meaningful preview and isolation tests; no preview may write real progression, records or rewards. Follow [docs/admin-dashboard.md](docs/admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).
+Every new seasonal reward, car/skin, card tier, or event mechanic must implement the typed SeasonalFeature contract and exhaustive registry/preview adapters before release. Production and Content Studio reuse authoritative registered definitions wherever applicable. All card/avatar reveals must use RewardReveal and createRewardReveal with the reward's actual rarity. Never add direct grant paths or a duplicate reveal animation. Add meaningful preview and isolation tests; no preview may write real progression, records or rewards. Follow [docs/admin-dashboard.md](docs/admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).
 
 ## Mandatory gifting contract
 

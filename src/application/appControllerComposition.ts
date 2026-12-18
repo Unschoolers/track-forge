@@ -173,7 +173,7 @@ export function createInitialAppState(dependencies: AppControllerDependencies, g
   return {
     mode: 'home',
     quests: cloud.gameplayQuests(),
-    featureLab: cloud.hasFeatureLab(),
+    cupPracticeAllowed: cloud.hasCupPractice(),
     raceAgainTrackName: race.resolveLastRace()?.track.name,
     cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
     paused: false,

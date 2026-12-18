@@ -5,8 +5,6 @@ import { createFriendChallengeModal } from './friendChallengeModal'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
-import { featureLabCatalog } from '@/domain/progression/featureLab'
-import type { VehiclePreviewSkinId } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
@@ -31,7 +29,6 @@ type Actions = {
   readonly options: () => void
   readonly garage?: () => void
   readonly masteryEligible?: boolean
-  readonly previewSkin?: (id: VehiclePreviewSkinId) => void
 }
 
 type Update = (state: AppSnapshot, availability: GhostAvailability | number | null, flyover?: HTMLElement, setups?: readonly GhostSetup[]) => void
@@ -151,12 +148,10 @@ function createSoloRaceSetupModal(
   const start = button('Start Race', 'setup-start', () => modeControls.opponents.creatorSelected() ? actions.start('creator') : actions.start(), 'button button-primary')
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
-  const syncFeatureLab = createSetupFeatureLab(frame, actions, read)
   const updateMastery = createSetupMasteryUpdater(actions)
   const updateCarPicker = createSetupCarPickerUpdater(frame, selectCar)
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
-    syncFeatureLab()
     syncRankedEntry()
     const modeState = modeControls.updateMode(state, availability)
     const savedSetups = lapControls.updateLaps(state, modeState, availableSetups)
@@ -318,30 +313,6 @@ function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppS
       : 'One lap · Stock car · Normal. Other race settings do not apply.'
   }
   return syncRankedEntry
-}
-
-function createSetupFeatureLab(frame: SetupFrame, actions: Actions, read: () => AppSnapshot) {
-  let lab: HTMLElement | undefined
-  const canPreview = () => read().featureLab === true && Boolean(actions.previewSkin) && !read().cup
-  function syncFeatureLab(): void {
-    if (!canPreview()) {
-      lab?.remove()
-      lab = undefined
-      return
-    }
-    if (lab) return
-    const panel = createUiSurface('section', 'setup-section')
-    panel.append(element('h3', 'setup-label', 'Admin Feature Lab'), element('p', 'modal-subtitle', 'Unranked preview · no rewards or records saved.'))
-    for (const skin of featureLabCatalog().skins) {
-      panel.append(button(`Test ${skin.label}`, `setup-lab-${skin.id}`, () => {
-        if (lab === panel && canPreview()) actions.previewSkin?.(skin.id)
-      }, 'tf-menu-action'))
-    }
-    lab = panel
-    frame.body.append(panel)
-  }
-
-  return syncFeatureLab
 }
 
 function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, { lightingToggle, weatherToggle }: ReturnType<typeof createSetupLighting>, openRoute: boolean, preview?: HTMLElement): void {

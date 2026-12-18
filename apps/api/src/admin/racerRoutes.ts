@@ -3,7 +3,7 @@ import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createAdminRouteHandler } from './adminRoute.js'
-import { listRacers, publishRacer, readRacer, releasedArtwork, saveRacer } from './racerStore.js'
+import { deleteRacer, listRacers, publishRacer, readRacer, releasedArtwork, saveRacer } from './racerStore.js'
 
 export const adminRacersHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'], errorMessage: 'Racer catalog unavailable.',
@@ -14,8 +14,12 @@ export const adminRacersHandler = createAdminRouteHandler({
       return response(HTTP_STATUS.ok, await listRacers(cursors[0]), origin)
     }
     const body = await readBody(request)
-    const keys = body.action === 'save' ? ['action', 'definition'] : body.action === 'read' || body.action === 'publish' ? ['action', 'id', 'revision'] : []
+    const keys = body.action === 'save' ? ['action', 'definition'] : body.action === 'read' || body.action === 'publish' || body.action === 'delete' ? ['action', 'id', 'revision'] : []
     if (!keys.length || Object.keys(body).length !== keys.length || keys.some(key => !Object.hasOwn(body, key))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer action.')
+    if (body.action === 'delete') {
+      await deleteRacer(body.id, body.revision)
+      return response(HTTP_STATUS.ok, { deleted: true }, origin)
+    }
     const record = body.action === 'save' ? await saveRacer(body.definition) : body.action === 'read' ? await readRacer(body.id, body.revision) : await publishRacer(body.id, body.revision)
     return response(HTTP_STATUS.ok, { record }, origin)
   },

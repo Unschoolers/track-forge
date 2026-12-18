@@ -11,7 +11,7 @@ interface CloudQuestDependencies {
   readonly isForeground: () => boolean
   readonly economyAvailable: () => boolean
   readonly gameplayQuests: () => QuestSnapshot | undefined
-  readonly hasFeatureLab: () => boolean
+  readonly hasCupPractice: () => boolean
   readonly owner: () => string | undefined
   readonly runCloudMutation: (operation: (cloud: CloudProgressPort) => Promise<void>) => void
 }
@@ -99,7 +99,7 @@ export class CloudQuestFlow {
     let normalized: AppSnapshot = {
       ...state,
       quests,
-      featureLab: this.dependencies.hasFeatureLab(),
+      cupPracticeAllowed: this.dependencies.hasCupPractice(),
       ...(!quests && state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
       ...(completed ? { questCompletion: { count: newlyReady } } : {}),
     }

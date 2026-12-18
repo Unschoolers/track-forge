@@ -1,6 +1,7 @@
+import { avatarAsset, type AssetRef, type RacerRef } from '../contentStudio/racers.js'
 import type { CarId } from '../carId.js'
 import { canonicalOutfit, equippedAvatar, outfitCar, podiumOutfit, legendaryOutfit, type OutfitSelection } from './outfits.js'
-import { RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, awardOutfit, type RacerCardAward } from './racerCards.js'
+import { RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, awardOutfit, type RacerCardAward, type RacerCardRarity } from './racerCards.js'
 import type { AvatarReward } from './seasonalFeature.js'
 
 import { STARTER_AVATARS, type ProfileAvatar } from './profileAvatarIdentity.js'
@@ -28,18 +29,35 @@ export function profileAvatarOptions(progress: Progress | null | undefined): rea
   addCustomOptions(progress, options, seen)
   return options
 }
-function addCustomOptions(progress: Progress | null | undefined, options: { id: string; label: string; portrait: ProfileAvatar }[], seen: Set<string>): void {
+type ProfileOption = { id: string; label: string; portrait: ProfileAvatar }
+const variantSuffix = { Common: 'common', Rare: 'rare', 'Super Rare': 'super-rare', Legendary: 'legendary' } as const
+
+function uploadedProfileId(ref: RacerRef, tier: RacerCardRarity, selected: AssetRef): string {
+  if ('id' in ref.avatar && ref.avatar.id === selected.id && ref.avatar.revision === selected.revision) return `racer:${ref.id}`
+  const first = RACER_CARD_RARITIES.find(rarity => {
+    const asset = ref.avatarVariants?.[rarity]
+    return asset && 'id' in asset && asset.id === selected.id && asset.revision === selected.revision
+  }) ?? tier
+  return `racer:${ref.id}:${variantSuffix[first]}`
+}
+
+function cardProfileOption(card: RacerCardAward): ProfileOption | undefined {
+  const ref = card.racerReward
+  if (!ref) return undefined
+  const tier = racerCardRarity(card.rank, card.entrants)
+  const avatar = avatarAsset(ref, tier)
+  if ('starterId' in avatar) return { id: avatar.starterId, label: ref.label, portrait: { starterId: avatar.starterId, rarity: 'Common' } }
+  if ('car' in avatar) return { id: racerCardOutfit(avatar.car, avatar.rarity), label: `${avatar.car} ${avatar.rarity}`, portrait: { car: avatar.car, rarity: avatar.rarity } }
+  return { id: uploadedProfileId(ref, tier, avatar), label: ref.label, portrait: { car: 'blue', rarity: tier, racerReward: ref } }
+}
+
+function addCustomOptions(progress: Progress | null | undefined, options: ProfileOption[], seen: Set<string>): void {
   for (const card of [...(progress?.racerCards ?? [])].reverse()) {
-    const ref = card.racerReward
-    if (!ref || !card.revealed || !progress?.ownedOutfits?.includes(awardOutfit(card))) continue
-    const avatar = ref.avatar
-    if ('starterId' in avatar) continue
-    const rarity = 'car' in avatar ? avatar.rarity : racerCardRarity(card.rank, card.entrants)
-    const id = 'car' in avatar ? racerCardOutfit(avatar.car, rarity) : `racer:${ref.id}`
-    if (seen.has(id)) continue
-    seen.add(id)
-    options.push({ id, label: 'car' in avatar ? `${avatar.car} ${rarity}` : ref.label,
-      portrait: 'car' in avatar ? { car: avatar.car, rarity } : { car: 'blue', rarity, racerReward: ref } })
+    if (!card.revealed || !progress?.ownedOutfits?.includes(awardOutfit(card))) continue
+    const option = cardProfileOption(card)
+    if (!option || seen.has(option.id)) continue
+    seen.add(option.id)
+    options.push(option)
   }
 }
 export function selectedProfileAvatarId(progress: Progress | null | undefined): string | null {
@@ -47,9 +65,8 @@ export function selectedProfileAvatarId(progress: Progress | null | undefined): 
   const id = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])?.outfitId
   const options = profileAvatarOptions(progress)
   if (id && options.some(option => option.id === id)) return id
-  const card = progress?.racerCards?.find(value => value.revealed && awardOutfit(value) === id && value.racerReward)
-  const avatar = card?.racerReward?.avatar
-  const profileId = avatar && ('starterId' in avatar ? avatar.starterId : 'car' in avatar ? racerCardOutfit(avatar.car, avatar.rarity) : `racer:${card?.racerReward?.id}`)
+  const card = progress?.racerCards?.find(value => value.revealed && awardOutfit(value) === id)
+  const profileId = card && cardProfileOption(card)?.id
   return profileId && options.some(option => option.id === profileId) ? profileId : null
 }
 export function selectProfileAvatar(progress: Progress | null | undefined): ProfileAvatar | undefined {

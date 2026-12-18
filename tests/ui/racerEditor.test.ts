@@ -30,7 +30,10 @@ it('guards unsaved edits and saves before publishing', async () => {
   if (!name) throw new Error("Missing racer name")
   name.value = 'New name'; name.dispatchEvent(new Event('input')); expect(root.dirty()).toBe(true)
   vi.spyOn(window, 'confirm').mockReturnValueOnce(false); click(root, 'racer-back'); expect(onBack).not.toHaveBeenCalled()
-  click(root, 'racer-publish'); await tick()
+  click(root, 'racer-publish'); expect(client.saveRacer).not.toHaveBeenCalled()
+  click(root, 'racer-save'); await tick()
+  click(root, 'racer-publish'); expect(client.publishRacer).not.toHaveBeenCalled()
+  click(root, 'racer-confirm-publish'); await tick()
   expect(client.saveRacer).toHaveBeenCalledWith({ ...definition, label: 'New name' })
   expect(client.publishRacer).toHaveBeenCalledWith({ id: 'racer', revision: ref.revision }); expect(root.dirty()).toBe(false)
   root.dispose(); root.remove(); vi.restoreAllMocks()
@@ -49,9 +52,80 @@ it('blocks saving stale artwork after a failed replacement until the owner expli
   expect(root.dirty()).toBe(true)
   click(root, 'racer-dismiss')
   expect(root.dirty()).toBe(false)
-  click(root, 'racer-publish')
+  click(root, 'racer-save')
   await tick()
   expect(client.saveRacer).toHaveBeenCalledWith(definition)
   root.dispose()
   root.remove()
+})
+
+it('edits a rarity avatar and resets it to the Common portrait', async () => {
+  const avatarRef = { id: 'avatar:rare', revision: 'b'.repeat(64) }
+  const avatarSummary = { ...avatarRef, label: 'Rare avatar', rarity: 'Rare', kind: 'avatar', car: 'yellow', state: 'draft', updatedAt: 1 }
+  const avatarRecord = { ...asset, content: { ...asset.content, id: avatarRef.id, kind: 'avatar', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 } } }
+  const client = { listAssets: vi.fn(async (kind: string) => kind === 'avatar' ? [avatarSummary] : []), readAsset: vi.fn(async (value: typeof ref) => value.id === avatarRef.id ? avatarRecord : asset), saveAsset: vi.fn(), saveRacer: vi.fn(async (value: RacerDefinition) => ({ definition: value, revision: ref.revision, state: 'draft', updatedAt: 1 })), publishRacer: vi.fn() } as unknown as RacerClient
+  const root = createRacerEditor({ client, definition, portrait: 'avatar.png', onBack: vi.fn() }); document.body.append(root); await tick()
+  click(root, 'rarity-rare')
+  expect(root.textContent).toContain('Rare avatar uses Common')
+  const picker = root.querySelector<HTMLSelectElement>('[aria-label="Choose existing avatar"]')
+  if (!picker) throw new Error('Missing avatar picker')
+  picker.value = `${avatarRef.id}@${avatarRef.revision}`; picker.dispatchEvent(new Event('change')); await tick()
+  expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).toBe('data:image/png;base64,AAAA')
+  click(root, 'racer-save'); await tick()
+  expect(client.saveRacer).toHaveBeenCalledWith({ ...definition, avatarVariants: { Rare: avatarRef } })
+  click(root, 'avatar-reset'); await tick()
+  expect(root.textContent).toContain('Rare avatar uses Common')
+  expect(root.querySelector<HTMLImageElement>('.racer-editor__portrait')?.src).not.toBe('data:image/png;base64,AAAA')
+  root.dispose(); root.remove()
+})
+
+it('retains Common bundled card artwork when previewing Legendary effects', async () => {
+  const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn(), saveAsset: vi.fn(), saveRacer: vi.fn(), publishRacer: vi.fn() } as unknown as RacerClient
+  const root = createRacerEditor({ client, definition: { ...definition, cards: { Common: { car: 'yellow', rarity: 'Common' } } }, portrait: 'avatar.png', onBack: vi.fn() }); document.body.append(root)
+  await tick(); const original = root.querySelector<HTMLImageElement>('.racer-reveal-front img')?.src
+  click(root, 'rarity-legendary'); await tick()
+  expect(root.querySelector<HTMLImageElement>('.racer-reveal-front img')?.src).toBe(original)
+  expect(root.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
+  expect(client.readAsset).not.toHaveBeenCalled()
+  root.dispose(); root.remove()
+})
+
+it('can replace the Common avatar with a bundled portrait', async () => {
+  const { root, client } = setup(); await tick()
+  const picker = root.querySelector<HTMLSelectElement>('[aria-label="Choose existing avatar"]')
+  if (!picker) throw new Error('Missing avatar picker')
+  picker.value = 'car:blue:Legendary'; picker.dispatchEvent(new Event('change'))
+  click(root, 'racer-save'); await tick()
+  expect(client.saveRacer).toHaveBeenCalledWith({ ...definition, avatar: { car: 'blue', rarity: 'Legendary' } })
+  expect(Array.from(picker.options).some(option => option.value.startsWith('starter:'))).toBe(true)
+  root.dispose(); root.remove()
+})
+
+it('confirms draft deletion, reports failure, and returns after success', async () => {
+  const current = { definition, revision: ref.revision, state: 'draft' as const, updatedAt: 1 }
+  const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn().mockResolvedValue(asset), deleteRacer: vi.fn().mockRejectedValueOnce(new Error('Delete failed')).mockResolvedValueOnce(undefined) } as unknown as RacerClient
+  const onBack = vi.fn(); const root = createRacerEditor({ client, definition, record: current, portrait: 'avatar.png', onBack })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  click(root, 'racer-delete'); expect(client.deleteRacer).not.toHaveBeenCalled()
+  click(root, 'racer-delete'); await tick(); expect(root.textContent).toContain('Delete failed'); expect(onBack).not.toHaveBeenCalled()
+  click(root, 'racer-delete'); await tick(); expect(client.deleteRacer).toHaveBeenCalledWith({ id: definition.id, revision: ref.revision }); expect(onBack).toHaveBeenCalledOnce()
+  root.dispose(); confirm.mockRestore()
+  const published = createRacerEditor({ client, definition, record: { ...current, state: 'published' }, portrait: 'avatar.png', onBack })
+  expect(published.querySelector<HTMLButtonElement>('[data-action=racer-delete]')?.hidden).toBe(true); published.dispose()
+})
+
+it('publishes only a confirmed saved revision and invalidates confirmation on edits', async () => {
+  const current = { definition, revision: ref.revision, state: 'draft' as const, updatedAt: 1 }
+  const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn().mockResolvedValue(asset), publishRacer: vi.fn().mockResolvedValue({ ...current, state: 'published' }) } as unknown as RacerClient
+  const root = createRacerEditor({ client, definition, record: current, portrait: 'avatar.png', onBack: vi.fn() })
+  click(root, 'racer-publish'); expect(client.publishRacer).not.toHaveBeenCalled()
+  click(root, 'racer-cancel-publish'); expect(client.publishRacer).not.toHaveBeenCalled()
+  click(root, 'racer-publish')
+  const name = root.querySelector<HTMLInputElement>('[aria-label="Racer name"]')
+  if (!name) throw new Error('Missing racer name')
+  name.value = 'Edited'; name.dispatchEvent(new Event('input'))
+  expect(root.querySelector<HTMLButtonElement>('[data-action=racer-publish]')?.disabled).toBe(true)
+  expect(root.querySelector<HTMLElement>('.studio-confirm')?.hidden).toBe(true)
+  click(root, 'racer-confirm-publish'); await tick(); expect(client.publishRacer).not.toHaveBeenCalled()
+  root.dispose()
 })

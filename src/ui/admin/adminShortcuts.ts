@@ -10,7 +10,7 @@ const actions = [
   { destination: 'moderation', id: 'review-reports', label: 'Review reports' },
   { destination: 'market', id: 'market-search', label: 'Search tracks' },
   { destination: 'announcements', id: 'notifications', label: 'Manage notifications' },
-  { destination: 'lab', id: 'lab', label: 'Preview features' },
+  { destination: 'content', id: 'content', label: 'Open Content Studio' },
   { destination: 'health', id: 'health', label: 'Inspect health' },
   { destination: 'analytics', id: 'activity', label: 'View activity' },
   { destination: 'migrations', id: 'migrations', label: 'View migrations' },

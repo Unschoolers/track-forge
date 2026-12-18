@@ -7,7 +7,7 @@ describe('admin overview panel', () => {
     const open = vi.fn()
     const destinations = [
       { id: 'moderation', label: 'Moderation', description: 'Review reports.' },
-      { id: 'lab', label: 'Feature Lab', description: 'Preview features.' },
+      { id: 'content', label: 'Content Studio', description: 'Author content.' },
       { id: 'future', label: 'Future workspace', description: 'More tools.' },
     ]
     const panel = createAdminOverviewPanel(destinations, open)
@@ -29,7 +29,7 @@ it('routes quick actions without writing data and distinguishes an empty review 
   const open = vi.fn()
   const tools = overviewTools(open)
   for (const button of tools.querySelectorAll('button')) button.click()
-  expect(open.mock.calls.flat()).toEqual(['players', 'races', 'market', 'announcements', 'lab'])
+  expect(open.mock.calls.flat()).toEqual(['players', 'races', 'market', 'announcements', 'content'])
   expect(reportShortcut({ total: 3, needsReview: 0 }, open).textContent).toContain('No reports to review')
   const reports = reportShortcut({ total: 3, needsReview: 1 }, open)
   expect(reports.textContent).toContain('1 report to review')

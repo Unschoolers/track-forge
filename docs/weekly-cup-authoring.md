@@ -50,7 +50,7 @@ The shared event catalog is `src/domain/race/weeklyEvents.ts`. Both the game and
 - No Cosmos migration or manual weekly entitlement edits are required for existing reward types. Do not silently fall back to another track.
 - Keep the classic, curated and automatic regular course pool unchanged unless deliberately designing a versioned new ruleset.
 
-Every registered Cup is automatically available in Feature Lab for placement simulation. New feature types must satisfy the [seasonal contract](admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).
+Cup Studio is the owner interface for authoring and checking Cup rewards. New feature types must satisfy the [seasonal contract](admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).
 
 ## Owner-only Cup Studio staging
 
@@ -92,7 +92,7 @@ The game fetches the selected definition before opening the Weekly Cup garage an
 
 ## Private practice receipts
 
-The game-facing `POST /trackforge/weekly-cup/practice` requires an authenticated game account matching the configured Feature Lab owner. The list action returns only metadata for up to 50 saved drafts. Prepare, course, complete and receipt actions access the same private draft and prospective configuration as Cup Studio. Complete validates all three ordered solo ghost recordings against the exact draft revision, selected car, one-lap format, remote race revisions and frozen content digests. A create-only receipt in the reserved admin-cup-practice-v1 inbox partition binds that evidence to the exact draft/configuration/course payloads. Retries return the existing receipt; changed course payloads require new evidence. The owner dashboard may read a receipt via the private draft route. Only elapsed times and a digest of the decoded replay data are retained, not the replay frames themselves.
+The game-facing `POST /trackforge/weekly-cup/practice` requires an authenticated game account matching the configured Cup practice owner. The list action returns only metadata for up to 50 saved drafts. Prepare, course, complete and receipt actions access the same private draft and prospective configuration as Cup Studio. Complete validates all three ordered solo ghost recordings against the exact draft revision, selected car, one-lap format, remote race revisions and frozen content digests. A create-only receipt in the reserved admin-cup-practice-v1 inbox partition binds that evidence to the exact draft/configuration/course payloads. Retries return the existing receipt; changed course payloads require new evidence. The owner dashboard may read a receipt via the private draft route. Only elapsed times and a digest of the decoded replay data are retained, not the replay frames themselves.
 
 These receipts record structurally validated, owner-reported practice evidence, not independently simulated race results. No Cup admission lock, leaderboard, player wallet, score, reward or entitlement is written by the practice route. The game runner, dashboard receipt presentation, release verification and live publishing remain separate work. A receipt alone does not authorize publication.
 

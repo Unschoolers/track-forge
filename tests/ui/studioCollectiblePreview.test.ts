@@ -9,21 +9,21 @@ import { createStudioCollectiblePreview } from '@/ui/admin/contentStudio/collect
 const base: StudioContent = { id: 'test', kind: 'racer-card', label: 'Test', car: 'blue', rarity: 'Legendary', artwork: { type: 'upload', dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 } }
 
 describe('studio collectible preview', () => {
-  it('uses the production card reveal with the selected rarity and artwork without equip', () => {
+  it('shows the collected card by default and offers a separate simulated reveal', () => {
     const root = createStudioCollectiblePreview(base)
-    const card = root.querySelector<HTMLElement>('.racer-reveal-card')
-    expect(card).not.toBeNull()
-    if (!card) throw new Error('Missing reveal card')
+    const card = root.querySelector<HTMLElement>('.racer-card-preview .racer-reveal-card')
+    if (!card) throw new Error('Missing collection preview')
     expect(card.dataset.rarity).toBe('Legendary')
-    expect(card.querySelector('img')?.getAttribute('src')).toBe(base.artwork.type === 'upload' && base.artwork.dataUrl)
-    expect(root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden ?? true).toBe(true)
-    expect(root.textContent).toContain('Simulated reward reveal')
-    root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-skip"]')?.click()
     expect(card.dataset.revealed).toBe('true')
-    expect(root.textContent).toContain('Preview only')
-    expect(root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.textContent).toBe('Replay reveal')
-    root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
-    expect(root.querySelector<HTMLElement>('.racer-reveal-card')?.dataset.revealed).toBe('false')
+    expect(card.querySelector('.collection-card-scene')).not.toBeNull()
+    expect(card.querySelector('img')?.getAttribute('src')).toBe(base.artwork.type === 'upload' && base.artwork.dataUrl)
+    expect(card.querySelector('.racer-card-rank')?.textContent).toBe('World #1')
+    expect(root.textContent).not.toContain('Blue Racer')
+    expect(root.querySelector('[data-action="racer-reveal-equip"]')).toBeNull()
+    root.querySelector<HTMLButtonElement>('[data-action="studio-replay-reveal"]')?.click()
+    expect(root.querySelector('.studio-replay .racer-reveal-card')?.getAttribute('data-revealed')).toBe('false')
+    expect(root.querySelector('.studio-replay')?.textContent).toContain('Simulated reward reveal')
+    expect(card.dataset.revealed).toBe('true')
   })
   it('ignores an artwork override for a real reward', () => {
     const reward = { kind: 'avatar', car: 'blue', rarity: 'Rare', revealed: false, preview: false, outfitId: 'blue:test', label: 'Test' } as const
@@ -36,6 +36,20 @@ describe('studio collectible preview', () => {
     const root = createStudioCollectiblePreview({ ...base, kind: 'avatar', rarity: 'Rare' })
     expect(root.querySelector<HTMLElement>('.racer-portrait')?.dataset.rarity).toBe('Rare')
     expect(root.querySelector('.racer-portrait img')?.getAttribute('src')).toBe(base.artwork.type === 'upload' && base.artwork.dataUrl)
+  })
+  it('shows the topper on the production stationary car and labels the preview', () => {
+    const root = createStudioCollectiblePreview({ ...base, kind: 'topper' })
+    const context = root.querySelector('.studio-topper-context')
+    expect(context?.getAttribute('aria-label')).toContain('preview only')
+    expect(context?.querySelector('.topper-preview-race-marker .topper-marker')?.getAttribute('style')).toContain('data:image/png')
+    expect(context?.querySelector<HTMLImageElement>('.topper-preview-car')?.getAttribute('src')).toBeTruthy()
+    expect(context?.querySelector<HTMLElement>('.topper-preview-track')?.style.getPropertyValue('--mount-top')).not.toBe('')
+    expect(root.textContent).toContain('Preview only')
+  })
+  it('uses the in-game reaction stage and renderer', () => {
+    const root = createStudioCollectiblePreview({ ...base, kind: 'reaction' })
+    expect(root.querySelector('.nearby-reaction-stage .race-reaction.nearby-reaction-emoji')).not.toBeNull()
+    expect(root.textContent).toContain('Preview only')
   })
   it('preserves the bundled topper atlas sizing', () => {
     const root = createStudioCollectiblePreview({ ...base, kind: 'topper', artwork: { type: 'bundled' } })

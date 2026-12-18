@@ -52,7 +52,7 @@ export interface CloudProgress {
 export interface CloudAccount {
   readonly userId: string
   readonly acceptedCommunityPolicyVersion?: string
-  readonly featureLab?: boolean
+  readonly cupPracticeAllowed?: boolean
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
@@ -323,10 +323,11 @@ function enabledAccountFlags<K extends keyof CloudAccount>(value: Record<string,
 
 export function buildCloudAccount(action: string, discover: boolean, { value, userId, progress, transaction }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
   const common = enabledAccountFlags(value, ['inboxAllowed', 'trackChallengesAllowed', 'friendsAllowed', 'accountDeletionAllowed'])
-  const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['featureLab', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
+  const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['cupPracticeAllowed', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
   const legacy = action !== 'session' && !progress ? enabledAccountFlags(value, ['legacyImportAllowed']) : {}
   const session = action === 'session' ? { authOnly: true, ...(discover ? enabledAccountFlags(value, ['inventoryEnabled']) : {}) } : {}
   return { userId, progress, ...common, ...inventory, ...legacy, ...session,
+    ...(action !== 'session' && value.cupPracticeAllowed === undefined && value.featureLab === true ? { cupPracticeAllowed: true } : {}),
     ...(value.acceptedCommunityPolicyVersion === COMMUNITY_POLICY_VERSION ? { acceptedCommunityPolicyVersion: COMMUNITY_POLICY_VERSION } : {}),
     ...(transaction ? { transaction } : {}) }
 }

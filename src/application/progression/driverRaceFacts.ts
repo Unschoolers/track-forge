@@ -23,7 +23,7 @@ export function driverRaceFacts(snapshot: RaceSessionSnapshot): (DriverRaceFacts
   readonly elapsedMs: number
 }) | null {
   const { result, setup, track, playerRecovered } = snapshot
-  if (!track || !setup || !result || result.trackId !== track.id || setup.previewSkin || result.featureLab ||
+  if (!track || !setup || !result || result.trackId !== track.id || result.practiceOnly ||
       result.outcome !== 'finished' || result.playerTime === null || !Number.isFinite(result.playerTime) ||
       result.playerTime <= 0 || typeof playerRecovered !== 'boolean') return null
   const mode = setup.mode ?? 'normal'

@@ -25,12 +25,9 @@ import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { restoreRememberedAdminSession } from './adminSessionRestore'
-import { createFeatureLabPanel } from './featureLabPanel'
 import { createContentStudioPanel, type ContentStudioPanelElement } from './contentStudio/studioPanel'
 import { createLiveOverview } from './liveOverview'
 import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
-import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
-import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuLayout } from '@/ui/menu/menuLayout'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
@@ -39,7 +36,7 @@ import { createModerationPanel, type ModerationCase, type ModerationQueue, type 
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { AdminNavigationCoordinator } from './navigationCoordinator'
-import { AdminDecisionFeedback, AdminPanelCache, shouldLoadFeatureLab } from './lifecycle'
+import { AdminDecisionFeedback, AdminPanelCache } from './lifecycle'
 
 interface GoogleSignIn {
   initialize(config: { client_id: string; auto_select: boolean; callback: (result: { credential?: string }) => void }): void
@@ -81,7 +78,6 @@ const destinations = [
   { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
-  { id: 'lab', label: 'Feature Lab', action: 'admin-feature-lab' },
   { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
@@ -137,7 +133,7 @@ function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unkn
   })
 }
 let raceLookup: RaceLookup | undefined
-const panelCache = new AdminPanelCache<'races' | 'lab', HTMLElement>()
+const panelCache = new AdminPanelCache<'races', HTMLElement>()
 const decisionFeedback = new AdminDecisionFeedback()
 let marketPanel: MarketPanelElement | undefined
 function mountTool(id: keyof typeof tools): void {
@@ -168,7 +164,6 @@ function mountRaceInspector(): void {
 }
 function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn(tools, id) }
 
-let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let contentStudioPanel: ContentStudioPanelElement | undefined
@@ -221,7 +216,6 @@ function activePanel(): HTMLElement | undefined {
   if (tab === 'cups') return cupPanel?.element
   if (tab === 'announcements') return announcementPanel?.element
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }
-  if (tab === 'lab') return seasonalEvents ? panelCache.get('lab', () => createFeatureLabPanel(seasonalEvents ?? [])) : undefined
   return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
 }
 
@@ -267,7 +261,6 @@ function resetDashboard(message: string): void {
   authenticated = false
   queue = undefined
   clearOwnerViews()
-  seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
   contentStudioPanel?.dispose()
@@ -382,7 +375,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   navigationCoordinator.select(next)
   decisionFeedback.clear()
   refresh.disabled = false
-  status.textContent = next === 'lab' && seasonalEvents ? `Simulation only · No real grants${rememberWarning ? ` · ${rememberWarning}` : ''}` : ''
+  status.textContent = ''
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
@@ -411,8 +404,7 @@ function refreshTab(explicitRefresh = false): Promise<void> {
   if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
   if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
   if (tab === 'overview') return refreshHome(explicitRefresh)
-  if (tab !== 'lab') return loadQueue()
-  return refreshLab(explicitRefresh)
+  return loadQueue()
 }
 function refreshContentStudio(explicit: boolean): Promise<void> {
   return explicit ? contentStudioPanel?.refresh() ?? Promise.resolve() : Promise.resolve()
@@ -425,28 +417,6 @@ async function refreshHome(explicit = false) {
     if (expanded) list.querySelector('.admin-home-activity')?.setAttribute('open', '')
   }
   await Promise.all([loadQueue(), live.refresh(explicit)])
-}
-function refreshLab(explicitRefresh: boolean) {
-  if (shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) return loadLab()
-  status.textContent = `Simulation only · No real grants${rememberWarning ? ` · ${rememberWarning}` : ''}`
-  return Promise.resolve()
-}
-async function loadLab(): Promise<void> {
-  if (authBusy || !authenticated) return
-  const session = epoch
-  const ticket = navigationCoordinator.begin()
-  refresh.disabled = true
-  status.textContent = 'Loading Feature Lab…'
-  render()
-  try {
-    const result = await request(undefined, 'feature-lab') as { seasonalEvents?: unknown }
-    if (session !== epoch || !navigationCoordinator.isCurrent('lab', ticket)) return
-    if (!Array.isArray(result.seasonalEvents)) throw new Error('Invalid Feature Lab response.')
-    seasonalEvents = decodeSeasonalQuestFeatures(result.seasonalEvents)
-    panelCache.delete('lab')
-    status.textContent = `Simulation only · No real grants${rememberWarning ? ` · ${rememberWarning}` : ''}`
-  } catch (error) { if (session === epoch && navigationCoordinator.isCurrent('lab', ticket)) failure(error) }
-  finally { if (session === epoch && navigationCoordinator.isCurrent('lab', ticket)) { refresh.disabled = false; render() } }
 }
 async function loadQueue(): Promise<void> {
   if (authBusy || !authenticated) return
@@ -551,7 +521,6 @@ async function startDashboard(): Promise<void> {
   busy = false
   queue = undefined
   clearOwnerViews()
-  seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
   contentStudioPanel?.dispose()

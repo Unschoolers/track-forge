@@ -38,7 +38,6 @@ import './migrations/migrationRoutes.js'
 import './tracks/trackRoutes.js'
 import './marketplace/trackMarketplaceRoutes.js'
 import './admin/adminReviewRoutes.js'
-import './admin/adminFeatureLabRoutes.js'
 import './admin/adminInboxRoutes.js'
 import './progression/liveEventRoutes.js'
 import './admin/adminSessionRoutes.js'
@@ -47,7 +46,7 @@ import './admin/cups/adminCupCalendarRoutes.js'
 import './admin/cups/adminCupAdvanceRoutes.js'
 import './cups/automaticCupScheduleTimer.js'
 import './cups/cupVerifiedRecoveryTimer.js'
-import { isFeatureLabOwner } from './admin/adminIdentity.js'
+import { isCupPracticeOwner } from './admin/adminIdentity.js'
 import './progression/economyDailyRoutes.js'
 import { registerPaintEconomyRoutes } from './progression/paintEconomyRoutes.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
@@ -117,7 +116,7 @@ function paintHistoryCursor(request: HttpRequest): number | undefined {
 
 function progressionResponse(userId: string, progress: Awaited<ReturnType<typeof resolveProgress>>['progress'], transaction: Awaited<ReturnType<typeof resolveProgress>>['transaction'], now: number, featured: CarId) {
   return { userId, progress: progress ? publicProgress(refreshProgress(progress, now), featured) : null,
-        ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
+        ...(isCupPracticeOwner(userId) ? { cupPracticeAllowed: true } : {}),
         ...(transaction ? { transaction } : {}),
         ...(progress?.communityPolicyAcceptance ? { acceptedCommunityPolicyVersion: progress.communityPolicyAcceptance.version } : {}),
         trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }

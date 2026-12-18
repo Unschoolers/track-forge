@@ -1,3 +1,4 @@
+import { avatarAsset } from '@/domain/contentStudio/racers'
 import type { ProfileAvatar } from '@/domain/progression/profileAvatars'
 import { racerCardKey } from '@/presentation/racerArtwork'
 import { racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
@@ -13,8 +14,9 @@ function awardPortrait(award: RacerCardAward): ProfileAvatar {
   const rarity = racerCardRarity(award.rank, award.entrants)
   const ref = award.racerReward
   if (!ref) return { car: award.car, rarity }
-  if ('starterId' in ref.avatar) return { starterId: ref.avatar.starterId, rarity: 'Common' }
-  if ('car' in ref.avatar) return { car: ref.avatar.car, rarity: ref.avatar.rarity }
+  const avatar = avatarAsset(ref, rarity)
+  if ('starterId' in avatar) return { starterId: avatar.starterId, rarity: 'Common' }
+  if ('car' in avatar) return { car: avatar.car, rarity: avatar.rarity }
   return { car: award.car, rarity, racerReward: ref }
 }
 
@@ -24,7 +26,9 @@ function statsFace(award: RacerCardAward, awards: readonly RacerCardAward[]): HT
   const rarity = racerCardRarity(award.rank, award.entrants)
   const face = createUiSurface('div', 'collection-stats', 'artwork')
   const heading = element('div', 'stats-heading')
-  heading.append(createRacerPortrait(rarity, awardPortrait(award)), element('strong', undefined, rarity))
+  const portrait = createRacerPortrait(rarity, awardPortrait(award))
+  if (portrait.querySelector('img')) portrait.dataset.rarity = rarity
+  heading.append(portrait, element('strong', undefined, rarity))
   const best = element('div', 'stats-best')
   best.append(element('span', undefined, 'Best finish'), element('strong', undefined, `World #${award.rank}`),
     element('span', undefined, `Of ${award.entrants} racers`))

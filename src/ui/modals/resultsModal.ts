@@ -56,9 +56,9 @@ export function createResultsModal(
   const boostPractice = result.mode === 'boost-practice'
   const headline = resultHeadline(result, timeTrial, boostPractice)
   const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
-  const frame = createModalFrame(result.featureLab ? 'FEATURE LAB · TEST COMPLETE' : headline, result.trackName, undefined, 'results-modal')
+  const frame = createModalFrame(result.practiceOnly ? 'CUP PRACTICE · COMPLETE' : headline, result.trackName, undefined, 'results-modal')
   if (result.outcome === 'abandoned') frame.body.append(element('p', 'modal-subtitle', 'Did not finish · No time, ghost or reward saved.'))
-  if (result.featureLab) frame.body.append(element('p', 'modal-subtitle', 'Preview only. No record, ghost or reward saved.'))
+  if (result.practiceOnly) frame.body.append(element('p', 'modal-subtitle', 'Practice only. No record, ghost or reward saved.'))
   frame.overlay.dataset.modal = 'results'
   frame.overlay.dataset.outcome = result.outcome
   appendResultFinishTime(frame, result, { hasStandings, boostPractice, playerName })
@@ -387,14 +387,14 @@ function isWinningGhostResult(result: RaceResult): boolean {
 }
 
 function isCompletedRace(result: RaceResult): boolean {
-  return result.outcome === 'finished' && result.playerTime !== null && !result.featureLab
+  return result.outcome === 'finished' && result.playerTime !== null && !result.practiceOnly
 }
 
 type NextRaceAction = 'retry' | 'share' | 'ghost' | 'swap'
 
 /** Only recommend actions that this completed run can actually support. */
 function nextRaceAction(result: RaceResult, canShare: boolean, canRaceGhost: boolean, canSwap: boolean): NextRaceAction {
-  if (result.outcome !== 'finished' || result.playerTime === null || result.featureLab || result.mode === 'boost-practice') return 'retry'
+  if (result.outcome !== 'finished' || result.playerTime === null || result.practiceOnly || result.mode === 'boost-practice') return 'retry'
   if (result.ghostTime !== undefined) {
     return canShare && isWinningGhostResult(result) ? 'share' : 'retry'
   }

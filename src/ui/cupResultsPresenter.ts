@@ -210,18 +210,18 @@ export class CupResultsPresenter {
     return decodeOfficialAttempt(response, configuration)
   }
   private appendPracticeEntry(modal: HTMLElement, state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>): void {
-    if (!overlay.view && !overlay.returnTo && state.featureLab && this.runtime.cloudProgress?.cupPractice)
+    if (!overlay.view && !overlay.returnTo && state.cupPracticeAllowed && this.runtime.cloudProgress?.cupPractice)
       modal.querySelector('.modal-body')?.append(createCupPracticeEntry(() => this.controller.dispatch({ type: 'cup-navigate', view: 'practice' })))
   }
   private renderPracticePicker(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     const cloud = this.runtime.cloudProgress
     const owner = cloud?.snapshot()?.userId
     const epoch = cloud?.accountEpoch?.()
-    if (!state.featureLab || !owner || !cloud?.cupPractice) return undefined
+    if (!state.cupPracticeAllowed || !owner || !cloud?.cupPractice) return undefined
     const request = cloud.cupPractice.bind(cloud)
     const picker = createCupPracticePicker(state, {
       close,
-      current: () => cloud.snapshot()?.userId === owner && cloud.snapshot()?.featureLab === true && cloud.accountEpoch?.() === epoch,
+      current: () => cloud.snapshot()?.userId === owner && cloud.snapshot()?.cupPracticeAllowed === true && cloud.accountEpoch?.() === epoch,
       list: signal => request({ action: 'list' }, signal),
       start: (draftId, certify) => this.controller.dispatch({ type: 'start-cup-practice', draftId, ...(certify ? { certify } : {}) }),
     })
@@ -252,7 +252,7 @@ export class CupResultsPresenter {
   private completedFriendChallenge(state: AppSnapshot): (() => void) | undefined {
     const { track, setup, result, ghostOrigin } = this.runtime.raceSession.snapshot()
     if (state.cup || !track || !setup || !result || result.outcome !== 'finished' ||
-        result.featureLab || setup.previewSkin || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
+        result.practiceOnly || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
         isSeededTrack(track) || (track.origin === 'imported' && !track.signedSource)) return undefined
     // Existing creator-ghost replies retain their dedicated Send back my time action.
     if (setup.mode === 'ghost' && (ghostOrigin === 'creator' || ghostOrigin === 'friend')) return undefined

@@ -168,6 +168,22 @@ it('advertises ranked racing only when the existing submission gate is enabled',
   expect((await handler('inventory')(request, context)).jsonBody).toHaveProperty('rankedRacingAllowed', true)
 })
 
+it('advertises Cup practice only to the authenticated configured owner', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'admin-audience')
+  vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_SUB', '123')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(ensurePaintLedger).mockResolvedValue(null)
+  const request = { method: 'GET', headers: new Headers() } as HttpRequest
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const owner = (await handler('inventory')(request, context)).jsonBody
+  expect(owner).toHaveProperty('cupPracticeAllowed', true)
+  expect(owner).not.toHaveProperty('featureLab')
+  vi.mocked(gameUser).mockResolvedValue('456')
+  expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('cupPracticeAllowed')
+})
+
 it('advertises private sync without accepting offline inventory imports', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })

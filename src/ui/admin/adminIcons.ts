@@ -12,7 +12,6 @@ const iconPaths: Record<string, string> = {
   moderation: '<path d="M12 3 20 6v5c0 5-3.3 8.3-8 10-4.7-1.7-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/>',
   market: '<path d="M4 8h16l-1.5 12h-13L4 8Z"/><path d="M8 8a4 4 0 0 1 8 0M8 12v.1M16 12v.1"/>',
   announcements: '<path d="M4 10v4h3l9 4V6l-9 4H4Z"/><path d="m7 14 1.5 5h3L10 15M19 9a4 4 0 0 1 0 6"/>',
-  lab: '<path d="M9 3h6M10 3v6l-5.5 9.2A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.8L14 9V3M8 15h8"/><path d="m13 11 1 2 2 .3-1.5 1.5.4 2.2-1.9-1-1.9 1 .4-2.2L10 13.3l2-.3 1-2Z"/>',
   content: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 14h18M8 3v11m7-6h3M16.5 6.5v3"/>',
   cups: '<path d="M7 4h10v4a5 5 0 0 1-10 0V4ZM7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4M12 13v5M8 21h8M9 18h6"/>',
   paint: '<path d="M5 10h14v10H5zM8 10V6h8v4M8 3h8M12 3v3M9 15h6"/>',
