@@ -78,3 +78,36 @@ export function attachIncidentTracking(details: HTMLDetailsElement, reference: s
     finally { pending = false; save.disabled = !loaded }
   }
 }
+
+/** Acknowledging an observation needs no deployment or resolution details. */
+export function createIncidentCheck(reference: string, request: DetailRequest, current: () => boolean, onChecked: () => void, refresh: () => void) {
+  const root = element('div', 'admin-incident-check')
+  const status = element('p', 'admin-muted')
+  status.setAttribute('role', 'status')
+  let pending = false
+  const check = button('Mark as checked', 'admin-incident-check', () => { void submit() }, 'tf-menu-action')
+  const reload = button('Refresh observations', 'admin-incident-check-refresh', refresh, 'tf-menu-action')
+  reload.hidden = true
+  root.append(check, status, reload)
+  async function submit() {
+    if (pending || !current()) return
+    pending = true
+    check.disabled = true
+    reload.hidden = true
+    status.textContent = 'Saving…'
+    try {
+      const result = playerRecord(await request({ action: 'check', reference }))
+      if (result?.schemaVersion !== 1 || playerRecord(result.tracking)?.checked !== true) throw new Error('Invalid check response.')
+      if (current()) onChecked()
+    } catch {
+      if (current()) {
+        status.textContent = 'Could not mark as checked. Refresh observations before retrying.'
+        reload.hidden = false
+      }
+    } finally {
+      pending = false
+      check.disabled = false
+    }
+  }
+  return root
+}
