@@ -1,5 +1,6 @@
 import { isWeeklyCupId, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { digest } from '../tracks/trackBackup.js'
+import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
 import { cupSnapshotRevisionPayload, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 
 export const cupWeekPartition = (week: number) => `weekly-cup:${week}`
@@ -13,6 +14,7 @@ export interface HistoricalCupManifest {
   readonly admission: 'closed'
   readonly snapshot: CupSnapshot
   readonly displayTitle?: string
+  readonly rewardOverride?: CupReward | null
   readonly ttl: -1
 }
 
