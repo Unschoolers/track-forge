@@ -580,6 +580,7 @@ export class DomUiHost implements UiHost {
       cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
     const modal = createInboxModal({
       list, read, current,
+      ...(cloud.gifts && cloud.claimGift ? { typedGifts: { list: cloud.gifts.bind(cloud), claim: cloud.claimGift.bind(cloud) } } : {}),
       ...(cloud.claimInboxGift ? { claim: cloud.claimInboxGift.bind(cloud) } : {}),
       ...(downloadChallenge && importChallenge ? { openChallenge: async (id, revision, signal) => {
         const content = await downloadChallenge(id, revision, signal)
