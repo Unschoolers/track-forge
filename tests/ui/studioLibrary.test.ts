@@ -3,7 +3,8 @@ import { expect, it, vi } from 'vitest'
 import { bundledStudioSkins } from '@/domain/contentStudio/catalog'
 import { createStudioLibrary } from '@/ui/admin/contentStudio/studioLibrary'
 
-const skin = bundledStudioSkins()[0]!
+const skin = bundledStudioSkins()[0]
+if (!skin) throw new Error('Missing bundled skin fixture')
 const revision = 'a'.repeat(64)
 const record = { content: skin, revision, state: 'draft', updatedAt: 1 }
 const summary = { id: skin.id, kind: skin.kind, label: skin.label, rarity: skin.rarity, car: skin.car, revision, state: 'draft', updatedAt: 1 }
@@ -19,7 +20,8 @@ it('searches on the server and hides paging for an empty result', async () => {
   await root.refresh()
   expect(root.textContent).toContain('No saved items yet')
   expect(root.querySelector<HTMLButtonElement>('[data-action=studio-library-next]')?.hidden).toBe(true)
-  const search = root.querySelector<HTMLInputElement>('input[type=search]')!
+  const search = root.querySelector<HTMLInputElement>('input[type=search]')
+  if (!search) throw new Error('Missing search field')
   search.value = '  Vehicle Skin  '; click(root, 'studio-library-search'); await tick()
   expect(request).toHaveBeenLastCalledWith(undefined, 'content-studio?search=vehicle+skin')
 })

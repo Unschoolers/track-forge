@@ -11,8 +11,10 @@ describe('studio vehicle preview', () => {
   it('starts paused and offers labelled preview controls', () => {
     const view = createStudioVehiclePreview({ id: 'blue:test', kind: 'vehicle-skin', label: 'Test', rarity: 'Common', car: 'blue', artwork: { type: 'bundled' } })
     document.body.append(view)
-    expect(view.textContent).toContain('On track · Day')
-    expect(view.textContent).toContain('On track · Night')
+    expect(view.querySelector('[data-action=studio-track-day]')?.textContent).toBe('Day')
+    expect(view.querySelector('[data-action=studio-track-night]')?.textContent).toBe('Night')
+    expect(view.querySelector('[data-action=studio-track-day]')?.getAttribute('aria-label')).toBe('On track · Day')
+    expect(view.querySelector('[data-action=studio-track-night]')?.getAttribute('aria-label')).toBe('On track · Night')
     expect(view.textContent).toContain('Garage')
     expect(view.querySelector('input[type=range]')).not.toBeNull()
     const garage = view.querySelector<HTMLButtonElement>('[data-action="studio-garage"]')

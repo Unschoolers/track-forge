@@ -268,7 +268,7 @@ function resetDashboard(message: string): void {
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
-  contentStudioPanel?.suspend()
+  contentStudioPanel?.dispose()
   contentStudioPanel = undefined
   marketPanel = undefined
   panelCache.clear()
@@ -551,7 +551,7 @@ async function startDashboard(): Promise<void> {
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
-  contentStudioPanel?.suspend()
+  contentStudioPanel?.dispose()
   contentStudioPanel = undefined
   marketPanel = undefined
   panelCache.clear()
