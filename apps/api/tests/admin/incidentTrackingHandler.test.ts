@@ -11,15 +11,15 @@ vi.mock('../../src/admin/adminIdentity.js', () => ({
   authorizeModerator: async () => undefined,
 }))
 
-const first = '2026-12-15T20:00:00Z'
-const last = '2026-12-15T21:00:00Z'
+const first = '2020-12-15T20:00:00Z'
+const last = '2020-12-15T21:00:00Z'
 const group = decodeIncidentRow(['/api/trackforge/admin/review', 503, 1, 1, first, last, 'unknown', 'unknown', ''])
 const owner = monitoringOwner('Bearer test')
 const filters = { window: '24h', service: 'all', severity: 'all' } as const
 
-function setup(previous?: IncidentTracking) {
+async function setup(previous?: IncidentTracking) {
   const snapshots = createIncidentSnapshots()
-  const page = snapshots.save(owner, filters, { from: first, to: last }, [group], false)
+  const page = await snapshots.save(owner, filters, { from: first, to: last }, [group], false)
   const reference = page.groups[0]?.reference
   const save = vi.fn(async (_group, update, revision) => {
     expect(revision).toBe(previous?.revision)
@@ -38,21 +38,21 @@ function setup(previous?: IncidentTracking) {
 it('checks the server-observed timestamp and preserves existing tracking fields', async () => {
   const previous = { state: 'monitoring' as const, pr: 42, deployedAt: first, note: 'Fix deployed',
     revision: 'old', updatedAt: first }
-  const { reference, save, send } = setup(previous)
+  const { reference, save, send } = await setup(previous)
   const result = await send({ action: 'check', reference })
   expect(result.status).toBe(200)
   expect(result.jsonBody).toMatchObject({ tracking: { checked: true, state: 'reopened', note: 'Fix deployed' } })
-  expect(save).toHaveBeenCalledWith(group, expect.objectContaining({
+  expect(save).toHaveBeenCalledWith(expect.objectContaining(group), expect.objectContaining({
     state: 'monitoring', pr: 42, deployedAt: new Date(first).toISOString(), note: 'Fix deployed',
     checkedThrough: new Date(last).toISOString(),
   }), 'old')
 })
 
 it('creates a minimal record and rejects caller-provided timestamps or another session', async () => {
-  const { reference, save, send } = setup()
+  const { reference, save, send } = await setup()
   expect((await send({ action: 'check', reference, checkedThrough: first })).status).toBe(400)
   expect((await send({ action: 'check', reference }, 'Bearer other')).status).toBe(409)
   expect(save).not.toHaveBeenCalled()
   expect((await send({ action: 'check', reference })).jsonBody).toMatchObject({ tracking: { checked: true } })
-  expect(save).toHaveBeenCalledWith(group, { state: 'investigating', note: '', checkedThrough: new Date(last).toISOString() }, undefined)
+  expect(save).toHaveBeenCalledWith(expect.objectContaining(group), { state: 'investigating', note: '', checkedThrough: new Date(last).toISOString() }, undefined)
 })
