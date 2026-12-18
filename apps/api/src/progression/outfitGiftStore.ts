@@ -2,11 +2,11 @@ import { canonicalOwnedOutfits } from '../../../../src/domain/progression/outfit
 import { grantVerifiedOutfit } from './progress.js'
 import { cosmeticGiftStore } from './cosmeticGiftStore.js'
 import { requireOutfitGiftRelease } from './outfitGiftRelease.js'
-import { createOutfitGift, decodeOutfitGiftRequest, outfitGiftId, validateOutfitGift,
+import { createOutfitGift, decodeOutfitGiftRequest, validateOutfitGift,
   type OutfitGiftRecord, type OutfitGiftRequest } from './outfitGiftRecord.js'
 
 const store = cosmeticGiftStore<OutfitGiftRequest, OutfitGiftRecord>({
-  id: outfitGiftId,
+  kind: 'outfit-gift',
   decode: decodeOutfitGiftRequest,
   validate: validateOutfitGift,
   async authorize(config, userId, request, now) {

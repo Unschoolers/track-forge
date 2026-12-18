@@ -1,9 +1,15 @@
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 
+import { HttpError } from '../http/http.js'
+import { HTTP_STATUS } from '../http/httpStatus.js'
+
 const giftKeyPattern = /^[a-f0-9]{32}$/
 const digestPattern = /^[a-f0-9]{64}$/
 
+export type GiftReceiptKind = 'vehicle-gift' | 'outfit-gift' | 'reaction-gift' | 'paint-gift'
+
 export interface GiftReceipt {
+  readonly kind: GiftReceiptKind
   readonly id: string
   readonly userId: string
   readonly key: string
@@ -15,6 +21,18 @@ export interface GiftReceipt {
 
 export function isGiftKey(value: unknown): value is string {
   return typeof value === 'string' && giftKeyPattern.test(value)
+}
+/** One identity per recipient, independent of reward family. */
+export function giftId(key: string): string {
+  if (!isGiftKey(key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift identity.')
+  return `gift:${key}`
+}
+
+export function requireGiftKind(row: GiftReceipt, kind: GiftReceiptKind): void {
+  if (row.kind === kind) return
+  if (row.kind === 'vehicle-gift' || row.kind === 'outfit-gift' || row.kind === 'reaction-gift' || row.kind === 'paint-gift')
+    throw new HttpError(HTTP_STATUS.conflict, 'Gift identity was already used for another reward.')
+  throw new Error('Invalid stored gift kind.')
 }
 export function isGiftEvidenceDigest(value: unknown): value is string {
   return typeof value === 'string' && digestPattern.test(value)

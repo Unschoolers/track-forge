@@ -109,3 +109,12 @@ it('rejects expired, foreign and deleting account gifts without a write', async 
   expect(requireAccountNotDeleting).toHaveBeenCalledWith(config, userId)
   expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
 })
+
+it('binds the recipient key across reward families, including a concurrent conflicting issue', async () => {
+  read.mockResolvedValueOnce({ resource: undefined }).mockResolvedValueOnce({ resource: undefined })
+    .mockResolvedValue({ resource: { ...gift, kind: 'reaction-gift', reactionId: 'trash-talk' } })
+  vi.mocked(writePlayerOwnerBatch).mockResolvedValueOnce(false)
+  await expect(issueVehicleGift(config, userId, request, now)).rejects.toMatchObject({ status: 409 })
+  expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
+  expect(vehicleGiftId(request.key)).toBe(`gift:${request.key}`)
+})

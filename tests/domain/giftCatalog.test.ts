@@ -21,8 +21,9 @@ it('derives gift candidates from registered reward identities without inventing 
   expect(new Set(candidates.map(item => item.kind))).toEqual(
     new Set(['vehicle-skin', 'racer-card', 'paint-can', 'random-spray-can', 'reaction']),
   )
-  expect(candidates.filter(item => item.kind === 'vehicle-skin' || item.kind === 'racer-card' || item.kind === 'reaction')
+  expect(candidates.filter(item => item.kind === 'vehicle-skin' || item.kind === 'racer-card')
     .every(item => item.availability === 'after-release')).toBe(true)
+  expect(candidates.filter(item => item.kind === 'reaction').every(item => item.availability === 'available')).toBe(true)
 })
 
 it('uses the configured seasonal avatar identity and honors an explicit exclusion', () => {

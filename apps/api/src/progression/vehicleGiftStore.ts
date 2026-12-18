@@ -2,11 +2,11 @@ import { VEHICLE_SKIN_SLOTS } from '../../../../src/domain/progression/vehicleSk
 import { grantVehicleSkin } from './progress.js'
 import { cosmeticGiftStore } from './cosmeticGiftStore.js'
 import { requireVehicleGiftRelease } from './vehicleGiftRelease.js'
-import { createVehicleGift, decodeVehicleGiftRequest, validateVehicleGift, vehicleGiftId,
+import { createVehicleGift, decodeVehicleGiftRequest, validateVehicleGift,
   type VehicleGiftRecord, type VehicleGiftRequest } from './vehicleGiftRecord.js'
 
 const store = cosmeticGiftStore<VehicleGiftRequest, VehicleGiftRecord>({
-  id: vehicleGiftId,
+  kind: 'vehicle-gift',
   decode: decodeVehicleGiftRequest,
   validate: validateVehicleGift,
   async authorize(config, userId, request, now) {

@@ -4,7 +4,7 @@ import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 
-import { isGiftKey, isGiftEvidenceDigest, validGiftWindow, validGiftIssuance, type GiftReceipt } from './giftReceipt.js'
+import { giftId, isGiftKey, isGiftEvidenceDigest, validGiftWindow, validGiftIssuance, type GiftReceipt } from './giftReceipt.js'
 
 const REQUEST_FIELDS = 3
 export interface VehicleGiftRequest {
@@ -28,10 +28,7 @@ function object(value: unknown): value is Record<string, unknown> {
 function isSkinId(value: unknown): value is VehicleSkinId {
   return typeof value === 'string' && Object.hasOwn(VEHICLE_SKINS, value)
 }
-export function vehicleGiftId(key: string): string {
-  if (!isGiftKey(key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift identity.')
-  return `gift:vehicle:${key}`
-}
+export const vehicleGiftId = giftId
 export function decodeVehicleGiftRequest(value: unknown): VehicleGiftRequest {
   if (!object(value) || Object.keys(value).length !== REQUEST_FIELDS || !isGiftKey(value.key) ||
       !isSkinId(value.skinId) || !isWeeklyCupId(value.releaseWeek))

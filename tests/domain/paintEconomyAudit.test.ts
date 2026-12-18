@@ -50,3 +50,11 @@ it('does not report a reconciled wallet when a purchase exceeds its historical b
   expect(audit.matches).toBe(false)
   expect(audit.negativeHistoricalBalances).toBeGreaterThan(0)
 })
+
+it('audits bounded admin paint gifts without treating them as quest drops', () => {
+  const gift = tx(2, 'inbox-gift', 'admin-gift:0123456789abcdef0123456789abcdef', { cyan: 2, silver: 1 })
+  expect(paintEconomyIssues(gift)).toEqual([])
+  expect(summarizePaintEconomy([gift]).claims).toBe(0)
+  expect(paintEconomyIssues({ ...gift, sourceId: 'admin-gift:invalid' })).toContain('gift-source')
+  expect(paintEconomyIssues({ ...gift, delta: { cyan: 101 } })).toContain('gift-amount')
+})

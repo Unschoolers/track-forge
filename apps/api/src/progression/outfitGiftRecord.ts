@@ -6,7 +6,7 @@ import { decodeAvatarRewards } from '../../../../src/domain/progression/seasonal
 import type { AvatarReward } from '../../../../src/domain/progression/seasonalFeature.js'
 import { vehicleSkinSelection } from '../../../../src/domain/progression/vehicleSkins.js'
 import { isWeeklyCupId, PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
-import { isGiftKey, isGiftEvidenceDigest, validGiftWindow, validGiftIssuance, type GiftReceipt } from './giftReceipt.js'
+import { giftId, isGiftKey, isGiftEvidenceDigest, validGiftWindow, validGiftIssuance, type GiftReceipt } from './giftReceipt.js'
 import { object } from './progress.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -51,10 +51,7 @@ export function decodeOutfitGiftRequest(raw: unknown): OutfitGiftRequest {
   if (!request) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid outfit gift request.')
   return request
 }
-export function outfitGiftId(key: string): string {
-  if (!isGiftKey(key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid gift identity.')
-  return `gift:outfit:${key}`
-}
+export const outfitGiftId = giftId
 function validReward(row: OutfitGiftRecord): boolean {
   const reward = decodeAvatarRewards([row.reward], [row.rewardId])?.[0]
   if (!reward) return false

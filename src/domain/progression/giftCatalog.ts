@@ -27,7 +27,7 @@ type NonSeasonalGiftKind = Exclude<GiftRewardKind, 'vehicle-skin' | 'racer-card'
 const nonSeasonalGiftSources = {
   'paint-can': () => PAINT_IDS.flatMap(id => candidate('paint-can', id, 'available')),
   'random-spray-can': () => candidate('random-spray-can', 'random', 'available'),
-  reaction: () => Object.keys(CAREER_REACTIONS).flatMap(id => candidate('reaction', id, 'after-release')),
+  reaction: () => Object.keys(CAREER_REACTIONS).flatMap(id => candidate('reaction', id, 'available')),
 } satisfies Record<NonSeasonalGiftKind, () => GiftableReward[]>
 
 function uniqueCandidates(candidates: readonly GiftableReward[]): GiftableReward[] {
