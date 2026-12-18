@@ -9,7 +9,7 @@ import { giftId, isGiftKey, isGiftTimestamp, validGiftWindow, type GiftReceipt }
 
 const REQUEST_FIELDS = 2
 
-interface ReactionGiftRequest {
+export interface ReactionGiftRequest {
   readonly key: string
   readonly reactionId: CareerReaction
 }
@@ -20,7 +20,7 @@ export interface ReactionGiftRecord extends GiftReceipt {
   readonly reactionId: CareerReaction
 }
 
-function decode(raw: unknown): ReactionGiftRequest {
+export function decodeReactionGiftRequest(raw: unknown): ReactionGiftRequest {
   if (!raw || typeof raw !== 'object' || !('key' in raw) || !('reactionId' in raw) ||
       Object.keys(raw).length !== REQUEST_FIELDS || !isGiftKey(raw.key) || !isCareerReactionId(raw.reactionId))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid reaction gift request.')
@@ -39,7 +39,7 @@ export function validateReactionGift(row: ReactionGiftRecord & { readonly _etag:
 // remains the normal earning requirement and is never changed by a gift.
 const store = cosmeticGiftStore<ReactionGiftRequest, ReactionGiftRecord>({
   kind: 'reaction-gift',
-  decode,
+  decode: decodeReactionGiftRequest,
   validate: validateReactionGift,
   async authorize(_config, userId, request, now) {
     if (!isGiftTimestamp(now) || !isGiftTimestamp(now + INBOX_RETENTION_MS))
