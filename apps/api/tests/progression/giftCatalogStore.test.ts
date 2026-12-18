@@ -16,13 +16,14 @@ const config = {} as ApiConfig
 const first = PODIUM_CUP_START
 const current = first + 7 * 5
 const now = 1_800_000_000_000
+const eventDurationMs = 7 * 24 * 60 * 60 * 1000
 
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(activeCupWeek).mockResolvedValue(current)
   vi.mocked(readSeasonalGiftFeatures).mockReturnValue(decodeSeasonalQuestFeatures([
-    { id: 'winter', title: 'Winter', startsAt: 1, endsAt: now, activity: 'win', target: 2, outfitId: 'red:winter', rarity: 'Rare' },
-    { id: 'later', title: 'Later', startsAt: now, endsAt: now + 100, activity: 'win', target: 2, outfitId: 'red:later', rarity: 'Rare' },
+    { id: 'winter', title: 'Winter', startsAt: now - eventDurationMs, endsAt: now, activity: 'win', target: 2, outfitId: 'red:winter', rarity: 'Rare' },
+    { id: 'later', title: 'Later', startsAt: now, endsAt: now + eventDurationMs, activity: 'win', target: 2, outfitId: 'red:later', rarity: 'Rare' },
   ]))
   vi.mocked(requireReleasedGiftCup).mockImplementation(async (_config, week) => {
     if (week !== first) throw new HttpError(409, 'Unreleased.')
