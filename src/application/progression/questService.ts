@@ -23,6 +23,7 @@ export interface QuestSnapshot {
   readonly vintageSkin?: import('@/domain/progression/vehicleSkins').VintageSkinState
   readonly monsterTruckSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinState
   readonly ownedOutfits?: readonly string[]
+  readonly profileAvatarId?: string | null
   readonly equippedOutfits?: import('@/domain/progression/outfits').OutfitSelection
   readonly liveEvents?: readonly LiveEventProgress[]
   readonly eventsLoading?: boolean

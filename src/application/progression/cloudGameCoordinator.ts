@@ -270,6 +270,7 @@ export class CloudGameCoordinator {
     if (!account || !progress) return undefined
     return { source: 'cloud', ...this.liveEventPresentation(cloud, account.userId),
       ledger: progress.ledger, featuredPaintCar: progress.featuredPaintCar ?? null, readOnly: this.cloudBusy || Boolean(this.cloudError),
+      ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: progress.monsterTruckSkin }),

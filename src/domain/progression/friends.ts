@@ -1,12 +1,11 @@
 import { normalizeDisplayName } from '../track/trackCreator.js'
-import { isCarId, type CarId } from '../carId.js'
-import { RACER_CARD_RARITIES, type RacerCardRarity } from './racerCards.js'
+import { decodeProfileAvatar, type ProfileAvatar } from './profileAvatars.js'
 
 export const MAX_FRIENDS = 100
 export const FRIEND_REQUEST_MS = 30 * 86_400_000
 export type FriendState = 'incoming' | 'outgoing' | 'accepted'
 export type FriendAction = 'accept' | 'decline' | 'remove' | 'block'
-export interface FriendAvatar { readonly car: CarId; readonly rarity: RacerCardRarity }
+export type FriendAvatar = ProfileAvatar
 export interface Friend {
   readonly id: string
   readonly name: string
@@ -27,11 +26,6 @@ function object(value: unknown): value is Record<string, unknown> {
 function name(value: unknown): value is string {
   return typeof value === 'string' && normalizeDisplayName(value) === value
 }
-function avatar(value: unknown): FriendAvatar | undefined {
-  if (!object(value) || !isCarId(value.car)) return undefined
-  const rarity = RACER_CARD_RARITIES.find(item => item === value.rarity)
-  return rarity ? { car: value.car, rarity } : undefined
-}
 export function decodeFriendRequest(value: unknown): FriendRequestEvent | null {
   return object(value) && value.kind === 'friend-request' && name(value.sender) && relationshipId(value.relationshipId)
     ? { kind: 'friend-request', sender: value.sender, relationshipId: value.relationshipId } : null
@@ -40,7 +34,7 @@ export function decodeFriend(value: unknown): Friend | null {
   if (!object(value) || !relationshipId(value.id) || !name(value.name)) return null
   const state = value.state
   if (state !== 'accepted' && state !== 'incoming' && state !== 'outgoing') return null
-  const picture = avatar(value.avatar)
+  const picture = decodeProfileAvatar(value.avatar)
   const day = value.lastActiveDay
   if (value.avatar !== undefined && (!picture || state !== 'accepted')) return null
   if (day !== undefined && (state !== 'accepted' || typeof day !== 'number' || !Number.isSafeInteger(day) || day < 0)) return null

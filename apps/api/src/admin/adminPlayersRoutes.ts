@@ -23,6 +23,7 @@ function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readPr
     quests: { daily: progress.ledger.daily, weekly: progress.ledger.weekly },
     ownedOutfits: progress.ownedOutfits,
     equippedOutfits: progress.equippedOutfits ?? {},
+    ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
     vintageSkin: progress.vintageSkin ?? null,
     monsterTruckSkin: progress.monsterTruckSkin ?? null,
     seasonalProgress: progress.seasonalProgress ?? [],

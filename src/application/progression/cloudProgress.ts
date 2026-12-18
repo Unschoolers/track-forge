@@ -359,6 +359,10 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.request('paint-convert', { car, color, expectedRevision: this.revision(), expectedCost: PAINT_CONVERSION_COST })
   }
   acknowledgeRacerCard(week: number) { return this.request('card-reveal', { week }) }
+  async equipProfileAvatar(avatarId: string | null) {
+    return this.request('avatar', { avatarId, expectedRevision: this.revision() })
+  }
+
   async equipOutfit(car: CarId, outfitId: string, revealWeek?: number) {
     return this.request('outfit', { car, outfitId, expectedRevision: this.revision(), ...(revealWeek === undefined ? {} : { revealWeek }) })
   }
