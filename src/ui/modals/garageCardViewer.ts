@@ -1,4 +1,4 @@
-import { createCupHistory } from './garageRacerCollection'
+import { attachCollectionStats } from '@/ui/components/collectionStats'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { awardOutfit, type RacerCardAward } from '@/domain/progression/racerCards'
 import { createRacerReveal } from '@/ui/components/racerReveal'
@@ -61,7 +61,11 @@ export interface GarageCardViewer {
 export function createGarageCardViewer(initial: RacerCardAward, actions: CardViewerActions): GarageCardViewer {
   const root = createUiSurface('section', 'garage-card-viewer', 'artwork')
   let current = initial
-  const focus = () => root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus({ preventScroll: true })
+  function focus(): void {
+    const target = actions.neutral && current.revealed ? root.closest('.modal-card')?.querySelector<HTMLButtonElement>('.modal-back')
+      : root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')
+    target?.focus({ preventScroll: true })
+  }
   const dismiss = () => {
     const flipped = root.querySelector('.racer-reveal-card')?.getAttribute('data-revealed') === 'true'
     const acknowledge = !current.revealed && flipped && ownedCard(actions.snapshot(), current)
@@ -93,7 +97,15 @@ export function createGarageCardViewer(initial: RacerCardAward, actions: CardVie
     previous.disabled = index === 0
     next.disabled = index === cards.length - 1
     const label = element('span', 'garage-card-viewer-count', `${index + 1} / ${cards.length} · Swipe to browse`)
-    rail.append(previous, label, next)
+    if (actions.neutral) {
+      label.textContent = `${index + 1} / ${cards.length}`
+      label.setAttribute('aria-live', 'polite')
+      previous.classList.add('tf-menu-icon-action')
+      next.classList.add('tf-menu-icon-action')
+    }
+    if (!actions.neutral || !previous.disabled) rail.append(previous)
+    rail.append(label)
+    if (!actions.neutral || !next.disabled) rail.append(next)
     attachCollectionSwipe(rail, move)
     return rail
   }
@@ -107,13 +119,13 @@ export function createGarageCardViewer(initial: RacerCardAward, actions: CardVie
 
   function render(): void {
     const reveal = createRacerReveal(current.car, dismiss, current, { fullscreen: true, neutral: actions.neutral, equip: actions.canEquip(current) ? equip : undefined })
+    if (actions.neutral && current.revealed) {
+      const stage = reveal.querySelector<HTMLElement>('.racer-reveal-stage')
+      if (stage) { attachCollectionSwipe(stage, move); attachCollectionStats(stage, current, actions.snapshot()?.racerCards ?? []) }
+    }
     const nav = navigation()
     if (nav) reveal.append(nav)
     root.replaceChildren(reveal)
-    if (actions.neutral && current.revealed) {
-      const history = actions.snapshot()?.racerCards?.filter(card => card.revealed && awardOutfit(card) === awardOutfit(current))
-      if (history?.length) root.append(createCupHistory(history))
-    }
     const control = root.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
     if (control) {
       control.disabled = !actions.canEquip(current)

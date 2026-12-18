@@ -138,7 +138,7 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
   return tile
 }
 
-export function createCupHistory(revealed: RacerCardAward[]): HTMLElement {
+function createCupHistory(revealed: RacerCardAward[]): HTMLElement {
   const log = element('details', 'collection-cup-history')
   log.append(element('summary', undefined, `Cup history · ${revealed.length}`))
   const list = element('ul')

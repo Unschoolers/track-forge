@@ -46,6 +46,12 @@ function createCardFront(rarity: string, collected: boolean) {
   return { front, art, caption, badge }
 }
 
+export function cupStamp(week: number): string {
+  const cup = weeklyCup(week)
+  const format = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+  return format.formatRange(new Date(cup.startsAt), new Date(cup.endsAt - 1))
+}
+
 function renderRewardStatus(status: HTMLElement, reward: RewardReveal, fullscreen: boolean, neutral: boolean): void {
   const label = reward.kind === 'card' ? 'Racer' : reward.label
   const title = neutral ? label : `${CAR_SPECS[reward.car].name} ${label}`
@@ -53,7 +59,7 @@ function renderRewardStatus(status: HTMLElement, reward: RewardReveal, fullscree
   if (fullscreen && reward.kind === 'card') {
     const collected = neutral && reward.revealed
     status.replaceChildren(element('strong', 'racer-reveal-title', collected ? 'Weekly Cup' : title),
-      element('span', 'racer-reveal-detail', collected ? racerCardWeek(reward.award.week) : detail))
+      element('span', 'racer-reveal-detail', collected ? cupStamp(reward.award.week) : detail))
     return
   }
   status.textContent = `${title} · ${reward.rarity} · ${reward.preview ? 'Preview only' : detail}`
@@ -78,14 +84,14 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   const { front, art, caption, badge } = createCardFront(rarity, collected)
   card.append(back, front)
   stage.append(card)
-  attachRevealTilt(stage, card)
+  if (!collected || !fullscreen) attachRevealTilt(stage, card)
   const status = element('p', 'modal-subtitle')
   status.setAttribute('aria-live', 'polite')
 
   function renderArt(): void {
     card.dataset.rarity = rarity
     art.src = racerArtwork(car, rarity)
-    if (collected) applyRacerTint(art, front)
+    if (collected) applyRacerTint(art, card)
     caption.textContent = rarity
     badge.textContent = reward.kind === 'card' ? (preview ? 'Example #' : 'World #') + reward.award.rank : 'Avatar'
   }
@@ -122,8 +128,14 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   const skipButton = createMenuAction('Skip', 'racer-reveal-skip', () => reveal(true))
   const equipButton = createMenuAction('Equip', 'racer-reveal-equip', () => equip?.())
   const actions = element('div', 'racer-reveal-actions')
-  actions.append(flip, skipButton, equipButton)
-  root.append(stage, status, actions)
+  if (collected && fullscreen) {
+    front.querySelector('.collection-card-scene')?.append(status)
+    actions.append(equipButton)
+    root.append(stage, actions)
+  } else {
+    actions.append(flip, skipButton, equipButton)
+    root.append(stage, status, actions)
+  }
   reset()
   if (reward.revealed) reveal(true)
   else if (autoReveal) requestAnimationFrame(() => requestAnimationFrame(() => {
