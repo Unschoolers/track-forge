@@ -12,10 +12,13 @@ import type { SeasonalProgress } from './seasonalProgress.js'
 export type { SeasonalProgress } from './seasonalProgress.js'
 
 /** Server-owned configuration only. An absent or empty catalog offers no events. */
-export function readSeasonalCatalog(): SeasonalEvent[] {
+export function readSeasonalGiftFeatures() {
   const raw = process.env.TRACKFORGE_EVENT_CATALOG ?? '[]'
   if (raw.length > 16384) throw new Error('Seasonal catalog exceeds size limit.')
-  return decodeSeasonalCatalog(JSON.parse(raw))
+  return decodeSeasonalQuestFeatures(JSON.parse(raw))
+}
+export function readSeasonalCatalog(): SeasonalEvent[] {
+  return readSeasonalGiftFeatures().map(feature => feature.definition)
 }
 export function decodeSeasonalCatalog(value: unknown): SeasonalEvent[] {
   return decodeSeasonalQuestFeatures(value).map(feature => feature.definition)
