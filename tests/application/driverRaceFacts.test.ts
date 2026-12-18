@@ -27,7 +27,7 @@ describe('driver race facts', () => {
     const result = base.result
     if (!result || !base.setup) throw new Error('Missing race fixture.')
     expect(driverRaceFacts({ ...base, result: { ...result, outcome: 'abandoned' } })).toBeNull()
-    expect(driverRaceFacts({ ...base, result: { ...result, featureLab: true } })).toBeNull()
+    expect(driverRaceFacts({ ...base, result: { ...result, practiceOnly: true } })).toBeNull()
     for (const mode of ['nearby', 'boost-practice'] as const) {
       expect(driverRaceFacts({ ...base, setup: { ...base.setup, mode }, result: { ...result, mode } })).toBeNull()
     }

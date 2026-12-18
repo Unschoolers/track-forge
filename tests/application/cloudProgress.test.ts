@@ -1,3 +1,4 @@
+import { buildCloudAccount, decodeAccountResponse } from '@/application/progression/cloudProgressWire'
 import { INBOX_RETENTION_MS } from '@/domain/progression/inbox'
 import { requireFixture } from '../fixtures/requireFixture'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
@@ -836,4 +837,14 @@ it('returns the committed gift with a refreshed inventory on success', async () 
     quantity: 1, issuedAt: 1, expiresAt: 1 + INBOX_RETENTION_MS, claimedAt: 2 }
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ gift })))
   await expect(client.claimGift(gift.key)).resolves.toEqual({ gift, inventoryRefreshFailed: false })
+})
+
+it('decodes the Cup practice capability, including legacy responses without overriding explicit denial', async () => {
+  async function account(flags: Record<string, unknown>) {
+    const decoded = await decodeAccountResponse(new Response(JSON.stringify({ userId: 'player', progress: null, ...flags })), 'inventory', () => undefined)
+    return buildCloudAccount('inventory', false, decoded)
+  }
+  expect((await account({ cupPracticeAllowed: true })).cupPracticeAllowed).toBe(true)
+  expect((await account({ featureLab: true })).cupPracticeAllowed).toBe(true)
+  expect((await account({ cupPracticeAllowed: false, featureLab: true })).cupPracticeAllowed).toBeUndefined()
 })

@@ -10,7 +10,7 @@ test('preflight invokes every canonical standards check including backend types 
     ['run', 'verify:complexity'],
     ['run', 'verify:cognitive'],
     ['run', 'verify:ui', '--', 'abc'],
-    ['run', 'verify:feature-lab'],
+    ['run', 'verify:seasonal-boundaries'],
   ])
 })
 

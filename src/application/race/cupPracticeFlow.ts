@@ -47,7 +47,7 @@ export class CupPracticeFlow {
   private current(session: Session): boolean {
     const cloud = this.dependencies.cloud
     return this.session === session && !session.abort.signal.aborted &&
-      cloud?.snapshot()?.userId === session.owner && cloud.snapshot()?.featureLab === true &&
+      cloud?.snapshot()?.userId === session.owner && cloud.snapshot()?.cupPracticeAllowed === true &&
       cloud.accountEpoch?.() === session.epoch
   }
   destroy(): void {
@@ -93,7 +93,7 @@ export class CupPracticeFlow {
     const cloud = this.dependencies.cloud
     const account = cloud?.snapshot()
     if (this.session || this.state.mode !== 'home' || this.state.overlay.type !== 'cup' ||
-        this.state.cup || !cloud?.cupPractice || !account?.featureLab) return
+        this.state.cup || !cloud?.cupPractice || !account?.cupPracticeAllowed) return
     if (!isDigest(draftId)) {
       this.update({ ...this.state, notice: 'Select a valid private Cup draft from Cup testing.' })
       return

@@ -48,15 +48,15 @@ export function raceSetupFromPreferences(
 
 export function personalRematch({ track, setup }: RaceSessionSnapshot) {
   if (!track || !setup || track.inboxChallengeOrigin || setup.weeklyGhost !== undefined ||
-      setup.mode === 'nearby' || setup.mode === 'boost-practice' || setup.previewSkin || setup.cupPractice) return undefined
+      setup.mode === 'nearby' || setup.mode === 'boost-practice' || setup.cupPractice) return undefined
   const { ghostOpponent: _previousOpponent, ...settings } = setup
   return { track, setup: { ...settings, mode: 'ghost' as const } }
 }
 
 /** Only completed ordinary solo sessions can enter the post-race tuning loop. */
 export function garageRematchAvailable(race: RaceSessionSnapshot | undefined): boolean {
-  return Boolean(race?.track && race.setup && race.result && !race.result.featureLab &&
-    !race.setup.previewSkin && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
+  return Boolean(race?.track && race.setup && race.result && !race.result.practiceOnly &&
+    race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
 }
 
 /** Swapping cannot change the identity of a locked ghost, cup or ranked run. */
@@ -69,7 +69,7 @@ export function carSwapAvailable(race: RaceSessionSnapshot): boolean {
 
 /** Solo retries include friend ghosts: their race conditions stay frozen while the local build can change. */
 export function garagePauseAvailable(race: RaceSessionSnapshot): boolean {
-  return Boolean(race.track && race.setup && !race.result && !race.setup.previewSkin &&
+  return Boolean(race.track && race.setup && !race.result && !race.setup.cupPractice &&
     race.setup.weeklyGhost === undefined && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
 }
 

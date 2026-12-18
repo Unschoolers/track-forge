@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { inspectSeasonalBoundaries } from './verify-feature-lab.mjs'
+import { inspectSeasonalBoundaries } from './verify-seasonal-boundaries.mjs'
 
 test('allows ordinary seasonal refactoring without requiring cosmetic test edits', () => {
   const source = [

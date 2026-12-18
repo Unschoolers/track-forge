@@ -48,7 +48,7 @@ async function fixture(owner = true) {
     if (body.action === 'complete') return receipt
     throw new Error('Unexpected practice request.')
   })
-  const account = { userId: '111', featureLab: owner }
+  const account = { userId: '111', cupPracticeAllowed: owner }
   const cloud = { snapshot: () => account, cupPractice: request } as unknown as CloudProgressPort
   const start = vi.fn()
   let capture: ProofCaptureResult | null = null
@@ -100,7 +100,7 @@ it('never accesses private drafts for non-owners and blocks stale account comple
   const f = await fixture()
   f.flow.dispatch({ type: 'start-cup-practice', draftId })
   await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('racing'))
-  f.account.featureLab = false
+  f.account.cupPracticeAllowed = false
   f.finish(tracks[0] as Track)
   expect(f.state().cupPractice).toBeUndefined()
   expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)

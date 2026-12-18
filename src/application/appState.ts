@@ -105,7 +105,7 @@ export interface AppSnapshot {
   readonly profileAvatarAccount?: string | undefined
   readonly rankedSetupAvailable?: boolean | undefined
   readonly rankedRun?: RankedRunStatus | undefined
-  readonly featureLab?: boolean
+  readonly cupPracticeAllowed?: boolean
   readonly quests?: QuestSnapshot | undefined
   readonly careerMastery?: MasteryOverview | undefined
   readonly careerRun?: CareerRunStatus | undefined
@@ -204,7 +204,6 @@ export type AppCommand =
   | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator' }
   | { readonly type: 'start-ranked-race' }
   | { readonly type: 'submit-ranked-race' }
-  | { readonly type: 'start-feature-lab-race'; readonly skinId: import('@/domain/progression/vehicleSkins').VehiclePreviewSkinId }
   | { readonly type: 'open-nearby' }
   | { readonly type: 'open-track-market' }
   | { readonly type: 'open-track-publication'; readonly track: Track }

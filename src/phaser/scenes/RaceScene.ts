@@ -269,7 +269,7 @@ export class RaceScene extends Phaser.Scene {
       strength: night ? .66 : .56,
     }
     const setup = this.raceSession.snapshot().setup
-    const skin = seasonalVehicleBitmap(setup?.previewSkin ?? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car))
+    const skin = seasonalVehicleBitmap(equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car))
     const { paints, skins } = this.remoteVehicleArtwork()
     this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
@@ -647,7 +647,7 @@ export class RaceScene extends Phaser.Scene {
   private playerSkin() {
     const setup = this.raceSession.snapshot().setup
     const snapshot = this.snapshot
-    return setup?.previewSkin ?? (snapshot ? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car) : undefined)
+    return snapshot ? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car) : undefined
   }
 
   private renderNightVehicleLights(race: RaceState, visibleVehicles: readonly RaceVehicle[]): readonly VehicleLightTransform[] {

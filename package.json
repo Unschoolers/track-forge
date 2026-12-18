@@ -36,8 +36,8 @@
     "test:ai:matrix": "vitest run tests/domain/aiFourCarHardImprovements.test.ts --maxWorkers=1",
     "qa:ai:benchmark": "AI_BENCHMARK=1 vitest run qa/lanes/aiFourCarHardImprovements.benchmark.ts --maxWorkers=1",
     "qa:ai:sweep": "AI_BENCHMARK=1 vitest run qa/lanes/aiHardProfileSweep.benchmark.ts --maxWorkers=1",
-    "verify:feature-lab": "node scripts/verify-feature-lab.mjs",
-    "test:feature-lab": "vitest run tests/ui/featureLab.test.ts tests/ui/garageModal.test.ts tests/application/featureLab.test.ts tests/application/raceSession.test.ts"
+    "verify:seasonal-boundaries": "node scripts/verify-seasonal-boundaries.mjs",
+    "test:content-studio": "vitest run tests/ui/contentStudioPanel.test.ts tests/ui/racerEditor.test.ts tests/ui/racerLibrary.test.ts tests/ui/studioLibrary.test.ts tests/ui/studioCollectiblePreview.test.ts tests/domain/seasonalFeatureRegistry.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "8.6.3",

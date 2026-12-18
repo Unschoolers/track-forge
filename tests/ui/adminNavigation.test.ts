@@ -10,7 +10,6 @@ const destinations = [
   { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
-  { id: 'lab', label: 'Feature Lab', action: 'admin-feature-lab' },
   { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },

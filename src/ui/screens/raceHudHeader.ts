@@ -24,7 +24,6 @@ export function createRaceHudHeader(raceSession: RaceSessionPort, pauseRace: () 
   const rank = element('div', 'race-rank')
   rank.append(positionLabel, positionValue.element)
   position.append(rank)
-  if (raceSession.snapshot().setup?.previewSkin) rank.append(element('span', 'label', 'ADMIN PREVIEW'))
   const minimap = createRaceMinimap()
 
   const timing = createUiSurface('div', 'hud-card race-timing', 'live')

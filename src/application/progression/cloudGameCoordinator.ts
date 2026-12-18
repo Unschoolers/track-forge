@@ -60,7 +60,7 @@ export class CloudGameCoordinator {
       isForeground: () => this.automatic.foreground,
       economyAvailable: () => this.economyAvailable(),
       gameplayQuests: () => this.gameplayQuests(),
-      hasFeatureLab: () => this.hasFeatureLab(),
+      hasCupPractice: () => this.hasCupPractice(),
       owner: () => dependencies.cloudProgress?.snapshot()?.userId,
       runCloudMutation: operation => this.runCloudMutation(operation),
     })
@@ -237,8 +237,8 @@ export class CloudGameCoordinator {
     })
   }
 
-  hasFeatureLab(): boolean {
-    return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.featureLab === true
+  hasCupPractice(): boolean {
+    return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.cupPracticeAllowed === true
   }
 
   economyAvailable(): boolean {

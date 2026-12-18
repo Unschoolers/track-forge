@@ -5,7 +5,7 @@ export type { LiveChallenge } from './liveChallengeDefinition.js'
 
 export const RED_FURY_CHALLENGE_ID = 'red-fury-finish-10'
 
-/** Shared default used by live-event authoring and the read-only Feature Lab preview. */
+/** Shared default used by live-event authoring. */
 export const RED_FURY_CHALLENGE: LiveChallenge = Object.freeze({
   objective: 'finish',
   car: 'red',

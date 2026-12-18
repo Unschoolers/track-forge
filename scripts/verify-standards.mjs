@@ -11,7 +11,7 @@ export function standardsChecks(base) {
     { name: 'Cyclomatic complexity and structure', args: ['run', 'verify:complexity'] },
     { name: 'Cognitive complexity', args: ['run', 'verify:cognitive'] },
     { name: 'UI material', args: ['run', 'verify:ui', '--', base] },
-    { name: 'Seasonal reward boundaries', args: ['run', 'verify:feature-lab'] },
+    { name: 'Seasonal reward boundaries', args: ['run', 'verify:seasonal-boundaries'] },
   ]
 }
 

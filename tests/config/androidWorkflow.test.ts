@@ -155,13 +155,13 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(verifyJob).toContain('npm run test:ai:matrix')
   expect(workflow).not.toContain('\n  verify:\n')
   expect(workflow).not.toContain('\n  ai-matrix:\n')
-  const seasonalGate = verifyJob.split(/\n {6}- /).find(step => /^[ \t]+npm run verify:feature-lab[ \t]*$/m.test(step)) ?? ''
+  const seasonalGate = verifyJob.split(/\n {6}- /).find(step => /^[ \t]+npm run verify:seasonal-boundaries[ \t]*$/m.test(step)) ?? ''
   expect(seasonalGate).not.toBe('')
   // This check must run after successful installation even when another static gate fails.
   expect(seasonalGate.match(/^ {8}if:.*$/gm)).toEqual([`        if: \${{ !cancelled() && steps.install.outcome == 'success' }}`])
-  expect(seasonalGate).toContain('node --test scripts/verify-feature-lab.test.mjs')
-  // The complete fast suite already includes every Feature Lab component test.
-  expect(verifyJob).not.toContain('run: npm run test:feature-lab')
+  expect(seasonalGate).toContain('node --test scripts/verify-seasonal-boundaries.test.mjs')
+  // The complete fast suite already includes every Content Studio component test.
+  expect(verifyJob).not.toContain('run: npm run test:content-studio')
   expect(verifyJob).toContain('run: npm run build:admin')
   expect(workflow.match(/npm run test:fast -- --maxWorkers=4/g)).toHaveLength(1)
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
@@ -418,7 +418,7 @@ it('reports independent frontend static failures before expensive tests and avoi
   const verificationSteps = web.split(/\n {6}- /)
   expect(verificationSteps.find(step => step.includes('run: npm ci'))).toContain('id: install')
   const independentChecks = ['run: npm run typecheck', 'run: npm run lint', 'run: npm run verify:complexity',
-    'scripts/verify-standards.test.mjs', 'npm run verify:ui --', 'npm run verify:feature-lab']
+    'scripts/verify-standards.test.mjs', 'npm run verify:ui --', 'npm run verify:seasonal-boundaries']
   for (const check of independentChecks) {
     const step = verificationSteps.find(candidate => candidate.includes(check)) ?? ''
     expect(step.match(/^ {8}if:.*$/gm), check).toEqual([independentCondition])

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { AdminDecisionFeedback, AdminPanelCache, shouldLoadFeatureLab } from '@/ui/admin/lifecycle'
+import { AdminDecisionFeedback, AdminPanelCache } from '@/ui/admin/lifecycle'
 
 describe('admin panel lifecycle', () => {
-  it('reuses detached panels so local form and simulation state survives navigation', () => {
-    const cache = new AdminPanelCache<'players' | 'lab', HTMLElement>()
+  it('reuses detached panels so local form state survives navigation', () => {
+    const cache = new AdminPanelCache<'players' | 'races', HTMLElement>()
     let creations = 0
     const create = () => {
       creations++
@@ -22,24 +22,20 @@ describe('admin panel lifecycle', () => {
     expect(creations).toBe(1)
   })
 
-  it('refreshing Feature Lab leaves the Players panel cached', () => {
-    const cache = new AdminPanelCache<'players' | 'lab', HTMLElement>()
+  it('refreshing Race Inspector leaves the Players panel cached', () => {
+    const cache = new AdminPanelCache<'players' | 'races', HTMLElement>()
     const players = document.createElement('section')
-    const lab = document.createElement('section')
+    const races = document.createElement('section')
     cache.get('players', () => players)
-    cache.get('lab', () => lab)
+    cache.get('races', () => races)
 
-    cache.delete('lab')
+    cache.delete('races')
 
     expect(cache.get('players', () => document.createElement('div'))).toBe(players)
-    expect(cache.get('lab', () => document.createElement('article'))).not.toBe(lab)
+    expect(cache.get('races', () => document.createElement('article'))).not.toBe(races)
   })
 
-  it('reloads Feature Lab only before initial data or on explicit refresh', () => {
-    expect(shouldLoadFeatureLab(false, false)).toBe(true)
-    expect(shouldLoadFeatureLab(true, false)).toBe(false)
-    expect(shouldLoadFeatureLab(true, true)).toBe(true)
-  })
+
 })
 
 describe('moderation decision feedback', () => {

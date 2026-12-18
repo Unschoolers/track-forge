@@ -1,6 +1,6 @@
 import { CAR_IDS } from '../carId.js'
 import { PAINT_IDS } from './carPaint.js'
-import { seasonalFeatureRegistry } from './featureLab.js'
+import { seasonalFeatureRegistry } from './seasonalFeatureRegistry.js'
 import type { GiftableReward, GiftingPolicy, GiftRewardKind } from './gifting.js'
 import { racerCardOutfit } from './racerCards.js'
 import { CAREER_REACTIONS } from './reactionLoadout.js'

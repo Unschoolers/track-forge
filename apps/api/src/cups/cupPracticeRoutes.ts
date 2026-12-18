@@ -4,7 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { MAX_WEEKLY_GHOST_JSON } from '../../../../src/domain/race/weeklyCupGhost.js'
 import { gameUser } from '../auth/auth.js'
-import { isFeatureLabOwner } from '../admin/adminIdentity.js'
+import { isCupPracticeOwner } from '../admin/adminIdentity.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { listCupDrafts, readCupDraft } from '../admin/cups/adminCupDrafts.js'
@@ -54,7 +54,7 @@ export async function cupPracticeHandler(request: HttpRequest, context: Invocati
     if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
     const config = getConfig()
     const user = await gameUser(request, config.googleClientId)
-    if (!isFeatureLabOwner(user)) throw new HttpError(HTTP_STATUS.forbidden, 'Administrator access required.')
+    if (!isCupPracticeOwner(user)) throw new HttpError(HTTP_STATUS.forbidden, 'Administrator access required.')
     const body = await readBody(request, Math.max(MAX_WEEKLY_GHOST_JSON, MAX_REPLAY_BYTES) + 16384)
     const result = await practiceAction(config, body, user, Date.now())
     return response(result && 'status' in result && result.status === 'pending' ? HTTP_STATUS.accepted : HTTP_STATUS.ok, result, origin)
