@@ -23,6 +23,7 @@ import '@/styles/racer-preview.css'
 import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
+import { restoreRememberedAdminSession } from './adminSessionRestore'
 import { createFeatureLabPanel } from './featureLabPanel'
 import { createContentStudioPanel, type ContentStudioPanelElement } from './contentStudio/studioPanel'
 import { createLiveOverview } from './liveOverview'
@@ -545,6 +546,7 @@ async function startDashboard(): Promise<void> {
   navigationCoordinator.select('overview')
   navigationCoordinator.invalidate()
   authenticated = true
+  authRetry.hidden = true
   busy = false
   queue = undefined
   clearOwnerViews()
@@ -588,19 +590,7 @@ async function restoreSession(): Promise<void> {
   status.textContent = 'Checking remembered session…'
   render()
   try {
-    if (await sessionClient.restore()) { await startDashboard(); return }
-    status.textContent = 'Sign in with the owner account.'
-    googleSlot.hidden = false
-  } catch (error) {
-    if (error instanceof AdminSessionError && (error.status === 401 || error.status === 403)) {
-      await invalidateSession('Session expired. Sign in again.')
-    } else {
-      status.textContent = error instanceof AdminDeviceStorageError
-        ? 'Browser storage is unavailable. You can sign in for this visit only.'
-        : `Could not restore your session. ${error instanceof Error ? error.message : 'Retry.'}`
-      authRetry.hidden = false
-      googleSlot.hidden = !(error instanceof AdminDeviceStorageError)
-    }
+    await restoreRememberedAdminSession(sessionClient, { status, googleSlot, authRetry }, startDashboard, invalidateSession)
   } finally { authBusy = false; render() }
 }
 function initialize(): void {

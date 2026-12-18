@@ -68,3 +68,62 @@ it('keeps a valid remembered device on transient renewal failure', async () => {
   expect(await store.load()).toBeDefined()
   expect(await client.restore()).toBe(true)
 })
+
+it('keeps the old device after network failure and failed fresh enrollment, then restores on retry', async () => {
+  const { store, send, create } = fixture()
+  await create().enroll('google-id-token')
+  const saved = await store.load()
+  const client = create()
+  send.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await expect(client.restore()).rejects.toThrow('Failed to fetch')
+  expect(await store.load()).toBe(saved)
+  send.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await expect(client.enroll('google-id-token')).rejects.toThrow('Failed to fetch')
+  expect(await store.load()).toBe(saved)
+  expect(await client.restore()).toBe(true)
+})
+
+const replacementId = `admin-${'b'.repeat(32)}`
+const replacement = { ...initial, id: replacementId, accessToken: `tfa1.${replacementId}.replacement` }
+
+it('replaces the remembered key only after successfully verified fresh owner enrollment', async () => {
+  const { store, send, create } = fixture()
+  await create().enroll('google-id-token')
+  const saved = await store.load()
+  const client = create()
+  send.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await expect(client.restore()).rejects.toThrow('Failed to fetch')
+  send.mockResolvedValueOnce(Response.json(replacement))
+  expect(await client.enroll('google-id-token')).toBe(true)
+  expect(await client.token()).toBe(replacement.accessToken)
+  const next = await store.load()
+  expect(next?.id).toBe(replacementId)
+  expect(next?.privateKey).not.toBe(saved?.privateKey)
+})
+
+it('clears a known old saved key on confirmed logout from a fresh session that could not be saved', async () => {
+  const { store, send, create } = fixture()
+  await create().enroll('google-id-token')
+  const saved = await store.load()
+  const client = create()
+  send.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await expect(client.restore()).rejects.toThrow('Failed to fetch')
+  vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('Storage unavailable.'))
+  send.mockResolvedValueOnce(Response.json(replacement))
+  expect(await client.enroll('google-id-token')).toBe(false)
+  expect(await client.token()).toBe(replacement.accessToken)
+  expect(await store.load()).toBe(saved)
+
+  send.mockResolvedValueOnce(new Response(null, { status: 503 }))
+  await expect(client.logout()).rejects.toMatchObject({ status: 503 })
+  expect(await store.load()).toBe(saved)
+
+  send.mockImplementationOnce(async (input, init) => {
+    expect(String(input)).toContain('/logout')
+    expect(JSON.parse(String(init?.body)).id).toBe(replacementId)
+    return new Response(null, { status: 204 })
+  })
+  await client.logout()
+  expect(await store.load()).toBeUndefined()
+  expect(await create().restore()).toBe(false)
+})
