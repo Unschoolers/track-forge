@@ -302,7 +302,9 @@ describe('ramp vehicle rendering', () => {
     }
     const lower = new Graphics()
     const upper = new Graphics()
+    const drawTopper = vi.fn()
     const scene = {
+      topperSprites: { beginFrame() {}, endFrame() {}, draw: drawTopper },
       renderGroundPresentation() {},
       snapshot: { preferences: {} },
       controller: { snapshot: () => ({ paused: false, currentTrack: track, preferences: {
@@ -322,8 +324,10 @@ describe('ramp vehicle rendering', () => {
     const draw = () => RaceScene.prototype.update.call(scene as never, 48, 16)
 
     draw()
-    expect(lower.fillColors.filter((color) => color === TOPPER_COLORS.violet)).toHaveLength(3)
+    expect(lower.fillColors).toContain(TOPPER_COLORS.violet)
     expect(upper.fillColors).not.toContain(TOPPER_COLORS.violet)
+    expect(drawTopper).toHaveBeenLastCalledWith(lower, expect.objectContaining({ player: true }),
+      expect.any(Number), expect.any(Number), { icon: 'star', color: 'violet' })
 
     current = {
       ...current,
@@ -334,7 +338,9 @@ describe('ramp vehicle rendering', () => {
     }
     draw()
     expect(lower.fillColors).not.toContain(TOPPER_COLORS.violet)
-    expect(upper.fillColors.filter((color) => color === TOPPER_COLORS.violet)).toHaveLength(3)
+    expect(upper.fillColors).toContain(TOPPER_COLORS.violet)
+    expect(drawTopper).toHaveBeenLastCalledWith(upper, expect.objectContaining({ player: true }),
+      expect.any(Number), expect.any(Number), { icon: 'star', color: 'violet' })
 
     current = {
       ...current,
@@ -343,7 +349,9 @@ describe('ramp vehicle rendering', () => {
         : vehicle),
     }
     draw()
-    expect(upper.fillColors.filter((color) => color === TOPPER_COLORS.violet)).toHaveLength(1)
+    expect(upper.fillColors).not.toContain(TOPPER_COLORS.violet)
+    expect(drawTopper).toHaveBeenLastCalledWith(upper, expect.objectContaining({ player: true }),
+      expect.any(Number), expect.any(Number), { icon: 'star', color: 'violet' })
   })
 
 	it('draws only a player outline above a deck that covers a lower car', () => {

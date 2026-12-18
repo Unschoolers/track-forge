@@ -1,6 +1,6 @@
 import { profileAvatarContext } from '@/application/progression/profileAvatarContext'
 import type { AppSnapshot } from '@/application/appState'
-import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
+import { profileAvatarOptions, selectedProfileAvatarId } from '@/domain/progression/profileAvatars'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { audioVolumes } from '@/application/audioVolume'
 import { DIFFICULTY_IDS } from '@/domain/model'
@@ -8,11 +8,24 @@ import { DIFFICULTY_SPECS } from '@/domain/config'
 import { createToggleRow } from '@/ui/components/toggleRow'
 import { createVolumeRow } from '@/ui/components/volumeRow'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
-import { createTopperSelector } from '@/ui/components/playerTopperPicker'
+import { DEFAULT_PLAYER_IDENTITY, TOPPER_ICONS } from '@/application/multiplayer/playerIdentity'
+import { createTopperMarker } from '@/ui/components/playerTopperPicker'
 import type { ModalFrame } from './modalFrame'
 import type { OptionsActions } from './optionsContracts'
 import { optionsTabIcon } from './optionsTabs'
+
+function createProfileAction(
+  label: string, summary: string, preview: HTMLElement, action: string, activate: () => void,
+): HTMLButtonElement {
+  const control = button('', action, activate, 'tf-menu-action tf-menu-action--secondary options-profile-action')
+  const copy = element('span', 'options-profile-action-copy')
+  copy.append(element('strong', undefined, label), element('span', 'options-profile-summary', summary))
+  const chevron = element('span', 'options-profile-chevron', '›')
+  chevron.setAttribute('aria-hidden', 'true')
+  control.append(preview, copy, chevron)
+  control.setAttribute('aria-label', `Change profile ${label.toLowerCase()}: ${summary}`)
+  return control
+}
 
 export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
   const profile = createUiSurface('section', 'setup-section')
@@ -26,23 +39,20 @@ export function appendProfileOptions(frame: ModalFrame, state: AppSnapshot, acti
   const pencil = optionsTabIcon('profile')
   pencil.querySelector('path')?.setAttribute('d', 'm15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 5z')
   edit.append(pencil)
-  const avatar = button('', 'edit-profile-avatar', () => actions.editAvatar?.(), 'avatar-profile-button')
-  avatar.setAttribute('aria-label', 'Change profile avatar')
-  avatar.append(createRacerPortrait(state.preferences.displayName ?? '?', selectProfileAvatar(profileAvatarContext(state))))
-  nameCopy.prepend(avatar)
   nameRow.append(nameCopy, edit)
   profile.append(nameRow)
-  if (actions.openCollection) profile.append(button('Collection', 'open-collection', actions.openCollection, 'button button-secondary'))
   frame.body.append(profile)
-  const topper = createTopperSelector(
-    state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY,
-    true,
-    undefined,
-    (playerIdentity) => actions.preferences({ ...state.preferences, playerIdentity }),
-    'options',
+  const context = profileAvatarContext(state)
+  const avatarId = selectedProfileAvatarId(context)
+  const avatarOption = profileAvatarOptions(context).find(option => option.id === avatarId)
+  const identity = state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY
+  frame.body.append(
+    createProfileAction('Avatar', avatarOption?.label ?? 'Default avatar',
+      createRacerPortrait(state.preferences.displayName ?? '?', avatarOption?.portrait),
+      'edit-profile-avatar', () => actions.editAvatar?.()),
+    createProfileAction('Topper', `${TOPPER_ICONS[identity.icon]} · ${identity.color}`,
+      createTopperMarker(identity), 'edit-profile-topper', () => actions.editTopper?.()),
   )
-  topper.prepend(element('h3', 'setup-label', 'YOUR TOPPER'))
-  frame.body.append(topper)
 }
 
 export function appendRaceOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {

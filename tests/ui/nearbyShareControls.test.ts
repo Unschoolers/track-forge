@@ -277,8 +277,8 @@ describe('Nearby sharing and rematch controls', () => {
     expect(tiles.map(tile => tile.querySelector('.nearby-player-car')?.textContent)).toEqual(['Blue', 'Red', 'Green'])
     expect(tiles[2]?.querySelector('.nearby-player-time')?.textContent).toBe('LEFT')
     const rivalMarker = tiles[2]?.querySelector<HTMLElement>('.topper-marker')
-    expect(rivalMarker?.style.color).toBe('rgb(255, 103, 159)')
-    expect(rivalMarker?.querySelector('svg[fill="currentColor"] path')).not.toBeNull()
+    expect(rivalMarker?.style.backgroundImage).toContain('atlas')
+    expect(rivalMarker?.getAttribute('aria-hidden')).toBe('true')
     view.cleanup()
   })
 

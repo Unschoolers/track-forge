@@ -70,10 +70,12 @@ cancels the start. Every rematch repeats the handshake with its own round.
 
 Application acknowledgements confirm that clients processed the messages,
 including on LAN where a completed socket write does not establish application
-receipt. Android Nearby and LAN both require race protocol v8. Existing
-version checks reject older clients with an update message. Binary pose and
-progress packets and track sharing use their previous formats. Reverting the
-handshake restores v7 and requires matching versions on all racing devices.
+receipt. Android Nearby and LAN both require race protocol v9 (the v8
+countdown plus the expanded topper identity catalog). Since older clients
+strictly validate icon IDs, require matching versions rather than allowing a
+lobby that cannot decode the roster. Existing version checks reject older
+clients with an update message. Binary pose and
+progress packets and track sharing use their previous formats. Reverting the v9 catalog restores v8 and requires matching versions on all racing devices.
 
 The host alone orders the field from its local progress and accepted guest
 progress (150 ms stream). Guests display the host's sequenced complete order;

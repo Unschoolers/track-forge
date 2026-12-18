@@ -23,13 +23,13 @@ import {
   renderVehicles,
   renderGhostVehicle,
   renderNearbyVehicle,
-  renderPlayerTopper,
   renderBoostFlames,
   renderCoveredPlayerOutline,
   isVehicleAboveStructures,
   transformVehicleLights,
   type VehicleLightTransform,
   vehicleScaleOnPath,
+  elevationVisualScale,
 } from '@/phaser/rendering/vehicleRenderer'
 import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
 import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
@@ -57,8 +57,9 @@ import { groundViewportBounds, type WorldBounds } from '@/presentation/environme
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
+import { preloadTopperAtlas, TopperSpriteRenderer } from '@/phaser/rendering/topperSpriteRenderer'
 import { PaintRarityEffects } from '@/phaser/rendering/paintRarityEffects'
-import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
+import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 import {
   buildBridgePresentation,
   bridgeRenderPasses,
@@ -106,6 +107,7 @@ export class RaceScene extends Phaser.Scene {
   private upperVehicleGraphics?: Phaser.GameObjects.Graphics
   private upperShadowGraphics: Phaser.GameObjects.Graphics | undefined
   private vehicleSprites: VehicleSpriteRenderer | undefined
+  private topperSprites: TopperSpriteRenderer | undefined
   private isCoveredByBridgeDeck: BridgeDeckOcclusion | undefined
   private effectGraphics?: Phaser.GameObjects.Graphics
   private lowerRaceEffects?: Phaser.GameObjects.Graphics
@@ -154,6 +156,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   preload(): void {
+    preloadTopperAtlas(this)
     const snapshot = this.controller.snapshot()
     const track = snapshot.currentTrack
     if (track) preloadWetRoadNormal(this, normalizeTrackEnvironmentId(track.environmentId), this.raceSession.snapshot().setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
@@ -268,6 +271,7 @@ export class RaceScene extends Phaser.Scene {
     const setup = this.raceSession.snapshot().setup
     const skin = seasonalVehicleBitmap(setup?.previewSkin ?? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car))
     const { paints, skins } = this.remoteVehicleArtwork()
+    this.topperSprites = new TopperSpriteRenderer(this)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
       { nearbyPaints: paints, skin, sun: this.raceSun, rarityEffects, reflectionLight: {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
@@ -452,7 +456,7 @@ export class RaceScene extends Phaser.Scene {
     const player = race.vehicles.find((vehicle) => vehicle.player)
     const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
     this.renderRaceEffects(race, player, cameraRotation, frameSeconds)
-    const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time)
+    const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time, cameraRotation)
     const lights = this.renderNightVehicleLights(race, visibleVehicles)
     this.updateWeather(race, cameraRotation, frameSeconds, lights)
 
@@ -551,6 +555,7 @@ export class RaceScene extends Phaser.Scene {
     player: RaceVehicle | undefined,
     boostPractice: boolean,
     time: number,
+    cameraRotation: number,
   ): RaceVehicle[] {
     const snapshot = this.snapshot
     if (!snapshot) return []
@@ -563,15 +568,17 @@ export class RaceScene extends Phaser.Scene {
     const forPaint = (raised: boolean) => visibleVehicles
       .filter(({ id }) => upperVehicles.has(id) === raised)
       .sort((a, b) => Number(a.player) - Number(b.player))
+    this.topperSprites?.beginFrame()
     this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
     renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites)
     renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites)
     this.renderMissedCheckpointIndicator(race, player, time)
     if (player) {
-      renderPlayerTopper(upperVehicles.has(player.id) ? upperVehicleGraphics : vehicleGraphics, player,
-        snapshot.preferences.playerIdentity, vehicleScaleOnPath(player, race.path))
+      this.topperSprites?.draw(upperVehicles.has(player.id) ? upperVehicleGraphics : vehicleGraphics, player,
+        vehicleScaleOnPath(player, race.path).x, cameraRotation, snapshot.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY)
     }
-    this.renderGhostVehicles(race, upperVehicleGraphics, vehicleGraphics)
+    this.renderGhostVehicles(race, upperVehicleGraphics, vehicleGraphics, cameraRotation)
+    this.topperSprites?.endFrame()
     this.vehicleSprites?.endFrame()
     if (player && !upperVehicles.has(player.id) && this.isCoveredByBridgeDeck?.(player)) {
       renderCoveredPlayerOutline(upperVehicleGraphics, player, vehicleScaleOnPath(player, race.path))
@@ -618,6 +625,7 @@ export class RaceScene extends Phaser.Scene {
     race: RaceState,
     upperGraphics: Phaser.GameObjects.Graphics,
     lowerGraphics: Phaser.GameObjects.Graphics,
+    cameraRotation: number,
   ): void {
     const replayGhost = this.raceSession.snapshot().ghost
     if (replayGhost) {
@@ -626,8 +634,11 @@ export class RaceScene extends Phaser.Scene {
     }
     for (const rival of this.raceSession.nearbyGhosts?.() ?? []) {
       const raised = rival.structureRunId !== null || rival.z - race.path.terrainSurface.heightAt(rival) > 10
-      renderNearbyVehicle(raised ? upperGraphics : lowerGraphics, rival, this.vehicleSprites,
+      const graphics = raised ? upperGraphics : lowerGraphics
+      renderNearbyVehicle(graphics, rival, this.vehicleSprites,
         raised ? this.upperShadowGraphics : this.shadowGraphics)
+      this.topperSprites?.draw(graphics, rival, elevationVisualScale(rival.z), cameraRotation,
+        rival.identity ?? DEFAULT_PLAYER_IDENTITY)
     }
   }
 
@@ -850,6 +861,8 @@ export class RaceScene extends Phaser.Scene {
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('blur', this.onBlur)
     document.removeEventListener('visibilitychange', this.onVisibility)
+    this.topperSprites?.destroy()
+    this.topperSprites = undefined
     this.vehicleSprites?.destroy()
     this.vehicleSprites = undefined
     this.upperShadowGraphics = undefined

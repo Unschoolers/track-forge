@@ -1,11 +1,16 @@
 /** Compact, validated multiplayer cosmetic. Never sent in high-frequency pose packets. */
 export const TOPPER_ICONS = {
-  star: '★',
-  flag: '⚑',
-  bolt: '⚡',
-  crown: '♛',
-  diamond: '◆',
-  ball: '●',
+  star: 'Star',
+  flag: 'Finish Line',
+  bolt: 'Voltage',
+  crown: 'Champion',
+  diamond: 'Diamond',
+  ball: 'Ball',
+  turbo: 'Turbo',
+  flame: 'Inferno',
+  helmet: 'Racer',
+  wingedTire: 'Burnout',
+  overdrive: 'Overdrive',
 } as const
 
 export const TOPPER_COLORS = {
@@ -27,9 +32,12 @@ export interface PlayerIdentity {
 
 export const DEFAULT_PLAYER_IDENTITY: PlayerIdentity = { icon: 'star', color: 'cyan' }
 
+/** Keep the original six-icon distribution for deterministic first-install selection. */
+const RANDOM_STARTER_ICONS: readonly TopperIcon[] = ['star', 'flag', 'bolt', 'crown', 'diamond', 'ball']
+
 /** Assign independent cosmetic attributes once for a new installation. */
 export function randomPlayerIdentity(random: () => number = Math.random): PlayerIdentity {
-  const icons = Object.keys(TOPPER_ICONS) as TopperIcon[]
+  const icons = RANDOM_STARTER_ICONS
   const colors = Object.keys(TOPPER_COLORS) as TopperColor[]
   return {
     icon: icons[Math.floor(random() * icons.length)] ?? DEFAULT_PLAYER_IDENTITY.icon,

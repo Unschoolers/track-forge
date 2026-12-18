@@ -1,8 +1,13 @@
+import { createTopperSelectionModal, refreshTopperSelectionModal } from '@/ui/modals/topperSelectionModal'
 import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createAvatarSelectionModal, refreshAvatarSelectionModal } from '@/ui/modals/avatarSelectionModal'
 import { createRacerCollectionModal, refreshRacerCollectionModal } from '@/ui/modals/racerCollectionModal'
 import type { UiControllerPort } from './uiHostPorts'
+
+export function isProfileCollectionOverlay(overlay: AppSnapshot['overlay']): boolean {
+  return overlay.type === 'profile-avatar' || overlay.type === 'profile-topper' || overlay.type === 'racer-collection'
+}
 
 /** Retain unsaved avatar choice and open reward reveals only for the same account. */
 export class ProfileCollectionPresenter {
@@ -13,6 +18,10 @@ export class ProfileCollectionPresenter {
     if (previous?.overlay.type !== state.overlay.type || previous.mode !== state.mode ||
         previous.preferences.graphicsQuality !== state.preferences.graphicsQuality ||
         this.owner !== (state.profileAvatarAccount ?? cloud?.snapshot()?.userId) || this.epoch !== cloud?.accountEpoch?.()) return false
+    if (state.overlay.type === 'profile-topper') {
+      const modal = root.querySelector<HTMLElement>('.topper-selection-modal')
+      return Boolean(modal && refreshTopperSelectionModal(modal, state))
+    }
     if (state.overlay.type === 'profile-avatar') {
       const modal = root.querySelector<HTMLElement>('.avatar-selection-modal')
       return Boolean(modal && refreshAvatarSelectionModal(modal, state))
@@ -27,6 +36,8 @@ export class ProfileCollectionPresenter {
   render(state: AppSnapshot, controller: UiControllerPort, cloud: CloudProgressPort | undefined, close: () => void): HTMLElement {
     this.owner = state.profileAvatarAccount ?? cloud?.snapshot()?.userId
     this.epoch = cloud?.accountEpoch?.()
+    if (state.overlay.type === 'profile-topper') return createTopperSelectionModal(state, identity =>
+      controller.dispatch({ type: 'set-profile-topper', identity }), close)
     if (state.overlay.type === 'profile-avatar') return createAvatarSelectionModal(state, avatarId =>
       controller.dispatch({ type: 'set-profile-avatar', avatarId }), close)
     return createRacerCollectionModal(state.quests, {

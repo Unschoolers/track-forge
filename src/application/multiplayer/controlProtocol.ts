@@ -11,8 +11,8 @@ import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isWeatherId, type WeatherId } from '@/domain/race/weather'
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
-/** Version 8 requires an acknowledged countdown before racing. */
-export const NEARBY_WIRE_PROTOCOL_VERSION = 8
+/** Version 9 adds racing emblems to the strictly validated identity vocabulary. */
+export const NEARBY_WIRE_PROTOCOL_VERSION = 9
 // Eight fully named players may exceed 1 KiB in UTF-8 (24 Unicode letters each).
 const MAX_CONTROL_BYTES = 2048
 const encoder = new TextEncoder()

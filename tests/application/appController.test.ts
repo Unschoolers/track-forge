@@ -1192,6 +1192,40 @@ describe('AppController', () => {
     expect(preferencesStore.save).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Racer QC', creatorId: 'local-user-123' }))
   })
 
+  it('returns from topper editing to Profile and saves only after a successful commit', () => {
+    const { controller, preferencesStore } = setup()
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'open-profile-topper' })
+    const profile = { type: 'options', returnTo: 'home', tab: 'profile' }
+    expect(controller.snapshot().overlay).toEqual({ type: 'profile-topper', returnTo: profile })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual(profile)
+    controller.dispatch({ type: 'open-profile-topper' })
+    const previous = controller.snapshot().preferences.playerIdentity
+    vi.mocked(preferencesStore.save).mockReturnValueOnce(false)
+    const identity = { icon: 'crown', color: 'gold' } as const
+    controller.dispatch({ type: 'set-profile-topper', identity })
+    expect(controller.snapshot().overlay.type).toBe('profile-topper')
+    expect(controller.snapshot().preferences.playerIdentity).toEqual(previous)
+    expect(controller.snapshot().notice).toContain('could not be saved')
+    controller.dispatch({ type: 'set-profile-topper', identity })
+    expect(controller.snapshot().overlay).toEqual(profile)
+    expect(controller.snapshot().preferences.playerIdentity).toEqual(identity)
+    expect(preferencesStore.save).toHaveBeenLastCalledWith(expect.objectContaining({ playerIdentity: identity }))
+    controller.destroy()
+  })
+
+  it('rejects invalid topper identities without saving', () => {
+    const { controller, preferencesStore } = setup()
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'open-profile-topper' })
+    controller.dispatch({ type: 'set-profile-topper', identity: { icon: 'invalid', color: 'gold' } as never })
+    expect(controller.snapshot().overlay.type).toBe('profile-topper')
+    expect(controller.snapshot().notice).toContain('unavailable')
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    controller.destroy()
+  })
+
   it('selects a free profile avatar during onboarding and changes it independently in Profile', () => {
     const { controller, preferencesStore } = setup()
     controller.dispatch({ type: 'open-player-name' })

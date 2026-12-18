@@ -272,46 +272,37 @@ describe('native APK installation feedback', () => {
 })
 
 
-describe('single-player topper customization', () => {
-  it('edits the same remembered topper in Profile without a multiplayer lobby', () => {
-    const save = vi.fn()
+describe('profile customization', () => {
+  it('opens separate avatar and topper editors from the remembered profile', () => {
+    const editAvatar = vi.fn()
+    const editTopper = vi.fn()
+    const preferences = vi.fn()
     const modal = createOptionsModal({
       overlay: { type: 'options', returnTo: 'home' },
       preferences: {
-        car: 'green',
-        difficulty: 'normal',
-        audioEnabled: true,
-        hapticsEnabled: true,
-        dynamicZoomEnabled: true,
+        car: 'green', difficulty: 'normal', audioEnabled: true,
+        hapticsEnabled: true, dynamicZoomEnabled: true,
         playerIdentity: { icon: 'crown', color: 'gold' },
       },
     } as AppSnapshot, {
-      close: vi.fn(), editPlayerName: vi.fn(), preferences: save,
+      close: vi.fn(), editPlayerName: vi.fn(), editAvatar, editTopper, preferences,
       previewVolume: vi.fn(), setVolume: vi.fn(),
     })
     document.body.replaceChildren(modal)
-    modal.querySelector<HTMLButtonElement>('[data-action="options-tab-race"]')?.click()
-    expect(modal.querySelector('#options-panel-race .topper-section')).toBeNull()
-    modal.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')?.click()
-    expect(modal.querySelector('#options-panel-profile .topper-section')).not.toBeNull()
-    expect(modal.textContent).toContain('Your topper · crown / gold')
-    expect(modal.querySelectorAll('[data-action^="options-topper-icon-"]')).toHaveLength(6)
-    expect(modal.querySelectorAll('[data-action^="options-topper-color-"]')).toHaveLength(6)
-    expect(modal.querySelector('[data-action="options-topper-icon-crown"]')?.getAttribute('aria-pressed')).toBe('true')
-    const choices = [...modal.querySelectorAll<HTMLButtonElement>('[data-action^="options-topper-icon-"], [data-action^="options-topper-color-"]')]
-    expect(choices.every(choice => choice.classList.contains('setup-choice') && !choice.classList.contains('button'))).toBe(true)
-    expect(choices.filter(choice => choice.classList.contains('active')).map(choice => choice.dataset.action)).toEqual([
-      'options-topper-icon-crown', 'options-topper-color-gold',
-    ])
-    expect(choices.every(choice => choice.classList.contains('active') === (choice.getAttribute('aria-pressed') === 'true'))).toBe(true)
-    modal.querySelector<HTMLButtonElement>('[data-action="options-topper-icon-star"]')?.click()
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({
-      car: 'green', playerIdentity: { icon: 'star', color: 'gold' },
-    }))
-    modal.querySelector<HTMLButtonElement>('[data-action="options-topper-color-pink"]')?.click()
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({
-      car: 'green', playerIdentity: { icon: 'crown', color: 'pink' },
-    }))
+    requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')).click()
+    const avatar = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="edit-profile-avatar"]'))
+    const topper = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="edit-profile-topper"]'))
+    expect(avatar.querySelector('.racer-portrait')).not.toBeNull()
+    expect(topper.querySelector('.topper-marker')).not.toBeNull()
+    expect(topper.textContent).toContain('Champion')
+    expect(topper.textContent?.toLowerCase()).toContain('gold')
+    expect(modal.querySelector('[data-action="open-collection"]')).toBeNull()
+    expect(modal.querySelector('[data-action^="options-topper-icon-"]')).toBeNull()
+    avatar.click()
+    topper.click()
+    expect(editAvatar).toHaveBeenCalledOnce()
+    expect(editTopper).toHaveBeenCalledOnce()
+    expect(preferences).not.toHaveBeenCalled()
   })
 })
 

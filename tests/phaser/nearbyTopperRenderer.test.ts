@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
-import { renderBoostFlames, renderGhostVehicle, renderNearbyVehicle, renderPlayerTopper } from '@/phaser/rendering/vehicleRenderer'
+import { renderBoostFlames, renderGhostVehicle, renderNearbyVehicle } from '@/phaser/rendering/vehicleRenderer'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 import { CAR_SPECS } from '@/domain/config'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
@@ -26,13 +26,12 @@ const pose: GhostPose = {
 }
 
 describe('nearby player topper rendering', () => {
-  it('draws a solid rival in its original car color with a colored topper', () => {
+  it('draws a solid rival in its original car color', () => {
     const { graphics, calls } = recordingGraphics()
     renderNearbyVehicle(graphics, pose)
     const colors = calls.filter(({ name }) => name === 'fillStyle').map(({ args }) => args)
     expect(colors).toContainEqual([Number.parseInt(CAR_SPECS.red.color.slice(1), 16), 1])
-    expect(colors).toContainEqual([TOPPER_COLORS.violet, 1])
-    expect(calls.some(({ name }) => name === 'lineStyle')).toBe(true)
+    expect(colors).not.toContainEqual([TOPPER_COLORS.violet, 1])
     expect(calls).toContainEqual({
       name: 'scaleCanvas', args: [VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE],
     })
@@ -50,15 +49,7 @@ describe('nearby player topper rendering', () => {
     })
   })
 
-  it('draws the remembered local topper independently from the car', () => {
-    const { graphics, calls } = recordingGraphics()
-    renderPlayerTopper(graphics, pose, { icon: 'ball', color: 'pink' })
-    expect(calls.filter(({ name }) => name === 'fillStyle').map(({ args }) => args))
-      .toContainEqual([TOPPER_COLORS.pink, 1])
-    expect(calls).toContainEqual({
-      name: 'scaleCanvas', args: [VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE],
-    })
-  })
+
 })
 
 describe('drift boost exhaust rendering', () => {
