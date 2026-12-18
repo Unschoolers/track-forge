@@ -497,3 +497,15 @@ it('commits eligible live race progress and exactly one concurrent paint reward 
   expect((await readProgress(config, '111'))?.ledger.inventory.gold).toBe(1)
   expect((await readProgress(config, '111'))?.liveEventProgress?.[0]?.claimed).toBe(true)
 })
+
+it('retains gifted card metadata through later inventory updates without creating a Cup award', async () => {
+  await initializeProgress(config, '111', now, legacy)
+  const reward = { outfitId: 'blue:s1-legendary', label: 'Legendary racer card', rarity: 'Legendary' } as const
+  await changeProgress(config, '111', current => ({ ...current, ownedOutfits: [reward.outfitId], giftedAvatarRewards: [reward] }), undefined, now)
+  await changeProgress(config, '111', current => equipPaint(current, { car: 'blue', choice: 'violet' }), undefined, now)
+  const stored = await readProgress(config, '111')
+  expect(stored?.giftedAvatarRewards).toEqual([reward])
+  expect(stored?.ownedOutfits).toEqual([reward.outfitId])
+  expect(stored?.racerCards).toBeUndefined()
+  expect(stored?.weeklyCupXp).toBeUndefined()
+})
