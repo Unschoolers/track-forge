@@ -1,3 +1,7 @@
+import { outfitCar } from '@/domain/progression/outfits'
+import { racerArtwork } from '@/presentation/racerArtwork'
+import { createRaceReaction } from '@/ui/components/raceReaction'
+import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import { PAINT_COLORS, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
@@ -19,6 +23,21 @@ function giftTitle(gift: GiftView): string {
     case 'paint-can': return `${gift.quantity} × ${PAINT_COLORS[gift.color].label}`
     case 'random-spray-can': return `${gift.quantity} spray cans`
   }
+}
+
+function giftArtwork(gift: GiftView): HTMLElement | undefined {
+  if (gift.rewardKind === 'avatar' || gift.rewardKind === 'racer-card') {
+    const car = outfitCar(gift.rewardId)
+    if (!car) return
+    const image = element('img', 'inbox-gift-artwork')
+    image.src = racerArtwork(car, gift.reward.rarity)
+    image.alt = gift.reward.label
+    image.width = 96
+    image.loading = 'lazy'
+    return image
+  }
+  if (gift.rewardKind === 'reaction') return createRaceReaction(gift.reactionId)
+  if (gift.rewardKind === 'paint-can') return createSprayCanIcon(gift.color)
 }
 
 function paintRewards(gift: GiftView): PaintReward[] {
@@ -58,6 +77,8 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
       const row = createUiSurface('article', 'inbox-row', 'dense')
       row.append(element('h3', 'inbox-title', giftTitle(gift)), element('p', 'inbox-description', gift.message ?? 'A gift from Track Forge'),
         element('p', 'inbox-date', gift.status))
+      const artwork = giftArtwork(gift)
+      if (artwork) row.prepend(artwork)
       if (gift.status === 'issued') row.append(button('Claim gift', `inbox-typed-claim-${gift.key}`, () => { void claim([gift]) }, 'button button-primary'))
       list.append(row)
     }
@@ -88,6 +109,10 @@ export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSign
     const rewards = receipts.flatMap(paintRewards)
     const summary = element('p', 'inbox-description', receipts.map(gift => `${giftTitle(gift)} · ${gift.status}`).join(' / '))
     const dismiss = () => { reveal.replaceChildren(); sync() }
+    for (const gift of receipts) {
+      const artwork = giftArtwork(gift)
+      if (artwork) reveal.append(artwork)
+    }
     reveal.append(summary, rewards.length ? createPaintRewardReveal(rewards, dismiss) : button('Continue', 'inbox-typed-continue', dismiss))
     sync()
   }
