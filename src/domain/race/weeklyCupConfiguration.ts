@@ -93,6 +93,15 @@ function decodeConfigurationSnapshot(value: Record<string, unknown>): CupSnapsho
   return isVerifiedCup(snapshot) && value.source !== 'published' ? undefined : snapshot
 }
 
+function decodeConfigurationMetadata(value: Record<string, unknown>, snapshot: CupSnapshot):
+  Pick<WeeklyCupConfiguration, 'displayTitle' | 'effectiveExtraReward'> | undefined {
+  const { displayTitle, effectiveExtraReward } = value
+  if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
+  if (effectiveExtraReward !== undefined && !validCupExtraRewardAmendment(effectiveExtraReward, snapshot)) return undefined
+  return { ...(displayTitle === undefined ? {} : { displayTitle }),
+    ...(effectiveExtraReward === undefined ? {} : { effectiveExtraReward: { skinId: effectiveExtraReward.skinId, topRank: effectiveExtraReward.topRank } }) }
+}
+
 export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfiguration | undefined {
   if (!object(value) || value.schemaVersion !== CUP_SNAPSHOT_VERSION ||
       typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
@@ -102,14 +111,10 @@ export function decodeWeeklyCupConfiguration(value: unknown): WeeklyCupConfigura
   if (value.calendarAdjusted !== undefined && (value.calendarAdjusted !== true || value.effectiveWindow === undefined)) return
   const effectiveWindow = value.effectiveWindow === undefined ? undefined : decodeEffectiveWindow(value.effectiveWindow, snapshot, value.calendarAdjusted === true)
   if (value.effectiveWindow !== undefined && !effectiveWindow) return undefined
-  const displayTitle = value.displayTitle
-  if (displayTitle !== undefined && !validCupDisplayTitle(displayTitle)) return undefined
-  const effectiveExtraReward = value.effectiveExtraReward
-  if (effectiveExtraReward !== undefined && !validCupExtraRewardAmendment(effectiveExtraReward, snapshot)) return undefined
+  const metadata = decodeConfigurationMetadata(value, snapshot)
+  if (!metadata) return undefined
   return { schemaVersion: CUP_SNAPSHOT_VERSION, revision: value.revision, source: value.source, snapshot,
-    ...(effectiveWindow ? { effectiveWindow } : {}), ...(value.calendarAdjusted === true ? { calendarAdjusted: true as const } : {}),
-    ...(displayTitle === undefined ? {} : { displayTitle }),
-    ...(effectiveExtraReward === undefined ? {} : { effectiveExtraReward: { skinId: effectiveExtraReward.skinId, topRank: effectiveExtraReward.topRank } }) }
+    ...(effectiveWindow ? { effectiveWindow } : {}), ...(value.calendarAdjusted === true ? { calendarAdjusted: true as const } : {}), ...metadata }
 }
 
 /** Canonical bytes used by the server to identify an exact ruleset.
