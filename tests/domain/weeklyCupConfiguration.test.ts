@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { VERIFIED_CUP_SCORING, cupDisplayTitle, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { VERIFIED_CUP_SCORING, cupDisplayTitle, cupExtraReward, cupSnapshotRevisionPayload, decodeCupSnapshot, decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 
 const cup = weeklyCup(WEEKLY_CUP_START + 7)
 
@@ -77,4 +77,31 @@ it('binds verified scoring to a distinct immutable revision and rejects unknown 
   const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot: verified }
   expect(decodeWeeklyCupConfiguration(configuration)).toEqual(configuration)
   expect(decodeWeeklyCupConfiguration({ ...configuration, source: 'bundled' })).toBeUndefined()
+})
+
+it('adds a podium skin outside the verified competition revision', () => {
+  const snapshot = { ...weeklyCup(WEEKLY_CUP_START + 7), extraReward: undefined, scoring: VERIFIED_CUP_SCORING }
+  const value = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot }
+  const effectiveExtraReward = { skinId: 'yellow:vintage', topRank: 3 } as const
+  const amended = decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward })
+  if (!amended) throw new Error('Expected a valid additional podium prize.')
+  expect(amended.effectiveExtraReward).toEqual(effectiveExtraReward)
+  expect(cupExtraReward(amended)).toEqual(effectiveExtraReward)
+  expect(amended.snapshot).toEqual(snapshot)
+  expect(amended.revision).toEqual(value.revision)
+  expect(cupSnapshotRevisionPayload(amended.snapshot)).toBe(cupSnapshotRevisionPayload(snapshot))
+  expect(cupExtraReward({ snapshot })).toBeUndefined()
+  expect(cupExtraReward({ snapshot: cup })).toEqual(cup.extraReward)
+})
+
+it('rejects an invalid or competing additional podium skin', () => {
+  const snapshot = { ...cup, extraReward: undefined, scoring: VERIFIED_CUP_SCORING }
+  const value = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot }
+  const effectiveExtraReward = { skinId: 'yellow:vintage', topRank: 3 } as const
+  for (const invalidReward of [null, {}, true, { skinId: 'green:monster-truck', topRank: 3 },
+    { skinId: 'yellow:missing', topRank: 3 }, { skinId: 'yellow:vintage', topRank: 4 }])
+    expect(decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward: invalidReward })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward, snapshot: { ...snapshot, extraReward: effectiveExtraReward } })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ ...value, effectiveExtraReward, snapshot: { ...snapshot, scoring: undefined } })).toBeUndefined()
+  expect(decodeWeeklyCupConfiguration({ ...value, source: 'bundled', effectiveExtraReward })).toBeUndefined()
 })
