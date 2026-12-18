@@ -79,13 +79,17 @@ function economy(data: Extract<ReportData, {report: 'economy'}>) {
 
 function activity(data: Extract<ReportData, {report: 'activity'}>) {
   const metrics = createUiSurface('div', 'data-metrics', 'dense')
-  metrics.append(adminMetric('Race finishes', data.finishes), adminMetric('Track builds', data.builds))
+  const known = (value: number) => data.legacy && !value ? '—' : value
+  metrics.append(adminMetric('Race finishes', known(data.finishes)), adminMetric('Track builds', known(data.builds)))
   const entries: Entry[] = CAR_IDS.map(id => ({ label: carLabels[id], color: PAINT_COLORS[id].swatch, value: data.byCar[id] }))
   if (data.unknownCar) entries.push({ label: 'Unknown', value: data.unknownCar })
-  const primary = breakdown('Vehicle share of finishes', entries)
+  const primary = data.legacy && !data.finishes ? section('Vehicle history unavailable') : breakdown('Vehicle share of finishes', entries)
+  if (data.legacy && !data.finishes) primary.append(element('p', 'admin-muted', 'No race finishes could be identified for this period.'))
   const secondary = section('Activity coverage')
   secondary.append(element('p', 'admin-muted', 'Based on synced quest activity. Offline or unsent races may be missing.'),
-    element('p', '', `${data.legacy} older reports have no event details. ${data.winOnly} win-only reports are excluded from finishes.`))
+    element('p', '', `${data.finishes + data.builds + data.winOnly} of ${data.finishes + data.builds + data.winOnly + data.legacy} reports classified.`))
+  if (data.legacy) secondary.append(element('p', '', `${data.legacy} older reports remain unclassified. Totals may be incomplete.`))
+  if (data.winOnly) secondary.append(element('p', '', `Excluded from finishes · ${data.winOnly} win-only reports.`))
   return { metrics, primary, secondary }
 }
 
@@ -99,7 +103,7 @@ export function renderReport(data: ReportData) {
   const { metrics, primary, secondary } = data.report === 'economy' ? economy(data) : activity(data)
   const grid = createUiSurface('div', 'data-grid', 'dense')
   const side = createUiSurface('div', 'data-side', 'dense')
-  if (data.trend.length > 1) side.append(trendChart(data))
+  if (data.trend.length > 1 && data.trend.some(row => row.count)) side.append(trendChart(data))
   side.append(secondary)
   grid.append(primary, side)
   root.append(metrics, grid)

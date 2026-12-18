@@ -37,7 +37,7 @@ it('keeps legacy and win-only receipts out of the gameplay trend', async () => {
   totals.winOnly = 4
   const { store, item } = fixture({ id: '2026-12-18', totals })
   const result = await analyticsReport(store, query('activity'), now)
-  expect(item).toHaveBeenCalledWith('checkpoint', 'activity-daily-v1')
+  expect(item).toHaveBeenCalledWith('checkpoint', 'activity-daily-v2')
   expect(result.trend.at(-1)?.count).toBe(3)
   expect(result).toMatchObject({ byCar: { green: 3 }, legacy: 8, winOnly: 4 })
 })

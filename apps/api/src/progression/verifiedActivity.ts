@@ -1,7 +1,7 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { createHash } from 'node:crypto'
-import type { ActivitySummary } from './activityDaily.js'
+import { activityFingerprint, canonicalRace, type ActivitySummary } from './activityIdentity.js'
 import { QUEST_KINDS, periodIds, type QuestEvent } from '../../../../src/domain/progression/quests.js'
 import { HttpError } from '../http/http.js'
 
@@ -43,11 +43,11 @@ export function activityReceipt(userId: string, activity: VerifiedActivity, now:
       throw new Error('Invalid verified race activities.')
     }
     summary = raceSummary(event)
-    canonical = ['race', [...new Set(event.activities)].sort(), ...(event.car === undefined ? [] : [event.car])]
+    canonical = canonicalRace(event.activities, event.car)
   } else throw new Error('Invalid verified activity kind.')
   return { id: `activity:${createHash('sha256').update(activity.id).digest('hex')}`, userId,
     kind: 'activity-receipt', occurredAt: activity.occurredAt, summary,
-    fingerprint: createHash('sha256').update(JSON.stringify([activity.occurredAt, canonical])).digest('hex') }
+    fingerprint: activityFingerprint(activity.occurredAt, canonical) }
 }
 
 export function requireCurrentActivity(activity: VerifiedActivity, now: number): void {
