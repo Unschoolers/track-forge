@@ -1,3 +1,5 @@
+import { isGiftKey, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY } from './gifting.js'
+import { INBOX_RETENTION_MS } from './inbox.js'
 import { isCareerReactionId, type CareerReaction } from './careerReactions.js'
 import { isPaintColor, type PaintColor } from './carPaint.js'
 import { VEHICLE_SKINS, type VehicleSkinId } from './vehicleSkins.js'
@@ -23,19 +25,27 @@ export type GiftView = GiftViewBase & (
   | { readonly rewardKind: 'paint-can'; readonly color: PaintColor; readonly quantity: number }
   | { readonly rewardKind: 'random-spray-can'; readonly quantity: number; readonly selection?: Readonly<Partial<Record<PaintColor, number>>> }
 )
+type GiftCommandBase = { readonly key: string; readonly message?: string }
+export type GiftIssueCommand = GiftCommandBase & (
+  | { readonly rewardKind: 'vehicle-skin'; readonly skinId: VehicleSkinId; readonly releaseWeek: number }
+  | { readonly rewardKind: 'racer-card'; readonly rewardId: string; readonly release: number }
+  | { readonly rewardKind: 'avatar'; readonly rewardId: string; readonly release: string }
+  | { readonly rewardKind: 'reaction'; readonly reactionId: CareerReaction }
+  | { readonly rewardKind: 'paint-can'; readonly color: PaintColor; readonly quantity: number }
+  | { readonly rewardKind: 'random-spray-can'; readonly quantity: number }
+)
 export interface GiftHistoryPage {
   readonly items: readonly GiftView[]
   readonly nextCursor?: string
 }
 
-const KEY = /^[a-f0-9]{32}$/
 const EVENT = /^[a-z0-9][a-z0-9-]{0,63}$/
-const MAX_MESSAGE_LENGTH = 500
-const MAX_QUANTITY = 100
+const MAX_CURSOR_LENGTH = 8192
+const CURSOR = /^[A-Za-z0-9_-]+$/
 export const GIFT_HISTORY_PAGE_SIZE = 25
 
 export function isGiftHistoryCursor(value: unknown): value is string {
-  return typeof value === 'string' && KEY.test(value)
+  return typeof value === 'string' && value.length <= MAX_CURSOR_LENGTH && CURSOR.test(value)
 }
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -44,24 +54,31 @@ function time(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 function quantity(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_QUANTITY
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_PAINT_GIFT_QUANTITY
 }
 function status(value: unknown): value is GiftStatus {
   return value === 'issued' || value === 'claimed' || value === 'already-owned' || value === 'revoked' || value === 'expired'
 }
+function validMessage(message: unknown): message is string | undefined {
+  return message === undefined || (typeof message === 'string' && !!message &&
+    message.trim() === message && message.length <= MAX_GIFT_MESSAGE_LENGTH)
+}
+function validLifecycle(state: GiftStatus, issuedAt: number, expiresAt: number, claimedAt: unknown, revokedAt: unknown): boolean {
+  if (state === 'claimed' || state === 'already-owned')
+    return time(claimedAt) && claimedAt >= issuedAt && claimedAt < expiresAt && revokedAt === undefined
+  if (state === 'revoked')
+    return time(revokedAt) && revokedAt >= issuedAt && revokedAt < expiresAt && claimedAt === undefined
+  return claimedAt === undefined && revokedAt === undefined
+}
 function base(value: Record<string, unknown>): GiftViewBase | undefined {
   const { key, status: state, issuedAt, expiresAt, claimedAt, revokedAt, message } = value
-  if (!isGiftHistoryCursor(key) || !status(state) || !time(issuedAt) || !time(expiresAt) || expiresAt <= issuedAt) return
-  if (message !== undefined && (typeof message !== 'string' || !message || message.trim() !== message || message.length > MAX_MESSAGE_LENGTH)) return
-  if (state === 'claimed' || state === 'already-owned') {
-    if (!time(claimedAt) || claimedAt < issuedAt || claimedAt >= expiresAt || revokedAt !== undefined) return
-  } else if (state === 'revoked') {
-    if (!time(revokedAt) || revokedAt < issuedAt || revokedAt >= expiresAt || claimedAt !== undefined) return
-  } else if (claimedAt !== undefined || revokedAt !== undefined) return
+  if (!isGiftKey(key) || !status(state) || !time(issuedAt) || !time(expiresAt) ||
+      expiresAt !== issuedAt + INBOX_RETENTION_MS || !validMessage(message) ||
+      !validLifecycle(state, issuedAt, expiresAt, claimedAt, revokedAt)) return
   return { key, status: state, issuedAt, expiresAt,
     ...(typeof claimedAt === 'number' ? { claimedAt } : {}),
     ...(typeof revokedAt === 'number' ? { revokedAt } : {}),
-    ...(typeof message === 'string' ? { message } : {}) }
+    ...(message === undefined ? {} : { message }) }
 }
 function decodeSelection(value: unknown, total: number): Readonly<Partial<Record<PaintColor, number>>> | undefined {
   if (!object(value)) return
