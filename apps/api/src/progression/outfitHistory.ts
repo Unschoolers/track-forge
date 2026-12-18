@@ -2,6 +2,7 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { canonicalOutfit, canonicalOwnedOutfits, isCollectibleOutfit, isRetiredParticipationOutfit } from '../../../../src/domain/progression/outfits.js'
+import { cupExtraReward } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { MAX_HISTORY_CUPS, type CollectibleHistoryMetadata, type LegacyCupGrantHistory, type OutfitHistorySource, type VintageCupHistory } from '../../../../src/domain/progression/progressionHistory.js'
 import { VINTAGE_SKIN_ID } from '../../../../src/domain/progression/vehicleSkins.js'
@@ -49,7 +50,7 @@ export function projectOutfitHistory(progress: PlayerProgress, grants: readonly 
 async function vintageCupForAward(config: ApiConfig, award: RacerCardAward): Promise<VintageCupHistory | null | undefined> {
   const configuration = award.cupRevision ? await resolveCupConfiguration(config, award.week) : undefined
   if (configuration && configuration.revision !== award.cupRevision) return undefined
-  const cup = configuration?.snapshot ?? weeklyCup(award.week)
+  const cup = configuration ? { ...configuration.snapshot, extraReward: cupExtraReward(configuration) } : weeklyCup(award.week)
   if (cup.car !== award.car) return undefined
   if (placementRewardForCup(cup, award.rank, award.entrants).skinId !== VINTAGE_SKIN_ID) return null
   return { week: award.week, title: configuration?.displayTitle ?? cup.title }
