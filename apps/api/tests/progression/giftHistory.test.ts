@@ -19,15 +19,16 @@ const userId = '111'
 const now = Date.UTC(2026, 11, 17)
 const key = 'a'.repeat(32)
 const gift = { ...createPaintGift(userId, { key, rewardKind: 'random-spray-can', quantity: 3 }, now), _etag: 'etag' }
-const fetchAll = vi.fn()
+const player = { ...createProgress(userId, now), _etag: 'etag' }
+const fetchNext = vi.fn()
 const query = vi.fn()
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.mocked(readProgress).mockResolvedValue(null)
-  query.mockReturnValue({ fetchAll })
+  vi.mocked(readProgress).mockResolvedValue(player)
+  query.mockReturnValue({ fetchNext })
   vi.mocked(cosmosContainer).mockReturnValue({ items: { query } } as unknown as ReturnType<typeof cosmosContainer>)
-  fetchAll.mockResolvedValue({ resources: [] })
+  fetchNext.mockResolvedValue({ resources: [] })
 })
 
 it('projects only public fields and reveals random selection only after claim', () => {
@@ -45,7 +46,7 @@ it('validates wire data and rejects hidden random selections and inconsistent ti
   expect(decodeGiftView({ ...issued, status: 'claimed', claimedAt: gift.expiresAt })).toBeUndefined()
   expect(decodeGiftView({ ...issued, message: ' '.repeat(501) })).toBeUndefined()
   expect(decodeGiftHistoryPage({ items: [issued, issued] })).toBeUndefined()
-  expect(decodeGiftHistoryPage({ items: [issued], nextCursor: 'bad' })).toBeUndefined()
+  expect(decodeGiftHistoryPage({ items: [issued], nextCursor: 'bad!' })).toBeUndefined()
 })
 
 function row(number: number) {
@@ -53,36 +54,52 @@ function row(number: number) {
   return { ...gift, key: itemKey, id: `gift:${itemKey}` }
 }
 
-it('uses a stable exclusive key cursor and validates the lookahead row', () => {
-  const rows = Array.from({ length: 26 }, (_, index) => row(26 - index))
-  const page = giftHistoryPage(rows, userId, now)
-  expect(page.items).toHaveLength(25)
-  expect(page.nextCursor).toBe(row(2).key)
-  expect(giftHistoryPage([row(1)], userId, now, page.nextCursor).items[0]?.key).toBe(row(1).key)
-  expect(() => giftHistoryPage([row(1), row(2)], userId, now)).toThrow()
+it('validates page bounds, ownership and descending timestamps while allowing ties', () => {
+  expect(giftHistoryPage([row(2), row(1)], userId, now).items).toHaveLength(2)
+  expect(() => giftHistoryPage(Array.from({ length: 26 }, (_, i) => row(i)), userId, now)).toThrow()
+  expect(() => giftHistoryPage([row(1), row(1)], userId, now)).toThrow()
+  expect(() => giftHistoryPage([row(1), { ...row(2), issuedAt: now + 1 }], userId, now)).toThrow()
   expect(() => giftHistoryPage([{ ...row(1), userId: '222' }], userId, now)).toThrow()
   expect(() => giftHistoryPage([{ ...row(1), selection: {} }], userId, now)).toThrow()
 })
 
-it('queries only the owner partition with a bounded exclusive key range', async () => {
-  fetchAll.mockResolvedValue({ resources: [row(1)] })
-  const page = await listGiftHistory(config, userId, now, row(2).key)
-  expect(page.items).toHaveLength(1)
-  expect(query).toHaveBeenCalledWith(expect.objectContaining({
-    query: expect.stringContaining('ORDER BY c.id DESC'),
-    parameters: [{ name: '@lower', value: 'gift:' }, { name: '@upper', value: `gift:${row(2).key}` }],
-  }), { partitionKey: userId, maxItemCount: 26 })
-  expect(requireAccountNotDeleting).toHaveBeenCalledTimes(2)
+it('continues equal-timestamp pages within the owner partition without exposing the owner', async () => {
+  fetchNext.mockResolvedValueOnce({ resources: [row(2)], continuationToken: 'opaque-token' })
+    .mockResolvedValueOnce({ resources: [row(1)] })
+  const first = await listGiftHistory(config, userId, now)
+  expect(first.nextCursor).toBeDefined()
+  if (!first.nextCursor) throw new Error('Expected a continuation.')
+  const second = await listGiftHistory(config, userId, now, first.nextCursor)
+  expect(second.items[0]?.key).toBe(row(1).key)
+  expect(second.nextCursor).toBeUndefined()
+  expect(query).toHaveBeenLastCalledWith(expect.objectContaining({
+    query: expect.stringContaining('ORDER BY c.issuedAt DESC'),
+  }), { partitionKey: userId, maxItemCount: 25, continuationToken: 'opaque-token' })
+  expect(requireAccountNotDeleting).toHaveBeenCalledTimes(4)
+  await expect(listGiftHistory(config, '222', now, first.nextCursor)).rejects.toMatchObject({ status: 400 })
 })
 
-it('rejects invalid cursors and account deletion before reading or returning history', async () => {
-  await expect(listGiftHistory(config, userId, now, 'bad')).rejects.toMatchObject({ status: 400 })
+it('preserves continuation for an empty Cosmos page', async () => {
+  fetchNext.mockResolvedValue({ resources: [], continuationToken: 'next' })
+  const page = await listGiftHistory(config, userId, now)
+  expect(page.items).toEqual([])
+  expect(page.nextCursor).toBeDefined()
+})
+
+it('rejects invalid cursors and deletion before reading or returning history', async () => {
+  await expect(listGiftHistory(config, userId, now, 'bad!')).rejects.toMatchObject({ status: 400 })
   expect(query).not.toHaveBeenCalled()
-  vi.mocked(readProgress).mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ ...createProgress(userId, now), accountDeletionRequestedAt: now, _etag: 'etag' })
+  vi.mocked(readProgress).mockResolvedValueOnce(player)
+    .mockResolvedValueOnce({ ...player, accountDeletionRequestedAt: now })
   await expect(listGiftHistory(config, userId, now)).rejects.toMatchObject({ status: 410 })
-  vi.mocked(readProgress).mockResolvedValue({ ...createProgress(userId, now), accountDeletionRequestedAt: now, _etag: 'etag' })
+  vi.mocked(readProgress).mockResolvedValue({ ...player, accountDeletionRequestedAt: now })
   query.mockClear()
   await expect(listGiftHistory(config, userId, now)).rejects.toMatchObject({ status: 410 })
+  expect(query).not.toHaveBeenCalled()
+})
+
+it('returns no history for an uninitialized or erased account', async () => {
+  vi.mocked(readProgress).mockResolvedValue(null)
+  await expect(listGiftHistory(config, userId, now)).resolves.toEqual({ items: [] })
   expect(query).not.toHaveBeenCalled()
 })
