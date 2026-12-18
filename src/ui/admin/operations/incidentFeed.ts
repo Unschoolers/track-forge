@@ -107,8 +107,8 @@ function incidentDescription(operation: string): string {
 }
 
 interface IncidentActions {
-  detail?: DetailRequest
-  tracking?: DetailRequest
+  detail: DetailRequest | undefined
+  tracking: DetailRequest | undefined
   current: () => boolean
   onChecked: () => void
   refresh: () => void
@@ -120,7 +120,7 @@ function incidentRow(row: ReturnType<typeof decodeGroup>, actions: IncidentActio
   const item = createUiSurface('article', 'admin-operations-group', 'dense')
   const title = element('div', 'admin-incident-title')
   const symptom = row.code === HTTP_THROTTLED ? 'Request throttled' : 'Server request failed'
-  title.append(element('h3', '', OPERATION_TITLES[row.operation] ?? row.operation), adminStatus(symptom, row.classification === 'degraded' ? 'attention' : 'neutral'))
+  title.append(element('h3', '', OPERATION_TITLES[row.operation] ?? row.operation), adminStatus(symptom, !row.checked && row.classification === 'degraded' ? 'attention' : 'neutral'))
   item.append(title, element('p', '', incidentDescription(row.operation)),
     element('p', 'admin-muted', `Last observed ${row.lastSeen}`))
   const details = element('details', 'admin-incident-details')
@@ -153,7 +153,7 @@ function renderFeed(data: ReturnType<typeof decodeFeed>, { state, rows }: FeedRe
   }
   const period = `${data.from} – ${data.to} (local time)${data.reviewAvailable ? '' : '. Review tracking unavailable. Checked status may be incomplete'}`
   if (!data.groups.length) {
-    setFeedState(state, review === 'unchecked' ? 'No unchecked incidents match' : 'No matching failures observed', `${period}. ${data.truncated ? 'Snapshot capped; more groups may exist. ' : ''}This does not establish service health.`, 'neutral')
+    setFeedState(state, review === 'unchecked' ? 'No unchecked incidents match' : review === 'checked' ? 'No checked incidents match' : 'No matching failures observed', `${period}. ${data.truncated ? 'Snapshot capped; more groups may exist. ' : ''}This does not establish service health.`, 'neutral')
     return
   }
   const countLabel = data.matchingGroups === 1 ? 'failure group' : 'failure groups'
@@ -167,7 +167,7 @@ function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): Inc
   if (data.status === 'unavailable') return { status: 'unavailable', windowLabel }
   const estimated = data.totalEstimated
   if (!Number.isSafeInteger(estimated)) throw new Error('Invalid total estimate.')
-  return { status: 'available', windowLabel, groups: data.totalGroups, estimated, truncated: data.truncated, uncheckedGroups: data.reviewAvailable ? data.reviewSummary?.uncheckedGroups ?? data.totalGroups : undefined }
+  return { status: 'available', windowLabel, groups: data.totalGroups, estimated, truncated: data.truncated, ...(data.reviewAvailable ? { uncheckedGroups: data.reviewSummary?.uncheckedGroups ?? data.totalGroups } : {}) }
 }
 
 /** Summarize the returned page of degraded observations for Home. */
