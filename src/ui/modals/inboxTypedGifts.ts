@@ -1,0 +1,113 @@
+import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
+import { PAINT_COLORS, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
+import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { CAREER_REACTIONS } from '@/domain/progression/careerReactions'
+import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
+import { button, createUiSurface, element } from '@/ui/dom'
+
+export interface TypedGiftAccess {
+  list(cursor: string | undefined, signal: AbortSignal): Promise<GiftHistoryPage>
+  claim(key: string, signal: AbortSignal): Promise<GiftView>
+}
+
+function giftTitle(gift: GiftView): string {
+  switch (gift.rewardKind) {
+    case 'vehicle-skin': return VEHICLE_SKINS[gift.skinId].label
+    case 'reaction': return CAREER_REACTIONS[gift.reactionId].label
+    case 'avatar':
+    case 'racer-card': return gift.rewardId
+    case 'paint-can': return `${gift.quantity} × ${PAINT_COLORS[gift.color].label}`
+    case 'random-spray-can': return `${gift.quantity} spray cans`
+  }
+}
+
+function paintRewards(gift: GiftView): PaintReward[] {
+  if (gift.status !== 'claimed') return []
+  if (gift.rewardKind === 'paint-can') return [{ color: gift.color, count: gift.quantity }]
+  if (gift.rewardKind !== 'random-spray-can') return []
+  return PAINT_IDS.flatMap(color => {
+    const count = gift.selection?.[color] ?? 0
+    return count > 0 ? [{ color, count }] : []
+  })
+}
+
+export function createInboxTypedGifts(access: TypedGiftAccess, signal: AbortSignal, current: () => boolean): HTMLElement {
+  const root = createUiSurface('section', 'inbox-list', 'dense')
+  const status = element('p', 'inbox-status')
+  status.setAttribute('role', 'status')
+  const list = element('div', 'inbox-list')
+  const reveal = element('div')
+  const rows = new Map<string, GiftView>()
+  let cursor: string | undefined
+  let busy = false
+  const alive = () => !signal.aborted && current()
+  const refresh = button('Refresh gifts', 'inbox-typed-refresh', () => { void load() })
+  const more = button('More gifts', 'inbox-typed-more', () => { void load(cursor) })
+  const all = button('Claim available gifts', 'inbox-typed-all', () => { void claim([...rows.values()].filter(gift => gift.status === 'issued')) }, 'button button-primary')
+  function sync(): void {
+    const locked = busy || reveal.childElementCount > 0
+    for (const control of root.querySelectorAll<HTMLButtonElement>('button')) {
+      if (!reveal.contains(control)) control.disabled = locked
+    }
+    more.hidden = !cursor
+    all.hidden = ![...rows.values()].some(gift => gift.status === 'issued')
+  }
+  function render(): void {
+    list.replaceChildren()
+    for (const gift of rows.values()) {
+      const row = createUiSurface('article', 'inbox-row', 'dense')
+      row.append(element('h3', 'inbox-title', giftTitle(gift)), element('p', 'inbox-description', gift.message ?? 'A gift from Track Forge'),
+        element('p', 'inbox-date', gift.status))
+      if (gift.status === 'issued') row.append(button('Claim gift', `inbox-typed-claim-${gift.key}`, () => { void claim([gift]) }, 'button button-primary'))
+      list.append(row)
+    }
+    sync()
+  }
+  async function run(action: () => Promise<void>): Promise<void> {
+    if (!alive() || busy || reveal.childElementCount) return
+    busy = true
+    sync()
+    try { await action() }
+    catch (error) { if (alive()) { console.error('Gift request failed', error); status.textContent = 'Unable to complete gift request. Refresh or retry.' } }
+    finally { busy = false; sync() }
+  }
+  async function load(before?: string): Promise<void> {
+    await run(async () => {
+      const page = await access.list(before, signal)
+      if (!alive()) return
+      if (before && page.nextCursor === before) throw new Error('Gift pagination did not advance.')
+      if (!before) rows.clear()
+      for (const gift of page.items) rows.set(gift.key, gift)
+      cursor = page.nextCursor
+      status.textContent = rows.size ? '' : 'No gifts yet.'
+      render()
+    })
+  }
+  function showReceipts(receipts: GiftView[]): void {
+    if (!alive() || !receipts.length) return
+    const rewards = receipts.flatMap(paintRewards)
+    const summary = element('p', 'inbox-description', receipts.map(gift => `${giftTitle(gift)} · ${gift.status}`).join(' / '))
+    const dismiss = () => { reveal.replaceChildren(); sync() }
+    reveal.append(summary, rewards.length ? createPaintRewardReveal(rewards, dismiss) : button('Continue', 'inbox-typed-continue', dismiss))
+    sync()
+  }
+  async function claim(gifts: GiftView[]): Promise<void> {
+    const receipts: GiftView[] = []
+    await run(async () => {
+      try {
+        for (const gift of gifts) {
+          if (!alive()) return
+          const receipt = await access.claim(gift.key, signal)
+          if (!alive()) return
+          rows.set(receipt.key, receipt)
+          receipts.push(receipt)
+          render()
+        }
+        status.textContent = 'Gift claim complete.'
+      } finally { showReceipts(receipts) }
+    })
+  }
+  root.append(element('h2', 'inbox-title', 'Gifts'), status, reveal, list, all, refresh, more)
+  void load()
+  return root
+}
