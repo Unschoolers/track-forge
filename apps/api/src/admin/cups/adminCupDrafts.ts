@@ -1,3 +1,5 @@
+import { decodeRacerRef, type RacerRef } from '../../../../../src/domain/contentStudio/racers.js'
+import { requirePublishedRacer } from '../racerStore.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { MAX_CUP_ROUNDS } from '../../../../../src/domain/race/cupLineup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
@@ -29,7 +31,7 @@ export interface CupDraft {
   readonly userId: typeof partition
   readonly kind: 'admin-cup-draft'
   readonly state: 'draft'
-  readonly definition: WeeklyEventDefinition & { readonly scoring?: typeof VERIFIED_CUP_SCORING }
+  readonly definition: WeeklyEventDefinition & { readonly scoring?: typeof VERIFIED_CUP_SCORING; readonly racerReward?: RacerRef }
   readonly tracks: readonly DraftTrack[]
   readonly createdAt: number
   readonly certificationSources?: readonly DraftCertificationSource[]
@@ -93,6 +95,15 @@ function draftScoring(value: unknown) {
   return { scoring: VERIFIED_CUP_SCORING }
 }
 
+async function draftRacerReward(value: unknown): Promise<RacerRef | undefined> {
+  if (value === undefined) return undefined
+  let racerReward: RacerRef
+  try { racerReward = decodeRacerRef(value) }
+  catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer reward.') }
+  await requirePublishedRacer(racerReward)
+  return racerReward
+}
+
 export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication, activeReplacement = false): Promise<CupDraft> {
   const body = object(input)
   enforceDraftByteLimit(body, 'Cup draft exceeds the combined 1.5 MB upload limit.')
@@ -105,13 +116,14 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   if (!Number.isFinite(startsAt) || (!replacingCurrent && startsAt <= now) || startsAt > now + 366 * DAY)
     throw new HttpError(HTTP_STATUS.badRequest, 'Choose a future Monday within one year or an unlocked current Cup.')
   const extraReward = reward(body.extraReward, car)
+  const racerReward = await draftRacerReward(body.racerReward)
   const { tracks: exports, settings } = draftRounds(body)
   // Reject occupied dates and IDs before expensive track validation.
   const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
     trackIds: exports.map((_, index) => `official-draft-${index + 1}`),
     ...(settings ? { roundSettings: settings } : {}),
     ...draftScoring(body.scoring),
-    ...(extraReward ? { extraReward } : {}) }
+    ...(extraReward ? { extraReward } : {}), ...(racerReward ? { racerReward } : {}) }
   try { compileWeeklyEvents([...WEEKLY_EVENTS.filter(event => !replacingCurrent || event.date !== date), candidate]) }
   catch (error) { throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
   const tracks = await prepareTracks(exports, validate, settings)

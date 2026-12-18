@@ -1,21 +1,19 @@
 import './studioPanel.css'
 import { CAR_IDS } from '@/domain/carId'
-import { decodeStudioContent, decodeStudioRecord, STUDIO_KINDS, STUDIO_RARITIES, type StudioContent, type StudioRecord, type StudioKind, type StudioLightAnchors } from '@/domain/contentStudio/catalog'
+import { decodeStudioContent, STUDIO_KINDS, STUDIO_RARITIES, type StudioContent, type StudioRecord, type StudioKind, type StudioLightAnchors } from '@/domain/contentStudio/catalog'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { importStudioArtwork } from './artworkImport'
 import { copyBundledVehicleArtwork, createStudioVehiclePreview } from './vehiclePreview'
 import { createStudioCollectiblePreview } from './collectiblePreview'
-import { createStudioLibrary, createStudioThumbnail } from './studioLibrary'
+import { createStudioLibrary } from './studioLibrary'
+import { studioSections } from './racerLibrary'
+import { createRacerClient, responseRecord, saveRecord } from './racerClient'
 import { resolveVehicleLightAnchors } from '@/presentation/vehicleArtwork'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 
 type Request = (body?: Record<string, unknown>, route?: string) => Promise<unknown>
 const ROUTE = 'content-studio'
 
-function responseRecord(value: unknown): StudioRecord {
-  if (!value || typeof value !== 'object' || !('record' in value)) throw new Error('Invalid studio response')
-  return decodeStudioRecord(value.record)
-}
 function field(label: string, input: HTMLElement): HTMLElement {
   const wrapper = element('label', 'studio-field')
   wrapper.append(element('span', '', label), input)
@@ -82,12 +80,6 @@ function previewController(host: HTMLElement, content: () => StudioContent, onLi
   return { update, dispose }
 }
 
-async function saveRecord(request: Request, draft: StudioContent): Promise<StudioRecord> {
-  const thumbnail = await createStudioThumbnail(draft)
-  const record = responseRecord(await request({ action: 'save', content: draft, ...(thumbnail ? { thumbnail } : {}) }, ROUTE))
-  if (JSON.stringify(record.content) !== JSON.stringify(draft)) throw new Error('Saved record content does not match the draft.')
-  return record
-}
 async function publishRecord(request: Request, selected: StudioRecord): Promise<StudioRecord> {
   const record = responseRecord(await request({ action: 'publish', id: selected.content.id, revision: selected.revision }, ROUTE))
   if (record.content.id !== selected.content.id || record.revision !== selected.revision || record.state !== 'published') throw new Error('Published record does not match the selected revision.')
@@ -184,23 +176,28 @@ function editorOperations(request: Request, content: () => StudioContent, select
 }
 export interface ContentStudioPanelElement extends HTMLElement { refresh(): Promise<void>; resume(): void; suspend(): void; dispose(): void }
 
+function showKindFields(fields: ReturnType<typeof editorFields>): void {
+  fields.reactionFields.hidden = fields.kind.value !== 'reaction'
+  fields.lightFields.hidden = fields.kind.value !== 'vehicle-skin'
+  const car = fields.car.closest('label')
+  if (car) car.hidden = fields.kind.value === 'avatar' || fields.kind.value === 'racer-card'
+}
+
 export function createContentStudioPanel(request: Request): ContentStudioPanelElement {
   const { root, status, heading, editor, preview, confirmation, discard } = panelSurfaces()
   const f = editorFields()
-  const { kind, rarity, car, id, label, upload, normalize, frames, fps, columns, coords, reactionFields, lightFields } = f
+  const { kind, rarity, car, id, label, upload, normalize, frames, fps, columns, coords } = f
   let artwork: StudioContent['artwork'] | undefined, selected: StudioRecord | undefined
   let dirty = false, manualId = false, lightsOverride = false, lockedIdentity = false, uploadError = false
   let busy = false, importing = false, active = true, disposed = false
   const content = () => draftContent({ coords, id, kind, label, rarity, car, artwork, frames, fps, columns, lightsOverride })
-  const library = createStudioLibrary({ request, onOpen: record => open(record.content, record), onNew: newItem, onImport: value => open(value) })
+  const assets = createStudioLibrary({ request, onOpen: record => open(record.content, record), onNew: newItem, onImport: value => open(value) })
+  const library = studioSections(createRacerClient(request), assets, () => newItem('avatar'))
   function actions(): void {
     updateEditorActions({ fields: f, controls, discard, preview, content, busy, importing, uploadError, artwork, selected, lockedIdentity })
   }
   const defaults = () => resetLights(f)
   const renderer = previewController(preview, content, lights => { if (busy) return; writeLights(coords, lights); lightsOverride = true; changed(false) })
-  function updateKind(): void {
-    reactionFields.hidden = kind.value !== 'reaction'; lightFields.hidden = kind.value !== 'vehicle-skin'
-  }
   function changed(redraw = true): void {
     heading.textContent = label.value || 'New item'
     dirty = true; selected = undefined; confirmation.hidden = true
@@ -216,19 +213,19 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     fillFields(f, heading, value, record); artwork = value.artwork; uploadError = false
     lightsOverride = !!value.lights
     if (value.lights) writeLights(coords, value.lights); else defaults()
-    updateKind(); confirmation.hidden = true; showEditor(); actions(); if (active) renderer.update()
+    showKindFields(f); confirmation.hidden = true; showEditor(); actions(); if (active) renderer.update()
   }
   function open(value: StudioContent, record?: StudioRecord): void { populate(value, record); status.textContent = record ? record.state === 'published' ? 'Published revision.' : 'Saved draft selected.' : 'Imported into editor.' }
   function newItem(value: StudioKind): void {
     kind.value = value; id.value = label.value = ''; heading.textContent = 'New item'; rarity.value = 'Common'; car.value = CAR_IDS[0] ?? ''
     artwork = undefined; uploadError = false; selected = undefined; dirty = false; manualId = false; lightsOverride = false; lockedIdentity = false
     id.disabled = false; kind.disabled = true; car.disabled = false; upload.value = ''; frames.value = fps.value = columns.value = ''
-    defaults(); updateKind(); renderer.dispose()
+    defaults(); showKindFields(f); renderer.dispose()
     showEditor(); actions(); status.textContent = 'Name your item and add artwork to start.'
   }
   function leave(): void {
     importer.cancel(); importing = false; renderer.dispose()
-    dirty = false; uploadError = false; editor.hidden = true; library.hidden = false; library.resume(); status.textContent = ''; void library.refresh()
+    dirty = false; uploadError = false; editor.hidden = true; library.hidden = false; status.textContent = ''; void library.refresh()
   }
   function back(): void { if (dirty || importing) { discard.hidden = false; return } leave() }
   function duplicateItem(): void {
@@ -258,9 +255,9 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     reset: () => { lightsOverride = false; defaults(); changed() }, selected: () => selected,
   } })
   root.append(library, editor)
-  const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty || importing) { event.preventDefault(); event.returnValue = '' } }
+  const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty || importing || library.dirty()) { event.preventDefault(); event.returnValue = '' } }
   window.addEventListener('beforeunload', beforeUnload)
-  const panel = Object.assign(root, { refresh: () => library.refresh(), resume: () => { window.removeEventListener('beforeunload', beforeUnload); window.addEventListener('beforeunload', beforeUnload); active = true; if (!editor.hidden) renderer.update(); else { library.resume(); void library.refresh() } }, suspend: () => { active = false; library.suspend(); renderer.dispose() }, dispose: () => { window.removeEventListener('beforeunload', beforeUnload); disposed = true; active = false; importer.cancel(); library.suspend(); renderer.dispose() } })
+  const panel = Object.assign(root, { refresh: () => library.refresh(), resume: () => { window.removeEventListener('beforeunload', beforeUnload); window.addEventListener('beforeunload', beforeUnload); active = true; if (!editor.hidden) renderer.update(); else { void library.refresh() } }, suspend: () => { active = false; library.suspend(); renderer.dispose() }, dispose: () => { window.removeEventListener('beforeunload', beforeUnload); disposed = true; active = false; importer.cancel(); library.dispose(); renderer.dispose() } })
   void panel.refresh()
   return panel
 }

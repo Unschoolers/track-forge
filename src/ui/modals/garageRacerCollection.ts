@@ -3,9 +3,9 @@ import type { QuestSnapshot } from '@/application/progression/questService'
 import { CAR_SPECS } from '@/domain/config'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { awardOutfit, racerCardOutfit, RACER_CARD_RARITIES, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
-import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, equippedOutfit, legendaryOutfit } from '@/domain/progression/outfits'
+import { availableOutfits, canonicalOwnedOutfits, defaultOutfit, equippedAvatar, legendaryOutfit } from '@/domain/progression/outfits'
 import { seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
-import { racerArtwork } from '@/presentation/racerArtwork'
+import { racerArtwork, racerRewardArtwork, setRacerImage, racerCardKey, selectedRacerAward } from '@/presentation/racerArtwork'
 import { racerCardWeek } from '@/ui/components/racerReveal'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -17,24 +17,38 @@ interface RacerCollectionActions {
   readonly inspectAvatar: (reward: Extract<RewardReveal, { kind: 'avatar' }>, triggerAction: string) => void
 }
 
+function collectionAwards(awards: readonly RacerCardAward[], owned: readonly string[], selected: CarId): RacerCardAward[] {
+  const owners = new Map<string, CarId>()
+  const result: RacerCardAward[] = []
+  for (const award of awards) {
+    if (!owned.includes(awardOutfit(award))) continue
+    const key = racerCardKey(award)
+    if (!owners.has(key)) owners.set(key, award.car)
+    if (owners.get(key) === selected) result.push(award)
+  }
+  return result
+}
+
 function describeCollection(selected: CarId, snapshot: QuestSnapshot | undefined, equip: OutfitAction | undefined) {
   const awards = snapshot?.racerCards ?? []
   const owned = canonicalOwnedOutfits(snapshot?.ownedOutfits ?? [])
-  const selectedAwards = awards.filter(award => award.car === selected && owned.includes(awardOutfit(award)))
+  const selectedAwards = collectionAwards(awards, owned, selected)
   const unopened = selectedAwards.filter(award => !award.revealed).sort((a, b) => a.week - b.week)
   const groups = new Map<string, RacerCardAward[]>()
   for (const award of selectedAwards) {
-    const id = awardOutfit(award)
+    const id = racerCardKey(award)
     const history = groups.get(id) ?? []
     history.push(award)
     groups.set(id, history)
   }
   const legendary = legendaryOutfit(selected)
-  const current = equippedOutfit(snapshot?.equippedOutfits, selected, owned)
+  const active = equippedAvatar(snapshot?.equippedOutfits, owned)?.outfitId
+  const activeCard = selectedRacerAward(awards, active)
+  const current = activeCard ? racerCardKey(activeCard) : active ?? ''
   const activeAvatar = equippedAvatar(snapshot?.equippedOutfits, owned)
   const canEquip = Boolean(equip && !snapshot?.readOnly && !snapshot?.unavailable)
   const giftedCards = (snapshot?.avatarRewards ?? []).filter(reward =>
-    owned.includes(reward.outfitId) && !groups.has(reward.outfitId) &&
+    owned.includes(reward.outfitId) && !selectedAwards.some(award => awardOutfit(award) === reward.outfitId) &&
     RACER_CARD_RARITIES.some(rarity => racerCardOutfit(selected, rarity) === reward.outfitId && rarity === reward.rarity))
   return { selected, snapshot, awards, unopened, groups, giftedCards, owned, legendary, current, activeAvatar, canEquip }
 }
@@ -79,11 +93,13 @@ function createAccountAvatar(model: Collection, equip: OutfitAction | undefined,
     panel.append(heading, element('p', 'garage-racer-status', 'No artwork displayed'), clear)
     return panel
   }
-  const activeAward = awards.find(award => awardOutfit(award) === activeAvatar.outfitId)
+  const activeAward = selectedRacerAward(awards, activeAvatar.outfitId)
   const activeSeasonal = snapshot?.avatarRewards?.find(reward => reward.outfitId === activeAvatar.outfitId)
-  const activeLabel = activeAward ? `${racerCardRarity(activeAward.rank, activeAward.entrants)} card` : activeSeasonal?.label ?? (activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary racer' : 'artwork')
+  const activeLabel = activeAward ? `${activeAward.racerReward?.label ?? racerCardRarity(activeAward.rank, activeAward.entrants)} card` : activeSeasonal?.label ?? (activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary racer' : 'artwork')
   const portrait = element('img', 'garage-equipped-avatar-art')
-  portrait.src = racerArtwork(activeAvatar.car, activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary' : activeSeasonal?.rarity)
+  const rarity = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) : activeAvatar.outfitId === legendaryOutfit(activeAvatar.car) ? 'Legendary' : activeSeasonal?.rarity
+  const fallback = racerArtwork(activeAvatar.car, rarity)
+  setRacerImage(portrait, activeAward?.racerReward && rarity ? racerRewardArtwork(activeAward.racerReward, rarity) : fallback, fallback)
   portrait.alt = ''
   portrait.draggable = false
   const clearAvatar = createMenuAction(compact ? 'Remove' : 'Remove from home', 'garage-clear-avatar', () => equip?.(activeAvatar.car, defaultOutfit(activeAvatar.car)))
@@ -112,7 +128,7 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
     return tile
   }
   const rarity = racerCardRarity(best.rank, best.entrants)
-  const label = `View ${rarity} card, World #${best.rank}${current === id ? ', displayed at home' : ''}`
+  const label = `View ${rarity} card, World #${best.rank}${current === racerCardKey(best) ? ', displayed at home' : ''}`
   const inspect: HTMLButtonElement = gallery
     ? artworkTrigger(label, `garage-inspect-${id}`, () => inspectCard(best, inspect))
     : createMenuAction('View card', `garage-inspect-${id}`, () => inspectCard(best, inspect))
@@ -121,11 +137,11 @@ function createCardTile(id: string, history: RacerCardAward[], current: string, 
   const mini = element('img', 'racer-collection-art')
   mini.alt = ''
   mini.loading = 'lazy'
-  mini.src = racerArtwork(best.car, rarity)
+  setRacerImage(mini, best.racerReward ? racerRewardArtwork(best.racerReward, rarity) : racerArtwork(best.car, rarity), racerArtwork(best.car, rarity))
   tile.dataset.rarity = rarity
-  tile.dataset.equipped = String(current === id)
+  tile.dataset.equipped = String(current === racerCardKey(best))
   const metadata = element('span', 'racer-collection-metadata')
-  if (current === id) metadata.append(element('span', 'garage-equipped-badge', 'Displayed'))
+  if (current === racerCardKey(best)) metadata.append(element('span', 'garage-equipped-badge', 'Displayed'))
   metadata.append(element('span', 'racer-collection-rarity', rarity),
     element('strong', 'racer-collection-rank', `World #${best.rank}`),
     element('span', 'garage-racer-status', 'Collected'))
@@ -195,8 +211,8 @@ function createCardCollection(model: Collection, actions: RacerCollectionActions
 }
 
 function appendOtherOutfits(panel: HTMLElement, model: Collection, actions: RacerCollectionActions): void {
-  const { selected, owned, legendary, groups, current, snapshot, canEquip } = model
-  for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !groups.has(id) && !model.giftedCards.some(reward => reward.outfitId === id))) {
+  const { selected, owned, legendary, current, snapshot, canEquip } = model
+  for (const outfitId of availableOutfits(selected, owned).filter(id => id !== legendary && id !== defaultOutfit(selected) && !model.awards.some(award => awardOutfit(award) === id) && !model.giftedCards.some(reward => reward.outfitId === id))) {
     const equipped = current === outfitId
     const avatar = snapshot?.avatarRewards?.find(reward => reward.outfitId === outfitId)
     const label = avatar?.label ?? outfitId.split(':')[1]
@@ -228,7 +244,7 @@ export function renderGarageRacerCollection(panel: HTMLElement, selected: CarId,
   }
   panel.append(createCardCollection(model, actions))
   // A historical entitlement may not have a dated card receipt. Never fabricate one.
-  if ((!dedicated || model.owned.includes(model.legendary)) && !model.groups.has(model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
+  if ((!dedicated || model.owned.includes(model.legendary)) && !model.awards.some(award => awardOutfit(award) === model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) panel.append(createLegendaryPreview(model, actions.equip))
   appendOtherOutfits(panel, model, actions)
   if (showFeatured) panel.append(createAccountAvatar(model, actions.equip))
 }
@@ -242,7 +258,7 @@ export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot |
   for (const car of CAR_IDS) {
     const model = describeCollection(car, snapshot, actions.equip)
     const next = model.unopened[0]
-    if (next && model.groups.get(awardOutfit(next))?.some(card => card.revealed)) {
+    if (next && model.groups.get(racerCardKey(next))?.some(card => card.revealed)) {
       const reveal = createMenuAction('Reveal new card', `garage-reveal-racer-${car}`, () => actions.inspectCard(next, reveal))
       entries.push({ node: reveal, week: next.week })
     }
@@ -251,7 +267,7 @@ export function renderRacerGallery(panel: HTMLElement, snapshot: QuestSnapshot |
       if (tile) entries.push({ node: tile, week: Math.max(...history.filter(card => card.revealed).map(card => card.week), 0) })
     }
     for (const reward of model.giftedCards) entries.push({ node: createGiftedCardTile(model, reward, actions, true), week: 0 })
-    if (model.owned.includes(model.legendary) && !model.groups.has(model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) {
+    if (model.owned.includes(model.legendary) && !model.awards.some(award => awardOutfit(award) === model.legendary) && !model.giftedCards.some(reward => reward.outfitId === model.legendary)) {
       entries.push({ node: createLegendaryPreview(model, actions.equip, true), week: 0 })
     }
     const other = element('div')

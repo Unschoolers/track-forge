@@ -1,9 +1,12 @@
+import type { RacerRef } from '@/domain/contentStudio/racers'
+import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
+import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import yellowLegendary from '@/assets/avatars/s1-yellow-legendary.webp'
 import greenLegendary from '@/assets/avatars/s1-green-legendary.webp'
 import redLegendary from '@/assets/avatars/s1-red-legendary.webp'
 import blueLegendary from '@/assets/avatars/s1-blue-legendary.webp'
-import { awardOutfit, RACER_CARD_RARITIES, racerCardOutfit, type RacerCardAward, type RacerCardRarity } from '@/domain/progression/racerCards'
+import { awardOutfit, RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, type RacerCardAward, type RacerCardRarity } from '@/domain/progression/racerCards'
 import blue from '@/assets/avatars/s1-blue.webp'
 import red from '@/assets/avatars/s1-red.webp'
 import green from '@/assets/avatars/s1-green.webp'
@@ -32,19 +35,50 @@ export function racerPortrait(car: CarId, rarity?: RacerCardRarity): string {
   return rarity === 'Legendary' ? legendaryPortraits[car] : portraits[car]
 }
 
+export function racerRewardArtwork(ref: RacerRef, rarity: RacerCardRarity): string {
+  const slot = rarity.toLowerCase().replace(' ', '-')
+  return `${TRACKFORGE_API_BASE}/trackforge/racer-art/${encodeURIComponent(ref.id)}/${encodeURIComponent(ref.revision)}/${slot}`
+}
+
+export function racerRewardPortrait(ref: RacerRef): string | undefined {
+  if ('starterId' in ref.avatar) return starterAvatarArtwork(ref.avatar.starterId)
+  if ('car' in ref.avatar) return racerPortrait(ref.avatar.car, ref.avatar.rarity)
+  return `${TRACKFORGE_API_BASE}/trackforge/racer-art/${encodeURIComponent(ref.id)}/${encodeURIComponent(ref.revision)}/avatar`
+}
+
+/** Fall back to bundled art when remote art is unavailable. */
+export function setRacerImage(image: HTMLImageElement, src: string, fallback: string): void {
+  image.addEventListener('error', () => { image.src = fallback }, { once: true })
+  image.src = src
+}
+
+/** Cards are distinct across racer revisions and rarity tiers. */
+export function racerCardKey(award: RacerCardAward): string {
+  const ref = award.racerReward
+  return ref ? `${ref.id}:${ref.revision}:${racerCardRarity(award.rank, award.entrants)}` : awardOutfit(award)
+}
+
+export function selectedRacerAward(awards: readonly RacerCardAward[] | undefined, outfitId: string | undefined): RacerCardAward | undefined {
+  return awards?.filter(award => award.revealed && awardOutfit(award) === outfitId).sort((a, b) => b.week - a.week)[0]
+}
+
 /** One account-wide display racer, independent of the car being driven. */
-export function menuRacerAvatar(progress: { readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection; readonly avatarRewards?: readonly AvatarReward[] } | null | undefined): { car: CarId; rarity: RacerCardRarity } | undefined {
+export function menuRacerAvatar(progress: { readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection; readonly avatarRewards?: readonly AvatarReward[]; readonly racerCards?: readonly RacerCardAward[] } | null | undefined): { car: CarId; rarity: RacerCardRarity } | undefined {
   const selected = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])
   if (!selected) return undefined
   const { car, outfitId } = selected
   const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
     ?? progress?.avatarRewards?.find(reward => reward.outfitId === outfitId)?.rarity
+    ?? (() => { const card = selectedRacerAward(progress?.racerCards, outfitId); return card ? racerCardRarity(card.rank, card.entrants) : undefined })()
   return rarity ? { car, rarity } : undefined
 }
 
 export function menuRacer(progress: Parameters<typeof menuRacerAvatar>[0]): { car: CarId; artwork: string } | undefined {
   const avatar = menuRacerAvatar(progress)
-  return avatar ? { car: avatar.car, artwork: racerArtwork(avatar.car, avatar.rarity) } : undefined
+  if (!avatar) return undefined
+  const selected = equippedAvatar(progress?.equippedOutfits, progress?.ownedOutfits ?? [])
+  const award = selectedRacerAward(progress?.racerCards, selected?.outfitId)
+  return { car: avatar.car, artwork: award?.racerReward ? racerRewardArtwork(award.racerReward, avatar.rarity) : racerArtwork(avatar.car, avatar.rarity) }
 }
 
 export function equippedRacerRank(car: CarId, progress: {
@@ -53,9 +87,10 @@ export function equippedRacerRank(car: CarId, progress: {
   readonly racerCards?: readonly RacerCardAward[]
 } | null | undefined): number | undefined {
   const outfit = equippedOutfit(progress?.equippedOutfits, car, progress?.ownedOutfits ?? [])
+  const selected = selectedRacerAward(progress?.racerCards, outfit)
   let best: number | undefined
   for (const award of progress?.racerCards ?? []) {
-    if (awardOutfit(award) === outfit && (best === undefined || award.rank < best)) best = award.rank
+    if (award.revealed && awardOutfit(award) === outfit && selected && racerCardKey(award) === racerCardKey(selected) && (best === undefined || award.rank < best)) best = award.rank
   }
   return best
 }

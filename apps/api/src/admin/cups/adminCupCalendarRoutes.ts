@@ -47,7 +47,7 @@ async function calendarSlot(config: ApiConfig, week: number, current: number, ad
     const activeLocked = week === current && (usesCupPartition(week) || await isAdvancedSelection(config, week))
     const admission = activeLocked && manifest.admission === 'open' ? 'locked' : manifest.admission
     const verification = isVerifiedCup(manifest.snapshot) ? await verifiedStatus(config, week, manifest.revision) : undefined
-    return { admission, cancelAvailable: !usesCupPartition(week) && !isVerifiedCup(manifest.snapshot) && week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration,
+    return { admission, ...(manifest.racerReward ? { racerReward: manifest.racerReward } : {}), cancelAvailable: !usesCupPartition(week) && !isVerifiedCup(manifest.snapshot) && week > current && admission === 'open' && manifest.revision !== cupSnapshotRevision(weeklyCup(week)), configuration,
       ...(verification ? { verification } : {}) }
   }
   if (usesCupPartition(week)) return unpublishedForecast(config, week, current, adjustments)

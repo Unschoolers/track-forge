@@ -1,3 +1,5 @@
+import { requirePublishedRacer } from '../admin/racerStore.js'
+import { decodeRacerRef, type RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -206,12 +208,61 @@ export async function editScheduledCupReward(config: ApiConfig, body: Record<str
   return next
 }
 
+function racerEditCommand(body: Record<string, unknown>) {
+  const { week, revision, expectedRacer, racerReward } = body
+  if (body.action !== 'edit-racer-reward' || body.confirmed !== true || !isWeeklyCupId(week) || !isDigest(revision) ||
+      expectedRacer === undefined || racerReward === undefined || !usesCupPartition(week))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the exact Cup revision and racer selections.')
+  try {
+    return { week, revision, expected: expectedRacer === null ? null : decodeRacerRef(expectedRacer),
+      reward: racerReward === null ? null : decodeRacerRef(racerReward) }
+  } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer selection.') }
+}
+
+async function applyScheduledRacer(config: ApiConfig, command: ReturnType<typeof racerEditCommand>,
+  clock: () => number, beforeWrite: () => void): Promise<CupManifest | undefined> {
+  const { week, revision, expected, reward } = command
+  const repository = createCupRepository(config, week)
+  const gate = requireEditableRewardGate(await readPartitionedCupGate(repository, week), revision, clock())
+  const observed = await repository.read<CupManifest>('manifest', gate.sessionToken)
+  if (!observed) throw new Error('Missing partitioned Cup selection.')
+  const previous = decodeStoredCupManifest({ ...observed.document, _etag: observed.etag }, week)
+  if (previous.revision !== revision || !selectionWindow(previous, gate.document.effectiveWindow))
+    throw new Error('Partitioned Cup selection and gate disagree.')
+  if (!isVerifiedCup(previous.snapshot) || previous.admission !== 'open')
+    throw new HttpError(HTTP_STATUS.conflict, 'Only a published, open Cup can change rewards.')
+  if (JSON.stringify(previous.racerReward ?? null) !== JSON.stringify(expected))
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup racer changed. Refresh the calendar.')
+  if (JSON.stringify(previous.racerReward ?? null) === JSON.stringify(reward)) return previous
+  const { _etag: _, racerReward: _old, ...manifest } = previous
+  const next = { ...manifest, ...(reward ? { racerReward: reward } : {}) }
+  requireEditableRewardGate(gate, revision, clock())
+  beforeWrite()
+  const committed = await repository.commit([
+    { kind: 'replace', document: gate.document, etag: gate.etag },
+    { kind: 'replace', document: next, etag: observed.etag },
+  ])
+  return committed ? next : undefined
+}
+
+export async function editScheduledCupRacer(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
+  const command = racerEditCommand(body)
+  if (command.reward) await requirePublishedRacer(command.reward)
+  const next = await withCupScheduleLock(config, { action: 'reward-edit', week: command.week }, (beforeWrite, guard) => {
+    if (!guard.tail || guard.tail.week < command.week)
+      throw new HttpError(HTTP_STATUS.conflict, 'The target is outside the committed calendar.')
+    return applyScheduledRacer(config, command, clock, beforeWrite)
+  })
+  if (!next) throw new HttpError(HTTP_STATUS.conflict, 'Cup changed concurrently. Refresh and retry.')
+  return next
+}
+
 /** Internal create-only primitive. The future publication service must certify
  * courses and supply the authoritative effective window. No public caller is
  * enabled until competitive persistence and account deletion are integrated. */
 export async function initializePartitionedCupSchedule(config: ApiConfig, snapshot: CupSnapshot,
-  effectiveWindow: CupEffectiveWindow, now: number): Promise<CupManifest> {
-  const manifest = openManifest(snapshot, true)
+  effectiveWindow: CupEffectiveWindow, now: number, racerReward?: RacerRef): Promise<CupManifest> {
+  const manifest = { ...openManifest(snapshot, true), ...(racerReward ? { racerReward } : {}) }
   const week = manifest.snapshot.week
   cupPartitionId(week)
   if (!isVerifiedCup(manifest.snapshot) || !selectionWindow(manifest, effectiveWindow) || !Number.isSafeInteger(now) ||

@@ -25,3 +25,31 @@ it('preserves a legacy podium entitlement when a matching new award remains unre
   const progress = { ownedOutfits: ['blue:podium-racer', 'blue:s1-legendary'], equippedOutfits: { blue: 'blue:podium-racer' }, racerCards: [{ week: 1, car: 'blue' as const, rank: 1, entrants: 10, revealed: false }] }
   expect(selectProfileAvatar(progress)).toEqual({ car: 'blue', rarity: 'Legendary' })
 })
+
+it('unlocks a single stable uploaded portrait after reveal across Cup cars and tiers', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'portrait', revision: 'b'.repeat(64) } }
+  const card = { week: 1, car: 'red' as const, rank: 1, entrants: 20, revealed: false, racerReward }
+  const progress = { ownedOutfits: ['blue:racer-nova-l'], racerCards: [card] }
+  expect(profileAvatarOptions(progress).some(option => option.id === 'racer:nova')).toBe(false)
+  const revealed = { ...progress, racerCards: [{ ...card, revealed: true }] }
+  expect(profileAvatarOptions(revealed).filter(option => option.id === 'racer:nova')).toMatchObject([{ label: 'Nova' }])
+  expect(selectProfileAvatar({ ...revealed, profileAvatarId: 'racer:nova' })).toEqual({ car: 'blue', rarity: 'Legendary', racerReward })
+})
+
+it('reuses a bundled profile portrait without granting a legacy card outfit', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { car: 'red' as const, rarity: 'Rare' as const } }
+  const card = { week: 1, car: 'blue' as const, rank: 1, entrants: 10, revealed: true, racerReward }
+  const progress = { ownedOutfits: ['blue:racer-nova-l'], racerCards: [card], profileAvatarId: 'red:s1-rare' }
+  expect(selectProfileAvatar(progress)).toEqual({ car: 'red', rarity: 'Rare' })
+  expect(profileAvatarOptions(progress).filter(option => option.id === 'red:s1-rare')).toHaveLength(1)
+})
+
+it('keeps a selected racer available while later tiers or artwork revisions arrive', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'portrait', revision: 'b'.repeat(64) } }
+  const first = { week: 1, car: 'red' as const, rank: 1, entrants: 10, revealed: true, racerReward }
+  const later = { ...first, week: 8, rank: 10, revealed: false, racerReward: { ...racerReward, revision: 'd'.repeat(64) } }
+  const progress = { ownedOutfits: ['blue:racer-nova-l', 'blue:racer-nova-c'], racerCards: [first, later], profileAvatarId: 'racer:nova' }
+  expect(selectProfileAvatar(progress)).toMatchObject({ racerReward })
+  expect(profileAvatarOptions(progress).filter(option => option.id === 'racer:nova')).toHaveLength(1)
+  expect(selectProfileAvatar({ ...progress, racerCards: [first, { ...later, revealed: true }] })).toMatchObject({ racerReward: later.racerReward })
+})

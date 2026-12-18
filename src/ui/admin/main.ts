@@ -1,3 +1,4 @@
+import { createRacerClient } from './contentStudio/racerClient'
 import { shortcutDestination } from './adminShortcuts'
 import { createRecentPlayers } from './recentPlayers'
 import { AdminPlaces } from './adminPlaces'
@@ -385,7 +386,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
-    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', live.readCalendar, body => request(body, 'cup-advance'), body => request(body, 'operations/cup-verification'))
+    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', live.readCalendar, body => request(body, 'cup-advance'), { recoveryRequest: body => request(body, 'operations/cup-verification'), racerClient: createRacerClient(request) })
   }
   if (tab === 'announcements' && !announcementPanel) {
     const session = epoch

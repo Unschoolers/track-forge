@@ -1,3 +1,6 @@
+import { releaseRacer } from '../../src/admin/racerStore.js'
+import * as progressRepository from '../../src/progression/repository.js'
+import type { PlayerProgress } from '../../src/progression/progress.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { cupLeaderboardAvatars } from '../../src/cups/cupLeaderboardAvatars.js'
@@ -36,7 +39,7 @@ import { VERIFIED_CUP_SCORING, cupExtraReward, type CupSnapshot } from '../../..
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { FIRST_PARTITIONED_CUP_WEEK, cupPartitionId } from '../../src/cups/cupStorageLocation.js'
 import { createCupRepository } from '../../src/cups/cupPartitionRepository.js'
-import { commitPartitionedCupMutation, editScheduledCupReward, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
+import { commitPartitionedCupMutation, editScheduledCupRacer, editScheduledCupReward, initializePartitionedCupSchedule, readPartitionedCupGate } from '../../src/cups/cupPartitionSchedule.js'
 import { CUP_SCHEDULE_LOCK_ID } from '../../src/cups/cupScheduleLock.js'
 import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
 import { readCupManifest, renamePublishedCup } from '../../src/cups/weeklyCupManifestStore.js'
@@ -45,6 +48,7 @@ import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
 const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: vi.fn(async () => []), suspendedAmong: vi.fn(async () => new Set<string>()) }))
+vi.mock('../../src/admin/racerStore.js', () => ({ requirePublishedRacer: vi.fn(async () => ({})), releaseRacer: vi.fn(async () => {}) }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn(async () => '222') }))
 vi.mock('../../src/infrastructure/config.js', async importOriginal => ({
@@ -398,7 +402,8 @@ it('serves the dedicated leaderboard, pins the verified ghost and hides it using
 })
 
 it('keeps the displayed rank and nearby ties aligned with dedicated Cup settlement after withdrawal and erasure', async () => {
-  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
+  const racerReward = { id: 'comet', label: 'Comet', revision: 'a'.repeat(64), avatar: { car: 'green' as const, rarity: 'Common' as const } }
+  const manifest = await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now, racerReward)
   const start = effectiveWindow.startsAt + 10_000
   for (const [userId, timeMicros] of [['111', 200_000], ['222', 300_000], ['333', 200_000], ['444', 100_000]] as const) {
     const { proofRef } = await finishRound(userId, timeMicros, start)
@@ -430,6 +435,19 @@ it('keeps the displayed rank and nearby ties aligned with dedicated Cup settleme
   expect((await cupLeaderboardHandler(boardRequest('GET', 'rank'), boardContext)).jsonBody).toMatchObject({ rank: 4 })
   const placement = requireFixture(await readPartitionedPlacement(config, { userId: '222', week }, closed))
   expect(placement.configuration.revision).toBe(manifest.revision)
+  expect(placement.racerReward).toEqual(racerReward)
+  expect(placement.configuration).not.toHaveProperty('racerReward')
+  expect(active.jsonBody).not.toHaveProperty('racerReward')
+  let granted: PlayerProgress | undefined
+  const grant = vi.spyOn(progressRepository, 'changeFencedProgress').mockImplementation(async (_config, _user, change) => {
+    granted = change({ ownedOutfits: [] } as unknown as PlayerProgress)
+    return granted
+  })
+  await settlePodium(config, '222', week, 'normal', closed)
+  expect(releaseRacer).toHaveBeenCalledWith(racerReward)
+  expect(vi.mocked(releaseRacer).mock.invocationCallOrder.at(-1)).toBeLessThan(grant.mock.invocationCallOrder.at(-1) ?? 0)
+  expect(granted?.racerCards?.[0]?.racerReward).toEqual(racerReward)
+  grant.mockRestore()
   const { entrants, faster } = frozenCupCounts(placement.frozenTimes, placement.timeMs)
   expect([faster + 1, entrants]).toEqual([board.personalRank, board.totalPlayers])
   expect(racerCardRarity(faster + 1, entrants)).toBe('Common')
@@ -700,4 +718,17 @@ it('replans a stale recovery rotation without restoring a concurrently resolved 
 
   await expect(recoverPartitionedCup(config, week, clock)).resolves.toBe(2)
   await expect(finalizePartitionedCup(config, week, clock)).resolves.toEqual([100, 200, 300])
+})
+
+it('edits a future racer under the same gate while preserving race identity and skin', async () => {
+  const { manifest } = await scheduledRewardFixture(monster)
+  const racerReward = { id: 'comet', label: 'Comet', revision: 'a'.repeat(64), avatar: { car: 'green', rarity: 'Common' } }
+  const command = { action: 'edit-racer-reward', week, revision: manifest.revision, confirmed: true, expectedRacer: null, racerReward }
+  const updated = await editScheduledCupRacer(config, command, () => now)
+  expect(updated).toMatchObject({ racerReward, revision: manifest.revision, snapshot: manifest.snapshot })
+  expect(cupExtraReward(updated)).toEqual(monster)
+  await expect(editScheduledCupRacer(config, command, () => now)).rejects.toMatchObject({ status: 409 })
+  await expect(editScheduledCupRacer(config, { ...command, expectedRacer: racerReward, racerReward: null }, () => effectiveWindow.startsAt)).rejects.toMatchObject({ status: 409 })
+  const removed = await editScheduledCupRacer(config, { ...command, expectedRacer: racerReward, racerReward: null }, () => now)
+  expect(removed.racerReward).toBeUndefined()
 })

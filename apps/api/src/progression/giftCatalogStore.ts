@@ -24,7 +24,7 @@ async function releasedCupRewards(config: ApiConfig, week: number, now: number, 
     for (const candidate of candidates) {
       if (candidate.kind === 'vehicle-skin' && candidate.id === reward?.skinId)
         sources.push({ kind: candidate.kind, id: candidate.id, release: week })
-      if (candidate.kind === 'racer-card' && week >= PODIUM_CUP_START && cardIdentity(candidate.id)?.car === snapshot.car)
+      if (!manifest.racerReward && candidate.kind === 'racer-card' && week >= PODIUM_CUP_START && cardIdentity(candidate.id)?.car === snapshot.car)
         sources.push({ kind: candidate.kind, id: candidate.id, release: week })
     }
     return sources

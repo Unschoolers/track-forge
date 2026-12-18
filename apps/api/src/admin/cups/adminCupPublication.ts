@@ -62,7 +62,9 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
         (guard.tail && window.startsAt !== guard.tail.endsAt))
       throw new HttpError(HTTP_STATUS.conflict, 'The committed calendar boundary changed. Refresh publication readiness.')
     beforeWrite()
-    const result = await initializePartitionedCupSchedule(config, snapshot, window, clock())
+    const result = draft.definition.racerReward
+      ? await initializePartitionedCupSchedule(config, snapshot, window, clock(), draft.definition.racerReward)
+      : await initializePartitionedCupSchedule(config, snapshot, window, clock())
     guard.setTail({ week: snapshot.week, endsAt: window.endsAt })
     return result
   })
@@ -76,6 +78,7 @@ export async function publishCupDraft(config: ApiConfig, draft: CupDraft, body: 
     if (!await checkDedicatedCupStorage(config)) throw new HttpError(HTTP_STATUS.conflict, 'Dedicated Cup storage has an invalid partition key.')
     return publishCertifiedPartitionedDraft(config, draft, body, clock)
   }
+  if (draft.definition.racerReward) throw new HttpError(HTTP_STATUS.conflict, 'Racer rewards require a verified Cup.')
   if (isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup publication is retired in legacy storage. Use a dedicated Cup.')
   if (snapshot.roundSettings) requireCupRoundRulesRelease(body)
   const revision = cupSnapshotRevision(snapshot)

@@ -26,7 +26,7 @@
   cursor: pointer;
 }
 
-.admin-cup-legendary-preview { width: 100%; height: 9rem; object-fit: contain; }
+.admin-cup-legendary-preview, .admin-cup-racer-preview { width: 100%; height: 9rem; object-fit: contain; }
 
 .admin-cup-view, .admin-cup-wizard, .admin-cup-wizard-step { display: grid; gap: .75rem; min-width: 0; }
 .admin-cup-studio [hidden] { display: none; }

@@ -1,3 +1,4 @@
+import { releaseRacer } from '../admin/racerStore.js'
 import type { OperationInput } from '@azure/cosmos'
 import { FIRST_PARTITIONED_CUP_START } from './cupPartitionCalendar.js'
 import { usesCupPartition } from './cupStorageLocation.js'
@@ -131,9 +132,10 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
 async function settlePartitionedPodium(config: ApiConfig, ref: { userId: string; week: number }, now: number) {
   const placement = await readPartitionedPlacement(config, ref, now)
   if (!placement) return null
-  const { configuration, frozenTimes, timeMs } = placement
+  const { configuration, frozenTimes, timeMs, racerReward } = placement
   const { entrants, faster } = frozenCupCounts(frozenTimes, timeMs)
-  const reward = placementRewardForCup({ ...configuration.snapshot, extraReward: cupExtraReward(configuration) }, faster + 1, entrants)
+  const reward = placementRewardForCup({ ...configuration.snapshot, extraReward: cupExtraReward(configuration) }, faster + 1, entrants, racerReward)
+  if (racerReward) await releaseRacer(racerReward)
   await grantPodiumProgress(config, ref.userId, configuration, reward)
   return reward.cardOutfitId
 }

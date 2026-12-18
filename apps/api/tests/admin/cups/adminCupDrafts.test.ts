@@ -1,9 +1,11 @@
+import { requirePublishedRacer } from '../../../src/admin/racerStore.js'
 import { expect, it, vi } from 'vitest'
 import { prepareCupDraft, draftSummary, saveCupDraft, deleteCupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
 import { cosmosContainer } from '../../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import type { validatePublication } from '../../../src/tracks/publicationValidation.js'
 
+vi.mock('../../../src/admin/racerStore.js', () => ({ requirePublishedRacer: vi.fn(async () => ({})) }))
 vi.mock('../../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 const now = Date.UTC(2026, 11, 6)
 const config = {} as ApiConfig
@@ -67,4 +69,15 @@ it('freezes arbitrary supported round counts and race settings while rejecting i
 
 it('rejects new Cup rounds above five laps', async () => {
   await expect(prepareCupDraft({ ...input, tracks: ['one'], roundSettings: [{ laps: 6, lighting: 'day', weather: 'clear' }] }, now, validate)).rejects.toThrow('at most five laps')
+})
+
+it('freezes only an exact published racer reference in the draft', async () => {
+  const racerReward = { id: 'comet', label: 'Comet', revision: 'a'.repeat(64), avatar: { car: 'green', rarity: 'Common' } }
+  const draft = await prepareCupDraft({ ...input, racerReward }, now, validate)
+  expect(requirePublishedRacer).toHaveBeenCalledWith(racerReward)
+  expect(draftSummary(draft).definition.racerReward).toEqual(racerReward)
+  expect(draft.id).not.toBe((await prepareCupDraft(input, now, validate)).id)
+  await expect(prepareCupDraft({ ...input, racerReward: { ...racerReward, revision: 'bad' } }, now, validate)).rejects.toMatchObject({ status: 400 })
+  vi.mocked(requirePublishedRacer).mockRejectedValueOnce(new Error('not published'))
+  await expect(prepareCupDraft({ ...input, racerReward }, now, validate)).rejects.toThrow('not published')
 })

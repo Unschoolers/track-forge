@@ -159,3 +159,14 @@ it("keeps the profile independent of home selection and validates ownership", ()
   expect(() => equipProfileAvatar(changed, { avatarId: "red:s1-legendary" })).toThrow();
   expect(() => equipProfileAvatar(changed, {})).toThrow();
 });
+
+it('requires a custom racer card reveal before equipping its stable outfit', () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'portrait', revision: 'b'.repeat(64) } }
+  const card = { week: 100, car: 'red' as const, rank: 1, entrants: 10, revealed: false, racerReward }
+  const player = grantRacerCard(createProgress('player', Date.now()), card)
+  expect(player.ownedOutfits).toContain('blue:racer-nova-l')
+  expect(() => equipProfileAvatar(player, { avatarId: 'racer:nova' })).toThrow()
+  expect(() => equipOutfit(player, { car: 'blue', outfitId: 'blue:racer-nova-l' })).toThrow()
+  const revealed = acknowledgeRacerCard(player, { week: 100 })
+  expect(equipProfileAvatar(revealed, { avatarId: 'racer:nova' }).profileAvatarId).toBe('racer:nova')
+})

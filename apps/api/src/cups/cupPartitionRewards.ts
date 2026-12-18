@@ -1,3 +1,4 @@
+import { decodeStoredCupManifest, type CupManifest } from './cupManifestRecord.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -44,7 +45,11 @@ export async function readPartitionedPlacement(config: ApiConfig, ref: OrderedAt
   if (!score || score.kind === UNRANKED_CUP_RETIREMENT || score.erased) return null
   if (!intent) throw new Error('Missing Cup completion entitlement.')
   const timeMs = placementTime(score, address, ref, selection)
-  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes }
+  const stored = await repository.read<CupManifest>('manifest', gate.sessionToken)
+  if (!stored) throw new Error('Missing Cup reward selection.')
+  const manifest = decodeStoredCupManifest({ ...stored.document, _etag: stored.etag }, ref.week)
+  if (manifest.revision !== selection.revision) throw new Error('Cup reward selection changed.')
+  return { configuration: selection, timeMs, frozenTimes: finalization.frozenTimes, racerReward: manifest.racerReward }
 }
 
 function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAttemptRef,

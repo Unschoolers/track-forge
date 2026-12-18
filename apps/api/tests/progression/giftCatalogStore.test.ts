@@ -59,3 +59,10 @@ it('derives avatar previews from ended server definitions and defaults legacy ra
     preview: { label: 'Legacy event', rarity: 'Common' } })
   expect(page.released.some(source => source.id === 'red:future')).toBe(false)
 })
+
+it('does not list legacy card release evidence for a custom racer Cup', async () => {
+  const racerReward = { id: 'nova', revision: 'a'.repeat(64), label: 'Nova', avatar: { id: 'portrait', revision: 'b'.repeat(64) } }
+  vi.mocked(requireReleasedGiftCup).mockResolvedValue({ ...historicalCupManifest(first), _etag: 'manifest', racerReward })
+  const page = await readGiftCatalog(config, now, first)
+  expect(page.released.some(source => source.kind === 'racer-card')).toBe(false)
+})

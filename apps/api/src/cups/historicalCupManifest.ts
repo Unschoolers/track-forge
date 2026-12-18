@@ -1,3 +1,4 @@
+import type { RacerRef } from '../../../../src/domain/contentStudio/racers.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { digest } from '../tracks/trackBackup.js'
 import type { CupReward } from '../../../../src/domain/race/weeklyEvents.js'
@@ -15,6 +16,7 @@ export interface HistoricalCupManifest {
   readonly snapshot: CupSnapshot
   readonly displayTitle?: string
   readonly rewardOverride?: CupReward | null
+  readonly racerReward?: RacerRef
   readonly ttl: -1
 }
 

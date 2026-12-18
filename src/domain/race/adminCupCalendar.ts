@@ -1,9 +1,11 @@
+import { decodeRacerRef, type RacerRef } from '../contentStudio/racers.js'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from './cupPublicationPolicy.js'
 import { decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from './weeklyCupConfiguration.js'
 
 export const ADMIN_CUP_CALENDAR_WEEKS = 8
 export type AdminCupAdmission = 'legacy' | 'automatic' | 'unpublished' | 'open' | 'locked' | 'closed'
 export interface AdminCupCalendarSlot {
+  readonly racerReward?: RacerRef
   readonly configuration: WeeklyCupConfiguration
   readonly admission: AdminCupAdmission
   readonly cancelAvailable?: boolean
@@ -45,7 +47,9 @@ function decodeSlot(value: unknown): AdminCupCalendarSlot | undefined {
   if (!actions) return undefined
   const verification = decodeVerification(value.verification)
   if (value.verification !== undefined && !verification) return undefined
-  return { configuration, admission, ...(verification ? { verification } : {}), ...actions }
+  let racerReward: RacerRef | undefined
+  try { racerReward = value.racerReward === undefined ? undefined : decodeRacerRef(value.racerReward) } catch { return undefined }
+  return { configuration, admission, ...(racerReward ? { racerReward } : {}), ...(verification ? { verification } : {}), ...actions }
 }
 export function decodeAdminCupCalendar(value: unknown): AdminCupCalendar | undefined {
   if (!object(value) || typeof value.currentWeek !== 'number' || !Array.isArray(value.slots) ||

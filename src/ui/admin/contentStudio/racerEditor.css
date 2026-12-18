@@ -1,0 +1,12 @@
+.racer-editor { display: grid; gap: .65rem; max-width: 48rem; margin: auto; }
+.racer-editor__identity { display: flex; align-items: center; gap: .75rem; }
+.racer-editor__identity label, .racer-editor__artwork label { display: grid; gap: .3rem; flex: 1; min-width: 0; }
+.racer-editor__portrait { width: 3.5rem; height: 3.5rem; object-fit: cover; border-radius: 50%; }
+.racer-editor__preview { min-height: 12rem; display: grid; place-items: center; }
+.racer-editor__tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; }
+.racer-editor__tabs button { min-width: 0; padding: .45rem .1rem; font-size: .7rem; overflow-wrap: normal; word-break: normal; }
+.racer-editor__tabs button[aria-selected="true"] { outline: 2px solid currentColor; }
+.racer-editor__tabs small { display: block; opacity: .75; }
+.racer-editor__detail { margin: 0; }
+.racer-editor__artwork, .racer-editor__actions { display: grid; gap: .5rem; }
+@media (min-width: 40rem) { .racer-editor__actions { grid-template-columns: 1fr 1fr; } }
