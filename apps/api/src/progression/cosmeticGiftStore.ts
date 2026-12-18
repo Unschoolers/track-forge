@@ -10,18 +10,9 @@ import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { readProgress } from './repository.js'
 import type { PlayerProgress } from './progress.js'
+import type { GiftReceipt } from './giftReceipt.js'
 
 const MAX_ATTEMPTS = 5
-
-export interface GiftReceipt {
-  readonly id: string
-  readonly userId: string
-  readonly key: string
-  readonly issuedAt: number
-  readonly expiresAt: number
-  readonly status: 'issued' | 'claimed' | 'already-owned'
-  readonly claimedAt?: number
-}
 
 type StoredGift<T extends GiftReceipt> = T & { readonly _etag: string }
 type GiftRequest = { readonly key: string }
