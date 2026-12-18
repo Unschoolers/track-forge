@@ -1,15 +1,20 @@
 import { isWeeklyCupId, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { type VehicleSkinId, VEHICLE_SKIN_FEATURES } from '../../../../src/domain/progression/vehicleSkins.js'
+import type { SeasonalFeature } from '../../../../src/domain/progression/seasonalFeature.js'
 import { readCupManifest } from '../cups/weeklyCupManifestStore.js'
 import { readCupLifecycle } from '../cups/cupLifecycleStore.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 
+function allowsGift(feature: SeasonalFeature<'vehicle-skin'>): boolean {
+  return feature.gifting !== 'not-giftable'
+}
+
 /** Only selected, finished Cup history can release a skin; bundled art is not evidence. */
 export async function requireVehicleGiftRelease(config: ApiConfig, skin: VehicleSkinId, week: number, now: number): Promise<string> {
-  if (!isWeeklyCupId(week) || VEHICLE_SKIN_FEATURES[skin].gifting === 'not-giftable')
+  if (!isWeeklyCupId(week) || !allowsGift(VEHICLE_SKIN_FEATURES[skin]))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid vehicle gift release.')
   const manifest = await readCupManifest(config, week)
   if (!manifest || manifest.snapshot.extraReward?.skinId !== skin)
