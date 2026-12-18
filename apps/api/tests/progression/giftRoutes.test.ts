@@ -120,3 +120,12 @@ it('rejects unsupported methods', async () => {
   expect((await giftHandler(request('DELETE'), context)).status).toBe(405)
   expect(mocks.claim).not.toHaveBeenCalled()
 })
+
+it('never substitutes a client identity for the authenticated recipient', async () => {
+  mocks.user.mockResolvedValueOnce('456')
+  mocks.claim.mockRejectedValueOnce(new HttpError(404, 'Gift not found.'))
+  const post = request('POST', 'v=1', JSON.stringify({ key }))
+  expect((await giftHandler(post, context)).status).toBe(404)
+  expect(mocks.claim).toHaveBeenCalledWith(config, '456', key, expect.any(Number))
+  expect(mocks.project).not.toHaveBeenCalled()
+})
