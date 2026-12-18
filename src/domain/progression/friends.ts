@@ -30,15 +30,18 @@ export function decodeFriendRequest(value: unknown): FriendRequestEvent | null {
   return object(value) && value.kind === 'friend-request' && name(value.sender) && relationshipId(value.relationshipId)
     ? { kind: 'friend-request', sender: value.sender, relationshipId: value.relationshipId } : null
 }
+function validFriendPicture(value: Record<string, unknown>, state: FriendState, picture: FriendAvatar | undefined): boolean {
+  if (value.avatar !== undefined && value.starterAvatar !== undefined) return false
+  if ((value.avatar !== undefined || value.starterAvatar !== undefined) && (!picture || state !== 'accepted')) return false
+  return value.starterAvatar === undefined || Boolean(picture && 'starterId' in picture)
+}
 export function decodeFriend(value: unknown): Friend | null {
   if (!object(value) || !relationshipId(value.id) || !name(value.name)) return null
   const state = value.state
   if (state !== 'accepted' && state !== 'incoming' && state !== 'outgoing') return null
   const picture = decodeProfileAvatar(value.starterAvatar ?? value.avatar)
   const day = value.lastActiveDay
-  if ((value.avatar !== undefined && value.starterAvatar !== undefined) ||
-      ((value.avatar !== undefined || value.starterAvatar !== undefined) && (!picture || state !== 'accepted'))) return null
-  if (value.starterAvatar !== undefined && (!picture || !('starterId' in picture))) return null
+  if (!validFriendPicture(value, state, picture)) return null
   if (day !== undefined && (state !== 'accepted' || typeof day !== 'number' || !Number.isSafeInteger(day) || day < 0)) return null
   return { id: value.id, name: value.name, state, ...(picture ? { avatar: picture } : {}), ...(typeof day === 'number' ? { lastActiveDay: day } : {}) }
 }

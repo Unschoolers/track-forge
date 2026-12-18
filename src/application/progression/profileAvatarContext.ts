@@ -3,7 +3,7 @@ import { isStarterAvatarId, selectedProfileAvatarId } from '@/domain/progression
 
 /** A local starter is a pending preference until the first unset account can adopt it.
  * Existing cloud identity (including an explicit initial or legacy card) wins. */
-export function profileAvatarContext(state: Pick<AppSnapshot, 'quests' | 'preferences'> & { readonly profileAvatarAccount?: string }) {
+export function profileAvatarContext(state: Pick<AppSnapshot, 'quests' | 'preferences' | 'profileAvatarAccount'>) {
   const progress = state.quests
   const local = state.preferences.profileAvatarId
   const owner = state.profileAvatarAccount

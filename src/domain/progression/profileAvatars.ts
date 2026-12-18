@@ -15,6 +15,11 @@ export function decodeProfileAvatar(value: unknown): ProfileAvatar | undefined {
   if (isCarId(item.car) && RACER_CARD_RARITIES.some(rarity => rarity === item.rarity)) return { car: item.car, rarity: item.rarity as RacerCardRarity }
   return undefined
 }
+function visibleCollectible(progress: Progress | null | undefined, id: string, car: CarId, reward: AvatarReward | undefined): boolean {
+  const cards = progress?.racerCards?.filter(card => awardOutfit(card) === id) ?? []
+  return !cards.length || cards.some(card => card.revealed) || Boolean(reward) ||
+    (id === legendaryOutfit(car) && Boolean(progress?.ownedOutfits?.includes(podiumOutfit(car))))
+}
 export function profileAvatarOptions(progress: Progress | null | undefined): readonly { id: string; label: string; portrait: ProfileAvatar }[] {
   const options: { id: string; label: string; portrait: ProfileAvatar }[] = STARTER_AVATARS.map(({ id, label }) => ({ id, label, portrait: { starterId: id, rarity: 'Common' } }))
   const seen = new Set(options.map(option => option.id))
@@ -22,8 +27,7 @@ export function profileAvatarOptions(progress: Progress | null | undefined): rea
     const id = canonicalOutfit(owned), car = outfitCar(id)
     if (!car || seen.has(id)) continue
     const reward = progress?.avatarRewards?.find(value => value.outfitId === id)
-    const cards = progress?.racerCards?.filter(card => awardOutfit(card) === id) ?? []
-    if (cards.length && !cards.some(card => card.revealed) && !reward && !(id === legendaryOutfit(car) && progress?.ownedOutfits?.includes(podiumOutfit(car)))) continue
+    if (!visibleCollectible(progress, id, car, reward)) continue
     const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === id) ?? reward?.rarity
     if (!rarity) continue
     seen.add(id)
