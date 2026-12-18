@@ -81,6 +81,9 @@ export class DomUiHost implements UiHost {
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
   private readonly updates: UpdateGate
   private previousOverlayType: AppSnapshot['overlay']['type'] = 'none'
+  private inboxAccount: string | undefined
+  private inboxEpoch: number | undefined
+  private inboxAllowed: boolean | undefined
   private garageAccount: string | undefined
   private garageEpoch: number | undefined
   private marketAccount: string | undefined
@@ -371,9 +374,19 @@ export class DomUiHost implements UiHost {
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
-    if (this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
+    if (this.canReuseInbox(previous, state) || this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.refreshExistingGarage(previous, state)) return true
     return this.refreshExistingRaceSetup(previous, state)
+  }
+
+  private canReuseInbox(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    const cloud = this.runtime.cloudProgress
+    const account = cloud?.snapshot()
+    return Boolean(previous?.mode === 'home' && state.mode === 'home' &&
+      previous.overlay.type === 'inbox' && state.overlay.type === 'inbox' &&
+      previous.preferences.graphicsQuality === state.preferences.graphicsQuality &&
+      this.inboxAccount === account?.userId && this.inboxEpoch === cloud?.accountEpoch?.() &&
+      this.inboxAllowed === account?.inboxAllowed && this.root.querySelector('.inbox-modal'))
   }
 
   private canReuseMarket(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
@@ -565,8 +578,12 @@ export class DomUiHost implements UiHost {
 
   private renderInboxOverlay(close: () => void): HTMLElement {
     const cloud = this.runtime.cloudProgress
-    const owner = cloud?.snapshot()?.userId
+    const account = cloud?.snapshot()
+    const owner = account?.userId
     const epoch = cloud?.accountEpoch?.()
+    this.inboxAccount = owner
+    this.inboxEpoch = epoch
+    this.inboxAllowed = account?.inboxAllowed
     if (!cloud?.inbox || !cloud.markInboxRead || !owner) {
       const frame = createModalFrame('Inbox', 'Connect your account to see messages.', close)
       return frame.overlay
@@ -578,7 +595,7 @@ export class DomUiHost implements UiHost {
     const importChallenge = this.controller.importInboxChallenge?.bind(this.controller)
     const current = () => this.mounted && this.controller.snapshot().mode === 'home' &&
       this.controller.snapshot().overlay.type === 'inbox' &&
-      cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
+      cloud.snapshot()?.userId === owner && cloud.snapshot()?.inboxAllowed === account?.inboxAllowed && cloud.accountEpoch?.() === epoch
     const modal = createInboxModal({
       list, read, current,
       ...(cloud.gifts && claimGift ? { typedGifts: { list: cloud.gifts.bind(cloud), claim: async (key, signal) => {
