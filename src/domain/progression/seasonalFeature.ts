@@ -1,3 +1,4 @@
+import type { GiftingPolicy } from './gifting.js'
 import type { CarId } from '../carId.js'
 import type { WeeklyEventDefinition } from '../race/weeklyEventDefinition.js'
 import type { QuestKind } from './questKinds.js'
@@ -36,7 +37,7 @@ interface SeasonalFeatureTypes {
 }
 export type SeasonalFeatureKind = keyof SeasonalFeatureTypes
 export type SeasonalFeature<K extends SeasonalFeatureKind = SeasonalFeatureKind> = {
-  [P in K]: Readonly<{ kind: P; id: string }> & Readonly<SeasonalFeatureTypes[P]>
+  [P in K]: Readonly<{ kind: P; id: string; gifting: GiftingPolicy }> & Readonly<SeasonalFeatureTypes[P]>
 }[K]
 
 /** Exhaustive ports: adding a kind requires a corresponding adapter, not a default branch. */
