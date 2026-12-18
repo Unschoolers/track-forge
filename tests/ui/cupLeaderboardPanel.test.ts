@@ -240,6 +240,75 @@ describe('Weekly Cup hero rank', () => {
   })
 })
 
+describe('Weekly Cup hero podium', () => {
+  const week = Date.UTC(2026, 10, 30) / 86400000
+  function hero() {
+    const modal = document.createElement('div')
+    modal.innerHTML = `<div class="cup-event-overview" data-week="${week}"><strong class="cup-featured-rank">—</strong><small class="cup-featured-rank-label">World rank</small><div data-cup-hero-podium></div></div>`
+    return modal
+  }
+  const racer = (name: string, timeMs: number) => ({ name, timeMs, car: 'blue' as const, points: 30, mine: false })
+
+  it('uses one board read for the first three ranked racers and preserves portrait and rank', async () => {
+    const modal = hero()
+    const first = { ...racer('Fast', 60000), avatar: { car: 'red' as const, rarity: 'Legendary' as const } }
+    const cupLeaderboard = vi.fn(async () => ({ ranking: CUP_RANKING,
+      entries: [first, racer('Second', 70000), racer('Third', 90000), racer('Fourth', 95000)],
+      personalBest: null }))
+    const cupRank = vi.fn()
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard, cupRank } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    try {
+      expect(modal.textContent).toContain('Loading standings')
+      await vi.waitFor(() => expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(3))
+      expect([...modal.querySelectorAll('.cup-hero-podium-name')].map(node => node.textContent)).toEqual(['Fast', 'Second', 'Third'])
+      expect([...modal.querySelectorAll<HTMLElement>('.cup-hero-podium-row')].map(node => node.dataset.podium)).toEqual(['gold', 'silver', 'bronze'])
+      expect(modal.querySelector('.cup-hero-podium-row img')?.getAttribute('src')).toBe(racerPortrait('red', 'Legendary'))
+      expect(cupLeaderboard).toHaveBeenCalledExactlyOnceWith('weekly-v2', 'normal', expect.any(AbortSignal), week)
+      expect(cupRank).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
+  it('retains separate accounts with the same display name and tied times', async () => {
+    const modal = hero()
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({
+      ranking: CUP_RANKING, entries: [racer('Racer', 60000), racer('Racer', 60000), racer('Third', 70000)], personalBest: null,
+    })) } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    try {
+      await vi.waitFor(() => expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(3))
+      expect([...modal.querySelectorAll('.cup-hero-podium-rank')].map(node => node.textContent)).toEqual(['#1', '#1', '#3'])
+    } finally { cleanup() }
+  })
+
+  it.each([
+    { result: { ranking: CUP_RANKING, entries: [], personalBest: null }, message: 'No published results yet.' },
+    { result: { entries: [racer('Old', 60000)], personalBest: null }, message: 'Standings unavailable.' },
+  ])('handles empty or unsupported standings', async ({ result, message }) => {
+    const modal = hero()
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => result) } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    try {
+      await vi.waitFor(() => expect(modal.textContent).toContain(message))
+      expect(modal.querySelectorAll('.cup-hero-podium-row')).toHaveLength(0)
+    } finally { cleanup() }
+  })
+
+  it('shows cached rank immediately and ignores results after cleanup', async () => {
+    const modal = hero()
+    let finish: (value: unknown) => void = () => {}
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(() => new Promise(resolve => { finish = resolve })) } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud, { week, status: 'ready',
+      configuration: { schemaVersion: 1, source: 'published', revision: 'a'.repeat(64), snapshot: weeklyCup(week) },
+      courses: [], rank: 2 })
+    expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe('#2')
+    cleanup()
+    finish({ ranking: CUP_RANKING, entries: [racer('Late', 60000)], personalBest: null })
+    await Promise.resolve()
+    expect(modal.querySelector('.cup-hero-podium-row')).toBeNull()
+  })
+})
+
 it('opens the Cup report controls and reloads after a server-side block', async () => {
   const target = { entryId: 'a'.repeat(64), revision: 'b'.repeat(64) }
   const row = { name: 'Public Racer', car: 'red' as const, points: 30, timeMs: 80000, mine: false, moderation: target }

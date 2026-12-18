@@ -310,8 +310,22 @@ function appendFeaturedCup(context: CupModalContext): void {
     const enter = element('span', 'cup-featured-enter', 'Enter Cup')
     enter.append(element('span', 'cup-chevron', '›'))
     featured.append(copy, art, rank, enter)
-    frame.body.append(featured)
+    const spotlight = createUiSurface('section', 'cup-hub-featured', 'artwork')
+    spotlight.dataset.featuredCar = weekly.car
+    spotlight.append(featured, createHeroPodium())
+    frame.body.append(spotlight)
   }
+}
+
+function createHeroPodium(): HTMLElement {
+  const section = createUiSurface('section', 'cup-hero-podium-section', 'dense')
+  const heading = element('h3', 'cup-hero-podium-heading', 'Current leaders')
+  const podium = createUiSurface('div', 'cup-hero-podium', 'dense')
+  podium.dataset.cupHeroPodium = ''
+  podium.setAttribute('aria-live', 'polite')
+  podium.append(element('p', 'cup-hero-podium-status', 'Loading standings…'))
+  section.append(heading, podium)
+  return section
 }
 
 function appendCupDestinations(context: CupModalContext): HTMLElement {
@@ -322,18 +336,20 @@ function appendCupDestinations(context: CupModalContext): HTMLElement {
   appendFeaturedCup(context)
   appendRecentSettlement(context)
   if (pending) frame.body.append(destination('completed', `${pending} pending publication${pending === 1 ? '' : 's'}`))
-  frame.body.append(element('h3', 'cup-lineup-heading', 'Championship modes'))
+  const secondary = createUiSurface('section', 'cup-secondary-modes', 'dense')
+  secondary.append(element('h3', 'cup-lineup-heading', 'Championship modes'))
   const choices = element('div', 'cup-destination-list cup-mode-grid')
   choices.append(destination('classic', `${DEFAULT_CUP_TRACK_IDS.length} races · Mixed circuits`, DEFAULT_CUP_TRACK_IDS),
     destination('curated', `${CURATED_CUP_TRACK_IDS.length} races · Technical challenge`, CURATED_CUP_TRACK_IDS),
     destination('custom', `${customLineup.length} tracks · Build your own`))
   if (actions.hostNearby) choices.append(destination('nearby', 'Race with friends'))
-  frame.body.append(choices)
+  secondary.append(choices)
   const links = element('div', 'cup-destination-list cup-utility-list')
   links.append(destination('leaderboard', 'Global standings'))
   if (completed && !pending) links.append(destination('completed', state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally'))
-  frame.body.append(links)
-  if (state.cupProgress?.bestPlacement) frame.body.append(element('p', 'cup-format-note', `Best local placement: ${state.cupProgress.bestPlacement}`))
+  secondary.append(links)
+  if (state.cupProgress?.bestPlacement) secondary.append(element('p', 'cup-format-note', `Best local placement: ${state.cupProgress.bestPlacement}`))
+  frame.body.append(secondary)
   return frame.overlay
 }
 
