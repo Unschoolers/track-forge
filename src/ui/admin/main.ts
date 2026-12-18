@@ -19,7 +19,8 @@ import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
-import { cupSpotlight, overviewMetrics, overviewTools, reportShortcut } from './overviewPanel'
+import { createLiveOverview } from './liveOverview'
+import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -80,6 +81,10 @@ function openDestination(id: string) {
   if (destination) void switchTab(destination.id)
 }
 const navigation = createAdminNavigation(destinations, openDestination)
+const live = createLiveOverview(navigation.element, request, (id, week) => {
+  if (id === 'cups') void openCupStudio('schedule', week)
+  else openDestination(id)
+})
 const account = element('details', 'admin-account')
 const accountLabel = element('summary', 'admin-account-label', 'Account')
 refresh.replaceChildren(adminIcon('refresh'), element('span', '', 'Refresh'))
@@ -154,8 +159,7 @@ function renderModerationSummary(): void {
   if (tab !== 'moderation') return
   const stats = element('div', 'admin-stats')
   stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
-  const response = overviewMetrics(Date.now(), queueMs)[0]
-  if (response) stats.append(adminMetric(response.label, response.value))
+  stats.append(adminMetric('Report queue response', queueResponse(queueMs)))
   summary.append(stats)
 }
 
@@ -196,10 +200,9 @@ function overviewView(): HTMLElement {
   if (overviewPanel) return overviewPanel
   overviewLoadedAt = Date.now()
   overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
-  const cup = cupSpotlight(overviewMetrics(overviewLoadedAt, queueMs), () => openDestination('cups'))
-  if (cup) overviewPanel.append(cup)
+  overviewPanel.append(live.notices, live.banner)
   const activity = element('details', 'admin-home-activity')
-  activity.append(element('summary', '', 'Activity, health & recent updates'),
+  activity.append(element('summary', '', 'Activity, health & recent updates'), live.monitoring,
     overviewInsights((route, body) => request(body, route), openDestination))
   overviewPanel.append(overviewTools(openDestination), activity)
   return overviewPanel
@@ -218,6 +221,7 @@ function resetDashboard(message: string): void {
   navigationCoordinator.invalidate()
   authenticated = false
   queue = undefined
+  live.reset()
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
@@ -301,6 +305,13 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
   }
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
+async function openCupStudio(view: 'schedule' | 'create' | 'drafts', week?: number) {
+  const selected = switchTab('cups')
+  cupPanel?.showView(view)
+  await selected
+  if (tab === 'cups' && week !== undefined) cupPanel?.revealWeek(week)
+}
+
 async function switchTab(next: typeof tab): Promise<void> {
   if (authBusy || !authenticated) return
   if (next === tab) { layout.content.scrollTop = 0; return }
@@ -313,7 +324,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
-    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', () => request(undefined, 'cup-calendar'), body => request(body, 'cup-advance'), body => request(body, 'operations/cup-verification'))
+    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', live.readCalendar, body => request(body, 'cup-advance'), body => request(body, 'operations/cup-verification'))
   }
   if (tab === 'announcements' && !announcementPanel) {
     const session = epoch
@@ -336,8 +347,12 @@ function refreshTab(explicitRefresh = false): Promise<void> {
   }
   if (tab === 'cups') return cupPanel?.refresh() ?? Promise.resolve()
   if (tab === 'announcements') return announcementPanel?.refresh() ?? Promise.resolve()
+  if (tab === 'overview') return refreshHome(explicitRefresh)
   if (tab !== 'lab') return loadQueue()
   return refreshLab(explicitRefresh)
+}
+async function refreshHome(explicit = false) {
+  await Promise.all([loadQueue(), live.refresh(explicit)])
 }
 function refreshLab(explicitRefresh: boolean) {
   if (shouldLoadFeatureLab(Boolean(seasonalEvents), explicitRefresh)) return loadLab()
@@ -374,6 +389,7 @@ async function loadQueue(): Promise<void> {
     if (session !== epoch || !navigationCoordinator.isCurrent(destination, ticket)) return
     queueMs = performance.now() - started
     queue = next
+    live.setReports(next.needsReview)
     status.textContent = decisionFeedback.current || rememberWarning || `Updated ${new Date().toLocaleTimeString()}`
     render()
   } catch (error) { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) status.textContent = decisionFeedback.queueRefreshFailure(error instanceof Error ? error.message : 'Request failed.') }
@@ -461,6 +477,7 @@ async function startDashboard(): Promise<void> {
   authenticated = true
   busy = false
   queue = undefined
+  live.reset()
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
@@ -471,7 +488,7 @@ async function startDashboard(): Promise<void> {
   overviewPanel = undefined
   authBusy = false
   render()
-  await loadQueue()
+  await refreshHome()
 }
 async function enroll(credential: string): Promise<void> {
   if (!sessionClient || authBusy || authenticated) return

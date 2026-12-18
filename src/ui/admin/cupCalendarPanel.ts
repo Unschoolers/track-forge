@@ -9,6 +9,7 @@ import { CAR_SPECS } from '@/domain/config'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { adminStatus } from './adminComponents'
+import { adminTime } from './adminTime'
 import './cupCalendar.css'
 
 const labels = {
@@ -51,6 +52,7 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   const { configuration, admission } = slot
   const cup = configuration.snapshot
   const card = element('details', 'admin-calendar-slot')
+  card.dataset.week = String(cup.week)
   card.open = active
   card.dataset.featuredCar = cup.car
   card.dataset.current = String(active)
@@ -61,9 +63,12 @@ function slotCard(slot: AdminCupCalendarSlot, active: boolean, duplicate: boolea
   heading.append(element('span', 'admin-kicker', active ? 'CURRENT CUP' : calendarDate.format(window.startsAt)),
     element('strong', '', cupDisplayTitle(configuration)), car,
     adminStatus(active && admission === 'open' ? 'Active · editable' : labels[admission], admission === 'locked' ? 'attention' : active ? 'healthy' : 'neutral'))
-  const dates = element('p', 'admin-calendar-dates')
-  dates.append(element('span', '', `Starts ${dateLabel(window.startsAt)}`),
-    element('span', '', `Ends ${dateLabel(window.endsAt)}`))
+  const dates = element('div', 'admin-calendar-dates')
+  const start = element('div', 'admin-calendar-date')
+  const end = element('div', 'admin-calendar-date')
+  start.append(element('span', 'admin-kicker', 'Starts'), adminTime(window.startsAt))
+  end.append(element('span', 'admin-kicker', 'Ends'), adminTime(window.endsAt))
+  dates.append(start, end)
   if (duplicate) heading.append(element('span', 'admin-calendar-warning', 'Same featured car as the previous week.'))
   card.append(heading,
     dates,
@@ -151,7 +156,8 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   const setup = element('div', 'admin-calendar-operation-list')
   operations.append(element('summary', '', 'Live schedule controls'), setup)
   operations.hidden = true
-  panel.append(element('h2', '', 'Next 8 Cups · UTC'), element('p', 'admin-muted', 'Private drafts won’t change the live schedule.'), status, grid, operations)
+  panel.append(element('h2', '', 'Next 8 Cups'), element('p', 'admin-muted', 'Private drafts won’t change the live schedule.'), status, grid, operations)
+  const weeks = calendarDisclosure(grid)
   let generation = 0
   async function completed(message: string) {
     await refresh()
@@ -173,6 +179,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
   }
   async function refresh() {
     const token = ++generation
+    weeks.save()
     grid.replaceChildren()
     setup.replaceChildren()
     operations.hidden = true
@@ -193,6 +200,7 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
         return card
       })
       grid.replaceChildren(...cards)
+      weeks.restore()
       renderScheduleActions(calendar)
       operations.hidden = !setup.childElementCount
       status.textContent = calendar.releasePolicy ? 'Custom Cup publication requires verified practice.' :
@@ -201,5 +209,27 @@ export function createCupCalendarPanel(request: () => Promise<unknown>, current:
       if (current() && token === generation) status.textContent = error instanceof Error ? error.message : 'Calendar unavailable.'
     }
   }
-  return { element: panel, refresh }
+  return { element: panel, refresh, revealWeek: weeks.reveal }
+}
+
+function calendarDisclosure(grid: HTMLElement) {
+  const expanded = new Map<string, boolean>()
+  const cards = () => grid.querySelectorAll<HTMLDetailsElement>('.admin-calendar-slot')
+  return {
+    save() {
+      if (!grid.childElementCount) return
+      expanded.clear()
+      for (const card of cards()) expanded.set(String(card.dataset.week), card.open)
+    },
+    restore() {
+      for (const card of cards()) card.open = expanded.get(String(card.dataset.week)) ?? card.open
+    },
+    reveal(week: number) {
+      const card = Array.from(cards()).find(item => item.dataset.week === String(week))
+      if (!card || card.closest('[hidden]')) return
+      card.open = true
+      card.querySelector('summary')?.focus({ preventScroll: true })
+      card.scrollIntoView({ block: 'nearest' })
+    },
+  }
 }

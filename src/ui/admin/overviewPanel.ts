@@ -1,8 +1,5 @@
 import { adminIcon } from './adminIcons'
 import { adminStatus } from './adminComponents'
-import { cupArtwork } from './cupArtwork'
-import { isCarId } from '@/domain/carId'
-import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, createUiSurface, element } from '@/ui/dom'
 
 export interface AdminOverviewDestination {
@@ -42,35 +39,8 @@ export function createAdminOverviewPanel(
   return panel
 }
 
-/** Reuse the actual moderation request so opening Overview adds no telemetry queries. */
-export function overviewMetrics(now: number, queueMs: number | undefined) {
-  const metrics: { label: string; value: string; endsAt?: number; now?: number }[] = [{ label: 'Report queue response', value: queueMs === undefined ? '—' : `${Math.round(queueMs)} ms` }]
-  const week = weeklyCupId(now)
-  if (isWeeklyCupId(week)) {
-    const cup = weeklyCup(week)
-    metrics.push({ label: cup.title, value: cup.car, endsAt: cup.endsAt, now })
-    const next = weeklyCupId(cup.endsAt)
-    if (isWeeklyCupId(next)) {
-      const upcoming = weeklyCup(next)
-      metrics.push({ label: `${upcoming.title} · ${new Date(cup.endsAt).toISOString().slice(0, 10)} UTC`, value: upcoming.car })
-    }
-  }
-  return metrics
-}
-
-export function cupSpotlight(metrics: ReturnType<typeof overviewMetrics>, open: () => void) {
-  const [, current, next] = metrics
-  if (!current || !isCarId(current.value)) return
-  const copy = element('div')
-  const hours = Math.ceil(((current.endsAt ?? 0) - (current.now ?? 0)) / 3_600_000)
-  const remaining = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`
-  copy.append(element('p', 'admin-kicker', `THIS WEEK · ${remaining} left`),
-    element('h2', '', current.label),
-    element('p', 'admin-car', `${current.value} · Featured car`),
-    button('Cup Studio', 'admin-overview-cups', open, 'tf-menu-action tf-menu-action--primary'))
-  const panel = cupArtwork(current.value, copy)
-  if (next) panel.append(element('p', 'admin-upcoming', `Up next · ${next.label} · ${next.value.charAt(0).toUpperCase()}${next.value.slice(1)}`))
-  return panel
+export function queueResponse(queueMs: number | undefined) {
+  return queueMs === undefined ? '—' : `${Math.round(queueMs)} ms`
 }
 
 function shortcut(id: string, label: string, open: (id: string) => void) {

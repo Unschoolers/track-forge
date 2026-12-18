@@ -1,0 +1,23 @@
+.admin-attention { display: grid; gap: .5rem; }
+.admin-attention[hidden] { display: none; }
+.admin-attention h2 { margin: 0; font-size: 1.1rem; }
+.admin-attention-action { display: grid; justify-items: start; text-align: left; gap: .15rem; }
+.admin-attention-action small { color: var(--tf-muted); font-weight: 450; }
+.admin-attention-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: #ff925c;
+  color: #19100b;
+  font-size: .7rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.admin-nav-link, .admin-nav-more { position: relative; }
+.admin-nav-link .admin-attention-badge, .admin-nav-more .admin-attention-badge {
+  position: absolute;
+  top: .15rem;
+  right: .15rem;
+}

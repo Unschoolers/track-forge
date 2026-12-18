@@ -143,6 +143,16 @@ function summarizeFeed(data: ReturnType<typeof decodeFeed>, window: Window): Inc
   return { status: 'available', windowLabel, groups: data.totalGroups, estimated, truncated: data.truncated }
 }
 
+/** Summarize the returned page of degraded observations for Home. */
+export function decodeHomeIncidents(value: unknown) {
+  const data = decodeFeed(value, '24h')
+  if (data.status === 'unavailable') return { status: 'unavailable' as const }
+  const degraded = data.groups.filter(group => group.classification === 'degraded')
+  return { status: 'available' as const, windowLabel: '24 hours', groups: degraded.length,
+    rewardReconciliationGroups: degraded.filter(group => group.operation === 'Reward reconciliation').length,
+    truncated: data.truncated || Boolean(data.nextCursor) }
+}
+
 function filterSelect(label: string, entries: readonly (readonly [string, string])[]) {
   const root = element('label', 'admin-incident-filter', label)
   const select = element('select', 'admin-announcement-input')

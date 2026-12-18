@@ -1,0 +1,20 @@
+.admin-home-cup-banner { min-width: 0; overflow: hidden; border-radius: 18px; }
+.admin-banner-copy { display: grid; justify-items: start; gap: .35rem; }
+.admin-banner-copy :is(h2, p) { margin: 0; }
+.admin-banner-copy .tf-menu-action { margin-top: .4rem; }
+.admin-banner-info { padding: .6rem 1rem; }
+.admin-banner-state { font-size: .85rem; font-weight: 700; }
+.admin-banner-details > summary { min-height: 44px; cursor: pointer; padding-block: .6rem; }
+.admin-banner-routes { display: grid; gap: .5rem; margin: .5rem 0; padding-left: 1.4rem; }
+.admin-banner-route .track-preview { width: 5rem; height: 3rem; vertical-align: middle; margin-right: .5rem; }
+.admin-banner-reward { display: flex; align-items: center; gap: .6rem; font-size: .85rem; }
+.admin-banner-reward img { width: 3rem; height: 3rem; object-fit: contain; }
+.admin-banner-navigation { display: flex; align-items: center; justify-content: space-between; padding: .35rem .6rem; gap: .5rem; }
+.admin-banner-navigation .tf-menu-action { min-width: 44px; min-height: 44px; padding: .4rem; }
+.admin-banner-navigation svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.admin-banner-navigation [data-action='admin-banner-previous'] svg { transform: rotate(180deg); }
+.admin-banner-position { font-size: .85rem; color: var(--tf-muted); }
+@media (max-width: 759px) {
+  .admin-home-cup-banner .admin-cup-spotlight > div { max-width: 68%; padding: .9rem; }
+  .admin-home-cup-banner .admin-cup-spotlight h2 { font-size: clamp(1.3rem, 5vw, 2rem); }
+}

@@ -134,7 +134,11 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
   const context: CupDraftContext = { state, request, current, status, review, composer, run, load, showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh(), recoveryRequest }
-  return { element: panel, refresh: async () => { await Promise.all([run(load), calendar?.refresh()]) } }
+  function showView(view: 'schedule' | 'create' | 'drafts') {
+    navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.length - 1 : calendar ? 1 : 0)
+  }
+  return { element: panel, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
+    refresh: async () => { await Promise.all([run(load), calendar?.refresh()]) } }
 }
 
 function createCupStudioNavigation(views: readonly HTMLElement[], labels: readonly string[], initial: number) {

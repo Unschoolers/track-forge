@@ -1,0 +1,47 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest'
+import { adminAttention, paintBadges } from '@/ui/admin/adminAttention'
+import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import type { AdminCupCalendar } from '@/domain/race/adminCupCalendar'
+
+function calendar(): AdminCupCalendar {
+  const configuration = { schemaVersion: 1 as const, source: 'bundled' as const,
+    revision: 'a'.repeat(64), snapshot: weeklyCup(WEEKLY_CUP_START) }
+  return { currentWeek: WEEKLY_CUP_START, slots: [
+    { configuration, admission: 'locked', verification: { pending: 2, closure: 'finalizing' } },
+    { configuration: { ...configuration, snapshot: weeklyCup(WEEKLY_CUP_START + 7) }, admission: 'unpublished' },
+  ] }
+}
+
+it('links confirmed incident groups and pending Cup work to their tools', () => {
+  const open = vi.fn()
+  const panel = adminAttention(calendar(), { status: 'available', groups: 3, windowLabel: '24 hours' }, open)
+  expect(panel.hidden).toBe(false)
+  expect(panel.querySelectorAll('button')).toHaveLength(3)
+  panel.querySelectorAll('button').forEach(button => { button.click() })
+  expect(open.mock.calls).toEqual([['health'], ['cups', WEEKLY_CUP_START], ['cups', WEEKLY_CUP_START + 7]])
+})
+
+it('hides unknown and empty signals and refreshes badges without duplication', () => {
+  expect(adminAttention(undefined, { status: 'unavailable' }, vi.fn()).hidden).toBe(true)
+  const nav = document.createElement('nav')
+  nav.innerHTML = '<button data-destination-id="moderation"></button><button data-destination-id="cups"></button><button class="admin-nav-more"></button>'
+  paintBadges(nav, 2, calendar(), undefined)
+  paintBadges(nav, 2, calendar(), undefined)
+  expect(nav.querySelectorAll('.admin-attention-badge')).toHaveLength(3)
+  paintBadges(nav, 0, undefined, undefined)
+  expect(nav.querySelectorAll('.admin-attention-badge')).toHaveLength(0)
+})
+
+it('counts only degraded observations and identifies reward reconciliation without claiming delivery', async () => {
+  const { decodeHomeIncidents } = await import('@/ui/admin/operations/incidentFeed')
+  const group = { operation: 'Reward reconciliation', code: 503, observed: 1, estimated: 1,
+    firstSeen: '2026-12-17T00:00:00Z', lastSeen: '2026-12-17T01:00:00Z', severity: 'attention' }
+  const result = decodeHomeIncidents({ schemaVersion: 1, window: '24h', status: 'available',
+    from: '2026-12-16T00:00:00Z', to: '2026-12-17T00:00:00Z', evidence: {
+      groups: [{ ...group, classification: 'degraded' }, { ...group, classification: 'informational' }], truncated: true,
+    } })
+  expect(result).toMatchObject({ status: 'available', groups: 1, rewardReconciliationGroups: 1, truncated: true })
+  expect(adminAttention(undefined, result, vi.fn()).textContent).toContain('Reward delivery is unconfirmed')
+  expect(decodeHomeIncidents({ schemaVersion: 1, window: '24h', status: 'unavailable' })).toEqual({ status: 'unavailable' })
+})
