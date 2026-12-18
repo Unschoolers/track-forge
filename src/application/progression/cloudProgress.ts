@@ -1,3 +1,4 @@
+import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { decodeCareerRaceId, decodeCareerReceipt, type CareerRaceStart, type CareerRaceFinish } from './driverRaceTransport'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
@@ -425,6 +426,12 @@ export class CloudProgressClient implements CloudProgressPort {
   downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> { return this.social.downloadTrackChallenge(id, revision, signal) }
   blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> { return this.social.blockChallengeSender(id, signal) }
   reportChallengeSender(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void> { return this.social.reportChallengeSender(id, reason, signal) }
+  gifts(cursor?: string, signal?: AbortSignal): Promise<GiftHistoryPage> { return this.social.gifts(cursor, signal) }
+  async claimGift(key: string, signal?: AbortSignal): Promise<GiftView> {
+    const gift = await this.social.claimGift(key, signal)
+    await this.refresh(signal, false)
+    return gift
+  }
   async claimInboxGift(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined> {
     const transaction = await this.social.claimInboxGift(id, signal)
     // Refresh the wallet projection from the server after the atomic claim.
