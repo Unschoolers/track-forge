@@ -44,7 +44,7 @@ export async function giftHandler(request: HttpRequest, context: InvocationConte
     const cursor = giftCursor(request)
     const now = Date.now()
     if (request.method === 'GET')
-      return response(HTTP_STATUS.ok, await listGiftHistory(config, owner, now, cursor), origin)
+      return response(HTTP_STATUS.ok, await listGiftHistory(config, owner, now, cursor, true), origin)
     const record = await claimGift(config, owner, await giftKey(request), now)
     return response(HTTP_STATUS.ok, { gift: publicGift(record, now) }, origin)
   } catch (error) {
