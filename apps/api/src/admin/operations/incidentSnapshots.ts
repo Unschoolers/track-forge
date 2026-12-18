@@ -78,11 +78,17 @@ async function page(snapshot: Snapshot, filters: Filters, offset: number, store?
   const reviewed = snapshot.groups.map(group => ({
     ...group, checked: incidentIsChecked(group, tracking.get(incidentTrackingId(group))),
   }))
-  const matching = reviewed.filter(group => matches(group, filters) &&
-    (filters.review === 'all' || group.checked === (filters.review === 'checked')))
-  if (offset && offset >= matching.length) return stale()
-  const groups = matching.slice(offset, offset + PAGE_LIMIT)
-  const next = offset + PAGE_LIMIT
+  const candidates = reviewed.filter(group => matches(group, filters))
+  const eligible = (group: typeof reviewed[number]) => filters.review === 'all' || group.checked === (filters.review === 'checked')
+  const matching = candidates.filter(eligible)
+  if (offset && offset >= candidates.length) return stale()
+  const groups: typeof reviewed = []
+  let next = offset
+  while (next < candidates.length && groups.length < PAGE_LIMIT) {
+    const group = candidates[next++]
+    if (group && eligible(group)) groups.push(group)
+  }
+  const hasMore = candidates.slice(next).some(eligible)
   const estimated = reviewed.reduce((sum, row) => sum + row.estimated, 0)
   if (!Number.isSafeInteger(estimated)) throw new Error('Invalid incident total.')
   const unchecked = reviewed.filter(group => !group.checked)
@@ -91,7 +97,7 @@ async function page(snapshot: Snapshot, filters: Filters, offset: number, store?
     summary: { groups: reviewed.length, estimated, uncheckedGroups: unchecked.length,
       checkedGroups: reviewed.length - unchecked.length, uncheckedDegradedGroups: degraded.length,
       uncheckedRewardReconciliationGroups: degraded.filter(group => group.operation === 'Reward reconciliation').length },
-    nextCursor: next < matching.length ? `${snapshot.id}:${filters.service}:${filters.severity}${filters.review === 'all' ? '' : `:${filters.review}`}:${next}` : undefined }
+    nextCursor: hasMore ? `${snapshot.id}:${filters.service}:${filters.severity}${filters.review === 'all' ? '' : `:${filters.review}`}:${next}` : undefined }
 }
 
 export function createIncidentSnapshots(now = Date.now, store?: IncidentTrackingStore) {
@@ -137,7 +143,7 @@ export function createIncidentSnapshots(now = Date.now, store?: IncidentTracking
       if (!/^\d{1,3}$/.test(raw ?? '')) return bad()
       const snapshot = get(readReference(id), owner)
       const offset = Number(raw)
-      if (snapshot.window !== filters.window || service !== filters.service || severity !== filters.severity || review !== filters.review || offset < PAGE_LIMIT || offset % PAGE_LIMIT) return stale()
+      if (snapshot.window !== filters.window || service !== filters.service || severity !== filters.severity || review !== filters.review || offset < PAGE_LIMIT || (filters.review === 'all' && offset % PAGE_LIMIT)) return stale()
       return { scope: snapshot.scope, evidence: await page(snapshot, filters, offset, store) }
     },
     detail(owner: string, reference: string) {
