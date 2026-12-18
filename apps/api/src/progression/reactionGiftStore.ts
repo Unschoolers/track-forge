@@ -7,6 +7,8 @@ import { cosmeticGiftStore } from './cosmeticGiftStore.js'
 import { emptyDriverProgress } from './driverProgress.js'
 import { isGiftKey, isGiftTimestamp, validGiftWindow, type GiftReceipt } from './giftReceipt.js'
 
+const REQUEST_FIELDS = 2
+
 interface ReactionGiftRequest {
   readonly key: string
   readonly reactionId: CareerReaction
@@ -25,7 +27,7 @@ function giftId(key: string): string {
 
 function decode(raw: unknown): ReactionGiftRequest {
   if (!raw || typeof raw !== 'object' || !('key' in raw) || !('reactionId' in raw) ||
-      Object.keys(raw).length !== 2 || !isGiftKey(raw.key) || !isCareerReactionId(raw.reactionId))
+      Object.keys(raw).length !== REQUEST_FIELDS || !isGiftKey(raw.key) || !isCareerReactionId(raw.reactionId))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid reaction gift request.')
   return { key: raw.key, reactionId: raw.reactionId }
 }

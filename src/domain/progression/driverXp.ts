@@ -127,12 +127,16 @@ function validLegacyReactionLevel(value: unknown, totalXp: number): value is num
   return value === undefined || value === 0 || (isDriverRewardLevel(value) && value <= legacyDriverLevel(totalXp))
 }
 
+function validGiftedReactions(value: unknown): value is readonly CareerReaction[] | undefined {
+  return value === undefined || (Array.isArray(value) && value.every(isCareerReactionId) && new Set(value).size === value.length)
+}
+
 /** Reject malformed cloud snapshots rather than resetting earned progression. */
 export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | undefined {
   if (!object(value) || typeof value.totalXp !== 'number' || !Number.isSafeInteger(value.totalXp) ||
       value.totalXp < 0 || !object(value.mastery)) return undefined
   const gifted = value.giftedReactionIds
-  if (gifted !== undefined && (!Array.isArray(gifted) || !gifted.every(isCareerReactionId) || new Set(gifted).size !== gifted.length)) return undefined
+  if (!validGiftedReactions(gifted)) return undefined
   const claimed = value.claimedLevels
   const legacyReactionLevel = value.legacyReactionLevel
   if (!validLegacyReactionLevel(legacyReactionLevel, value.totalXp)) return undefined
