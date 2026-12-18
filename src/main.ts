@@ -93,7 +93,10 @@ const geometry = new TrackGeometryService()
 const nearbyConnection = selectNearbyConnection(createAndroidNearby(), createLanNearby())
 const nearbyTransport = nearbyConnection.transport
 const nearby = nearbyTransport && new NearbyRace(nearbyTransport,
-  (track) => validateTrack(track, geometry.get(track).path.totalLength).ready, undefined, serializeSharedTrack)
+  (track) => {
+    const { path } = geometry.get(track)
+    return validateTrack(track, path.totalLength, path).ready
+  }, undefined, serializeSharedTrack)
 const initialPreferences = new BrowserPreferencesRepository(storage)
 // TEMPORARY one-time migration: safe to remove with its isolated module.
 if (!trackStore.isInRecoveryMode() && !(await migrateTrackCreatorCredits(storage, trackStore, initialPreferences)).ok) {

@@ -265,3 +265,77 @@ it('consumes Android Back during lookup, ignores the late match and keeps the ro
     expect(request).not.toHaveBeenCalled()
   } finally { modal.dispose() }
 })
+
+const publicFriend: Friend = {
+  id, name: 'MaxRacer', state: 'accepted', playerReference: 'TF-0123456789ABCDEF01234567',
+}
+
+it('copies the displayed public identity only after an explicit action and preserves friend actions', async () => {
+  const writeText = vi.fn(async () => undefined)
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const challenge = vi.fn()
+  const modal = createFriendsModal({ list: async () => [publicFriend], act: vi.fn(), challenge,
+    find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  const action = (name: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${name}-${id}"]`)
+  try {
+    await vi.waitFor(() => expect(action('friend-profile')?.disabled).toBe(false))
+    action('friend-profile')?.click()
+    const panel = modal.element.querySelector('.friends-profile-actions')
+    expect(panel?.textContent).toContain(publicFriend.name)
+    expect(panel?.textContent).toContain(publicFriend.playerReference)
+    expect(panel?.hasAttribute('hidden')).toBe(false)
+    expect(action('friend-profile')?.getAttribute('aria-expanded')).toBe('true')
+    expect(writeText).not.toHaveBeenCalled()
+    action('friend-copy-name')?.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(publicFriend.name))
+    action('friend-copy-id')?.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith(publicFriend.playerReference))
+    action('friend-profile')?.click()
+    expect(panel?.hasAttribute('hidden')).toBe(true)
+    expect(action('friend-more')?.disabled).toBe(false)
+    action('friend-more')?.click()
+    expect(modal.element.querySelector<HTMLElement>(`#friend-actions-${id}`)?.hidden).toBe(false)
+    action('friend-challenge')?.click()
+    expect(challenge).toHaveBeenCalledWith(publicFriend)
+  } finally {
+    modal.dispose()
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})
+
+it('offers a selectable manual value when clipboard access fails', async () => {
+  const writeText = vi.fn(async () => { throw new Error('Clipboard denied') })
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const modal = createFriendsModal({ list: async () => [publicFriend], act: vi.fn(), find: vi.fn(),
+    request: vi.fn(), current: () => true }, vi.fn())
+  document.body.append(modal.element)
+  const action = (name: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${name}-${id}"]`)
+  try {
+    await vi.waitFor(() => expect(action('friend-profile')?.disabled).toBe(false))
+    action('friend-profile')?.click()
+    action('friend-copy-id')?.click()
+    await vi.waitFor(() => expect(modal.element.querySelector<HTMLInputElement>('.friends-profile-fallback')?.value).toBe(publicFriend.playerReference))
+    expect(modal.element.querySelector<HTMLInputElement>('.friends-profile-fallback')?.readOnly).toBe(true)
+  } finally {
+    modal.dispose()
+    modal.element.remove()
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})
+
+it('does not substitute a relationship ID for a missing legacy public player ID', async () => {
+  const legacy: Friend = { id, name: 'MaxRacer', state: 'accepted' }
+  const modal = createFriendsModal({ list: async () => [legacy], act: vi.fn(), find: vi.fn(),
+    request: vi.fn(), current: () => true }, vi.fn())
+  try {
+    await vi.waitFor(() => expect(modal.element.querySelector(`[data-action="friend-profile-${id}"]`)).not.toBeNull())
+    modal.element.querySelector<HTMLButtonElement>(`[data-action="friend-profile-${id}"]`)?.click()
+    expect(modal.element.querySelector('.friends-profile-actions')?.textContent).not.toContain(id)
+    expect(modal.element.querySelector<HTMLButtonElement>(`[data-action="friend-copy-id-${id}"]`)?.disabled).toBe(true)
+    expect(modal.element.querySelector(`[data-action="friend-copy-name-${id}"]`)).not.toBeNull()
+  } finally { modal.dispose() }
+})

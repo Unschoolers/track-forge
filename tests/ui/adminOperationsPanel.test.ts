@@ -19,7 +19,7 @@ it('distinguishes a reachable API from unavailable storage and monitoring', asyn
   expect(panel.textContent).toContain('API reachable')
   expect(panel.textContent).toContain('Monitoring unavailable')
   expect(panel.textContent).toContain('Unknown')
-  expect(operations).toHaveBeenCalledWith('incidents/list', { window: '24h' })
+  expect(operations).toHaveBeenCalledWith('incidents/list', { window: '24h', review: 'unchecked' })
 })
 
 it('shows sampled estimates, first/last evidence and no inferred root cause', async () => {
@@ -40,7 +40,7 @@ it('does not claim health when the incident query finds nothing', async () => {
     schemaVersion: 1, window: '24h', status: 'available', from, to,
     evidence: { truncated: false, groups: [] },
   }), () => true)
-  await vi.waitFor(() => expect(panel.textContent).toContain('No matching failures observed'))
+  await vi.waitFor(() => expect(panel.textContent).toContain('No unchecked incidents match'))
   expect(panel.textContent).toContain('does not establish service health')
 })
 
@@ -58,7 +58,7 @@ it('switches observation windows in one tap without showing stale results', asyn
   control?.click()
   await vi.waitFor(() => expect(panel.textContent).toContain('Monitoring unavailable'))
   expect(control?.getAttribute('aria-pressed')).toBe('true')
-  expect(request).toHaveBeenLastCalledWith({ window: '7d' })
+  expect(request).toHaveBeenLastCalledWith({ window: '7d', review: 'unchecked' })
   expect(panel.textContent).not.toContain('Reward reconciliation')
 })
 
@@ -146,7 +146,7 @@ it('filters incident groups without changing the overall production estimate and
     if (!filter) throw new Error('Missing service filter.')
     filter.value = 'career'
     filter.dispatchEvent(new Event('change'))
-    await vi.waitFor(() => expect(panel.textContent).toContain('No matching failures observed'))
+    await vi.waitFor(() => expect(panel.textContent).toContain('No unchecked incidents match'))
     expect(summary).toHaveBeenLastCalledWith(expect.objectContaining({ groups: 1, estimated: 5 }))
     expect(panel.textContent).not.toContain(operationId)
   } finally { panel.remove() }
@@ -185,4 +185,87 @@ it('includes correlated exception frames and causes in the copyable bug report',
     if (previous) Object.defineProperty(navigator, 'clipboard', previous)
     else Reflect.deleteProperty(navigator, 'clipboard')
   }
+})
+
+const reviewReference = '12345678-1234-1234-1234-123456789abc'
+const reviewGroup = { operation: 'Reward reconciliation', code: 503, observed: 2, estimated: 5,
+  reference: reviewReference, classification: 'degraded', firstSeen: from, lastSeen: to, severity: 'attention' }
+const checkedSummary = { groups: 1, estimated: 5, uncheckedGroups: 0, checkedGroups: 1,
+  uncheckedDegradedGroups: 0, uncheckedRewardReconciliationGroups: 0 }
+const uncheckedSummary = { ...checkedSummary, uncheckedGroups: 1, checkedGroups: 0,
+  uncheckedDegradedGroups: 1, uncheckedRewardReconciliationGroups: 1 }
+
+it('checks an incident in one tap and keeps checked history available', async () => {
+  let checked = false
+  let acknowledge: (value: unknown) => void = () => { throw new Error('Missing acknowledgement.') }
+  const tracking = vi.fn(() => new Promise(resolve => { acknowledge = resolve }))
+  const feed = vi.fn(async (body: Record<string, unknown>) => ({
+    schemaVersion: 1, window: '24h', status: 'available', from, to,
+    evidence: { truncated: false, summary: checked ? checkedSummary : uncheckedSummary,
+      groups: checked ? (body.review === 'unchecked' ? [] : [{ ...reviewGroup, checked: true }]) : [reviewGroup] },
+  }))
+  const onChecked = vi.fn()
+  const panel = createIncidentFeed(feed, () => true, undefined, undefined, { track: tracking, filters: undefined, onChecked })
+  await vi.waitFor(() => expect(panel.textContent).toContain('Reward processing'))
+  const check = panel.querySelector<HTMLButtonElement>('[data-action="admin-incident-check"]')
+  if (!check) throw new Error('Missing check action.')
+  expect(check.closest('details')).toBeNull()
+  check.click()
+  check.click()
+  expect(tracking).toHaveBeenCalledTimes(1)
+  expect(tracking).toHaveBeenCalledWith({ action: 'check', reference: reviewReference })
+  expect(check.disabled).toBe(true)
+  expect(panel.textContent).toContain('Reward processing')
+  checked = true
+  acknowledge({ schemaVersion: 1, tracking: { checked: true } })
+  await vi.waitFor(() => expect(panel.textContent).toContain('No unchecked incidents match'))
+  expect(onChecked).toHaveBeenCalledTimes(1)
+  const review = panel.querySelectorAll<HTMLSelectElement>('select')[2]
+  if (!review) throw new Error('Missing review filter.')
+  review.value = 'checked'
+  review.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(panel.textContent).toContain('Reward processing'))
+  expect(feed).toHaveBeenLastCalledWith({ window: '24h', review: 'checked' })
+  expect(panel.textContent).toContain('Checked')
+  expect(panel.querySelector('[data-action="admin-incident-check"]')).toBeNull()
+})
+
+it('keeps an incident visible when the check fails and offers refresh', async () => {
+  const feed = vi.fn().mockResolvedValue({ schemaVersion: 1, window: '24h', status: 'available', from, to,
+    evidence: { truncated: false, groups: [reviewGroup], summary: uncheckedSummary } })
+  const track = vi.fn().mockResolvedValue({ schemaVersion: 1, tracking: { checked: false } })
+  const onChecked = vi.fn()
+  const panel = createIncidentFeed(feed, () => true, undefined, undefined, { track, filters: undefined, onChecked })
+  await vi.waitFor(() => expect(panel.textContent).toContain('Reward processing'))
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-incident-check"]')?.click()
+  await vi.waitFor(() => expect(panel.textContent).toContain('Could not mark as checked'))
+  expect(onChecked).not.toHaveBeenCalled()
+  expect(panel.textContent).toContain('Reward processing')
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-incident-check-refresh"]')?.click()
+  await vi.waitFor(() => expect(feed).toHaveBeenCalledTimes(2))
+})
+
+it('reports checked observations without claiming health or hiding failed requests', async () => {
+  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
+  const operations = vi.fn(async (route: string) => route === 'operations/health'
+    ? { schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
+        cosmos: { status: 'healthy', checkedAt: now, source: 'players-container-metadata' },
+        telemetry: { status: 'unavailable' } }
+    : { schemaVersion: 1, window: '24h', status: 'available', from, to,
+        evidence: { truncated: false, groups: [], summary: checkedSummary } })
+  const panel = createOperationsPanel(request, () => true, operations)
+  const status = panel.querySelector('.admin-production-status')
+  await vi.waitFor(() => expect(status?.textContent).toContain('All observed incidents checked'))
+  expect(status?.textContent).toContain('Failed requests')
+  expect(status?.textContent).toContain('5')
+  expect(status?.textContent).toContain('Service health remains unverified')
+})
+
+it('does not claim all checked for a truncated snapshot', async () => {
+  const summary = vi.fn()
+  const panel = createIncidentFeed(vi.fn().mockResolvedValue({ schemaVersion: 1, window: '24h',
+    status: 'available', from, to, evidence: { truncated: true, groups: [], summary: checkedSummary } }),
+    () => true, summary)
+  await vi.waitFor(() => expect(summary).toHaveBeenCalledWith(expect.objectContaining({ truncated: true, uncheckedGroups: 0 })))
+  expect(panel.textContent).toContain('Snapshot capped')
 })

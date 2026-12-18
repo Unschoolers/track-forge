@@ -10,7 +10,7 @@ function decode(value: unknown) {
   return row
 }
 
-export function attachIncidentTracking(details: HTMLDetailsElement, reference: string, request: DetailRequest, current: () => boolean) {
+export function attachIncidentTracking(details: HTMLDetailsElement, reference: string, request: DetailRequest, current: () => boolean, onChecked?: () => void) {
   const root = element('div', 'admin-incident-tracking')
   const status = element('p', 'admin-muted')
   status.setAttribute('role', 'status')
@@ -56,6 +56,7 @@ export function attachIncidentTracking(details: HTMLDetailsElement, reference: s
       ? 'Possible regression: a matching failure was observed after the recorded deployment time.'
       : `Status: ${String(row.state)}. Deployment and resolution are operator-attested.`
     loaded = true
+    return row.checked === true
   }
   async function read() {
     if (pending || !current()) return
@@ -73,8 +74,43 @@ export function attachIncidentTracking(details: HTMLDetailsElement, reference: s
       const result = await request({ action: 'save', reference, revision, state: select.value, note: note.value,
         ...(pr.value ? { pr: Number(pr.value) } : {}),
         ...(deployment.value ? { deployedAt: new Date(deployment.value).toISOString() } : {}) })
-      if (current()) apply(result)
+      if (current() && apply(result)) onChecked?.()
     } catch { if (current()) status.textContent = 'Tracking not saved. Reload before retrying.' }
     finally { pending = false; save.disabled = !loaded }
   }
+}
+
+/** Acknowledging an observation needs no deployment or resolution details. */
+export function createIncidentCheck(reference: string, request: DetailRequest, current: () => boolean, onChecked: () => void, refresh: () => void) {
+  const root = element('div', 'admin-incident-check')
+  const status = element('p', 'admin-muted')
+  status.setAttribute('role', 'status')
+  let pending = false
+  const check = button('Mark as checked', 'admin-incident-check', () => { void submit() }, 'tf-menu-action')
+  const reload = button('Refresh observations', 'admin-incident-check-refresh', refresh, 'tf-menu-action')
+  reload.hidden = true
+  root.append(check, status, reload)
+  async function submit() {
+    if (pending || !current()) return
+    pending = true
+    check.disabled = true
+    reload.hidden = true
+    status.textContent = 'Saving…'
+    try {
+      const result = playerRecord(await request({ action: 'check', reference }))
+      if (result?.schemaVersion !== 1 || playerRecord(result.tracking)?.checked !== true) throw new Error('Invalid check response.')
+      // The owner may leave this panel while the durable write is in flight.
+      // The outer refresh callback checks session identity and local panel lifetime.
+      onChecked()
+    } catch {
+      if (current()) {
+        status.textContent = 'Could not mark as checked. Refresh observations before retrying.'
+        reload.hidden = false
+      }
+    } finally {
+      pending = false
+      check.disabled = false
+    }
+  }
+  return root
 }

@@ -230,7 +230,7 @@ function trackCardAction(context: TrackCardContext, readOnly: boolean): string {
 function createTrackCard(track: Track, official: boolean, context: TrackCardContext): HTMLElement {
   const readOnly = isSharedTrack(track)
   const path = context.geometry.get(track).path
-  const validation = validateTrack(track, path.totalLength)
+  const validation = validateTrack(track, path.totalLength, path)
   const selected = track.id === context.state.currentTrack?.id
   const card = createUiSurface('article', `track-card${context.race ? '' : ' edit'}${selected ? ' selected' : ''}`)
   const action = trackCardAction(context, readOnly)

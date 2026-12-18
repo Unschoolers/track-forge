@@ -52,8 +52,8 @@ export function createLiveOverview(nav: HTMLElement, read: Read, open: (id: stri
   }
 
   return {
-    rewardFailures: () => incidents?.status === 'available' && incidents.rewardReconciliationGroups > 0,
-    notices, monitoring, banner: schedule.element, readCalendar: schedule.read, reset,
+    rewardFailures: () => incidents?.status === 'available' && (incidents.uncheckedRewardReconciliationGroups ?? incidents.rewardReconciliationGroups) > 0,
+    notices, monitoring, banner: schedule.element, readCalendar: schedule.read, reset, refreshIncidents,
     refresh(explicit = false) { return Promise.all([schedule.refresh(), refreshIncidents(explicit)]) },
     setReports(count: number) { reports = count; update() },
   }
