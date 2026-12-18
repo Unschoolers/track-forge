@@ -8,27 +8,15 @@ import { element } from '@/ui/dom'
 const SYNCING = 'Synchronizing cloud inventory…'
 
 export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | undefined,
-  select: ((car: CarId, paint: PaintChoice) => void) | undefined, collectionAction?: HTMLButtonElement, historyAction?: HTMLButtonElement): HTMLElement {
+  select: ((car: CarId, paint: PaintChoice) => void) | undefined): HTMLElement {
   const content = element('div', 'garage-paint-choices')
-  appendPaintPanelHeading(content, collectionAction, historyAction)
+  content.append(element('strong', 'garage-finish-title', 'Paint finish'))
   if (!snapshot || !select) {
     content.append(element('p', 'modal-subtitle', 'Paint inventory is unavailable on this device.'))
     return content
   }
   appendPaintPanelInventory(content, car, snapshot, select)
   return content
-}
-
-function appendPaintPanelHeading(content: HTMLElement, collection?: HTMLButtonElement, history?: HTMLButtonElement): void {
-  const heading = element('div', 'garage-paint-heading')
-  heading.append(element('strong', undefined, 'Paint finish'))
-  if (collection) heading.append(collection)
-  content.append(heading)
-  if (!history) return
-  const navigation = element('nav', 'garage-collection-toolbar')
-  navigation.setAttribute('aria-label', 'Paint history navigation')
-  navigation.append(history)
-  content.append(navigation)
 }
 
 function appendPaintPanelInventory(
@@ -46,18 +34,18 @@ function appendPaintPanelInventory(
   const current = getCarPaint(ledger.paintGarage, car)
   const meta = element('div', 'garage-paint-meta')
   const equippedLabel = current.equipped === 'factory' ? 'Factory' : PAINT_COLORS[current.equipped].label
-  const equippedStatus = element('span', 'garage-paint-equipped', `Equipped · ${equippedLabel}`)
+  const rarity = current.equipped === 'factory' ? undefined : paintRarity(car, current.equipped)
+  const equippedStatus = element('span', 'garage-paint-equipped', rarity ? `${equippedLabel} · ${rarity}` : equippedLabel)
   equippedStatus.setAttribute('aria-label', `Current finish: ${equippedLabel}`)
   equippedStatus.style.setProperty('--paint-swatch', current.equipped === 'factory' ? '#d3e3f1' : PAINT_COLORS[current.equipped].swatch)
   const syncing = snapshot.source === 'cloud' && snapshot.readOnly && error === SYNCING
   const wallet = element('span', 'garage-paint-wallet', inventoryLabel(snapshot, Boolean(syncing)))
   wallet.setAttribute('role', 'status')
+  content.append(equippedStatus)
   if (car === featured) {
     const featuredLabel = element('span', 'garage-paint-featured', '★ Featured')
     featuredLabel.title = 'Weekly rewards are for this car.'
-    meta.append(equippedStatus, featuredLabel)
-  } else {
-    meta.append(equippedStatus)
+    meta.append(featuredLabel)
   }
   meta.append(wallet)
   content.append(meta)
