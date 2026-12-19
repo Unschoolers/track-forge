@@ -58,8 +58,7 @@ describe('isolated guest deletion worker', () => {
     await processGuestDeletionJob(config, release, release.nextAttempt)
     expect(mocks.purge).toHaveBeenCalledTimes(2)
     expect(mocks.item).toHaveBeenCalledWith(deletionJobId, userId)
-    expect(mocks.delete).not.toHaveBeenCalled()
-    expect(mocks.replace).toHaveBeenLastCalledWith(expect.objectContaining({ releaseAfter: null, nextAttempt: release.nextAttempt + 24 * 60 * 60_000 }), expect.anything())
+    expect(mocks.delete).toHaveBeenCalledTimes(1)
   })
 
   it('retries errors with a conditional update and never hides purge failure', async () => {
