@@ -169,6 +169,8 @@ export async function linkGuestGoogleIdentity(config: ApiConfig, userId: string,
       if (await transitionBinding(config, binding, 'committing')) continue
       continue
     }
+    // Keep a committing reservation on collision. Reconciliation must first
+    // quiesce competing link attempts and inspect both durable identities.
     await assertUnclaimed(subject)
     const identity = await reserveGuest(config, userId, subject)
     if (identity.kind === 'guest') {

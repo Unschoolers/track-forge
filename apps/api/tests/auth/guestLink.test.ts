@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
+import { HttpError } from '../../src/http/http.js'
 
 vi.mock('../../src/infrastructure/partitionSessionFence.js', () => ({
   readCurrentPartitionItem: (container: { item: (id: string, partition: string) => { read: () => Promise<unknown> } }, _field: string, partition: string, id: string) => container.item(id, partition).read(),
@@ -95,4 +96,15 @@ it('allows only one guest to reserve the same new subject concurrently', async (
   const binding = memory.rows.get('456/google-identity')
   const loser = binding?.playerId === guest ? other : guest
   expect(memory.rows.get(`${loser}/guest-identity`)).toMatchObject({ kind: 'guest', state: 'active' })
+})
+
+it('preserves both owners if numeric data appears after the subject enters committing', async () => {
+  let audits = 0
+  await expect(linkGuestGoogleIdentity(config, guest, '456', async () => {
+    if (++audits === 2) throw new HttpError(409, 'Existing account data.')
+  })).rejects.toMatchObject({ status: 409 })
+  expect(memory.rows.get(guestKey)).toMatchObject({ kind: 'guest', state: 'active' })
+  expect(memory.rows.get('456/google-identity')).toMatchObject({ state: 'committing', playerId: guest })
+  await expect(admitLegacyGoogleSession(config, '456')).rejects.toMatchObject({ status: 409 })
+  await expect(reserveLegacyGoogleOwner(config, '456')).rejects.toMatchObject({ status: 409 })
 })
