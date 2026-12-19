@@ -528,4 +528,5 @@ it('preserves the purging guest tombstone across repeated coordinated sweeps', a
     expect(rows.players.get(`${registered}:guest-identity`)).toMatchObject({ kind: 'registered' })
   }
   await expect(purgeAccountData(config, guest)).rejects.toThrow('Invalid account owner')
+  await expect(purgeAccountData(config, registered, { stage: 0 }, true)).rejects.toThrow('identity fence')
 })
