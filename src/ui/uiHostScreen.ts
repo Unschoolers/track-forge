@@ -76,7 +76,7 @@ function createHostHomeScreen(
   context: ScreenContext,
   openLibrary: (purpose: 'edit' | 'race') => void,
 ): HTMLElement {
-  const guest = (context.runtime.cloudProgress?.snapshot() as { accountKind?: string } | undefined)?.accountKind === 'guest'
+  const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
   const screen = createHomeScreen(state, {
         edit: () => openLibrary('edit'),
         race: () => openLibrary('race'),
