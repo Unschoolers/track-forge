@@ -21,6 +21,7 @@ async function fixture() {
   let online = true
   let clock = 100_000
   let finishStatus = 200
+  let loseFinishResponse = false
   const finish = vi.fn()
   const start = vi.fn()
   const transport = vi.fn<typeof fetch>(async (url, init) => {
@@ -34,6 +35,7 @@ async function fixture() {
       finish(body)
       if (finishStatus !== 200) return new Response('', { status: finishStatus })
       progress = finishDriverRace(progress, body.raceId, body, clock)
+      if (loseFinishResponse) { loseFinishResponse = false; return new Response('', { status: 503 }) }
       return Response.json(progress.receipts.at(-1))
     }
     if (String(url).includes('/driver-receipt?')) return new Response('', { status: 404 })
@@ -66,6 +68,7 @@ async function fixture() {
   return { cloud, flow, session, finish, start, terminal,
     recreate: () => new DriverRaceFlow(cloud, geometry, () => online, vi.fn(), storage),
     finishStatus: (status: number) => { finishStatus = status },
+    loseFinishResponse: () => { loseFinishResponse = true },
     allow: async () => {
       await vi.waitFor(() => expect(start).toHaveBeenCalled())
       const body = start.mock.calls.at(-1)?.[0]
@@ -158,6 +161,25 @@ describe('Career race authorization', () => {
       expect(f.finish.mock.calls.every(call => JSON.stringify(call[0]) === JSON.stringify(original))).toBe(true)
       expect(f.start).toHaveBeenCalledTimes(1)
     } finally { restored?.destroy(); f.destroy() }
+  })
+
+  it('retries an accepted finish whose response was lost without granting XP twice', async () => {
+    const f = await fixture()
+    try {
+      f.session.start(track, setup)
+      await f.allow()
+      await vi.waitFor(() => expect(f.flow.isStartPending(requireFixture(f.session.snapshot().runId))).toBe(false))
+      f.loseFinishResponse()
+      f.flow.observe(f.terminal())
+      await vi.waitFor(() => expect(f.flow.status()).toMatchObject({ kind: 'unavailable' }))
+      await vi.waitFor(() => {
+        f.flow.retryPending()
+        expect(f.cloud.snapshot()?.progress?.driverProgress?.totalXp).toBe(565)
+      })
+      expect(f.finish).toHaveBeenCalledTimes(2)
+      expect(f.finish.mock.calls[1]?.[0]).toEqual(f.finish.mock.calls[0]?.[0])
+      expect(f.flow.status()).toMatchObject({ kind: 'confirmed', receipt: { xp: 565, totalXp: 565 } })
+    } finally { f.destroy() }
   })
 
   it('never submits an offline finish even after successful online authorization', async () => {
