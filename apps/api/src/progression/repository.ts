@@ -507,20 +507,21 @@ async function ensureReward(config: ApiConfig, userId: string, spec: RewardSpec,
   const row: RewardEntitlement = { id, userId, kind: 'reward-entitlement', schemaVersion: 1,
     spec, recordedAt: now, status: 'pending', attempts: 0, lastAttemptAt: 0, ttl: -1 };
   const fence = await guestActivityFence(config, userId);
-  if (fence.length) {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const guard = attempt === 0 ? fence : await guestActivityFence(config, userId);
-      if (await writePlayerOwnerBatch(config, userId, [...guard, { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(row)) }])) return row;
-      const winner = await readReward(config, userId, id);
-      if (winner) return winner;
-    }
-    throw new HttpError(HTTP_STATUS.conflict, 'Reward entitlement changed; retry.');
-  }
+  if (fence.length) return ensureGuestReward(config, row, fence);
   try { await container(config).items.create(row); }
   catch (error) { if (!isConflictError(error)) throw error; }
   const saved = await readReward(config, userId, id);
   if (!saved) throw new Error('Reward entitlement not readable after creation.');
   return saved;
+}
+async function ensureGuestReward(config: ApiConfig, row: RewardEntitlement, fence: OperationInput[]): Promise<RewardEntitlement> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const guard = attempt === 0 ? fence : await guestActivityFence(config, row.userId);
+    if (await writePlayerOwnerBatch(config, row.userId, [...guard, { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(row)) }])) return row;
+    const winner = await readReward(config, row.userId, row.id);
+    if (winner) return winner;
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Reward entitlement changed; retry.');
 }
 export async function recordWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number, completedAt?: number): Promise<void> {
   await requireRegisteredReward(config, userId);
