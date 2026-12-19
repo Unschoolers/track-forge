@@ -13,6 +13,9 @@ export class SessionUnavailable extends Error {
     super(status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : `Device session temporarily unavailable (${status === null ? 'network error' : `HTTP ${status}`}).`, options)
   }
 }
+export class GuestLinkConflict extends Error {
+  constructor() { super('This Google account is already linked to another player.') }
+}
 export class SessionRejected extends Error {
   constructor() { super('Device session expired or revoked. Reconnect in Profile.') }
 }
@@ -215,6 +218,37 @@ export class DeviceSessionClient {
       this.mode = 'device'
       return access.accessToken
     }))
+  }
+  private async acceptSession(response: Response, expected: string, kind: AccountKind): Promise<string> {
+    this.assertResponse(response)
+    const value: unknown = await response.json()
+    if (!object(value) || typeof value.accessToken !== 'string' || typeof value.refreshToken !== 'string' ||
+        !family(value.accessToken) || family(value.accessToken) !== family(value.refreshToken, REFRESH)) throw new Error('Invalid device session response.')
+    const access = decodeAccess(value, value.accessToken, expected)
+    if (access.accountKind !== kind) throw new Error('Invalid device session account kind.')
+    await this.write(JSON.stringify({ userId: access.userId, accountKind: kind, refreshToken: value.refreshToken, access }))
+    this.access = access
+    this.mode = 'device'
+    return access.accessToken
+  }
+  acquireGuest(secret: string, expectedUserId: string): Promise<string> {
+    return this.run(async () => this.acceptSession(await this.authRequest('session/guest', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, expectedUserId }),
+    }), expectedUserId, 'guest'))
+  }
+  linkGuest(idToken: string, owner: string, presented: string): Promise<string> {
+    return this.run(async () => {
+      const stored = await this.load()
+      if (!stored || stored.userId !== owner || stored.accountKind !== 'guest' ||
+          family(stored.refreshToken, REFRESH) !== family(presented)) throw new SessionRejected()
+      const access = await this.ensureAccess(stored)
+      const response = await this.authRequest('session/guest/link', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.accessToken}` },
+        body: JSON.stringify({ idToken }),
+      })
+      if (response.status === 409) throw new GuestLinkConflict()
+      return this.acceptSession(response, owner, 'registered')
+    })
   }
   restore(owner: string): Promise<string | undefined> {
     return this.run(() => this.observe('restore', async () => {
