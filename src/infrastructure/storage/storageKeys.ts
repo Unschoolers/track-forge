@@ -1,6 +1,7 @@
 export const STORAGE_KEYS = {
   quests: 'trackforge-quests-v1',
   accountWelcome: 'trackforge-account-welcome-v1',
+  promotions: 'trackforge-promotions-v1',
   installationId: 'trackforge-installation-id-v1',
   rememberedCloudAccount: 'trackforge-remembered-cloud-account-v1',
   lastRace: 'trackforge-last-race-v2',
