@@ -5,6 +5,7 @@ import { HttpError } from '../http/http.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { sessionStore, sessionUser } from './deviceSessions.js'
+import { resolveAccountKind, type AccountKind } from './identityStore.js'
 import { accountDeletionEnabled, requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 
 const google = new OAuth2Client()
@@ -29,6 +30,20 @@ export async function gameUser(request: HttpRequest, clientId: string, options?:
     if (accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
   }
   return userId
+}
+
+export interface PlayerPrincipal { userId: string; kind: AccountKind }
+
+export async function gamePrincipal(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<PlayerPrincipal> {
+  const userId = await gameUser(request, clientId, options)
+  if (/^[0-9]{1,128}$/.test(userId)) return { userId, kind: 'registered' }
+  return { userId, kind: await resolveAccountKind(getConfig(), userId) }
+}
+
+export async function registeredGameUser(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<string> {
+  const principal = await gamePrincipal(request, clientId, options)
+  if (principal.kind !== 'registered') throw new HttpError(HTTP_STATUS.forbidden, 'Registered account required.')
+  return principal.userId
 }
 
 export async function verifyGoogleUser(request: HttpRequest, clientId: string | string[]): Promise<string> {
