@@ -46,7 +46,7 @@ async function requirePurgingGuest(config: ApiConfig, userId: string): Promise<v
   const container = cosmosContainer(config, 'players')
   const { resource } = await readCurrentPartitionItem<{ id: string; userId: string; kind: string; state: string; _etag?: string }>(
     container, 'userId', userId, 'guest-identity')
-  if (!resource || resource.id !== 'guest-identity' || resource.userId !== userId ||
+  if (resource?.id !== 'guest-identity' || resource.userId !== userId ||
       resource.kind !== 'guest' || resource.state !== 'purging' || !resource._etag)
     throw new Error('Guest deletion identity fence unavailable.')
 }
