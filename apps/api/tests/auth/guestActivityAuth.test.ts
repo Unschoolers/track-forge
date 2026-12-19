@@ -6,12 +6,13 @@ const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(),
   deletion: vi.fn(),
   admitLegacy: vi.fn(),
+  version: vi.fn(),
 }))
 vi.mock('../../src/auth/deviceSessions.js', () => ({ sessionStore: () => ({}), sessionPrincipal: mocks.sessionPrincipal }))
 vi.mock('../../src/auth/guestLink.js', () => ({ admitLegacyGoogleSession: mocks.admitLegacy, reserveLegacyGoogleOwner: vi.fn() }))
 vi.mock('../../src/auth/identityStore.js', () => ({ authenticateGuestIdentity: mocks.authenticate }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
-vi.mock('../../src/auth/clientVersion.js', () => ({ requireCurrentClient: () => {} }))
+vi.mock('../../src/auth/clientVersion.js', () => ({ requireCurrentClient: mocks.version }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({
   accountDeletionEnabled: () => true, requireAccountNotDeleting: mocks.deletion,
 }))
@@ -54,4 +55,11 @@ it('rejects a guest credential after the identity becomes registered', async () 
   mocks.authenticate.mockResolvedValue('registered')
   await expect(gamePrincipal(request, 'audience')).rejects.toMatchObject({ status: 401 })
   expect(mocks.deletion).not.toHaveBeenCalled()
+})
+
+it('rejects an outdated client before reading or reserving a numeric session', async () => {
+  mocks.version.mockImplementationOnce(() => { throw new Error('update required') })
+  await expect(gamePrincipal(request, 'audience')).rejects.toThrow('update required')
+  expect(mocks.sessionPrincipal).not.toHaveBeenCalled()
+  expect(mocks.admitLegacy).not.toHaveBeenCalled()
 })

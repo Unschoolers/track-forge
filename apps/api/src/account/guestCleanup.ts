@@ -1,4 +1,4 @@
-/** An unwired policy. The repository adapter must atomically claim the identity
+/** Guest inactivity policy. The repository adapter must atomically claim the identity
  * and create a coordinated deletion job; never call the purge directly here. */
 import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
 export const GUEST_CLEANUP_BATCH_SIZE = 50
@@ -43,7 +43,7 @@ export function isInactiveGuest(value: unknown, cutoff: number): value is GuestC
 /** Processes one bounded page. Dry run reports eligibility without any mutation.
  * An admitted job must be resumed by the coordinated deletion worker. Its identity
  * tombstone must survive both sweeps and the release fence, and all activity and
- * registration paths must honor it. This module is intentionally not registered. */
+ * registration paths must honor it. The timer owns scheduling. */
 export async function runGuestCleanupPage(
   repository: GuestCleanupRepository,
   options: { now: number; dryRun: boolean; continuation?: string },

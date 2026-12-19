@@ -33,8 +33,8 @@ function validGuestJob(job: GuestDeletionJob): boolean {
       (job.accountKind === 'registered' && typeof job.linkSubject === 'string' && /^[0-9]{1,128}$/.test(job.linkSubject)))
 }
 
-/** Only the isolated guest queue is read. Never register this worker until guest
- * activity, linking and account admission all enforce the identity fence. */
+/** Only the isolated guest-derived owner queue is read. Identity and job kind
+ * jointly authorize every erasure; numeric Google owners cannot enter it. */
 export async function readyGuestDeletions(config: ApiConfig, now: number): Promise<GuestDeletionJob[]> {
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid guest deletion time.')
   const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<GuestDeletionJob>({

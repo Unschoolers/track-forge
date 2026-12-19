@@ -16,6 +16,7 @@ export interface PlayerPrincipal { userId: string; kind: AccountKind }
 
 /** Resolve durable identity once and admit authenticated guest activity before handler work. */
 export async function gamePrincipal(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<PlayerPrincipal> {
+  if (!options?.allowDeletionPending) requireCurrentClient(request)
   const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
   if (token?.startsWith('tf1a.')) {
     if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Device sessions temporarily unavailable.')
@@ -25,14 +26,10 @@ export async function gamePrincipal(request: HttpRequest, clientId: string, opti
     if (/^[0-9]{1,128}$/.test(userId)) await admitLegacyGoogleSession(config, userId)
     const kind = /^[0-9]{1,128}$/.test(userId) ? 'registered' : await authenticateGuestIdentity(config, userId)
     if (kind !== issued.kind) throw new HttpError(HTTP_STATUS.unauthorized, 'Device session expired or revoked.')
-    if (!options?.allowDeletionPending) {
-      requireCurrentClient(request)
-      await requireAccountNotDeleting(config, userId)
-    }
+    if (!options?.allowDeletionPending) await requireAccountNotDeleting(config, userId)
     return { userId, kind }
   }
   const subject = await verifyGoogleUser(request, clientId)
-  if (!options?.allowDeletionPending) requireCurrentClient(request)
   const userId = await reserveLegacyGoogleOwner(getConfig(), subject)
   if (!options?.allowDeletionPending) {
     if (accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
