@@ -51,8 +51,9 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
     if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
     if (principal.kind === 'guest') {
       const identity = await readGuestIdentity(config, userId)
+      const now = Date.now()
       if (!identity || identity.kind !== 'guest' || identity.state !== 'active' ||
-          !await claimGuestDeletion(config, { ...identity, kind: 'guest', state: 'active' }, Date.now(), Date.now()))
+          !await claimGuestDeletion(config, { ...identity, kind: 'guest', state: 'active' }, now, now))
         throw new HttpError(HTTP_STATUS.conflict, 'Account changed while requesting deletion. Retry.')
     } else await requestAccountDeletion(config, userId)
     return response(HTTP_STATUS.accepted, { accepted: true }, origin)
