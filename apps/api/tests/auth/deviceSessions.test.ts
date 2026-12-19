@@ -84,3 +84,15 @@ it('distinguishes absent device session from missing session storage', async () 
   readContainer.mockRejectedValueOnce({ statusCode: 404 })
   await expect(store.read('a'.repeat(32))).rejects.toMatchObject({ statusCode: 404 })
 })
+
+it('keeps a guest owner stable across rotation and rejects a denied admission', async () => {
+  const { store } = memoryStore()
+  const guest = `guest_${'a'.repeat(32)}`
+  const issued = await issueSession(store, guest, 0)
+  expect(await sessionUser(store, issued.accessToken, 1)).toBe(guest)
+  const next = rotation(issued.refreshToken)
+  await expect(rotateSession(store, next, 10, async () => { throw new Error('identity unavailable') }))
+    .rejects.toThrow('identity unavailable')
+  const refreshed = await rotateSession(store, next, 11, async owner => { expect(owner).toBe(guest) })
+  expect(refreshed.userId).toBe(guest)
+})
