@@ -339,3 +339,21 @@ it('does not mark a scheduled automatic restore as a failed reconnect', () => {
   expect(status?.getAttribute('data-status')).not.toBe('error')
   expect(client.reconnect).not.toHaveBeenCalled()
 })
+
+it('offers a confirmed guest reset in diagnostics when recovery data exists', async () => {
+  const forgetGuest = vi.fn(async () => undefined)
+  const client = { snapshot: () => undefined, hasGuestRecovery: async () => true, forgetGuest } as unknown as CloudProgressPort
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const root = createCloudProgressPanel(client, undefined)
+  document.body.append(root)
+  await vi.waitFor(() => expect(client.hasGuestRecovery).toBeDefined())
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-diagnostics"]')).click()
+  await vi.waitFor(() => expect(root.querySelector('[data-action="cloud-forget-guest"]')).not.toBeNull())
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-forget-guest"]')).click()
+  await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="cloud-forget-guest"]')?.disabled).toBe(false))
+  expect(forgetGuest).not.toHaveBeenCalled()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-forget-guest"]')).click()
+  await vi.waitFor(() => expect(forgetGuest).toHaveBeenCalledOnce())
+  confirm.mockRestore()
+})

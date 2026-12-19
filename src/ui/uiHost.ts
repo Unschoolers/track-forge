@@ -691,7 +691,8 @@ export class DomUiHost implements UiHost {
     const client = this.runtime.cloudProgress
     if (!client) return undefined
     const startGuest = guestStartAction(client)
-    return createAccountWelcomeModal(client, close, this.runtime.enableDeviceSync, startGuest ? { startGuest } : undefined)
+    const forgetGuest = client.forgetGuest?.bind(client)
+    return createAccountWelcomeModal(client, close, this.runtime.enableDeviceSync, startGuest ? { startGuest, ...(forgetGuest ? { forgetGuest } : {}) } : undefined)
   }
   private renderAppExitOverlay(close: () => void): HTMLElement | undefined {
     return createAppExitModal(close, this.runtime.exitApp)

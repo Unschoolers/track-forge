@@ -136,6 +136,7 @@ interface CloudPanelState {
   menuOpen: boolean
   diagnosticsOpen: boolean
   disposed: boolean
+  hasGuestRecovery: boolean
 }
 
 type CloudPanelContext = {
@@ -154,7 +155,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   const root = createUiSurface('section', 'cloud-account', 'dense')
   const state: CloudPanelState = {
     account: client.snapshot(), busy: false, controlsDisabled: false, error: '', result: '',
-    deletionStatus: '', menuOpen: false, diagnosticsOpen: false, disposed: false,
+    deletionStatus: '', menuOpen: false, diagnosticsOpen: false, disposed: false, hasGuestRecovery: false,
   }
   const { syncInfo, subscribeSync, registerCleanup } = options
   const render = () => renderCloudPanel(context)
@@ -169,6 +170,12 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     report: info => createCloudDiagnosticsReport(state.account, client, info, state.error, state.result),
   }
   render()
+  if (client.hasGuestRecovery && !state.account) {
+    void client.hasGuestRecovery().then(available => { state.hasGuestRecovery = available; render() }).catch((cause: unknown) => {
+      state.error = cause instanceof Error ? cause.message : 'Could not check guest recovery.'
+      render()
+    })
+  }
   const unsubscribe = subscribeSync?.(render)
   registerCleanup?.(() => { state.disposed = true; unsubscribe?.() })
   // The controller owns scheduled sync; mounting Profile must not start a competing read.
@@ -359,6 +366,12 @@ function createCloudDiagnostics(context: CloudPanelContext) {
     if (!state.account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => {
       disableDeviceSync?.()
       await client.signOut()
+    })
+    if (!state.account && state.hasGuestRecovery && client.forgetGuest) action(panel, 'Reset unavailable guest', 'cloud-forget-guest', async () => {
+      if (!window.confirm('This permanently removes guest recovery data from this device. Guest progress may be lost and cannot be recovered. Continue?')) return
+      await client.forgetGuest?.()
+      state.hasGuestRecovery = false
+      state.result = 'Guest data removed.'
     })
     appendCloudSetup(panel)
     if (data.lastError) panel.append(element('p', 'modal-subtitle', 'A cloud operation failed. The report contains the error details.'))
