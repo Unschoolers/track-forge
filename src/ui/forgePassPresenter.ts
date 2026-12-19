@@ -4,7 +4,7 @@ import { FORGE_PASS, forgeSpinCount, isForgeActive, type ForgeSpin } from '@/dom
 import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import { createForgePassModal } from '@/ui/modals/forgePassModal'
 import { createPromotionModal, shouldShowPromotion, winterPromotion } from '@/ui/modals/promotion'
-import type { UiControllerPort } from './uiHostPorts'
+import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
 type CampaignOverlay = Extract<AppOverlay, { type: 'promotion' | 'forge-pass' }>
 
@@ -50,8 +50,9 @@ async function spinWheel(cloud: CloudProgressPort, owner: string, spin: ForgeSpi
   return confirmWheelReceipt(spin, account.progress?.forgePass, account.transaction)
 }
 
-export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, cloud: CloudProgressPort | undefined, close: () => void) {
+export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, runtime: Pick<UiRuntime, 'cloudProgress' | 'feedback'>, close: () => void) {
   const now = Date.now()
+  const cloud = runtime.cloudProgress
   const account = cloud?.snapshot()
   if (!cloud || account?.userId !== overlay.owner || !account.progress) return undefined
   if (overlay.type === 'promotion') {
@@ -63,6 +64,7 @@ export function renderCampaign(overlay: CampaignOverlay, controller: UiControlle
   return createForgePassModal({
     now, close, daily: ledger.daily, progress: forgePass, featured: featuredPaintCar ?? null,
     spin: spin => spinWheel(cloud, overlay.owner, spin),
+    feedback: emphasis => runtime.feedback.handle({ type: 'ui', emphasis }),
     quests: () => controller.dispatch({ type: 'open-quests' }),
   })
 }

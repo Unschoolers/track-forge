@@ -39,15 +39,19 @@ describe('Winter Legends pass', () => {
   it('checks the server once per spin, shows real paint odds and retains the exact result after going back', async () => {
     const { spin, modal, button } = fixture()
     button('forge-wheel').click()
-    expect(modal.querySelector('.forge-odds')?.textContent).toContain('Super rare1%3%')
+    expect(Array.from(modal.querySelectorAll('.forge-odds > div'), item => item.textContent))
+      .toEqual(['Common69.5%', 'Uncommon20%', 'Rare9%', 'Super rare1.5%'])
+    expect(Array.from(modal.querySelectorAll('.forge-wheel-arc'), arc => arc.getAttribute('data-tier')))
+      .toEqual(['C', 'U', 'R', 'SR'])
+    expect(modal.querySelector('[data-paint-color]')).toBeNull()
     const play = button('forge-spin')
     play.click()
     play.click()
     expect(play.disabled).toBe(true)
     expect(spin).toHaveBeenCalledExactlyOnceWith(first)
     await Promise.resolve()
-    expect(modal.querySelector('[role="status"]')?.textContent).toContain('+1 Gold · Super rare')
-    expect(modal.querySelector('[data-landed="gold"]')).toBeTruthy()
+    expect(modal.querySelector('[role="status"]')?.textContent).toContain('+1 Gold · red car')
+    expect(modal.querySelector('[data-landed="Super rare"]')).toBeTruthy()
     button('forge-next').click()
     expect(modal.querySelector('[data-action^="forge-wheel"]')).toBeNull()
     expect(modal.querySelector('.forge-road [data-paint-color="gold"]')).toBeTruthy()
@@ -64,7 +68,7 @@ describe('Winter Legends pass', () => {
     button('forge-spin').click()
     await Promise.resolve()
     expect(spin).toHaveBeenNthCalledWith(2, first)
-    expect(modal.querySelector('[data-landed="gold"]')).toBeTruthy()
+    expect(modal.querySelector('[data-landed="Super rare"]')).toBeTruthy()
   })
 
   it('shows the final reachable day and permits only unspent spins after closing', () => {
@@ -90,4 +94,34 @@ it('cannot spend a second spin by navigating back during an in-flight draw', asy
   expect(modal.querySelector('[data-action="forge-wheel"]')).toBeNull()
   await pending
   expect(spin).toHaveBeenCalledExactlyOnceWith(first)
+})
+
+it('waits for the wheel to stop before revealing the can or enabling the next action', async () => {
+  const feedback = vi.fn()
+  const { modal, button, spin } = fixture({ feedback })
+  let stop: (() => void) | undefined
+  const finished = new Promise<void>(resolve => { stop = resolve })
+  document.body.append(modal)
+  try {
+    button('forge-wheel').click()
+    const disc = requireFixture(modal.querySelector<HTMLElement>('.forge-wheel-disc'))
+    Object.defineProperty(disc, 'animate', { value: () => ({ finished }) })
+    button('forge-spin').click()
+    await Promise.resolve()
+    expect(disc.dataset.rolling).toBe('true')
+    expect(button('forge-spin').disabled).toBe(true)
+    expect(modal.querySelector('[data-paint-color], [data-landed], [data-action="forge-next"]')).toBeNull()
+    button('forge-spin').click()
+    requireFixture(stop)()
+    await finished
+    await Promise.resolve()
+    expect(spin).toHaveBeenCalledOnce()
+    expect(feedback).toHaveBeenLastCalledWith('confirm')
+    expect(disc.dataset.rolling).toBeUndefined()
+    expect(disc.dataset.landed).toBe('Super rare')
+    expect(modal.querySelector('.forge-odds [data-winner]')?.textContent).toBe('Super rare1.5%')
+    expect(button('forge-next').disabled).toBe(false)
+  } finally {
+    modal.remove()
+  }
 })

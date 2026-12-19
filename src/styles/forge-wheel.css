@@ -1,0 +1,220 @@
+.forge-wheel-icon {
+  width: 1.6rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: url('../assets/ui/paint-wheel.svg') center / contain, #5b2341;
+}
+#app #ui-root .forge-pass > .modal-card:has(.forge-wheel-view) {
+  --spotlight: 50% 40%;
+  background:
+    radial-gradient(ellipse at var(--spotlight), #f9462380, #810b22aa 40%, #180612ed 78%),
+    repeating-conic-gradient(from -5deg at var(--spotlight), #52061a 0 10deg, #750923 10deg 20deg);
+  border-color: #c17c3e;
+}
+#app .forge-pass:has(.forge-wheel-view) .modal-header {
+  border: 0;
+  text-align: center;
+  padding-block: max(2.5svh, env(safe-area-inset-top)) .5rem;
+}
+#app .forge-pass:has(.forge-wheel-view) .modal-header::after { content: ''; width: 44px; }
+#app .forge-pass:has(.forge-wheel-view) .modal-back {
+  color: #ffeab3;
+  background: #2d061ba8;
+  border-color: #ffda8455;
+}
+#app .forge-pass:has(.forge-wheel-view) .modal-title {
+  font-size: clamp(1.5rem, 8.5vw, 2.7rem);
+  letter-spacing: -.025em;
+  color: transparent;
+  background: linear-gradient(#fffce3 14%, #ffe18a 48%, #f7a427 53%, #ffed9f 92%) text;
+  filter: drop-shadow(0 2px #8f3907) drop-shadow(0 3px 4px #170008);
+}
+#app .forge-pass:has(.forge-wheel-view) .modal-subtitle {
+  margin-top: .45rem;
+  font: 700 .7rem/1.2 var(--menu-control-font);
+  text-transform: uppercase;
+  letter-spacing: .13em;
+  color: #ffe6bd;
+}
+#app .forge-pass:has(.forge-wheel-view) .modal-body { container-type: size; padding-bottom: 0; }
+.forge-wheel-view {
+  --wheel-C: #6b87ab;
+  --wheel-U: #04966e;
+  --wheel-R: #8633d4;
+  --wheel-SR: #ffaf05;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  font-family: var(--menu-control-font);
+}
+.forge-wheel-view [data-tier='C'] { --tier: #deeaff; }
+.forge-wheel-view [data-tier='U'] { --tier: #61ffbf; }
+.forge-wheel-view [data-tier='R'] { --tier: #dda6ff; }
+.forge-wheel-view [data-tier='SR'] { --tier: #ffda69; }
+.forge-wheel {
+  position: relative;
+  width: min(103cqw, max(10rem, 100cqh - 11rem), 32rem);
+  aspect-ratio: 1;
+  container-type: inline-size;
+  overflow: clip;
+  border-radius: 50%;
+  background: radial-gradient(circle, #611021 66%, #ffb43742 68%, transparent 71%);
+  filter: drop-shadow(0 .65rem .75rem #180007aa);
+}
+.forge-wheel::after, .forge-wheel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.forge-wheel::after { background: url('../assets/ui/paint-wheel.svg') center / contain; }
+.forge-wheel::before {
+  background: radial-gradient(circle, transparent 56%, #ffbd3859 64%, transparent 71%);
+}
+.forge-wheel-disc {
+  position: absolute;
+  inset: 9.5%;
+  overflow: clip;
+  border-radius: 50%;
+  box-shadow: inset 0 0 4cqw 1.5cqw #13051ac9;
+}
+.forge-wheel-disc::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle, #030626bb 20%, transparent 40%, #fff2 50%, transparent 63%, #18082599 70%),
+    conic-gradient(#fff1, #fff0 12%, #0b023045 26%, #fff4 42%, #ffffff05 50%, #03022b42 63%, #fff2 82%, #fff0 96%, #fff1),
+    repeating-conic-gradient(#ffffff0a 0 .5deg, #1804250a .5deg 1deg);
+}
+.forge-wheel-badge {
+  position: absolute;
+  inset: 8% 0 50%;
+  text-align: center;
+  transform-origin: 50% 100%;
+  color: var(--tier);
+  text-shadow: 0 .42cqw #28203c, 0 .8cqw 1cqw #0303249e;
+  font: italic 900 7.8cqw/1 'Track Forge Title', system-ui, sans-serif;
+}
+.forge-wheel-badge::after {
+  content: '★';
+  display: block;
+  margin-top: 1cqw;
+  font: 3.8cqw/1 system-ui, sans-serif;
+}
+.forge-wheel-arc[data-tier='U'] .forge-wheel-badge::after { content: '★★'; }
+.forge-wheel-arc[data-tier='R'] .forge-wheel-badge::after { content: '★★★'; }
+.forge-wheel-arc[data-tier='SR'] .forge-wheel-badge {
+  color: #3c1100;
+  font: 900 2.65cqw/1 system-ui, sans-serif;
+  width: 1em;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px #fff5b8;
+}
+.forge-wheel-arc[data-tier='SR'] .forge-wheel-badge::after { content: '♦'; font-size: 2cqw; }
+.forge-wheel-info { width: min(100%, 30rem); text-align: center; }
+.forge-wheel-status {
+  display: grid;
+  place-content: center;
+  justify-self: center;
+  width: fit-content;
+  margin-inline: auto;
+  min-height: 5.5rem;
+  color: #ffe3ab;
+  font-weight: 700;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.forge-wheel-status strong, .forge-wheel-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35em;
+}
+.forge-wheel-status strong::before, .forge-wheel-status strong::after,
+.forge-wheel-caption::before, .forge-wheel-caption::after {
+  content: '';
+  background: linear-gradient(90deg, transparent, #ffbd59 75%, #fff2bc);
+  width: min(11cqw, 3.8rem);
+  height: .72rem;
+  clip-path: polygon(0 47%, 76% 40%, 85% 0, 100% 50%, 85% 100%, 76% 60%, 0 53%);
+}
+.forge-wheel-caption::after, .forge-wheel-status strong::after { transform: scaleX(-1); }
+.forge-wheel-status strong {
+  font: italic 900 clamp(1.6rem, 4.25svh, 2.65rem)/1 'Track Forge Title', system-ui, sans-serif;
+  color: var(--tier);
+  text-shadow: 0 2px 2px #2f0018, 0 0 1rem color-mix(in srgb, var(--tier) 40%, transparent);
+  text-transform: uppercase;
+}
+.forge-wheel-award { display: flex; align-items: center; justify-content: center; gap: .4rem; color: #fff6df; text-transform: capitalize; }
+.forge-wheel-award .quest-can-icon { width: 2.2rem; height: 2.2rem; }
+.forge-odds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-block: .9rem;
+  border-block: 1px solid #efb96566;
+  background: linear-gradient(90deg, transparent, #0401126b 15% 85%, transparent);
+}
+.forge-odds > div { display: grid; gap: .3rem; color: var(--tier); font-size: clamp(.68rem, 3.1vw, .87rem); font-weight: 700; white-space: nowrap; }
+.forge-odds > div + div { border-left: 1px solid #ffd19a40; }
+.forge-odds [data-winner] {
+  background: radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--tier) 21%, transparent), transparent 75%);
+  text-shadow: 0 0 .85rem var(--tier);
+}
+.forge-odds strong { font: 800 clamp(1rem, 4.9vw, 1.4rem)/1 var(--menu-control-font); color: #fff9ea; }
+#app .forge-pass:has(.forge-wheel-view) .modal-footer {
+  border: 0;
+  justify-content: center;
+  padding-block: clamp(.7rem, 2.7svh, 2rem) max(2.5svh, env(safe-area-inset-bottom));
+}
+#app .forge-pass:has(.forge-wheel-view) .modal-footer button.tf-menu-action--primary {
+  --wheel-button: linear-gradient(#ff7356eb, #ed1d26e6 45%, #b00319e6 51%, #de0b19eb 90%, #ff4121);
+  --lg-tint: var(--wheel-button);
+  --menu-optical-rim: #ffe596;
+  --lg-shadow-2: 0 0 0 2px #ffa939, 0 4px 0 1px #893400, 0 6px 16px #180411;
+  max-width: 29rem;
+  min-height: clamp(48px, 8svh, 4.25rem);
+  border: 2px solid transparent;
+  border-radius: 3rem;
+  background: var(--wheel-button) padding-box,
+    linear-gradient(#fff9bc, #ffb434 55%, #ac5010 75%, #ffdb7c) border-box;
+  box-shadow: inset 0 0 0 2px #830210, inset 0 3px 4px #fff8, 0 3px #924310, 0 5px 16px #180411;
+  color: #fff8d7;
+  text-shadow: 0 2px #7c1014;
+  font: italic 850 clamp(1.3rem, 5vw, 1.8rem)/1 'Track Forge Title', system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .025em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .forge-wheel:has([data-rolling])::before {
+    z-index: 1;
+    border-radius: 50%;
+    background: repeating-conic-gradient(transparent 0 30deg, #ffdc68ad 55deg, transparent 60deg);
+    mask-image: radial-gradient(circle, transparent 54%, black 62%, transparent 70%);
+    animation: forge-chase .8s linear infinite;
+  }
+  #ui-root:not([data-graphics-quality='low']) .forge-wheel-status[data-tier] { animation: forge-prize .32s ease-out; }
+}
+@keyframes forge-prize { from { opacity: 0; transform: scale(.78); } 70% { transform: scale(1.08); } }
+@keyframes forge-chase { to { transform: rotate(-1turn); } }
+@media (orientation: landscape) and (max-height: 36rem) {
+  #app #ui-root .forge-pass > .modal-card:has(.forge-wheel-view) { --spotlight: 22% 50%; }
+}
+@media (max-height: 42rem) {
+  #app .forge-pass:has(.forge-wheel-view) .modal-header { padding-block: max(.25rem, env(safe-area-inset-top)) .25rem; }
+  #app .forge-pass:has(.forge-wheel-view) .modal-title { font-size: 1.4rem; }
+  #app .forge-pass:has(.forge-wheel-view) .modal-subtitle { font-size: .62rem; margin-top: .25rem; }
+  #app .forge-pass:has(.forge-wheel-view) .modal-footer { padding-block: .5rem max(.6rem, env(safe-area-inset-bottom)); }
+  .forge-wheel-status { min-height: 4.5rem; }
+  .forge-wheel { width: min(102cqw, max(9rem, 100cqh - 8.5rem)); }
+  .forge-odds { padding-block: .65rem; }
+}
+@container (aspect-ratio > 1.15) {
+  .forge-wheel-view { grid-template-columns: 42% 58%; grid-template-rows: auto; }
+  .forge-wheel { width: min(97%, 96cqh); }
+  .forge-odds > div { font-size: clamp(.65rem, 1.95cqw, .82rem); }
+}

@@ -538,7 +538,7 @@ export class DomUiHost implements UiHost {
   private renderProgressOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     switch (state.overlay.type) {
       case 'promotion':
-      case 'forge-pass': return renderCampaign(state.overlay, this.controller, this.runtime.cloudProgress, close)
+      case 'forge-pass': return renderCampaign(state.overlay, this.controller, this.runtime, close)
       case 'career': return this.careerPresenter.render(state, this.controller, close)
       case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)

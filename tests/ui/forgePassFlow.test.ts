@@ -61,7 +61,7 @@ it('opens from the Home promo, lands on the receipted paint and updates Home on 
   tap('forge-wheel')
   transport.mockResolvedValueOnce(Response.json({ userId: '1001', progress: committed, transaction }))
   tap('forge-spin')
-  await vi.waitFor(() => expect(root.querySelector('.forge-wheel-disc')?.getAttribute('data-landed')).toBe('gold'))
+  await vi.waitFor(() => expect(root.querySelector('.forge-wheel-disc')?.getAttribute('data-landed')).toBe('Super rare'))
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/forge-pass/spin',
     expect.objectContaining({ method: 'POST' }))
   expect(JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body))).toEqual(spin)

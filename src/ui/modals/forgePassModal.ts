@@ -23,6 +23,7 @@ export interface ForgePassProps {
   readonly daily: QuestProgress
   readonly featured: CarId | null
   readonly spin: (spin: ForgeSpin) => Promise<PaintColor>
+  readonly feedback?: (emphasis: 'normal' | 'confirm') => void
   readonly close: () => void
   readonly quests: () => void
 }
@@ -175,6 +176,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     detail('Paint Wheel', `Day ${spin.day} · ${spin.lane} track`)
     showForgeWheel(frame, props.featured, spin, {
       request: props.spin,
+      feedback: props.feedback,
       record: color => {
         const key = forgeSpinSourceId(spin)
         receipts.set(key, color)
