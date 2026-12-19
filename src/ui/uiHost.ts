@@ -837,7 +837,8 @@ export class DomUiHost implements UiHost {
   }
   private renderPlayerNameOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createPlayerNameModal(state, (name, avatarId) =>
-      this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close, this.runtime.cloudProgress?.snapshot()?.userId)
+      this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close, this.runtime.cloudProgress?.snapshot()?.userId,
+      (this.runtime.cloudProgress?.snapshot() as { accountKind?: string } | undefined)?.accountKind === 'guest')
   }
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
