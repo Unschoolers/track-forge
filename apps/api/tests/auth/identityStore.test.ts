@@ -9,7 +9,7 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
 import { guestIdentityId, readGuestIdentity, replaceGuestIdentity, resolveAccountKind, resolveGooglePlayerId, touchGuestActivity } from '../../src/auth/identityStore.js'
 
 const config: ApiConfig = { cosmosEndpoint: 'https://example.test/', databaseId: 'test', googleClientId: 'test' }
-const userId = 'guest_' + 'a'.repeat(32)
+const userId = `guest_${'a'.repeat(32)}`
 const row = { id: guestIdentityId, userId, kind: 'guest' as const, state: 'active' as const, lastActiveAt: 123 }
 
 beforeEach(() => { vi.resetAllMocks() })
@@ -17,7 +17,7 @@ beforeEach(() => { vi.resetAllMocks() })
 describe('player identity', () => {
   it('accepts only numeric legacy and lowercase 128-bit guest IDs', () => {
     for (const value of ['1', '0'.repeat(128), userId]) expect(isPlayerId(value)).toBe(true)
-    for (const value of ['', '1'.repeat(129), 'guest_' + 'A'.repeat(32), 'guest_' + 'a'.repeat(31), null, 1]) {
+    for (const value of ['', '1'.repeat(129), `guest_${'A'.repeat(32)}`, `guest_${'a'.repeat(31)}`, null, 1]) {
       expect(isPlayerId(value)).toBe(false)
     }
   })
