@@ -194,6 +194,7 @@ function deliveredReply(saved: ReplyReceipt, expected: ReplyReceipt): boolean {
       saved.reaction !== expected.reaction || saved.recipient !== expected.recipient ||
       saved.previousTargetTime !== expected.previousTargetTime || saved.originalExpiresAt !== expected.originalExpiresAt)
     throw new HttpError(HTTP_STATUS.conflict, 'Challenge operation was already used for another reply.')
+  if (saved.delivered !== undefined && saved.delivered !== true) throw new Error('Invalid challenge reply receipt.')
   return saved.delivered === true
 }
 
@@ -216,11 +217,11 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   const candidate: Receipt = replyReceipt ?? { id: `challenge-sent:${sourceId}`, userId: sender,
     kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }
   const receipt = await commitWithQuota(config, candidate, 'send', now)
-  if (replyReceipt && deliveredReply(receipt as ReplyReceipt, replyReceipt)) return
   const createdAt = receipt.createdAt
   if (!Number.isSafeInteger(createdAt) || createdAt > now ||
       (!replyReceipt && Math.floor(createdAt / DAY) !== Math.floor(now / DAY)))
     throw new Error('Invalid challenge send receipt.')
+  if (replyReceipt && deliveredReply(receipt as ReplyReceipt, replyReceipt)) return
   const expiresAt = createdAt + INBOX_RETENTION_MS
   const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: recipient,
     kind: 'track-challenge', owner: sender, sourceId, createdAt, expiresAt,
