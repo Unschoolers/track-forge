@@ -856,8 +856,37 @@ it('retains an active guest when link or explicit Google switch is cancelled', a
     linkGuestCredential: async () => { throw new Error('conflict') },
     switchGuestCredential: async () => { throw new Error('cancelled') } }
   const client = new CloudProgressClient('https://game.example/api', provider, transport)
-  await expect(client.startGuest!()).resolves.toMatchObject({ userId: owner, accountKind: 'guest' })
-  await expect(client.linkGuest!()).rejects.toThrow('conflict')
+  await expect(client.startGuest?.()).resolves.toMatchObject({ userId: owner, accountKind: 'guest' })
+  await expect(client.linkGuest?.()).rejects.toThrow('conflict')
   await expect(client.signIn()).rejects.toThrow('cancelled')
   expect(client.snapshot()).toMatchObject({ userId: owner, accountKind: 'guest' })
+})
+
+it('recovers an ambiguously linked guest only through an explicit same-owner credential', async () => {
+  const owner = `guest_${'2'.repeat(32)}`
+  let remembered: string | null = owner
+  const provider = { ...identity(), recoverLinkedGuestCredential: vi.fn(async (expected: string) => {
+    expect(expected).toBe(owner)
+    return 'registered-token'
+  }) }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: owner, accountKind: 'registered', progress: null }),
+    { remembered: { read: () => remembered, write: value => { remembered = value; return true }, clear: () => { remembered = null; return true } } })
+  await expect(client.recoverLinkedGuest?.()).resolves.toMatchObject({ userId: owner, accountKind: 'registered' })
+  expect(provider.recoverLinkedGuestCredential).toHaveBeenCalledOnce()
+})
+
+it('does not accept a link completion after sign-out', async () => {
+  const owner = `guest_${'3'.repeat(32)}`
+  let finish: (value: string) => void = () => undefined
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    linkGuestCredential: () => new Promise<string>(resolve => { finish = resolve }) }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: owner, accountKind: 'guest', progress: null }))
+  await client.startGuest?.()
+  const linking = client.linkGuest?.()
+  await client.signOut()
+  finish('registered-token')
+  await expect(linking).rejects.toThrow('Sign-in changed')
+  expect(client.snapshot()).toBeUndefined()
 })

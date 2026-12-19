@@ -55,6 +55,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private account: CloudAccount | undefined
   private sequence = 0
   private acceptedSequence = 0
+  private guestOperation = false
   private restoring: Promise<CloudAccount | undefined> | undefined
   private automaticRestoreBlocked: string | undefined
   private credentialRequest: { owner?: string; promise: Promise<string> } | undefined
@@ -78,22 +79,32 @@ export class CloudProgressClient implements CloudProgressPort {
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
     } = {}) {
-    if (identity.requestGuestCredential) this.startGuest = async () => {
+    const startGuest = identity.requestGuestCredential?.bind(identity)
+    const linkGuest = identity.linkGuestCredential?.bind(identity)
+    const recoverLinkedGuest = identity.recoverLinkedGuestCredential?.bind(identity)
+    if (startGuest) this.startGuest = async () => {
       if (this.account || this.credentialRequest || this.restoring) throw new Error('An account is already active.')
-      return this.connect(() => identity.requestGuestCredential!())
+      return this.runGuestOperation(() => this.connect(startGuest))
     }
-    if (identity.linkGuestCredential) this.linkGuest = async () => {
+    if (linkGuest) this.linkGuest = () => this.runGuestOperation(async () => {
       const account = this.account
       const token = this.token
       const generation = this.generation
-      if (!account || account.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
-      const linked = await identity.linkGuestCredential!(account.userId, token)
+      if (account?.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
+      const linked = await linkGuest(account.userId, token)
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       this.token = linked
       const result = await this.readAccount()
       if (generation !== this.generation || result.userId !== account.userId || result.accountKind !== 'registered') throw new Error('Cloud account changed.')
       return result
-    }
+    })
+    if (recoverLinkedGuest) this.recoverLinkedGuest = () => this.runGuestOperation(async () => {
+      const owner = this.remembered?.read()
+      if (!owner?.startsWith('guest_')) throw new Error('A remembered guest account is required.')
+      const account = await this.connect(() => recoverLinkedGuest(owner), owner)
+      if (account.accountKind !== 'registered') throw new Error('Linked account was not found.')
+      return account
+    })
     this.mode = mode
     this.remembered = remembered
     this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
@@ -102,8 +113,15 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Cloud progression requires HTTPS.')
     }
   }
+  readonly recoverLinkedGuest?: () => Promise<CloudAccount>
   readonly startGuest?: () => Promise<CloudAccount>
   readonly linkGuest?: () => Promise<CloudAccount>
+
+  private async runGuestOperation<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.guestOperation || this.credentialRequest !== undefined || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
+    this.guestOperation = true
+    try { return await operation() } finally { this.guestOperation = false }
+  }
 
   private advanceGeneration(resetDiagnostics = false): number {
     this.accountAbort.abort(new Error('Account changed.'))
@@ -112,14 +130,15 @@ export class CloudProgressClient implements CloudProgressPort {
     return ++this.generation
   }
   async signIn(): Promise<CloudAccount> {
-    if (this.credentialRequest) throw new Error('A Google credential request is already in progress.')
+    if (this.credentialRequest || this.guestOperation) throw new Error('A Google credential request is already in progress.')
     this.automaticRestoreBlocked = undefined
-    if (this.account?.accountKind === 'guest' && this.identity.switchGuestCredential) {
+    const switchGuest = this.identity.switchGuestCredential?.bind(this.identity)
+    if (this.account?.accountKind === 'guest' && switchGuest) return this.runGuestOperation(async () => {
       const generation = this.generation
-      const token = await this.identity.switchGuestCredential()
+      const token = await switchGuest()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       return this.connect(() => Promise.resolve(token))
-    }
+    })
     // An explicit switch replaces the remembered account, even if cancelled.
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.requestCredentialOnce())

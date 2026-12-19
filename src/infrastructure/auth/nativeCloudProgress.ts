@@ -42,29 +42,25 @@ function desktopIdentity(): NativeGoogleIdentity | undefined {
 export { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 
-/** Both native platforms share session renewal and account ownership; browser builds remain offline-only. */
-export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {
-  const android = Capacitor.getPlatform() === 'android'
-  const identity = android ? androidPlugin : desktopIdentity()
-  if (!identity) return undefined
-  const plugin: NativeGoogleIdentity = identity
-  const api = TRACKFORGE_API_BASE
-  const build = installedClientHeader(import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL,
-    Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN), Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT),
-    Number(import.meta.env.VITE_TRACKFORGE_PLAY_VERSION_CODE))
-  const versionedFetch: typeof fetch = (input, init) => {
-    const headers = new Headers(init?.headers)
-    if (build) headers.set('X-TrackForge-Client', build)
-    return globalThis.fetch(input, { ...init, headers })
-  }
-  const sessions = new DeviceSessionClient(api, {
-    read: async () => (await plugin.readSession()).data,
-    write: data => plugin.writeSession({ data }),
-    clear: () => plugin.clearSession(),
-  }, versionedFetch, undefined, android)
+async function googleToken(plugin: NativeGoogleIdentity): Promise<string> {
+  const result = await plugin.requestCredential({ mode: 'interactive' })
+  if (!result.idToken) throw new Error('Google did not return a credential.')
+  return result.idToken
+}
+
+function createNativeIdentity(storage: KeyValueStore, plugin: NativeGoogleIdentity, sessions: DeviceSessionClient) {
   const guestStorage = createNativeGuestRecoveryStorage()
   let epoch = 0
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
+  async function recoverGuest(owner: string, current: () => void): Promise<string> {
+    if (!guestStorage) throw new SessionRejected()
+    const guest = await prepareGuestRecovery(guestStorage, 'guest')
+    current()
+    if (guest.expectedUserId !== owner) throw new Error('Cloud account changed.')
+    const access = await sessions.acquireGuest(guest.secret, owner)
+    current()
+    return access
+  }
   async function credential(mode: 'interactive' | 'automatic'): Promise<string> {
     const generation = ++epoch
     const owner = remembered()
@@ -77,22 +73,12 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
         current()
         if (restored) return restored
         if (owner.startsWith('guest_') && guestStorage) {
-          const guest = await prepareGuestRecovery(guestStorage, 'guest')
-          current()
-          if (guest.expectedUserId !== owner) throw new Error('Cloud account changed.')
-          const access = await sessions.acquireGuest(guest.secret, owner)
-          current()
-          return access
+          return recoverGuest(owner, current)
         }
       } catch (error) {
         current()
         if (error instanceof SessionRejected && owner.startsWith('guest_') && guestStorage) {
-          const guest = await prepareGuestRecovery(guestStorage, 'guest')
-          current()
-          if (guest.expectedUserId !== owner) throw new Error('Cloud account changed.')
-          const access = await sessions.acquireGuest(guest.secret, owner)
-          current()
-          return access
+          return recoverGuest(owner, current)
         }
         if (!(error instanceof SessionRejected) || mode === 'automatic') throw error
         await sessions.signOut()
@@ -113,22 +99,29 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
     current()
     return access
   }
-  return new CloudProgressClient(api, {
+  return {
     ...(guestStorage ? {
+      async recoverLinkedGuestCredential(owner: string) {
+        const generation = epoch
+        const token = await googleToken(plugin)
+        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        const access = await sessions.exchange(token, owner)
+        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        return access
+      },
       async switchGuestCredential() {
         const generation = epoch
         const owner = remembered()
-        const result = await plugin.requestCredential({ mode: 'interactive' })
+        const token = await googleToken(plugin)
         if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
-        if (!result.idToken) throw new Error('Google did not return a credential.')
-        const access = await sessions.exchange(result.idToken)
+        const access = await sessions.exchange(token)
         if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
         return access
       },
       async requestGuestCredential() {
         const generation = ++epoch
         const guest = await prepareGuestRecovery(guestStorage, null)
-        if (generation !== epoch || remembered()) throw new Error('Sign-in changed.')
+        if (generation !== epoch || (remembered() && remembered() !== guest.expectedUserId)) throw new Error('Sign-in changed.')
         if (!storage.set(STORAGE_KEYS.rememberedCloudAccount, guest.expectedUserId)) throw new Error('Could not remember this account on the device.')
         const access = await sessions.acquireGuest(guest.secret, guest.expectedUserId)
         if (generation !== epoch || remembered() !== guest.expectedUserId) throw new Error('Sign-in changed.')
@@ -136,10 +129,9 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
       },
       async linkGuestCredential(owner: string, token: string) {
         const generation = epoch
-        const result = await plugin.requestCredential({ mode: 'interactive' })
+        const idToken = await googleToken(plugin)
         if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
-        if (!result.idToken) throw new Error('Google did not return a credential.')
-        const access = await sessions.linkGuest(result.idToken, owner, token)
+        const access = await sessions.linkGuest(idToken, owner, token)
         if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
         return access
       },
@@ -152,7 +144,31 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
       try { await sessions.signOut() }
       finally { await plugin.clearCredentialState() }
     },
-  }, sessions.fetch, { mode: 'discover', remembered: {
+  }
+}
+
+/** Both native platforms share session renewal and account ownership; browser builds remain offline-only. */
+export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {
+  const android = Capacitor.getPlatform() === 'android'
+  const identity = android ? androidPlugin : desktopIdentity()
+  if (!identity) return undefined
+  const plugin: NativeGoogleIdentity = identity
+  const api = TRACKFORGE_API_BASE
+  const build = installedClientHeader(import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL,
+    Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN), Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT),
+    Number(import.meta.env.VITE_TRACKFORGE_PLAY_VERSION_CODE))
+  const versionedFetch: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers)
+    if (build) headers.set('X-TrackForge-Client', build)
+    return globalThis.fetch(input, { ...init, headers })
+  }
+  const sessions = new DeviceSessionClient(api, {
+    read: async () => (await plugin.readSession()).data,
+    write: data => plugin.writeSession({ data }),
+    clear: () => plugin.clearSession(),
+  }, versionedFetch, undefined, android)
+  const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
+  return new CloudProgressClient(api, createNativeIdentity(storage, plugin, sessions), sessions.fetch, { mode: 'discover', remembered: {
     read: remembered,
     write: userId => storage.set(STORAGE_KEYS.rememberedCloudAccount, userId),
     clear: () => storage.remove(STORAGE_KEYS.rememberedCloudAccount),
