@@ -6,7 +6,6 @@ import { requirePartitionSession } from '../infrastructure/partitionSessionFence
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { DELETION_GRACE_MS, deletionJobId } from './accountDeletionContract.js'
 import { progressDeletionFence } from './accountDeletionStore.js'
-import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
 import { GUEST_CLEANUP_BATCH_SIZE, isInactiveGuest, type GuestCleanupRepository } from './guestCleanup.js'
 
 /** Deliberately excluded from the existing account deletion worker. Integrating
@@ -30,7 +29,7 @@ export function createGuestCleanupRepository(config: ApiConfig): GuestCleanupRep
     },
     async claimAndEnqueue(candidate, cutoff) {
       if (!isInactiveGuest(candidate, cutoff)) throw new Error('Invalid guest cleanup candidate.')
-      return claimGuestDeletion(config, candidate, cutoff, cutoff + GUEST_RETENTION_AGE_MS)
+      return claimGuestDeletion(config, candidate, cutoff, Date.now())
     },
   }
 }
