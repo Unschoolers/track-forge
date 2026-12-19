@@ -82,3 +82,33 @@ it('renews consent and policy on a restored intent without changing its operatio
     { operationId: old.operationId, policyVersion: COMMUNITY_POLICY_VERSION })
   expect(rows.size).toBe(0)
 })
+
+
+it('registers a rehydrated intent after a failed write so device-wide retry releases the gate', async () => {
+  const { store, rows } = memoryStore()
+  const saved = { ...row(), reaction: 'skull' as const }
+  rows.set(saved.operationId, saved)
+  const draft = new SavedReplyDraft(store, saved.owner, async () => saved, saved)
+  vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('storage blocked'))
+  const send = vi.fn(async () => {})
+  const cloud = { snapshot: () => ({ userId: 'owner' }), replyTrackChallenge: send } as unknown as CloudProgressPort
+  const action = savedReplyAction(draft, cloud, () => true, () => ['skull'])
+  await action.send()
+  expect(send).not.toHaveBeenCalled()
+  expect(hasPendingUpdateWrites()).toBe(true)
+  await retryPendingReplySaves()
+  expect(hasPendingUpdateWrites()).toBe(false)
+  expect(rows.get(saved.operationId)).toEqual(saved)
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('allows an explicit discard of an unsaved draft and releases its update hold', async () => {
+  const { store, rows } = memoryStore()
+  vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('storage blocked'))
+  const draft = stageSavedReply(store, 'discard-owner', async () => ({ ...row(), owner: 'discard-owner' }))
+  await expect(draft.save()).rejects.toThrow('storage blocked')
+  expect(hasPendingUpdateWrites()).toBe(true)
+  await draft.discard()
+  expect(hasPendingUpdateWrites()).toBe(false)
+  expect(rows.size).toBe(0)
+})

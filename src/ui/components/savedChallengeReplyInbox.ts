@@ -38,7 +38,16 @@ export function showSavedChallengeReplies(options: SavedReplyInboxOptions): void
       for (const draft of drafts) {
         const action = savedReplyAction(draft, cloud, current, equipped)
         const controls = createGhostReplyControls(action, () => { void refresh() })
-        section.append(controls.reactions, controls.status, controls.save, controls.rules, controls.send)
+        const discard = button('Discard saved ghost', 'discard-saved-ghost', () => {
+          if (!current() || action.status === 'sending' || !window.confirm('Discard this saved winning ghost?')) return
+          discard.disabled = true
+          void draft.discard().then(() => refresh()).catch(error => {
+            console.error('Could not discard saved winning ghost', error)
+            controls.status.textContent = 'Could not discard the saved ghost. Retry.'
+            discard.disabled = false
+          })
+        })
+        section.append(controls.reactions, controls.status, controls.save, controls.rules, controls.send, discard)
       }
     } catch (error) {
       if (!current()) return

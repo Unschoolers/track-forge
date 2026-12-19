@@ -143,6 +143,7 @@ it('sends directly from a restored track only for the receiving account', async 
   reply.reaction = 'skull'
   await reply.send()
   expect(reply.status).toBe('failed')
+  expect(reply.errorMessage).toContain('saved. Update Track Forge, then open Inbox')
   const first = send.mock.calls[0]
   expect(first).toEqual([origin.id, expect.any(String), 'skull', undefined,
     expect.objectContaining({ operationId: expect.any(String), policyVersion: expect.any(String) })])

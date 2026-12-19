@@ -5,6 +5,7 @@ import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { hasAcceptedCommunityPolicy, rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import { ownsReaction } from '@/domain/progression/reactionLoadout'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
+import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
 import type { GhostReplyAction } from './ghostChallengeReply'
 
@@ -22,6 +23,7 @@ export class SavedReplyDraft {
   start(): void { void this.save().catch(error => console.error('Could not save winning ghost', error)) }
   async save(): Promise<void> {
     if (this.pending !== undefined) return this.pending
+    unfinished.add(this)
     this.release ??= holdUpdateUntilSaved()
     this.pending = (async () => {
       this.record ??= await this.make()
@@ -29,6 +31,7 @@ export class SavedReplyDraft {
       this.release?.()
       this.release = undefined
       this.failed = false
+      unfinished.delete(this)
       this.onChange?.()
     })()
     try { await this.pending } catch (error) { this.failed = true; this.onChange?.(); throw error }
@@ -63,6 +66,17 @@ export class SavedReplyDraft {
   }
   async remove(): Promise<void> {
     if (this.record) await this.store.remove(this.record.operationId)
+  }
+  async discard(): Promise<void> {
+    if (this.pending !== undefined) {
+      try { await this.pending } catch { /* A failed save is deliberately discarded below. */ }
+    }
+    await this.remove()
+    this.release?.()
+    this.intentRelease?.()
+    this.release = undefined
+    this.intentRelease = undefined
+    unfinished.delete(this)
   }
 }
 
@@ -120,7 +134,9 @@ export function savedReplyAction(draft: SavedReplyDraft, cloud: CloudProgressPor
         unfinished.delete(draft)
       } catch (error) {
         console.error('Challenge reply failed', error)
-        action.errorMessage = challengeDeliveryMessage(error)
+        action.errorMessage = error instanceof CloudHttpError && error.status === 426
+          ? 'Your winning ghost is saved. Update Track Forge, then open Inbox to retry.'
+          : challengeDeliveryMessage(error)
         action.status = 'failed'
       }
     },
