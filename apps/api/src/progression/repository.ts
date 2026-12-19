@@ -1,3 +1,4 @@
+import { guestActivityFence } from '../auth/guestActivityFence.js'
 import { validStudioSkins } from '../../../../src/domain/progression/vehicleOwnership.js'
 import type { OperationInput } from '@azure/cosmos'
 import { isGiftKey } from './giftReceipt.js'
@@ -202,15 +203,17 @@ export function paintGiftOperations(current: StoredProgress, inventory: PaintInv
 }
 
 /** Shared atomic receipt + ETag-protected projection commit. Unknown outcomes must be retried by stable ID. */
-async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress): Promise<boolean> {
+async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress, activityAt?: number): Promise<boolean> {
+  const fence = await guestActivityFence(config, current.userId, activityAt);
   try {
     const result = await container(config).items.batch([
       { operationType: 'Create', resourceBody: { ...receipt } },
       { operationType: 'Replace', id: 'progress', ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
+      ...fence,
     ], current.userId);
     const statuses = result.result?.map(operation => operation.statusCode) ?? [];
-    if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return true;
-    if (statuses.includes(409) || statuses.includes(412)) return false;
+    if (statuses.length === 2 + fence.length && statuses.every(code => code >= 200 && code < 300)) return true;
+    if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) return false;
     throw new Error(`Receipt transaction failed: ${statuses.join(',')}`);
   } catch (error) {
     const cause = error instanceof Error ? error.cause : undefined;
@@ -261,7 +264,8 @@ export async function changeFencedProgress(config: ApiConfig, userId: string,
       throw new Error('Fenced progression must not change paint or account identity.')
     if (next === current) return current
     const document = nextDocument(current, next)
-    if (await writePlayerOwnerBatch(config, userId, [guard, { operationType: 'Replace', id: current.id,
+    const guestFence = await guestActivityFence(config, userId)
+    if (await writePlayerOwnerBatch(config, userId, [guard, ...guestFence, { operationType: 'Replace', id: current.id,
       ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) }])) return document
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Fenced progression changed; retry.')
@@ -309,6 +313,13 @@ async function tryProgressChange(config: ApiConfig, userId: string, change: (cur
   const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
   if (Object.keys(delta).length) {
     return commitInventoryChange(config, current, document, delta, { economy, now });
+  }
+  const guestFence = await guestActivityFence(config, userId);
+  if (guestFence.length) {
+    const operations: OperationInput[] = [...guestFence, { operationType: 'Replace', id: current.id,
+      ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) }];
+    if (await writePlayerOwnerBatch(config, userId, operations)) return { progress: document };
+    return;
   }
   try {
     await container(config).item("progress", userId).replace(document, {
@@ -394,7 +405,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
     const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
     const document = nextDocument(current, next);
-    if (await commitReceipt(config, current, receipt, document)) return document;
+    if (await commitReceipt(config, current, receipt, document, casual ? now : undefined)) return document;
   }
   throw new HttpError(HTTP_STATUS.conflict, "Activity transaction changed; retry the same activity ID.");
 }
