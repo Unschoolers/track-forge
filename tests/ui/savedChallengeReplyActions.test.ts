@@ -3,7 +3,7 @@ import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { SavedChallengeReply, SavedChallengeReplyStore } from '@/application/progression/savedChallengeReplies'
 import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
-import { SavedReplyDraft, retryPendingReplySaves, savedReplyAction, savedReplyDrafts, stageSavedReply } from '@/ui/components/savedChallengeReplyActions'
+import { SavedReplyDraft, discardFailedPendingReplySaves, retryPendingReplySaves, savedReplyAction, savedReplyDrafts, stageSavedReply } from '@/ui/components/savedChallengeReplyActions'
 
 function memoryStore() {
   const rows = new Map<string, SavedChallengeReply>()
@@ -105,10 +105,48 @@ it('registers a rehydrated intent after a failed write so device-wide retry rele
 it('allows an explicit discard of an unsaved draft and releases its update hold', async () => {
   const { store, rows } = memoryStore()
   vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('storage blocked'))
+  const remove = vi.spyOn(store, 'remove').mockRejectedValue(new Error('database unavailable'))
   const draft = stageSavedReply(store, 'discard-owner', async () => ({ ...row(), owner: 'discard-owner' }))
   await expect(draft.save()).rejects.toThrow('storage blocked')
   expect(hasPendingUpdateWrites()).toBe(true)
   await draft.discard()
+  expect(remove).not.toHaveBeenCalled()
   expect(hasPendingUpdateWrites()).toBe(false)
   expect(rows.size).toBe(0)
+})
+
+
+it('abandons failed in-memory changes while preserving previously committed results', async () => {
+  const { store, rows } = memoryStore()
+  const saved = { ...row(), operationId: 'persisted', owner: 'other-owner' }
+  rows.set(saved.operationId, saved)
+  rows.set('preserved', { ...row(), operationId: 'preserved' })
+  const draft = new SavedReplyDraft(store, saved.owner, async () => saved, saved)
+  vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('write blocked'))
+  const remove = vi.spyOn(store, 'remove').mockRejectedValue(new Error('delete blocked'))
+  await expect(draft.save()).rejects.toThrow('write blocked')
+  expect(hasPendingUpdateWrites()).toBe(true)
+  await discardFailedPendingReplySaves()
+  expect(remove).not.toHaveBeenCalled()
+  expect(rows.get(saved.operationId)).toEqual(saved)
+  expect(rows.has('preserved')).toBe(true)
+  expect(hasPendingUpdateWrites()).toBe(false)
+  await expect(draft.retry()).rejects.toThrow('discarded')
+  expect(hasPendingUpdateWrites()).toBe(false)
+})
+
+it('keeps the update hold if explicit Inbox deletion of a committed result fails', async () => {
+  const { store, rows } = memoryStore()
+  const saved = { ...row(), operationId: 'persisted' }
+  rows.set(saved.operationId, saved)
+  const draft = new SavedReplyDraft(store, saved.owner, async () => saved, saved)
+  vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('write blocked'))
+  vi.spyOn(store, 'remove').mockRejectedValueOnce(new Error('delete blocked'))
+  await expect(draft.save()).rejects.toThrow('write blocked')
+  await expect(draft.discard()).rejects.toThrow('delete blocked')
+  expect(rows.has(saved.operationId)).toBe(true)
+  expect(hasPendingUpdateWrites()).toBe(true)
+  await draft.discard()
+  expect(rows.has(saved.operationId)).toBe(false)
+  expect(hasPendingUpdateWrites()).toBe(false)
 })

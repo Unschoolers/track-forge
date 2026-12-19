@@ -6,6 +6,8 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { studioSkinId } from '@/domain/progression/vehicleSkinId'
 import { racePlayerSkin, REPLAY_GHOST_ALPHA, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
+import * as vehicleBitmapArt from '@/presentation/vehicleBitmapArt'
+import { createGhostVehicleArtwork } from '@/phaser/rendering/ghostVehicleArtwork'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
 
@@ -348,7 +350,7 @@ it('reuses the staged ghost silhouette and restores the pooled sprite for a soli
   const ghost = { ...pose, appearance: { paint: 'silver' as const } }
   const sun = { texture: vi.fn((key: string) => key), apply: vi.fn() }
   const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined,
-    { ghost, sun: sun as never, nearbyPaints: [{ car: 'blue', paint: 'silver' }] })
+    { ghost, sun: sun as never })
   const staged = scene.textures.addCanvas.mock.calls.length
   renderer.beginFrame()
   expect(renderer.drawGhost(pose, 1, 5)).toBe(false)
@@ -367,6 +369,50 @@ it('reuses the staged ghost silhouette and restores the pooled sprite for a soli
   renderer.destroy()
   expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-ghost-blue')
 })
+
+it('stages a ghost-only skin independently of the player and Nearby lineup', () => {
+  const { scene, images } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const bitmap = document.createElement('img')
+  const skin = { id: 'yellow:vintage' as const, car: 'yellow' as const, bitmap, bounds: SEASONAL_VEHICLE_ART['yellow:vintage'].bounds() }
+  const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValue(skin)
+  try {
+    const ghost = { car: 'yellow' as const, t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
+      appearance: { paint: 'silver' as const, skin: skin.id } }
+    const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { ghost })
+    renderer.beginFrame()
+    expect(renderer.drawGhost(ghost, 1, 5)).toBe(true)
+    expect(images[0]?.texture.key).toBe('trackforge-ghost-yellow:vintage')
+    expect(createGhostVehicleArtwork).toHaveBeenCalledWith(bitmap)
+    expect(images[0]?.displayWidth).toBe(skin.bounds.width)
+    renderer.destroy()
+  } finally {
+    lookup.mockRestore()
+  }
+})
+
+it.each([undefined, 'green:monster-truck'] as const)(
+  'uses the stock ghost silhouette for missing or unavailable skin %s even when the player has a skin',
+  skinId => {
+    const { scene, images } = fakeScene()
+    const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+    const playerSkin = { id: 'yellow:vintage' as const, car: 'yellow' as const, bitmap: document.createElement('img'), bounds: SEASONAL_VEHICLE_ART['yellow:vintage'].bounds() }
+    const lookup = vi.spyOn(vehicleBitmapArt, 'seasonalVehicleBitmap').mockReturnValue(undefined)
+    try {
+      const ghost = { car: 'yellow' as const, t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
+        appearance: { paint: 'silver' as const, ...(skinId ? { skin: skinId } : {}) } }
+      const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, { ghost, skin: playerSkin })
+      renderer.beginFrame()
+      expect(renderer.drawGhost(ghost, 1, 5)).toBe(true)
+      expect(images[0]?.texture.key).toBe('trackforge-ghost-yellow')
+      expect(images[0]?.displayWidth).toBe(vehicleBitmapBounds('yellow').width)
+      expect(createGhostVehicleArtwork).toHaveBeenCalledWith(image)
+      renderer.destroy()
+    } finally {
+      lookup.mockRestore()
+    }
+  },
+)
 
 it('uses the monster truck texture and Legendary effects only for the preview player', () => {
   const { scene, images } = fakeScene()

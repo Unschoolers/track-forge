@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
 import { holdUpdateUntilSaved } from '@/application/updates/updatePersistenceGate'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
+import { stageSavedReply } from '@/ui/components/savedChallengeReplyActions'
+import type { SavedChallengeReplyStore } from '@/application/progression/savedChallengeReplies'
+import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 
 const native = vi.hoisted(() => ({
   current: vi.fn(),
@@ -488,4 +491,26 @@ it('exposes only installation controls when an update is mandatory', async () =>
   expect(modal.querySelector('[data-action="close-dialog"]')).toBeNull()
   expect(modal.querySelector('[data-action="options-done"]')).toBeNull()
   expect(modal.querySelector('[data-action="options-tab-profile"]')).toBeNull()
+})
+
+
+it('requires confirmation before discarding a failed save belonging to another account', async () => {
+  native.current.mockReset().mockResolvedValue({ state: 'none' })
+  const remove = vi.fn(async () => {})
+  const store: SavedChallengeReplyStore = { put: async () => { throw new Error('storage unavailable') },
+    list: async () => [], remove }
+  const draft = stageSavedReply(store, 'another-account', async () => ({ version: 1, owner: 'another-account',
+    messageId: 'message', content: 'private ghost', operationId: 'operation', policyVersion: COMMUNITY_POLICY_VERSION }))
+  await expect(draft.save()).rejects.toThrow('storage unavailable')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const overlay = showDownloadedUpdate()
+  const discard = requireFixture(overlay.querySelector<HTMLButtonElement>('[data-action="discard-pending-result"]'))
+  discard.click()
+  expect(remove).not.toHaveBeenCalled()
+  expect(overlay.textContent).not.toContain('another-account')
+  expect(overlay.textContent).not.toContain('private ghost')
+  discard.click()
+  await vi.waitFor(() => expect(overlay.querySelector('[data-action="discard-pending-result"]')).toBeNull())
+  expect(remove).not.toHaveBeenCalled()
+  confirm.mockRestore()
 })

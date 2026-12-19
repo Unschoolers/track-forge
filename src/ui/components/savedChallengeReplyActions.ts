@@ -7,7 +7,18 @@ import { ownsReaction } from '@/domain/progression/reactionLoadout'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
-import type { GhostReplyAction } from './ghostChallengeReply'
+
+export interface GhostReplyAction {
+  reaction: RaceReaction | undefined
+  status: 'ready' | 'sending' | 'sent' | 'failed'
+  errorMessage?: string
+  equippedReactions?(): readonly RaceReaction[]
+  policyAccepted?(): boolean
+  saveFailed?(): boolean
+  retrySave?(): Promise<void>
+  onSaveChange?(changed: () => void): void
+  send(): Promise<void>
+}
 
 export class SavedReplyDraft {
   private record: SavedChallengeReply | undefined
@@ -15,19 +26,26 @@ export class SavedReplyDraft {
   private release: (() => void) | undefined
   private intentRelease: (() => void) | undefined
   private desiredReaction: RaceReaction | undefined
+  private discarded = false
+  private committed: boolean
   failed = false
   onChange: (() => void) | undefined
   constructor(private readonly store: SavedChallengeReplyStore, readonly owner: string,
-    private readonly make: () => Promise<SavedChallengeReply>, initial?: SavedChallengeReply) { this.record = initial }
+    private readonly make: () => Promise<SavedChallengeReply>, initial?: SavedChallengeReply) {
+    this.record = initial
+    this.committed = initial !== undefined
+  }
 
   start(): void { void this.save().catch(error => console.error('Could not save winning ghost', error)) }
   async save(): Promise<void> {
+    if (this.discarded) throw new Error('Saved reply was discarded.')
     if (this.pending !== undefined) return this.pending
     unfinished.add(this)
     this.release ??= holdUpdateUntilSaved()
     this.pending = (async () => {
       this.record ??= await this.make()
       await this.store.put(this.record)
+      this.committed = true
       this.release?.()
       this.release = undefined
       this.failed = false
@@ -39,14 +57,17 @@ export class SavedReplyDraft {
   }
   get value(): SavedChallengeReply | undefined { return this.record }
   async intent(reaction: RaceReaction): Promise<SavedChallengeReply> {
+    if (this.discarded) throw new Error('Saved reply was discarded.')
     this.desiredReaction ??= reaction
     this.intentRelease ??= holdUpdateUntilSaved()
     await this.save()
+    if (this.discarded) throw new Error('Saved reply was discarded.')
     if (!this.record) throw new Error('Saved reply unavailable.')
     if (!this.record.reaction) {
       this.record = { ...this.record, reaction: this.desiredReaction, policyVersion: COMMUNITY_POLICY_VERSION }
       await this.save()
     }
+    if (this.discarded) throw new Error('Saved reply was discarded.')
     this.intentRelease()
     this.intentRelease = undefined
     this.desiredReaction = undefined
@@ -57,27 +78,41 @@ export class SavedReplyDraft {
     else await this.save()
   }
   async updatePolicy(): Promise<SavedChallengeReply> {
+    if (this.discarded) throw new Error('Saved reply was discarded.')
     if (!this.record) throw new Error('Saved reply unavailable.')
     if (this.record.policyVersion !== COMMUNITY_POLICY_VERSION) {
       this.record = { ...this.record, policyVersion: COMMUNITY_POLICY_VERSION }
       await this.save()
     }
+    if (this.discarded) throw new Error('Saved reply was discarded.')
     return this.record
   }
   async remove(): Promise<void> {
     if (this.record) await this.store.remove(this.record.operationId)
   }
-  async discard(): Promise<void> {
+  private async waitForWrite(): Promise<void> {
     if (this.pending !== undefined) {
-      try { await this.pending } catch { /* A failed save is deliberately discarded below. */ }
+      try { await this.pending } catch { /* The failed write is abandoned by the caller. */ }
     }
-    await this.remove()
+  }
+  private finishDiscard(): void {
+    this.discarded = true
     this.release?.()
     this.intentRelease?.()
     this.release = undefined
     this.intentRelease = undefined
     unfinished.delete(this)
   }
+  async abandonUnsaved(): Promise<void> {
+    await this.waitForWrite()
+    this.finishDiscard()
+  }
+  async discard(): Promise<void> {
+    await this.waitForWrite()
+    if (this.committed) await this.remove()
+    this.finishDiscard()
+  }
+
 }
 
 const unfinished = new Set<SavedReplyDraft>()
@@ -91,6 +126,11 @@ export function stageSavedReply(store: SavedChallengeReplyStore, owner: string, 
 export async function retryPendingReplySaves(): Promise<void> {
   const results = await Promise.allSettled([...unfinished].filter(draft => draft.failed).map(draft => draft.retry()))
   if (results.some(result => result.status === 'rejected')) throw new Error('Could not save a pending result.')
+}
+/** Abandon failed in-memory writes after explicit confirmation, keeping any committed row. */
+export async function discardFailedPendingReplySaves(): Promise<void> {
+  const results = await Promise.allSettled([...unfinished].filter(draft => draft.failed).map(draft => draft.abandonUnsaved()))
+  if (results.some(result => result.status === 'rejected')) throw new Error('Could not discard a pending result.')
 }
 export function pendingReplyDrafts(owner: string): SavedReplyDraft[] {
   return [...unfinished].filter(draft => draft.owner === owner)

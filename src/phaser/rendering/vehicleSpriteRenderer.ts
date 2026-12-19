@@ -85,11 +85,8 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     this.treads = reflectionLight?.dynamic && skin?.id === MONSTER_TRUCK_SKIN_ID ? new MonsterTruckTreads(scene) : undefined
     try {
       if (skin) this.skins.set(skin.id, skin)
-      for (const item of nearbyPaints) {
-        if (!item.skin || this.skins.has(item.skin)) continue
-        const bitmap = seasonalVehicleBitmap(item.skin)
-        if (bitmap) this.skins.set(item.skin, bitmap)
-      }
+      this.cacheSkin(ghost?.appearance?.skin)
+      for (const item of nearbyPaints) this.cacheSkin(item.skin)
       this.stageVehicles(resolve, garage, nearbyPaints, reflectionLight?.night ?? false)
       if (ghost?.appearance) this.stageGhost(ghost, resolve)
     } catch (error) {
@@ -100,6 +97,12 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
 
   /** Brake lamps and night beams must follow the same body that was staged at creation. */
   get playerSkinId(): VehicleSkinId | undefined { return this.skin?.id }
+
+  private cacheSkin(id: VehicleSkinId | undefined): void {
+    if (!id || this.skins.has(id)) return
+    const bitmap = seasonalVehicleBitmap(id)
+    if (bitmap) this.skins.set(id, bitmap)
+  }
 
   private stageVehicles(resolve: typeof getVehicleBitmap, garage: PaintGarage | undefined,
     nearbyPaints: readonly RaceVehicleFinish[], night: boolean): void {
@@ -221,10 +224,10 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     treadSpeed?: number | undefined
   }): boolean {
     if (!this.available.has(car)) return false
-    const key = this.stagedBodyKey(car, paint, renderedSkin)
+    const ghost = alpha < 1
+    const key = ghost ? bodyKey(car, paint, renderedSkin) : this.stagedBodyKey(car, paint, renderedSkin)
     const bounds = renderedSkin?.bounds ?? this.bounds.get(car)
     if (!bounds) throw new Error(`Missing vehicle bounds for ${car}`)
-    const ghost = alpha < 1
     const renderedKey = this.renderedBodyKey(car, key, renderedSkin, ghost)
     const sprite = this.acquireSprite(x, y, renderedKey, depth, alpha)
     if (this.sun) sprite.setLighting(!ghost)

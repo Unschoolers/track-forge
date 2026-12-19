@@ -12,17 +12,8 @@ import { IndexedDbChallengeReplyRepository } from '@/infrastructure/storage/inde
 import type { SavedChallengeReplyStore } from '@/application/progression/savedChallengeReplies'
 import { savedReplyAction, stageSavedReply } from './savedChallengeReplyActions'
 
-export interface GhostReplyAction {
-  reaction: RaceReaction | undefined
-  status: 'ready' | 'sending' | 'sent' | 'failed'
-  errorMessage?: string
-  equippedReactions?(): readonly RaceReaction[]
-  policyAccepted?(): boolean
-  saveFailed?(): boolean
-  retrySave?(): Promise<void>
-  onSaveChange?(changed: () => void): void
-  send(): Promise<void>
-}
+import type { GhostReplyAction } from './savedChallengeReplyActions'
+export type { GhostReplyAction } from './savedChallengeReplyActions'
 
 /** Only the account that downloaded this signed inbox ghost can reply to its message. */
 export class InboxGhostReply {
