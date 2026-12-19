@@ -31,16 +31,25 @@ const fake = vi.hoisted(() => {
       return { resource: value }
     },
   })
-  const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }], userId: string) => {
-    const [create, replace] = operations
+  const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
+    const [create, replace, fence] = operations
+    if (fence) {
+      const identity = receipts.get(`${userId}:${fence.id}`)
+      if (!identity || identity._etag !== fence.ifMatch || identity.kind !== 'guest' || identity.state !== 'active')
+        return { result: [{ statusCode: 424 }, { statusCode: 424 }, { statusCode: 412 }] }
+    }
     const key = `${userId}:${create.resourceBody.id}`
     const current = documents.get(userId)
     if (receipts.has(key)) return { result: [{ statusCode: 409 }, { statusCode: 424 }] }
     if (!current || current._etag !== replace.ifMatch) return { result: [{ statusCode: 424 }, { statusCode: 412 }] }
     if (create.resourceBody.userId !== userId || replace.resourceBody.userId !== userId) throw Error('Partition mismatch')
     receipts.set(key, structuredClone(create.resourceBody))
+    if (fence) {
+      const identityKey = `${userId}:${fence.id}`
+      receipts.set(identityKey, { ...receipts.get(identityKey), lastActiveAt: fence.resourceBody.operations[0]?.value, _etag: String(++etag) })
+    }
     documents.set(userId, { ...structuredClone(replace.resourceBody), _etag: String(++etag) })
-    return { result: [{ statusCode: 201 }, { statusCode: 200 }] }
+    return { result: [{ statusCode: 201 }, { statusCode: 200 }, ...(fence ? [{ statusCode: 200 }] : [])] }
   }
   const rewardReadGate = { wait: undefined as (() => Promise<void>) | undefined }
   const query = (spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { partitionKey: string }) => ({
@@ -551,4 +560,20 @@ it('keeps guest quest progress while deferring seasonal avatars until the same I
     seasonalProgress: [expect.objectContaining({ count: 2, completed: true })],
     ownedOutfits: [season.outfitId],
   })
+})
+
+it('records activity only in the successful guest gameplay transaction', async () => {
+  const guest = `guest_${'b'.repeat(32)}`
+  const key = `${guest}:guest-identity`
+  fake.receipts.set(key, { id: 'guest-identity', userId: guest, kind: 'guest', state: 'active', lastActiveAt: now - 1, _etag: 'identity' })
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', '[]')
+  await initializeProgress(config, guest, now)
+  await commitVerifiedActivity(config, guest, now, verifiedWin('guest-activity'), true)
+  expect(fake.receipts.get(key)?.lastActiveAt).toBe(now)
+  const progress = await readProgress(config, guest)
+  fake.receipts.set(key, { ...fake.receipts.get(key), state: 'purging', _etag: 'claimed' })
+  await expect(commitVerifiedActivity(config, guest, now + 1, verifiedWin('after-claim', now + 1), true)).rejects.toMatchObject({ status: 401 })
+  expect(await readProgress(config, guest)).toEqual(progress)
+  expect(fake.receipts.has(`${guest}:activity:after-claim`)).toBe(false)
 })
