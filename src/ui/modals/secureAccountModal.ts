@@ -8,14 +8,22 @@ export function createSecureAccountModal(link: () => Promise<void>, close: () =>
   frame.body.append(element('p', 'modal-subtitle', 'Your guest account may be lost if you lose this device or after 30 days of inactivity. Connect your account to keep your progress safe.'))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
+  const dismiss = button('Not now', 'secure-account-dismiss', close)
+  const closeButton = frame.header.querySelector<HTMLButtonElement>('.modal-close')
   const connect = button('Continue with Google', 'secure-account-link', () => {
     connect.disabled = true
+    dismiss.disabled = true
+    if (closeButton) closeButton.disabled = true
     status.textContent = 'Connecting…'
-    void link().catch((error: unknown) => {
+    void Promise.resolve().then(link).catch((error: unknown) => {
       status.textContent = error instanceof Error ? error.message : 'Unable to connect your account.'
       connect.disabled = false
+      dismiss.disabled = false
+      if (closeButton) closeButton.disabled = false
+      if (frame.overlay.isConnected) connect.focus({ preventScroll: true })
     })
   }, 'button button-primary')
-  frame.body.append(connect, button('Not now', 'secure-account-dismiss', close), status)
+  frame.body.append(connect, dismiss, status)
+  queueMicrotask(() => { if (frame.overlay.isConnected) connect.focus({ preventScroll: true }) })
   return frame.overlay
 }
