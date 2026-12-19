@@ -9,6 +9,8 @@ import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { deletionPage, parseDeletionRequest } from './accountDeletionContract.js'
 import { accountDeletionEnabled, checkpointAccountDeletion, finishAccountDeletion, readyAccountDeletions, requestAccountDeletion, retryAccountDeletion } from './accountDeletionStore.js'
 import { purgeAccountData } from './accountPurge.js'
+import { readGuestIdentity } from '../auth/identityStore.js'
+import { claimGuestDeletion } from './guestCleanupStore.js'
 
 function websiteOrigin(): string | undefined {
   const value = process.env.TRACKFORGE_ACCOUNT_DELETION_WEB_ORIGIN
@@ -45,10 +47,14 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
     const principal = isWeb
       ? { userId: await verifyGoogleUser(request, config.googleClientId), kind: 'registered' as const }
       : await gamePrincipal(request, config.googleClientId, { allowDeletionPending: true })
-    if (principal.kind === 'guest') throw new HttpError(HTTP_STATUS.forbidden, 'Guest accounts are removed after the inactivity retention period.')
     const { userId } = principal
     if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
-    await requestAccountDeletion(config, userId)
+    if (principal.kind === 'guest') {
+      const identity = await readGuestIdentity(config, userId)
+      if (!identity || identity.kind !== 'guest' || identity.state !== 'active' ||
+          !await claimGuestDeletion(config, { ...identity, kind: 'guest', state: 'active' }, Date.now(), Date.now()))
+        throw new HttpError(HTTP_STATUS.conflict, 'Account changed while requesting deletion. Retry.')
+    } else await requestAccountDeletion(config, userId)
     return response(HTTP_STATUS.accepted, { accepted: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
