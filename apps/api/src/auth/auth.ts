@@ -1,16 +1,15 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest } from '@azure/functions'
-import { OAuth2Client } from 'google-auth-library'
 import { HttpError } from '../http/http.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { sessionStore, sessionPrincipal } from './deviceSessions.js'
 import { authenticateGuestIdentity, type AccountKind } from './identityStore.js'
-import { admitLegacyGoogleSession, reserveLegacyGoogleOwner } from './guestLink.js'
+import { admitLegacyGoogleSession } from './guestLink.js'
+import { verifyGoogleIdentity } from './googleIdentity.js'
+import { resolveRegisteredIdentity } from './registeredIdentity.js'
+export { verifyGoogleUser } from './googleIdentity.js'
 import { accountDeletionEnabled, requireAccountNotDeleting } from '../account/accountDeletionStore.js'
-
-const google = new OAuth2Client()
-const issuers = ['accounts.google.com', 'https://accounts.google.com']
 
 export interface PlayerPrincipal { userId: string; kind: AccountKind }
 
@@ -29,8 +28,8 @@ export async function gamePrincipal(request: HttpRequest, clientId: string, opti
     if (!options?.allowDeletionPending) await requireAccountNotDeleting(config, userId)
     return { userId, kind }
   }
-  const subject = await verifyGoogleUser(request, clientId)
-  const userId = await reserveLegacyGoogleOwner(getConfig(), subject)
+  const identity = await verifyGoogleIdentity(request, clientId)
+  const userId = await resolveRegisteredIdentity(getConfig(), identity)
   if (!options?.allowDeletionPending) {
     if (accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
   }
@@ -45,30 +44,4 @@ export async function registeredGameUser(request: HttpRequest, clientId: string,
   const principal = await gamePrincipal(request, clientId, options)
   if (principal.kind !== 'registered') throw new HttpError(HTTP_STATUS.forbidden, 'Registered account required.')
   return principal.userId
-}
-
-export async function verifyGoogleUser(request: HttpRequest, clientId: string | string[]): Promise<string> {
-  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
-  if (!token || token.startsWith('tf1a.') || token.startsWith('tf1r.') || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
-    throw new HttpError(HTTP_STATUS.unauthorized, 'Google sign-in required.')
-  }
-  let certificates: Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>
-  try {
-    certificates = await google.getFederatedSignonCertsAsync()
-  } catch {
-    throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Google identity verification unavailable.')
-  }
-  try {
-    const ticket = await google.verifySignedJwtWithCertsAsync(token, certificates.certs, clientId, issuers)
-    const claims = ticket.getPayload()
-    const audiences = typeof clientId === 'string' ? [clientId] : clientId
-    if (!claims || !audiences.includes(claims.aud) || !issuers.includes(claims.iss) ||
-        !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000 ||
-        typeof claims.sub !== 'string' || !/^[0-9]{1,128}$/.test(claims.sub)) {
-      throw new Error('Invalid claims')
-    }
-    return claims.sub
-  } catch {
-    throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid Google credential.')
-  }
 }
