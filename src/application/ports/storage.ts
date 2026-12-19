@@ -9,6 +9,7 @@ import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 
 export interface KeyValueStore {
   get(key: string): string | null
+  getChecked?(key: string): { readonly ok: true; readonly value: string | null } | { readonly ok: false }
   set(key: string, value: string): boolean
   remove(key: string): boolean
 }

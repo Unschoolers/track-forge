@@ -20,6 +20,8 @@ async function fixture() {
   let respond!: (response: Response) => void
   let online = true
   let clock = 100_000
+  let finishStatus = 200
+  let loseFinishResponse = false
   const finish = vi.fn()
   const start = vi.fn()
   const transport = vi.fn<typeof fetch>(async (url, init) => {
@@ -31,7 +33,9 @@ async function fixture() {
     if (String(url).endsWith('/driver-finish')) {
       const body = JSON.parse(String(init?.body))
       finish(body)
+      if (finishStatus !== 200) return new Response('', { status: finishStatus })
       progress = finishDriverRace(progress, body.raceId, body, clock)
+      if (loseFinishResponse) { loseFinishResponse = false; return new Response('', { status: 503 }) }
       return Response.json(progress.receipts.at(-1))
     }
     if (String(url).includes('/driver-receipt?')) return new Response('', { status: 404 })
@@ -43,7 +47,11 @@ async function fixture() {
   }, transport)
   await cloud.signIn()
   const geometry = new TrackGeometryService()
-  const flow = new DriverRaceFlow(cloud, geometry, () => online, vi.fn())
+  const data = new Map<string, string>()
+  const storage = { get: (key: string) => data.get(key) ?? null,
+    set: (key: string, value: string) => { data.set(key, value); return true },
+    remove: (key: string) => { data.delete(key); return true } }
+  const flow = new DriverRaceFlow(cloud, geometry, () => online, vi.fn(), storage)
   const session = new RaceSession({
     geometry, scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
     feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() },
@@ -58,6 +66,9 @@ async function fixture() {
       standings: [{ id: 'rival', car: 'red', player: false, place: 2, finishTime: 25, lap: 1 }] } }
   }
   return { cloud, flow, session, finish, start, terminal,
+    recreate: () => new DriverRaceFlow(cloud, geometry, () => online, vi.fn(), storage),
+    finishStatus: (status: number) => { finishStatus = status },
+    loseFinishResponse: () => { loseFinishResponse = true },
     allow: async () => {
       await vi.waitFor(() => expect(start).toHaveBeenCalled())
       const body = start.mock.calls.at(-1)?.[0]
@@ -121,6 +132,53 @@ describe('Career race authorization', () => {
       f.flow.observe(f.terminal())
       expect(f.flow.status()).toEqual({ kind: 'unavailable', message: 'Cloud request failed (HTTP 503).' })
       expect(f.finish).not.toHaveBeenCalled()
+    } finally { f.destroy() }
+  })
+
+  it('recovers a finish blocked by an update after restart without replacing the ticket or double granting XP', async () => {
+    const f = await fixture()
+    let restored: DriverRaceFlow | undefined
+    try {
+      f.session.start(track, setup)
+      await f.allow()
+      await vi.waitFor(() => expect(f.flow.isStartPending(requireFixture(f.session.snapshot().runId))).toBe(false))
+      f.finishStatus(426)
+      f.flow.observe(f.terminal())
+      await vi.waitFor(() => expect(f.finish).toHaveBeenCalledTimes(1))
+      const original = f.finish.mock.calls[0]?.[0]
+      await vi.waitFor(() => expect(f.flow.status()).toMatchObject({ kind: 'unavailable' }))
+      f.flow.destroy()
+      restored = f.recreate()
+      restored.observe({ ...f.session.snapshot(), runId: 9876 })
+      expect(f.start).toHaveBeenCalledTimes(1)
+      expect(restored.status()).toMatchObject({ kind: 'unavailable' })
+      await vi.waitFor(() => expect(f.finish).toHaveBeenCalledTimes(2))
+      f.finishStatus(200)
+      await vi.waitFor(() => {
+        restored?.retryPending()
+        expect(f.cloud.snapshot()?.progress?.driverProgress?.totalXp).toBe(565)
+      })
+      expect(f.finish.mock.calls.every(call => JSON.stringify(call[0]) === JSON.stringify(original))).toBe(true)
+      expect(f.start).toHaveBeenCalledTimes(1)
+    } finally { restored?.destroy(); f.destroy() }
+  })
+
+  it('retries an accepted finish whose response was lost without granting XP twice', async () => {
+    const f = await fixture()
+    try {
+      f.session.start(track, setup)
+      await f.allow()
+      await vi.waitFor(() => expect(f.flow.isStartPending(requireFixture(f.session.snapshot().runId))).toBe(false))
+      f.loseFinishResponse()
+      f.flow.observe(f.terminal())
+      await vi.waitFor(() => expect(f.flow.status()).toMatchObject({ kind: 'unavailable' }))
+      await vi.waitFor(() => {
+        f.flow.retryPending()
+        expect(f.cloud.snapshot()?.progress?.driverProgress?.totalXp).toBe(565)
+      })
+      expect(f.finish).toHaveBeenCalledTimes(2)
+      expect(f.finish.mock.calls[1]?.[0]).toEqual(f.finish.mock.calls[0]?.[0])
+      expect(f.flow.status()).toMatchObject({ kind: 'confirmed', receipt: { xp: 565, totalXp: 565 } })
     } finally { f.destroy() }
   })
 

@@ -3,6 +3,7 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export interface AccountWelcomeOptions {
+  readonly careerAccountReady?: () => void
   readonly startGuest?: () => Promise<void>
   readonly forgetGuest?: () => Promise<void>
 }
@@ -38,6 +39,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
       setBusy(true)
       status.textContent = 'Starting…'
       void Promise.resolve().then(startGuest).then(() => {
+        options.careerAccountReady?.()
         if (frame.overlay.isConnected) close()
       }).catch((error: unknown) => {
         status.textContent = error instanceof Error ? error.message : 'Guest play unavailable.'
@@ -54,6 +56,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
     void client.signIn().then(async account => {
       const ready = !account.authOnly && !account.progress ? await client.initialize() : account
       if (ready.userId !== account.userId) throw new Error('Account changed.')
+      options?.careerAccountReady?.()
       if (ready.trackBackupsAllowed) enableDeviceSync?.(ready.userId)
       if (frame.overlay.isConnected) close()
     }).catch((error: unknown) => {

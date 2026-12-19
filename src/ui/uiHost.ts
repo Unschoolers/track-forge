@@ -1,4 +1,4 @@
-import { guestStartAction } from './guestAccountActions'
+import { accountWelcomeOptions } from './guestAccountActions'
 import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
 import { guestNavigationController } from './guestNavigation'
 import { GuestAccountPrompt } from './guestAccountPrompt'
@@ -690,9 +690,7 @@ export class DomUiHost implements UiHost {
   private renderAccountWelcomeOverlay(close: () => void): HTMLElement | undefined {
     const client = this.runtime.cloudProgress
     if (!client) return undefined
-    const startGuest = guestStartAction(client)
-    const forgetGuest = client.forgetGuest?.bind(client)
-    return createAccountWelcomeModal(client, close, this.runtime.enableDeviceSync, startGuest ? { startGuest, ...(forgetGuest ? { forgetGuest } : {}) } : undefined)
+    return createAccountWelcomeModal(client, close, this.runtime.enableDeviceSync, accountWelcomeOptions(client, this.runtime.careerAccountReady))
   }
   private renderAppExitOverlay(close: () => void): HTMLElement | undefined {
     return createAppExitModal(close, this.runtime.exitApp)
@@ -922,6 +920,7 @@ export class DomUiHost implements UiHost {
       registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
       disableDeviceSync: this.runtime.disableDeviceSync,
       enableDeviceSync: this.runtime.enableDeviceSync,
+      careerAccountReady: this.runtime.careerAccountReady,
     })
   }
   private renderPauseOverlay(state: AppSnapshot): HTMLElement | undefined {

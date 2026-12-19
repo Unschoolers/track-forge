@@ -368,7 +368,7 @@ function appendDirectGhostReply(frame: ModalFrame, actions: ResultsActions, acti
     finish()
   })
   frame.body.append(element('h3', 'ghost-reply-heading', 'Choose your reaction'),
-    controls.reactions, controls.status, controls.rules)
+    controls.reactions, controls.status, controls.save, controls.rules)
   frame.footer.replaceChildren(controls.send)
 }
 

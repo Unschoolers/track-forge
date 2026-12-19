@@ -26,4 +26,5 @@ export interface OptionsNavigation {
   readonly registerCloudPanelCleanup?: ((cleanup: () => void) => void) | undefined
   readonly disableDeviceSync?: (() => void) | undefined
   readonly enableDeviceSync?: ((owner: string) => void) | undefined
+  readonly careerAccountReady?: (() => void) | undefined
 }

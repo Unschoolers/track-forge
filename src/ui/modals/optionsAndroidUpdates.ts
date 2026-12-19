@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
 import { button, element } from '@/ui/dom'
 import type { ModalFrame } from './modalFrame'
@@ -10,6 +11,7 @@ const updates = registerPlugin<{ download(options: { url: string; version: strin
 
 function createBrowserAction(version: () => string, status: HTMLElement): HTMLButtonElement {
   const open = button('DOWNLOAD IN BROWSER', 'browser-update', () => {
+    if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
     open.disabled = true
     void updates.openBrowser({ version: version() }).catch((error: unknown) => {
       status.textContent = updateError(error, 'Could not open browser download.')
@@ -24,6 +26,7 @@ function createDownloadView(panel: HTMLElement, status: HTMLElement, remove: () 
   progress.max = 100
   const progressText = element('p', 'modal-subtitle', '')
   const install = button('INSTALL UPDATE', 'install-update', () => {
+    if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
     install.disabled = true
     status.textContent = 'Preparing verified Android update…'
     void updates.install().then(result => {

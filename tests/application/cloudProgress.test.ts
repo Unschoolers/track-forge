@@ -906,3 +906,30 @@ it('forgets guest credentials only after explicit confirmation and sign-out', as
   expect(owner).toBeNull()
   expect(forget).toHaveBeenCalledOnce()
 })
+
+it('fences a pending Career request while a guest links, and ignores its late 401', async () => {
+  const owner = `guest_${'5'.repeat(32)}`
+  let finishOld!: (response: Response) => void
+  let finishLink!: (token: string) => void
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    linkGuestCredential: () => new Promise<string>(resolve => { finishLink = resolve }) }
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).endsWith('/driver-finish')) return new Promise<Response>(resolve => { finishOld = resolve })
+    const registered = new Headers(init?.headers).get('Authorization') === 'Bearer registered-token'
+    return Response.json({ userId: owner, accountKind: registered ? 'registered' : 'guest', progress: null })
+  })
+  const client = new CloudProgressClient('https://game.example/api', provider, fetcher)
+  await client.startGuest?.()
+  const finish = { raceId: '00000000-0000-4000-8000-000000000000', elapsedMs: 20_000,
+    competitiveWin: true, recoveryFree: true, ghostBeaten: false }
+  const old = client.finishCareerRace(finish).catch(error => error)
+  await vi.waitFor(() => expect(finishOld).toBeDefined())
+  const linking = client.linkGuest?.()
+  await expect(client.finishCareerRace(finish)).rejects.toThrow('Account linking in progress')
+  finishLink('registered-token')
+  await expect(linking).resolves.toMatchObject({ userId: owner, accountKind: 'registered' })
+  finishOld(new Response('', { status: 401 }))
+  await expect(old).resolves.toBeInstanceOf(Error)
+  await expect(client.refresh()).resolves.toMatchObject({ userId: owner, accountKind: 'registered' })
+  expect(client.snapshot()).toMatchObject({ userId: owner, accountKind: 'registered' })
+})

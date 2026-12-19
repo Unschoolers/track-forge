@@ -1,4 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { discardFailedPendingReplySaves, retryPendingReplySaves } from '@/ui/components/savedChallengeReplyActions'
+import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { button, element } from '@/ui/dom'
@@ -11,6 +13,7 @@ function appendPlayUpdate(frame: ModalFrame): void {
   const status = element('p', 'modal-subtitle', 'Update Track Forge in Google Play, then reopen the game.')
   status.setAttribute('role', 'status')
   const open = button('OPEN GOOGLE PLAY', 'open-play-update', () => {
+    if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
     open.disabled = true
     void registerPlugin<{ openPlayStore(): Promise<void> }>('TrackForgeApp').openPlayStore().catch((error: unknown) => {
       status.textContent = updateError(error, 'Could not open Google Play.')
@@ -21,6 +24,7 @@ function appendPlayUpdate(frame: ModalFrame): void {
 
 function createWindowsDownloadAction(release: UpdateInfo, status: HTMLElement): HTMLButtonElement {
   const download = button('DOWNLOAD NEW EXE', 'download-windows-update', () => {
+    if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
     download.disabled = true
     status.textContent = 'Opening the Windows browser for download…'
     void downloadWindowsUpdate(release.version).then(() => {
@@ -59,7 +63,36 @@ function appendWindowsUpdates(frame: ModalFrame, availableUpdate: UpdateInfo | n
   if (availableUpdate) showAvailableUpdate(availableUpdate)
 }
 
+/** A failed local draft may belong to an account that is signed out. Retrying
+ * this save is device-local and never shares the draft or sends the reply. */
+function appendPendingSaveRecovery(frame: ModalFrame): void {
+  if (!hasPendingUpdateWrites()) return
+  const status = element('p', 'modal-subtitle', 'A completed race result still needs to be saved on this device.')
+  status.setAttribute('role', 'status')
+  const retry = button('Retry saving pending result', 'retry-pending-result-save', () => {
+    retry.disabled = discard.disabled = true
+    void retryPendingReplySaves().then(() => {
+      if (hasPendingUpdateWrites()) status.textContent = 'Still saving your race result. Please wait.'
+      else { status.remove(); retry.remove(); discard.remove() }
+    }).catch((error: unknown) => {
+      status.textContent = updateError(error, 'Could not save the pending result. Try again.')
+    }).finally(() => { retry.disabled = discard.disabled = false })
+  }, 'button')
+  const discard = button('Discard unsaved changes', 'discard-pending-result', () => {
+    if (!window.confirm('Discard unsaved changes on this device? Previously saved results will be kept.')) return
+    retry.disabled = discard.disabled = true
+    void discardFailedPendingReplySaves().then(() => {
+      if (hasPendingUpdateWrites()) status.textContent = 'Still saving another result. Please wait.'
+      else { status.remove(); retry.remove(); discard.remove() }
+    }).catch((error: unknown) => {
+      status.textContent = updateError(error, 'Could not discard the pending result. Try again.')
+    }).finally(() => { retry.disabled = discard.disabled = false })
+  }, 'button')
+  frame.body.append(status, retry, discard)
+}
+
 export function appendUpdateOptions(frame: ModalFrame, navigation: OptionsNavigation): boolean {
+  appendPendingSaveRecovery(frame)
   if (navigation.requiredUpdate && navigation.availableUpdate?.store === 'play') {
     appendPlayUpdate(frame)
     return true

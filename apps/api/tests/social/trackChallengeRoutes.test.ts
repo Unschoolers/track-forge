@@ -38,3 +38,13 @@ it('accepts a reply without accepting client-supplied previous target metadata',
     { type: 'reply', id: 'message-id', content: 'signed reply', reaction: 'smile' }, expect.any(Number))
 })
 
+it('accepts a stable UUID for replies and rejects malformed operation identities', async () => {
+  setup()
+  const body = { action: 'reply', content: 'signed reply', policyVersion: COMMUNITY_POLICY_VERSION, reaction: 'smile' }
+  const operationId = 'a319a927-daf7-4762-832c-abd5add1bc14'
+  expect((await trackChallengeHandler(request({ ...body, operationId }), context)).status).toBe(200)
+  expect(replyTrackChallenge).toHaveBeenCalledWith(config, '123',
+    { type: 'reply', id: 'message-id', content: 'signed reply', reaction: 'smile', operationId }, expect.any(Number))
+  expect((await trackChallengeHandler(request({ ...body, operationId: 'invalid' }), context)).status).toBe(400)
+  expect((await trackChallengeHandler(request({ ...body, operationId, extra: true }), context)).status).toBe(400)
+})
