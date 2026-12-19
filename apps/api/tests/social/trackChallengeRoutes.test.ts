@@ -2,12 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import { trackChallengeHandler } from '../../src/social/trackChallengeRoutes.js'
-import { gameUser } from '../../src/auth/auth.js'
+import { registeredGameUser } from '../../src/auth/auth.js'
 import { getConfig } from '../../src/infrastructure/config.js'
 import { replyTrackChallenge } from '../../src/social/trackChallengeStore.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
-vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('../../src/auth/auth.js', () => ({ registeredGameUser: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('../../src/social/trackChallengeStore.js', () => ({
   blockChallengeSender: vi.fn(), downloadTrackChallenge: vi.fn(), reportChallengeSender: vi.fn(),
@@ -23,7 +23,7 @@ function request(body: Record<string, unknown>): HttpRequest {
 function setup() {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue(config)
-  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(registeredGameUser).mockResolvedValue('123')
 }
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
 

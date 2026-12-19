@@ -1,3 +1,4 @@
+import { guestActivityFence } from '../auth/guestActivityFence.js'
 import type { OperationInput } from '@azure/cosmos'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -9,6 +10,7 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { readProgress } from './repository.js'
+import { requireRegisteredReward } from './rewardEligibility.js'
 import { giftId, normalizeGiftMessage, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
 
 const MAX_ATTEMPTS = 5
@@ -100,6 +102,8 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
   async function issue(config: ApiConfig, userId: string, raw: unknown, now: number, ownerMessage?: string): Promise<Receipt> {
     const message = normalizeGiftMessage(ownerMessage)
     const request = adapter.decode(raw)
+    if (adapter.kind === 'outfit-gift' || adapter.kind === 'vehicle-gift')
+      await requireRegisteredReward(config, userId)
     await requireAccountNotDeleting(config, userId)
     const existing = await read(config, userId, request.key)
     if (existing) return checkRequest(existing, request, message)
@@ -111,12 +115,14 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       if (saved) return checkRequest(saved, request, message)
       if (adapter.owns(current, record))
         throw new HttpError(HTTP_STATUS.conflict, 'Player already owns this reward.')
-      if (await writePlayerOwnerBatch(config, userId, issueBatch(current, record))) return record
+      if (await writePlayerOwnerBatch(config, userId, [...await guestActivityFence(config, userId), ...issueBatch(current, record)])) return record
     }
     throw new HttpError(HTTP_STATUS.conflict, 'Gift issuance changed. Retry.')
   }
 
   async function claim(config: ApiConfig, userId: string, key: string, now: number): Promise<Receipt> {
+    if (adapter.kind === 'outfit-gift' || adapter.kind === 'vehicle-gift')
+      await requireRegisteredReward(config, userId)
     await requireAccountNotDeleting(config, userId)
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const current = await requirePlayer(config, userId)
@@ -126,7 +132,7 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       if (gift.status !== 'issued') return gift
       requireClaimWindow(gift, now)
       const plan = await adapter.planClaim(config, current, gift, now)
-      if (await writePlayerOwnerBatch(config, userId, claimBatch(gift, plan, now)))
+      if (await writePlayerOwnerBatch(config, userId, [...await guestActivityFence(config, userId), ...claimBatch(gift, plan, now)]))
         return { ...gift, status: plan.status, claimedAt: now }
     }
     throw new HttpError(HTTP_STATUS.conflict, 'Gift claim changed. Retry.')
@@ -142,7 +148,7 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
       if (gift.status !== 'issued' || !Number.isSafeInteger(now) || now < gift.issuedAt ||
           now >= gift.expiresAt)
         throw new HttpError(HTTP_STATUS.conflict, 'Gift cannot be revoked.')
-      const operations = [...transientPartitionFence('userId', userId, deletionJobId),
+      const operations = [...await guestActivityFence(config, userId), ...transientPartitionFence('userId', userId, deletionJobId),
         progressGuard(current, []), giftStatusPatch(gift, 'revoked', now)]
       if (await writePlayerOwnerBatch(config, userId, operations)) return { ...gift, status: 'revoked', revokedAt: now }
     }

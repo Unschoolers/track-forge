@@ -2,7 +2,7 @@ import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { gameUser } from '../auth/auth.js'
+import { gameUser, registeredGameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, response } from '../http/http.js'
 import { isDigest } from '../tracks/trackBackup.js'
@@ -74,7 +74,7 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
       if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
       return await rankedAdmission.run(async () => {
         const config = getConfig()
-        const owner = await gameUser(request, config.googleClientId)
+        const owner = await (scope === 'public' ? registeredGameUser : gameUser)(request, config.googleClientId)
         const factory = scope === 'owned' ? ownedTrackRace : publicRankedRace
         if (action === 'issue') {
           const input = issueRequest(await readRankedBody(request, 512))
@@ -102,3 +102,4 @@ registerHttp('trackForgeOwnedGhostIssue', { methods: ['POST', 'OPTIONS'], authLe
   route: 'trackforge/ghost-verification/sessions', handler: rankedSubmissionHandler('issue', 'owned') })
 registerHttp('trackForgeOwnedGhostSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/ghost-verification/sessions/{sessionId}/proof', handler: rankedSubmissionHandler('submit', 'owned') })
+

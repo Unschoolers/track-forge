@@ -3,7 +3,7 @@ import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { friendAction, relationshipId } from '../../../../src/domain/progression/friends.js'
-import { gameUser } from '../auth/auth.js'
+import { registeredGameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { actOnFriend, creatorFriend, findFriendName, listFriends, requestFriend } from './friendService.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
@@ -15,7 +15,7 @@ export async function friendsHandler(request: HttpRequest, context: InvocationCo
     if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Friends unavailable.' }, origin)
     const config = getConfig()
-    const owner = await gameUser(request, config.googleClientId)
+    const owner = await registeredGameUser(request, config.googleClientId)
     const now = Date.now()
     if (request.method === 'GET') return response(HTTP_STATUS.ok, { items: await listFriends(config, owner, now) }, origin)
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
@@ -38,3 +38,4 @@ async function dispatchFriendAction(config: ReturnType<typeof getConfig>, owner:
   return response(HTTP_STATUS.ok, { accepted: true }, origin)
 }
 registerHttp('trackForgeFriends', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/friends', handler: friendsHandler })
+

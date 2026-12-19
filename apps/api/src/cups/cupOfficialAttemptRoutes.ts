@@ -4,7 +4,7 @@ import { logBackendException } from '../infrastructure/backendException.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError, allowedOrigin, readBody, response } from '../http/http.js'
-import { gameUser } from '../auth/auth.js'
+import { registeredGameUser } from '../auth/auth.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
@@ -112,7 +112,7 @@ export async function cupOfficialAttemptHandler(request: HttpRequest, context: I
     if (process.env.TRACKFORGE_ENABLED !== 'true')
       throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
     const config = getConfig()
-    const userId = await gameUser(request, config.googleClientId)
+    const userId = await registeredGameUser(request, config.googleClientId)
     const command = decodeCommand(await readBody(request, MAX_BODY_CHARS))
     const result = await officialAttemptAction(config, userId, command)
     const pending = result.submission?.status === 'pending' ||
@@ -127,3 +127,4 @@ export async function cupOfficialAttemptHandler(request: HttpRequest, context: I
 
 registerHttp('trackForgeCupOfficialAttempt', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/weekly-cup/attempt', handler: cupOfficialAttemptHandler })
+

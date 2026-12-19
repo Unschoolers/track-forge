@@ -18,8 +18,11 @@ import { claimDriverLevel } from './progression/driverProgressRepository.js'
 import { progressionHistory } from './progression/progressionHistory.js'
 import { readOutfitHistory } from './progression/outfitHistory.js'
 import './account/accountDeletionRoutes.js'
+import './account/guestCleanupTimer.js'
 import { accountDeletionEnabled } from './account/accountDeletionStore.js'
 import './auth/deviceSessionRoutes.js'
+import './auth/guestSessionRoutes.js'
+import './auth/guestLinkRoutes.js'
 import './auth/playerNameRoutes.js'
 import './racing/recordRoutes.js'
 import { rankedSubmissionEnabled } from './racing/publicRankedRoutes.js'
@@ -51,7 +54,7 @@ import './progression/economyDailyRoutes.js'
 import { registerPaintEconomyRoutes } from './progression/paintEconomyRoutes.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http/http.js'
-import { gameUser } from './auth/auth.js'
+import { gamePrincipal } from './auth/auth.js'
 import { getConfig, type ApiConfig } from './infrastructure/config.js'
 import { checkItemConnectivity, itemConnectivityContainers, ItemConnectivityFailure } from './infrastructure/itemConnectivity.js'
 import { paintConversionSourceId, type PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
@@ -67,10 +70,10 @@ type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' |
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
-  config: ApiConfig, userId: string, context: { now: number; featured: CarId }): Promise<ProgressResponse> {
+  config: ApiConfig, userId: string, context: { now: number; featured: CarId; body?: Record<string, unknown> }): Promise<ProgressResponse> {
   const { now, featured } = context
   if (action === 'inventory') return { progress: await ensurePaintLedger(config, userId, now) }
-  const body = await readBody(request)
+  const body = context.body ?? await readBody(request)
   switch (action) {
     case 'initialize':
       // Existing cloud balances survive; unsigned device wallets cannot enter the new economy.
@@ -114,12 +117,14 @@ function paintHistoryCursor(request: HttpRequest): number | undefined {
   return before
 }
 
-function progressionResponse(userId: string, progress: Awaited<ReturnType<typeof resolveProgress>>['progress'], transaction: Awaited<ReturnType<typeof resolveProgress>>['transaction'], now: number, featured: CarId) {
-  return { userId, progress: progress ? publicProgress(refreshProgress(progress, now), featured) : null,
+function progressionResponse(principal: { userId: string; kind: 'guest' | 'registered' }, progress: Awaited<ReturnType<typeof resolveProgress>>['progress'], transaction: Awaited<ReturnType<typeof resolveProgress>>['transaction'], now: number, featured: CarId) {
+  const { userId, kind } = principal
+  const registered = kind === 'registered'
+  return { userId, accountKind: kind, progress: progress ? publicProgress(refreshProgress(progress, now), featured) : null,
         ...(isCupPracticeOwner(userId) ? { cupPracticeAllowed: true } : {}),
         ...(transaction ? { transaction } : {}),
         ...(progress?.communityPolicyAcceptance ? { acceptedCommunityPolicyVersion: progress.communityPolicyAcceptance.version } : {}),
-        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }
+        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(registered && rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }
 }
 
 export function handler(action: Action) {
@@ -130,7 +135,10 @@ export function handler(action: Action) {
       if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
       if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
       const config = getConfig()
-      const userId = await gameUser(request, config.googleClientId)
+      const principal = await gamePrincipal(request, config.googleClientId)
+      const { userId } = principal
+      if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy'))
+        throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const now = Date.now()
       if (action === 'events') {
         const progress = await readProgress(config, userId)
@@ -145,9 +153,12 @@ export function handler(action: Action) {
         const progress = await readProgress(config, userId)
         return response(HTTP_STATUS.ok, progressionHistory(progress, await readOutfitHistory(config, progress)), origin)
       }
+      const body = principal.kind === 'guest' && action === 'outfit' ? await readBody(request) : undefined
+      if (body && (typeof body.car !== 'string' || body.outfitId !== `${body.car}:stock-vehicle`))
+        throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const featured = await resolveFeaturedPaintCar(config, now)
-      const { progress, transaction } = await resolveProgress(action, request, config, userId, { now, featured })
-      return response(HTTP_STATUS.ok, progressionResponse(userId, progress, transaction, now, featured), origin)
+      const { progress, transaction } = await resolveProgress(action, request, config, userId, { now, featured, ...(body ? { body } : {}) })
+      return response(HTTP_STATUS.ok, progressionResponse(principal, progress, transaction, now, featured), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       logBackendException(context, 'Track Forge progression failed', error)
@@ -171,9 +182,10 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
-    const userId = await gameUser(request, config.googleClientId)
-    return response(HTTP_STATUS.ok, { userId, progress: null, authOnly: true,
-      inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
+    const { userId, kind } = await gamePrincipal(request, config.googleClientId)
+    const registered = kind === 'registered'
+    return response(HTTP_STATUS.ok, { userId, accountKind: kind, progress: null, authOnly: true,
+      inventoryEnabled: true, inboxAllowed: registered, trackChallengesAllowed: registered, friendsAllowed: registered, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     logBackendException(context, 'Track Forge authentication failed', error)
@@ -222,3 +234,4 @@ import './admin/contentStudioRoutes.js'
 import './admin/racerRoutes.js'
 import './cups/vehicleArtworkRoute.js'
 import './cups/vehicleSkinCatalogRoute.js'
+

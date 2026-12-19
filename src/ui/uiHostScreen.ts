@@ -76,7 +76,9 @@ function createHostHomeScreen(
   context: ScreenContext,
   openLibrary: (purpose: 'edit' | 'race') => void,
 ): HTMLElement {
+  const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
   const screen = createHomeScreen(state, {
+        guest,
         edit: () => openLibrary('edit'),
         race: () => openLibrary('race'),
         discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
@@ -86,8 +88,8 @@ function createHostHomeScreen(
         resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
         quests: () => context.controller.dispatch({ type: 'open-quests' }),
         career: () => context.controller.dispatch({ type: 'open-career' }),
-        inbox: context.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
-        friends: context.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
+        inbox: (guest || context.runtime.cloudProgress?.snapshot()?.inboxAllowed) ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
+        friends: (guest || context.runtime.cloudProgress?.snapshot()?.friendsAllowed) ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
         unreadInbox: context.unreadInbox,
         garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
         collection: () => context.controller.dispatch({ type: 'open-collection' }),

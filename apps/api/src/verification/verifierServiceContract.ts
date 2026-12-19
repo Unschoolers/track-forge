@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import { MAX_REPLAY_BYTES, decodeReplaySetup, type ReplaySetup } from './replayContract.js'
@@ -22,7 +23,7 @@ function decodeSetup(value: unknown): ReplaySetup {
 function decodeSession(value: unknown): RaceProofSession {
   if (!object(value) || Object.keys(value).length !== 8 ||
       typeof value.sessionId !== 'string' || !/^[a-f0-9-]{36}$/.test(value.sessionId) ||
-      typeof value.userId !== 'string' || !/^[0-9]{1,128}$/.test(value.userId) ||
+      !isPlayerId(value.userId) ||
       !isDigest(value.trackId) || !isDigest(value.revision) || !isDigest(value.physicsVersion) ||
       typeof value.issuedAt !== 'number' || !Number.isSafeInteger(value.issuedAt) || value.issuedAt < 0 ||
       typeof value.expiresAt !== 'number' || !Number.isSafeInteger(value.expiresAt) ||

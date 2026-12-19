@@ -1,3 +1,5 @@
+import { resolveAccountKind } from '../auth/identityStore.js'
+import { requireRegisteredReward } from '../progression/rewardEligibility.js'
 import { releaseRacer } from '../admin/racerStore.js'
 import type { OperationInput } from '@azure/cosmos'
 import { FIRST_PARTITIONED_CUP_START } from './cupPartitionCalendar.js'
@@ -59,6 +61,7 @@ async function registerFencedCandidate(config: ApiConfig, row: Candidate, proof:
 
 /** The leaderboard publication must already be durable before this is called. */
 export async function awardWeeklyCupCompletion(config: ApiConfig, userId: string, week: number, proof?: CupProofJobRef): Promise<number | undefined> {
+  await requireRegisteredReward(config, userId)
   if (!weeklyCupXpEligible(week)) return undefined
   if (proof) {
     if (proof.userId !== userId) throw new Error('Cup XP owner differs from proof.')
@@ -101,6 +104,7 @@ async function readPodiumCounts(config: ApiConfig, board: string, car: string, t
 
 /** Closed withdrawals retain only the facts used to settle all finishers. */
 export async function settlePodium(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, now: number): Promise<string | null> {
+  await requireRegisteredReward(config, userId)
   if (week < PODIUM_CUP_START) return null
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
   if (usesCupPartition(week)) return settlePartitionedPodium(config, { userId, week }, now)
@@ -153,6 +157,7 @@ async function verifiedPodiumFence(config: ApiConfig, userId: string,
 
 async function grantPodiumProgress(config: ApiConfig, userId: string,
   configuration: Awaited<ReturnType<typeof resolveCupConfiguration>>, reward: ReturnType<typeof placementRewardForCup>): Promise<void> {
+  await requireRegisteredReward(config, userId)
   const week = configuration.snapshot.week
   // The week and permanent ownership keys make replay idempotent.
   const award = configuration.source === 'published' ? { ...reward.award, cupRevision: configuration.revision } : reward.award
@@ -180,6 +185,7 @@ export interface PodiumReconciliation {
 }
 
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<PodiumReconciliation> {
+  if (await resolveAccountKind(config, userId) === 'guest') return { recovered: 0, finalizingWeeks: [], more: false }
   const players = cosmosContainer(config, 'players')
   const closedBefore = await closedCupCandidateWeek(config, now)
   await discoverFirstPodiumCandidate(config, userId, closedBefore, players)

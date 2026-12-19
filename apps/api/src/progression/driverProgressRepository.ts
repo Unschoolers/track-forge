@@ -22,12 +22,13 @@ export async function authorizeDriverRace(config: ApiConfig, userId: string, set
   return ticket
 }
 
-/** Never enqueue this mutation for offline replay. Only an authenticated
- * finish request may consume the currently active authorization. */
+/** A retry may return a matching committed receipt; only the active ticket can grant XP. */
 export async function recordDriverFinish(config: ApiConfig, userId: string, raceId: string, finish: DriverFinish, now: number): Promise<DriverReceipt> {
-  const current = await changeProgress(config, userId, player => ({
-    ...player, driverProgress: finishDriverRace(player.driverProgress ?? emptyDriverProgress(), raceId, finish, now),
-  }), undefined, now)
+  const current = await changeProgress(config, userId, player => {
+    const progress = player.driverProgress ?? emptyDriverProgress()
+    const next = finishDriverRace(progress, raceId, finish, now)
+    return next === progress ? player : { ...player, driverProgress: next }
+  }, undefined, now)
   const receipt = current.driverProgress && driverReceipt(current.driverProgress, raceId)
   if (!receipt) throw new Error('Driver XP receipt not stored.')
   return receipt

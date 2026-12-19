@@ -1,3 +1,4 @@
+import { resolveAccountKind } from '../auth/identityStore.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -85,6 +86,7 @@ async function ownerPage(config: ApiConfig, userId: string, checked: boolean, li
 /** Discovery only; progression receipts remain the idempotent grant ledger.
  * Unfinished attempts rotate instead of starving older accepted intents. */
 export async function reconcilePartitionedCompletions(config: ApiConfig, userId: string, now: number) {
+  if (await resolveAccountKind(config, userId) === 'guest') return { recovered: 0, more: false }
   const first = await ownerPage(config, userId, false, LIMIT + 1)
   const rows = first.length > LIMIT ? first : [...first, ...await ownerPage(config, userId, true, LIMIT + 1 - first.length)]
   let recovered = 0

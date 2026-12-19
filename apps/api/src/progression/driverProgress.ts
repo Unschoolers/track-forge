@@ -154,10 +154,22 @@ function receiptDetails(ticket: DriverRaceTicket, finish: DriverFinish, now: num
     masteryBefore: masteryObjectiveStates(mastery.before), masteryAfter: masteryObjectiveStates(mastery.after) }
 }
 
-/** Commit the returned state with an ETag. The active ticket is consumed in the
- * same replacement as its receipt and award, so concurrent finishes cannot
- * increase XP twice. Retry reconciliation must use driverReceipt instead. */
+function sameFinish(receipt: DriverReceipt, finish: DriverFinish): boolean {
+  const saved = receipt.details
+  return !!saved && saved.elapsedMs === finish.elapsedMs &&
+    saved.playerTime === (finish.playerTime ?? finish.elapsedMs / 1000) &&
+    saved.competitiveWin === finish.competitiveWin && saved.recoveryFree === finish.recoveryFree &&
+    saved.ghostBeaten === finish.ghostBeaten
+}
+
+/** Commit the returned state with an ETag. The active ticket, XP and receipt
+ * change atomically. A matching retained receipt makes a retry read-only. */
 export function finishDriverRace(progress: DriverProgress, raceId: string, finish: DriverFinish, now: number): DriverProgress {
+  const existing = driverReceipt(progress, raceId)
+  if (existing) {
+    if (!sameFinish(existing, finish)) throw new HttpError(HTTP_STATUS.conflict, 'XP race finish facts changed.')
+    return progress
+  }
   const ticket = progress.active
   if (!ticket || ticket.id !== raceId) throw new HttpError(HTTP_STATUS.conflict, 'No active XP race authorization.')
   validateFinish(ticket, finish, now)

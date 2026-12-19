@@ -181,7 +181,8 @@ export class CupResultsPresenter {
       start: () => this.controller.dispatch({ type: 'start-cup' }),
       racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
       startWeekly: week => this.controller.dispatch({ type: 'prepare-weekly-cup', week }),
-      readVerified: configuration => this.readVerifiedAttempt(configuration),
+      readVerified: configuration => this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
+        ? Promise.resolve(null) : this.readVerifiedAttempt(configuration),
       restartVerified: (week, attemptId) => this.controller.dispatch({ type: 'restart-verified-cup', week, attemptId }),
       abandonVerified: (week, attemptId) => this.controller.dispatch({ type: 'abandon-verified-cup', week, attemptId }),
       resume: () => this.controller.dispatch({ type: 'resume-cup' }),

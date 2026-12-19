@@ -1,5 +1,6 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { Container, FeedOptions, QueryIterator, SqlQuerySpec } from '@azure/cosmos'
-import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
+import { readCurrentPartitionItem, requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -34,8 +35,9 @@ function query(container: Container, where: string, parameters: SqlQuerySpec['pa
   return container.items.query<Row>({ query: projection + where, parameters }, options)
 }
 function readOwner(container: Container, userId: string, scope: OwnerQueryScope = {}) {
-  return query(container, `c.userId = @user${scope.excludeJob ? ' AND c.id != @job' : ''}`, [
+  return query(container, `c.userId = @user${scope.excludeJob ? ' AND c.id != @job' : ''}${scope.preserveGuestIdentity ? ' AND c.id != @guestIdentity' : ''}`, [
     { name: '@user', value: userId }, ...(scope.excludeJob ? [{ name: '@job', value: deletionJobId }] : []),
+    ...(scope.preserveGuestIdentity ? [{ name: '@guestIdentity', value: 'guest-identity' }] : []),
   ], { ...(scope.partition ? { partitionKey: scope.partition } : {}), ...(scope.sessionToken ? { sessionToken: scope.sessionToken } : {}), maxItemCount: PAGE_SIZE })
 }
 async function deleteOwned(container: Container, row: Row, partition: string) {
@@ -77,7 +79,7 @@ async function drainPages(budget: Budget, read: () => QueryIterator<Row>, remove
   return false
 }
 
-type OwnerQueryScope = { partition?: string; excludeJob?: boolean; sessionToken?: string }
+type OwnerQueryScope = { partition?: string; excludeJob?: boolean; preserveGuestIdentity?: boolean; sessionToken?: string }
 
 function drainOwner(container: Container, userId: string, budget: Budget,
   scope: OwnerQueryScope, remove: (row: Row) => Promise<void>): Promise<boolean> {
@@ -86,7 +88,7 @@ function drainOwner(container: Container, userId: string, budget: Budget,
 
 type PurgeContext = {
   config: ApiConfig; userId: string; players: Container; tracks: Container; records: Container; ghosts: Container; sessions: Container; inbox: Container
-  registry: string; syncPartition: string; playerSession: string; budget: Budget; cursor: string | undefined; recordBoard: string | undefined
+  registry: string; syncPartition: string; playerSession: string; preserveGuestIdentity: boolean; budget: Budget; cursor: string | undefined; recordBoard: string | undefined
 }
 
 function checkpointFor(context: PurgeContext, stage: number): DeletionCheckpoint {
@@ -310,7 +312,7 @@ async function purgeNameRegistry(context: PurgeContext): Promise<boolean> {
 async function purgePlayerData(context: PurgeContext): Promise<boolean> {
   if (!await purgeDedicatedCupInventory(context) || !await purgeOfficialCupAttempts(context)) return false
   const { players, userId, budget } = context
-  return drainOwner(players, userId, budget, { partition: userId, excludeJob: true, sessionToken: context.playerSession }, async row => {
+  return drainOwner(players, userId, budget, { partition: userId, excludeJob: true, preserveGuestIdentity: context.preserveGuestIdentity, sessionToken: context.playerSession }, async row => {
     if (row.userId !== userId) throw new Error('Invalid account item.')
     await deleteOwned(players, row, userId)
   })
@@ -362,11 +364,20 @@ async function purgeFriends(context: PurgeContext): Promise<boolean> {
   return false
 }
 
+async function requireGuestPurgeFence(config: ApiConfig, userId: string, kind: 'guest' | 'registered'): Promise<void> {
+  const { resource } = await readCurrentPartitionItem<{ id: string; userId: string; kind: string; state: string; _etag?: string }>(
+    cosmosContainer(config, 'players'), 'userId', userId, 'guest-identity')
+  if (resource?.id !== 'guest-identity' || resource.userId !== userId ||
+      resource.kind !== kind || resource.state !== 'purging' || !resource._etag)
+    throw new Error('Guest deletion identity fence unavailable.')
+}
+
 /** Trusted only for the authenticated job owner. Each page read and owner item consumes a work unit. */
-export async function purgeAccountData(config: ApiConfig, userId: string, checkpoint: DeletionCheckpoint = { stage: 0 }): Promise<DeletionCheckpoint | undefined> {
-  if (!/^[0-9]{1,128}$/.test(userId) || !validDeletionCheckpoint(checkpoint)) throw new Error('Invalid account owner or deletion checkpoint.')
+export async function purgeAccountData(config: ApiConfig, userId: string, checkpoint: DeletionCheckpoint = { stage: 0 }, preserveGuestIdentity = false, tombstoneKind: 'guest' | 'registered' = 'guest'): Promise<DeletionCheckpoint | undefined> {
+  if (!isPlayerId(userId) || (!/^[0-9]{1,128}$/.test(userId) && !preserveGuestIdentity) || !validDeletionCheckpoint(checkpoint)) throw new Error('Invalid account owner or deletion checkpoint.')
+  if (!/^[0-9]{1,128}$/.test(userId)) await requireGuestPurgeFence(config, userId, tombstoneKind)
   const context: PurgeContext = {
-    config, userId,
+    config, userId, preserveGuestIdentity,
     players: cosmosContainer(config, 'players'),
     playerSession: await requirePartitionSession(cosmosContainer(config, 'players'), 'userId', userId),
     tracks: cosmosContainer(config, 'tracks'),

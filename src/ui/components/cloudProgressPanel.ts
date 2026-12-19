@@ -118,11 +118,13 @@ function connectedStatus(account: CloudAccount, info: CloudSyncInfo | undefined,
 }
 
 interface CloudPanelOptions {
+  secureAccount?: (() => void) | undefined
   disableDeviceSync?: (() => void) | undefined
   syncInfo?: (() => CloudSyncInfo) | undefined
   subscribeSync?: ((listener: () => void) => () => void) | undefined
   registerCleanup?: ((cleanup: () => void) => void) | undefined
   enableDeviceSync?: ((owner: string) => void) | undefined
+  careerAccountReady?: (() => void) | undefined
 }
 
 interface CloudPanelState {
@@ -135,6 +137,7 @@ interface CloudPanelState {
   menuOpen: boolean
   diagnosticsOpen: boolean
   disposed: boolean
+  hasGuestRecovery: boolean
 }
 
 type CloudPanelContext = {
@@ -153,11 +156,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   const root = createUiSurface('section', 'cloud-account', 'dense')
   const state: CloudPanelState = {
     account: client.snapshot(), busy: false, controlsDisabled: false, error: '', result: '',
-    deletionStatus: '', menuOpen: false, diagnosticsOpen: false, disposed: false,
+    deletionStatus: '', menuOpen: false, diagnosticsOpen: false, disposed: false, hasGuestRecovery: false,
   }
   const { syncInfo, subscribeSync, registerCleanup } = options
   const render = () => renderCloudPanel(context)
-  const run = createCloudOperationRunner(client, state, render)
+  const run = createCloudOperationRunner(client, state, render, options.careerAccountReady)
   const context: CloudPanelContext = {
     root, client, syncDevice, options, state, render,
     action(parent, label, id, operation, preserveError = false) {
@@ -168,6 +171,12 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     report: info => createCloudDiagnosticsReport(state.account, client, info, state.error, state.result),
   }
   render()
+  if (client.hasGuestRecovery && !state.account) {
+    void client.hasGuestRecovery().then(available => { state.hasGuestRecovery = available; render() }).catch((cause: unknown) => {
+      state.error = cause instanceof Error ? cause.message : 'Could not check guest recovery.'
+      render()
+    })
+  }
   const unsubscribe = subscribeSync?.(render)
   registerCleanup?.(() => { state.disposed = true; unsubscribe?.() })
   // The controller owns scheduled sync; mounting Profile must not start a competing read.
@@ -177,7 +186,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   return root
 }
 
-function createCloudOperationRunner(client: CloudProgressPort, state: CloudPanelState, render: () => void) {
+function createCloudOperationRunner(client: CloudProgressPort, state: CloudPanelState, render: () => void, careerAccountReady?: () => void) {
   return (operation: () => Promise<void>, preserveError = false): void => {
     if (state.busy) return
     state.menuOpen = false
@@ -188,6 +197,7 @@ function createCloudOperationRunner(client: CloudProgressPort, state: CloudPanel
       state.account = client.snapshot()
       state.error = cause instanceof Error ? cause.message : 'Cloud progression unavailable.'
     }).finally(() => {
+      if (client.snapshot()) careerAccountReady?.()
       state.busy = false
       render()
     })
@@ -202,12 +212,13 @@ function createAccountHeader(context: CloudPanelContext, status: string, syncing
   const { state, root, render } = context
   const row = element('div', 'cloud-account-row')
   const identity = element('div', 'cloud-account-identity')
-  identity.append(element('h3', 'cloud-account-title', 'Google account'))
+  identity.append(element('h3', 'cloud-account-title', state.account?.accountKind === 'guest' ? 'Guest account' : 'Google account'))
   const line = element('p', 'cloud-account-status', status)
   line.dataset.status = syncing ? 'busy' : failed || reconnect || serverUnavailable ? 'error' :
     status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
   line.setAttribute('role', 'status')
   identity.append(line)
+  if (state.account?.accountKind === 'guest') identity.append(element('p', 'modal-subtitle', 'Guest progress may be lost if you lose this device or after 30 days of inactivity. Open account actions to secure your account.'))
   if (status === 'Connected · Sync scheduled') {
     identity.append(element('p', 'modal-subtitle', 'Automatic sync resumes at home when online.'))
   }
@@ -234,6 +245,7 @@ function createCloudAccountActions(context: CloudPanelContext) {
       restorePending: boolean
       setup: boolean
     }): void {
+    if (state.account?.accountKind === 'guest' && context.options.secureAccount) menu.append(createMenuAction('Secure account', 'cloud-secure-account', context.options.secureAccount))
     appendDisconnectAction(menu, connected)
     appendDeletionAction(menu)
     appendReconnectAction(menu, reconnect, serverUnavailable || restorePending)
@@ -243,6 +255,7 @@ function createCloudAccountActions(context: CloudPanelContext) {
   }
   function appendDisconnectAction(menu: HTMLElement, connected: boolean): void {
     if (connected) action(menu, 'Disconnect', 'cloud-sign-out', async () => {
+      if (state.account?.accountKind === 'guest' && !window.confirm('Disconnecting removes this guest account from this device. Secure it first to keep your progress. Continue?')) return
       disableDeviceSync?.()
       state.result = ''
       await client.signOut()
@@ -355,6 +368,12 @@ function createCloudDiagnostics(context: CloudPanelContext) {
     if (!state.account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => {
       disableDeviceSync?.()
       await client.signOut()
+    })
+    if (!state.account && state.hasGuestRecovery && client.forgetGuest) action(panel, 'Reset unavailable guest', 'cloud-forget-guest', async () => {
+      if (!window.confirm('This permanently removes guest recovery data from this device. Guest progress may be lost and cannot be recovered. Continue?')) return
+      await client.forgetGuest?.()
+      state.hasGuestRecovery = false
+      state.result = 'Guest data removed.'
     })
     appendCloudSetup(panel)
     if (data.lastError) panel.append(element('p', 'modal-subtitle', 'A cloud operation failed. The report contains the error details.'))

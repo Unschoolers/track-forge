@@ -15,7 +15,7 @@ function mount(rememberedId: string | null) {
     clearCredentialState: vi.fn(async () => undefined),
   }
   const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
-    userId: 'player', progress: null, authOnly: true,
+    userId: '1001', progress: null, authOnly: true,
   })))
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: true, remembered: {
     read: () => remembered,
@@ -28,7 +28,7 @@ function mount(rememberedId: string | null) {
 }
 
 it('offers explicit same-account reconnect to returning players without opening Google on mount', async () => {
-  const { root, client, google } = mount('player')
+  const { root, client, google } = mount('1001')
   expect(root.querySelector('[role="status"]')?.textContent).toBe('Reconnect required')
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(google.requestCredential).not.toHaveBeenCalled()
@@ -38,7 +38,7 @@ it('offers explicit same-account reconnect to returning players without opening 
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.querySelector('[data-action="cloud-sign-out"]')).not.toBeNull()
   expect(root.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
-  expect(client.snapshot()?.userId).toBe('player')
+  expect(client.snapshot()?.userId).toBe('1001')
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(google.requestCredential).toHaveBeenCalledOnce()
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-sign-out"]')).click()
@@ -142,7 +142,7 @@ it('preserves explicit first-time device upload consent', async () => {
 })
 
 it('offers a direct setup action that opens diagnostics with inventory initialization options', async () => {
-  const account: CloudAccount = { userId: 'player', trackBackupsAllowed: true,
+  const account: CloudAccount = { userId: '1001', trackBackupsAllowed: true,
     legacyImportAllowed: true, progress: null }
   const client = { snapshot: () => account, refresh: vi.fn(async () => account) } as unknown as CloudProgressPort
   const root = createCloudProgressPanel(client, newQuestLedger(0))
@@ -162,7 +162,7 @@ it('offers a direct setup action that opens diagnostics with inventory initializ
 
 
 it('does not fetch fresh account data on repeated Profile mounts', async () => {
-  const { client, transport } = mount('player')
+  const { client, transport } = mount('1001')
   await client.restore()
   const next = createCloudProgressPanel(client, undefined)
   expect(next.querySelector('[role="status"]')?.textContent).toContain('Connected')
@@ -170,7 +170,7 @@ it('does not fetch fresh account data on repeated Profile mounts', async () => {
 })
 
 it('updates a mounted Profile on background sync completion without remounting or refreshing', () => {
-  const account: CloudAccount = { userId: 'player', progress: null }
+  const account: CloudAccount = { userId: '1001', progress: null }
   const client = { snapshot: () => account, needsRefresh: () => false, refresh: vi.fn() } as unknown as CloudProgressPort
   let info: CloudSyncInfo = { enabled: true, busy: true, lastAttempt: 100, lastSuccess: null,
     lastError: null, lastResult: null, pendingActivities: 0 }
@@ -194,7 +194,7 @@ it('updates a mounted Profile on background sync completion without remounting o
 
 
 it('distinguishes a server outage and retries without opening Google again', async () => {
-  const { root, client, transport, google } = mount('player')
+  const { root, client, transport, google } = mount('1001')
   for (let i = 0; i < 3; i++) transport.mockResolvedValueOnce(new Response('', { status: 503 }))
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')).click()
@@ -220,12 +220,14 @@ it('enables private sync for the verified owner in the same explicit Connect act
   const client = { snapshot: () => connected, signIn, canRestore: () => false } as unknown as CloudProgressPort
   const enable = vi.fn()
   const disable = vi.fn()
-  const root = createCloudProgressPanel(client, undefined, undefined, { disableDeviceSync: disable, syncInfo: undefined, subscribeSync: undefined, registerCleanup: undefined, enableDeviceSync: enable })
+  const careerAccountReady = vi.fn()
+  const root = createCloudProgressPanel(client, undefined, undefined, { disableDeviceSync: disable, syncInfo: undefined, subscribeSync: undefined, registerCleanup: undefined, enableDeviceSync: enable, careerAccountReady })
   document.body.append(root)
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
   expect(root.textContent).toContain('Connecting enables private sync')
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-google-sign-in"]')).click()
   await vi.waitFor(() => expect(enable).toHaveBeenCalledExactlyOnceWith('new-player'))
+  await vi.waitFor(() => expect(careerAccountReady).toHaveBeenCalledOnce())
   expect(signIn).toHaveBeenCalledOnce()
   expect(disable).toHaveBeenCalledBefore(signIn)
 })
@@ -261,7 +263,7 @@ it('distinguishes a completed sync with a scheduled follow-up from unsynchronize
 })
 
 it('does not initiate a competing account refresh when a controller owns synchronization', () => {
-  const account: CloudAccount = { userId: 'player', progress: null }
+  const account: CloudAccount = { userId: '1001', progress: null }
   const refresh = vi.fn(async () => account)
   const client = { snapshot: () => account, needsRefresh: () => true, refresh } as unknown as CloudProgressPort
   createCloudProgressPanel(client, undefined, undefined, { disableDeviceSync: undefined, syncInfo: () => ({
@@ -273,12 +275,12 @@ it('does not initiate a competing account refresh when a controller owns synchro
 
 
 it('shows a retryable scheduled connection rather than asking for Google reconnect after cancelled startup', async () => {
-  const { client, google, transport } = mount('player')
+  const { client, google, transport } = mount('1001')
   google.requestAutomaticCredential.mockResolvedValue('tf1a.durable-token')
   const abort = new AbortController()
   transport.mockImplementationOnce(async () => {
     abort.abort(new Error('Startup deadline'))
-    return Response.json({ userId: 'player', progress: null, authOnly: true })
+    return Response.json({ userId: '1001', progress: null, authOnly: true })
   })
   await expect(client.restore(abort.signal)).rejects.toThrow('Startup deadline')
   const root = createCloudProgressPanel(client, undefined)
@@ -293,7 +295,7 @@ it('shows a retryable scheduled connection rather than asking for Google reconne
 })
 
 it('requires confirmation before requesting deletion, reports acceptance, and disconnects device sync', async () => {
-  let current: CloudAccount | undefined = { userId: 'player', progress: null, accountDeletionAllowed: true }
+  let current: CloudAccount | undefined = { userId: '1001', progress: null, accountDeletionAllowed: true }
   const requestAccountDeletion = vi.fn(async () => undefined)
   const signOut = vi.fn(async () => { current = undefined })
   const disable = vi.fn()
@@ -338,4 +340,22 @@ it('does not mark a scheduled automatic restore as a failed reconnect', () => {
   expect(status?.textContent).toBe('Connection scheduled')
   expect(status?.getAttribute('data-status')).not.toBe('error')
   expect(client.reconnect).not.toHaveBeenCalled()
+})
+
+it('offers a confirmed guest reset in diagnostics when recovery data exists', async () => {
+  const forgetGuest = vi.fn(async () => undefined)
+  const client = { snapshot: () => undefined, hasGuestRecovery: async () => true, forgetGuest } as unknown as CloudProgressPort
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const root = createCloudProgressPanel(client, undefined)
+  document.body.append(root)
+  await vi.waitFor(() => expect(client.hasGuestRecovery).toBeDefined())
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')).click()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-diagnostics"]')).click()
+  await vi.waitFor(() => expect(root.querySelector('[data-action="cloud-forget-guest"]')).not.toBeNull())
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-forget-guest"]')).click()
+  await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="cloud-forget-guest"]')?.disabled).toBe(false))
+  expect(forgetGuest).not.toHaveBeenCalled()
+  requireFixture(root.querySelector<HTMLButtonElement>('[data-action="cloud-forget-guest"]')).click()
+  await vi.waitFor(() => expect(forgetGuest).toHaveBeenCalledOnce())
+  confirm.mockRestore()
 })

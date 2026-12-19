@@ -8,9 +8,10 @@ function fixture(id: string | null, progress: Record<string, unknown> = {}) {
   let state = { preferences: { profileAvatarId: id }, overlay: { type: 'none' } } as unknown as AppSnapshot
   let owner = 'one'
   let epoch = 1
+  let accountKind: 'guest' | 'registered' = 'registered'
   let operation: ((service: CloudProgressPort) => Promise<void>) | undefined
   const equip = vi.fn(async () => ({ userId: owner, progress }))
-  const cloud = { snapshot: () => ({ userId: owner, progress }), accountEpoch: () => epoch, equipProfileAvatar: equip } as unknown as CloudProgressPort
+  const cloud = { snapshot: () => ({ userId: owner, progress, accountKind }), accountEpoch: () => epoch, equipProfileAvatar: equip } as unknown as CloudProgressPort
   const save = vi.fn(() => true)
   const identity = new PlayerIdentityCoordinator({ cloudProgress: cloud, preferencesStore: { save, load: vi.fn() },
     nearby: undefined, library: {} as never, createCreatorId: undefined, isOnline: () => true,
@@ -19,7 +20,7 @@ function fixture(id: string | null, progress: Record<string, unknown> = {}) {
     cloudOwner: () => owner, isEditorDirty: () => false, persist: () => {},
     runCloudMutation: work => { operation = work; return true },
   })
-  return { identity, cloud, equip, save, state: () => state, run: () => operation?.(cloud), switchOwner: () => { owner = 'two'; epoch++ } }
+  return { identity, cloud, equip, save, state: () => state, run: () => operation?.(cloud), switchOwner: () => { owner = 'two'; epoch++ }, setGuest: () => { accountKind = 'guest' } }
 }
 
 describe('account-bound starter import', () => {
@@ -55,4 +56,18 @@ describe('account-bound starter import', () => {
     const state = { preferences: { profileAvatarId: 'starter:rebel', profileAvatarPendingOwner: 'one' }, profileAvatarAccount: 'two' } as unknown as AppSnapshot & { profileAvatarAccount: string }
     expect(profileAvatarContext(state)).toEqual({})
   })
+})
+
+it('never imports a starter portrait for a guest, including a queued mutation', async () => {
+  const guest = fixture('starter:rebel')
+  guest.setGuest()
+  guest.identity.registerLocalPlayerName()
+  await guest.run()
+  expect(guest.equip).not.toHaveBeenCalled()
+  expect(guest.save).not.toHaveBeenCalled()
+  const pending = fixture('starter:rebel')
+  pending.identity.registerLocalPlayerName()
+  pending.setGuest()
+  await pending.run()
+  expect(pending.equip).not.toHaveBeenCalled()
 })

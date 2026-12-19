@@ -24,12 +24,14 @@ export interface UiControllerPort {
 }
 
 export interface UiRuntime {
+  readonly secureAccount?: () => Promise<void>
   readonly cloudProgress?: CloudProgressPort
   readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>
   readonly cloudSyncInfo?: () => CloudSyncInfo
   readonly subscribeCloudSync?: (listener: () => void) => () => void
   readonly disableDeviceSync?: () => void
   readonly enableDeviceSync?: (owner: string) => void
+  readonly careerAccountReady?: () => void
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
   readonly nearbyConnections?: NearbyConnectionModes

@@ -1,3 +1,4 @@
+import { readCareerFinishRejection } from './careerFinishRecovery'
 import { readVehicleSkinCatalog } from './cloudVehicleSkins'
 import type { GiftHistoryPage } from '@/domain/progression/giftWire'
 import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
@@ -55,6 +56,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private account: CloudAccount | undefined
   private sequence = 0
   private acceptedSequence = 0
+  private guestOperation = false
   private restoring: Promise<CloudAccount | undefined> | undefined
   private automaticRestoreBlocked: string | undefined
   private credentialRequest: { owner?: string; promise: Promise<string> } | undefined
@@ -78,6 +80,41 @@ export class CloudProgressClient implements CloudProgressPort {
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
     } = {}) {
+    if (identity.hasGuestRecovery) this.hasGuestRecovery = identity.hasGuestRecovery.bind(identity)
+    const forgetGuest = identity.forgetGuestCredential?.bind(identity)
+    const startGuest = identity.requestGuestCredential?.bind(identity)
+    const linkGuest = identity.linkGuestCredential?.bind(identity)
+    const recoverLinkedGuest = identity.recoverLinkedGuestCredential?.bind(identity)
+    if (forgetGuest) this.forgetGuest = () => this.runGuestOperation(async () => {
+      if (this.account) throw new Error('Sign out before forgetting a guest account.')
+      const owner = this.remembered?.read()
+      if (owner && !owner.startsWith('guest_')) throw new Error('Cannot forget an active registered account.')
+      await this.signOut()
+      await forgetGuest()
+    })
+    if (startGuest) this.startGuest = async () => {
+      if (this.account || this.credentialRequest || this.restoring) throw new Error('An account is already active.')
+      return this.runGuestOperation(() => this.connect(startGuest))
+    }
+    if (linkGuest) this.linkGuest = () => this.runGuestOperation(async () => {
+      const account = this.account
+      const token = this.token
+      const generation = this.generation
+      if (account?.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
+      const linked = await linkGuest(account.userId, token)
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      this.token = linked
+      const result = await this.readAccount()
+      if (generation !== this.generation || result.userId !== account.userId || result.accountKind !== 'registered') throw new Error('Cloud account changed.')
+      return result
+    })
+    if (recoverLinkedGuest) this.recoverLinkedGuest = () => this.runGuestOperation(async () => {
+      const owner = this.remembered?.read()
+      if (!owner?.startsWith('guest_')) throw new Error('A remembered guest account is required.')
+      const account = await this.connect(() => recoverLinkedGuest(owner), owner)
+      if (account.accountKind !== 'registered') throw new Error('Linked account was not found.')
+      return account
+    })
     this.mode = mode
     this.remembered = remembered
     this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
@@ -86,6 +123,18 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Cloud progression requires HTTPS.')
     }
   }
+  readonly hasGuestRecovery?: () => Promise<boolean>
+  readonly forgetGuest?: () => Promise<void>
+  readonly recoverLinkedGuest?: () => Promise<CloudAccount>
+  readonly startGuest?: () => Promise<CloudAccount>
+  readonly linkGuest?: () => Promise<CloudAccount>
+
+  private async runGuestOperation<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.guestOperation || this.credentialRequest !== undefined || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
+    this.guestOperation = true
+    try { return await operation() } finally { this.guestOperation = false }
+  }
+
   private advanceGeneration(resetDiagnostics = false): number {
     this.accountAbort.abort(new Error('Account changed.'))
     this.accountAbort = new AbortController()
@@ -93,8 +142,15 @@ export class CloudProgressClient implements CloudProgressPort {
     return ++this.generation
   }
   async signIn(): Promise<CloudAccount> {
-    if (this.credentialRequest) throw new Error('A Google credential request is already in progress.')
+    if (this.credentialRequest || this.guestOperation) throw new Error('A Google credential request is already in progress.')
     this.automaticRestoreBlocked = undefined
+    const switchGuest = this.identity.switchGuestCredential?.bind(this.identity)
+    if (this.account?.accountKind === 'guest' && switchGuest) return this.runGuestOperation(async () => {
+      const generation = this.generation
+      const token = await switchGuest()
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      return this.connect(() => Promise.resolve(token))
+    })
     // An explicit switch replaces the remembered account, even if cancelled.
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.requestCredentialOnce())
@@ -425,8 +481,8 @@ export class CloudProgressClient implements CloudProgressPort {
   sendTrackChallenge(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void> {
     return this.social.sendTrackChallenge(recipient, content, policyVersion, signal)
   }
-  replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
-    return this.social.replyTrackChallenge(id, content, reaction, signal)
+  replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal, operation?: { readonly operationId: string; readonly policyVersion: string }): Promise<void> {
+    return this.social.replyTrackChallenge(id, content, reaction, signal, operation)
   }
   downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> { return this.social.downloadTrackChallenge(id, revision, signal) }
   blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> { return this.social.blockChallengeSender(id, signal) }
@@ -573,7 +629,7 @@ export class CloudProgressClient implements CloudProgressPort {
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}` }
       const result = await this.transport.send(path, { ...init, headers },
-        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'initialize' ? async response => {
+        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'driver-finish' ? readCareerFinishRejection : path === 'initialize' ? async response => {
           if (response.status !== 403) return undefined
           // Only this documented authorization error has a specialized message.
           const failure: unknown = await response.json().catch(() => undefined)
@@ -644,7 +700,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
     const started = Date.now()
-    const { value, userId, progress, transaction } = await this.authenticatedRequest(action, {
+    const { value, userId, accountKind, progress, transaction } = await this.authenticatedRequest(action, {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }, token, { generation, decode: async response => {
@@ -658,7 +714,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     this.acceptedSequence = sequence
     this.userId = userId
-    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, progress, transaction })
+    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction })
     if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()

@@ -22,3 +22,6 @@ Private inbox copies lock the signed course (including direction), car, laps, Gh
 
 New signed challenge replays optionally carry the appearance captured when the run started, including replies. It is visual only and does not participate in locked race conditions. See [Vehicle artwork](vehicle-artwork.md#recorded-ghost-appearance).
 
+### Recovering a winning reply
+
+A winning inbox challenge result is saved as a device-local IndexedDB draft before delivery. Drafts do not send themselves. Sending records the original message, owner, signed content, chosen reaction, policy version and a stable operation ID before making the request. Inbox shows saved results for the signed-in account, including a retry after an interrupted or rejected send. A failed local write keeps the update barrier active until saving succeeds; its retry is local and does not transmit another account's data. If community rules change, the next explicit send accepts the current rules and keeps the original operation ID, content and reaction. Local storage and the original Android application identity must survive installation for recovery to work; uninstalling the application removes local data.

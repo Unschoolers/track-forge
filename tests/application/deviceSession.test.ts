@@ -256,3 +256,66 @@ it('does not reuse a cached credential from another token family', async () => {
   await expect(create().restore('123')).rejects.toThrow('Invalid stored device access')
   expect(calls('/refresh')).toHaveLength(0)
 })
+
+it('preserves a guest identity during restore and applies registered kind on a later rotation', async () => {
+  const { create, storage, transport, advance } = fixture()
+  const userId = `guest_${'a'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'guest', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  await create().exchange('google', userId)
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'guest' })
+  await expect(create().restore('123')).rejects.toThrow('Cloud account changed')
+  advance(3600000)
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'registered', accessExpiresAt: 7200000 }))
+  await expect(create().restore(userId)).resolves.toMatch(/^tf1a\./)
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'registered' })
+})
+
+it('rejects a nonnumeric session response without an explicit valid account kind', async () => {
+  const { create, transport, storage } = fixture()
+  const userId = `guest_${'a'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId, accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  await expect(create().exchange('google')).rejects.toThrow('Invalid device session response')
+  expect(await storage.read()).toBeUndefined()
+})
+
+it('rejects a registered guest-derived identity reverting to guest on refresh', async () => {
+  const { create, storage, transport, advance } = fixture()
+  const userId = `guest_${'a'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'registered', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  await create().exchange('google', userId)
+  advance(3600000)
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'guest', accessExpiresAt: 7200000 }))
+  await expect(create().restore(userId)).rejects.toThrow('Invalid device session account kind transition')
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'registered', pending: expect.any(Object) })
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'registered', accessExpiresAt: 7200000 }))
+  await expect(create().restore(userId)).resolves.toMatch(/^tf1a\./)
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'registered' })
+})
+
+it('acquires a guest session and preserves it when linking conflicts', async () => {
+  const { create, storage, transport } = fixture()
+  const client = create()
+  const owner = `guest_${'1'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId: owner, accountKind: 'guest', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  expect(await client.acquireGuest('secret', owner)).toBe(access)
+  expect(transport.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ secret: 'secret', expectedUserId: owner }))
+  const previous = await storage.read()
+  transport.mockResolvedValueOnce(new Response(null, { status: 409 }))
+  await expect(client.linkGuest('google-id', owner, access)).rejects.toThrow('already linked')
+  expect(await storage.read()).toBe(previous)
+  expect(new Headers(transport.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${access}`)
+  expect(transport.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ idToken: 'google-id' }))
+  expect(await client.restore(owner)).toBe(access)
+})
+
+it('requires a same-owner registered session when linking succeeds', async () => {
+  const { create, storage, transport } = fixture()
+  const client = create()
+  const owner = `guest_${'1'.repeat(32)}`
+  const session = { userId: owner, accountKind: 'guest', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }
+  transport.mockResolvedValueOnce(Response.json(session))
+  await client.acquireGuest('secret', owner)
+  transport.mockResolvedValueOnce(Response.json({ ...session, accountKind: 'registered' }))
+  expect(await client.linkGuest('google-id', owner, access)).toBe(access)
+  expect(JSON.parse((await storage.read()) ?? '{}').accountKind).toBe('registered')
+})

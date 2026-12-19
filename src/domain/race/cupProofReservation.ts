@@ -1,3 +1,4 @@
+import { isPlayerId } from '../progression/playerIdentity.js'
 import { isWeeklyCupId } from './cupLeaderboard.js'
 
 export interface CupProofReservation {
@@ -18,7 +19,7 @@ function digest(value: unknown): value is string {
 }
 
 export function decodeCupProofReservation(value: unknown): CupProofReservation | undefined {
-  if (!object(value) || typeof value.userId !== 'string' || !/^[0-9]{1,128}$/.test(value.userId) ||
+  if (!object(value) || !isPlayerId(value.userId) ||
       !digest(value.jobId) || !digest(value.revision) || !digest(value.fingerprint) ||
       typeof value.receivedAt !== 'number' || !Number.isSafeInteger(value.receivedAt) || value.receivedAt <= 0) return
   return { userId: value.userId, jobId: value.jobId, revision: value.revision,

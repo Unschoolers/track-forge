@@ -1,3 +1,4 @@
+import { guestActivityFence } from '../../src/auth/guestActivityFence.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createProgress } from '../../src/progression/progress.js'
 import { ensurePaintLedger, readProgress } from '../../src/progression/repository.js'
@@ -7,6 +8,7 @@ import { writePlayerOwnerBatch } from '../../src/infrastructure/playerOwnerBatch
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
+vi.mock('../../src/auth/guestActivityFence.js', () => ({ guestActivityFence: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/infrastructure/playerOwnerBatch.js', () => ({ writePlayerOwnerBatch: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
@@ -30,6 +32,7 @@ beforeEach(() => {
   vi.mocked(readProgress).mockResolvedValue(player)
   vi.mocked(ensurePaintLedger).mockResolvedValue(player)
   vi.mocked(writePlayerOwnerBatch).mockResolvedValue(true)
+  vi.mocked(guestActivityFence).mockResolvedValue([])
   read.mockResolvedValue({ resource: undefined })
 })
 
@@ -101,4 +104,24 @@ it('initializes a legacy ledger only for a valid issued gift', async () => {
   read.mockResolvedValue({ resource: gift })
   await expect(claimPaintGift(config, userId, key, now + 1)).resolves.toMatchObject({ status: 'claimed' })
   expect(ensurePaintLedger).toHaveBeenCalledWith(config, userId, now + 1)
+})
+
+
+it('includes the guest identity fence in the gift transaction without recording activity', async () => {
+  const guest = `guest_${'a'.repeat(32)}`
+  const guestPlayer = { ...player, userId: guest }
+  const guestGift = { ...gift, userId: guest }
+  const guard = { operationType: 'Patch' as const, id: 'guest-identity', ifMatch: 'identity-etag', resourceBody: {
+    operations: [{ op: 'set' as const, path: '/lastActiveAt', value: 12 }],
+  } }
+  vi.mocked(readProgress).mockResolvedValue(guestPlayer)
+  vi.mocked(ensurePaintLedger).mockResolvedValue(guestPlayer)
+  vi.mocked(guestActivityFence).mockResolvedValue([guard])
+  read.mockResolvedValue({ resource: guestGift })
+  await claimPaintGift(config, guest, key, now + 1)
+  expect(guestActivityFence).toHaveBeenCalledWith(config, guest)
+  expect(vi.mocked(writePlayerOwnerBatch).mock.calls[0]?.[2]).toContainEqual(guard)
+  vi.mocked(guestActivityFence).mockRejectedValue(new Error('Account identity unavailable'))
+  await expect(claimPaintGift(config, guest, key, now + 1)).rejects.toThrow('Account identity unavailable')
+  expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(1)
 })

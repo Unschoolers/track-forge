@@ -88,3 +88,13 @@ it('submits the chosen starter during onboarding', () => {
   requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')).click()
   expect(submit).toHaveBeenCalledWith('Racer', 'starter:street-racer')
 })
+
+it('keeps guest onboarding to a name without a portrait choice', () => {
+  const submit = vi.fn()
+  const modal = createPlayerNameModal({ overlay: { type: 'player-name' }, preferences: {}, notice: null } as AppSnapshot,
+    submit, undefined, undefined, true)
+  expect(modal.querySelector('[aria-label="Street Racer"]')).toBeNull()
+  requireFixture(modal.querySelector<HTMLInputElement>('#player-name-input')).value = 'Racer'
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')).click()
+  expect(submit).toHaveBeenCalledWith('Racer')
+})

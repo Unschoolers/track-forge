@@ -1,3 +1,6 @@
+import { IndexedDbChallengeReplyRepository } from '@/infrastructure/storage/indexedDbChallengeReplyRepository'
+import { showSavedChallengeReplies } from '@/ui/components/savedChallengeReplyInbox'
+import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { createInboxModal } from '@/ui/modals/inboxModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import type { InboxAction } from '@/domain/progression/inbox'
@@ -29,7 +32,7 @@ export function createHostInboxOverlay(options: InboxOverlayOptions): { element:
   const current = () => options.isMounted() && controller.snapshot().mode === 'home' &&
     controller.snapshot().overlay.type === 'inbox' &&
     cloud.snapshot()?.userId === owner && cloud.snapshot()?.inboxAllowed === account?.inboxAllowed && cloud.accountEpoch?.() === epoch
-  return createInboxModal({
+  const modal = createInboxModal({
     list, read, current,
     ...(cloud.gifts && claimGift ? { typedGifts: { list: cloud.gifts.bind(cloud), claim: async (key, signal) => {
       const receipt = await claimGift(key, signal)
@@ -47,4 +50,14 @@ export function createHostInboxOverlay(options: InboxOverlayOptions): { element:
     changed: options.setUnread,
     navigate: options.navigate,
   }, close)
+  addSavedReplies(modal.element, owner, cloud, controller, current)
+  return modal
+}
+
+function addSavedReplies(element: HTMLElement, owner: string, cloud: NonNullable<UiRuntime['cloudProgress']>,
+  controller: UiControllerPort, current: () => boolean): void {
+  const body = element.querySelector<HTMLElement>('.modal-body')
+  if (!body || !cloud.replyTrackChallenge) return
+  showSavedChallengeReplies({ body, owner, cloud, current, store: new IndexedDbChallengeReplyRepository(),
+    equipped: () => reactionGarageActions(controller, cloud).read().equipped })
 }

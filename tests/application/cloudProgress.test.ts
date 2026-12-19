@@ -13,7 +13,7 @@ const identity = () => ({
   requestCredential: vi.fn(async () => 'google-id-token'),
   clearCredentialState: vi.fn(async () => undefined),
 })
-const reply = (userId = 'player') => new Response(JSON.stringify({ userId, progress: null }), { status: 200 })
+const reply = (userId = '1001') => new Response(JSON.stringify({ userId, progress: null }), { status: 200 })
 
 it('uses a dedicated bearer without sending ambient cookies, then imports the exact local ledger', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
@@ -92,9 +92,9 @@ it('rejects stale responses after sign-out', async () => {
 })
 
 it('authentication-only mode verifies the account without allowing inventory writes', async () => {
-  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: 'one', progress: null, authOnly: true })))
+  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: '1002', progress: null, authOnly: true })))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport, { mode: true })
-  await expect(client.signIn()).resolves.toMatchObject({ userId: 'one', authOnly: true })
+  await expect(client.signIn()).resolves.toMatchObject({ userId: '1002', authOnly: true })
   expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/session',
     expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('disabled')
@@ -102,19 +102,19 @@ it('authentication-only mode verifies the account without allowing inventory wri
 })
 
 it('rejects an old account response after switching accounts', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply('first'))
+  const transport = vi.fn<typeof fetch>(async () => reply('1003'))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
   await client.signIn()
   let complete!: (response: Response) => void
   transport.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
   const pending = client.refresh()
-  transport.mockResolvedValueOnce(reply('second'))
-  await expect(client.signIn()).resolves.toMatchObject({ userId: 'second' })
-  complete(reply('first'))
+  transport.mockResolvedValueOnce(reply('1004'))
+  await expect(client.signIn()).resolves.toMatchObject({ userId: '1004' })
+  complete(reply('1003'))
   await expect(pending).rejects.toThrow('Account changed')
 })
 
-const progressReply = (revision: number, userId = 'player', ownedOutfits: string[] = []) => new Response(JSON.stringify({
+const progressReply = (revision: number, userId = '1001', ownedOutfits: string[] = []) => new Response(JSON.stringify({
   userId, progress: { ledger: newQuestLedger(0), revision, ownedOutfits, legacyImported: false },
 }))
 
@@ -140,7 +140,7 @@ it('binds a paint conversion acknowledgement to the confirmed price, source and 
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
   await client.signIn()
   const receipt = (sourceId: string, delta: Record<string, number>) => new Response(JSON.stringify({
-    userId: 'player', progress: { ledger: newQuestLedger(0), revision: 2, ownedOutfits: [], legacyImported: false },
+    userId: '1001', progress: { ledger: newQuestLedger(0), revision: 2, ownedOutfits: [], legacyImported: false },
     transaction: { id: `paint:${sourceId}`, sourceId, kind: 'paint-transaction', type: 'paint-conversion', schemaVersion: 1,
       economyVersion: 1, sequence: 2, timestamp: 2, delta },
   }))
@@ -170,7 +170,7 @@ it('does not accept malformed entitlement data or leak the old account during a 
   const transport = vi.fn<typeof fetch>(async () => progressReply(1))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
   await client.signIn()
-  transport.mockResolvedValueOnce(progressReply(1, 'second', ['red:default']))
+  transport.mockResolvedValueOnce(progressReply(1, '1004', ['red:default']))
   await expect(client.signIn()).rejects.toThrow('Invalid cloud inventory')
   expect(client.snapshot()).toBeUndefined()
 })
@@ -181,11 +181,11 @@ it('invokes browser fetch with the global receiver in the Android authentication
     return Promise.resolve(new Response(JSON.stringify({ userId: '123', progress: null, authOnly: true })))
   }
   const client = new CloudProgressClient('https://game.example/api', identity(), transport, { mode: true })
-  await expect(client.signIn()).resolves.toEqual({ userId: '123', progress: null, authOnly: true })
+  await expect(client.signIn()).resolves.toEqual({ userId: '123', accountKind: 'registered', progress: null, authOnly: true })
   await expect(client.refresh()).resolves.toMatchObject({ userId: '123' })
 })
 
-const sessionReply = (userId = 'player', inventoryEnabled = false) => new Response(JSON.stringify({
+const sessionReply = (userId = '1001', inventoryEnabled = false) => new Response(JSON.stringify({
   userId, progress: null, authOnly: true, ...(inventoryEnabled ? { inventoryEnabled: true } : {}),
 }))
 
@@ -195,7 +195,7 @@ it('discovers inventory only after server authorization and preserves auth-only 
   await expect(client.signIn()).resolves.toMatchObject({ authOnly: true })
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('disabled')
   expect(transport).toHaveBeenCalledTimes(1)
-  transport.mockResolvedValueOnce(sessionReply('player', true)).mockResolvedValueOnce(progressReply(3))
+  transport.mockResolvedValueOnce(sessionReply('1001', true)).mockResolvedValueOnce(progressReply(3))
   await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 3 } })
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory', expect.anything())
   transport.mockResolvedValueOnce(progressReply(4))
@@ -203,7 +203,7 @@ it('discovers inventory only after server authorization and preserves auth-only 
 })
 
 it('does not accept an inventory belonging to a different verified Google subject', async () => {
-  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(sessionReply('first', true)).mockResolvedValueOnce(progressReply(1, 'second'))
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(sessionReply('1003', true)).mockResolvedValueOnce(progressReply(1, '1004'))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport, { mode: 'discover' })
   await expect(client.signIn()).rejects.toThrow('Cloud account changed')
   expect(client.snapshot()).toBeUndefined()
@@ -212,7 +212,7 @@ it('does not accept an inventory belonging to a different verified Google subjec
 it('two clients read updated inventory from the same account without overwriting local data', async () => {
   let revision = 1
   const transport: typeof fetch = async (input, init) => {
-    if (String(input).endsWith('/session')) return sessionReply('player', true)
+    if (String(input).endsWith('/session')) return sessionReply('1001', true)
     if (String(input).endsWith('/paint')) {
       expect(JSON.parse(String(init?.body)).expectedRevision).toBe(revision)
       revision++
@@ -229,12 +229,12 @@ it('two clients read updated inventory from the same account without overwriting
 })
 
 it('keeps migration eligibility tied to the current account response', async () => {
-  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: 'first', progress: null, legacyImportAllowed: true })))
+  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: '1003', progress: null, legacyImportAllowed: true })))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
   await expect(client.signIn()).resolves.toMatchObject({ legacyImportAllowed: true })
-  transport.mockResolvedValueOnce(reply('first'))
+  transport.mockResolvedValueOnce(reply('1003'))
   expect((await client.refresh()).legacyImportAllowed).toBeUndefined()
-  transport.mockResolvedValueOnce(reply('second'))
+  transport.mockResolvedValueOnce(reply('1004'))
   expect((await client.signIn()).legacyImportAllowed).toBeUndefined()
 })
 
@@ -267,10 +267,10 @@ it('remembers only the verified subject and restores a fresh credential after re
   const transport = vi.fn<typeof fetch>(async () => progressReply(2))
   const first = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered })
   await first.signIn()
-  expect(remembered.read()).toBe('player')
-  expect(remembered.write).toHaveBeenCalledExactlyOnceWith('player')
+  expect(remembered.read()).toBe('1001')
+  expect(remembered.write).toHaveBeenCalledExactlyOnceWith('1001')
   const reopened = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered })
-  await expect(reopened.restore()).resolves.toMatchObject({ userId: 'player', progress: { revision: 2 } })
+  await expect(reopened.restore()).resolves.toMatchObject({ userId: '1001', progress: { revision: 2 } })
   expect(google.requestCredential).toHaveBeenCalledOnce()
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
@@ -295,14 +295,14 @@ it('does not request credentials for offline players or after explicit sign-out'
 })
 
 it('never restores a different Google subject and does not request its inventory', async () => {
-  const remembered = rememberedAccount('first')
+  const remembered = rememberedAccount('1003')
   const google = returningIdentity()
-  const transport = vi.fn<typeof fetch>(async () => sessionReply('second', true))
+  const transport = vi.fn<typeof fetch>(async () => sessionReply('1004', true))
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: 'discover', remembered })
   await expect(client.restore()).rejects.toThrow('Cloud account changed')
   expect(transport).toHaveBeenCalledTimes(1)
   expect(client.snapshot()).toBeUndefined()
-  expect(remembered.read()).toBe('first')
+  expect(remembered.read()).toBe('1003')
 })
 
 it('renews once after an expired read and verifies the same account', async () => {
@@ -328,12 +328,12 @@ it('does not automatically replay a mutation rejected with an expired credential
   expect(transport).toHaveBeenCalledTimes(2)
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(client.snapshot()).toBeUndefined()
-  await expect(client.restore()).resolves.toMatchObject({ userId: 'player' })
+  await expect(client.restore()).resolves.toMatchObject({ userId: '1001' })
   expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/paint'))).toHaveLength(1)
 })
 
 it('deduplicates concurrent restoration and ignores a credential returned after sign-out', async () => {
-  const remembered = rememberedAccount('player')
+  const remembered = rememberedAccount('1001')
   const google = returningIdentity()
   let finish!: (token: string) => void
   google.requestAutomaticCredential.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
@@ -350,24 +350,24 @@ it('deduplicates concurrent restoration and ignores a credential returned after 
 })
 
 it('keeps the remembered subject when automatic credentials are unavailable and supports explicit retry', async () => {
-  const remembered = rememberedAccount('player')
+  const remembered = rememberedAccount('1001')
   const google = returningIdentity()
   google.requestAutomaticCredential.mockRejectedValueOnce(new Error('No Google credential is available.'))
   const transport = vi.fn<typeof fetch>(async () => reply())
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered })
   await expect(client.restore()).rejects.toThrow('No Google credential')
-  expect(remembered.read()).toBe('player')
+  expect(remembered.read()).toBe('1001')
   expect(transport).not.toHaveBeenCalled()
-  await expect(client.signIn()).resolves.toMatchObject({ userId: 'player' })
+  await expect(client.signIn()).resolves.toMatchObject({ userId: '1001' })
 })
 
 
 const revision = 'a'.repeat(64)
 const trackId = 'b'.repeat(64)
-const trackRevision = (userId = 'player') => ({
+const trackRevision = (userId = '1001') => ({
   id: revision, trackId, revision, name: 'Test circuit', userId, kind: 'private-track-revision', createdAt: 1, bytes: 10,
 })
-const backupAccount = (allowed = true) => new Response(JSON.stringify({ userId: 'player', progress: null,
+const backupAccount = (allowed = true) => new Response(JSON.stringify({ userId: '1001', progress: null,
   ...(allowed ? { trackBackupsAllowed: true } : {}) }))
 
 it('uses the verified account to authorize explicit private backup and paginated listing', async () => {
@@ -394,9 +394,9 @@ it('rejects unauthorized or cross-account track backup responses', async () => {
   expect(transport).toHaveBeenCalledTimes(1)
   transport.mockResolvedValueOnce(backupAccount())
   await client.refresh()
-  transport.mockResolvedValueOnce(new Response(JSON.stringify({ items: [trackRevision('other')] })))
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ items: [trackRevision('1005')] })))
   await expect(client.listTrackBackups()).rejects.toThrow('Invalid cloud track revision')
-  expect(client.snapshot()?.userId).toBe('player')
+  expect(client.snapshot()?.userId).toBe('1001')
 })
 
 it('rejects a late track list after switching accounts', async () => {
@@ -504,13 +504,13 @@ it('keeps a valid Google ID token and renews only once it expires', async () => 
     expect(transport).toHaveBeenCalledTimes(3)
     expect(client.needsCredentialRenewal()).toBe(false)
     expect(client.connectionDiagnostics().credentialExpiresAt).toBeGreaterThan(requireFixture(originalExpiry))
-    expect(client.snapshot()?.userId).toBe('player')
+    expect(client.snapshot()?.userId).toBe('1001')
   } finally { clock.mockRestore() }
 })
 
 
 it('does not open Google UI on navigation and stops automatic retries after cancellation', async () => {
-  const remembered = rememberedAccount('player')
+  const remembered = rememberedAccount('1001')
   const google = returningIdentity()
   const transport = vi.fn<typeof fetch>(async () => progressReply(2))
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered })
@@ -520,10 +520,10 @@ it('does not open Google UI on navigation and stops automatic retries after canc
   await expect(client.refresh()).rejects.toThrow('cancelled')
   for (let i = 0; i < 3; i++) await expect(client.refresh()).rejects.toThrow('Reconnect in Profile')
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-  expect(remembered.read()).toBe('player')
+  expect(remembered.read()).toBe('1001')
   expect(transport).not.toHaveBeenCalled()
   expect(client.requiresReconnect()).toBe(true)
-  await expect(client.reconnect()).resolves.toMatchObject({ userId: 'player' })
+  await expect(client.reconnect()).resolves.toMatchObject({ userId: '1001' })
   expect(google.requestCredential).toHaveBeenCalledOnce()
   expect(remembered.clear).not.toHaveBeenCalled()
   expect(client.requiresReconnect()).toBe(false)
@@ -534,7 +534,7 @@ it('does not repeat a credential picker when a startup abort leaves the native r
   let finish!: (token: string) => void
   google.requestAutomaticCredential.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered: rememberedAccount('player') })
+  const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered: rememberedAccount('1001') })
   const abort = new AbortController()
   const startup = client.restore(abort.signal)
   abort.abort(new Error('Startup deadline'))
@@ -542,7 +542,7 @@ it('does not repeat a credential picker when a startup abort leaves the native r
   const followup = client.restore()
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   finish('fresh-token')
-  await expect(followup).resolves.toMatchObject({ userId: 'player' })
+  await expect(followup).resolves.toMatchObject({ userId: '1001' })
   expect(transport).toHaveBeenCalledTimes(1)
 })
 
@@ -562,7 +562,7 @@ it.each([404, 503])('retains the failed account route and HTTP %s until a succes
   const google = identity()
   const transport = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(new Response('', { status }))
-    .mockResolvedValueOnce(new Response(JSON.stringify({ userId: 'player', progress: null, authOnly: true })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ userId: '1001', progress: null, authOnly: true })))
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: 'discover', remembered: undefined, httpOptions: { maxAttempts: 1 } })
   await expect(client.signIn()).rejects.toThrow(`Cloud server temporarily unavailable (session; HTTP ${status})`)
   expect(client.connectionDiagnostics().lastAccountFailure).toEqual({ route: 'session', status })
@@ -573,7 +573,7 @@ it.each([404, 503])('retains the failed account route and HTTP %s until a succes
 })
 
 it.each([404, 429, 503])('retries a returning account after HTTP %s without requesting another Google credential', async status => {
-  const remembered = rememberedAccount('player')
+  const remembered = rememberedAccount('1001')
   const google = returningIdentity()
   const transport = vi.fn<typeof fetch>(async () => progressReply(2))
     .mockResolvedValueOnce(new Response('', { status }))
@@ -581,7 +581,7 @@ it.each([404, 429, 503])('retries a returning account after HTTP %s without requ
   await expect(client.restore()).rejects.toThrow('temporarily unavailable')
   expect(client.snapshot()).toBeUndefined()
   expect(client.connectionDiagnostics().lastAccountFailure).toEqual({ route: 'inventory', status })
-  await expect(client.restore()).resolves.toMatchObject({ userId: 'player', progress: { revision: 2 } })
+  await expect(client.restore()).resolves.toMatchObject({ userId: '1001', progress: { revision: 2 } })
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(google.requestCredential).not.toHaveBeenCalled()
   expect(transport).toHaveBeenCalledTimes(2)
@@ -591,23 +591,23 @@ it.each([404, 429, 503])('retries a returning account after HTTP %s without requ
 })
 
 it('retries a network failure without opening Google and still rejects an account mismatch', async () => {
-  const remembered = rememberedAccount('player')
+  const remembered = rememberedAccount('1001')
   const google = returningIdentity()
   const transport = vi.fn<typeof fetch>()
     .mockRejectedValueOnce(new TypeError('Network unavailable'))
-    .mockResolvedValueOnce(sessionReply('other', true))
+    .mockResolvedValueOnce(sessionReply('1005', true))
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: 'discover', remembered, httpOptions: { maxAttempts: 1 } })
   await expect(client.restore()).rejects.toThrow('network error')
   await expect(client.reconnect()).rejects.toThrow('Cloud account changed')
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(google.requestCredential).not.toHaveBeenCalled()
   expect(client.snapshot()).toBeUndefined()
-  expect(remembered.read()).toBe('player')
+  expect(remembered.read()).toBe('1001')
   expect(transport).toHaveBeenCalledTimes(2)
 })
 
 it('discards the temporarily retained credential on sign-out', async () => {
-  const remembered = rememberedAccount('player')
+  const remembered = rememberedAccount('1001')
   const google = returningIdentity()
   const transport = vi.fn<typeof fetch>(async () => new Response('', { status: 503 }))
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered, httpOptions: { maxAttempts: 1 } })
@@ -620,13 +620,13 @@ it('discards the temporarily retained credential on sign-out', async () => {
 
 it('recovers an account read and a personal-storage read after transient failures without another credential prompt', async () => {
   const google = returningIdentity()
-  const account = () => new Response(JSON.stringify({ userId: 'player', progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true }))
+  const account = () => new Response(JSON.stringify({ userId: '1001', progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true }))
   const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(account())
     .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(account())
     .mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(Response.json({ items: [] }))
   const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered: rememberedAccount(), httpOptions: { sleep: async () => undefined } })
   await client.signIn()
-  await expect(client.refresh()).resolves.toMatchObject({ userId: 'player' })
+  await expect(client.refresh()).resolves.toMatchObject({ userId: '1001' })
   await expect(client.listPersonal('ghost')).resolves.toEqual({ items: [] })
   expect(transport).toHaveBeenCalledTimes(5)
   expect(google.requestCredential).toHaveBeenCalledOnce()
@@ -638,9 +638,9 @@ it('recovers an account read and a personal-storage read after transient failure
 })
 
 it('does not retry a failed read with the previous account bearer after switching during backoff', async () => {
-  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply('first'))
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply('1003'))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(reply('second'))
+    .mockResolvedValueOnce(reply('1004'))
   let inBackoff = false
   const client = new CloudProgressClient('https://game.example/api', identity(), transport, { mode: false, remembered: undefined, httpOptions: {
     sleep: async () => { inBackoff = true; return new Promise<void>(() => undefined) },
@@ -650,7 +650,7 @@ it('does not retry a failed read with the previous account bearer after switchin
   await vi.waitFor(() => expect(inBackoff).toBe(true))
   await client.signIn()
   await pending
-  expect(client.snapshot()?.userId).toBe('second')
+  expect(client.snapshot()?.userId).toBe('1004')
   expect(transport).toHaveBeenCalledTimes(3)
 })
 
@@ -659,7 +659,7 @@ it('reuses a durable same-account credential when startup inventory loading is c
   const google = returningIdentity()
   google.requestAutomaticCredential.mockResolvedValue('tf1a.durable-token')
   const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered: rememberedAccount('player') })
+  const client = new CloudProgressClient('https://game.example/api', google, transport, { mode: false, remembered: rememberedAccount('1001') })
   const abort = new AbortController()
   transport.mockImplementationOnce(async () => {
     abort.abort(new Error('Startup deadline'))
@@ -668,14 +668,14 @@ it('reuses a durable same-account credential when startup inventory loading is c
   await expect(client.restore(abort.signal)).rejects.toThrow('Startup deadline')
   expect(client.snapshot()).toBeUndefined()
   expect(client.connectionDiagnostics().restorePending).toBe(true)
-  await expect(client.restore()).resolves.toMatchObject({ userId: 'player' })
+  await expect(client.restore()).resolves.toMatchObject({ userId: '1001' })
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(client.connectionDiagnostics().restorePending).toBeUndefined()
 })
 
 it('forgets a deleted cloud account when its remembered device session cannot renew', async () => {
   const google = identity()
-  const remembered = { read: () => 'player', write: () => true, clear: vi.fn(() => true) }
+  const remembered = { read: () => '1001', write: () => true, clear: vi.fn(() => true) }
   const { SessionUnavailable } = await import('@/application/progression/deviceSession')
   const client = new CloudProgressClient('https://game.example/api', {
     ...google,
@@ -701,7 +701,7 @@ it('uses a separate claim-only route for automatic names and preserves conflict 
 })
 
 it.each([CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE])('retains the server quota error through authenticated challenge delivery', async message => {
-  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: 'player', progress: null, trackChallengesAllowed: true }))
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: '1001', progress: null, trackChallengesAllowed: true }))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
   await client.signIn()
   transport.mockResolvedValueOnce(Response.json({ error: message }, { status: 429 }))
@@ -718,17 +718,17 @@ it('loads and persists current community consent without repeating the acceptanc
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
   await client.signIn()
   expect(client.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
-  transport.mockResolvedValueOnce(accepted('player'))
+  transport.mockResolvedValueOnce(accepted('1001'))
   await client.acceptCommunityPolicy()
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/accept-community-policy',
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ policyVersion: COMMUNITY_POLICY_VERSION }) }))
   await client.acceptCommunityPolicy()
   expect(transport).toHaveBeenCalledTimes(2)
-  transport.mockResolvedValueOnce(accepted('player'))
+  transport.mockResolvedValueOnce(accepted('1001'))
   const reopened = new CloudProgressClient('https://game.example/api', identity(), transport)
   await reopened.signIn()
   expect(reopened.snapshot()?.acceptedCommunityPolicyVersion).toBe(COMMUNITY_POLICY_VERSION)
-  transport.mockResolvedValueOnce(accepted('other', 'obsolete'))
+  transport.mockResolvedValueOnce(accepted('1005', 'obsolete'))
   await reopened.signIn()
   expect(reopened.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
 })
@@ -794,10 +794,10 @@ it('sends the exact frozen Cup revision with publication without changing legacy
 
 it('preserves the authoritative featured car from cloud inventory and rejects malformed metadata', async () => {
   const progress = { ledger: newQuestLedger(Date.UTC(2026, 10, 30)), ownedOutfits: [], equippedOutfits: {}, revision: 1, legacyImported: true, featuredPaintCar: 'green' }
-  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: 'player', progress })))
+  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: '1001', progress })))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
   expect(await client.signIn()).toMatchObject({ progress: { featuredPaintCar: 'green' } })
-  transport.mockResolvedValueOnce(new Response(JSON.stringify({ userId: 'player', progress: { ...progress, featuredPaintCar: 'purple' } })))
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ userId: '1001', progress: { ...progress, featuredPaintCar: 'purple' } })))
   await expect(client.refresh()).rejects.toThrow('Invalid cloud inventory response')
 })
 
@@ -841,10 +841,68 @@ it('returns the committed gift with a refreshed inventory on success', async () 
 
 it('decodes the Cup practice capability, including legacy responses without overriding explicit denial', async () => {
   async function account(flags: Record<string, unknown>) {
-    const decoded = await decodeAccountResponse(new Response(JSON.stringify({ userId: 'player', progress: null, ...flags })), 'inventory', () => undefined)
+    const decoded = await decodeAccountResponse(new Response(JSON.stringify({ userId: '1001', progress: null, ...flags })), 'inventory', () => undefined)
     return buildCloudAccount('inventory', false, decoded)
   }
   expect((await account({ cupPracticeAllowed: true })).cupPracticeAllowed).toBe(true)
   expect((await account({ featureLab: true })).cupPracticeAllowed).toBe(true)
   expect((await account({ cupPracticeAllowed: false, featureLab: true })).cupPracticeAllowed).toBeUndefined()
+})
+
+it('retains an active guest when link or explicit Google switch is cancelled', async () => {
+  const owner = `guest_${'1'.repeat(32)}`
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: owner, accountKind: 'guest', progress: null }))
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    linkGuestCredential: async () => { throw new Error('conflict') },
+    switchGuestCredential: async () => { throw new Error('cancelled') } }
+  const client = new CloudProgressClient('https://game.example/api', provider, transport)
+  await expect(client.startGuest?.()).resolves.toMatchObject({ userId: owner, accountKind: 'guest' })
+  await expect(client.linkGuest?.()).rejects.toThrow('conflict')
+  await expect(client.signIn()).rejects.toThrow('cancelled')
+  expect(client.snapshot()).toMatchObject({ userId: owner, accountKind: 'guest' })
+})
+
+it('recovers an ambiguously linked guest only through an explicit same-owner credential', async () => {
+  const owner = `guest_${'2'.repeat(32)}`
+  let remembered: string | null = owner
+  const provider = { ...identity(), recoverLinkedGuestCredential: vi.fn(async (expected: string) => {
+    expect(expected).toBe(owner)
+    return 'registered-token'
+  }) }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: owner, accountKind: 'registered', progress: null }),
+    { remembered: { read: () => remembered, write: value => { remembered = value; return true }, clear: () => { remembered = null; return true } } })
+  await expect(client.recoverLinkedGuest?.()).resolves.toMatchObject({ userId: owner, accountKind: 'registered' })
+  expect(provider.recoverLinkedGuestCredential).toHaveBeenCalledOnce()
+})
+
+it('does not accept a link completion after sign-out', async () => {
+  const owner = `guest_${'3'.repeat(32)}`
+  let finish: (value: string) => void = () => undefined
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    linkGuestCredential: () => new Promise<string>(resolve => { finish = resolve }) }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: owner, accountKind: 'guest', progress: null }))
+  await client.startGuest?.()
+  const linking = client.linkGuest?.()
+  await client.signOut()
+  finish('registered-token')
+  await expect(linking).rejects.toThrow('Sign-in changed')
+  expect(client.snapshot()).toBeUndefined()
+})
+
+it('forgets guest credentials only after explicit confirmation and sign-out', async () => {
+  let owner: string | null = `guest_${'4'.repeat(32)}`
+  const forget = vi.fn(async () => undefined)
+  const provider = { ...identity(), forgetGuestCredential: forget, requestGuestCredential: async () => 'guest-token' }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: owner, accountKind: 'guest', progress: null }),
+    { remembered: { read: () => owner, write: value => { owner = value; return true }, clear: () => { owner = null; return true } } })
+  await client.startGuest?.()
+  await expect(client.forgetGuest?.()).rejects.toThrow('Sign out')
+  expect(forget).not.toHaveBeenCalled()
+  await client.signOut()
+  await client.forgetGuest?.()
+  expect(owner).toBeNull()
+  expect(forget).toHaveBeenCalledOnce()
 })
