@@ -1,6 +1,6 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { Container, FeedOptions, QueryIterator, SqlQuerySpec } from '@azure/cosmos'
-import { requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
+import { readCurrentPartitionItem, requirePartitionSession } from '../infrastructure/partitionSessionFence.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -364,9 +364,18 @@ async function purgeFriends(context: PurgeContext): Promise<boolean> {
   return false
 }
 
+async function requireGuestPurgeFence(config: ApiConfig, userId: string): Promise<void> {
+  const { resource } = await readCurrentPartitionItem<{ id: string; userId: string; kind: string; state: string; _etag?: string }>(
+    cosmosContainer(config, 'players'), 'userId', userId, 'guest-identity')
+  if (!resource || resource.id !== 'guest-identity' || resource.userId !== userId ||
+      resource.kind !== 'guest' || resource.state !== 'purging' || !resource._etag)
+    throw new Error('Guest deletion identity fence unavailable.')
+}
+
 /** Trusted only for the authenticated job owner. Each page read and owner item consumes a work unit. */
 export async function purgeAccountData(config: ApiConfig, userId: string, checkpoint: DeletionCheckpoint = { stage: 0 }, preserveGuestIdentity = false): Promise<DeletionCheckpoint | undefined> {
   if (!isPlayerId(userId) || (!/^[0-9]{1,128}$/.test(userId) && !preserveGuestIdentity) || !validDeletionCheckpoint(checkpoint)) throw new Error('Invalid account owner or deletion checkpoint.')
+  if (!/^[0-9]{1,128}$/.test(userId)) await requireGuestPurgeFence(config, userId)
   const context: PurgeContext = {
     config, userId, preserveGuestIdentity,
     players: cosmosContainer(config, 'players'),
