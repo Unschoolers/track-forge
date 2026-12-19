@@ -101,6 +101,8 @@ export function isCupMutationAcknowledgement(value: unknown, action: CupMutation
 }
 export interface GoogleIdentityPort {
   sessionDiagnostics?(): DeviceSessionDiagnostics
+  hasGuestRecovery?(): Promise<boolean>
+  forgetGuestCredential?(): Promise<void>
   recoverLinkedGuestCredential?(owner: string): Promise<string>
   switchGuestCredential?(): Promise<string>
   requestGuestCredential?(): Promise<string>
@@ -311,6 +313,8 @@ export interface CloudProgressPort {
   canRestore?(): boolean
   rememberedUserId?(): string | null
   accountEpoch?(): number
+  hasGuestRecovery?(): Promise<boolean>
+  forgetGuest?(): Promise<void>
   recoverLinkedGuest?(): Promise<CloudAccount>
   startGuest?(): Promise<CloudAccount>
   linkGuest?(): Promise<CloudAccount>

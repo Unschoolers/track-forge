@@ -79,9 +79,18 @@ export class CloudProgressClient implements CloudProgressPort {
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
     } = {}) {
+    this.hasGuestRecovery = identity.hasGuestRecovery?.bind(identity)
+    const forgetGuest = identity.forgetGuestCredential?.bind(identity)
     const startGuest = identity.requestGuestCredential?.bind(identity)
     const linkGuest = identity.linkGuestCredential?.bind(identity)
     const recoverLinkedGuest = identity.recoverLinkedGuestCredential?.bind(identity)
+    if (forgetGuest) this.forgetGuest = () => this.runGuestOperation(async () => {
+      if (this.account) throw new Error('Sign out before forgetting a guest account.')
+      const owner = this.remembered?.read()
+      if (owner && !owner.startsWith('guest_')) throw new Error('Cannot forget an active registered account.')
+      await this.signOut()
+      await forgetGuest()
+    })
     if (startGuest) this.startGuest = async () => {
       if (this.account || this.credentialRequest || this.restoring) throw new Error('An account is already active.')
       return this.runGuestOperation(() => this.connect(startGuest))
@@ -113,6 +122,8 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Cloud progression requires HTTPS.')
     }
   }
+  readonly hasGuestRecovery?: () => Promise<boolean>
+  readonly forgetGuest?: () => Promise<void>
   readonly recoverLinkedGuest?: () => Promise<CloudAccount>
   readonly startGuest?: () => Promise<CloudAccount>
   readonly linkGuest?: () => Promise<CloudAccount>

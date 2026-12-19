@@ -890,3 +890,19 @@ it('does not accept a link completion after sign-out', async () => {
   await expect(linking).rejects.toThrow('Sign-in changed')
   expect(client.snapshot()).toBeUndefined()
 })
+
+it('forgets guest credentials only after explicit confirmation and sign-out', async () => {
+  let owner: string | null = `guest_${'4'.repeat(32)}`
+  const forget = vi.fn(async () => undefined)
+  const provider = { ...identity(), forgetGuestCredential: forget, requestGuestCredential: async () => 'guest-token' }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: owner, accountKind: 'guest', progress: null }),
+    { remembered: { read: () => owner, write: value => { owner = value; return true }, clear: () => { owner = null; return true } } })
+  await client.startGuest?.()
+  await expect(client.forgetGuest?.()).rejects.toThrow('Sign out')
+  expect(forget).not.toHaveBeenCalled()
+  await client.signOut()
+  await client.forgetGuest?.()
+  expect(owner).toBeNull()
+  expect(forget).toHaveBeenCalledOnce()
+})
