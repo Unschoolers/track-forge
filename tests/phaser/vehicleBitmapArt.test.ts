@@ -1,3 +1,4 @@
+import { vehiclePaintSource } from '@/presentation/vehiclePaintArt'
 import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { getVehicleBitmap, loadVehicleBitmapArt, vehicleBitmapBounds, vehicleBitmapUrl, SEASONAL_VEHICLE_ART, seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
@@ -12,10 +13,16 @@ describe('shared vehicle bitmap assets', () => {
       onerror: (() => void) | undefined
       naturalWidth = 768
       naturalHeight = 0
+      url = ''
       constructor() { created.push(this) }
       set src(url: string) {
-        if (url === vehicleBitmapUrl('yellow', true)) { this.naturalWidth = 256; this.naturalHeight = 116; this.onload?.(); return }
-        if (url === SEASONAL_VEHICLE_ART['green:monster-truck'].url) { this.naturalHeight = 611; this.onload?.(); return }
+        this.url = url
+        for (const adapter of Object.values(SEASONAL_VEHICLE_ART)) {
+          if (![adapter.url, adapter.keyUrl, adapter.maskUrl].includes(url)) continue
+          this.naturalHeight = adapter === SEASONAL_VEHICLE_ART['yellow:vintage'] ? 348 : 611
+          this.onload?.()
+          return
+        }
         const car = CAR_IDS.find(id => vehicleBitmapUrl(id) === url)
         if (!car) throw new Error('Unexpected image URL')
         this.naturalHeight = dimensions[car]
@@ -27,10 +34,17 @@ describe('shared vehicle bitmap assets', () => {
       const loading = loadVehicleBitmapArt()
       expect(loadVehicleBitmapArt()).toBe(loading)
       await loading
-      expect(created).toHaveLength(6)
+      expect(created).toHaveLength(10)
+      for (const adapter of Object.values(SEASONAL_VEHICLE_ART)) {
+        const factory = adapter.bitmap()
+        if (!factory) throw new Error('Missing factory artwork')
+        expect(vehiclePaintSource(factory)).toMatchObject({ source: { url: adapter.keyUrl }, mask: { url: adapter.maskUrl } })
+      }
+      const truck = created.find(item => item.url === SEASONAL_VEHICLE_ART['green:monster-truck'].url)
+      const vintage = created.find(item => item.url === vehicleBitmapUrl('yellow', true))
       const monsterLength = 36 * 1.4
       const monsterHeight = monsterLength * 611 / 768
-      expect(seasonalVehicleBitmap('green:monster-truck')).toMatchObject({ car: 'green', bitmap: created[5], bounds: { x: -monsterLength / 2, y: -monsterHeight / 2, width: monsterLength, height: monsterHeight } })
+      expect(seasonalVehicleBitmap('green:monster-truck')).toMatchObject({ car: 'green', bitmap: truck, bounds: { x: -monsterLength / 2, y: -monsterHeight / 2, width: monsterLength, height: monsterHeight } })
       const drawImage = vi.fn()
       const ctx = { drawImage } as unknown as CanvasRenderingContext2D
       for (const car of CAR_IDS) {
@@ -41,11 +55,11 @@ describe('shared vehicle bitmap assets', () => {
         expect(drawImage).toHaveBeenLastCalledWith(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
       }
       drawVehicleArtworkOnCanvas(ctx, 'green', false, 'green:monster-truck')
-      expect(drawImage).toHaveBeenLastCalledWith(created[5], -monsterLength / 2, -monsterHeight / 2, monsterLength, monsterHeight)
+      expect(drawImage).toHaveBeenLastCalledWith(truck, -monsterLength / 2, -monsterHeight / 2, monsterLength, monsterHeight)
       drawVehicleArtworkOnCanvas(ctx, 'yellow', false, true)
       const bounds = vehicleBitmapBounds('yellow', true)
-      expect(drawImage).toHaveBeenLastCalledWith(created[4], bounds.x, bounds.y, bounds.width, bounds.height)
-      expect(drawImage).toHaveBeenCalledTimes(created.length)
+      expect(drawImage).toHaveBeenLastCalledWith(vintage, bounds.x, bounds.y, bounds.width, bounds.height)
+      expect(drawImage).toHaveBeenCalledTimes(CAR_IDS.length + 2)
     } finally {
       vi.unstubAllGlobals()
     }

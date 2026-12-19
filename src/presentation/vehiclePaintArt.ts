@@ -1,12 +1,9 @@
-import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
-import { recolorVintagePanels } from './vintageBodyPaint'
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { CarId } from '@/domain/model'
 import { PAINT_COLORS, paintRarity, type PaintColor } from '@/domain/progression/carPaint'
 import { drawMetallicReflection, METALLIC_STUDIO_ANGLE } from './metallicVehicleFinish'
 
 const FACTORY_HUE: Record<CarId, number> = { blue: 210, red: 0, green: 110, yellow: 50 }
-
-const MONSTER_TRUCK_HUE = 75
 
 const NEUTRAL_PAINT: Partial<Record<PaintColor, readonly [number, number]>> = {
   black: [12, .24], white: [135, .47], silver: [55, .72],
@@ -28,11 +25,16 @@ function bodyHue(r: number, g: number, b: number, max: number, delta: number): n
   return (((r - g) / delta + 4) * 60 + 360) % 360
 }
 
-/** Preserve alpha, highlights and value; only recolor pixels near the factory body hue.
+// Magenta has little green. Use brightness and retain desaturated highlights.
+function keyedNeutral([base, gain]: readonly [number, number], min: number, max: number) {
+  const tone = base + max * gain
+  return tone + (max - tone) * min / Math.max(1, max)
+}
+
+/** Preserve alpha, highlights and value; use the authored mask or the stock body hue.
  * A supplied mask records the same body pixels before their hue changes. */
-export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray, input: number | Uint8ClampedArray = FACTORY_HUE[car]): void {
-  const keyed = typeof input === 'number' ? undefined : input
-  const source = typeof input === 'number' ? input : 0
+export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray, keyed?: Uint8ClampedArray): void {
+  const source = FACTORY_HUE[car]
   const target = PAINT_COLORS[paint].hue
   const neutral = NEUTRAL_PAINT[paint]
   const saturation = paint === 'gold' ? .82 : 1
@@ -42,13 +44,12 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     const r = data[i] ?? 0, g = data[i + 1] ?? 0, b = data[i + 2] ?? 0
     const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min
     if (keyed ? !keyed[i + 3] : max < 35 || delta < 20 || delta / max < 0.25) continue
-    const hue = bodyHue(r, g, b, max, delta)
-    const offset = keyed ? 0 : ((hue - source + 540) % 360) - 180
+    const offset = keyed ? 0 : ((bodyHue(r, g, b, max, delta) - source + 540) % 360) - 180
     if (Math.abs(offset) > 38) continue
     if (mask) mask[i + 3] = alpha
     if (neutral) {
-      const luminance = .2126 * r + .7152 * g + .0722 * b
-      const shade = neutral[0] + luminance * neutral[1]
+      const shade = keyed ? keyedNeutral(neutral, min, max)
+        : neutral[0] + (.2126 * r + .7152 * g + .0722 * b) * neutral[1]
       data[i] = shade
       data[i + 1] = shade
       data[i + 2] = shade
@@ -79,6 +80,8 @@ function readMask(image: HTMLImageElement, width: number, height: number) {
 
 const paintSources = new WeakMap<HTMLImageElement, { source: HTMLImageElement; mask: HTMLImageElement | undefined }>()
 
+export function vehiclePaintSource(image: HTMLImageElement) { return paintSources.get(image) }
+
 /** Repaint from the untouched authoring asset to avoid accumulating shifts and losing neutral shades. */
 export function registerPaintSource(factory: HTMLImageElement, source: HTMLImageElement, mask: HTMLImageElement | undefined): void {
   paintSources.set(factory, { source, mask })
@@ -87,7 +90,7 @@ export function registerPaintSource(factory: HTMLImageElement, source: HTMLImage
 /** Paint canvases and reflection masks are prepared outside the race render tick. */
 export function createPaintedVehicleBitmap(
   image: HTMLImageElement, car: CarId, paint: PaintColor,
-  { skin, night = false, onMetallicMask, paintMask }: {
+  { night = false, onMetallicMask, paintMask }: {
     paintMask?: HTMLImageElement
     skin?: VehicleSkinId | undefined
     night?: boolean
@@ -103,16 +106,10 @@ export function createPaintedVehicleBitmap(
   if (original && !original.mask) return context.canvas
   const pixels = context.getImageData(0, 0, width, height)
   const metallic = paintRarity(car, paint) === 'Super rare'
-  let mask: ImageData | undefined
-  if (skin === VINTAGE_SKIN_ID) {
-    mask = recolorVintagePanels(context, pixels, paint)
-  } else {
-    if (metallic) mask = context.createImageData(width, height)
-    const source = skin === MONSTER_TRUCK_SKIN_ID ? MONSTER_TRUCK_HUE : FACTORY_HUE[car]
-    const key = paintMask ?? original?.mask
-    const keyed = key && readMask(key, width, height)
-    recolorBodyPixels(pixels.data, car, paint, mask?.data, keyed ?? source)
-  }
+  const mask = metallic ? context.createImageData(width, height) : undefined
+  const key = paintMask ?? original?.mask
+  const keyed = key && readMask(key, width, height)
+  recolorBodyPixels(pixels.data, car, paint, mask?.data, keyed)
   context.putImageData(pixels, 0, 0)
   if (metallic && mask) {
     const body = createVehiclePaintContext(width, height)

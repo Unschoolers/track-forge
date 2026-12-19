@@ -3,9 +3,9 @@
 Status: registered for verified Cup settlement; no Cup has been configured or reward issued by this change. Persistent ownership is additive and the Garage hides the skin until owned. ID `green:monster-truck`, display name "Monster Truck 1980" (subject to product approval). Legendary cosmetic for Green only; no physics, collision, AI tuning, scores, paint ownership or existing reward changes. No feature flag. Keep unreleased reward details out of the player-facing UI until settlement.
 
 ## Phase 1 — asset contract
-- `src/assets/vehicles/green-monster-truck.webp`: 768 × 611, transparent, +X forward, centered, 130378 bytes, SHA-256 `9089cf313478c3f35973413d01396b304ab77382cbbf10a18b9f37cf0f863eac`.
+- `src/assets/vehicles/green-monster-truck.webp`: 768 × 611, transparent, +X forward, centered. The key and mask use identical dimensions. See [vehicle artwork](vehicle-artwork.md).
 - `src/assets/normal-maps/vehicles/green-monster-truck.png`: 384 × 306 RGB, 13131 bytes, SHA-256 `44f8b0909133c28a0cc2e674172ba7f00f9fc58fc6123ad2efd654efb8479443`. Independent geometric body/tire crown; +X right, +Y up, +Z toward camera. Candidate, not a detailed tread bake.
-- Binary assets committed from the uploaded ZIP; CRC validated. Source alpha isolates the vehicle. Broad green paint shading reduced but true light-free albedo cannot be guaranteed from a rendered source. Review with existing day/night and low-quality pipelines.
+- The remastered sprite uses silver lightning accents, a lime factory finish and the shared Studio paint mask. Review with existing day/night and low-quality pipelines.
 - Preserve centerX 0 and the current 1.4× visual scale (50.4 world units); review wheel overhang, bridge occlusion, lamp/boost/shadow placement at race zoom. Keep the existing 0.88 visual scale; never change collision.
 
 ## Phase 2 — domain and persistence

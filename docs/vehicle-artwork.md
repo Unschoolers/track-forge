@@ -47,9 +47,7 @@ restore-stock operations. The garage exposes both actions and the current body.
 The local race, solo picker and flyover use the same transparent bitmap and
 original Yellow body length. AI and remote peer cosmetics retain existing
 artwork/protocols; the skin has no effect on vehicle identity, physics or scores.
-The Vintage asset is currently a 256 × 116 WebP derivative of the supplied art
-with a validated content hash; the full-resolution original may replace it
-with matching asset-dimension tests. Verify garage, setup and actual race on
+The 768 × 348 Vintage sprite retains the original 256 × 116 aspect ratio. Verify garage, setup and actual race on
 mobile/desktop and confirm server settlement and repeated equip after reload.
 
 As the Legendary vehicle skin, moving Vintage players emit a distinct, much
@@ -79,12 +77,14 @@ on both stock and Legendary bodies. Legendary stars or smoke take precedence
 over ordinary glitter. AI stays stock. Recorded ghosts retain dimmed neon and
 reflections without emitting particles.
 
-The Vintage body uses a panel mask authored against its 256 × 116 bitmap.
-Update the paths in `vintageBodyPaint.ts` if the art changes. The charcoal
-panels lack a distinct hue, so their shading drives the new finish while the
-leather, strap and lamps stay original. The Monster Truck uses the lime body
-hue and preserves its decals. Each metallic mask follows the same panels as
-the paint. Nearby and recorded racers stage their own body and paint together
+Both bundled Legendary bodies use the same paint source and alpha mask as
+Content Studio uploads. Each factory WebP has a matching magenta `-key.webp`
+and lossless `-mask.webp`. Generate the mask from the final encoded key image
+with Content Studio's vehicle importer. Render the factory finish from that
+pair using Yellow for Vintage and Lime (paint ID `cyan`) for Monster Truck.
+Keep the three files at identical dimensions. Copying a bundled skin in
+Studio imports its key and regenerates the mask. The original paintable
+pixels also control metallic reflections. Nearby and recorded racers stage their own body and paint together
 so identical models with different finishes can share a scene. Reverting the
 presentation changes requires no inventory migration.
 

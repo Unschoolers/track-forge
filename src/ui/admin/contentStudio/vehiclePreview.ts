@@ -1,3 +1,4 @@
+import { vehiclePaintSource } from '@/presentation/vehiclePaintArt'
 import { decodePaintImage, paintedImage, paintSelector } from './studioPaint'
 import type { StudioContent, StudioLightAnchors } from '@/domain/contentStudio/catalog'
 import { VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -33,10 +34,10 @@ export async function copyBundledVehicleArtwork(content: StudioContent) {
   if (content.artwork.type !== 'bundled' || !(content.id in VEHICLE_SKINS)) throw new Error('No bundled artwork for this vehicle')
   const skin = content.id as BundledVehicleSkinId
   if (VEHICLE_SKINS[skin].car !== content.car) throw new Error('No bundled artwork for this vehicle')
-  const response = await fetch(SEASONAL_VEHICLE_ART[skin].url)
+  const response = await fetch(SEASONAL_VEHICLE_ART[skin].keyUrl)
   if (!response.ok) throw new Error('Could not load bundled artwork')
   const blob = await response.blob()
-  return importStudioArtwork(new File([blob], 'vehicle.webp', { type: blob.type }), { normalize: true })
+  return importStudioArtwork(new File([blob], 'vehicle.webp', { type: blob.type }), { normalize: true, vehicle: true })
 }
 
 function vehicleProjection(bounds: Artwork['bounds'] | undefined, rotation: number, garage: boolean) {
@@ -150,14 +151,18 @@ export function createStudioVehiclePreview(initial: StudioContent, options?: { o
 }
 
 async function setupPaint(result: Artwork, content: StudioContent, modes: HTMLElement, status: HTMLElement, restart: () => void) {
-  if (content.artwork.type !== 'upload' || !content.artwork.paintMask) return result
-  const mask = await decodePaintImage(content.artwork.paintMask)
-  const source = result.image
-  result.image = await paintedImage(source, content.car, mask, content.car)
+  const bundled = vehiclePaintSource(result.image)
+  const upload = content.artwork.type === 'upload' && content.artwork.paintMask
+  const mask = upload ? await decodePaintImage(upload) : bundled?.mask
+  if (!mask) return result
+  const source = bundled?.source ?? result.image
+  if (upload) result.image = await paintedImage(source, content.car, mask, content.car)
   let revision = 0
-  const selector = paintSelector(content.car, choice => {
+  const factory = result.image
+  const selector = paintSelector(bundled ? 'factory' : content.car, choice => {
     const current = ++revision
-    void paintedImage(source, content.car, mask, choice).then(image => {
+    const next = choice === 'factory' ? Promise.resolve(factory) : paintedImage(source, content.car, mask, choice)
+    void next.then(image => {
       if (current !== revision) return
       result.image = image
       restart()

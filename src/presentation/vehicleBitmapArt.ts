@@ -9,6 +9,11 @@ import greenUrl from '@/assets/vehicles/green.webp?url&no-inline'
 import yellowUrl from '@/assets/vehicles/yellow.webp?url&no-inline'
 import vintageUrl from '@/assets/vehicles/yellow-vintage.webp?url&no-inline'
 import monsterTruckUrl from '@/assets/vehicles/green-monster-truck.webp?url&no-inline'
+import vintageKey from '@/assets/vehicles/yellow-vintage-key.webp?url&no-inline'
+import vintageMask from '@/assets/vehicles/yellow-vintage-mask.webp?url&no-inline'
+import truckKey from '@/assets/vehicles/green-monster-truck-key.webp?url&no-inline'
+import truckMask from '@/assets/vehicles/green-monster-truck-mask.webp?url&no-inline'
+const VINTAGE_PIXELS = [768, 348] as const
 export const VINTAGE_BITMAP_URL = vintageUrl
 
 /** Cropped transparent source pixels; the original world-space length is retained. */
@@ -25,7 +30,7 @@ export function vehicleBitmapUrl(car: CarId, vintage = false): string {
 
 export function vehicleBitmapBounds(car: CarId, vintage = false): { x: number; y: number; width: number; height: number } {
   const { pixels, length, centerX } = ART[car]
-  const height = length * (car === 'yellow' && vintage ? 116 / 256 : pixels[1] / pixels[0])
+  const height = length * (car === 'yellow' && vintage ? VINTAGE_PIXELS[1] / VINTAGE_PIXELS[0] : pixels[1] / pixels[0])
   return { x: centerX - length / 2, y: -height / 2, width: length, height }
 }
 
@@ -51,10 +56,17 @@ function decodeVehicleBitmap(url: string, pixels: readonly [number, number], lab
 }
 
 async function loadSeasonalBitmaps(): Promise<void> {
-  for (const id of Object.keys(SEASONAL_VEHICLE_ART) as BundledVehicleSkinId[]) {
-    const { url, pixels } = SEASONAL_VEHICLE_ART[id]
-    seasonalArtwork.set(id, await decodeVehicleBitmap(url, pixels, id))
-  }
+  const ids = Object.keys(SEASONAL_VEHICLE_ART) as BundledVehicleSkinId[]
+  await Promise.all(ids.map(async id => {
+    const { url, pixels, keyUrl, maskUrl } = SEASONAL_VEHICLE_ART[id]
+    const [factory, source, mask] = await Promise.all([
+      decodeVehicleBitmap(url, pixels, id),
+      decodeVehicleBitmap(keyUrl, pixels, id),
+      decodeVehicleBitmap(maskUrl, pixels, id),
+    ])
+    registerPaintSource(factory, source, mask)
+    seasonalArtwork.set(id, factory)
+  }))
 }
 
 /** Decode and validate once at startup, before either presentation can paint. */
@@ -88,16 +100,16 @@ function seasonalBounds(car: CarId, pixels: readonly [number, number], visualSca
   return { x: stock.x + (stock.width - width) / 2, y: -height / 2, width, height }
 }
 
-function seasonalAdapter(id: BundledVehicleSkinId, url: string, pixels: readonly [number, number], visualScale = 1) {
-  return { url, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(VEHICLE_SKIN_FEATURES[id].definition.car, pixels, visualScale) }
+function seasonalAdapter(id: BundledVehicleSkinId, art: { url: string; keyUrl: string; maskUrl: string }, pixels: readonly [number, number], visualScale = 1) {
+  return { ...art, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(VEHICLE_SKIN_FEATURES[id].definition.car, pixels, visualScale) }
 }
 
 const MONSTER_TRUCK_VISUAL_SCALE = 1.4
 
 /** One exhaustive artwork adapter map shared by real and preview rendering. */
 export const SEASONAL_VEHICLE_ART = {
-  [VINTAGE_SKIN_ID]: seasonalAdapter(VINTAGE_SKIN_ID, VINTAGE_BITMAP_URL, [256, 116]),
-  [MONSTER_TRUCK_SKIN_ID]: seasonalAdapter(MONSTER_TRUCK_SKIN_ID, monsterTruckUrl, [768, 611], MONSTER_TRUCK_VISUAL_SCALE),
+  [VINTAGE_SKIN_ID]: seasonalAdapter(VINTAGE_SKIN_ID, { url: vintageUrl, keyUrl: vintageKey, maskUrl: vintageMask }, VINTAGE_PIXELS),
+  [MONSTER_TRUCK_SKIN_ID]: seasonalAdapter(MONSTER_TRUCK_SKIN_ID, { url: monsterTruckUrl, keyUrl: truckKey, maskUrl: truckMask }, [768, 611], MONSTER_TRUCK_VISUAL_SCALE),
 } satisfies Record<BundledVehicleSkinId, ReturnType<typeof seasonalAdapter>>
 
 export function seasonalVehicleBitmap(id: VehicleSkinId | undefined): SeasonalVehicleBitmap | undefined {
