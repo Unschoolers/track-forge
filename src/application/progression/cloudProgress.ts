@@ -1,3 +1,4 @@
+import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { readCareerFinishRejection } from './careerFinishRecovery'
 import { readVehicleSkinCatalog } from './cloudVehicleSkins'
 import type { GiftHistoryPage } from '@/domain/progression/giftWire'
@@ -30,10 +31,10 @@ import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
 import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
-export type { VehicleSkinCatalogItem, CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
+export type { VehicleSkinCatalogItem, CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
 
 const INVENTORY_FRESH_MS = 5 * 60_000
@@ -75,7 +76,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private readonly mode: boolean | 'discover'
   private readonly remembered: RememberedCloudAccount | undefined
 
-  constructor(baseUrl: string, private readonly identity: GoogleIdentityPort,
+  constructor(baseUrl: string, private readonly identity: PlayerAuthenticationPort,
     fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions }: {
       mode?: (boolean | 'discover') | undefined
       remembered?: RememberedCloudAccount | undefined
@@ -85,6 +86,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const forgetGuest = identity.forgetGuestCredential?.bind(identity)
     const startGuest = identity.requestGuestCredential?.bind(identity)
     const linkGuest = identity.linkGuestCredential?.bind(identity)
+    const chooseGuest = identity.chooseGuestAccountCredential?.bind(identity)
     const recoverLinkedGuest = identity.recoverLinkedGuestCredential?.bind(identity)
     if (forgetGuest) this.forgetGuest = () => this.runGuestOperation(async () => {
       if (this.account) throw new Error('Sign out before forgetting a guest account.')
@@ -101,16 +103,15 @@ export class CloudProgressClient implements CloudProgressPort {
       const account = this.account
       const token = this.token
       if (account?.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
-      this.linkingToken = token
-      const generation = this.advanceGeneration()
-      try {
-        const linked = await linkGuest(account.userId, token)
-        if (generation !== this.generation) throw new Error('Sign-in changed.')
-        this.token = linked
-        const result = await this.readAccount()
-        if (generation !== this.generation || result.userId !== account.userId || result.accountKind !== 'registered') throw new Error('Cloud account changed.')
-        return result
-      } finally { this.linkingToken = undefined }
+      return this.linkSelectedAccount(token, account.userId, () => linkGuest(account.userId, token))
+    })
+    if (chooseGuest) this.chooseGuestAccount = (choice, comparison) => this.runGuestOperation(async () => {
+      const account = this.account
+      const token = this.token
+      const decoded = decodeAccountChoiceComparison(comparison)
+      if (account?.accountKind !== 'guest' || !token || !decoded || decoded.guest.userId !== account.userId ||
+          (choice !== 'guest' && choice !== 'existing')) throw new Error('A matching guest account is required.')
+      return this.linkSelectedAccount(token, decoded[choice].userId, () => chooseGuest(account.userId, token, choice, decoded))
     })
     if (recoverLinkedGuest) this.recoverLinkedGuest = () => this.runGuestOperation(async () => {
       const owner = this.remembered?.read()
@@ -132,6 +133,37 @@ export class CloudProgressClient implements CloudProgressPort {
   readonly recoverLinkedGuest?: () => Promise<CloudAccount>
   readonly startGuest?: () => Promise<CloudAccount>
   readonly linkGuest?: () => Promise<CloudAccount>
+  readonly chooseGuestAccount?: (choice: AccountChoice, comparison: AccountChoiceComparison) => Promise<CloudAccount>
+
+  private async linkSelectedAccount(token: string, owner: string, link: () => Promise<string>): Promise<CloudAccount> {
+    this.linkingToken = token
+    const generation = this.advanceGeneration()
+    try {
+      const credential = await link()
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      return await this.connectSelectedAccount(credential, owner)
+    } finally { this.linkingToken = undefined }
+  }
+
+  private async connectSelectedAccount(credential: string, owner: string): Promise<CloudAccount> {
+    // The native session is durable once the server confirms the link or choice.
+    if (this.remembered && !this.remembered.write(owner)) {
+      this.advanceGeneration(true)
+      this.account = undefined
+      this.token = undefined
+      this.userId = undefined
+      this.pendingRemembered = { owner, credential }
+      throw new Error('Could not remember this account on the device. Reconnect to retry.')
+    }
+    return this.connect(() => Promise.resolve(credential), owner, undefined, 'registered')
+  }
+  private pendingRemembered: { owner: string; credential: string } | undefined
+  private async retryRememberedAccount(): Promise<CloudAccount> {
+    const pending = this.pendingRemembered
+    if (!pending || !this.remembered?.write(pending.owner)) throw new Error('Could not remember this account on the device.')
+    this.pendingRemembered = undefined
+    return this.connect(() => Promise.resolve(pending.credential), pending.owner, undefined, 'registered')
+  }
 
   private async runGuestOperation<T>(operation: () => Promise<T>): Promise<T> {
     if (this.guestOperation || this.credentialRequest !== undefined || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
@@ -146,15 +178,13 @@ export class CloudProgressClient implements CloudProgressPort {
     return ++this.generation
   }
   async signIn(): Promise<CloudAccount> {
-    if (this.credentialRequest || this.guestOperation) throw new Error('A Google credential request is already in progress.')
+    if (this.pendingRemembered) return this.retryRememberedAccount()
+    if (this.credentialRequest || this.guestOperation) throw new Error('A sign-in request is already in progress.')
     this.automaticRestoreBlocked = undefined
-    const switchGuest = this.identity.switchGuestCredential?.bind(this.identity)
-    if (this.account?.accountKind === 'guest' && switchGuest) return this.runGuestOperation(async () => {
-      const generation = this.generation
-      const token = await switchGuest()
-      if (generation !== this.generation) throw new Error('Sign-in changed.')
-      return this.connect(() => Promise.resolve(token))
-    })
+    if (this.account?.accountKind === 'guest') {
+      if (!this.linkGuest) throw new Error('Guest account linking is unavailable.')
+      return this.linkGuest()
+    }
     // An explicit switch replaces the remembered account, even if cancelled.
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.requestCredentialOnce())
@@ -166,7 +196,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   requiresReconnect(): boolean {
-    return Boolean(this.remembered?.read() && (!this.account || !this.token || this.needsCredentialRenewal()))
+    return Boolean(this.pendingRemembered || (this.remembered?.read() && (!this.account || !this.token || this.needsCredentialRenewal())))
   }
 
   /** Reuse an in-memory credential only for retrying a failed read of the same remembered account. */
@@ -176,18 +206,19 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.token
   }
 
-  /** Explicit user gesture; verify the same remembered subject and preserve backup consent. */
+  /** Explicit user gesture; verify the same remembered account and preserve backup consent. */
   async reconnect(): Promise<CloudAccount> {
+    if (this.pendingRemembered) return this.retryRememberedAccount()
     const expected = this.remembered?.read()
     if (!expected) return this.signIn()
-    if (this.credentialRequest || this.restoring !== undefined) throw new Error('A Google credential request is already in progress.')
+    if (this.credentialRequest || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
     this.automaticRestoreBlocked = undefined
     const retry = this.retryCredential(expected)
     return this.connect(async () => {
       if (retry) return retry
       try { return await this.requestCredentialOnce() }
       catch (error) {
-        if (!(error instanceof SessionUnavailable) && this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Google sign-in failed.'
+        if (!(error instanceof SessionUnavailable) && this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Sign-in failed.'
         throw error
       }
     }, expected)
@@ -196,9 +227,9 @@ export class CloudProgressClient implements CloudProgressPort {
   private requestCredentialOnce(owner?: string): Promise<string> {
     if (this.credentialRequest) {
       if (owner && this.credentialRequest.owner === owner) return this.credentialRequest.promise
-      return Promise.reject(new Error('A Google credential request is already in progress.'))
+      return Promise.reject(new Error('A sign-in request is already in progress.'))
     }
-    if (owner && !this.identity.requestAutomaticCredential) return Promise.reject(new Error('Automatic Google sign-in is unavailable.'))
+    if (owner && !this.identity.requestAutomaticCredential) return Promise.reject(new Error('Automatic sign-in is unavailable.'))
     const promise = owner && this.identity.requestAutomaticCredential
       ? this.identity.requestAutomaticCredential() : this.identity.requestCredential()
     const pending = owner ? { owner, promise } : { promise }
@@ -209,7 +240,7 @@ export class CloudProgressClient implements CloudProgressPort {
       if (this.credentialRequest !== pending) return
       this.credentialRequest = undefined
       if (!(error instanceof SessionUnavailable) && pending.owner && this.remembered?.read() === pending.owner) {
-        this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Automatic Google sign-in failed.'
+        this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Automatic sign-in failed.'
       }
     })
     return promise
@@ -235,12 +266,13 @@ export class CloudProgressClient implements CloudProgressPort {
   rememberedUserId(): string | null { return this.remembered?.read() ?? null }
 
   canRestore(): boolean {
-    return Boolean(this.remembered?.read() && this.identity.requestAutomaticCredential)
+    return Boolean(this.pendingRemembered || (this.remembered?.read() && this.identity.requestAutomaticCredential))
   }
 
   restore(signal?: AbortSignal): Promise<CloudAccount | undefined> {
     if (signal?.aborted) return Promise.reject(signal.reason)
     if (this.restoring !== undefined) return this.restoring
+    if (this.pendingRemembered) return this.retryRememberedAccount()
     if (this.account && this.token) return Promise.resolve(this.account)
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
@@ -277,7 +309,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }
   }
 
-  private async connect(credentialProvider: () => Promise<string>, expected?: string, signal?: AbortSignal): Promise<CloudAccount> {
+  private async connect(credentialProvider: () => Promise<string>, expected?: string, signal?: AbortSignal, expectedKind?: CloudAccount['accountKind']): Promise<CloudAccount> {
     const generation = this.advanceGeneration(expected === undefined)
     this.restoring = undefined
     this.token = undefined
@@ -301,6 +333,7 @@ export class CloudProgressClient implements CloudProgressPort {
       const account = await this.readAccount(signal)
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
+      if (expectedKind && account.accountKind !== expectedKind) throw new Error('Cloud account changed.')
       if (this.remembered && !this.remembered.write(account.userId)) throw new Error('Could not remember this account on the device.')
       this.automaticRestoreBlocked = undefined
       return account
@@ -320,6 +353,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async signOut(): Promise<void> {
     this.advanceGeneration(true)
+    this.pendingRemembered = undefined
     this.lastAccountFailure = undefined
     this.restoring = undefined
     this.token = undefined
@@ -339,7 +373,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async refresh(signal?: AbortSignal, allowCredentialRequest = true): Promise<CloudAccount> {
     signal?.throwIfAborted()
     if (!allowCredentialRequest && (!this.token || this.needsCredentialRenewal() || this.restoring !== undefined)) {
-      throw new Error('Google account needs reconnection. Open Profile to reconnect.')
+      throw new Error('Account needs reconnection. Open Profile to reconnect.')
     }
     if (this.needsCredentialRenewal() && this.restoring === undefined) {
       this.token = undefined
@@ -666,7 +700,7 @@ export class CloudProgressClient implements CloudProgressPort {
       this.lastInventoryReadAt = null
       if (token.startsWith('tf1a.')) this.automaticRestoreBlocked = 'Device session expired or revoked.'
       this.advanceGeneration()
-      throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.', { cause: error })
+      throw new ExpiredCredential('Sign-in expired. Reconnect before retrying.', { cause: error })
     }
     // Ranked session conflicts belong to the proof protocol, not inventory.
     // Preserve typed HTTP and decoding failures so callers can distinguish

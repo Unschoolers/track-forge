@@ -3,14 +3,16 @@ import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomBytes } from 'node:crypto'
 import type { HttpRequest, InvocationContext, Timer } from '@azure/functions'
-import { gamePrincipal, verifyGoogleUser, type PlayerPrincipal } from '../auth/auth.js'
+import { gamePrincipal, type PlayerPrincipal } from '../auth/auth.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { deletionPage, parseDeletionRequest } from './accountDeletionContract.js'
 import { accountDeletionEnabled, checkpointAccountDeletion, finishAccountDeletion, readyAccountDeletions, requestAccountDeletion, retryAccountDeletion } from './accountDeletionStore.js'
 import { purgeAccountData } from './accountPurge.js'
 import { readGuestIdentity } from '../auth/identityStore.js'
-import { reserveLegacyGoogleOwner } from '../auth/guestLink.js'
+import { verifyGoogleIdentity } from '../auth/googleIdentity.js'
+import { googleAccountCreationAdmission } from '../auth/accountCreationPolicy.js'
+import { resolveRegisteredIdentity } from '../auth/registeredIdentity.js'
 import { claimGuestDeletion, claimLinkedDeletion } from './guestCleanupStore.js'
 
 function websiteOrigin(): string | undefined {
@@ -46,7 +48,7 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
     }
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const principal = isWeb
-      ? { userId: await reserveLegacyGoogleOwner(config, await verifyGoogleUser(request, config.googleClientId)), kind: 'registered' as const }
+      ? { userId: await resolveRegisteredIdentity(config, await verifyGoogleIdentity(request, config.googleClientId), googleAccountCreationAdmission(config, request)), kind: 'registered' as const }
       : await gamePrincipal(request, config.googleClientId, { allowDeletionPending: true })
     if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
     await requestOwnerDeletion(config, principal)

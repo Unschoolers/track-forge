@@ -1,9 +1,8 @@
-import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import { participantId } from './cupBoardIdentity.js'
 import type { CupLifecycle } from '../../../../src/domain/race/cupLifecycle.js'
 import type { WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { digest } from '../tracks/trackBackup.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { createCupRepository, type CupRepository, type CupWrite } from './cupPartitionRepository.js'
 import { commitPartitionedCupMutation, readPartitionedCupGate, type ObservedCupGate } from './cupPartitionSchedule.js'
@@ -28,10 +27,7 @@ export interface ErasedParticipant {
   readonly ttl: -1
 }
 
-export function participantId(ref: OrderedAttemptRef): string {
-  if (!isPlayerId(ref.userId)) throw new Error('Invalid Cup participant.')
-  return digest(JSON.stringify(['cup-participant-v1', ref.week, ref.userId]))
-}
+export { participantId } from './cupBoardIdentity.js'
 
 export async function requirePartitionGate(repository: CupRepository, week: number) {
   const gate = await readPartitionedCupGate(repository, week)

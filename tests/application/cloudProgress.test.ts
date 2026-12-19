@@ -27,6 +27,18 @@ it('uses a dedicated bearer without sending ambient cookies, then imports the ex
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ legacy: ledger }) }))
 })
 
+it.each(['guest', 'registered'] as const)('uses the server owner and %s account kind independently of credential subject', async accountKind => {
+  const owner = `guest_${'a'.repeat(32)}`
+  const credential = `header.${btoa(JSON.stringify({ sub: 'another-provider-subject', exp: 4102444800 }))}.signature`
+  const auth = { requestCredential: vi.fn(async () => credential), clearCredentialState: vi.fn(async () => undefined) }
+  const remembered = rememberedAccount()
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: owner, accountKind, progress: null }))
+  const client = new CloudProgressClient('https://game.example/api', auth, transport, { remembered })
+  await expect(client.signIn()).resolves.toMatchObject({ userId: owner, accountKind })
+  expect(remembered.read()).toBe(owner)
+  expect(transport).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: { Authorization: `Bearer ${credential}` } }))
+})
+
 it('does not silently fall back to local writes if the server fails', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)
@@ -853,12 +865,11 @@ it('retains an active guest when link or explicit Google switch is cancelled', a
   const owner = `guest_${'1'.repeat(32)}`
   const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: owner, accountKind: 'guest', progress: null }))
   const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
-    linkGuestCredential: async () => { throw new Error('conflict') },
-    switchGuestCredential: async () => { throw new Error('cancelled') } }
+    linkGuestCredential: async () => { throw new Error('conflict') } }
   const client = new CloudProgressClient('https://game.example/api', provider, transport)
   await expect(client.startGuest?.()).resolves.toMatchObject({ userId: owner, accountKind: 'guest' })
   await expect(client.linkGuest?.()).rejects.toThrow('conflict')
-  await expect(client.signIn()).rejects.toThrow('cancelled')
+  await expect(client.signIn()).rejects.toThrow('conflict')
   expect(client.snapshot()).toMatchObject({ userId: owner, accountKind: 'guest' })
 })
 
@@ -905,6 +916,112 @@ it('forgets guest credentials only after explicit confirmation and sign-out', as
   await client.forgetGuest?.()
   expect(owner).toBeNull()
   expect(forget).toHaveBeenCalledOnce()
+})
+
+const choiceOwner = `guest_${'5'.repeat(32)}`
+const choiceComparison = {
+  guest: { userId: choiceOwner, xp: 100, cans: 20, legendary: 1, revision: 4 },
+  existing: { userId: '123', xp: 200, cans: 30, legendary: 2, revision: 8 },
+}
+it.each(['guest', 'existing'] as const)('connects the explicitly selected %s account', async choice => {
+  let remembered: string | null = null
+  const selected = choiceComparison[choice].userId
+  const choose = vi.fn(async () => 'selected-token')
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    linkGuestCredential: async () => { throw new Error('conflict') }, chooseGuestAccountCredential: choose }
+  const transport = vi.fn<typeof fetch>(async (_url, init) => {
+    const token = new Headers(init?.headers).get('Authorization')
+    return Response.json(token === 'Bearer guest-token'
+      ? { userId: choiceOwner, accountKind: 'guest', progress: null }
+      : { userId: selected, accountKind: 'registered', progress: null })
+  })
+  const client = new CloudProgressClient('https://game.example/api', provider, transport, {
+    remembered: { read: () => remembered, write: value => { remembered = value; return true }, clear: () => { remembered = null; return true } },
+  })
+  await client.startGuest?.()
+  const epoch = client.accountEpoch()
+  await expect(client.chooseGuestAccount?.(choice, choiceComparison)).resolves.toMatchObject({ userId: selected, accountKind: 'registered' })
+  expect(choose).toHaveBeenCalledWith(choiceOwner, 'guest-token', choice, choiceComparison)
+  expect(remembered).toBe(selected)
+  expect(client.accountEpoch()).toBeGreaterThan(epoch)
+  expect(client.snapshot()).toMatchObject({ userId: selected, accountKind: 'registered' })
+})
+
+it('preserves the guest when a choice fails or belongs to another owner', async () => {
+  const choose = vi.fn(async () => { throw new Error('cancelled') })
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token', chooseGuestAccountCredential: choose }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: choiceOwner, accountKind: 'guest', progress: null }))
+  await client.startGuest?.()
+  const epoch = client.accountEpoch()
+  await expect(client.chooseGuestAccount?.('guest', { ...choiceComparison, guest: { ...choiceComparison.guest, userId: `guest_${'6'.repeat(32)}` } })).rejects.toThrow('matching guest')
+  expect(choose).not.toHaveBeenCalled()
+  expect(client.accountEpoch()).toBe(epoch)
+  await expect(client.chooseGuestAccount?.('existing', choiceComparison)).rejects.toThrow('cancelled')
+  expect(client.snapshot()).toMatchObject({ userId: choiceOwner, accountKind: 'guest' })
+  expect(client.accountEpoch()).toBeGreaterThan(epoch)
+  await expect(client.refresh()).resolves.toMatchObject({ userId: choiceOwner, accountKind: 'guest' })
+})
+
+it('rejects a late account selection after sign-out', async () => {
+  let finish: (value: string) => void = () => undefined
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    chooseGuestAccountCredential: () => new Promise<string>(resolve => { finish = resolve }) }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async () => Response.json({ userId: choiceOwner, accountKind: 'guest', progress: null }))
+  await client.startGuest?.()
+  const choosing = client.chooseGuestAccount?.('existing', choiceComparison)
+  await client.signOut()
+  finish('selected-token')
+  await expect(choosing).rejects.toThrow('Sign-in changed')
+  expect(client.snapshot()).toBeUndefined()
+})
+
+it('rejects a selected owner returned as a guest', async () => {
+  let remembered: string | null = null
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token', chooseGuestAccountCredential: async () => 'selected-token' }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async (_url, init) => Response.json(new Headers(init?.headers).get('Authorization') === 'Bearer guest-token'
+      ? { userId: choiceOwner, accountKind: 'guest', progress: null }
+      : { userId: '123', accountKind: 'guest', progress: null }), {
+      remembered: { read: () => remembered, write: value => { remembered = value; return true }, clear: () => { remembered = null; return true } },
+    })
+  await client.startGuest?.()
+  await expect(client.chooseGuestAccount?.('existing', choiceComparison)).rejects.toThrow()
+  expect(client.snapshot()).toBeUndefined()
+})
+
+it('recovers a confirmed choice after remembering the selected owner fails', async () => {
+  let remembered: string | null = null
+  let canWrite = true
+  const choose = vi.fn(async () => 'selected-token')
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token', chooseGuestAccountCredential: choose }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async (_url, init) => Response.json(new Headers(init?.headers).get('Authorization') === 'Bearer guest-token'
+      ? { userId: choiceOwner, accountKind: 'guest', progress: null }
+      : { userId: '123', accountKind: 'registered', progress: null }), {
+      remembered: { read: () => remembered, write: value => { if (!canWrite) return false; remembered = value; return true },
+        clear: () => { remembered = null; return true } },
+    })
+  await client.startGuest?.()
+  canWrite = false
+  await expect(client.chooseGuestAccount?.('existing', choiceComparison)).rejects.toThrow('Could not remember')
+  expect(client.snapshot()).toBeUndefined()
+  canWrite = true
+  await expect(client.reconnect()).resolves.toMatchObject({ userId: '123', accountKind: 'registered' })
+  expect(remembered).toBe('123')
+  expect(choose).toHaveBeenCalledOnce()
+})
+
+it('advances the account epoch when a guest links successfully', async () => {
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token', linkGuestCredential: async () => 'linked-token' }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async (_url, init) => Response.json({ userId: choiceOwner,
+      accountKind: new Headers(init?.headers).get('Authorization') === 'Bearer guest-token' ? 'guest' : 'registered', progress: null }))
+  await client.startGuest?.()
+  const epoch = client.accountEpoch()
+  await expect(client.linkGuest?.()).resolves.toMatchObject({ userId: choiceOwner, accountKind: 'registered' })
+  expect(client.accountEpoch()).toBeGreaterThan(epoch)
 })
 
 it('fences a pending Career request while a guest links, and ignores its late 401', async () => {

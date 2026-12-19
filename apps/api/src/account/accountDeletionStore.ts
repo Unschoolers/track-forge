@@ -1,5 +1,5 @@
 import type { OperationInput } from '@azure/cosmos'
-import { observePartitionSession } from '../infrastructure/partitionSessionFence.js'
+import { observePartitionSession, transientPartitionFence } from '../infrastructure/partitionSessionFence.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
@@ -37,7 +37,6 @@ async function readDeletionJob(config: ApiConfig, userId: string): Promise<Job |
 }
 
 export async function requireAccountNotDeleting(config: ApiConfig, userId: string) {
-  if (!accountDeletionEnabled()) return
   if (!await ownerAdmissionSession(config, userId))
     throw new HttpError(HTTP_STATUS.gone, 'This Track Forge account is being deleted. Sign out on this device.')
 }
@@ -63,6 +62,26 @@ export async function progressDeletionFence(config: ApiConfig, userId: string, n
   }
 }
 
+/** A legacy owner deletion and replacement intent must serialize on the same
+ * Google binding ETag (the subject is the numeric owner's partition). */
+async function legacyDeletionBindingFence(config: ApiConfig, userId: string, sessionToken: string): Promise<OperationInput[]> {
+  const id = 'google-identity'
+  const item = cosmosContainer(config, 'players').item(id, userId)
+  try {
+    const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; playerId: string; state: string; _etag?: string }>({ sessionToken }))
+    if (!resource) return transientPartitionFence('userId', userId, id)
+    if (resource.id !== id || resource.userId !== userId || resource.playerId !== userId || resource.state !== 'legacy' || !resource._etag)
+      throw new HttpError(HTTP_STATUS.conflict, 'This account identity changed. Sign in again.')
+    return [{ operationType: 'Patch', id, ifMatch: resource._etag, resourceBody: {
+      condition: `FROM c WHERE c._etag = ${JSON.stringify(resource._etag)} AND c.state = "legacy"`,
+      operations: [{ op: 'set', path: '/state', value: 'legacy' }],
+    } }]
+  } catch (error) {
+    if (isNotFoundError(error)) return transientPartitionFence('userId', userId, id)
+    throw error
+  }
+}
+
 /** Persist the deletion marker and invalidate any previously observed progress
  * ETag together. Initial Cup issuance requires that exact originating ETag. */
 export async function requestAccountDeletion(config: ApiConfig, userId: string, now = Date.now()) {
@@ -72,7 +91,7 @@ export async function requestAccountDeletion(config: ApiConfig, userId: string, 
     const sessionToken = await ownerAdmissionSession(config, userId)
     if (!sessionToken) return
     const guard = await progressDeletionFence(config, userId, now, sessionToken)
-    const operations: OperationInput[] = [{ operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(document)) }]
+    const operations: OperationInput[] = [...await legacyDeletionBindingFence(config, userId, sessionToken), { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(document)) }]
     if (guard) operations.unshift(guard)
     try {
       if (await writePlayerOwnerBatch(config, userId, operations)) return

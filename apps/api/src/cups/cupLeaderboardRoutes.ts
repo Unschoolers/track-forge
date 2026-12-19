@@ -10,6 +10,8 @@ import { matchesRemoteCupGhostRevisions } from '../../../../src/domain/race/cupP
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import type { SqlQuerySpec } from '@azure/cosmos'
+import { admitGoogleCupParticipation } from '../auth/guestLink.js'
+import { cupBoardPartition, playerRecord } from './cupBoardIdentity.js'
 import { gameUser, registeredGameUser } from '../auth/auth.js'
 import { admitConfiguredCupResult, cupConfigurationResolver, requireLegacyCupPublication, resolveCupConfiguration } from './weeklyCupResolution.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -19,7 +21,7 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import { cosmosPublicContentSafety, creatorSafetyKey, reportSubmission } from '../moderation/publicContentSafety.js'
 import { cupIdentityHidden, cupRevision, legacyCupCreator, readCupContent, type CupContent } from './cupContentSafety.js'
-import { digest, isDigest } from '../tracks/trackBackup.js'
+import { isDigest } from '../tracks/trackBackup.js'
 import { cupPlayerName } from '../auth/playerNames.js'
 import { awardWeeklyCupCompletion, registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -78,8 +80,8 @@ interface BoardReader {
 
 function boardAddress(category: CupCategory, userId: string) {
   const { board, difficulty, week } = category
-  const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
-  return { leaderboardId, id: digest(JSON.stringify(['casual-cup-best', leaderboardId, userId])) }
+  const leaderboardId = cupBoardPartition(board, difficulty, week)
+  return { leaderboardId, id: playerRecord(leaderboardId, userId) }
 }
 
 function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: CupCategory, reader: BoardReader) {
@@ -299,6 +301,26 @@ function readPublicationRun(store: CupStore, body: Record<string, unknown>) {
   return { run, name }
 }
 
+function publicationGhosts(store: CupStore, body: Record<string, unknown>, run: CupSubmission) {
+  const { board, configuration } = store
+  const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run, cupConfigurationResolver(configuration))
+  if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Weekly Cup ghost recordings.')
+  if (configuration?.source === 'published' && (board !== SOLO_WEEKLY_BOARD || !ghosts))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Published Cups require complete solo ghost recordings.')
+  if (configuration?.source === 'published' && body.cupRevision !== configuration.revision)
+    throw new HttpError(body.cupRevision === undefined ? HTTP_STATUS.upgradeRequired : HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
+  if (configuration && body.cupRevision !== undefined && body.cupRevision !== configuration.revision)
+    throw new HttpError(HTTP_STATUS.conflict, 'Cup revision changed. Refresh the Cup.')
+  return ghosts
+}
+
+async function requireWeeklyCupParticipation(store: CupStore) {
+  const { config, userId, week } = store
+  if (week === undefined) return
+  if (await activeCupWeek(config, Date.now()) !== week) throw new HttpError(HTTP_STATUS.conflict, 'This weekly Cup has ended.')
+  await admitGoogleCupParticipation(config, userId, week)
+}
+
 async function publishCup(store: CupStore, body: Record<string, unknown>) {
   const { board, difficulty, userId, safety, week, currentWeek, config, id, leaderboardId, now, configuration } = store
   requireLegacyCupPublication(configuration)
@@ -307,10 +329,8 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   if (await safety.suspended(creatorKey)) throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
   if (run.week !== week) throw new HttpError(HTTP_STATUS.badRequest, 'Cup week does not match.')
   if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(HTTP_STATUS.conflict, 'This weekly Cup has ended.')
-  const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run, cupConfigurationResolver(configuration))
-  if (body.ghosts !== undefined && (!ghosts || !matchesRemoteCupGhostRevisions(ghosts))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Weekly Cup ghost recordings.')
-  if (configuration?.source === 'published' && (board !== SOLO_WEEKLY_BOARD || !ghosts))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Published Cups require complete solo ghost recordings.')
+  const ghosts = publicationGhosts(store, body, run)
+  await requireWeeklyCupParticipation(store)
   const registeredName = await cupPlayerName(config, userId, name)
   const candidate: CupRecord = { id, leaderboardId, userId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
   await withCupScoreWriter(config, week, async write => {

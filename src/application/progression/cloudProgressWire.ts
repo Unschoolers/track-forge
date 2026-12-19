@@ -1,3 +1,4 @@
+import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { decodeAccountKind, type AccountKind } from './accountKind'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { validStudioSkins, type StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
@@ -99,14 +100,15 @@ export function decodeCupMutationAcknowledgement(value: unknown, action: CupMuta
 export function isCupMutationAcknowledgement(value: unknown, action: CupMutationAction): value is CupMutationAcknowledgement {
   return decodeCupMutationAcknowledgement(value, action) !== undefined
 }
-export interface GoogleIdentityPort {
+/** Supplies authenticated account sessions; provider credentials stay in adapters. */
+export interface PlayerAuthenticationPort {
   sessionDiagnostics?(): DeviceSessionDiagnostics
   hasGuestRecovery?(): Promise<boolean>
   forgetGuestCredential?(): Promise<void>
   recoverLinkedGuestCredential?(owner: string): Promise<string>
-  switchGuestCredential?(): Promise<string>
   requestGuestCredential?(): Promise<string>
   linkGuestCredential?(owner: string, token: string): Promise<string>
+  chooseGuestAccountCredential?(owner: string, token: string, choice: AccountChoice, comparison: AccountChoiceComparison): Promise<string>
   requestCredential(): Promise<string>
   requestAutomaticCredential?(): Promise<string>
   clearCredentialState(): Promise<void>
@@ -318,6 +320,7 @@ export interface CloudProgressPort {
   recoverLinkedGuest?(): Promise<CloudAccount>
   startGuest?(): Promise<CloudAccount>
   linkGuest?(): Promise<CloudAccount>
+  chooseGuestAccount?(choice: AccountChoice, comparison: AccountChoiceComparison): Promise<CloudAccount>
   signIn(): Promise<CloudAccount>
   refresh(signal?: AbortSignal, allowCredentialRequest?: boolean): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>

@@ -144,7 +144,7 @@ export class CloudAccountSync {
   ): Promise<{ account: Awaited<ReturnType<CloudProgressPort['refresh']>>; checkAccount: () => void }> {
     signal?.throwIfAborted()
     phase('account')
-    report?.(0, 'Connecting Google account')
+    report?.(0, 'Connecting account')
     const cached = reuseFresh && cloud.needsRefresh?.() === false ? cloud.snapshot() : undefined
     const allowCredentialRequest = explicit || accountOnly || this.isIdleHome()
     const account = cached ?? await cloud.refresh(signal, allowCredentialRequest)

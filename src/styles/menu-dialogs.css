@@ -98,3 +98,27 @@
 }
 .account-welcome-modal .modal-body { display: grid; gap: .75rem; }
 
+
+/* Account comparison uses dense text inside the dialog's shared glass surface. */
+#app .secure-account-modal [hidden] { display: none; }
+.secure-account-modal .modal-body { min-width: 0; align-content: start; }
+.secure-account-modal .modal-body > [role='status']:empty { display: none; }
+.account-choice-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.account-choice-group legend { margin-bottom: .6rem; color: var(--menu-ink, #edf2f8); font-weight: 700; }
+.account-choice-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+.modal-overlay .account-choice-option {
+  display: grid; gap: .65rem; min-width: 0; text-align: start;
+  padding: .8rem; align-content: start; overflow-wrap: anywhere;
+}
+.modal-overlay .account-choice-option[aria-pressed='true'] {
+  border-color: var(--menu-control-selection-border);
+  background: var(--menu-control-selected-fill);
+}
+.account-choice-option[aria-pressed='true'] .account-choice-name::before { content: '✓ '; }
+.account-choice-stats, .account-choice-stat { display: grid; gap: .3rem; }
+.account-choice-stat { grid-template-columns: minmax(0, 1fr) auto; }
+.account-choice-stat strong { font-variant-numeric: tabular-nums; }
+.account-choice-consequence { margin: .75rem 0 0; }
+@media (min-width: 440px) {
+  .account-choice-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

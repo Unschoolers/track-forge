@@ -2,12 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { WEEKLY_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { admitGoogleCupParticipation } from '../../src/auth/guestLink.js'
 import { registeredGameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/httpError.js'
 import { cosmosPublicContentSafety } from '../../src/moderation/publicContentSafety.js'
 import { historicalCupManifest, cupSnapshotRevision } from '../../src/cups/historicalCupManifest.js'
 import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
-import { withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
+import { activeCupWeek, withEffectiveCupWindow } from '../../src/cups/cupEffectiveSchedule.js'
 import { issueOfficialCupRound, resumeOfficialCupRound, submitOfficialCupRound } from '../../src/cups/cupOrderedAttemptService.js'
 import { publicProofStatus, readOfficialAttemptView } from '../../src/cups/cupOfficialAttemptView.js'
 import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
@@ -16,12 +17,13 @@ import { abandonPartitionedCup } from '../../src/cups/cupPartitionOutcome.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { cupOfficialAttemptHandler } from '../../src/cups/cupOfficialAttemptRoutes.js'
 
+vi.mock('../../src/auth/guestLink.js', () => ({ admitGoogleCupParticipation: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ registeredGameUser: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
 vi.mock('../../src/moderation/publicContentSafety.js', () => ({ creatorSafetyKey: vi.fn(() => 'creator'), cosmosPublicContentSafety: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
-vi.mock('../../src/cups/cupEffectiveSchedule.js', () => ({ withEffectiveCupWindow: vi.fn() }))
+vi.mock('../../src/cups/cupEffectiveSchedule.js', () => ({ activeCupWeek: vi.fn(), withEffectiveCupWindow: vi.fn() }))
 vi.mock('../../src/cups/cupOrderedAttemptService.js', () => ({ issueOfficialCupRound: vi.fn(), resumeOfficialCupRound: vi.fn(),
   restartOfficialCup: vi.fn(), submitOfficialCupRound: vi.fn() }))
 vi.mock('../../src/cups/cupOrderedAttemptRetirement.js', () => ({ abandonOfficialCupAttempt: vi.fn() }))
@@ -46,12 +48,13 @@ beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(registeredGameUser).mockResolvedValue('111')
   vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot, revision, _etag: '1', admission: 'locked' })
+  vi.mocked(activeCupWeek).mockResolvedValue(week)
   vi.mocked(withEffectiveCupWindow).mockImplementation(async (_config, selection) => selection)
   vi.mocked(readOfficialAttemptView).mockResolvedValue(null)
   suspended.mockResolvedValue(false)
   vi.mocked(cosmosPublicContentSafety).mockReturnValue({ suspended } as unknown as ReturnType<typeof cosmosPublicContentSafety>)
 })
-afterEach(() => { vi.unstubAllEnvs() })
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers() })
 
 it('checks authentication and protocol before inspecting Cup storage', async () => {
   vi.mocked(registeredGameUser).mockRejectedValueOnce(new HttpError(401, 'Sign in'))
@@ -157,4 +160,38 @@ it('rejects guest Cup actions before reading manifests or starting verification'
   }
   expect(readCupManifest).not.toHaveBeenCalled()
   expect(submitOfficialCupRound).not.toHaveBeenCalled()
+})
+
+it('claims the current Cup before issue and checks existing ownership on later competition actions', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(snapshot.startsAt + 1000)
+  vi.mocked(publicProofStatus).mockReturnValue({ sessionId, status: 'pending' })
+  const actions = [
+    { action: 'issue' }, { action: 'restart', attemptId: sessionId },
+    { action: 'restart-round', sessionId }, { action: 'submit', sessionId, raw: '{}' },
+  ]
+  for (const action of actions) {
+    const result = await cupOfficialAttemptHandler(request({ ...base, ...action }), context)
+    expect([200, 202]).toContain(result.status)
+  }
+  expect(vi.mocked(admitGoogleCupParticipation).mock.calls.map(([, owner, selectedWeek, enter]) =>
+    [owner, selectedWeek, enter])).toEqual([
+    ['111', week, true], ['111', week, false], ['111', week, false], ['111', week, false],
+  ])
+  vi.mocked(admitGoogleCupParticipation).mockRejectedValueOnce(new HttpError(409, 'Previous profile entered.'))
+  vi.mocked(issueOfficialCupRound).mockClear()
+  expect((await cupOfficialAttemptHandler(request({ ...base, action: 'issue' }), context)).status).toBe(409)
+  expect(issueOfficialCupRound).not.toHaveBeenCalled()
+})
+
+it('does not claim for inactive weeks or noncompetitive recovery', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(snapshot.endsAt)
+  await cupOfficialAttemptHandler(request({ ...base, action: 'issue' }), context)
+  vi.setSystemTime(snapshot.startsAt + 1000)
+  for (const action of [{ action: 'read' }, { action: 'resume' }, { action: 'abandon', attemptId: sessionId }])
+    await cupOfficialAttemptHandler(request({ ...base, ...action }), context)
+  vi.mocked(activeCupWeek).mockResolvedValue(week + 7)
+  await cupOfficialAttemptHandler(request({ ...base, action: 'issue' }), context)
+  expect(admitGoogleCupParticipation).not.toHaveBeenCalled()
 })

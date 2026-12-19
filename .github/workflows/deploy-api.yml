@@ -138,6 +138,13 @@ jobs:
               exit 1
             fi
           fi
+      - name: Verify account creation privacy key
+        run: |
+          # Validate in a pipeline without printing, exporting, or persisting the key.
+          if ! az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_ACCOUNT_CREATION_KEY'].value | [0]" -o json --only-show-errors | jq -e 'type == "string" and length == 64 and (test("[^0-9a-f]") | not)' > /dev/null; then
+            echo "::error::TRACKFORGE_ACCOUNT_CREATION_KEY must be configured as 64 lowercase hexadecimal characters before deployment."
+            exit 1
+          fi
       - uses: Azure/functions-action@v1
         id: publish
         with:

@@ -32,6 +32,7 @@ describe('player identity', () => {
   it('derives kind from durable state and rejects missing, malformed and non-active rows', async () => {
     storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
       .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e2' } })
+      .mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'bound' } })
       .mockResolvedValueOnce({ resource: undefined })
       .mockResolvedValueOnce({ resource: { ...row, state: 'purging', _etag: 'e3' } })
       .mockResolvedValueOnce({ resource: { ...row, _etag: '' } })
@@ -88,6 +89,7 @@ describe('guest activity admission', () => {
   it('does not rewrite a fresh guest or registered identity', async () => {
     storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
       .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e2' } })
+      .mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'bound' } })
     await expect(authenticateGuestIdentity(config, userId, 123 + 60_000)).resolves.toBe('guest')
     await expect(authenticateGuestIdentity(config, userId, 123 + 30 * 24 * 60 * 60_000)).resolves.toBe('registered')
     expect(storage.replace).not.toHaveBeenCalled()
@@ -123,4 +125,13 @@ describe('guest activity admission', () => {
     await expect(authenticateGuestIdentity(config, userId, now)).rejects.toMatchObject({ status: 401 })
     expect(storage.replace).toHaveBeenCalledTimes(1)
   })
+})
+
+it('rejects registered sessions when a replacement fences the old or new owner', async () => {
+  storage.read.mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e1' } })
+    .mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: `guest_${'b'.repeat(32)}`, state: 'replacing' } })
+    .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e2' } })
+    .mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'replacing' } })
+  await expect(authenticateGuestIdentity(config, userId)).rejects.toMatchObject({ status: 401 })
+  await expect(resolveAccountKind(config, userId)).rejects.toMatchObject({ status: 401 })
 })

@@ -1,4 +1,6 @@
 import { purgeAccountData } from '../../src/account/accountPurge.js'
+import { processAccountArchive } from '../../src/account/archiveDeletionWorker.js'
+import { ARCHIVE_RETENTION_MS, scheduledAccountArchive, type StoredAccountArchive } from '../../src/account/accountArchiveContract.js'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import type { HttpRequest, InvocationContext, Timer } from '@azure/functions'
 import { OAuth2Client } from 'google-auth-library'
@@ -79,6 +81,7 @@ const fields = { players: 'userId', tracks: 'trackId', records: 'leaderboardId',
 type Name = keyof typeof fields
 
 function setup() {
+  vi.stubEnv('TRACKFORGE_ACCOUNT_CREATION_KEY', 'a'.repeat(64))
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_SESSIONS_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_ACCOUNT_DELETION_ENABLED', 'true')
@@ -534,6 +537,46 @@ it('preserves the purging guest tombstone across repeated coordinated sweeps', a
   await expect(purgeAccountData(config, registered, { stage: 0 }, true)).rejects.toThrow('identity fence')
 })
 
+it.each([owner, `guest_${'a'.repeat(32)}`])('erases only archived owner %s while keeping the active Google binding', async displaced => {
+  const { rows, seed, marker } = setup()
+  const selected = `guest_${'c'.repeat(32)}`
+  const archivedAt = Date.now()
+  seed('players', scheduledAccountArchive(displaced, owner, selected, archivedAt))
+  seed('players', { id: 'google-identity', userId: owner, playerId: selected, state: 'bound' })
+  if (displaced.startsWith('guest_')) seed('players', { id: 'guest-identity', userId: displaced,
+    kind: 'registered', state: 'archived', linkSubject: owner, lastActiveAt: archivedAt })
+  seed('players', { id: 'guest-identity', userId: selected, kind: 'registered', state: 'active', linkSubject: owner, lastActiveAt: archivedAt })
+  for (const userId of [displaced, selected, other]) seed('players', { id: 'progress', userId })
+  const config = getConfig()
+  const oldSession = await issueSession(sessionStore(config), displaced, archivedAt)
+  const selectedSession = await issueSession(sessionStore(config), selected, archivedAt)
+  const binding = rows.players.get(`${owner}:google-identity`)
+  const job = () => marker(displaced) as StoredAccountArchive
+  await processAccountArchive(config, job(), archivedAt)
+  const due = archivedAt + ARCHIVE_RETENTION_MS
+  expect(job()).toMatchObject({ state: 'retained', purgeAfter: due })
+  await expect(processAccountArchive(config, job(), due - 1)).rejects.toThrow('premature')
+  expect(rows.players.get(`${displaced}:progress`)).toBeDefined()
+  for (let attempt = 0; job().state !== 'purged' && attempt < 100; attempt++) {
+    await processAccountArchive(config, job(), job().nextAttempt ?? due)
+  }
+  expect(job()).toMatchObject({ state: 'purged', ttl: -1 })
+  expect(job().subject).toBeUndefined()
+  expect(rows.players.get(`${displaced}:progress`)).toBeUndefined()
+  expect(rows.players.get(`${selected}:progress`)).toBeDefined()
+  expect(rows.players.get(`${other}:progress`)).toBeDefined()
+  expect(rows.players.get(`${owner}:google-identity`)).toEqual(binding)
+  expect(rows.players.get(`${selected}:guest-identity`)).toMatchObject({ state: 'active', linkSubject: owner })
+  if (displaced.startsWith('guest_')) {
+    const tombstone = rows.players.get(`${displaced}:guest-identity`)
+    expect(tombstone).toMatchObject({ kind: 'registered', state: 'archived', ttl: -1 })
+    expect(tombstone?.linkSubject).toBeUndefined()
+  }
+  const sessionId = (token: string) => token.split('.')[1]
+  expect(rows.sessions.get(`${sessionId(oldSession.accessToken)}:${sessionId(oldSession.accessToken)}`)).toBeUndefined()
+  expect(rows.sessions.get(`${sessionId(selectedSession.accessToken)}:${sessionId(selectedSession.accessToken)}`)).toBeDefined()
+})
+
 it('refresh returns the durable guest classification and denies a purging identity', async () => {
   const { seed } = setup()
   const userId = `guest_${'b'.repeat(32)}`
@@ -569,6 +612,7 @@ it('accepts explicit deletion of a linked registered owner without touching nume
   const { seed, marker, rows } = setup()
   const userId = `guest_${'b'.repeat(32)}`
   seed('players', { id: 'guest-identity', userId, kind: 'registered', state: 'active', linkSubject: '333', lastActiveAt: Date.now() })
+  seed('players', { id: 'google-identity', userId: '333', playerId: userId, state: 'bound' })
   seed('players', { id: 'progress', userId: owner })
   const device = await issueSession(sessionStore(getConfig()), userId)
   const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
