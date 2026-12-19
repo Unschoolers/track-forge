@@ -1,4 +1,4 @@
-import { resolveAccountKind } from '../../src/auth/identityStore.js'
+import { readGuestIdentity, resolveAccountKind } from '../../src/auth/identityStore.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID } from '../../../../src/domain/progression/vehicleSkins.js'
 import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -13,7 +13,7 @@ import { writePlayerOwnerBatch } from '../../src/infrastructure/playerOwnerBatch
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
-vi.mock('../../src/auth/identityStore.js', () => ({ resolveAccountKind: vi.fn() }))
+vi.mock('../../src/auth/identityStore.js', () => ({ resolveAccountKind: vi.fn(), readGuestIdentity: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/infrastructure/playerOwnerBatch.js', () => ({ writePlayerOwnerBatch: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
@@ -212,5 +212,6 @@ it('rejects guest issue and claim before any gift writes, but allows an upgraded
   await expect(claimVehicleGift(config, guestId, request.key, now + 1)).rejects.toMatchObject({ status: 403 })
   expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
   vi.mocked(resolveAccountKind).mockResolvedValue('registered')
+  vi.mocked(readGuestIdentity).mockResolvedValue({ id: 'guest-identity', userId: guestId, kind: 'registered', state: 'active', lastActiveAt: now, linkSubject: '111', _etag: 'identity-etag' })
   await expect(issueVehicleGift(config, guestId, request, now)).resolves.toMatchObject({ status: 'issued' })
 })

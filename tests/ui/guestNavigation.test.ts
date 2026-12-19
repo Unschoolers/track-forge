@@ -58,3 +58,22 @@ it('keeps the prompt visible on link failure and closes on success', async () =>
   root.querySelector<HTMLButtonElement>('[data-action="secure-account-link"]')?.click()
   await vi.waitFor(() => expect(root.querySelector('.secure-account-modal')).toBeNull())
 })
+
+it('ignores stale link completion after navigation and a new prompt', async () => {
+  const root = document.createElement('div')
+  document.body.append(root)
+  let finish: () => void = () => undefined
+  const link = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  const prompt = new GuestAccountPrompt()
+  prompt.show(root, link)
+  root.querySelector<HTMLButtonElement>('[data-action="secure-account-link"]')?.click()
+  await vi.waitFor(() => expect(link).toHaveBeenCalledOnce())
+  prompt.close(false)
+  prompt.show(root, async () => undefined)
+  finish()
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(prompt.isOpen()).toBe(true)
+  expect(root.querySelectorAll('.secure-account-modal')).toHaveLength(1)
+  prompt.close(false)
+})

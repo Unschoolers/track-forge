@@ -1,7 +1,7 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { guestAcquireHandler } from '../../src/auth/guestSessionRoutes.js'
-import { admitGuestRequest, guestAdmissionStore } from '../../src/auth/guestAdmission.js'
+import { admitGuestRequest } from '../../src/auth/guestAdmission.js'
 import { guestRecoveryStore, recoverGuest } from '../../src/auth/guestRecovery.js'
 import { getConfig } from '../../src/infrastructure/config.js'
 import { HttpError } from '../../src/http/http.js'

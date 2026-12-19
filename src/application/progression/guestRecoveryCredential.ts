@@ -22,7 +22,7 @@ function encode(bytes: Uint8Array): string {
 function validSecret(secret: string): boolean {
   if (!SECRET_FORMAT.test(secret)) return false
   try {
-    const decoded = atob(secret.replace(/-/g, '+').replace(/_/g, '/') + '=')
+    const decoded = atob(`${secret.replace(/-/g, '+').replace(/_/g, '/')}=`)
     return decoded.length === SECRET_BYTES && encode(Uint8Array.from(decoded, char => char.charCodeAt(0))) === secret
   } catch { return false }
 }

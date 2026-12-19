@@ -12,7 +12,7 @@ export class GuestAccountPrompt {
     const inert = children.map(child => child.inert)
     for (const child of children) child.inert = true
     const close = (notify = true) => {
-      if (!this.closeCurrent) return
+      if (this.closeCurrent !== close) return
       document.removeEventListener('keydown', onKey, true)
       detachGlass()
       modal.remove()
