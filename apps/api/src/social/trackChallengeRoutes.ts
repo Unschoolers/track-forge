@@ -11,12 +11,14 @@ import { MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, replyTrackChallenge, sendTrackChallenge } from './trackChallengeStore.js'
 
 function decodeReply(body: Awaited<ReturnType<typeof readBody>>, id: string) {
-  const keys = Object.keys(body).length
-  if ((keys !== 3 && keys !== 4) || typeof body.content !== 'string' || !body.content ||
-      body.policyVersion !== COMMUNITY_POLICY_VERSION ||
-      (keys === 4 && !isRaceReaction(body.reaction)))
+  if (Object.keys(body).some(key => !['action', 'content', 'policyVersion', 'reaction', 'operationId'].includes(key)) ||
+      typeof body.content !== 'string' || !body.content || body.policyVersion !== COMMUNITY_POLICY_VERSION ||
+      (body.reaction !== undefined && !isRaceReaction(body.reaction)) ||
+      (body.operationId !== undefined && (typeof body.operationId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.operationId))))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid challenge reply.')
-  return { type: 'reply' as const, id, content: body.content, reaction: isRaceReaction(body.reaction) ? body.reaction : undefined }
+  return { type: 'reply' as const, id, content: body.content, reaction: isRaceReaction(body.reaction) ? body.reaction : undefined,
+    ...(typeof body.operationId === 'string' ? { operationId: body.operationId.toLowerCase() } : {}) }
 }
 
 /** Validate the complete command before any write; each accepted action has one payload shape. */

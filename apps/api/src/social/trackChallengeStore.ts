@@ -22,12 +22,14 @@ const QUOTA_TTL = 2 * DAY / 1000
 type Owned = { id: string; userId: string; kind: string; createdAt: number; ttl: number }
 type Quota = { id: string; userId: string; kind: 'track-challenge-quota'; day: number; count: number; ttl: number; _etag?: string }
 type Receipt = Owned & { kind: 'track-challenge-sent' }
+type ReplyReceipt = Receipt & { originalId: string; contentDigest: string; reaction: RaceReaction | null;
+  recipient: string; previousTargetTime: number; delivered?: boolean }
 type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: string; expiresAt: number;
   event: TrackChallengeEvent; payload: CompressedContent }
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
 type ChallengePayload = { readonly content: string; readonly reaction?: RaceReaction | undefined }
-type ChallengeReply = ChallengePayload & { readonly id: string }
-type ChallengeDelivery = ChallengePayload & { readonly previousTargetTime?: number }
+type ChallengeReply = ChallengePayload & { readonly id: string; readonly operationId?: string }
+type ChallengeDelivery = ChallengePayload & { readonly previousTargetTime?: number; readonly replyReceipt?: ReplyReceipt | undefined }
 
 function messageId(sourceId: string, createdAt: number): string {
   return `${String(createdAt).padStart(13, '0')}:${digest(JSON.stringify(['track-challenge', sourceId]))}`
@@ -114,11 +116,41 @@ export async function sendTrackChallenge(config: ApiConfig, sender: string, reci
   await deliverTrackChallenge(config, sender, recipient, { content }, now)
 }
 
+function replySourceId(sender: string, operationId: string): string {
+  return digest(JSON.stringify(['track-challenge-reply', sender, operationId]))
+}
+
+function checkReplyReceipt(receipt: ReplyReceipt, sender: string, reply: ChallengeReply): void {
+  if (receipt.userId !== sender || receipt.kind !== 'track-challenge-sent' ||
+      receipt.id !== `challenge-sent:${replySourceId(sender, reply.operationId!)}` ||
+      receipt.originalId !== reply.id || receipt.contentDigest !== digest(reply.content) ||
+      receipt.reaction !== (reply.reaction ?? null))
+    throw new HttpError(HTTP_STATUS.conflict, 'Challenge operation was already used for another reply.')
+  if (typeof receipt.recipient !== 'string' || !receipt.recipient || receipt.recipient === sender ||
+      !Number.isFinite(receipt.previousTargetTime) || !Number.isSafeInteger(receipt.createdAt) ||
+      (receipt.delivered !== undefined && receipt.delivered !== true))
+    throw new Error('Invalid challenge reply receipt.')
+}
+
 export async function replyTrackChallenge(config: ApiConfig, sender: string, reply: ChallengeReply, now: number): Promise<void> {
-  const { id, content, reaction } = reply
+  const { id, content, reaction, operationId } = reply
   if (reaction && isCareerReaction(reaction)) {
     const progress = await readProgress(config, sender)
     if (!ownsReaction(reaction, progress?.driverProgress)) throw new HttpError(HTTP_STATUS.forbidden, 'Reaction is locked in Career.')
+  }
+  const saved = operationId
+    ? await read<ReplyReceipt>(config, sender, `challenge-sent:${replySourceId(sender, operationId)}`)
+    : undefined
+  if (saved) {
+    checkReplyReceipt(saved, sender, reply)
+    await checkDelivery(config, sender, saved.recipient)
+    await requireAcceptedFriend(config, sender, saved.recipient, now)
+    if (saved.delivered) return
+    if (now >= saved.createdAt + INBOX_RETENTION_MS)
+      throw new HttpError(HTTP_STATUS.gone, 'Challenge delivery expired.')
+    await deliverTrackChallenge(config, sender, saved.recipient,
+      { content, reaction, previousTargetTime: saved.previousTargetTime, replyReceipt: saved }, now)
+    return
   }
   const original = await ownedChallenge(config, sender, id, now)
   await checkDelivery(config, sender, original.owner)
@@ -126,11 +158,18 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
   const source = decodeContent(original.payload, MAX_TRACK_BYTES)
   if (digest(source) !== original.event.revision) throw new Error('Track challenge content is corrupted.')
   assertWinningChallengeReply(source, content, original.event.targetTime)
-  await deliverTrackChallenge(config, sender, original.owner, { content, reaction, previousTargetTime: original.event.targetTime }, now)
+  const replyReceipt: ReplyReceipt | undefined = operationId ? {
+    id: `challenge-sent:${replySourceId(sender, operationId)}`, userId: sender, kind: 'track-challenge-sent',
+    createdAt: now, ttl: Math.ceil((INBOX_RETENTION_MS + 2 * DAY) / 1000),
+    originalId: id, contentDigest: digest(content), reaction: reaction ?? null,
+    recipient: original.owner, previousTargetTime: original.event.targetTime,
+  } : undefined
+  await deliverTrackChallenge(config, sender, original.owner,
+    { content, reaction, previousTargetTime: original.event.targetTime, replyReceipt }, now)
 }
 
 async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengeDelivery, now: number): Promise<void> {
-  const { content, reaction, previousTargetTime } = payload
+  const { content, reaction, previousTargetTime, replyReceipt } = payload
   const senderName = await registeredPlayerName(config, sender)
   if (!senderName) throw new HttpError(HTTP_STATUS.conflict, 'Choose your registered player name first.')
   if (!recipient || recipient === sender) throw new HttpError(HTTP_STATUS.notFound, 'Player unavailable for challenges.')
@@ -143,11 +182,22 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
     ...(reaction === undefined ? {} : { reaction }),
     ...(previousTargetTime === undefined ? {} : { previousTargetTime }) })
   if (!event) throw new Error('Invalid challenge delivery metadata.')
-  const sourceId = digest(JSON.stringify([sender, recipient, prepared.event.revision, Math.floor(now / DAY)]))
-  const receipt = await commitWithQuota<Receipt>(config, { id: `challenge-sent:${sourceId}`, userId: sender,
-    kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }, 'send', now)
+  const sourceId = replyReceipt ? replyReceipt.id.slice('challenge-sent:'.length)
+    : digest(JSON.stringify([sender, recipient, prepared.event.revision, Math.floor(now / DAY)]))
+  const candidate: Receipt = replyReceipt ?? { id: `challenge-sent:${sourceId}`, userId: sender,
+    kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }
+  const receipt = await commitWithQuota(config, candidate, 'send', now)
+  if (replyReceipt) {
+    const saved = receipt as ReplyReceipt
+    if (saved.originalId !== replyReceipt.originalId || saved.contentDigest !== replyReceipt.contentDigest ||
+        saved.reaction !== replyReceipt.reaction || saved.recipient !== replyReceipt.recipient ||
+        saved.previousTargetTime !== replyReceipt.previousTargetTime)
+      throw new HttpError(HTTP_STATUS.conflict, 'Challenge operation was already used for another reply.')
+    if (saved.delivered) return
+  }
   const createdAt = receipt.createdAt
-  if (!Number.isSafeInteger(createdAt) || createdAt > now || Math.floor(createdAt / DAY) !== Math.floor(now / DAY))
+  if (!Number.isSafeInteger(createdAt) || createdAt > now ||
+      (!replyReceipt && Math.floor(createdAt / DAY) !== Math.floor(now / DAY)))
     throw new Error('Invalid challenge send receipt.')
   const expiresAt = createdAt + INBOX_RETENTION_MS
   const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: recipient,
@@ -157,6 +207,11 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   await checkDelivery(config, sender, recipient)
   await requireAcceptedFriend(config, sender, recipient, now)
   await commitWithQuota(config, record, 'receive', now)
+  if (replyReceipt) {
+    await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(receipt.id, sender).patch([
+      { op: 'set', path: '/delivered', value: true },
+    ]))
+  }
 }
 
 function validatedProjection(row: ChallengeProjection): TrackChallengeEvent {
