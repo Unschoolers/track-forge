@@ -117,6 +117,12 @@ These protections are repository settings, not automatically installed by editin
 
 The browser QA runner uses testDir-relative names from Playwright's JSON discovery for its test lists, but the measured duration snapshot uses repository-relative names. Normalize only timing lookup keys, keep original selectors, and report the number of timing matches. A nonempty snapshot with zero matches is a configuration error rather than an apparently balanced run using only default weights. New tests still use the default weight and are never skipped.
 
+## Player-facing release notes
+
+The APK and Windows release share a customer-facing changelog. The publication job uses GitHub-generated PR candidates since the previous published Android build, then checks their changed files before publishing. Include game runtime changes only; exclude API, standalone Admin, CI, tooling, test and documentation-only work. Do not publish PR links, contributor metadata or the full compare link in the changelog. Changes confined to shared Admin/API contracts are internal too.
+
+Use a concise player-facing PR title for game-only work. When a PR combines game changes with API or Admin work (including integration PRs), put a standalone `Player release note: <customer-facing sentence>` line in its description. Explain the player benefit, not the implementation. Without that summary, eligible mixed changes receive a single generic game-improvements entry rather than exposing their internal title. The filter never includes a backend-only PR even if it has a public note. If GitHub cannot provide the files or metadata, fail publication rather than falling back to unfiltered notes. Existing published release bodies are not rewritten by the pipeline change.
+
 ## Mandatory client release policy
 
 GitHub APK (production and preview) and Windows builds identify themselves with the embedded run/attempt; Play builds send their independent Android version code. Authenticated gameplay APIs reject older or unidentified clients with HTTP 426 once the applicable release minimum is published. Authentication, account ownership and deletion fences still apply; the header is compatibility metadata, not security attestation. Logout and account deletion are deliberately exempt. No per-user flag.

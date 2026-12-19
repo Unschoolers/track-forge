@@ -202,6 +202,18 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('actions/upload-artifact@')
 })
 
+it('publishes only filtered player notes from the previous published APK', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const publish = workflow.split('\n  sign-and-release:\n')[1]?.split('\n  promote-client-version:')[0] ?? ''
+  expect(publish).toContain('pull-requests: read')
+  expect(publish).toContain('-f previous_tag_name="$previous_tag"')
+  expect(publish).toContain('node scripts/player-release-notes.mjs generated-notes.md "$GH_REPO" > player-notes.md')
+  expect(publish).toContain('cat player-notes.md')
+  expect(publish).not.toContain('cat generated-notes.md')
+  expect(workflow).toContain('scripts/player-release-notes.test.mjs')
+  expect(publish.indexOf('node scripts/player-release-notes.mjs')).toBeLessThan(publish.indexOf('gh release create'))
+})
+
 it('smoke-tests the exact verified web artifact rather than rebuilding it in CI', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const web = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
