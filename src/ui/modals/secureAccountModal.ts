@@ -33,8 +33,8 @@ function createComparison(comparison: AccountChoiceComparison) {
     guest.setAttribute('aria-pressed', String(choice === 'guest'))
     existing.setAttribute('aria-pressed', String(choice === 'existing'))
     consequence.textContent = choice === 'guest'
-      ? 'Your existing registered profile is retained for recovery. The profiles will not be merged.'
-      : 'Your guest progress stays separate and expires after 30 days of inactivity. The profiles will not be merged.'
+      ? 'Your existing account will be archived and permanently deleted 30 days after confirmation. The profiles will not be merged.'
+      : 'This guest profile will expire after 30 days of inactivity. The profiles will not be merged.'
   }
   const guest = profileChoice('guest', comparison.guest, () => select('guest'))
   const existing = profileChoice('existing', comparison.existing, () => select('existing'))
@@ -55,6 +55,21 @@ function comparisonTitle(frame: ModalFrame): void {
   if (subtitle) subtitle.textContent = 'Review both profiles before confirming.'
 }
 
+type RunAccountAction = (action: () => Promise<void>, message: string) => void
+
+function createLinkActions(link: () => Promise<void>, switchAccount: (() => Promise<void>) | undefined,
+  recoverLink: (() => Promise<void>) | undefined, run: RunAccountAction) {
+  const switchControl = button('Sign in to existing account', 'secure-account-switch', () => {
+    if (switchAccount) run(switchAccount, 'Connecting…')
+  }, 'button button-secondary')
+  const recovery = button('Recover a previous link', 'secure-account-recover', () => {
+    if (recoverLink) run(recoverLink, 'Checking account…')
+  }, 'button button-secondary')
+  const connect = button('Continue with Google', 'secure-account-link', () => run(link, 'Connecting…'), 'button button-primary')
+  switchControl.hidden = recovery.hidden = true
+  return { switchControl, recovery, connect }
+}
+
 /** Presentation only: the caller owns linking and closes on success. */
 export function createSecureAccountModal(
   link: () => Promise<void>, close: () => void, switchAccount?: () => Promise<void>,
@@ -72,12 +87,7 @@ export function createSecureAccountModal(
   let comparison: AccountChoiceComparison | undefined
   let choiceAttempted = false
   const dismiss = button('Not now', 'secure-account-dismiss', close)
-  const switchControl = button('Sign in to existing account', 'secure-account-switch', () => {
-    if (switchAccount) run(switchAccount, 'Connecting…')
-  }, 'button button-secondary')
-  const recovery = button('Recover a previous link', 'secure-account-recover', () => {
-    if (recoverLink) run(recoverLink, 'Checking account…')
-  }, 'button button-secondary')
+  const { switchControl, recovery, connect } = createLinkActions(link, switchAccount, recoverLink, run)
   const confirm = button('Confirm profile choice', 'secure-account-confirm', () => {
     if (!chooseAccount || !comparison || !comparisonView) return
     const current = comparison
@@ -85,8 +95,7 @@ export function createSecureAccountModal(
     choiceAttempted = true
     run(() => chooseAccount(choice, current), 'Saving your choice…')
   }, 'button button-primary')
-  const connect = button('Continue with Google', 'secure-account-link', () => run(link, 'Connecting…'), 'button button-primary')
-  switchControl.hidden = recovery.hidden = confirm.hidden = true
+  confirm.hidden = true
 
   function showComparison(next: AccountChoiceComparison): void {
     comparison = next
