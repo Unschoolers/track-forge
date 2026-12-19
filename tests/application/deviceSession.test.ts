@@ -319,3 +319,73 @@ it('requires a same-owner registered session when linking succeeds', async () =>
   expect(await client.linkGuest('google-id', owner, access)).toBe(access)
   expect(JSON.parse((await storage.read()) ?? '{}').accountKind).toBe('registered')
 })
+
+const choiceGuest = `guest_${'1'.repeat(32)}`
+const comparison = {
+  guest: { userId: choiceGuest, xp: 100, cans: 20, legendary: 1, revision: 4 },
+  existing: { userId: '123', xp: 200, cans: 30, legendary: 2, revision: 8 },
+}
+function choiceSession(userId: string, accountKind: 'guest' | 'registered') {
+  return { userId, accountKind, accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }
+}
+async function choiceFixture() {
+  const f = fixture()
+  const client = f.create()
+  f.transport.mockResolvedValueOnce(Response.json(choiceSession(choiceGuest, 'guest')))
+  await client.acquireGuest('secret', choiceGuest)
+  f.transport.mockResolvedValueOnce(Response.json({ code: 'account_choice', comparison }, { status: 409 }))
+  await expect(client.linkGuest('verified-google', choiceGuest, access)).rejects.toMatchObject({ comparison })
+  return { ...f, client }
+}
+
+it.each(['guest', 'existing'] as const)('confirms the %s owner using the same Google proof', async choice => {
+  const { client, storage, transport } = await choiceFixture()
+  const selected = comparison[choice].userId
+  transport.mockResolvedValueOnce(Response.json(choiceSession(selected, 'registered')))
+  await expect(client.chooseGuestAccount(choiceGuest, access, choice, comparison)).resolves.toBe(access)
+  expect(JSON.parse(String(transport.mock.calls[2]?.[1]?.body))).toEqual({ idToken: 'verified-google', choice, comparison })
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId: selected, accountKind: 'registered' })
+  await expect(client.chooseGuestAccount(choiceGuest, access, choice, comparison)).rejects.toThrow('Account choice expired')
+})
+
+it('replaces the comparison on a stale conflict without changing the guest session', async () => {
+  const { client, storage, transport } = await choiceFixture()
+  const previous = await storage.read()
+  const updated = { ...comparison, guest: { ...comparison.guest, revision: 5 } }
+  transport.mockResolvedValueOnce(Response.json({ code: 'account_choice', comparison: updated }, { status: 409 }))
+  await expect(client.chooseGuestAccount(choiceGuest, access, 'existing', comparison)).rejects.toMatchObject({ comparison: updated })
+  expect(await storage.read()).toBe(previous)
+  await expect(client.chooseGuestAccount(choiceGuest, access, 'existing', comparison)).rejects.toThrow('Account choice expired')
+  transport.mockResolvedValueOnce(Response.json(choiceSession('123', 'registered')))
+  await expect(client.chooseGuestAccount(choiceGuest, access, 'existing', updated)).resolves.toBe(access)
+})
+
+it('rejects malformed comparisons and never writes or caches them', async () => {
+  const { create, storage, transport } = fixture()
+  const client = create()
+  transport.mockResolvedValueOnce(Response.json(choiceSession(choiceGuest, 'guest')))
+  await client.acquireGuest('secret', choiceGuest)
+  const previous = await storage.read()
+  transport.mockResolvedValueOnce(Response.json({ code: 'account_choice', comparison: { ...comparison, guest: { ...comparison.guest, userId: `guest_${'2'.repeat(32)}` } } }, { status: 409 }))
+  await expect(client.linkGuest('verified-google', choiceGuest, access)).rejects.toThrow('Invalid account choice')
+  await expect(client.chooseGuestAccount(choiceGuest, access, 'guest', comparison)).rejects.toThrow('Account choice expired')
+  expect(await storage.read()).toBe(previous)
+})
+
+it('rejects changed session ownership and clears pending proof on sign-out', async () => {
+  const { client, transport } = await choiceFixture()
+  const otherAccess = `tf1a.${'c'.repeat(32)}.${'a'.repeat(43)}`
+  await expect(client.chooseGuestAccount(choiceGuest, otherAccess, 'guest', comparison)).rejects.toThrow('Account choice expired')
+  await client.signOut()
+  const requests = transport.mock.calls.length
+  await expect(client.chooseGuestAccount(choiceGuest, access, 'guest', comparison)).rejects.toThrow('Account choice expired')
+  expect(transport).toHaveBeenCalledTimes(requests)
+})
+
+it('rejects a session for the wrong selected owner without replacing the guest', async () => {
+  const { client, storage, transport } = await choiceFixture()
+  const previous = await storage.read()
+  transport.mockResolvedValueOnce(Response.json(choiceSession(choiceGuest, 'registered')))
+  await expect(client.chooseGuestAccount(choiceGuest, access, 'existing', comparison)).rejects.toThrow('Invalid device session')
+  expect(await storage.read()).toBe(previous)
+})

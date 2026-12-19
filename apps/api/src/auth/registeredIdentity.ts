@@ -1,7 +1,7 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { linkGuestGoogleIdentity, reserveLegacyGoogleOwner } from './guestLink.js'
+import { existingGoogleOwner, linkGuestGoogleIdentity, replaceGoogleOwner, reserveLegacyGoogleOwner } from './guestLink.js'
 
 /** Provider subjects identify credentials, not player owners or device sessions. */
 export type VerifiedProviderIdentity = { readonly provider: 'google'; readonly subject: string }
@@ -18,4 +18,12 @@ export function resolveRegisteredIdentity(config: ApiConfig, identity: VerifiedP
 
 export function linkRegisteredIdentity(config: ApiConfig, userId: string, identity: VerifiedProviderIdentity, assertUnclaimed: (owner: string) => Promise<void>) {
   return linkGuestGoogleIdentity(config, userId, googleSubject(identity), assertUnclaimed)
+}
+
+export function existingRegisteredOwner(config: ApiConfig, identity: VerifiedProviderIdentity, guestId: string): Promise<string | undefined> {
+  return existingGoogleOwner(config, googleSubject(identity), guestId)
+}
+
+export function replaceRegisteredOwner(config: ApiConfig, identity: VerifiedProviderIdentity, guestId: string, existingId: string): Promise<string> {
+  return replaceGoogleOwner(config, googleSubject(identity), guestId, existingId)
 }

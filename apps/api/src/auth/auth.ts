@@ -9,7 +9,7 @@ import { admitLegacyGoogleSession } from './guestLink.js'
 import { verifyGoogleIdentity } from './googleIdentity.js'
 import { resolveRegisteredIdentity } from './registeredIdentity.js'
 export { verifyGoogleUser } from './googleIdentity.js'
-import { accountDeletionEnabled, requireAccountNotDeleting } from '../account/accountDeletionStore.js'
+import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 
 export interface PlayerPrincipal { userId: string; kind: AccountKind }
 
@@ -30,9 +30,7 @@ export async function gamePrincipal(request: HttpRequest, clientId: string, opti
   }
   const identity = await verifyGoogleIdentity(request, clientId)
   const userId = await resolveRegisteredIdentity(getConfig(), identity)
-  if (!options?.allowDeletionPending) {
-    if (accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
-  }
+  if (!options?.allowDeletionPending) await requireAccountNotDeleting(getConfig(), userId)
   return { userId, kind: 'registered' }
 }
 

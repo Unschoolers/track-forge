@@ -577,6 +577,7 @@ it('keeps guest quest progress while deferring seasonal avatars until the same I
   expect(guestProgress?.ownedOutfits).toEqual([])
   await expect(commitVerifiedOutfit(config, guest, season.outfitId)).rejects.toMatchObject({ status: 403 })
   fake.receipts.set(`${guest}:guest-identity`, { ...identity, kind: 'registered', linkSubject: '123' })
+  fake.receipts.set('123:google-identity', { id: 'google-identity', userId: '123', playerId: guest, state: 'bound', _etag: 'binding' })
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-1'))
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-2'))
   expect(await readProgress(config, guest)).toMatchObject({

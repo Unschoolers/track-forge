@@ -569,6 +569,7 @@ it('accepts explicit deletion of a linked registered owner without touching nume
   const { seed, marker, rows } = setup()
   const userId = `guest_${'b'.repeat(32)}`
   seed('players', { id: 'guest-identity', userId, kind: 'registered', state: 'active', linkSubject: '333', lastActiveAt: Date.now() })
+  seed('players', { id: 'google-identity', userId: '333', playerId: userId, state: 'bound' })
   seed('players', { id: 'progress', userId: owner })
   const device = await issueSession(sessionStore(getConfig()), userId)
   const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)

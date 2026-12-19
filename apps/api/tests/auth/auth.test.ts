@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gameUser, verifyGoogleUser } from '../../src/auth/auth.js'
 
 vi.mock('../../src/auth/guestLink.js', () => ({ admitLegacyGoogleSession: vi.fn(), reserveLegacyGoogleOwner: vi.fn(async (_config, subject) => subject) }))
+vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 import { reserveLegacyGoogleOwner } from '../../src/auth/guestLink.js'
 

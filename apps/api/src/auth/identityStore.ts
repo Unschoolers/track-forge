@@ -9,7 +9,7 @@ import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../
 
 export const guestIdentityId = 'guest-identity'
 export type AccountKind = 'guest' | 'registered'
-export type GuestIdentityState = 'active' | 'linking' | 'purging'
+export type GuestIdentityState = 'active' | 'linking' | 'purging' | 'archived'
 export interface GuestIdentity {
   id: typeof guestIdentityId
   userId: string
@@ -30,7 +30,7 @@ function validLinkState(row: GuestIdentity): boolean {
 function validGuestIdentity(row: GuestIdentity, userId: string): boolean {
   return row.id === guestIdentityId && row.userId === userId && /^guest_[a-f0-9]{32}$/.test(userId) &&
     (row.kind === 'guest' || row.kind === 'registered') &&
-    (row.state === 'active' || row.state === 'linking' || row.state === 'purging') &&
+    (row.state === 'active' || row.state === 'linking' || row.state === 'purging' || (row.state === 'archived' && row.kind === 'registered')) &&
     Number.isSafeInteger(row.lastActiveAt) && row.lastActiveAt >= 0 &&
     (row.kind === 'guest' || row.state !== 'linking') && validLinkState(row)
 }
@@ -51,16 +51,33 @@ export async function readGuestIdentity(config: ApiConfig, userId: string): Prom
   }
 }
 
+/** Registered guest sessions are valid only while their provider binding names them.
+ * A replacement fences both owners until the new binding is committed. */
+async function requireBoundGuest(config: ApiConfig, identity: StoredGuestIdentity): Promise<void> {
+  if (!identity.linkSubject) throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+  try {
+    const { resource } = await readCurrentPartitionItem<{ id: string; userId: string; playerId: string; state: string }>(
+      cosmosContainer(config, 'players'), 'userId', identity.linkSubject, 'google-identity')
+    if (resource?.id !== 'google-identity' || resource.userId !== identity.linkSubject ||
+        resource.playerId !== identity.userId || resource.state !== 'bound')
+      throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+  } catch (error) {
+    if (isNotFoundError(error)) throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+    throw error
+  }
+}
+
 export async function resolveAccountKind(config: ApiConfig, userId: string): Promise<AccountKind> {
   if (!isPlayerId(userId)) throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid account identity.')
   if (/^[0-9]{1,128}$/.test(userId)) return 'registered'
   const row = await readGuestIdentity(config, userId)
   if (row?.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+  if (row.kind === 'registered') await requireBoundGuest(config, row)
   return row.kind
 }
 
 function allowedTransition(previous: GuestIdentity, next: GuestIdentity): boolean {
-  if (previous.state === 'purging' || next.state === 'purging') return false
+  if (previous.state === 'purging' || previous.state === 'archived' || next.state === 'purging' || next.state === 'archived') return false
   if (previous.kind === 'registered')
     return next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject
   if (previous.state === 'active') return next.kind === 'guest' && (next.state === 'active' || next.state === 'linking')
@@ -126,7 +143,10 @@ export async function authenticateGuestIdentity(config: ApiConfig, userId: strin
   for (let attempt = 0; attempt < ACTIVITY_RETRIES; attempt++) {
     const current = await readGuestIdentity(config, userId)
     if (current?.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
-    if (current.kind === 'registered') return 'registered'
+    if (current.kind === 'registered') {
+      await requireBoundGuest(config, current)
+      return 'registered'
+    }
     if (now - current.lastActiveAt < GUEST_ACTIVITY_WRITE_INTERVAL_MS) return 'guest'
     const { _etag, ...row } = current
     if (await replaceGuestIdentity(config, { ...row, lastActiveAt: now }, _etag)) return 'guest'

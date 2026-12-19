@@ -1,7 +1,7 @@
 import { guestStartAction } from './guestAccountActions'
 import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
 import { guestNavigationController } from './guestNavigation'
-import { GuestAccountPrompt } from './guestAccountPrompt'
+import { GuestAccountPrompt, guestAccountActions } from './guestAccountPrompt'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { garageSkinTrialActions } from './garageSkinTrialActions'
@@ -121,8 +121,7 @@ export class DomUiHost implements UiHost {
       const link = runtime.secureAccount ?? (runtime.cloudProgress?.linkGuest ? async () => { await runtime.cloudProgress?.linkGuest?.() } : undefined)
       if (link) this.guestPrompt.show(this.root, link, () => {
         if (this.mounted) this.render(this.controller.snapshot())
-      }, runtime.cloudProgress ? async () => { await runtime.cloudProgress?.signIn() } : undefined,
-      runtime.cloudProgress?.recoverLinkedGuest ? async () => { await runtime.cloudProgress?.recoverLinkedGuest?.() } : undefined)
+      }, guestAccountActions(runtime.cloudProgress))
       else this.showTransientNotice('Securing accounts is not available yet.')
     })
     this.cupResults = new CupResultsPresenter(this.controller, runtime, {

@@ -58,13 +58,47 @@ foundation.
    origin policy for itch.io embedding; don't assume third-party cookies or
    browser storage are suitable secure guest recovery mechanisms. No Google SDK
    should be required by the web email provider.
-4. **Explicit linking and account choice.** Authenticate both the current account
-   and the new credential. An identity linked to an existing player is a
-   conflict, not an automatic merge based on matching email. If a user chooses
-   between guest and registered data, show XP, cans, and legendary ownership and
-   require an explicit confirmation. Design and test a fenced ownership transfer,
-   session revocation, archival/expiry and rollback before offering replacement.
-   Never discard an existing player's history implicitly.
+## Explicit guest / registered profile choice
+
+A guest with a separately verified sign-in credential may discover another
+registered player. The link route returns both server-owned summaries (lifetime
+XP, available cans, legendary cosmetics and cards, revision and player ID).
+The UI recommends the higher XP profile, preferring the existing registered
+profile on a tie. A tap changes the selection; a separate confirmation sends
+that choice and comparison. The original provider credential remains in memory
+and is scoped to the guest session. The server re-verifies both proofs and
+returns a new comparison rather than applying an outdated one. Sign-in alone
+never authorizes replacement.
+
+Choosing the existing account issues its registered session and leaves the
+unregistered guest subject to the ordinary inactivity rule. Choosing the guest
+keeps its stable player ID, archives the incumbent profile behind a durable
+owner fence and moves the verified provider binding. Neither path transfers
+XP, cans, items, race proofs or saved tracks between player partitions. An
+archive is not an inactivity deletion job: no automatic permanent erasure of
+previously registered accounts is enabled. Recovery of a displaced archive
+requires separately authorized operator reconciliation; there is no self-service
+restore yet. Normal account deletion for the current profile does not yet
+automatically erase historical archives; establish that policy before release.
+
+The replacement is a retriable multi-partition state machine, not a Cosmos
+cross-partition transaction. Conditional binding transitions fence incumbent
+sessions, reserve the target, then make archival and final binding activation
+retryable. The old owner has a create-only marker at the account-deletion
+fence address; archival invalidates its progress ETag and (for registered
+former guests) its active identity. Only matching committed provider bindings
+admit registered guest-derived sessions. The ordinary deletion worker does not
+process archive markers. If interrupted, the same verified provider can resume
+the durable intent; ambiguous conflicts fail closed and need reconciliation.
+Never revert a binding while another attempt may have archived its old owner.
+No change is needed for existing accounts that do not select replacement.
+
+**Release and rollback:** old APIs do not understand the new replacement
+states. Do not deploy an older API after any replacement has been committed;
+roll forward or explicitly reconcile affected bindings and archive markers.
+Validate on synthetic users and physical devices before deployment, including
+interruption, stale comparison, competing confirms, revocation and deletion
+races. No production mutation or data migration is part of this PR.
 
 ## Validation and release
 

@@ -1,54 +1,139 @@
 import { GuestLinkConflict } from '@/application/progression/deviceSession'
-import { button, element } from '@/ui/dom'
-import { createModalFrame } from '@/ui/modals/modalFrame'
+import type { AccountChoice, AccountChoiceComparison, AccountChoiceSummary } from '@/domain/progression/accountChoice'
+import { button, createUiSurface, element } from '@/ui/dom'
+import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
 
-/** Presentation only: the caller owns account linking and closes on success. */
-export function createSecureAccountModal(link: () => Promise<void>, close: () => void, switchAccount?: () => Promise<void>, recoverLink?: () => Promise<void>): HTMLElement {
+export type ChooseGuestAccount = (choice: AccountChoice, comparison: AccountChoiceComparison) => Promise<void>
+
+function preferredChoice(comparison: AccountChoiceComparison): AccountChoice {
+  return comparison.guest.xp > comparison.existing.xp ? 'guest' : 'existing'
+}
+
+function profileChoice(choice: AccountChoice, summary: AccountChoiceSummary, select: () => void): HTMLButtonElement {
+  const control = button('', `secure-account-choice-${choice}`, select, 'button button-secondary account-choice-option')
+  control.append(element('strong', 'account-choice-name', choice === 'guest' ? 'This guest' : 'Existing account'))
+  const stats = element('span', 'account-choice-stats')
+  for (const [label, value] of [['XP', summary.xp], ['Paint cans', summary.cans], ['Legendary items', summary.legendary]] as const) {
+    const row = element('span', 'account-choice-stat')
+    row.append(element('span', undefined, label), element('strong', undefined, value.toLocaleString()))
+    stats.append(row)
+  }
+  control.append(stats)
+  return control
+}
+
+function createComparison(comparison: AccountChoiceComparison) {
+  const group = createUiSurface('fieldset', 'account-choice-group', 'dense')
+  group.append(element('legend', undefined, 'Choose the profile to keep'))
+  const options = element('div', 'account-choice-options')
+  const consequence = element('p', 'modal-subtitle account-choice-consequence')
+  let selected = preferredChoice(comparison)
+  const select = (choice: AccountChoice) => {
+    selected = choice
+    guest.setAttribute('aria-pressed', String(choice === 'guest'))
+    existing.setAttribute('aria-pressed', String(choice === 'existing'))
+    consequence.textContent = choice === 'guest'
+      ? 'Your existing registered profile is retained for recovery. The profiles will not be merged.'
+      : 'This guest profile will be discarded. The profiles will not be merged.'
+  }
+  const guest = profileChoice('guest', comparison.guest, () => select('guest'))
+  const existing = profileChoice('existing', comparison.existing, () => select('existing'))
+  options.append(guest, existing)
+  group.append(options, consequence)
+  select(selected)
+  return { group, selection: () => selected, focus: () => (selected === 'guest' ? guest : existing).focus() }
+}
+
+/** Presentation only: the caller owns linking and closes on success. */
+export function createSecureAccountModal(
+  link: () => Promise<void>, close: () => void, switchAccount?: () => Promise<void>,
+  recoverLink?: () => Promise<void>, chooseAccount?: ChooseGuestAccount,
+): HTMLElement {
   const frame = createModalFrame('Secure your account', "Don't lose your data!", close, 'secure-account-modal', 'dismiss')
   frame.body.classList.add('menu-buttons')
-  frame.body.append(element('p', 'modal-subtitle', 'Your guest account may be lost if you lose this device or after 30 days of inactivity. Connect your account to keep your progress safe.'))
+  const introduction = element('p', 'modal-subtitle', 'Your guest account may be lost if you lose this device or after 30 days of inactivity. Connect your account to keep your progress safe.')
+  frame.body.append(introduction)
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
+  const comparisonArea = element('div', 'account-choice-area')
+  comparisonArea.hidden = true
+  let comparisonView: ReturnType<typeof createComparison> | undefined
+  let comparison: AccountChoiceComparison | undefined
+  let choiceAttempted = false
   const dismiss = button('Not now', 'secure-account-dismiss', close)
-  const closeButton = frame.header.querySelector<HTMLButtonElement>('.modal-close')
-  const switchControl = button('Switch to existing account', 'secure-account-switch', () => {
-    if (!switchAccount) return
-    setBusy(true)
-    status.textContent = 'Connecting…'
-    void switchAccount().catch(showError)
+  const switchControl = button('Sign in to existing account', 'secure-account-switch', () => {
+    if (switchAccount) run(switchAccount, 'Connecting…')
   }, 'button button-secondary')
-  switchControl.hidden = true
   const recovery = button('Recover a previous link', 'secure-account-recover', () => {
-    if (!recoverLink) return
-    setBusy(true)
-    status.textContent = 'Checking account…'
-    void recoverLink().catch(showError)
+    if (recoverLink) run(recoverLink, 'Checking account…')
   }, 'button button-secondary')
-  recovery.hidden = true
-  const setBusy = (busy: boolean) => {
-    connect.disabled = busy
-    dismiss.disabled = busy
-    switchControl.disabled = busy
-    recovery.disabled = busy
-    if (closeButton) closeButton.disabled = busy
+  const confirm = button('Confirm profile choice', 'secure-account-confirm', () => {
+    if (!chooseAccount || !comparison || !comparisonView) return
+    const current = comparison
+    const choice = comparisonView.selection()
+    choiceAttempted = true
+    run(() => chooseAccount(choice, current), 'Saving your choice…')
+  }, 'button button-primary')
+  const connect = button('Continue with Google', 'secure-account-link', () => run(link, 'Connecting…'), 'button button-primary')
+  switchControl.hidden = recovery.hidden = confirm.hidden = true
+
+  function setBusy(busy: boolean): void {
+    for (const control of frame.overlay.querySelectorAll<HTMLButtonElement>('button')) control.disabled = busy
+    frame.overlay.setAttribute('aria-busy', String(busy))
   }
-  const showError = (error: unknown) => {
-    if (error instanceof GuestLinkConflict && switchAccount) {
-      status.textContent = 'This Google account already has a Track Forge account. Switch to it, or choose Not now to keep playing as this guest. Progress is not merged.'
+
+  function showComparison(next: AccountChoiceComparison): void {
+    comparison = next
+    choiceAttempted = false
+    comparisonView = createComparison(next)
+    setModalTitle(frame, 'Choose your profile')
+    const subtitle = frame.header.querySelector('.modal-subtitle')
+    if (subtitle) subtitle.textContent = 'Review both profiles before confirming.'
+    introduction.hidden = true
+    comparisonArea.replaceChildren(comparisonView.group)
+    comparisonArea.hidden = false
+    connect.hidden = switchControl.hidden = recovery.hidden = true
+    confirm.hidden = false
+    confirm.textContent = 'Confirm profile choice'
+    dismiss.textContent = 'Keep playing as guest'
+    status.textContent = 'This Google account already has a Track Forge profile. Compare progress before confirming.'
+    comparisonView.focus()
+  }
+
+  function showError(error: unknown): void {
+    setBusy(false)
+    if (error instanceof GuestLinkConflict && error.comparison && chooseAccount) {
+      showComparison(error.comparison)
+      return
+    }
+    if (choiceAttempted) {
+      status.textContent = 'Could not finish this account choice. Retry or recover the previous link.'
+      recovery.hidden = !recoverLink
+      confirm.textContent = 'Retry profile choice'
+      dismiss.textContent = 'Close'
+      for (const option of comparisonArea.querySelectorAll<HTMLButtonElement>('button')) option.disabled = true
+    } else if (error instanceof GuestLinkConflict && chooseAccount) {
+      status.textContent = 'Account comparison is unavailable. Retry connecting or recover a previous link.'
+      recovery.hidden = !recoverLink
+    } else if (error instanceof GuestLinkConflict && switchAccount && !comparisonView) {
+      status.textContent = 'This Google account already has a Track Forge account. Sign in to it, or choose Not now to keep playing as this guest. Progress is not merged.'
       switchControl.hidden = false
     } else {
       status.textContent = error instanceof Error ? error.message : 'Unable to connect your account.'
-      recovery.hidden = !recoverLink
+      recovery.hidden = !recoverLink || Boolean(comparisonView)
     }
-    setBusy(false)
-    if (frame.overlay.isConnected) connect.focus({ preventScroll: true })
+    if (!frame.overlay.isConnected) return
+    if (comparisonView) confirm.focus({ preventScroll: true })
+    else connect.focus({ preventScroll: true })
   }
-  const connect = button('Continue with Google', 'secure-account-link', () => {
+
+  function run(action: () => Promise<void>, message: string): void {
     setBusy(true)
-    status.textContent = 'Connecting…'
-    void Promise.resolve().then(link).catch(showError)
-  }, 'button button-primary')
-  frame.body.append(connect, switchControl, recovery, dismiss, status)
+    status.textContent = message
+    void Promise.resolve().then(action).catch(showError)
+  }
+
+  frame.body.append(status, connect, switchControl, recovery, comparisonArea, confirm, dismiss)
   queueMicrotask(() => { if (frame.overlay.isConnected) connect.focus({ preventScroll: true }) })
   return frame.overlay
 }
