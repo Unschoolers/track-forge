@@ -39,6 +39,7 @@ import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
 import { RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
+import { offerHomePromotion, renderCampaign, reuseCampaign } from './forgePassPresenter'
 import { DialogController } from '@/ui/dialogController'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
@@ -64,7 +65,7 @@ import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
-import { isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
+import { isProgressOverlay, isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(state: AppSnapshot, car: CarId) {
   return { skin: equippedVehicleSkin(state.quests, car), paint: getCarPaint(state.quests?.ledger.paintGarage, car).equipped,
@@ -367,6 +368,7 @@ export class DomUiHost implements UiHost {
     const overlay = required ? this.renderOptionsOverlay(state, { type: 'options', returnTo: 'home', tab: 'updates' }, () => undefined, true) : this.renderOverlay(state)
     this.restoreOverlayInteraction(state, previous, overlay)
     this.mountRenderedUi(state, screen, overlay)
+    if (!overlay) offerHomePromotion(state, this.controller, this.runtime.cloudProgress, () => this.mounted && !this.updates.required)
   }
 
   private updateQuestReceipt(state: AppSnapshot, previous: AppSnapshot | undefined): void {
@@ -377,6 +379,7 @@ export class DomUiHost implements UiHost {
   }
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    if (reuseCampaign(previous, state, this.root)) return true
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
     if (this.canReuseInbox(previous, state) || this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.profileCollection.refresh(previous, state, this.runtime.cloudProgress, this.root) || this.refreshExistingGarage(previous, state)) return true
@@ -532,12 +535,10 @@ export class DomUiHost implements UiHost {
     if (state.mode === 'home') this.updates.check()
   }
 
-  private isProgressOverlay(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'career' | 'quests' | 'cup-final' | 'results' }> {
-    return overlay.type === 'career' || overlay.type === 'quests' || overlay.type === 'cup-final' || overlay.type === 'results'
-  }
-
   private renderProgressOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     switch (state.overlay.type) {
+      case 'promotion':
+      case 'forge-pass': return renderCampaign(state.overlay, this.controller, this.runtime.cloudProgress, close)
       case 'career': return this.careerPresenter.render(state, this.controller, close)
       case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
@@ -549,7 +550,7 @@ export class DomUiHost implements UiHost {
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
     if (isTrackOverlay(state.overlay)) return this.renderTrackOverlay(state, close)
-    if (this.isProgressOverlay(state.overlay)) return this.renderProgressOverlay(state, close)
+    if (isProgressOverlay(state.overlay)) return this.renderProgressOverlay(state, close)
     if (isProfileCollectionOverlay(state.overlay)) return this.profileCollection.render(state, this.controller, this.runtime.cloudProgress, close)
     switch (state.overlay.type) {
       case 'none': return undefined

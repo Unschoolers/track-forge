@@ -234,6 +234,9 @@
     width: min(100%, calc((100svh - 7.5rem) * .75));
     grid-area: 1 / 1 / -1 / 2;
   }
+  .racer-reveal[data-edition] .racer-card-rank { display: none; }
   .racer-reveal[data-edition] .modal-subtitle { align-self: end; }
   .racer-reveal[data-edition] .racer-reveal-actions { align-self: start; }
 }
+
+.racer-reveal-front > .winter-flurry { position: absolute; inset: 0; z-index: 2; pointer-events: none; }

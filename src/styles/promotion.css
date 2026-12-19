@@ -53,23 +53,4 @@
   #app .promotion-modal .modal-footer { grid-column: 2; padding-inline: .8rem; }
 }
 
-/* One short, composited flurry when a winter poster opens. */
-@media (prefers-reduced-motion: no-preference) {
-  .promotion-artwork[data-effect='snow'] { position: relative; overflow: hidden; }
-  .promotion-artwork[data-effect='snow']::after {
-    content: '';
-    position: absolute;
-    inset: -65% -15% 0;
-    pointer-events: none;
-    background:
-      radial-gradient(circle at 20% 30%, #fff 1px, transparent 2px) 0 0 / 71px 85px,
-      radial-gradient(circle at 80% 65%, #fff9 .8px, transparent 2px) 0 0 / 117px 63px;
-    animation: promotion-flurry 4s linear both;
-  }
-  [data-graphics-quality='low'] .promotion-artwork[data-effect='snow']::after { content: none; }
-}
-@keyframes promotion-flurry {
-  from { transform: translate(-5%, 0); opacity: 0; }
-  15%, 70% { opacity: .85; }
-  to { transform: translate(5%, 38%); opacity: 0; }
-}
+.promotion-artwork[data-effect='snow'] { position: relative; overflow: hidden; }

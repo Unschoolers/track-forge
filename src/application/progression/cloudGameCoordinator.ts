@@ -124,6 +124,10 @@ export class CloudGameCoordinator {
           this.dependencies.update({ ...this.state, overlay: { type: 'account-welcome' }, notice: null })
         }
         break
+      case 'open-promotion':
+      case 'open-forge-pass':
+        this.openCampaign(command)
+        break
       case 'open-quests':
         this.openQuests()
         break
@@ -190,6 +194,19 @@ export class CloudGameCoordinator {
 
   private canClaimQuests(): boolean {
     return this.state.overlay.type === 'quests' && this.economyAvailable()
+  }
+
+  private openCampaign(command: Extract<AppCommand, { type: 'open-promotion' | 'open-forge-pass' }>): void {
+    const account = this.dependencies.cloudProgress?.snapshot()
+    if (account?.accountKind !== 'registered' || this.state.mode !== 'home' || !this.economyAvailable()) return
+    const owner = account.userId
+    const current = this.state.overlay
+    if (command.type === 'open-promotion') {
+      if (current.type !== 'none' || command.owner !== owner) return
+      this.dependencies.update({ ...this.state, overlay: { type: 'promotion', owner, campaign: command.campaign } })
+    } else if (current.type === 'none' || (current.type === 'promotion' && current.owner === owner)) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'forge-pass', owner } })
+    }
   }
 
   private openQuests(): void {
@@ -275,6 +292,8 @@ export class CloudGameCoordinator {
       ...(progress.studioSkins ? { studioSkins: progress.studioSkins } : {}),
       ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: progress.monsterTruckSkin }),
+      ...(progress.sleighSkin === undefined ? {} : { sleighSkin: progress.sleighSkin }),
+      ...(progress.forgePass ? { forgePass: progress.forgePass } : {}),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
       ...(progress.avatarRewards ? { avatarRewards: progress.avatarRewards } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }
@@ -480,13 +499,20 @@ export class CloudGameCoordinator {
       readOnly: !this.economyAvailable() || this.cloudBusy || Boolean(this.cloudError),
       error: this.cloudError } : undefined
     const owner = career?.owner
-    const invalidOverlay = next.overlay.type === 'career' && next.overlay.owner !== owner
+    const invalidOverlay = next.overlay.type === 'career' ? next.overlay.owner !== owner :
+      this.invalidCampaign(next)
     const avatarOwner = this.cloudOwner()
     const { profileAvatarAccount: _oldAvatarOwner, ...withoutAvatarOwner } = next as AppSnapshot & { profileAvatarAccount?: string }
     const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}), career, ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
       careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner
         ? next.careerRedemption : undefined }
     return projected
+  }
+
+  private invalidCampaign({ overlay, quests }: AppSnapshot): boolean {
+    if (overlay.type !== 'promotion' && overlay.type !== 'forge-pass') return false
+    const account = this.dependencies.cloudProgress?.snapshot()
+    return !quests || account?.accountKind !== 'registered' || overlay.owner !== account.userId
   }
 
   private shouldRequestLifecycleFollowup(): boolean {

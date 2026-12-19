@@ -1,0 +1,209 @@
+import type { CarId } from '@/domain/carId'
+import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
+import { FORGE_LANES, FORGE_PASS, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
+import { completedQuests, periodIds, QUEST_KINDS, type QuestProgress } from '@/domain/progression/quests'
+import { reactionLabel } from '@/domain/progression/reactionLoadout'
+import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { winterCardReveal } from '@/domain/progression/winterCards'
+import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
+import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { createRaceReaction } from '@/ui/components/raceReaction'
+import { createRewardReveal } from '@/ui/components/racerReveal'
+import { createRewardProgress } from '@/ui/components/rewardRow'
+import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
+import { createUiSurface, element } from '@/ui/dom'
+import { createMenuAction } from '@/ui/menu/menuControls'
+import { showForgeWheel } from './forgePassWheel'
+import { createModalFrame, setModalTitle, type ModalFrame } from './modalFrame'
+import '@/styles/forge-pass.css'
+
+export interface ForgePassProps {
+  readonly progress: ForgeProgress | undefined
+  readonly now: number
+  readonly daily: QuestProgress
+  readonly featured: CarId | null
+  readonly spin: (spin: ForgeSpin) => Promise<PaintColor>
+  readonly close: () => void
+  readonly quests: () => void
+}
+
+type PassCard = Extract<ForgeReward, { kind: 'card' }>
+const seasonId = FORGE_PASS.id
+const vehicle = VEHICLE_SKINS[SLEIGH_SKIN_ID]
+
+function artwork(src: string) {
+  const image = element('img')
+  image.src = src
+  image.alt = ''
+  image.decoding = 'async'
+  return image
+}
+
+function overview(props: ForgePassProps, days: readonly number[]) {
+  const hero = createUiSurface('section', 'forge-hero', 'artwork')
+  const title = element('div', 'forge-headline')
+  title.append(element('span', '', `Day ${FORGE_PASS.levels} · Legendary`), element('strong', '', vehicle.label))
+  const sleigh = artwork(vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID))
+  const meter = createRewardProgress('Days complete', days.length, FORGE_PASS.levels)
+  const status = element('p')
+  const today = periodIds(props.now).daily
+  const possible = days.length + periodIds(FORGE_PASS.endsAt).daily - today - Number(days.includes(today))
+  if (days.length >= FORGE_PASS.levels) status.textContent = 'Pass complete. Equip your sleigh in the Green garage.'
+  else if (props.now >= FORGE_PASS.endsAt) status.textContent = 'Season ended. Your earned spins are still available.'
+  else if (possible < FORGE_PASS.levels) status.textContent = `You can still reach day ${possible}. The sleigh is out of reach this season.`
+  else if (days.includes(today)) status.textContent = 'Today’s set is complete. New quests arrive at midnight UTC.'
+  else status.textContent = 'Complete all daily quests to advance one day. Both tracks are free.'
+  hero.append(title, sleigh, meter, status)
+  return hero
+}
+
+interface RoadActions {
+  readonly preview: (card: PassCard, earned: boolean) => void
+  readonly wheel: (spin: ForgeSpin) => void
+  readonly available: Map<string, ForgeSpin>
+  readonly receipts: ReadonlyMap<string, PaintColor>
+  readonly ready: boolean
+}
+
+function spinCell(spin: ForgeSpin, earned: boolean, actions: RoadActions) {
+  const key = forgeSpinSourceId(spin)
+  const color = actions.receipts.get(key)
+  if (color) {
+    const result = element('span', 'forge-cell')
+    result.append(createSprayCanIcon(color), element('span', '', `+1 ${PAINT_COLORS[color].label}`))
+    return result
+  }
+  if (earned) actions.available.set(key, spin)
+  const cell = earned && actions.ready
+    ? createMenuAction('', `forge-wheel-${spin.day}-${spin.lane}`, () => actions.wheel(spin))
+    : element('span')
+  cell.classList.add('forge-cell')
+  cell.append(element('span', 'forge-wheel-icon'), element('span', '', earned && actions.ready ? 'Spin now' : '1 spin'))
+  return cell
+}
+
+function rewardCell(slot: ForgeSpin, earned: boolean, actions: RoadActions) {
+  const reward = forgeReward(slot.day, slot.lane)
+  if (!reward) return element('span', 'forge-start', earned ? 'Unlocked' : 'First activity')
+  if (reward.kind === 'spin') return spinCell(slot, earned, actions)
+  if (reward.kind === 'card') {
+    const card = createMenuAction('', `forge-card-${slot.day}`, () => actions.preview(reward, earned))
+    card.classList.add('forge-cell', 'forge-card-preview')
+    const image = artwork(winterCardArtwork(reward.car, reward.rarity))
+    image.loading = 'lazy'
+    const label = element('span', 'forge-rarity', reward.rarity)
+    label.append(element('small', '', 'Card + avatar'))
+    card.append(image, label)
+    card.setAttribute('aria-label', `View ${reward.car} ${reward.rarity} card and avatar · ${earned ? 'Earned' : 'Preview'}`)
+    return card
+  }
+  const prize = element('span', 'forge-cell')
+  if (reward.kind === 'reaction') prize.append(createRaceReaction(reward.id, true), element('span', '', reactionLabel(reward.id)))
+  else prize.append(artwork(vehicleSkinUrl(vehicle.car, SLEIGH_SKIN_ID)), element('span', '', vehicle.label))
+  return prize
+}
+
+/** Group lenses mount only while on screen, even with an entire season of unspent spins. */
+function rewardSurface(cell: HTMLElement) {
+  if (!(cell instanceof HTMLButtonElement)) return cell
+  const wrapper = createUiSurface('div', 'forge-control')
+  wrapper.append(cell)
+  return wrapper
+}
+
+function rewardRoad(progress: ForgeProgress | undefined, actions: RoadActions) {
+  const road = createUiSurface('ol', 'forge-road', 'dense')
+  road.setAttribute('aria-label', 'Rewards by completed day')
+  const count = progress?.days.length ?? 0
+  for (let day = 0; day <= FORGE_PASS.levels; day++) {
+    const row = element('li', 'forge-row')
+    const earned = Boolean(progress) && day <= count
+    row.dataset.state = earned ? 'earned' : day === count + 1 ? 'next' : 'locked'
+    const label = day ? `Day ${day}` : 'First activity'
+    row.setAttribute('aria-label', `${label} · ${earned ? 'Earned' : 'Locked'}`)
+    row.append(element('span', 'forge-level', day ? String(day) : 'Start'))
+    for (const lane of FORGE_LANES) row.append(rewardSurface(rewardCell({ day, lane, seasonId }, earned, actions)))
+    road.append(row)
+  }
+  return road
+}
+
+function controls(frame: ModalFrame, props: ForgePassProps, actions: RoadActions) {
+  const today = periodIds(props.now).daily
+  const completed = props.daily.id === today ? completedQuests(props.daily, 'daily') : 0
+  const first = actions.available.values().next().value
+  if (isForgeActive(props.now)) {
+    const label = `Quests · ${completed}/${QUEST_KINDS.length}`
+    frame.footer.append(createMenuAction(label, 'forge-quests', props.quests, first ? 'secondary' : 'primary'))
+  }
+  if (!first) return
+  if (actions.ready) frame.footer.append(createMenuAction(`Spins · ${actions.available.size}`, 'forge-wheel', () => actions.wheel(first), 'primary'))
+  else frame.footer.append(element('span', '', 'Refresh your account to spin.'))
+}
+
+export function createForgePassModal(props: ForgePassProps): HTMLElement {
+  const progress = props.progress?.seasonId === seasonId ? props.progress : undefined
+  const receipts = new Map(progress?.spins.map(spin => [forgeSpinSourceId(spin), spin.color]))
+  const available = new Map<string, ForgeSpin>()
+  let returnPoint: { scroll: number; action?: string | undefined } | undefined
+  const frame = createModalFrame(FORGE_PASS.title, '', back, 'forge-pass')
+  function back() {
+    if (returnPoint && !frame.footer.querySelector('[aria-busy=true]')) road()
+    else props.close()
+  }
+  const dates = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const subtitle = frame.header.querySelector('.modal-subtitle')
+  function view(title: string, description: string) {
+    setModalTitle(frame, title)
+    if (subtitle) subtitle.textContent = description
+    frame.footer.replaceChildren()
+  }
+  function detail(title: string, description: string) {
+    const action = frame.overlay.querySelector<HTMLElement>(':focus')?.dataset.action
+    returnPoint ??= { scroll: frame.body.scrollTop, action }
+    view(title, description)
+  }
+  function preview(card: PassCard, earned: boolean) {
+    detail(card.rarity, `${FORGE_PASS.title} · ${earned ? 'Earned' : 'Preview'}`)
+    const reveal = createRewardReveal(winterCardReveal(card.car, card.rarity, !earned), road, undefined, true,
+      { fullscreen: false, neutral: false, continueLabel: 'Back to pass' })
+    frame.body.replaceChildren(reveal)
+    reveal.querySelector('button')?.focus({ preventScroll: true })
+  }
+  function wheel(spin: ForgeSpin) {
+    if (!props.featured) return
+    detail('Paint Wheel', `Day ${spin.day} · ${spin.lane} track`)
+    showForgeWheel(frame, props.featured, spin, {
+      request: props.spin,
+      record: color => {
+        const key = forgeSpinSourceId(spin)
+        receipts.set(key, color)
+        available.delete(key)
+        return available.size
+      },
+      next: () => {
+        const next = available.values().next().value
+        if (next) wheel(next)
+        else road()
+      },
+    })
+  }
+  function road() {
+    view(FORGE_PASS.title, `Forge Pass · ${dates.format(FORGE_PASS.startsAt)} – ${dates.format(FORGE_PASS.endsAt - 1)} UTC`)
+    available.clear()
+    const actions = { preview, wheel, receipts, available, ready: props.featured !== null }
+    const labels = element('div', 'forge-row forge-labels')
+    labels.append(element('span', '', 'Day'), element('span', '', 'Free'), element('span', '', 'Founder'))
+    frame.body.replaceChildren(overview(props, progress?.days ?? []), labels, rewardRoad(progress, actions))
+    controls(frame, props, actions)
+    if (returnPoint) {
+      frame.body.scrollTop = returnPoint.scroll
+      const action = frame.overlay.querySelector<HTMLElement>(`[data-action="${returnPoint.action}"]`)
+      const target = action ?? frame.header.querySelector('button')
+      target?.focus({ preventScroll: true })
+      returnPoint = undefined
+    }
+  }
+  road()
+  return frame.overlay
+}

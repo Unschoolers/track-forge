@@ -12,6 +12,7 @@ export interface QuestStore {
 }
 
 export interface QuestSnapshot {
+  readonly forgePass?: import('@/domain/progression/forgePass').ForgeProgress
   readonly ledger: QuestLedger
   readonly error: string | null
   readonly featuredPaintCar?: CarId | null
@@ -23,6 +24,7 @@ export interface QuestSnapshot {
   readonly studioSkins?: import('@/domain/progression/vehicleOwnership').StudioSkinOwnership
   readonly vintageSkin?: import('@/domain/progression/vehicleSkins').VintageSkinState
   readonly monsterTruckSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinState
+  readonly sleighSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinState
   readonly ownedOutfits?: readonly string[]
   readonly profileAvatarId?: string | null
   readonly equippedOutfits?: import('@/domain/progression/outfits').OutfitSelection

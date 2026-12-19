@@ -1,7 +1,9 @@
+import { decodeForgeProgress, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
+import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { decodeAccountKind, type AccountKind } from './accountKind'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
-import { validStudioSkins, type StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
+import { decodeSkinOwnership, type StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
 import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
 import type { ProgressionHistory } from '@/domain/progression/progressionHistory'
@@ -21,7 +23,7 @@ import type { Friend, FriendAction } from '@/domain/progression/friends'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { isVintageSkinState, type VintageSkinState } from '@/domain/progression/vehicleSkins'
+import type { VintageSkinState } from '@/domain/progression/vehicleSkins'
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { RemoteCupCourse } from '@/domain/race/remoteCupCourse'
@@ -40,6 +42,7 @@ import { canonicalOwnedOutfits, canonicalOutfit, defaultOutfitSelections, isColl
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
+  readonly forgePass?: ForgeProgress
   readonly profileAvatarId?: string | null
   readonly driverProgress?: DriverProgressSnapshot
   readonly ledger: QuestLedger
@@ -50,6 +53,7 @@ export interface CloudProgress {
   readonly equippedOutfits: OutfitSelection
   readonly vintageSkin?: VintageSkinState
   readonly monsterTruckSkin?: VintageSkinState
+  readonly sleighSkin?: VintageSkinState
   readonly studioSkins?: StudioSkinOwnership
   readonly revision: number
   readonly legacyImported: boolean
@@ -306,6 +310,7 @@ export interface CloudProgressPort {
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }>
   downloadReceivedReplay?(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
+  spinForgeWheel?(spin: ForgeSpin): Promise<CloudAccount>
   liveEvents?(signal?: AbortSignal): Promise<readonly LiveEventProgress[]>
   claimLiveEvent?(eventId: string, signal?: AbortSignal): Promise<LiveEventClaim>
   backupTrack?(content: string): Promise<CloudTrackRevision>
@@ -368,6 +373,7 @@ export async function decodeAccountResponse(response: Response, action: string, 
   const progress = decodeProgress(value.progress)
   if (progress === undefined) throw new Error('Invalid cloud inventory response.')
   const transaction = decodeAccountTransaction(value.transaction, action, progress)
+  if (action === 'forge-pass/spin') confirmWheelReceipt(requestBody, progress?.forgePass, transaction)
   if (action === 'paint-convert') validateConversionAcknowledgement(requestBody, progress, transaction)
   return { value, userId: value.userId, accountKind, progress, transaction }
 }
@@ -385,7 +391,10 @@ function validateConversionAcknowledgement(body: unknown, progress: CloudProgres
 function decodeAccountTransaction(raw: unknown, action: string, progress: CloudProgress | null): PaintTransaction | undefined {
   if (raw === undefined && action !== 'paint-convert' && action !== 'driver-claim') return undefined
   const transaction = decodePaintTransaction(raw)
-  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : action === 'paint-convert' ? 'paint-conversion' : action === 'driver-claim' ? 'driver-level-reward' : undefined
+  const expectedType = new Map([
+    ['claim', 'quest-reward'], ['paint', 'paint-purchase'], ['paint-convert', 'paint-conversion'],
+    ['driver-claim', 'driver-level-reward'], ['forge-pass/spin', 'live-event-reward'],
+  ]).get(action)
   if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
   return transaction
 }
@@ -532,16 +541,7 @@ function validQuestLedger(ledger: Record<string, unknown>): boolean {
     (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
 }
 
-function decodeSkinOwnership(value: Record<string, unknown>): Pick<CloudProgress, 'vintageSkin' | 'monsterTruckSkin' | 'studioSkins'> | undefined {
-  const { vintageSkin, monsterTruckSkin } = value
-  if (vintageSkin !== undefined && !isVintageSkinState(vintageSkin)) return undefined
-  if (monsterTruckSkin !== undefined && !isVintageSkinState(monsterTruckSkin)) return undefined
-  const bundled = { ...(vintageSkin === undefined ? {} : { vintageSkin }), ...(monsterTruckSkin === undefined ? {} : { monsterTruckSkin }) }
-  if (value.studioSkins === undefined) return bundled
-  return validStudioSkins(value.studioSkins, bundled) ? { ...bundled, studioSkins: value.studioSkins } : undefined
-}
-
-function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar' | 'vintageSkin' | 'monsterTruckSkin' | 'studioSkins'> | undefined {
+function decodeOptionalProgressMetadata(value: Record<string, unknown>): Pick<CloudProgress, 'driverProgress' | 'featuredPaintCar' | 'vintageSkin' | 'monsterTruckSkin' | 'sleighSkin' | 'studioSkins'> | undefined {
   const ownership = decodeSkinOwnership(value)
   if (!ownership) return undefined
   const featured = value.featuredPaintCar
@@ -575,10 +575,13 @@ export function decodeProgress(value: unknown): CloudProgress | null | undefined
   const collections = decodeProfileCollections(value, ownedOutfits, value.ownedOutfits)
   if (!collections) return undefined
   const { cards, avatarRewards } = collections
+  const forgePass = decodeForgeProgress(value.forgePass)
+  if (value.forgePass !== undefined && !forgePass) return undefined
   const career = decodeOptionalProgressMetadata(value)
   if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(value.profileAvatarId === undefined ? {} : { profileAvatarId: value.profileAvatarId as string | null }),
+    ...(forgePass ? { forgePass } : {}),
     ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards: avatarRewards.filter(reward => canonicalOutfit(reward.outfitId) === reward.outfitId) } : {}),

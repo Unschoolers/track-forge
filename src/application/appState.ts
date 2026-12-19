@@ -75,6 +75,8 @@ export type AppOverlay =
   | { readonly type: 'racer-collection'; readonly returnTo: OptionsOverlay | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView } | { readonly type: 'inbox' } | { readonly type: 'none' } }
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
+  | { readonly type: 'promotion'; readonly owner: string; readonly campaign: string }
+  | { readonly type: 'forge-pass'; readonly owner: string }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | CareerOverlay
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
@@ -180,6 +182,8 @@ export type AppCommand =
   | { readonly type: 'open-inbox' }
   | { readonly type: 'open-friends' }
   | { readonly type: 'open-inbox-action'; readonly action: InboxAction }
+  | { readonly type: 'open-promotion'; readonly campaign: string; readonly owner: string }
+  | { readonly type: 'open-forge-pass' }
   | { readonly type: 'open-quests' }
   | { readonly type: 'open-career' }
   | { readonly type: 'race-mastery-challenge'; readonly trackId: TrackId }

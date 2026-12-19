@@ -1,0 +1,68 @@
+import type { AppCommand, AppOverlay, AppSnapshot } from '@/application/appState'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { FORGE_PASS, forgeSpinCount, isForgeActive, type ForgeSpin } from '@/domain/progression/forgePass'
+import { confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
+import { createForgePassModal } from '@/ui/modals/forgePassModal'
+import { createPromotionModal, shouldShowPromotion, winterPromotion } from '@/ui/modals/promotion'
+import type { UiControllerPort } from './uiHostPorts'
+
+type CampaignOverlay = Extract<AppOverlay, { type: 'promotion' | 'forge-pass' }>
+
+const campaigns = [{
+  promotion: winterPromotion,
+  eligible: (state: AppSnapshot, cloud: CloudProgressPort) =>
+    Boolean(cloud.spinForgeWheel) && state.quests?.forgePass?.days.length !== FORGE_PASS.levels,
+  action: { type: 'open-forge-pass' } satisfies AppCommand,
+}]
+
+export function showForgeShortcut(state: AppSnapshot, cloud: CloudProgressPort | undefined): boolean {
+  if (!state.quests || !cloud?.spinForgeWheel) return false
+  const pass = state.quests.forgePass
+  return isForgeActive(Date.now()) || Boolean(pass && forgeSpinCount(pass))
+}
+
+/** Let mandatory updates, account prompts and pending awards take priority over optional promotions. */
+export function offerHomePromotion(state: AppSnapshot, controller: UiControllerPort, cloud: CloudProgressPort | undefined, available: () => boolean) {
+  if (state.mode !== 'home' || state.overlay.type !== 'none' || !state.quests || state.quests.readOnly || !cloud) return
+  const account = cloud.snapshot()
+  if (account?.accountKind !== 'registered') return
+  const owner = account.userId
+  const match = campaigns.find(item => item.eligible(state, cloud) && shouldShowPromotion(item.promotion, owner, Date.now()))
+  if (!match) return
+  queueMicrotask(() => {
+    if (!available() || controller.snapshot() !== state || cloud.snapshot()?.userId !== owner) return
+    controller.dispatch({ type: 'open-promotion', campaign: match.promotion.id, owner })
+  })
+}
+
+export function reuseCampaign(previous: AppSnapshot | undefined, state: AppSnapshot, root: HTMLElement): boolean {
+  return (state.overlay.type === 'forge-pass' || state.overlay.type === 'promotion') &&
+    previous?.overlay === state.overlay && Boolean(root.querySelector('.forge-pass, .promotion-modal'))
+}
+
+async function spinWheel(cloud: CloudProgressPort, owner: string, spin: ForgeSpin) {
+  const epoch = cloud.accountEpoch?.()
+  if (!cloud.spinForgeWheel || cloud.snapshot()?.userId !== owner) throw new Error('Sign in to spin the wheel.')
+  const account = await cloud.spinForgeWheel(spin)
+  if (account.userId !== owner || cloud.snapshot()?.userId !== owner || epoch !== cloud.accountEpoch?.()) {
+    throw new Error('Account changed. Reopen the pass.')
+  }
+  return confirmWheelReceipt(spin, account.progress?.forgePass, account.transaction)
+}
+
+export function renderCampaign(overlay: CampaignOverlay, controller: UiControllerPort, cloud: CloudProgressPort | undefined, close: () => void) {
+  const now = Date.now()
+  const account = cloud?.snapshot()
+  if (!cloud || account?.userId !== overlay.owner || !account.progress) return undefined
+  if (overlay.type === 'promotion') {
+    const campaign = campaigns.find(item => item.promotion.id === overlay.campaign)
+    if (!campaign) throw new Error('Unknown Home promotion.')
+    return createPromotionModal(campaign.promotion, overlay.owner, now, close, () => controller.dispatch(campaign.action))
+  }
+  const { forgePass, ledger, featuredPaintCar } = account.progress
+  return createForgePassModal({
+    now, close, daily: ledger.daily, progress: forgePass, featured: featuredPaintCar ?? null,
+    spin: spin => spinWheel(cloud, overlay.owner, spin),
+    quests: () => controller.dispatch({ type: 'open-quests' }),
+  })
+}

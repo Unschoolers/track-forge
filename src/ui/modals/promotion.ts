@@ -5,6 +5,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import winterArtwork from '../../../art/winter-legends-2026/promo.webp'
 import '@/styles/promotion.css'
+import '@/styles/winter-flurry.css'
 
 export interface Promotion {
   readonly id: string
@@ -53,7 +54,10 @@ export function createPromotionModal(campaign: Promotion, owner: string, now: nu
   const subtitle = `${campaign.label} · ${remaining} ${remaining === 1 ? 'day' : 'days'} left`
   const frame = createModalFrame(campaign.title, subtitle, close, 'promotion-modal', 'dismiss')
   const artwork = createUiSurface('div', 'promotion-artwork', 'artwork')
-  if (campaign.effect) artwork.dataset.effect = campaign.effect
+  if (campaign.effect === 'snow') {
+    artwork.dataset.effect = campaign.effect
+    artwork.classList.add('winter-flurry')
+  }
   const portrait = element('img')
   portrait.alt = campaign.artworkAlt
   portrait.src = campaign.artwork

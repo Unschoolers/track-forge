@@ -433,6 +433,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!account.progress || account.progress.revision <= result.progress.revision) this.account = { ...account, progress: result.progress }
     return { event: result.event, transaction: result.transaction }
   }
+  spinForgeWheel(spin: import('@/domain/progression/forgePass').ForgeSpin) { return this.request('forge-pass/spin', spin) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   claimDriverLevel(level: number) { return this.request('driver-claim', { level }) }
   startCareerRace(setup: CareerRaceStart, signal?: AbortSignal) {

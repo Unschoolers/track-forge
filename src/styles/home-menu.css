@@ -332,6 +332,8 @@
   .tf-menu.home-screen {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto minmax(min-content, 1fr);
+    row-gap: .35rem;
+    padding-block: max(.4rem, env(safe-area-inset-top)) max(.4rem, env(safe-area-inset-bottom));
     column-gap: clamp(.8rem, 3vw, 2rem);
   }
   .home-screen .tf-menu-header { grid-column: 1 / -1; align-self: start; }
@@ -339,7 +341,11 @@
   .home-screen .tf-menu-actions { grid-column: 2; grid-row: 2; align-self: center; justify-self: end; }
   .home-title { font-size: clamp(1.9rem, 7vw, 3.2rem); }
   .home-screen .tf-menu-actions { gap: .4rem; }
-  .home-primary-dock .home-hero-action { min-height: 76px; }
+  .home-primary-dock .home-hero-action { min-height: 76px; padding: .35rem; grid-template-columns: minmax(0, 2rem) minmax(0, 1fr); gap: .12rem .25rem; }
+  .home-hero-title { font-size: 1.1rem; }
+  .home-hero-cup .home-hero-title { font-size: clamp(1.35rem, 3.7vw, 2rem); }
+  .home-navigation .tf-menu-action { padding: .35rem .05rem; font-size: clamp(.62rem, 1.7vw, .78rem); }
+  .home-navigation { gap: .25rem; }
   .home-play-modes .tf-menu-action, .home-navigation .tf-menu-action { min-height: 44px; }
   .home-artwork { background-position: center, center, 60% center; }
 }
@@ -496,3 +502,25 @@
 .inbox-title { font-size: 1rem; margin: .2rem 0; }
 .inbox-unread { color: #ffbc99; font-size: .72rem; margin-inline-start: .65rem; }
 .inbox-description { margin: .4rem 0 .65rem; overflow-wrap: anywhere; }
+
+.home-screen .pass-shortcut.tf-menu-action {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-start;
+  gap: .55rem;
+  min-height: 44px;
+  padding: .3rem .65rem;
+  border-radius: 1rem;
+  border-color: #ffcb7399;
+  color: #fff4dc;
+  font: 700 .86rem/1.2 var(--menu-control-font);
+  font-variant-numeric: tabular-nums;
+}
+.pass-shortcut img { width: 3.25rem; transform: rotate(-9deg); }
+.pass-shortcut strong { margin-right: auto; }
+.pass-shortcut .career-ready-badge { background: #ffd580; }
+@media (max-width: 610px) and (orientation: landscape) {
+  .home-screen .pass-shortcut.tf-menu-action { gap: .35rem; font-size: .77rem; }
+  .pass-shortcut img { width: 2.5rem; }
+  .pass-shortcut .career-ready-badge { font-size: .68rem; white-space: nowrap; }
+}

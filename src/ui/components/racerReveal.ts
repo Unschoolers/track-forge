@@ -1,3 +1,4 @@
+import '@/styles/winter-flurry.css'
 import { winterOutfitArtwork } from '@/presentation/winterArtwork'
 import type { CarId } from '@/domain/carId'
 import type { RacerCardAward } from '@/domain/progression/racerCards'
@@ -85,6 +86,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
   const back = element('div', 'racer-reveal-back', 'TRACK FORGE')
   const collected = neutral && reward.revealed
   const { front, art, caption, badge } = createCardFront(rarity, collected)
+  if (winter && rarity === 'Legendary') front.append(element('span', 'winter-flurry'))
   card.append(back, front)
   stage.append(card)
   attachRevealTilt(stage, card)
@@ -106,7 +108,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     card.dataset.revealed = 'true'
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
-    renderRewardStatus(status, reward, fullscreen, neutral)
+    renderRewardStatus(status, reward, fullscreen, neutral || Boolean(winter))
     flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : (typeof display === 'boolean' ? undefined : display.continueLabel) ?? 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip
