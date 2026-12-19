@@ -1,7 +1,7 @@
 import { FORGE_PASS } from './winterEdition.js'
 import type { CarId } from '../carId.js'
 import { isPaintColor, type PaintColor } from './paintColors.js'
-import { periodIds } from './quests.js'
+import { isRewardComplete, periodIds, type QuestProgress } from './quests.js'
 
 export type ForgeLane = 'free' | 'founder'
 export type ForgeReward =
@@ -31,6 +31,14 @@ export function forgeReward(day: number, lane: ForgeLane): ForgeReward | undefin
 
 export function isForgeActive(now: number): boolean {
   return now >= FORGE_PASS.startsAt && now < FORGE_PASS.endsAt
+}
+
+/** Use after a qualifying activity. Granting the resulting rewards remains server-only. */
+export function advanceForgeProgress(current: ForgeProgress | undefined, daily: QuestProgress, now: number): ForgeProgress | undefined {
+  if (!isForgeActive(now) || daily.id !== periodIds(now).daily) return current
+  const pass: ForgeProgress = current ?? { seasonId: FORGE_PASS.id, days: [], spins: [] }
+  if (pass.days.length >= FORGE_PASS.levels || pass.days.includes(daily.id) || !isRewardComplete(daily, 'daily', 'bonus')) return pass
+  return { ...pass, days: [...pass.days, daily.id] }
 }
 
 export function forgeSpinSourceId(spin: ForgeSpin): string {

@@ -1,6 +1,5 @@
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, paintOwner, type PaintColor } from '@/domain/progression/carPaint'
-import type { ForgeSpin } from '@/domain/progression/forgePass'
 import { paintWheelSectors, wheelRarity, type PaintWheelSector } from '@/domain/progression/paintWheel'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createUiSurface, element } from '@/ui/dom'
@@ -19,10 +18,11 @@ const TICK_ACCELERATION = 1.5
 const codes = { Common: 'C', Uncommon: 'U', Rare: 'R', 'Super rare': 'SR' } as const
 
 interface SpinActions {
-  readonly request: (spin: ForgeSpin) => Promise<PaintColor>
-  readonly record: (color: PaintColor) => number
+  readonly turn: number
+  readonly request: () => Promise<PaintColor>
+  readonly record: (color: PaintColor) => string
   readonly next: () => void
-  readonly feedback: ((emphasis: 'normal' | 'confirm') => void) | undefined
+  readonly feedback?: ((emphasis: 'normal' | 'confirm') => void) | undefined
 }
 
 function badgeAngles({ start, end }: PaintWheelSector) {
@@ -66,11 +66,11 @@ function odds(sectors: readonly PaintWheelSector[]) {
   return list
 }
 
-function roll(disc: HTMLElement, sector: PaintWheelSector, spin: ForgeSpin, feedback: SpinActions['feedback']) {
+function roll(disc: HTMLElement, sector: PaintWheelSector, turn: number, feedback: SpinActions['feedback']) {
   const from = disc.style.transform
   // Vary the stop within the confirmed tier, always centering a badge at the pointer.
   const badges = badgeAngles(sector)
-  const slot = (spin.day + Number(spin.lane === 'founder')) % badges.length
+  const slot = turn % badges.length
   const angle = TURNS * FULL_TURN - (badges[slot] ?? sector.start)
   const transform = `rotate(${angle}deg)`
   disc.style.transform = transform
@@ -99,7 +99,7 @@ function reveal(status: HTMLElement, disc: HTMLElement, color: PaintColor, { rar
   status.replaceChildren(element('strong', '', rarity), detail)
 }
 
-export function showForgeWheel(frame: ModalFrame, featured: CarId, spin: ForgeSpin, actions: SpinActions): void {
+export function showForgeWheel(frame: ModalFrame, featured: CarId, actions: SpinActions): void {
   const content = createUiSurface('section', 'forge-wheel-view', 'dense')
   const sectors = paintWheelSectors(featured)
   const { shell, disc } = wheelArt(sectors)
@@ -118,7 +118,7 @@ export function showForgeWheel(frame: ModalFrame, featured: CarId, spin: ForgeSp
     status.textContent = 'Checking your spin…'
     let color: PaintColor
     try {
-      color = await actions.request(spin)
+      color = await actions.request()
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'Could not confirm your spin. Try again.'
       action.disabled = false
@@ -126,17 +126,17 @@ export function showForgeWheel(frame: ModalFrame, featured: CarId, spin: ForgeSp
       action.textContent = 'Retry spin'
       return
     }
-    const count = actions.record(color)
+    const nextLabel = actions.record(color)
     const rarity = wheelRarity(color)
     const sector = sectors.find(slice => slice.rarity === rarity)
     if (!sector) throw new Error('Unknown paint rarity')
     action.textContent = 'Spinning…'
     status.textContent = 'Rolling for rarity…'
-    const rolling = roll(disc, sector, spin, actions.feedback)
+    const rolling = roll(disc, sector, actions.turn, actions.feedback)
     if (rolling) await rolling
     reveal(status, disc, color, sector)
     chances.querySelector(`[data-tier="${codes[rarity]}"]`)?.setAttribute('data-winner', '')
-    const next = createMenuAction(count ? `Next spin (${count})` : 'Back to pass', 'forge-next', actions.next, 'primary')
+    const next = createMenuAction(nextLabel, 'forge-next', actions.next, 'primary')
     action.replaceWith(next)
     if (next.isConnected) {
       next.focus({ preventScroll: true })

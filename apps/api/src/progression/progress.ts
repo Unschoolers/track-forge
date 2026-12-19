@@ -1,4 +1,4 @@
-import { FORGE_PASS, FORGE_LANES, forgeReward, isForgeActive, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
+import { advanceForgeProgress, FORGE_LANES, forgeReward, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
 import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { isStudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
@@ -12,7 +12,7 @@ import { CAR_IDS, isCarId, type CarId } from "../../../../src/domain/carId.js";
 import { HttpError } from "../http/http.js";
 import { canonicalOwnedOutfits, canonicalOutfit, canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../../src/domain/progression/carPaint.js";
-import { isRewardComplete, periodIds, advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
+import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
 
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
 import type { SeasonalProgress } from './seasonalProgress.js';
@@ -246,17 +246,12 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 /** Called only inside the registered account activity transaction. Daily completion,
  * including the first full set, is independent of quest reward redemptions. */
 export function advanceForgePass(current: PlayerProgress, now: number): PlayerProgress {
-  const { daily } = current.ledger
-  if (!isForgeActive(now) || daily.id !== periodIds(now).daily) return current
-  const pass: ForgeProgress = current.forgePass ?? { seasonId: FORGE_PASS.id, days: [], spins: [] }
-  const enrolled = current.forgePass ? current : { ...current, forgePass: pass }
-  if (pass.days.length >= FORGE_PASS.levels || pass.days.includes(daily.id) ||
-      !isRewardComplete(daily, 'daily', 'bonus')) return enrolled
-
-  const days = [...pass.days, daily.id]
-  let next: PlayerProgress = { ...current, forgePass: { ...pass, days } }
+  const pass = advanceForgeProgress(current.forgePass, current.ledger.daily, now)
+  if (!pass || pass === current.forgePass) return current
+  let next: PlayerProgress = { ...current, forgePass: pass }
+  if (!pass.days.length) return next
   for (const lane of FORGE_LANES) {
-    const reward = forgeReward(days.length, lane)
+    const reward = forgeReward(pass.days.length, lane)
     if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
     if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
     // Reactions derive from enrollment and earned days. Spins require their own paint receipt.

@@ -1,0 +1,160 @@
+.season-studio {
+  --frost: #ade6ff;
+  --honey: #ffda8c;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .85rem;
+  max-width: 72rem;
+  margin-inline: auto;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.admin .season-notice {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--frost);
+  font-size: .78rem;
+  font-weight: 650;
+  margin: 0;
+}
+.season-notice::before { content: ''; width: .5rem; height: .5rem; background: currentColor; border-radius: 50%; }
+.season-campaign, .season-controls, .season-stage, .season-clock, .season-game { display: grid; gap: .8rem; min-width: 0; }
+.season-poster {
+  position: relative;
+  display: grid;
+  border-radius: 1.15rem;
+  overflow: hidden;
+  background: #132d44;
+}
+.season-poster > * { grid-area: 1 / 1; }
+.season-poster img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.season-poster > div {
+  align-self: end;
+  padding: 2.75rem 1rem .85rem;
+  background: linear-gradient(transparent, #041023ed 85%);
+  text-shadow: 0 2px 4px #09101d;
+}
+.season-poster span { color: var(--honey); font-size: .74rem; font-weight: 750; }
+.admin .season-poster h2 {
+  font: italic 800 clamp(1.65rem, 7.4vw, 2.75rem)/1.08 'Track Forge Title', system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -.05em;
+  margin: .16rem 0 0;
+}
+#app .season-campaign .tf-menu-action { width: 100%; padding: .4rem .8rem; min-height: 50px; }
+.season-campaign [data-action='season-banner'] { justify-content: space-between; gap: .3rem; font-size: .88rem; }
+.season-campaign small { font-size: .71rem; color: var(--frost); text-align: right; }
+.season-shortcut .career-ready-badge { color: #251204; border-radius: 1rem; padding: .2rem .5rem; text-shadow: none; font-size: .75rem; }
+.season-modes legend { position: absolute; clip-path: inset(50%); }
+.season-modes .tf-menu-choice-row { border-bottom: 1px solid var(--color-line); }
+.season-game .tf-menu-choice-label { padding-inline: .35rem; font-size: .8rem; }
+#app .season-modes .tf-menu-choice-label {
+  border: none;
+  box-shadow: none;
+  background: none;
+  border-radius: 0;
+  padding: .45rem .2rem;
+  font-weight: 700;
+  color: var(--tf-muted);
+  font-size: .93rem;
+}
+#app .season-modes input:checked + .tf-menu-choice-label { color: var(--honey); box-shadow: inset 0 -3px var(--honey); }
+.season-row { display: flex; align-items: center; justify-content: space-between; gap: .35rem; }
+.admin .season-row h3, .admin .season-game h3 { font-size: 1.12rem; line-height: 1.25; margin: 0; }
+.season-row > span { color: var(--frost); font-size: .85rem; font-weight: 650; }
+.season-actions, .season-scenarios { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: .55rem; }
+#app .season-stage .tf-menu-action { padding-inline: .55rem; font-size: .89rem; min-height: 44px; }
+.season-clock .reward-progress-row { grid-template-columns: auto minmax(2rem, 1fr) auto; }
+.season-clock .reward-progress-label { grid-column: auto; font-size: .82rem; color: var(--tf-muted); }
+.season-clock .reward-progress-count { color: var(--honey); }
+.season-scenarios select {
+  font: inherit;
+  font-size: .9rem;
+  border: 1px solid var(--color-line);
+  border-radius: .85rem;
+  background: var(--color-panel);
+  color: var(--tf-ink);
+  padding-inline: .5rem;
+  min-width: 0;
+}
+.admin .season-hint { margin: 0; color: var(--tf-muted); font-size: .84rem; line-height: 1.45; }
+.season-tasks { margin-top: .4rem; display: grid; gap: .35rem; }
+.season-tasks .season-row { margin-bottom: .35rem; }
+#app .season-tasks button[data-done] { justify-content: space-between; text-align: left; gap: .4rem; font-weight: 500; }
+.season-tasks button span { color: var(--frost); font-size: .78rem; font-weight: 650; }
+.season-tasks button[data-done='true'] { opacity: .85; }
+.season-tasks button[data-done='true'] span { color: #88e6be; }
+.season-game-heading { display: grid; grid-template-columns: 28% minmax(0, 1fr); gap: 1rem; align-items: center; }
+.season-game .forge-wheel-icon { width: 100%; max-width: 9rem; background-color: #473261; }
+.admin .season-game h3 { margin-bottom: .35rem; }
+.season-game .tf-menu-choice { flex: 1 0 5rem; }
+.season-gallery { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 45%), 1fr)); }
+#app .season-gallery button[data-reward] {
+  display: grid;
+  justify-content: stretch;
+  align-content: start;
+  gap: .3rem;
+  font-size: .74rem;
+  padding: .6rem .4rem;
+  line-height: 1.25;
+  text-align: center;
+}
+.season-prize { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1.15; }
+.season-prize > img { width: 100%; height: 100%; position: absolute; object-fit: contain; }
+.season-prize .racer-portrait { position: absolute; bottom: .2rem; right: .25rem; width: 2.75rem; height: 2.75rem; }
+.season-prize .race-reaction { font-size: 4.6rem; animation-iteration-count: 2; }
+.season-gallery button > span:not(.season-prize) { font-weight: 500; text-transform: capitalize; color: var(--tf-muted); }
+.season-gallery small { color: var(--tf-muted); font-size: .72rem; }
+.season-gallery [data-earned='true'] small { color: #8bf1c4; }
+.season-preview {
+  position: fixed;
+  inset: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  color: var(--color-text);
+  background: transparent;
+  overflow: hidden;
+}
+.season-preview::backdrop { background: #070e1a; }
+.season-preview *, .season-preview *::before, .season-preview *::after { box-sizing: border-box; }
+.season-preview [hidden] { display: none; }
+.season-preview .modal-title { margin: 0; }
+.season-preview .modal-close { font-size: 1.35rem; }
+.season-preview .button { padding: .65rem 1rem; }
+.season-preview button { font-family: inherit; }
+.season-inspect .modal-body { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; gap: .65rem; text-align: center; }
+.season-inspect :is(.racer-reveal, .racer-reveal-stage) { min-width: 0; max-width: 100%; }
+.season-inspect .racer-portrait { width: 6rem; height: 6rem; }
+.season-feature-art { display: grid; place-items: center; width: 100%; }
+.season-feature-art .race-reaction { font-size: min(40vw, 40vh, 10rem); animation-iteration-count: 4; }
+.season-feature-art img { width: min(86%, 22rem); transform: rotate(-8deg); }
+@media (min-width: 1060px), (min-width: 640px) and (max-width: 759px) {
+  .season-studio { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 1.6rem; }
+  .season-campaign { position: sticky; top: 0; }
+}
+@media (max-width: 459px) {
+  .season-studio, .season-campaign, .season-clock { gap: .55rem; }
+  .season-campaign { grid-template-columns: auto minmax(0, 1fr); }
+  .season-poster { grid-column: 1 / -1; }
+  #app .season-campaign .tf-menu-action { padding: .25rem .45rem; font-size: .79rem; }
+  .season-campaign [data-action='season-banner'] { flex-direction: column; justify-content: center; }
+  .season-campaign small { font-size: .65rem; }
+  .season-campaign .pass-shortcut { flex-wrap: wrap; row-gap: 0; justify-content: center; }
+  .season-campaign .pass-shortcut img { width: 2rem; }
+  .season-campaign .pass-shortcut strong { margin: 0; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .season-campaign { position: static; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .season-poster { grid-row: span 2; }
+  .season-poster > div { padding: 1rem .5rem .5rem; }
+  .admin .season-poster h2 { font-size: 1.2rem; }
+  .season-inspect .modal-body:has(.racer-portrait) { grid-template-columns: 2fr 1fr; }
+}

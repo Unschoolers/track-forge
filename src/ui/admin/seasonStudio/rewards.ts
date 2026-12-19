@@ -1,0 +1,72 @@
+import { FORGE_LANES, FORGE_PASS, forgeReward, type ForgeProgress, type ForgeReward } from '@/domain/progression/forgePass'
+import { reactionLabel } from '@/domain/progression/reactionLoadout'
+import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { WINTER_DRIVER_LABEL, winterCardReveal } from '@/domain/progression/winterCards'
+import { vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
+import { winterCardArtwork } from '@/presentation/winterArtwork'
+import { createRaceReaction } from '@/ui/components/raceReaction'
+import { createRacerPortrait } from '@/ui/components/racerPortrait'
+import { createRewardReveal } from '@/ui/components/racerReveal'
+import { createUiSurface, element } from '@/ui/dom'
+import { createMenuAction } from '@/ui/menu/menuControls'
+import { createModalFrame } from '@/ui/modals/modalFrame'
+import type { SeasonPreviews } from './previews'
+
+type Collectible = Exclude<ForgeReward, { kind: 'spin' }>
+const slots = Array.from({ length: FORGE_PASS.levels + 1 }, (_, day) =>
+  FORGE_LANES.map(lane => ({ day, lane, reward: forgeReward(day, lane) }))).flat()
+const sleigh = VEHICLE_SKINS[SLEIGH_SKIN_ID]
+
+function name(reward: Collectible) {
+  if (reward.kind === 'reaction') return reactionLabel(reward.id)
+  if (reward.kind === 'sleigh') return sleigh.label
+  return `${reward.rarity} · ${WINTER_DRIVER_LABEL[reward.car]}`
+}
+
+function art(reward: Collectible) {
+  if (reward.kind === 'reaction') return createRaceReaction(reward.id, true)
+  const image = element('img')
+  image.alt = ''
+  image.loading = 'lazy'
+  image.src = reward.kind === 'sleigh' ? vehicleSkinUrl(sleigh.car, SLEIGH_SKIN_ID) : winterCardArtwork(reward.car, reward.rarity)
+  return image
+}
+
+function portrait(reward: Extract<Collectible, { kind: 'card' }>) {
+  return createRacerPortrait(name(reward), { car: reward.car, rarity: reward.rarity, edition: FORGE_PASS.id })
+}
+
+function inspect(reward: Collectible, detail: string, previews: SeasonPreviews) {
+  const frame = createModalFrame(name(reward), detail, previews.close, 'season-inspect')
+  if (reward.kind === 'card') {
+    const reveal = createRewardReveal(winterCardReveal(reward.car, reward.rarity, true), previews.close,
+      undefined, true, { fullscreen: false, neutral: false, continueLabel: 'Back to rewards' })
+    frame.body.append(reveal, portrait(reward))
+  } else {
+    const stage = createUiSurface('div', 'season-feature-art', 'artwork')
+    stage.append(art(reward))
+    frame.body.append(stage)
+    if (reward.kind === 'sleigh') frame.body.append(element('p', '', 'Legendary · Green car'))
+  }
+  previews.show(frame.overlay)
+}
+
+export function rewardGallery(progress: ForgeProgress | undefined, previews: SeasonPreviews) {
+  const grid = createUiSurface('section', 'season-gallery', 'dense')
+  grid.setAttribute('aria-label', 'Collectible rewards')
+  for (const { day, lane, reward } of slots) {
+    if (!reward || reward.kind === 'spin') continue
+    const earned = Boolean(progress && day <= progress.days.length)
+    const when = day ? `Day ${day} · ${lane}` : 'First activity'
+    const state = earned ? 'Unlocked' : 'Locked'
+    const tile = createMenuAction('', `season-reward-${day}-${lane}`, () => inspect(reward, `${when} · ${state}`, previews))
+    tile.dataset.earned = String(earned)
+    tile.dataset.reward = reward.kind
+    const visual = element('span', 'season-prize')
+    visual.append(art(reward))
+    if (reward.kind === 'card') visual.append(portrait(reward))
+    tile.append(visual, element('strong', '', name(reward)), element('span', '', when), element('small', '', state))
+    grid.append(tile)
+  }
+  return grid
+}

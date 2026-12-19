@@ -27,6 +27,7 @@ import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { restoreRememberedAdminSession } from './adminSessionRestore'
 import { createContentStudioPanel, type ContentStudioPanelElement } from './contentStudio/studioPanel'
+import { createSeasonStudio } from './seasonStudio/panel'
 import { createLiveOverview } from './liveOverview'
 import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -80,6 +81,7 @@ const destinations = [
   { id: 'market', label: 'Marketplace', action: 'admin-market' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
   { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
+  { id: 'seasons', label: 'Season Studio', action: 'admin-season-studio' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
 ] as const
@@ -173,6 +175,7 @@ function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let contentStudioPanel: ContentStudioPanelElement | undefined
+let seasonStudio: ReturnType<typeof createSeasonStudio> | undefined
 let overviewPanel: HTMLElement | undefined
 let overviewLoadedAt = 0
 let busy = false
@@ -196,7 +199,7 @@ function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
   signout.disabled = authBusy
-  refresh.hidden = tab === 'players' || tab === 'races'
+  refresh.hidden = tab === 'players' || tab === 'races' || tab === 'seasons'
   layout.actions.hidden = !authenticated
   toolbar.hidden = !authenticated || tab !== 'moderation'
   heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
@@ -221,6 +224,7 @@ function activePanel(): HTMLElement | undefined {
   if (tab === 'overview') return overviewView()
   if (tab === 'cups') return cupPanel?.element
   if (tab === 'announcements') return announcementPanel?.element
+  if (tab === 'seasons') { seasonStudio ??= createSeasonStudio(); return seasonStudio.element }
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }
   return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
 }
@@ -253,6 +257,15 @@ function clearOwnerViews() {
   places.reset()
   recent.clear()
   navigation.element.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+  announcementPanel = undefined
+  cupPanel = undefined
+  contentStudioPanel?.dispose()
+  contentStudioPanel = undefined
+  marketPanel = undefined
+  panelCache.clear()
+  decisionFeedback.clear()
+  seasonStudio?.dispose()
+  seasonStudio = undefined
   playersPanel = undefined
   raceLookup = undefined
   incidentFilters = {}
@@ -267,13 +280,6 @@ function resetDashboard(message: string): void {
   authenticated = false
   queue = undefined
   clearOwnerViews()
-  announcementPanel = undefined
-  cupPanel = undefined
-  contentStudioPanel?.dispose()
-  contentStudioPanel = undefined
-  marketPanel = undefined
-  panelCache.clear()
-  decisionFeedback.clear()
   tab = 'overview'
   overviewPanel = undefined
   busy = false
@@ -375,6 +381,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   if (authBusy || !authenticated) return
   if (next === tab) { places.stop(); layout.content.scrollTop = 0; return }
   if (tab === 'content') contentStudioPanel?.suspend()
+  if (tab === 'seasons') seasonStudio?.suspend()
   places.leave(tab)
   outcome.replaceChildren()
   account.open = false
@@ -401,7 +408,7 @@ async function switchTab(next: typeof tab): Promise<void> {
 }
 function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
-  if (!authenticated || authBusy || tab === 'races') return Promise.resolve()
+  if (!authenticated || authBusy || tab === 'races' || tab === 'seasons') return Promise.resolve()
   if (isTool(tab)) {
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
@@ -528,13 +535,6 @@ async function startDashboard(): Promise<void> {
   busy = false
   queue = undefined
   clearOwnerViews()
-  announcementPanel = undefined
-  cupPanel = undefined
-  contentStudioPanel?.dispose()
-  contentStudioPanel = undefined
-  marketPanel = undefined
-  panelCache.clear()
-  decisionFeedback.clear()
   tab = 'overview'
   overviewPanel = undefined
   authBusy = false

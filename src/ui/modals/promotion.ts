@@ -35,8 +35,9 @@ export function shouldShowPromotion(campaign: Promotion, owner: string, now: num
   return promotionHistory(campaign.id, owner, periodIds(now).daily).eligible
 }
 
-function promotionPreference(campaign: Promotion, owner: string, today: number): HTMLElement {
-  const history = promotionHistory(campaign.id, owner, today)
+type PromotionPreference = ReturnType<typeof promotionHistory>
+
+function promotionPreference(history: PromotionPreference): HTMLElement {
   if (history.eligible) history.save(false)
   const label = element('label', 'promotion-preference')
   const control = element('input')
@@ -48,8 +49,11 @@ function promotionPreference(campaign: Promotion, owner: string, today: number):
   return label
 }
 
-export function createPromotionModal(campaign: Promotion, owner: string, now: number, close: () => void, open: () => void): HTMLElement {
+export function createPromotionModal(campaign: Promotion, ownerOrPreference: string | PromotionPreference, now: number, close: () => void, open: () => void): HTMLElement {
   const today = periodIds(now).daily
+  const preference = typeof ownerOrPreference === 'string'
+    ? promotionHistory(campaign.id, ownerOrPreference, today)
+    : ownerOrPreference
   const remaining = periodIds(campaign.endsAt - 1).daily - today + 1
   const subtitle = `${campaign.label} · ${remaining} ${remaining === 1 ? 'day' : 'days'} left`
   const frame = createModalFrame(campaign.title, subtitle, close, 'promotion-modal', 'dismiss')
@@ -65,7 +69,7 @@ export function createPromotionModal(campaign: Promotion, owner: string, now: nu
   frame.body.append(artwork, element('p', 'promotion-copy', campaign.description))
   frame.footer.append(
     button(campaign.actionLabel, 'open-promotion', open, 'button button-primary'),
-    promotionPreference(campaign, owner, today),
+    promotionPreference(preference),
   )
   return frame.overlay
 }

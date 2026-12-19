@@ -22,6 +22,7 @@ export interface ForgePassProps {
   readonly now: number
   readonly daily: QuestProgress
   readonly featured: CarId | null
+  readonly initialView?: 'pass' | 'wheel'
   readonly spin: (spin: ForgeSpin) => Promise<PaintColor>
   readonly feedback?: (emphasis: 'normal' | 'confirm') => void
   readonly close: () => void
@@ -174,14 +175,15 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
   function wheel(spin: ForgeSpin) {
     if (!props.featured) return
     detail('Paint Wheel', `Day ${spin.day} · ${spin.lane} track`)
-    showForgeWheel(frame, props.featured, spin, {
-      request: props.spin,
+    showForgeWheel(frame, props.featured, {
+      turn: spin.day + Number(spin.lane === 'founder'),
+      request: () => props.spin(spin),
       feedback: props.feedback,
       record: color => {
         const key = forgeSpinSourceId(spin)
         receipts.set(key, color)
         available.delete(key)
-        return available.size
+        return available.size ? `Next spin (${available.size})` : 'Back to pass'
       },
       next: () => {
         const next = available.values().next().value
@@ -207,5 +209,7 @@ export function createForgePassModal(props: ForgePassProps): HTMLElement {
     }
   }
   road()
+  const requested = props.initialView === 'wheel' && available.values().next().value
+  if (requested) wheel(requested)
   return frame.overlay
 }
