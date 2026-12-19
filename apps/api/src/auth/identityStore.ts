@@ -63,3 +63,25 @@ export async function replaceGuestIdentity(config: ApiConfig, row: GuestIdentity
     throw error
   }
 }
+
+/** Resolve only a verified Google subject. A present binding must be complete and
+ * agree with the durable guest record; incomplete reservations fail closed. */
+export async function resolveGooglePlayerId(config: ApiConfig, subject: string): Promise<string> {
+  if (!/^[0-9]{1,128}$/.test(subject)) throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid Google identity.')
+  try {
+    const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players')
+      .item('google-identity', subject).read<{ id: string; userId: string; playerId: string; state: string }>())
+    if (!resource) return subject
+    if (resource.id !== 'google-identity' || resource.userId !== subject ||
+        resource.state !== 'bound' || !/^guest_[a-f0-9]{32}$/.test(resource.playerId)) {
+      throw new Error('Invalid or incomplete Google identity binding.')
+    }
+    if (await resolveAccountKind(config, resource.playerId) !== 'registered') {
+      throw new Error('Google identity binding is not registered.')
+    }
+    return resource.playerId
+  } catch (error) {
+    if (isNotFoundError(error)) return subject
+    throw error
+  }
+}
