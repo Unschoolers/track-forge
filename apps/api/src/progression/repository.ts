@@ -506,6 +506,16 @@ async function ensureReward(config: ApiConfig, userId: string, spec: RewardSpec,
   if (existing) return existing;
   const row: RewardEntitlement = { id, userId, kind: 'reward-entitlement', schemaVersion: 1,
     spec, recordedAt: now, status: 'pending', attempts: 0, lastAttemptAt: 0, ttl: -1 };
+  const fence = await guestActivityFence(config, userId);
+  if (fence.length) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const guard = attempt === 0 ? fence : await guestActivityFence(config, userId);
+      if (await writePlayerOwnerBatch(config, userId, [...guard, { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(row)) }])) return row;
+      const winner = await readReward(config, userId, id);
+      if (winner) return winner;
+    }
+    throw new HttpError(HTTP_STATUS.conflict, 'Reward entitlement changed; retry.');
+  }
   try { await container(config).items.create(row); }
   catch (error) { if (!isConflictError(error)) throw error; }
   const saved = await readReward(config, userId, id);
@@ -585,20 +595,29 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
   }
   await settleRewardProjection(config, row, now, grantedAt);
 }
+/** Conditional projection updates share the identity transaction for guests;
+ * background processing must never advance the activity timestamp. */
+async function replaceRewardProjection(config: ApiConfig, latest: RewardEntitlement, document: RewardEntitlement): Promise<boolean> {
+  const etag = requireRewardEtag(latest._etag);
+  const fence = await guestActivityFence(config, latest.userId);
+  if (fence.length) return writePlayerOwnerBatch(config, latest.userId, [...fence,
+    { operationType: 'Replace', id: latest.id, ifMatch: etag, resourceBody: JSON.parse(JSON.stringify(document)) }]);
+  try {
+    await container(config).item(latest.id, latest.userId).replace(document,
+      { accessCondition: { type: 'IfMatch', condition: etag } });
+    return true;
+  } catch (error) { if (isPreconditionFailedError(error)) return false; throw error; }
+}
+
 async function settleRewardProjection(config: ApiConfig, row: RewardEntitlement, now: number, grantedAt: number): Promise<void> {
   // The authoritative receipt and inventory were committed atomically.
-  // A separate, retryable status projection cannot duplicate delivery.
   for (let attempt = 0; attempt < 5; attempt++) {
     const latest = await readReward(config, row.userId, row.id);
     if (!latest) throw new Error('Reward entitlement disappeared.');
     if (latest.status === 'granted') return;
     const { _etag, lastFailure: _lastFailure, ...document } = latest;
-    try {
-      await container(config).item(row.id, row.userId).replace({ ...document, status: 'granted', grantedAt: Math.max(grantedAt, latest.recordedAt),
-        attempts: (latest.attempts ?? 0) + 1, lastAttemptAt: now },
-        { accessCondition: { type: 'IfMatch', condition: requireRewardEtag(_etag) } });
-      return;
-    } catch (error) { if (!isPreconditionFailedError(error)) throw error; }
+    if (await replaceRewardProjection(config, latest, { ...document, status: 'granted',
+      grantedAt: Math.max(grantedAt, latest.recordedAt), attempts: (latest.attempts ?? 0) + 1, lastAttemptAt: now })) return;
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Reward status changed; retry.');
 }
@@ -608,12 +627,8 @@ async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, no
     if (!latest) throw new Error('Reward entitlement disappeared.');
     if (latest.status === 'granted') return;
     const { _etag, ...document } = latest;
-    try {
-      await container(config).item(row.id, row.userId).replace({ ...document, attempts: (latest.attempts ?? 0) + 1,
-        lastAttemptAt: now, lastFailure: error instanceof HttpError && error.status === 409 ? 'conflict' : 'unavailable' },
-        { accessCondition: { type: 'IfMatch', condition: requireRewardEtag(_etag) } });
-      return;
-    } catch (cause) { if (!isPreconditionFailedError(cause)) throw cause; }
+    if (await replaceRewardProjection(config, latest, { ...document, attempts: (latest.attempts ?? 0) + 1,
+      lastAttemptAt: now, lastFailure: error instanceof HttpError && error.status === 409 ? 'conflict' : 'unavailable' })) return;
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Reward failure status changed; retry.');
 }
