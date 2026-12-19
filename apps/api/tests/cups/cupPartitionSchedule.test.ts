@@ -53,7 +53,7 @@ const safety = vi.hoisted(() => ({ report: vi.fn(), setBlock: vi.fn(), blocked: 
 vi.mock('../../src/cups/publishedSkin.js', () => ({ checkPublishedPrize: vi.fn() }))
 vi.mock('../../src/admin/racerStore.js', () => ({ requirePublishedRacer: vi.fn(async () => ({})), releaseRacer: vi.fn(async () => {}) }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
-vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn(async () => '222') }))
+vi.mock('../../src/auth/auth.js', () => (() => { const gameUser = vi.fn(async () => '222'); return { gameUser, registeredGameUser: gameUser } })())
 vi.mock('../../src/infrastructure/config.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/infrastructure/config.js')>(),
   getConfig: () => config,
@@ -749,3 +749,4 @@ it('checks publication before replacing a scheduled prize and preserves the exac
   expect(checkPublishedPrize).toHaveBeenCalledWith(reward)
   await expect(readCupManifest(config, week)).resolves.toMatchObject({ revision: manifest.revision, rewardOverride: reward })
 })
+

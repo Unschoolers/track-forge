@@ -3,7 +3,7 @@ import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { inboxId } from '../../../../src/domain/progression/inbox.js'
-import { gameUser } from '../auth/auth.js'
+import { registeredGameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { claimInboxGift, listInbox, markInboxRead } from './inboxStore.js'
@@ -27,7 +27,7 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
     if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Inbox unavailable.' }, origin)
     const config = getConfig()
-    const owner = await gameUser(request, config.googleClientId)
+    const owner = await registeredGameUser(request, config.googleClientId)
     const now = Date.now()
     if (request.method === 'GET') {
       const { before, unreadOnly, versionTwo, challenges, friends } = decodeInboxReadQuery(request.query)
@@ -54,3 +54,4 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
 }
 
 registerHttp('trackForgeInbox', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/inbox', handler: inboxHandler })
+

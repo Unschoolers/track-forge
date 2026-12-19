@@ -3,7 +3,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { HttpError } from '../../src/http/http.js'
 import { marketplaceHandler } from '../../src/marketplace/trackMarketplaceRoutes.js'
 import { getConfig } from '../../src/infrastructure/config.js'
-import { gameUser } from '../../src/auth/auth.js'
+import { gameUser, registeredGameUser } from '../../src/auth/auth.js'
 import { cosmosTrackMarketplace } from '../../src/marketplace/trackMarketplace.js'
 import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import { cosmosPublicContentSafety } from '../../src/moderation/publicContentSafety.js'
@@ -15,7 +15,7 @@ vi.mock('../../src/moderation/publicContentSafety.js', async importOriginal => {
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
-vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('../../src/auth/auth.js', () => { const gameUser = vi.fn(); return { gameUser, registeredGameUser: vi.fn((...args: unknown[]) => gameUser(...args)) } })
 vi.mock('../../src/marketplace/trackMarketplace.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../../src/marketplace/trackMarketplace.js')>()
   return { ...actual, cosmosTrackMarketplace: vi.fn() }
@@ -158,4 +158,13 @@ it('reserves a moderation decision before attempting a takedown, and releases it
   expect(hide).toHaveBeenCalledWith(trackId, revision)
   expect(row.requestedReview).toBeUndefined()
   expect(row.review).toBe('pending')
+})
+
+
+it('rejects guest publishing before marketplace storage', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(registeredGameUser).mockRejectedValueOnce(new HttpError(403, 'Secure your account.'))
+  expect((await marketplaceHandler('publish')(request('POST', '{}'), context)).status).toBe(403)
+  expect(cosmosTrackMarketplace).not.toHaveBeenCalled()
 })

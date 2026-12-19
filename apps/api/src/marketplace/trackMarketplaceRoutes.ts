@@ -2,7 +2,7 @@ import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { backendExceptionDetails, backendExceptionRecord, logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { gameUser } from '../auth/auth.js'
+import { gameUser, registeredGameUser } from '../auth/auth.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
@@ -29,7 +29,7 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
       if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
       const config = getConfig()
-      const userId = await gameUser(request, config.googleClientId)
+      const userId = await (action === 'list' || action === 'download' ? gameUser : registeredGameUser)(request, config.googleClientId)
       const safety = cosmosPublicContentSafety(config)
       const marketplace = new TrackMarketplace(cosmosTrackMarketplace(config), undefined, safety)
       return await dispatchMarketplaceAction(action, request, { origin, config, userId, safety, marketplace })
@@ -277,3 +277,4 @@ async function applyReviewDecision(config: ApiConfig, safety: MarketplaceSafety,
     await hideReportedCupContent(config, report)
   if (action === 'creator-suspended') await safety.suspend(report.creatorKey)
 }
+
