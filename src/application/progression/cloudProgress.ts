@@ -104,10 +104,7 @@ export class CloudProgressClient implements CloudProgressPort {
       if (account?.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
       const linked = await linkGuest(account.userId, token)
       if (generation !== this.generation) throw new Error('Sign-in changed.')
-      this.token = linked
-      const result = await this.readAccount()
-      if (generation !== this.generation || result.userId !== account.userId || result.accountKind !== 'registered') throw new Error('Cloud account changed.')
-      return result
+      return this.connectSelectedAccount(linked, account.userId)
     })
     if (chooseGuest) this.chooseGuestAccount = (choice, comparison) => this.runGuestOperation(async () => {
       const account = this.account
@@ -119,15 +116,7 @@ export class CloudProgressClient implements CloudProgressPort {
       const selected = decoded[choice].userId
       const credential = await chooseGuest(account.userId, token, choice, decoded)
       if (generation !== this.generation) throw new Error('Sign-in changed.')
-      // The native session is durable once the server confirms the choice.
-      if (this.remembered && !this.remembered.write(selected)) {
-        this.advanceGeneration(true)
-        this.account = undefined
-        this.token = undefined
-        this.userId = undefined
-        throw new Error('Could not remember this account on the device.')
-      }
-      return this.connect(() => Promise.resolve(credential), selected, undefined, 'registered')
+      return this.connectSelectedAccount(credential, selected)
     })
     if (recoverLinkedGuest) this.recoverLinkedGuest = () => this.runGuestOperation(async () => {
       const owner = this.remembered?.read()
@@ -151,6 +140,26 @@ export class CloudProgressClient implements CloudProgressPort {
   readonly linkGuest?: () => Promise<CloudAccount>
   readonly chooseGuestAccount?: (choice: AccountChoice, comparison: AccountChoiceComparison) => Promise<CloudAccount>
 
+  private async connectSelectedAccount(credential: string, owner: string): Promise<CloudAccount> {
+    // The native session is durable once the server confirms the link or choice.
+    if (this.remembered && !this.remembered.write(owner)) {
+      this.advanceGeneration(true)
+      this.account = undefined
+      this.token = undefined
+      this.userId = undefined
+      this.pendingRemembered = { owner, credential }
+      throw new Error('Could not remember this account on the device. Reconnect to retry.')
+    }
+    return this.connect(() => Promise.resolve(credential), owner, undefined, 'registered')
+  }
+  private pendingRemembered: { owner: string; credential: string } | undefined
+  private async retryRememberedAccount(): Promise<CloudAccount> {
+    const pending = this.pendingRemembered
+    if (!pending || !this.remembered?.write(pending.owner)) throw new Error('Could not remember this account on the device.')
+    this.pendingRemembered = undefined
+    return this.connect(() => Promise.resolve(pending.credential), pending.owner, undefined, 'registered')
+  }
+
   private async runGuestOperation<T>(operation: () => Promise<T>): Promise<T> {
     if (this.guestOperation || this.credentialRequest !== undefined || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
     this.guestOperation = true
@@ -164,6 +173,7 @@ export class CloudProgressClient implements CloudProgressPort {
     return ++this.generation
   }
   async signIn(): Promise<CloudAccount> {
+    if (this.pendingRemembered) return this.retryRememberedAccount()
     if (this.credentialRequest || this.guestOperation) throw new Error('A sign-in request is already in progress.')
     this.automaticRestoreBlocked = undefined
     if (this.account?.accountKind === 'guest') {
@@ -181,7 +191,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   requiresReconnect(): boolean {
-    return Boolean(this.remembered?.read() && (!this.account || !this.token || this.needsCredentialRenewal()))
+    return Boolean(this.pendingRemembered || (this.remembered?.read() && (!this.account || !this.token || this.needsCredentialRenewal())))
   }
 
   /** Reuse an in-memory credential only for retrying a failed read of the same remembered account. */
@@ -193,6 +203,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   /** Explicit user gesture; verify the same remembered account and preserve backup consent. */
   async reconnect(): Promise<CloudAccount> {
+    if (this.pendingRemembered) return this.retryRememberedAccount()
     const expected = this.remembered?.read()
     if (!expected) return this.signIn()
     if (this.credentialRequest || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
@@ -250,12 +261,13 @@ export class CloudProgressClient implements CloudProgressPort {
   rememberedUserId(): string | null { return this.remembered?.read() ?? null }
 
   canRestore(): boolean {
-    return Boolean(this.remembered?.read() && this.identity.requestAutomaticCredential)
+    return Boolean(this.pendingRemembered || (this.remembered?.read() && this.identity.requestAutomaticCredential))
   }
 
   restore(signal?: AbortSignal): Promise<CloudAccount | undefined> {
     if (signal?.aborted) return Promise.reject(signal.reason)
     if (this.restoring !== undefined) return this.restoring
+    if (this.pendingRemembered) return this.retryRememberedAccount()
     if (this.account && this.token) return Promise.resolve(this.account)
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
@@ -336,6 +348,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async signOut(): Promise<void> {
     this.advanceGeneration(true)
+    this.pendingRemembered = undefined
     this.lastAccountFailure = undefined
     this.restoring = undefined
     this.token = undefined
