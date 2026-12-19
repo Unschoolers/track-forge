@@ -50,7 +50,7 @@ export async function resolveAccountKind(config: ApiConfig, userId: string): Pro
   if (!isPlayerId(userId)) throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid account identity.')
   if (/^[0-9]{1,128}$/.test(userId)) return 'registered'
   const row = await readGuestIdentity(config, userId)
-  if (!row || row.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+  if (row?.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
   return row.kind
 }
 
@@ -104,7 +104,7 @@ export async function touchGuestActivity(config: ApiConfig, userId: string, now 
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid activity time.')
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = await readGuestIdentity(config, userId)
-    if (!current || current.kind !== 'guest' || current.state !== 'active')
+    if (current?.kind !== 'guest' || current.state !== 'active')
       throw new HttpError(HTTP_STATUS.unauthorized, 'Guest identity unavailable.')
     const { _etag, ...row } = current
     if (await replaceGuestIdentity(config, { ...row, lastActiveAt: Math.max(row.lastActiveAt, now) }, _etag)) return
