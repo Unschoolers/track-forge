@@ -30,25 +30,31 @@ export function createGuestCleanupRepository(config: ApiConfig): GuestCleanupRep
     },
     async claimAndEnqueue(candidate, cutoff) {
       if (!isInactiveGuest(candidate, cutoff)) throw new Error('Invalid guest cleanup candidate.')
-      const now = cutoff + GUEST_RETENTION_AGE_MS
-      const purgeAfter = now + DELETION_GRACE_MS
-      if (!Number.isSafeInteger(purgeAfter)) throw new Error('Invalid guest cleanup deadline.')
-      const players = cosmosContainer(config, 'players')
-      const token = await requirePartitionSession(players, 'userId', candidate.userId)
-      const progress = await progressDeletionFence(config, candidate.userId, now, token)
-      const operations: OperationInput[] = [{
-        operationType: 'Patch', id: candidate.id, ifMatch: candidate._etag,
-        resourceBody: {
-          condition: `FROM c WHERE c._etag = ${JSON.stringify(candidate._etag)} AND c.kind = "guest" AND c.state = "active" AND c.lastActiveAt <= ${cutoff}`,
-          operations: [{ op: 'set', path: '/state', value: 'purging' }],
-        },
-      }]
-      if (progress) operations.push(progress)
-      operations.push({ operationType: 'Create', resourceBody: {
-        id: deletionJobId, userId: candidate.userId, kind: guestDeletionJobKind,
-        purgeAfter, releaseAfter: null, nextAttempt: purgeAfter, failures: 0,
-      } })
-      return writePlayerOwnerBatch(config, candidate.userId, operations)
+      return claimGuestDeletion(config, candidate, cutoff, cutoff + GUEST_RETENTION_AGE_MS)
     },
   }
+}
+
+
+/** Atomically fence an active guest and schedule its coordinated erasure. */
+export async function claimGuestDeletion(config: ApiConfig, candidate: import('./guestCleanup.js').GuestCleanupCandidate, cutoff: number, now: number): Promise<boolean> {
+  if (!isInactiveGuest(candidate, cutoff) || !Number.isSafeInteger(now) || now < cutoff) throw new Error('Invalid guest deletion request.')
+  const purgeAfter = now + DELETION_GRACE_MS
+  if (!Number.isSafeInteger(purgeAfter)) throw new Error('Invalid guest cleanup deadline.')
+  const players = cosmosContainer(config, 'players')
+  const token = await requirePartitionSession(players, 'userId', candidate.userId)
+  const progress = await progressDeletionFence(config, candidate.userId, now, token)
+  const operations: OperationInput[] = [{
+    operationType: 'Patch', id: candidate.id, ifMatch: candidate._etag,
+    resourceBody: {
+      condition: `FROM c WHERE c._etag = ${JSON.stringify(candidate._etag)} AND c.kind = "guest" AND c.state = "active" AND c.lastActiveAt <= ${cutoff}`,
+      operations: [{ op: 'set', path: '/state', value: 'purging' }],
+    },
+  }]
+  if (progress) operations.push(progress)
+  operations.push({ operationType: 'Create', resourceBody: {
+    id: deletionJobId, userId: candidate.userId, kind: guestDeletionJobKind,
+    purgeAfter, releaseAfter: null, nextAttempt: purgeAfter, failures: 0,
+  } })
+  return writePlayerOwnerBatch(config, candidate.userId, operations)
 }
