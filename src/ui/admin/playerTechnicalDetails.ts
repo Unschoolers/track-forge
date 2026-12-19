@@ -87,6 +87,7 @@ function collectionRows(progress: Data): CollectionRow[] {
     { label: 'Racer cards', icon: 'cards', value: progress.racerCards, description: arraySummary(progress.racerCards, 'card') },
     { label: 'Vintage skin', icon: 'skin', value: vintage, description: skinDescription(vintage) },
     { label: 'Monster Truck skin', icon: 'skin', value: progress.monsterTruckSkin, description: skinDescription(progress.monsterTruckSkin) },
+    { label: 'Sleigh skin', icon: 'skin', value: progress.sleighSkin, description: skinDescription(progress.sleighSkin) },
     { label: 'Seasonal progress', icon: 'cups', value: progress.seasonalProgress, description: arraySummary(progress.seasonalProgress, 'event') },
   ]
 }

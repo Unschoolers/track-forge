@@ -1,5 +1,4 @@
-import type { BundledVehicleSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
-import { VEHICLE_SKINS } from '../../../../src/domain/progression/vehicleSkins.js'
+import { isGiftableVehicleSkin, type GiftableSkinId } from '../../../../src/domain/progression/vehicleSkins.js'
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { HttpError } from '../http/http.js'
@@ -10,14 +9,14 @@ import { giftId, isGiftKey, isGiftEvidenceDigest, validGiftWindow, validGiftIssu
 const REQUEST_FIELDS = 3
 export interface VehicleGiftRequest {
   readonly key: string
-  readonly skinId: BundledVehicleSkinId
+  readonly skinId: GiftableSkinId
   readonly releaseWeek: number
 }
 export interface VehicleGiftRecord extends GiftReceipt {
   readonly kind: 'vehicle-gift'
   readonly schemaVersion: 1
   readonly ttl: -1
-  readonly skinId: BundledVehicleSkinId
+  readonly skinId: GiftableSkinId
   readonly releaseWeek: number
   readonly releaseRevision: string
 }
@@ -26,20 +25,17 @@ export type StoredVehicleGift = VehicleGiftRecord & { readonly _etag: string }
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
-function isSkinId(value: unknown): value is BundledVehicleSkinId {
-  return typeof value === 'string' && Object.hasOwn(VEHICLE_SKINS, value)
-}
 export const vehicleGiftId = giftId
 export function decodeVehicleGiftRequest(value: unknown): VehicleGiftRequest {
   if (!object(value) || Object.keys(value).length !== REQUEST_FIELDS || !isGiftKey(value.key) ||
-      !isSkinId(value.skinId) || !isWeeklyCupId(value.releaseWeek))
+      !isGiftableVehicleSkin(value.skinId) || !isWeeklyCupId(value.releaseWeek))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid vehicle gift request.')
   return { key: value.key, skinId: value.skinId, releaseWeek: value.releaseWeek }
 }
 export function validateVehicleGift(row: StoredVehicleGift, userId: string, key: string): StoredVehicleGift {
   if (row.id !== vehicleGiftId(key) || row.key !== key || row.userId !== userId ||
       row.kind !== 'vehicle-gift' || row.schemaVersion !== 1 || row.ttl !== -1 || typeof row._etag !== 'string' || !row._etag ||
-      !isSkinId(row.skinId) || !isWeeklyCupId(row.releaseWeek) || !isGiftEvidenceDigest(row.releaseRevision) || !validGiftWindow(row))
+      !isGiftableVehicleSkin(row.skinId) || !isWeeklyCupId(row.releaseWeek) || !isGiftEvidenceDigest(row.releaseRevision) || !validGiftWindow(row))
     throw new Error('Invalid stored vehicle gift.')
   return row
 }

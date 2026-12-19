@@ -33,6 +33,7 @@ interface SeasonalFeatureTypes {
   'weekly-rotation': { definition: { readonly startWeek: number; readonly firstCycle: readonly CarId[]; readonly cycle: readonly CarId[] }; preview: { readonly mode: 'calendar' } }
   'paint-boost': { definition: { readonly normal: readonly [number, number, number, number]; readonly featured: readonly [number, number, number, number] }; preview: { readonly mode: 'featured-car' } }
   'seasonal-quest': { definition: SeasonalQuestDefinition; preview: { readonly mode: 'activity' } }
+  'forge-pass': { definition: { readonly id: string; readonly title: string; readonly startsAt: number; readonly endsAt: number; readonly levels: number }; preview: { readonly mode: 'read-only'; readonly title: string } }
   'live-challenge': { definition: LiveChallenge; preview: { readonly mode: 'read-only'; readonly title: string } }
 }
 export type SeasonalFeatureKind = keyof SeasonalFeatureTypes
@@ -53,6 +54,7 @@ export function visitSeasonalFeature<Result>(feature: SeasonalFeature, adapters:
     case 'weekly-rotation': return adapters['weekly-rotation'](feature)
     case 'paint-boost': return adapters['paint-boost'](feature)
     case 'seasonal-quest': return adapters['seasonal-quest'](feature)
+    case 'forge-pass': return adapters['forge-pass'](feature)
     case 'live-challenge': return adapters['live-challenge'](feature)
   }
   const unsupported: never = feature

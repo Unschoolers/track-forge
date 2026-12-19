@@ -2,7 +2,7 @@ import type { GiftIssueCommand } from '@/domain/progression/giftWire'
 import { isGiftKey, MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, type GiftCatalogPage, type GiftableReward, type GiftReleaseSource } from '@/domain/progression/gifting'
 import { isCareerReactionId } from '@/domain/progression/careerReactions'
 import { isPaintColor } from '@/domain/progression/carPaint'
-import { VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { isGiftableVehicleSkin } from '@/domain/progression/vehicleSkins'
 
 export interface GiftOption {
   readonly candidate: GiftableReward
@@ -43,10 +43,6 @@ export function createGiftCommand(option: GiftOption, key: string, quantity: num
   throw new Error('Invalid gift selection.')
 }
 
-function isVehicleSkinId(id: string): id is BundledVehicleSkinId {
-  return Object.hasOwn(VEHICLE_SKINS, id)
-}
-
 function releasedGift(
   base: { key: string; message?: string },
   kind: 'vehicle-skin' | 'racer-card' | 'avatar',
@@ -54,7 +50,7 @@ function releasedGift(
   source: GiftReleaseSource | undefined,
 ): GiftIssueCommand {
   if (source?.kind !== kind) throw new Error('Invalid gift selection.')
-  if (source.kind === 'vehicle-skin' && isVehicleSkinId(id))
+  if (source.kind === 'vehicle-skin' && isGiftableVehicleSkin(id))
     return { ...base, rewardKind: 'vehicle-skin', skinId: id, releaseWeek: source.release }
   if (source.kind === 'racer-card') return { ...base, rewardKind: 'racer-card', rewardId: id, release: source.release }
   if (source.kind === 'avatar') return { ...base, rewardKind: 'avatar', rewardId: id, release: source.release }

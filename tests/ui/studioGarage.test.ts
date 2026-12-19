@@ -123,3 +123,20 @@ it('can open previews before inventory loads and removes preview controls when t
   expect(modal.querySelector('.garage-skin-choice')?.textContent).toContain('Equip')
   expect(modal.textContent).not.toContain('Preview only')
 })
+
+it('keeps Sleigh and Truck controls distinct, restoring stock only for the equipped Green body', () => {
+  const outfit = vi.fn()
+  const snapshot = { ledger: newQuestLedger(0), error: null, monsterTruckSkin: 'owned' as const }
+  const modal = createGarageModal(undefined, 'green', { close: vi.fn(), save: vi.fn(), outfit, paint: vi.fn() }, { initialPaint: snapshot })
+  requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-paint-tab"]')).click()
+  const sleigh = () => modal.querySelector<HTMLButtonElement>('[data-action="garage-skin-green:santas-sleigh"]')
+  expect(sleigh()).toBeNull()
+  refreshGarageModal(modal, { ...snapshot, sleighSkin: 'owned' }, null)
+  expect(modal.querySelectorAll('.garage-skin-choice')).toHaveLength(2)
+  requireFixture(sleigh()).click()
+  expect(outfit).toHaveBeenLastCalledWith('green', 'green:santas-sleigh')
+  refreshGarageModal(modal, { ...snapshot, sleighSkin: 'equipped' }, null)
+  expect(requireFixture(sleigh()).getAttribute('aria-pressed')).toBe('true')
+  requireFixture(sleigh()).click()
+  expect(outfit).toHaveBeenLastCalledWith('green', 'green:stock-vehicle')
+})

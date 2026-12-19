@@ -46,7 +46,7 @@ describe('technical player details', () => {
   it('presents meaningful mastery metrics and distinguishes empty and unavailable collections', () => {
     const panel = playerTechnicalDetails({ driverProgress: { totalXp: 1250, mastery: {
       'v3:0123456789abcdef': { winningCars: ['red'], hardWin: true, cleanFinish: false, beatPersonalGhost: false },
-    } }, paintGarage: { red: { owned: ['blue', 'red'], equipped: 'blue' } }, ownedOutfits: [], vintageSkin: null, monsterTruckSkin: 'equipped' })
+    } }, paintGarage: { red: { owned: ['blue', 'red'], equipped: 'blue' } }, ownedOutfits: [], vintageSkin: null, monsterTruckSkin: 'equipped', sleighSkin: 'owned' })
     const metrics = panel.querySelector('.admin-diagnostics-metrics')
     expect(metrics?.textContent).toContain('Lifetime XP')
     expect(metrics?.textContent).toContain((1250).toLocaleString())
@@ -54,6 +54,7 @@ describe('technical player details', () => {
     expect(panel.querySelector('[data-detail="Paint garage"] summary')?.textContent).toContain('2 finishes')
     expect(panel.querySelector('[data-detail="Vintage skin"] summary')?.textContent).toContain('None')
     expect(panel.querySelector('[data-detail="Monster Truck skin"] summary')?.textContent).toContain('Equipped')
+    expect(panel.querySelector('[data-detail="Sleigh skin"] summary')?.textContent).toContain('Owned')
     expect(panel.querySelector('[data-detail="Owned outfits"] summary')?.textContent).toContain('None')
     expect(panel.querySelector('[data-detail="Racer cards"] summary')?.textContent).toContain('Not recorded')
     expect(panel.querySelector('.admin-technical-group')?.getAttribute('data-ui-surface')).toBe('dense')

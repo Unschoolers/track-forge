@@ -4,6 +4,13 @@ import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
 import type { GhostAvailability } from '@/application/race/ghostReplay'
 
 type Overlay = AppSnapshot['overlay']
+type ProgressOverlay = Extract<Overlay, { type: 'career' | 'quests' | 'cup-final' | 'results' | 'promotion' | 'forge-pass' }>
+
+export function isProgressOverlay(overlay: Overlay): overlay is ProgressOverlay {
+  return overlay.type === 'career' || overlay.type === 'quests' || overlay.type === 'cup-final' ||
+    overlay.type === 'results' || overlay.type === 'promotion' || overlay.type === 'forge-pass'
+}
+
 type TrackOverlay = Extract<Overlay, { type: 'track-delete' | 'track-share' | 'track-market' | 'track-publication' | 'track-library' | 'track-name' }>
 
 export function isTrackOverlay(overlay: Overlay): overlay is TrackOverlay {

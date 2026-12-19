@@ -23,6 +23,7 @@ import { migrateInboxChallengeTracksV1, reconcileRestoredInboxTracks } from '@/m
 import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsolidation'
 import { migrateTrackCreatorCredits } from '@/migrations/migration_track_creator_v1'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
+import { configurePromotionHistory } from '@/infrastructure/storage/promotionHistory'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
@@ -75,6 +76,7 @@ uiRoot.id = 'ui-root'
 appRoot.replaceChildren(gameContainer, uiRoot)
 
 const storage = new BrowserStorage()
+configurePromotionHistory(storage)
 const trackStore = await IndexedDbTrackRepository.open(window.localStorage, indexedDB,
   sessionStorage.getItem(TRACK_LIBRARY_RECOVERY_SESSION_KEY) === '1')
 sessionStorage.removeItem(TRACK_LIBRARY_RECOVERY_SESSION_KEY)

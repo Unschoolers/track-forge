@@ -1,3 +1,4 @@
+import { winterCard } from './winterCards.js'
 import { isCollectibleOutfit } from './outfits.js'
 import { QUEST_KINDS, type QuestKind, type QuestEvent } from './quests.js'
 import { RACER_CARD_RARITIES, type RacerCardRarity, type SeasonalFeature, type SeasonalQuestDefinition, type AvatarReward } from './seasonalFeature.js'
@@ -29,7 +30,7 @@ export function decodeSeasonalQuestFeatures(value: unknown): SeasonalFeature<'se
         !boundedInteger(event.endsAt, event.startsAt + 1, 8_640_000_000_000_000) ||
         event.endsAt - event.startsAt > 90 * DAY_MS ||
         !boundedInteger(event.target, 1, 1000) ||
-        !QUEST_KINDS.some(kind => kind === event.activity) || !isCollectibleOutfit(event.outfitId) ||
+        !QUEST_KINDS.some(kind => kind === event.activity) || !isCollectibleOutfit(event.outfitId) || winterCard(event.outfitId) ||
         (event.rarity !== undefined && !isRacerRarity(event.rarity))) {
       throw new Error('Invalid seasonal event definition.')
     }

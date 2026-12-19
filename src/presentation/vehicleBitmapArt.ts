@@ -1,7 +1,7 @@
 import type { StudioContent, StudioLightAnchors } from '@/domain/contentStudio/catalog'
 import { isStudioSkinId, parseStudioSkinId, type BundledVehicleSkinId, type StudioSkinId, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { createPaintedVehicleBitmap, registerPaintSource } from './vehiclePaintArt'
-import { MONSTER_TRUCK_SKIN_ID, VEHICLE_SKIN_FEATURES, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
+import { MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VEHICLE_SKIN_FEATURES, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import blueUrl from '@/assets/vehicles/blue.webp?url&no-inline'
 import redUrl from '@/assets/vehicles/red.webp?url&no-inline'
@@ -9,6 +9,7 @@ import greenUrl from '@/assets/vehicles/green.webp?url&no-inline'
 import yellowUrl from '@/assets/vehicles/yellow.webp?url&no-inline'
 import vintageUrl from '@/assets/vehicles/yellow-vintage.webp?url&no-inline'
 import monsterTruckUrl from '@/assets/vehicles/green-monster-truck.webp?url&no-inline'
+import sleighUrl from '../../art/winter-legends-2026/car/santas-sleigh.webp?url&no-inline'
 import vintageKey from '@/assets/vehicles/yellow-vintage-key.webp?url&no-inline'
 import vintageMask from '@/assets/vehicles/yellow-vintage-mask.webp?url&no-inline'
 import truckKey from '@/assets/vehicles/green-monster-truck-key.webp?url&no-inline'
@@ -61,10 +62,10 @@ async function loadSeasonalBitmaps(): Promise<void> {
     const { url, pixels, keyUrl, maskUrl } = SEASONAL_VEHICLE_ART[id]
     const [factory, source, mask] = await Promise.all([
       decodeVehicleBitmap(url, pixels, id),
-      decodeVehicleBitmap(keyUrl, pixels, id),
-      decodeVehicleBitmap(maskUrl, pixels, id),
+      keyUrl ? decodeVehicleBitmap(keyUrl, pixels, id) : undefined,
+      maskUrl ? decodeVehicleBitmap(maskUrl, pixels, id) : undefined,
     ])
-    registerPaintSource(factory, source, mask)
+    registerPaintSource(factory, source ?? factory, mask)
     seasonalArtwork.set(id, factory)
   }))
 }
@@ -100,7 +101,7 @@ function seasonalBounds(car: CarId, pixels: readonly [number, number], visualSca
   return { x: stock.x + (stock.width - width) / 2, y: -height / 2, width, height }
 }
 
-function seasonalAdapter(id: BundledVehicleSkinId, art: { url: string; keyUrl: string; maskUrl: string }, pixels: readonly [number, number], visualScale = 1) {
+function seasonalAdapter(id: BundledVehicleSkinId, art: { url: string; keyUrl?: string; maskUrl?: string }, pixels: readonly [number, number], visualScale = 1) {
   return { ...art, pixels, bitmap: () => seasonalArtwork.get(id), bounds: () => seasonalBounds(VEHICLE_SKIN_FEATURES[id].definition.car, pixels, visualScale) }
 }
 
@@ -109,6 +110,8 @@ const MONSTER_TRUCK_VISUAL_SCALE = 1.4
 /** One exhaustive artwork adapter map shared by real and preview rendering. */
 export const SEASONAL_VEHICLE_ART = {
   [VINTAGE_SKIN_ID]: seasonalAdapter(VINTAGE_SKIN_ID, { url: vintageUrl, keyUrl: vintageKey, maskUrl: vintageMask }, VINTAGE_PIXELS),
+  // Rails span 75% of the source canvas. Match the visible length to stock Green.
+  [SLEIGH_SKIN_ID]: seasonalAdapter(SLEIGH_SKIN_ID, { url: sleighUrl }, [768, 389], 4 / 3),
   [MONSTER_TRUCK_SKIN_ID]: seasonalAdapter(MONSTER_TRUCK_SKIN_ID, { url: monsterTruckUrl, keyUrl: truckKey, maskUrl: truckMask }, [768, 611], MONSTER_TRUCK_VISUAL_SCALE),
 } satisfies Record<BundledVehicleSkinId, ReturnType<typeof seasonalAdapter>>
 

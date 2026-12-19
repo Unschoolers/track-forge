@@ -1,10 +1,11 @@
+import { winterCard } from './winterCards.js'
 import { avatarAsset, type AssetRef, type RacerRef } from '../contentStudio/racers.js'
 import type { CarId } from '../carId.js'
 import { canonicalOutfit, equippedAvatar, outfitCar, podiumOutfit, legendaryOutfit, type OutfitSelection } from './outfits.js'
 import { RACER_CARD_RARITIES, racerCardOutfit, racerCardRarity, awardOutfit, type RacerCardAward, type RacerCardRarity } from './racerCards.js'
 import type { AvatarReward } from './seasonalFeature.js'
 
-import { STARTER_AVATARS, type ProfileAvatar } from './profileAvatarIdentity.js'
+import { STARTER_AVATARS, WINTER_EDITION, type ProfileAvatar } from './profileAvatarIdentity.js'
 export { STARTER_AVATARS, isStarterAvatarId, decodeProfileAvatar, type ProfileAvatar } from './profileAvatarIdentity.js'
 
 type Progress = { readonly profileAvatarId?: string | null; readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection; readonly avatarRewards?: readonly AvatarReward[]; readonly racerCards?: readonly RacerCardAward[] }
@@ -19,6 +20,12 @@ export function profileAvatarOptions(progress: Progress | null | undefined): rea
   for (const owned of progress?.ownedOutfits ?? []) {
     const id = canonicalOutfit(owned), car = outfitCar(id)
     if (!car || seen.has(id)) continue
+    const winter = winterCard(id)
+    if (winter) {
+      seen.add(id)
+      options.push({ id, label: winter.label, portrait: { car, rarity: winter.rarity, edition: WINTER_EDITION } })
+      continue
+    }
     const reward = progress?.avatarRewards?.find(value => value.outfitId === id)
     if (!visibleCollectible(progress, id, car, reward)) continue
     const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === id) ?? reward?.rarity

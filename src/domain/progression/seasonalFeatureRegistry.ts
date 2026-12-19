@@ -1,3 +1,4 @@
+import { FORGE_PASS } from './forgePass.js'
 import { WEEKLY_PAINT_BOOST_FEATURE } from './carPaint.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES } from './racerCards.js'
 import { registeredStudioSkins, VEHICLE_SKIN_FEATURES } from './vehicleSkins.js'
@@ -18,6 +19,8 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
     'weekly-rotation': [WEEKLY_ROTATION_FEATURE],
     'paint-boost': [WEEKLY_PAINT_BOOST_FEATURE],
     'seasonal-quest': quests,
+    'forge-pass': [{ kind: 'forge-pass', id: FORGE_PASS.id, definition: FORGE_PASS, gifting: 'not-giftable',
+      preview: { mode: 'read-only', title: FORGE_PASS.title } }],
     'live-challenge': LIVE_CHALLENGE_FEATURES,
   } satisfies { [K in SeasonalFeatureKind]: readonly SeasonalFeature<K>[] }
   const features: SeasonalFeature[] = Object.values(sources).flat()

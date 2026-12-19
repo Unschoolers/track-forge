@@ -1,3 +1,4 @@
+import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createSocialIcon } from '@/ui/components/socialIcon'
 import { createHomeHeroIcon, createHomeNavigationIcon, type HomeNavigationIconKind } from '@/ui/components/homeNavigationIcon'
 import { createCareerShortcut } from '@/ui/components/careerShortcut'
@@ -28,6 +29,7 @@ interface HomeActions {
   readonly inbox?: (() => void) | undefined
   readonly friends?: (() => void) | undefined
   readonly unreadInbox?: number
+  readonly forgePass?: () => void
   readonly quests?: () => void
   readonly career?: () => void
   readonly cup?: () => void
@@ -82,6 +84,7 @@ export function createHomeScreen(
     element('h2', 'home-track-name', track?.name ?? 'No track selected'),
   )
   content.prepend(details)
+  if (actions.forgePass) content.prepend(createPassShortcut(state.quests?.forgePass, actions.forgePass))
   if (state.career && actions.career) content.prepend(createCareerShortcut(state.career.progress, actions.career))
 
   appendHomeNavigation(footer, state, actions)

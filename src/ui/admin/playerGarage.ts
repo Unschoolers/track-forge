@@ -1,7 +1,7 @@
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { isPaintColor, PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
-import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { vehicleBitmapUrl, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { createUiSurface, element } from '@/ui/dom'
 import './playerGarage.css'
@@ -30,6 +30,7 @@ export function playerGarage(progress: Record<string, unknown>): HTMLElement {
   if (inventory) appendInventory(root, inventory)
   appendSkin(root, progress.vintageSkin, VINTAGE_SKIN_ID)
   appendSkin(root, progress.monsterTruckSkin, MONSTER_TRUCK_SKIN_ID)
+  appendSkin(root, progress.sleighSkin, SLEIGH_SKIN_ID)
   if (!root.childElementCount) root.append(element('p', 'admin-muted', 'No garage data available.'))
   return root
 }

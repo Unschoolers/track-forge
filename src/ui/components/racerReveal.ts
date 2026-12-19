@@ -1,3 +1,5 @@
+import '@/styles/winter-flurry.css'
+import { winterOutfitArtwork } from '@/presentation/winterArtwork'
 import type { CarId } from '@/domain/carId'
 import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { cardRewardReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
@@ -76,12 +78,15 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     root.dataset.fullscreen = 'true'
     root.dataset.rarity = rarity
   }
-  root.setAttribute('aria-label', reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward')
+  const winter = reward.kind === 'avatar' && winterOutfitArtwork(reward.outfitId)
+  if (winter) root.dataset.edition = 'winter'
+  root.setAttribute('aria-label', winter ? 'Winter Legends card' : reward.kind === 'card' ? 'Weekly Cup card' : 'Avatar reward')
   const stage = element('div', 'racer-reveal-stage')
   const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
   const back = element('div', 'racer-reveal-back', 'TRACK FORGE')
   const collected = neutral && reward.revealed
   const { front, art, caption, badge } = createCardFront(rarity, collected)
+  if (winter && rarity === 'Legendary') front.append(element('span', 'winter-flurry'))
   card.append(back, front)
   stage.append(card)
   attachRevealTilt(stage, card)
@@ -90,12 +95,12 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
 
   function renderArt(): void {
     card.dataset.rarity = rarity
-    const fallback = racerArtwork(car, rarity)
+    const fallback = winter || racerArtwork(car, rarity)
     const src = preview && typeof display !== 'boolean' && display.artworkOverride ? display.artworkOverride : reward.kind === 'card' && reward.award.racerReward ? racerRewardArtwork(reward.award.racerReward, rarity) : fallback
     setRacerImage(art, src, fallback)
     if (collected) applyRacerTint(art, card)
     caption.textContent = rarity
-    badge.textContent = reward.kind === 'card' ? (preview ? 'Example #' : 'World #') + reward.award.rank : 'Avatar'
+    badge.textContent = reward.kind === 'card' ? (preview ? 'Example #' : 'World #') + reward.award.rank : winter ? 'Winter ’26' : 'Avatar'
   }
 
   function reveal(skip = false): void {
@@ -103,7 +108,7 @@ export function createRewardReveal(reward: RewardReveal, close: () => void, equi
     card.dataset.revealed = 'true'
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
-    renderRewardStatus(status, reward, fullscreen, neutral)
+    renderRewardStatus(status, reward, fullscreen, neutral || Boolean(winter))
     flip.textContent = fullscreen && reward.revealed ? 'Back to collection' : (typeof display === 'boolean' ? undefined : display.continueLabel) ?? 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip

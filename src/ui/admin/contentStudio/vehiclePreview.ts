@@ -34,7 +34,8 @@ export async function copyBundledVehicleArtwork(content: StudioContent) {
   if (content.artwork.type !== 'bundled' || !(content.id in VEHICLE_SKINS)) throw new Error('No bundled artwork for this vehicle')
   const skin = content.id as BundledVehicleSkinId
   if (VEHICLE_SKINS[skin].car !== content.car) throw new Error('No bundled artwork for this vehicle')
-  const response = await fetch(SEASONAL_VEHICLE_ART[skin].keyUrl)
+  const { keyUrl, url } = SEASONAL_VEHICLE_ART[skin]
+  const response = await fetch(keyUrl ?? url)
   if (!response.ok) throw new Error('Could not load bundled artwork')
   const blob = await response.blob()
   return importStudioArtwork(new File([blob], 'vehicle.webp', { type: blob.type }), { normalize: true, vehicle: true })

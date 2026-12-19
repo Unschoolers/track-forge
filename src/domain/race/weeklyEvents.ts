@@ -1,7 +1,7 @@
 import { validWeeklyCupLineup } from './cupRoundSettings.js'
 import type { SeasonalFeature } from '../progression/seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
-import { matchesVehicleSkin } from '../progression/vehicleSkins.js'
+import { matchesVehicleSkin, isCupSkin } from '../progression/vehicleSkins.js'
 
 const DAY_MS = 86_400_000
 export const WEEKLY_ROTATION_FEATURE = {
@@ -16,7 +16,7 @@ export type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.j
 export function validCupReward(value: unknown, car: CarId | undefined): value is CupReward {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const { skinId, topRank } = value as Record<string, unknown>
-  return matchesVehicleSkin(skinId, car) &&
+  return matchesVehicleSkin(skinId, car) && isCupSkin(skinId) &&
     typeof topRank === 'number' && Number.isSafeInteger(topRank) && topRank >= 1 && topRank <= 3
 }
 

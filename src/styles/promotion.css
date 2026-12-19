@@ -1,0 +1,56 @@
+#app .promotion-modal {
+  padding: max(.6rem, env(safe-area-inset-top)) max(.6rem, env(safe-area-inset-right))
+    max(.6rem, env(safe-area-inset-bottom)) max(.6rem, env(safe-area-inset-left));
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+#app .promotion-modal .modal-card { width: min(30rem, 100%); }
+#app .promotion-modal .modal-header { padding: 1rem; }
+#app .promotion-modal .modal-title { font-size: clamp(1.45rem, 6.9vw, 2.2rem); }
+#app .promotion-modal .modal-subtitle {
+  color: #ffcc83;
+  font-weight: 700;
+  font-size: .85rem;
+  margin-block: .28rem 0;
+}
+#app .promotion-modal .modal-body { padding: 0; }
+.promotion-artwork img { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: cover; }
+.promotion-copy {
+  margin: .9rem 1rem;
+  font-size: .94rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+#app .promotion-modal .modal-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .2rem;
+  padding: 0 1rem .4rem;
+  border-top: 0;
+}
+.promotion-preference {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .52rem;
+  min-height: 44px;
+  font-size: .9rem;
+  color: var(--menu-muted);
+  cursor: pointer;
+}
+.promotion-preference input {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--menu-accent);
+  margin: 0;
+}
+@media (orientation: landscape) and (max-height: 32rem) {
+  #app .promotion-modal .modal-card { width: min(49rem, 100%); grid-template-columns: 48% 1fr; }
+  #app .promotion-modal .modal-header { grid-column: 2; padding: .6rem .8rem; gap: .3rem; border: 0; }
+  #app .promotion-modal .modal-title { font-size: clamp(1.1rem, 3.3vw, 1.65rem); }
+  #app .promotion-modal .modal-body { display: contents; }
+  .promotion-artwork { grid-area: 1 / 1 / 4 / 2; align-self: center; }
+  .promotion-copy { margin: 0 .8rem .6rem; font-size: .88rem; overflow: auto; }
+  #app .promotion-modal .modal-footer { grid-column: 2; padding-inline: .8rem; }
+}
+
+.promotion-artwork[data-effect='snow'] { position: relative; overflow: hidden; }

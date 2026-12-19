@@ -5,12 +5,12 @@ import { giftCandidates } from '@/domain/progression/giftCatalog'
 import { RACER_CARD_RARITIES, racerCardOutfit } from '@/domain/progression/racerCards'
 import { CAREER_REACTIONS } from '@/domain/progression/reactionLoadout'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
-import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 
 it('derives gift candidates from registered reward identities without inventing event rewards', () => {
   const candidates = giftCandidates()
   expect(candidates.filter(item => item.kind === 'vehicle-skin').map(item => item.id))
-    .toEqual(Object.keys(VEHICLE_SKINS))
+    .toEqual([VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID])
   expect(candidates.filter(item => item.kind === 'racer-card').map(item => item.id).sort())
     .toEqual(CAR_IDS.flatMap(car => RACER_CARD_RARITIES.map(rarity => racerCardOutfit(car, rarity))).sort())
   expect(candidates.filter(item => item.kind === 'paint-can').map(item => item.id)).toEqual(PAINT_IDS)

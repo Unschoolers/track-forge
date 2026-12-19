@@ -4,6 +4,7 @@ import type { UiControllerPort } from './uiHostPorts'
 /** UI affordance only. The server remains the authority for restricted actions. */
 function restricted(command: AppCommand): boolean {
   switch (command.type) {
+    case 'open-forge-pass':
     case 'open-friends':
     case 'open-inbox':
     case 'open-track-publication':

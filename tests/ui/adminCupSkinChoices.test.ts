@@ -42,4 +42,5 @@ it('loads all pages and pins only published revisions of the featured car in the
   expect(skin.value).toBe('')
   expect(skin.textContent).not.toContain('Firebird')
   expect(skin.textContent).toContain('Monster Truck')
+  expect(skin.textContent).not.toContain('Sleigh')
 })

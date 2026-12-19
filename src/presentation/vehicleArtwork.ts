@@ -1,6 +1,6 @@
 import { CAR_SPECS } from '@/domain/config'
 import type { CarId, Vector2 } from '@/domain/model'
-import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VINTAGE_SKIN_ID, VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { isStudioSkinId, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { getVehicleBodyBitmap, studioVehicleArt, vehicleSkinBounds, type vehicleBitmapBounds } from './vehicleBitmapArt'
 
@@ -41,6 +41,7 @@ export type VehicleLightAnchors = Pick<VehicleArtwork, 'headlights' | 'taillight
 // Approximate lamp centers measured from the source bitmaps, in body coordinates.
 const SKIN_LIGHT_ANCHORS: Record<BundledVehicleSkinId, VehicleLightAnchors> = {
   [VINTAGE_SKIN_ID]: { headlights: [{ x: 22.5, y: -7.1 }, { x: 22.5, y: 7.1 }], taillights: [{ x: -22.3, y: -4.9 }, { x: -22.3, y: 4.9 }] },
+  [SLEIGH_SKIN_ID]: { headlights: [{ x: 16, y: -4.6 }, { x: 16, y: 4.6 }], taillights: [{ x: -15, y: -5.1 }, { x: -15, y: 5.1 }] },
   [MONSTER_TRUCK_SKIN_ID]: { headlights: [{ x: 20.9, y: -5.8 }, { x: 20.9, y: 5.8 }], taillights: [{ x: -20.3, y: -5.8 }, { x: -20.3, y: 5.8 }] },
 }
 

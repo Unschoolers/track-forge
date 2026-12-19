@@ -1,5 +1,6 @@
 import { driverLevel, type DriverProgressSnapshot } from './driverXp.js'
-import { isRaceReaction, type RaceReaction } from './trackChallenge.js'
+import { isGridReaction, isRaceReaction, REACTION_GRIDS, type RaceReaction } from './raceReactions.js'
+import { FORGE_LANES, FORGE_PASS, forgeReward, type ForgeProgress } from './forgePass.js'
 import { CAREER_REACTIONS, isCareerReactionId, type CareerReaction } from './careerReactions.js'
 
 export { CAREER_REACTIONS, type CareerReaction } from './careerReactions.js'
@@ -9,12 +10,32 @@ export function isCareerReaction(id: RaceReaction): id is CareerReaction {
   return isCareerReactionId(id)
 }
 export function reactionLabel(id: RaceReaction): string {
-  return isCareerReaction(id) ? CAREER_REACTIONS[id].label : id.charAt(0).toUpperCase() + id.slice(1)
+  return isGridReaction(id) ? REACTION_GRIDS[id].label : id.charAt(0).toUpperCase() + id.slice(1)
 }
-export type ReactionEntitlement = Pick<DriverProgressSnapshot, 'totalXp' | 'legacyReactionLevel' | 'giftedReactionIds'>
+type DriverReactions = Pick<DriverProgressSnapshot, 'totalXp' | 'legacyReactionLevel' | 'giftedReactionIds'>
+export interface ReactionEntitlement extends DriverReactions {
+  readonly forgePass?: ForgeProgress | undefined
+}
+
+export function reactionEntitlement(progress?: { driverProgress?: DriverReactions; forgePass?: ForgeProgress } | null): ReactionEntitlement {
+  return { totalXp: 0, ...progress?.driverProgress, forgePass: progress?.forgePass }
+}
+
+/** Resolve milestones from the actual reward schedule, without manufacturing XP or gifts. */
+function ownsPassReaction(id: RaceReaction, pass?: ForgeProgress): boolean {
+  if (pass?.seasonId !== FORGE_PASS.id) return false
+  for (let day = 0; day <= pass.days.length; day++) {
+    for (const lane of FORGE_LANES) {
+      const reward = forgeReward(day, lane)
+      if (reward?.kind === 'reaction' && reward.id === id) return true
+    }
+  }
+  return false
+}
 
 export function ownsReaction(id: RaceReaction, progress?: ReactionEntitlement): boolean {
-  return !isCareerReaction(id) || Boolean(progress?.giftedReactionIds?.includes(id)) || Math.max(driverLevel(progress?.totalXp ?? 0).level, progress?.legacyReactionLevel ?? 0) >= CAREER_REACTIONS[id].level
+  if (!isCareerReaction(id)) return DEFAULT_REACTION_LOADOUT.some(free => free === id) || ownsPassReaction(id, progress?.forgePass)
+  return Boolean(progress?.giftedReactionIds?.includes(id)) || Math.max(driverLevel(progress?.totalXp ?? 0).level, progress?.legacyReactionLevel ?? 0) >= CAREER_REACTIONS[id].level
 }
 
 export interface ReactionLoadoutPreference {
@@ -31,7 +52,7 @@ export function decodeReactionLoadout(value: unknown): ReactionLoadoutPreference
   return { owner, ids: [...ids] }
 }
 
-/** Local preference is never an entitlement. Every read is filtered by current account XP and grandfathered unlocks. */
+/** Local preference is never an entitlement. Every read is filtered by the current account's entitlements. */
 export function equippedReactions(preference: ReactionLoadoutPreference | undefined, owner: string | undefined, progress?: ReactionEntitlement): RaceReaction[] {
   if (!owner || preference?.owner !== owner) return [...DEFAULT_REACTION_LOADOUT]
   const decoded = decodeReactionLoadout(preference)

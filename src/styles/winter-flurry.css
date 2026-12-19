@@ -1,0 +1,19 @@
+/* One short, composited flurry when a winter artwork opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .winter-flurry::after {
+    content: '';
+    position: absolute;
+    inset: -65% -15% 0;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 20% 30%, #fff 1px, transparent 2px) 0 0 / 71px 85px,
+      radial-gradient(circle at 80% 65%, #fff9 .8px, transparent 2px) 0 0 / 117px 63px;
+    animation: winter-flurry 4s linear both;
+  }
+  [data-graphics-quality='low'] .winter-flurry::after { content: none; }
+}
+@keyframes winter-flurry {
+  from { transform: translate(-5%, 0); opacity: 0; }
+  15%, 70% { opacity: .85; }
+  to { transform: translate(5%, 38%); opacity: 0; }
+}

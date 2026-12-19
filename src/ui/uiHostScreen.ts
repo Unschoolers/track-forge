@@ -1,3 +1,4 @@
+import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
@@ -86,6 +87,9 @@ function createHostHomeScreen(
         raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
         cup: () => context.controller.dispatch({ type: 'open-cup' }),
         resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
+        ...(showForgeShortcut(state, context.runtime.cloudProgress) ? {
+          forgePass: () => context.controller.dispatch({ type: 'open-forge-pass' }),
+        } : {}),
         quests: () => context.controller.dispatch({ type: 'open-quests' }),
         career: () => context.controller.dispatch({ type: 'open-career' }),
         inbox: (guest || context.runtime.cloudProgress?.snapshot()?.inboxAllowed) ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,

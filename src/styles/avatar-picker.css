@@ -110,3 +110,17 @@
 .avatar-picker-gallery .avatar-picker-initial .avatar-picker-empty { width: 2.5rem; font-size: 1.1rem; }
 .avatar-picker-gallery .avatar-picker-initial .avatar-picker-details { justify-items: start; }
 .avatar-picker-gallery [aria-pressed='true'] :is(.avatar-picker-rarity, .avatar-picker-equipped) { color: var(--menu-control-selection-ink); }
+
+@media (orientation: landscape) and (max-height: 32rem) {
+  #app .avatar-selection-modal .modal-header,
+  #app .avatar-selection-modal .modal-footer { padding-block: .35rem; }
+  .avatar-selection-modal .modal-header .modal-subtitle { display: none; }
+  .avatar-picker.avatar-picker-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+  .avatar-picker-gallery .avatar-picker-choice {
+    grid-template-columns: 35% minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: center;
+    padding-inline: .25rem;
+  }
+  .avatar-picker-gallery .avatar-picker-label { font-size: .8rem; }
+}

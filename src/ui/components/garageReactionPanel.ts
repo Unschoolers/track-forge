@@ -1,9 +1,13 @@
 import { CAREER_REACTIONS, isCareerReaction, ownsReaction, reactionLabel, replaceReactionSlot } from '@/domain/progression/reactionLoadout'
-import { RACE_REACTIONS, isRaceReaction } from '@/domain/progression/trackChallenge'
+import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { createRaceReaction } from './raceReaction'
 import type { ReactionGarageActions } from './reactionGarageActions'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
+
+function reactionRequirement(id: RaceReaction): string {
+  return isCareerReaction(id) ? `Level ${CAREER_REACTIONS[id].level}` : 'Forge Pass'
+}
 
 export function createGarageReactionPanel(actions: ReactionGarageActions) {
   const root = createUiSurface('section', 'garage-reactions-panel', 'dense')
@@ -34,7 +38,7 @@ export function createGarageReactionPanel(actions: ReactionGarageActions) {
       if (!isRaceReaction(id)) continue
       const owned = ownsReaction(id, view)
       const equipped = view.equipped.includes(id)
-      const detail = !owned && isCareerReaction(id) ? `Level ${CAREER_REACTIONS[id].level}` : equipped ? 'Equipped' : 'Unlocked'
+      const detail = owned ? (equipped ? 'Equipped' : 'Unlocked') : reactionRequirement(id)
       const control = createMenuAction('', `equip-reaction-${id}`, () => {
         const latest = actions.read()
         const next = replaceReactionSlot(latest.equipped, selected, id, latest)

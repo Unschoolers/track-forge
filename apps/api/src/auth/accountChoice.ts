@@ -9,7 +9,7 @@ async function summarize(config: ApiConfig, userId: string): Promise<AccountChoi
   const stored = await readProgress(config, userId)
   if (!stored) return { userId, xp: 0, cans: 0, legendary: 0, revision: 0 }
   const progress = publicProgress(stored)
-  const skins = Object.keys(progress.studioSkins ?? {}).length + Number(!!progress.vintageSkin) + Number(!!progress.monsterTruckSkin)
+  const skins = Object.keys(progress.studioSkins ?? {}).length + Number(!!progress.vintageSkin) + Number(!!progress.monsterTruckSkin) + Number(!!progress.sleighSkin)
   const avatars = new Set(progress.ownedOutfits.filter(id => id.endsWith(`:${LEGENDARY_RACER_SUFFIX}`) || /^blue:racer-.+-l$/.test(id)))
   for (const reward of progress.avatarRewards ?? []) if (reward.rarity === 'Legendary') avatars.add(reward.outfitId)
   const cards = (progress.racerCards ?? []).filter(card => racerCardRarity(card.rank, card.entrants) === 'Legendary').length

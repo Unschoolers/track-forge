@@ -136,3 +136,18 @@ New local recordings capture paint, optional skin and neon color at race start. 
 ## Common paint color swap
 
 Blue common paint retains the `cyan` ID but now appears lime; Green common paint retains the `lime` ID but now appears cyan. Ownership and equipped paint require no migration. These IDs also identify paint cans, transaction history, legacy paints and neon selections, so their displayed colors change globally. Mixed client versions interpret these IDs differently until all players update. The spray-can atlas maps the two IDs to their new visible colors.
+
+## Winter Legends sleigh
+
+Santa's Sleigh (`green:santas-sleigh`) is the final Winter Legends pass reward.
+It is reserved for the pass and excluded from Cup rewards and gifts. The
+server records permanent ownership in `sleighSkin`. Equipping it restores
+any other equipped Green body to owned. Other cars keep their selections.
+
+Use the 768 × 389 WebP in `art/winter-legends-2026/car` with fixed colors.
+Its rails span about three quarters of the canvas, so a 48-unit canvas width
+gives the visible body the same length as Green. Paint choices persist for
+other bodies. The sleigh uses Green's lighting profile, dedicated lamp
+positions and the shared Legendary star trail. Before release check light
+alignment, body alignment and the Garage on a device. Deploy the API and
+updated appearance decoders before releasing clients that equip the sleigh.

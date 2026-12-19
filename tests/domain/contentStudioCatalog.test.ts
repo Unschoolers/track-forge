@@ -39,7 +39,7 @@ describe('studio catalog codec', () => {
   })
   it('seeds existing skins and protects their identity and artwork', () => {
     const skins = bundledStudioSkins()
-    expect(skins.map(skin => skin.id)).toEqual(['yellow:vintage', 'green:monster-truck'])
+    expect(skins.map(skin => skin.id)).toEqual(['yellow:vintage', 'green:monster-truck', 'green:santas-sleigh'])
     for (const skin of skins) {
       expect(decodeStudioContent(skin)).toEqual(skin)
       expect(() => decodeStudioContent({ ...skin, artwork: content.artwork })).toThrow()

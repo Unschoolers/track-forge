@@ -16,6 +16,7 @@ import './auth/clientVersionRoutes.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import { resolveFeaturedPaintCar } from './cups/featuredPaintResolution.js'
 import { claimDriverLevel } from './progression/driverProgressRepository.js'
+import { claimForgeSpin } from './progression/forgeSpin.js'
 import { progressionHistory } from './progression/progressionHistory.js'
 import { readOutfitHistory } from './progression/outfitHistory.js'
 import './account/accountDeletionRoutes.js'
@@ -67,7 +68,7 @@ import { readSeasonalCatalog, seasonalStatus } from './progression/seasonal.js'
 import { eligibleChallengeAnnouncements } from './admin/adminInboxStore.js'
 import { liveEventStatus } from './progression/liveChallengeProgress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'avatar' | 'events' | 'activity' | 'paint-history' | 'progression-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy' | 'forge-pass/spin'
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history' | 'progression-history'>, request: HttpRequest,
@@ -95,6 +96,8 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
     }
     case 'driver-claim':
       return claimDriverLevel(config, userId, body.level, now, featured)
+    case 'forge-pass/spin':
+      return claimForgeSpin(config, userId, body, now, featured)
     case 'paint-convert': {
       const command = decodePaintConversion(body)
       return changeProgressWithReceipt(config, userId, current => exchangePaint(current, command),
@@ -138,7 +141,7 @@ export function handler(action: Action) {
       const config = getConfig()
       const principal = await gamePrincipal(request, config.googleClientId)
       const { userId } = principal
-      if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy'))
+      if (principal.kind === 'guest' && (action === 'avatar' || action === 'accept-community-policy' || action === 'forge-pass/spin'))
         throw new HttpError(HTTP_STATUS.forbidden, 'Secure your account to use this feature.')
       const now = Date.now()
       if (action === 'events') {
@@ -167,6 +170,10 @@ export function handler(action: Action) {
     }
   }
 }
+
+registerHttp('trackForgePassSpin', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/forge-pass/spin', handler: handler('forge-pass/spin'),
+})
 
 for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'avatar', 'events', 'activity', 'paint-history', 'progression-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
   registerHttp(`trackForge${action}`, {

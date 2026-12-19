@@ -1,16 +1,18 @@
+import { FORGE_PASS, FORGE_LANES, forgeReward, isForgeActive, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
+import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { isStudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
 import { profileAvatarOptions, selectedProfileAvatarId } from '../../../../src/domain/progression/profileAvatars.js';
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js';
-import { VINTAGE_SKIN_ID, matchesVehicleSkin, VEHICLE_SKIN_SLOTS, vehicleSkinSelection, equippedVehicleSkin, type VehicleSkinId, type VintageSkinState } from '../../../../src/domain/progression/vehicleSkins.js';
+import { SLEIGH_SKIN_ID, VINTAGE_SKIN_ID, matchesVehicleSkin, VEHICLE_SKIN_SLOTS, vehicleSkinSelection, equippedVehicleSkin, type VehicleSkinId, type VintageSkinState } from '../../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../../src/domain/progression/racerCards.js';
 import { randomInt } from "node:crypto";
 import { CAR_IDS, isCarId, type CarId } from "../../../../src/domain/carId.js";
 import { HttpError } from "../http/http.js";
 import { canonicalOwnedOutfits, canonicalOutfit, canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../../src/domain/progression/carPaint.js";
-import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
+import { isRewardComplete, periodIds, advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
 
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
 import type { SeasonalProgress } from './seasonalProgress.js';
@@ -27,12 +29,14 @@ export interface PlayerProgress {
   profileAvatarId?: string | null;
   vintageSkin?: VintageSkinState;
   monsterTruckSkin?: VintageSkinState;
+  sleighSkin?: VintageSkinState;
   studioSkins?: StudioSkinOwnership;
   legacyImported: boolean;
   revision: number;
   activityWeek: number;
   activityIds: string[];
   seasonalProgress?: SeasonalProgress[];
+  forgePass?: ForgeProgress;
   liveEventProgress?: LiveEventProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
@@ -76,12 +80,17 @@ export function decodeQuestClaim(body: unknown): QuestClaim {
   return body as unknown as QuestClaim;
 }
 
+const PAINT_DRAW_RANGE = 0x1_0000_0000
+export function paintDraw(): number {
+  return randomInt(PAINT_DRAW_RANGE) / PAINT_DRAW_RANGE
+}
+
 export function claimReward(current: PlayerProgress, now: number, body: unknown, featured?: CarId): PlayerProgress {
   const claim = decodeQuestClaim(body);
   const refreshed = refreshProgress(current, now);
   if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCans(claim.period, claim.reward)) throw new HttpError(HTTP_STATUS.conflict, "Inventory limit reached.");
   const ledger = claimQuestReward(refreshed.ledger, now, claim,
-    () => randomInt(2 ** 32) / 2 ** 32, featured);
+    paintDraw, featured);
   return ledger === refreshed.ledger ? refreshed : { ...refreshed, ledger };
 }
 
@@ -234,6 +243,27 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
   return { ...refreshed, ledger, activityIds: [...refreshed.activityIds, activityId] };
 }
 
+/** Called only inside the registered account activity transaction. Daily completion,
+ * including the first full set, is independent of quest reward redemptions. */
+export function advanceForgePass(current: PlayerProgress, now: number): PlayerProgress {
+  const { daily } = current.ledger
+  if (!isForgeActive(now) || daily.id !== periodIds(now).daily) return current
+  const pass: ForgeProgress = current.forgePass ?? { seasonId: FORGE_PASS.id, days: [], spins: [] }
+  const enrolled = current.forgePass ? current : { ...current, forgePass: pass }
+  if (pass.days.length >= FORGE_PASS.levels || pass.days.includes(daily.id) ||
+      !isRewardComplete(daily, 'daily', 'bonus')) return enrolled
+
+  const days = [...pass.days, daily.id]
+  let next: PlayerProgress = { ...current, forgePass: { ...pass, days } }
+  for (const lane of FORGE_LANES) {
+    const reward = forgeReward(days.length, lane)
+    if (reward?.kind === 'card') next = grantCollectibleOutfit(next, winterCardOutfit(reward.car, reward.rarity))
+    if (reward?.kind === 'sleigh') next = grantVehicleSkin(next, SLEIGH_SKIN_ID)
+    // Reactions derive from enrollment and earned days. Spins require their own paint receipt.
+  }
+  return next
+}
+
 export function acceptCommunityPolicy(current: PlayerProgress, version: unknown, now: number): PlayerProgress {
   if (version !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest Track Forge.');
   if (current.communityPolicyAcceptance?.version === version) return current;
@@ -245,9 +275,11 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
   return { ledger: current.ledger, ...(featuredPaintCar ? { featuredPaintCar } : {}), ownedOutfits: canonicalOwnedOutfits(current.ownedOutfits),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.profileAvatarId === undefined ? {} : { profileAvatarId: current.profileAvatarId }),
+    ...(current.forgePass ? { forgePass: current.forgePass } : {}),
     ...(current.studioSkins ? { studioSkins: current.studioSkins } : {}),
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     ...(current.monsterTruckSkin === undefined ? {} : { monsterTruckSkin: current.monsterTruckSkin }),
+    ...(current.sleighSkin === undefined ? {} : { sleighSkin: current.sleighSkin }),
     driverProgress: publicDriverProgress(current.driverProgress ?? emptyDriverProgress()),
     legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}) };
@@ -256,6 +288,11 @@ export function publicProgress(current: PlayerProgress, featuredPaintCar?: CarId
 /** Gifted cosmetics have no fabricated seasonal completion or Cup placement. */
 function earnedAndGiftedAvatars(current: PlayerProgress): AvatarReward[] {
   const rewards = new Map((current.giftedAvatarRewards ?? []).map(reward => [reward.outfitId, reward]))
+  // Older clients need ordinary avatar metadata to accept a selected seasonal portrait.
+  for (const id of current.ownedOutfits) {
+    const card = winterCard(id)
+    if (card) rewards.set(id, card)
+  }
   for (const event of current.seasonalProgress ?? []) {
     const id = event.rewardOutfitId
     if (!event.completed || !id || !current.ownedOutfits.includes(id) || isRetiredParticipationOutfit(id)) continue
