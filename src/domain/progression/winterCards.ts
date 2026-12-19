@@ -7,9 +7,9 @@ export function winterCardOutfit(car: CarId, rarity: WinterRarity): string {
   return `${car}:${WINTER_EDITION}-${rarity.toLowerCase()}`
 }
 
-const colors = { blue: 'Blue', red: 'Red', green: 'Green', yellow: 'Purple' } as const
+export const WINTER_DRIVER_LABEL = { blue: 'Blue', red: 'Red', green: 'Green', yellow: 'Purple' } as const
 const winterCards = CAR_IDS.flatMap(car => (['Common', 'Legendary'] as const).map(rarity => ({
-  car, rarity, outfitId: winterCardOutfit(car, rarity), label: `Winter Legends · ${colors[car]}`,
+  car, rarity, outfitId: winterCardOutfit(car, rarity), label: `Winter Legends · ${WINTER_DRIVER_LABEL[car]}`,
 })))
 
 export function winterCard(outfitId: string | undefined) {

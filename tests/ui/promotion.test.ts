@@ -23,6 +23,24 @@ describe('promotion campaign', () => {
     expect(window.localStorage.length).toBe(0)
   })
 
+  it('records impressions and opt-outs only in the preview when given a local preference', () => {
+    const store = new BrowserStorage()
+    const read = vi.spyOn(store, 'get')
+    const write = vi.spyOn(store, 'set')
+    configurePromotionHistory(store)
+    const save = vi.fn()
+    const preview = createPromotionModal(winterPromotion, { hidden: false, eligible: true, save }, startsAt, vi.fn(), vi.fn())
+    document.body.append(preview)
+    preview.querySelector<HTMLInputElement>('[data-action="hide-promotion"]')?.click()
+    preview.remove()
+    expect(save.mock.calls).toEqual([[false], [true]])
+    const replay = createPromotionModal(winterPromotion, { hidden: true, eligible: false, save }, startsAt, vi.fn(), vi.fn())
+    expect(replay.querySelector('input')?.checked).toBe(true)
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(read).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+  })
+
   it('resets on a UTC day boundary and isolates players and campaigns', () => {
     const nextDay = new Date(startsAt)
     nextDay.setUTCDate(nextDay.getUTCDate() + 1)

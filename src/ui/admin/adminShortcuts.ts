@@ -11,6 +11,7 @@ const actions = [
   { destination: 'market', id: 'market-search', label: 'Search tracks' },
   { destination: 'announcements', id: 'notifications', label: 'Manage notifications' },
   { destination: 'content', id: 'content', label: 'Open Content Studio' },
+  { destination: 'seasons', id: 'seasons', label: 'Open Season Studio' },
   { destination: 'health', id: 'health', label: 'Inspect health' },
   { destination: 'analytics', id: 'activity', label: 'View analytics' },
   { destination: 'migrations', id: 'migrations', label: 'View migrations' },

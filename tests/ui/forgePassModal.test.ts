@@ -71,6 +71,30 @@ describe('Winter Legends pass', () => {
     expect(modal.querySelector('[data-landed="Super rare"]')).toBeTruthy()
   })
 
+  it('opens a requested earned spin without consuming it and returns to the pass', () => {
+    const { modal, button, spin } = fixture({ initialView: 'wheel' })
+    expect(button('forge-spin').disabled).toBe(false)
+    button('close-dialog').click()
+    expect(modal.querySelector('.forge-road')).toBeTruthy()
+    expect(button('forge-wheel-1-founder').disabled).toBe(false)
+    expect(spin).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the reward road when the wheel is unavailable', () => {
+    const unavailable: Partial<ForgePassProps>[] = [
+      { initialView: 'wheel', progress: undefined },
+      { initialView: 'wheel', progress: { ...progress, seasonId: 'another' } },
+      { initialView: 'wheel', featured: null },
+      { initialView: 'wheel', progress: { ...progress, spins: [{ ...first, color: 'gold' }] } },
+    ]
+    for (const overrides of unavailable) {
+      const { modal, spin } = fixture(overrides)
+      expect(modal.querySelector('.forge-road')).toBeTruthy()
+      expect(modal.querySelector('[data-action="forge-spin"]')).toBeNull()
+      expect(spin).not.toHaveBeenCalled()
+    }
+  })
+
   it('shows the final reachable day and permits only unspent spins after closing', () => {
     const late = fixture({ now: FORGE_PASS.endsAt - 1 })
     expect(late.modal.textContent).toContain('reach day 2')

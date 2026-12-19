@@ -15,6 +15,17 @@ Distinct reporting accounts per exact content revision, or explicitly reported c
 
 Creator suspension reversal remains available using the existing terminal operator route; the dashboard does not yet include a suspension registry browser. Track review displays a route preview and lets you save the exact signed track for in-game inspection. Cup review displays the name, time and replay traces. These are inspection aids, not proof of a violation.
 
+## Season Studio (owner-only)
+
+Open **Season Studio** from Home or the Studio group under More. The preview starts on December 25, 2026 UTC with an empty Winter Legends pass. It runs locally even outside the live season.
+
+- **Preview banner** opens the player promotion, including its opt-out and link to Forge Pass. The label tracks whether it would appear on Home. After expiry the button replays the last day.
+- **Progress** lets you finish individual daily quests, redeem simulated quest rewards, skip dates or complete days. Both tracks advance once per UTC date with all five daily quests complete. Use **Load scenario** to start fresh at any of the 20 milestones. The last-day and season-ended options keep your progress and earned spins.
+- **Games** runs Paint Wheel. Practice with normal odds or choose a rarity. Practice never spends a pass spin. Use a pass spin to check the award and its receipt in the preview inventory.
+- **Rewards** shows all eight cards and matching avatars, both reactions and Santa’s Sleigh, including locked items. Open Forge Pass to check both tracks in the player view.
+
+The simulation stays in memory as you switch admin panels. Reset, reload or sign out to clear it. Preview actions never grant items, publish content, update promotion preferences on a device or contact a player account.
+
 ## Content Studio (owner-only)
 
 Content Studio provides owner-only authoring and previews for racers, vehicle skins, reactions and toppers. Cup Studio supports published racer rewards and published vehicle skins for the featured car. Reactions and toppers remain catalog-only. Previews do not grant rewards or change progression. See [Content Studio](content-studio.md) for the workflow and release boundaries.
