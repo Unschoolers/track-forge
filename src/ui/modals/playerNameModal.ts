@@ -7,7 +7,7 @@ import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { formatPlayerReference, playerReferenceInput } from '@/domain/progression/playerReference'
 
-export function createPlayerNameModal(state: AppSnapshot, submit: (name: string, avatarId?: string | null) => void, close?: () => void, accountId?: string): HTMLElement {
+export function createPlayerNameModal(state: AppSnapshot, submit: (name: string, avatarId?: string | null) => void, close?: () => void, accountId?: string, guest = false): HTMLElement {
   const editing = state.overlay.type === 'player-name' && state.overlay.returnTo !== undefined
   const onboarding = !state.preferences?.displayName && !editing
   const frame = createModalFrame(
@@ -22,10 +22,10 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string,
   const error = element('div', 'name-error', state.notice ?? '')
   error.setAttribute('role', 'alert')
   let avatarDraft = state.overlay.type === 'player-name' ? state.overlay.avatarDraft ?? null : null
-  const submitName = () => submitPlayerName(input.value, { saving, onboarding, avatarId: avatarDraft }, error, submit)
+  const submitName = () => submitPlayerName(input.value, { saving, onboarding: onboarding && !guest, avatarId: avatarDraft }, error, submit)
   form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
   form.append(label, input, error)
-  if (onboarding) {
+  if (onboarding && !guest) {
     form.append(element('label', 'name-label', 'PROFILE AVATAR (OPTIONAL)'))
     form.append(createAvatarPicker(profileAvatarOptions(state.quests ?? state.preferences).filter(option => 'starterId' in option.portrait), avatarDraft, id => { avatarDraft = id }, saving))
   }
