@@ -17,7 +17,9 @@ it('consumes the online authorization together with the award and exposes only p
     details: { at: now + 25_000, course: setup.course, car: 'blue', mode: 'normal', ghostMastery: 'not-ghost-race' },
     breakdown: { finish: 25, win: 25, hardWin: 50, cleanFinish: 15, beatPersonalGhost: 0, masteryStars: 750, fullMastery: 0, hourlyWithheld: 0 } })
   expect(publicDriverProgress(next)).toEqual({ totalXp: 865, mastery: next.mastery, legacyReactionLevel: 0 })
-  expect(() => finishDriverRace(next, id, finish, now + 26_000)).toThrow('No active XP race authorization.')
+  expect(finishDriverRace(next, id, finish, now + 26_000)).toBe(next)
+  expect(() => finishDriverRace(next, id, { ...finish, recoveryFree: false }, now + 26_000))
+    .toThrow('XP race finish facts changed.')
 })
 
 it('does not grant offline, expired, superseded or implausibly fast submissions', () => {
