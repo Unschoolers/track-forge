@@ -35,7 +35,7 @@ beforeEach(() => {
 })
 
 describe('account archive', () => {
-  it('uses only the incumbent partition and creates a fence without a purge job for a numeric owner', async () => {
+  it('uses only the incumbent partition and schedules a fenced archive for a numeric owner', async () => {
     await archiveReplacedOwner(config, subject, subject, target)
 
     expect(storage.session).toHaveBeenCalledWith(storage.container, 'userId', subject)
@@ -43,7 +43,7 @@ describe('account archive', () => {
     expect(storage.readArchive).toHaveBeenCalledWith({ sessionToken: 'current-partition' })
     expect(storage.identity).not.toHaveBeenCalled()
     expect(storage.batch).toHaveBeenCalledExactlyOnceWith(config, subject, [
-      { operationType: 'Create', resourceBody: { ...marker(subject), archivedAt: expect.any(Number) } },
+      { operationType: 'Create', resourceBody: { ...marker(subject), archivedAt: expect.any(Number), state: 'awaitingCommit', nextAttempt: expect.any(Number), failures: 0, ttl: -1 } },
     ])
   })
 
@@ -54,7 +54,7 @@ describe('account archive', () => {
 
     expect(storage.readProgress).toHaveBeenCalledWith({ sessionToken: 'current-partition' })
     expect(storage.batch).toHaveBeenCalledExactlyOnceWith(config, incumbent, [
-      { operationType: 'Create', resourceBody: { ...marker(incumbent), archivedAt: expect.any(Number) } },
+      { operationType: 'Create', resourceBody: { ...marker(incumbent), archivedAt: expect.any(Number), state: 'awaitingCommit', nextAttempt: expect.any(Number), failures: 0, ttl: -1 } },
       {
         operationType: 'Patch', id: 'guest-identity', ifMatch: 'identity-version',
         resourceBody: {

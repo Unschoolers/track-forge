@@ -4,6 +4,7 @@ import { logBackendException } from '../infrastructure/backendException.js'
 import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError, allowedOrigin, readBody, response } from '../http/http.js'
+import { admitGoogleCupParticipation } from '../auth/guestLink.js'
 import { registeredGameUser } from '../auth/auth.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -11,7 +12,7 @@ import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguratio
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
-import { withEffectiveCupWindow } from './cupEffectiveSchedule.js'
+import { activeCupWeek, withEffectiveCupWindow } from './cupEffectiveSchedule.js'
 import { issueOfficialCupRound, resumeOfficialCupRound, restartOfficialCup, submitOfficialCupRound } from './cupOrderedAttemptService.js'
 import { abandonOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { usesCupPartition } from './cupStorageLocation.js'
@@ -89,6 +90,14 @@ async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command:
   }
 }
 
+async function applyCupParticipation(config: ApiConfig, ref: OrderedAttemptRef, command: Command, window: { startsAt: number; endsAt: number }) {
+  const now = Date.now()
+  if (now < window.startsAt || now >= window.endsAt || command.action === 'read' ||
+      command.action === 'resume' || command.action === 'abandon') return
+  if (command.action === 'issue' && await activeCupWeek(config, now) !== ref.week) return
+  await admitGoogleCupParticipation(config, ref.userId, ref.week, command.action === 'issue')
+}
+
 async function officialAttemptAction(config: ApiConfig, userId: string, command: Command) {
   const window = await requireVerifiedSelection(config, command)
   const ref = { userId, week: command.week }
@@ -98,6 +107,7 @@ async function officialAttemptAction(config: ApiConfig, userId: string, command:
     if (await cosmosPublicContentSafety(config).suspended(creatorSafetyKey(userId)))
       throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
   }
+  await applyCupParticipation(config, ref, command, window)
   const submission = await mutateAttempt(config, ref, command)
   const attempt = await readOfficialAttemptView(config, ref, Date.now(), window.endsAt)
   return { protocol: PROTOCOL, attempt, ...(submission ? { submission } : {}) }

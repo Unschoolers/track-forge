@@ -1,5 +1,6 @@
 import type { OperationInput } from '@azure/cosmos'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import { scheduledAccountArchive, type AccountArchive } from '../account/accountArchiveContract.js'
 import { deletionJobId } from '../account/accountDeletionContract.js'
 import { progressDeletionFence } from '../account/accountDeletionStore.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -11,7 +12,7 @@ import { requirePartitionSession } from '../infrastructure/partitionSessionFence
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { readGuestIdentity } from './identityStore.js'
 
-type ArchiveMarker = { id: typeof deletionJobId; kind: 'account-archive'; userId: string; subject: string; replacementOwner: string; archivedAt: number }
+type ArchiveMarker = AccountArchive & { subject: string }
 type OccupiedMarker = { id: string; kind: string; userId: string; subject?: string; replacementOwner?: string; accountKind?: string; linkSubject?: string }
 export class ArchiveOwnerDeleting extends HttpError {
   constructor() { super(HTTP_STATUS.conflict, 'The existing account is being deleted. Restart sign-in.') }
@@ -19,8 +20,7 @@ export class ArchiveOwnerDeleting extends HttpError {
 const RETRIES = 3
 const conflict = () => new HttpError(HTTP_STATUS.conflict, 'The existing account changed. Retry sign-in.')
 
-/** The archive marker deliberately occupies the deletion fence address but is
- * not a scheduled deletion job. No existing profile data are removed. */
+/** The archive occupies the deletion fence and schedules retention after binding commits. */
 export async function archiveReplacedOwner(config: ApiConfig, owner: string, subject: string, target: string): Promise<void> {
   const archive = createArchiveMarker(owner, subject, target)
   const players = cosmosContainer(config, 'players')
@@ -43,7 +43,7 @@ export async function archiveReplacedOwner(config: ApiConfig, owner: string, sub
 function createArchiveMarker(owner: string, subject: string, target: string): ArchiveMarker {
   if (!isPlayerId(owner) || !/^guest_[a-f0-9]{32}$/.test(target) || owner === target || !/^[0-9]{1,128}$/.test(subject) ||
       (!owner.startsWith('guest_') && owner !== subject)) throw new Error('Invalid account archive address.')
-  return { id: deletionJobId, kind: 'account-archive', userId: owner, subject, replacementOwner: target, archivedAt: Date.now() }
+  return scheduledAccountArchive(owner, subject, target, Date.now())
 }
 
 async function checkOccupiedMarker(config: ApiConfig, marker: OccupiedMarker, archive: ArchiveMarker): Promise<void> {

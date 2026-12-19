@@ -99,8 +99,12 @@ The cleanup schedule is not a Cosmos document TTL: deleting a fence before
 owner data are fully purged would allow stale writes and could resurrect an old
 profile. The worker must prove the replacement committed, erase only the
 displaced stable owner, and retain a minimal fence after both cleanup sweeps.
-The 30-day period is a minimum retention interval; bounded timer work and the
-existing second-pass safety window can delay completed erasure. A later
+The 30-day period starts when the cleanup worker observes durable proof of
+the committed transfer. It is a minimum retention interval; timer queue
+delays, outages and the existing second-pass safety window can delay completed
+erasure. The purged marker keeps only its routing/fence fields and a subject
+fingerprint; an archived guest-derived identity is reduced to a permanent
+non-sign-in tombstone without the raw provider subject. A later
 replacement or deletion of the selected account must not stop earlier
 displaced accounts from being erased. Historical records whose owner cannot
 be established without guessing remain outside automated erasure.
@@ -109,7 +113,10 @@ be established without guessing remain outside automated erasure.
 Cup must not give the same provider two competitive entries. The selected
 profile is eligible for competition again in the next Cup; a profile that had
 not entered remains eligible. Practice and read-only standings remain
-available. The old result is not transferred to the new profile, and its
+available. A validated competitive entry request reserves participation before
+its result is committed, so uncertain or interrupted entry requests cannot
+permit a second profile to join that week. The binding stores only the latest
+competitive week and owner; older requests cannot overwrite a newer claim. The old result is not transferred to the new profile, and its
 placement is not recomputed just because of account replacement. Normal
 erasure later removes or anonymizes its personal results.
 

@@ -7,6 +7,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { getConfig } from '../../src/infrastructure/config.js'
+import { admitGoogleCupParticipation } from '../../src/auth/guestLink.js'
 import { gameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/http.js'
 import { awardWeeklyCupCompletion, registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from '../../src/cups/cupPodium.js'
@@ -25,6 +26,7 @@ import { createProgress, grantRacerCard } from '../../src/progression/progress.j
 import { awardOutfit } from '../../../../src/domain/progression/racerCards.js'
 import { CUP_RANKING, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('../../src/auth/guestLink.js', () => ({ admitGoogleCupParticipation: vi.fn() }))
 vi.mock('../../src/cups/cupOrderedAttemptRetirement.js', () => ({ retireOfficialCupAttempt: vi.fn() }))
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn(), changeCupLifecycle: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
@@ -578,3 +580,22 @@ it('routes verified withdrawal to the durable attempt retirement instead of lega
   expect(settlePodium).not.toHaveBeenCalled()
 })
 
+
+it('blocks every weekly publication before score writes when the previous profile entered', async () => {
+  vi.useFakeTimers()
+  const now = Date.UTC(2026, 11, 7)
+  const week = now / 86400000
+  vi.setSystemTime(now)
+  const f = setup()
+  vi.mocked(admitGoogleCupParticipation).mockRejectedValue(new HttpError(409, 'Previous profile entered.'))
+  const publish = (board: string, difficulty: string, car: string) => cupLeaderboardHandler({
+    method: 'POST', headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(week) }),
+    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Racer',
+      run: { board, week, difficulty, car, rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
+  } as unknown as HttpRequest, context)
+  expect((await publish('weekly-v1', 'hard', 'yellow')).status).toBe(409)
+  expect((await publish('weekly-v2', 'normal', 'yellow')).status).toBe(409)
+  expect(admitGoogleCupParticipation).toHaveBeenCalledTimes(2)
+  expect(admitGoogleCupParticipation).toHaveBeenCalledWith(expect.anything(), '111', week)
+  expect(f.rows.size).toBe(0)
+})

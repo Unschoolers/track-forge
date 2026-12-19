@@ -23,7 +23,7 @@ export type StoredGuestIdentity = GuestIdentity & { _etag: string }
 function validLinkState(row: GuestIdentity): boolean {
   return (row.linkSubject === undefined || /^[0-9]{1,128}$/.test(row.linkSubject)) &&
     (row.state !== 'linking' || row.linkSubject !== undefined) &&
-    (row.kind !== 'registered' || row.linkSubject !== undefined) &&
+    (row.kind !== 'registered' || row.state === 'archived' || row.linkSubject !== undefined) &&
     (row.kind !== 'guest' || row.state !== 'active' || row.linkSubject === undefined)
 }
 

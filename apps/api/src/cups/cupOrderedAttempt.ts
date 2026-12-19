@@ -1,8 +1,8 @@
+import { orderedCupAttemptId } from './cupBoardIdentity.js'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/httpError.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
-import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { MAX_VERIFIED_CUP_RESTARTS } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
@@ -47,10 +47,7 @@ export interface OrderedCupAttempt {
 }
 export interface OrderedAttemptRef { readonly userId: string; readonly week: number }
 
-export function orderedCupAttemptId(week: number): string {
-  if (!isWeeklyCupId(week)) throw new Error('Invalid official Cup week.')
-  return `official-cup-attempt:${week}`
-}
+export { orderedCupAttemptId } from './cupBoardIdentity.js'
 export function newOrderedCupAttempt(attempt: CupAttempt): OrderedCupAttempt {
   const row: OrderedCupAttempt = { id: orderedCupAttemptId(attempt.week), kind: KIND, schemaVersion: 1,
     ttl: -1, userId: attempt.userId, attempt, issuedCount: 0, receipts: [] }

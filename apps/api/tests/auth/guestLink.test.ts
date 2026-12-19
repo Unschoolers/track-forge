@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { HttpError } from '../../src/http/http.js'
+import { FIRST_PARTITIONED_CUP_WEEK } from '../../src/cups/cupStorageLocation.js'
+import { displacedCupParticipation } from '../../src/cups/cupAccountChoice.js'
 
 vi.mock('../../src/infrastructure/partitionSessionFence.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/infrastructure/partitionSessionFence.js')>(),
@@ -37,16 +39,18 @@ const batch = vi.hoisted(() => ({ run: vi.fn() }))
 vi.mock('../../src/infrastructure/playerOwnerBatch.js', () => ({ writePlayerOwnerBatch: batch.run }))
 const archive = vi.hoisted(() => ({ run: vi.fn() }))
 vi.mock('../../src/auth/accountArchive.js', () => ({ archiveReplacedOwner: archive.run, ArchiveOwnerDeleting: class extends Error {} }))
+vi.mock('../../src/cups/cupAccountChoice.js', () => ({ displacedCupParticipation: vi.fn() }))
 vi.mock('../../src/auth/legacyFootprintAudit.js', () => ({ auditLegacyFootprint: vi.fn(async () => 'noEvidence') }))
 import { ArchiveOwnerDeleting } from '../../src/auth/accountArchive.js'
 import { auditLegacyFootprint } from '../../src/auth/legacyFootprintAudit.js'
-import { admitLegacyGoogleSession, existingGoogleOwner, linkGuestGoogleIdentity, replaceGoogleOwner, reserveLegacyGoogleOwner, retireGoogleBinding } from '../../src/auth/guestLink.js'
+import { admitGoogleCupParticipation, admitLegacyGoogleSession, existingGoogleOwner, linkGuestGoogleIdentity, replaceGoogleOwner, reserveLegacyGoogleOwner, retireGoogleBinding } from '../../src/auth/guestLink.js'
 
 const config: ApiConfig = { cosmosEndpoint: 'https://example.test/', databaseId: 'test', googleClientId: 'test' }
 const guest = `guest_${'a'.repeat(32)}`
 const guestKey = `${guest}/guest-identity`
 beforeEach(() => {
   vi.mocked(auditLegacyFootprint).mockReset().mockResolvedValue('noEvidence')
+  vi.mocked(displacedCupParticipation).mockReset().mockResolvedValue(undefined)
   archive.run.mockReset().mockResolvedValue(undefined)
   batch.run.mockReset().mockImplementation(async (_config: unknown, owner: string, operations: { id?: string; ifMatch?: string; resourceBody?: Record<string, unknown> }[]) => {
     const replace = operations.at(-1)
@@ -220,4 +224,46 @@ it('recovers an interrupted abort when a registered incumbent is being deleted',
   expect(memory.rows.get(otherKey)).toMatchObject({ kind: 'guest', state: 'active' })
   expect(memory.rows.get(otherKey)).not.toHaveProperty('linkSubject')
   expect(archive.run).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the incumbent’s Cup claim through repeated replacement and advances it next week', async () => {
+  const week = FIRST_PARTITIONED_CUP_WEEK
+  const other = `guest_${'b'.repeat(32)}`
+  await reserveLegacyGoogleOwner(config, '123')
+  await admitGoogleCupParticipation(config, '123', week)
+  await replaceGoogleOwner(config, '123', guest, '123')
+  await expect(admitGoogleCupParticipation(config, guest, week)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('previous profile') })
+  await expect(admitGoogleCupParticipation(config, '123', week)).rejects.toMatchObject({ status: 409 })
+
+  memory.rows.set(`${other}/guest-identity`, { id: 'guest-identity', userId: other, kind: 'guest', state: 'active', lastActiveAt: 10, _etag: 'other' })
+  await replaceGoogleOwner(config, '123', other, guest)
+  await expect(admitGoogleCupParticipation(config, other, week, false)).rejects.toMatchObject({ status: 409 })
+  expect(memory.rows.get('123/google-identity')?.cupParticipation).toEqual({ week, owner: '123' })
+
+  await admitGoogleCupParticipation(config, other, week + 7)
+  await expect(admitGoogleCupParticipation(config, other, week)).rejects.toMatchObject({ status: 409 })
+  expect(memory.rows.get('123/google-identity')?.cupParticipation).toEqual({ week: week + 7, owner: other })
+})
+
+it('seeds a preexisting Cup entry while the old binding is fenced', async () => {
+  const week = FIRST_PARTITIONED_CUP_WEEK - 7
+  await reserveLegacyGoogleOwner(config, '123')
+  vi.mocked(displacedCupParticipation).mockImplementationOnce(async () => {
+    expect(memory.rows.get('123/google-identity')).toMatchObject({ state: 'replacementReserved' })
+    await expect(admitGoogleCupParticipation(config, '123', week)).rejects.toMatchObject({ status: 409 })
+    return week
+  })
+  await replaceGoogleOwner(config, '123', guest, '123')
+  expect(memory.rows.get('123/google-identity')?.cupParticipation).toEqual({ week, owner: '123' })
+  await expect(admitGoogleCupParticipation(config, guest, week)).rejects.toMatchObject({ status: 409 })
+})
+
+it('lets the replacement enter when the incumbent did not enter and preserves a read-only check', async () => {
+  const week = FIRST_PARTITIONED_CUP_WEEK
+  await reserveLegacyGoogleOwner(config, '123')
+  await replaceGoogleOwner(config, '123', guest, '123')
+  await admitGoogleCupParticipation(config, guest, week, false)
+  expect(memory.rows.get('123/google-identity')?.cupParticipation).toBeUndefined()
+  await admitGoogleCupParticipation(config, guest, week)
+  expect(memory.rows.get('123/google-identity')?.cupParticipation).toEqual({ week, owner: guest })
 })

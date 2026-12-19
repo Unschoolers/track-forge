@@ -1,3 +1,6 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
+import { displacedCupParticipation } from '../cups/cupAccountChoice.js'
 import { deletionJobId } from '../account/accountDeletionContract.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -15,6 +18,8 @@ const BINDING_ID = 'google-identity'
 const RETRIES = 3
 const REPLACEMENT_RETRIES = 5
 
+type CupParticipation = { week: number; owner: string }
+
 type Replacement = {
   previousOwner: string
   retainedLegacyOwner?: string
@@ -26,6 +31,7 @@ interface GoogleBinding {
   state: 'legacy' | 'pending' | 'committing' | 'bound' | 'retired' | 'replacing' | 'replacementReserved' | 'replacementAborting'
   replacement?: Replacement
   priorReplacement?: Replacement
+  cupParticipation?: CupParticipation
   _etag: string
 }
 type UnstoredBinding = Omit<GoogleBinding, '_etag'>
@@ -51,9 +57,16 @@ function validReplacementPhase(row: GoogleBinding, subject: string): boolean {
   return row.priorReplacement === undefined || validReplacement(row.priorReplacement, subject, row.replacement.previousOwner)
 }
 
+function validCupParticipation(value: CupParticipation, subject: string): boolean {
+  return !!value && isWeeklyCupId(value.week) && isPlayerId(value.owner) &&
+    (value.owner === subject || value.owner.startsWith('guest_'))
+}
+
 function bindingValid(row: GoogleBinding, subject: string): boolean {
   if (row.id !== BINDING_ID || row.userId !== subject || typeof row._etag !== 'string' || !row._etag) return false
-  if (row.state === 'legacy') return row.playerId === subject && !row.replacement && !row.priorReplacement
+  if (row.cupParticipation !== undefined && !validCupParticipation(row.cupParticipation, subject)) return false
+  if (row.state === 'legacy') return row.playerId === subject && !row.replacement && !row.priorReplacement &&
+    (!row.cupParticipation || row.cupParticipation.owner === subject)
   if (!/^guest_[a-f0-9]{32}$/.test(row.playerId)) return false
   if (replacementPhase(row.state)) return validReplacementPhase(row, subject)
   if (row.priorReplacement !== undefined) return false
@@ -160,6 +173,41 @@ export async function reserveLegacyGoogleOwner(config: ApiConfig, subject: strin
   throw new HttpError(HTTP_STATUS.conflict, 'Google identity changed. Retry.')
 }
 
+async function cupBindingSubject(config: ApiConfig, owner: string): Promise<string | undefined> {
+  if (!owner.startsWith('guest_')) return owner
+  const identity = await readGuestIdentity(config, owner)
+  return identity?.kind === 'registered' && identity.state === 'active' ? identity.linkSubject : undefined
+}
+
+function requireCupBinding(binding: GoogleBinding | null, owner: string): GoogleBinding {
+  if (!binding || binding.playerId !== owner || (binding.state !== 'legacy' && binding.state !== 'bound'))
+    throw new HttpError(HTTP_STATUS.conflict, 'Your account changed. Sign in again before entering the Weekly Cup.')
+  return binding
+}
+
+function needsCupClaim(previous: CupParticipation | undefined, owner: string, week: number, enter: boolean): boolean {
+  if (previous?.week === week && previous.owner !== owner)
+    throw new HttpError(HTTP_STATUS.conflict, 'Your previous profile entered this Weekly Cup. You can enter the next Cup.')
+  if (previous && previous.week > week) throw new HttpError(HTTP_STATUS.conflict, 'This Weekly Cup has ended.')
+  return enter && previous?.week !== week
+}
+
+/** Claim competition for the active binding before any weekly Cup write.
+ * This CAS shares the same ETag as replacement and preserves earlier entries
+ * when the two operations race. Repeat admission by the same owner is read-only. */
+export async function admitGoogleCupParticipation(config: ApiConfig, owner: string, week: number, enter = true): Promise<void> {
+  if (!isPlayerId(owner) || !isWeeklyCupId(week)) throw new Error('Invalid Cup participation address.')
+  const subject = await cupBindingSubject(config, owner)
+  if (!subject) throw new HttpError(HTTP_STATUS.conflict, 'Sign in again before entering the Weekly Cup.')
+  for (let attempt = 0; attempt < RETRIES; attempt++) {
+    const binding = requireCupBinding(await readBinding(config, subject), owner)
+    if (!needsCupClaim(binding.cupParticipation, owner, week, enter)) return
+    const { _etag, ...row } = binding
+    if (await writeBinding(config, binding, { ...row, cupParticipation: { week, owner } })) return
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Weekly Cup participation changed. Retry.')
+}
+
 async function reserveGuest(config: ApiConfig, userId: string, subject: string) {
   for (let attempt = 0; attempt < RETRIES; attempt++) {
     const identity = await readGuestIdentity(config, userId)
@@ -208,13 +256,15 @@ async function commitReplacement(config: ApiConfig, binding: GoogleBinding, repl
       (target.kind === 'guest' ? target.state !== 'linking' : target.state !== 'active'))
     throw new HttpError(HTTP_STATUS.conflict, 'Replacement target changed.')
   await assertNoLegacyEvidence(config, binding.userId, replacement.retainedLegacyOwner)
+  const week = await displacedCupParticipation(config, replacement.previousOwner, Date.now(), binding.cupParticipation?.week)
   if (!await archiveReplacement(config, binding, replacement)) return undefined
   if (target.kind === 'guest') {
     const { _etag, ...row } = target
     if (!await replaceGuestIdentity(config, { ...row, kind: 'registered', state: 'active' }, _etag)) return undefined
   }
   const { _etag, priorReplacement: _prior, ...row } = binding
-  return await writeBinding(config, binding, { ...row, state: 'bound' }) ? binding.playerId : undefined
+  const cupParticipation = week === undefined ? row.cupParticipation : { week, owner: replacement.previousOwner }
+  return await writeBinding(config, binding, { ...row, state: 'bound', ...(cupParticipation ? { cupParticipation } : {}) }) ? binding.playerId : undefined
 }
 
 async function finishReplacement(config: ApiConfig, binding: GoogleBinding): Promise<string | undefined> {
