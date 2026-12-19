@@ -46,7 +46,14 @@ async function validateSignature(file: File): Promise<void> {
 }
 
 /** Import artwork only; this does not modify existing bundled assets. */
-export async function importStudioArtwork(file: File, options: { normalize?: boolean } = {}): Promise<StudioArtwork> {
+export async function importStudioArtwork(file: File, options: { normalize?: boolean; vehicle?: boolean } = {}): Promise<StudioArtwork> {
+  const artwork = await normalizeArtwork(file, options)
+  if (!options.vehicle) return artwork
+  const { keyVehicle } = await import('./studioPaint')
+  return keyVehicle(artwork)
+}
+
+async function normalizeArtwork(file: File, options: { normalize?: boolean }): Promise<StudioArtwork> {
   if (!['image/png', 'image/webp'].includes(file.type) || file.size === 0 || file.size > MAX_SOURCE_BYTES) throw new Error('Choose a PNG or WebP image under 20 MiB.')
   await validateSignature(file)
   const image = await decode(file)

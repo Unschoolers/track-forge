@@ -1,3 +1,4 @@
+import { decodePaintImage, paintedImage, paintSelector } from './studioPaint'
 import type { StudioContent, StudioLightAnchors } from '@/domain/contentStudio/catalog'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { drawVehicleArtworkOnCanvas, resolveVehicleLightAnchors } from '@/presentation/vehicleArtwork'
@@ -110,14 +111,7 @@ export function createStudioVehiclePreview(initial: StudioContent, options?: { o
       else if (!disposed && mode !== 'garage') setMode(mode)
     })
   }
-  const modeButtons = [
-    ['garage', button('Garage', 'studio-garage', () => setMode('garage'), 'tf-menu-action')],
-    ['track-day', button('Day', 'studio-track-day', () => setMode('track-day'), 'tf-menu-action')],
-    ['track-night', button('Night', 'studio-track-night', () => setMode('track-night'), 'tf-menu-action')],
-  ] as const
-  for (const [name, control] of modeButtons) { control.setAttribute('aria-pressed', String(name === mode)); modes.append(control) }
-  modeButtons[1][1].setAttribute('aria-label', 'On track · Day'); modeButtons[2][1].setAttribute('aria-label', 'On track · Night')
-  controls.append(modes)
+  const modeButtons = previewModes(modes, controls, setMode)
   const brake = button('Braking: off', 'studio-brake', () => { braking = !braking; brake.textContent = `Braking: ${braking ? 'on' : 'off'}`; brake.setAttribute('aria-pressed', String(braking)); paint() }, 'tf-menu-action')
   brake.setAttribute('aria-pressed', 'false')
   const label = element('label', '', 'Vehicle rotation')
@@ -138,7 +132,14 @@ export function createStudioVehiclePreview(initial: StudioContent, options?: { o
     if (connected && !root.isConnected) dispose()
   })
   observer.observe(document, { childList: true, subtree: true })
-  void loadArtwork(content).then(result => {
+  function restart() {
+    if (disposed) return
+    generation++
+    stopTrack?.()
+    stopTrack = undefined
+    setMode(mode)
+  }
+  void loadArtwork(content).then(result => setupPaint(result, content, modes, status, restart)).then(result => {
     if (!disposed) { artwork = result; status.textContent = ''; setMode(mode) }
   }).catch(error => { if (!disposed) status.textContent = `Preview unavailable: ${error instanceof Error ? error.message : String(error)}` })
   const preview = root as HTMLElement & { update(content: StudioContent): void; dispose(): void }
@@ -146,4 +147,34 @@ export function createStudioVehiclePreview(initial: StudioContent, options?: { o
   function dispose() { if (disposed) return; disposed = true; generation++; stopTrack?.(); stopTrack = undefined; observer.disconnect() }
   preview.dispose = dispose
   return preview
+}
+
+async function setupPaint(result: Artwork, content: StudioContent, modes: HTMLElement, status: HTMLElement, restart: () => void) {
+  if (content.artwork.type !== 'upload' || !content.artwork.paintMask) return result
+  const mask = await decodePaintImage(content.artwork.paintMask)
+  const source = result.image
+  result.image = await paintedImage(source, content.car, mask, content.car)
+  let revision = 0
+  const selector = paintSelector(content.car, choice => {
+    const current = ++revision
+    void paintedImage(source, content.car, mask, choice).then(image => {
+      if (current !== revision) return
+      result.image = image
+      restart()
+    }).catch(error => { if (current === revision) status.textContent = String(error) })
+  })
+  modes.after(selector)
+  return result
+}
+
+function previewModes(modes: HTMLElement, controls: HTMLElement, setMode: (mode: 'garage' | 'track-day' | 'track-night') => void) {
+  const modeButtons = [
+    ['garage', button('Garage', 'studio-garage', () => setMode('garage'), 'tf-menu-action')],
+    ['track-day', button('Day', 'studio-track-day', () => setMode('track-day'), 'tf-menu-action')],
+    ['track-night', button('Night', 'studio-track-night', () => setMode('track-night'), 'tf-menu-action')],
+  ] as const
+  for (const [name, control] of modeButtons) { control.setAttribute('aria-pressed', String(name === 'garage')); modes.append(control) }
+  modeButtons[1][1].setAttribute('aria-label', 'On track · Day'); modeButtons[2][1].setAttribute('aria-label', 'On track · Night')
+  controls.append(modes)
+  return modeButtons
 }

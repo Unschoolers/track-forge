@@ -45,7 +45,7 @@ it('blocks save while importing and preserves old image and error when import fa
   const upload = root.querySelector<HTMLInputElement>('input[type=file]'); if (!upload) throw new Error('Missing upload')
   Object.defineProperty(upload, 'files', { configurable: true, value: [new File(['bad'], 'bad.png', { type: 'image/png' })] })
   upload.dispatchEvent(new Event('change'))
-  expect(mocks.import).toHaveBeenCalledWith(expect.any(File), { normalize: true })
+  expect(mocks.import).toHaveBeenCalledWith(expect.any(File), { normalize: true, vehicle: true })
   expect(root.querySelector<HTMLButtonElement>('[data-action=studio-save]')?.disabled).toBe(true)
   expect(root.querySelector<HTMLButtonElement>('[data-action=studio-publish]')?.disabled).toBe(true)
   click(root, 'studio-save'); expect(request.mock.calls.filter(([body]) => body)).toHaveLength(0)

@@ -60,3 +60,10 @@ describe('studio catalog codec', () => {
     ]) expect(() => decodeStudioContent(bad)).toThrow()
   })
 })
+
+it('round trips paint masks only on uploaded vehicles and rejects invalid mask data', () => {
+  const keyed = { ...content, artwork: { ...content.artwork, paintMask: png } }
+  expect(decodeStudioContent(keyed)).toEqual(keyed)
+  expect(() => decodeStudioContent({ ...keyed, kind: 'avatar', id: 'avatar:sunshine' })).toThrow(/paint mask/i)
+  expect(() => decodeStudioContent({ ...content, artwork: { ...content.artwork, paintMask: 'bogus' } })).toThrow(/mask/i)
+})
