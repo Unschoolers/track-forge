@@ -90,7 +90,7 @@ export class PlayerIdentityCoordinator {
     const cloud = this.dependencies.cloudProgress
     const account = cloud?.snapshot()
     const id = this.state.preferences.profileAvatarId
-    if ((account as { accountKind?: string } | undefined)?.accountKind === 'guest') return
+    if (account?.accountKind === 'guest') return
     if (!cloud?.equipProfileAvatar || !account?.progress || (id !== null && !isStarterAvatarId(id)) ||
         !this.avatarImportAvailable(cloud)) return
     const owner = account.userId
@@ -104,7 +104,7 @@ export class PlayerIdentityCoordinator {
     this.avatarRegistrationPending = true
     const started = this.dependencies.runCloudMutation(async service => {
         const current = service.snapshot()
-        if ((current as { accountKind?: string } | undefined)?.accountKind === 'guest' ||
+        if (current?.accountKind === 'guest' ||
             this.dependencies.isDestroyed() || current?.userId !== owner || service.accountEpoch?.() !== epoch ||
             this.state.preferences.profileAvatarPendingOwner !== owner || this.state.preferences.profileAvatarId !== id || !current.progress) return
         if (current.progress.profileAvatarId === undefined && selectedProfileAvatarId(current.progress) === null) {
@@ -148,7 +148,7 @@ export class PlayerIdentityCoordinator {
       this.dependencies.update({ ...this.state, notice: 'Choose a name of 2–24 letters, numbers or simple punctuation.' })
       return
     }
-    const guest = (this.dependencies.cloudProgress?.snapshot() as { accountKind?: string } | undefined)?.accountKind === 'guest'
+    const guest = this.dependencies.cloudProgress?.snapshot()?.accountKind === 'guest'
     const starter = !guest && !this.state.preferences.displayName && (avatarId === null || isStarterAvatarId(avatarId)) ? avatarId : undefined
     this.reserveOrPersistName(name, starter)
   }
