@@ -547,3 +547,14 @@ it('refresh returns the durable guest classification and denies a purging identi
   seed('players', { ...identity, state: 'purging' })
   expect((await deviceSessionHandler('refresh')(request(undefined, body), context)).status).toBe(401)
 })
+
+
+it('rejects explicit guest deletion without creating an account deletion job', async () => {
+  const { seed, marker } = setup()
+  const userId = `guest_${'a'.repeat(32)}`
+  seed('players', { id: 'guest-identity', userId, kind: 'guest', state: 'active', lastActiveAt: Date.now() })
+  const device = await issueSession(sessionStore(getConfig()), userId)
+  const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
+  expect(result.status).toBe(403)
+  expect(marker(userId)).toBeUndefined()
+})
