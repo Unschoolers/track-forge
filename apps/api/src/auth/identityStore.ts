@@ -19,16 +19,19 @@ export interface GuestIdentity {
 }
 export type StoredGuestIdentity = GuestIdentity & { _etag: string }
 
+function validLinkState(row: GuestIdentity): boolean {
+  return (row.linkSubject === undefined || /^[0-9]{1,128}$/.test(row.linkSubject)) &&
+    (row.state !== 'linking' || row.linkSubject !== undefined) &&
+    (row.kind !== 'registered' || row.linkSubject !== undefined) &&
+    (row.kind !== 'guest' || row.state !== 'active' || row.linkSubject === undefined)
+}
+
 function validGuestIdentity(row: GuestIdentity, userId: string): boolean {
   return row.id === guestIdentityId && row.userId === userId && /^guest_[a-f0-9]{32}$/.test(userId) &&
     (row.kind === 'guest' || row.kind === 'registered') &&
     (row.state === 'active' || row.state === 'linking' || row.state === 'purging') &&
     Number.isSafeInteger(row.lastActiveAt) && row.lastActiveAt >= 0 &&
-    (row.kind === 'guest' || row.state === 'active') &&
-    (row.linkSubject === undefined || /^[0-9]{1,128}$/.test(row.linkSubject)) &&
-    (row.state !== 'linking' || row.linkSubject !== undefined) &&
-    (row.kind !== 'registered' || row.linkSubject !== undefined) &&
-    (row.kind !== 'guest' || row.state !== 'active' || row.linkSubject === undefined)
+    (row.kind === 'guest' || row.state === 'active') && validLinkState(row)
 }
 
 /** Missing, malformed, and inaccessible identity records never imply registration. */
