@@ -22,7 +22,8 @@ function mount() {
 }
 
 it('does not request credentials or contact the API until the player opts in', () => {
-  const { click, requestCredential, transport, close } = mount()
+  const { root, click, requestCredential, transport, close } = mount()
+  expect(root.textContent).toContain('Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.')
   click('welcome-play-offline')
   expect(close).toHaveBeenCalledOnce()
   expect(requestCredential).not.toHaveBeenCalled()

@@ -63,7 +63,7 @@ function family(token: string, pattern = ACCESS): string | undefined { return pa
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
 function decodeStored(raw: string): StoredSession {
   const value: unknown = JSON.parse(raw)
-  if (!object(value) || typeof value.userId !== 'string' || !decodeAccountKind(value.userId, value.accountKind) ||
+  if (!object(value) || typeof value.userId !== 'string' ||
       typeof value.refreshToken !== 'string' || !family(value.refreshToken, REFRESH)) throw new Error('Invalid secure device session.')
   const accountKind = decodeAccountKind(value.userId, value.accountKind)
   if (!accountKind) throw new Error('Invalid secure device session.')
@@ -87,7 +87,7 @@ function randomSecret(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 function decodeAccess(value: unknown, token: string, expected?: string): Access {
-  if (!object(value) || typeof value.userId !== 'string' || !decodeAccountKind(value.userId, value.accountKind) ||
+  if (!object(value) || typeof value.userId !== 'string' ||
       (expected !== undefined && value.userId !== expected) || typeof value.accessExpiresAt !== 'number' ||
       !Number.isSafeInteger(value.accessExpiresAt) || !family(token)) throw new Error('Invalid device session response.')
   const accountKind = decodeAccountKind(value.userId, value.accountKind)
@@ -228,7 +228,7 @@ export class DeviceSessionClient {
   private async ensureAccess(stored: StoredSession, force = false): Promise<Access> {
     const id = family(stored.refreshToken, REFRESH)
     const cached = this.access ?? stored.access
-    if (!force && !stored.pending && cached?.userId === stored.userId &&
+    if (!force && !stored.pending && cached?.userId === stored.userId && cached.accountKind === stored.accountKind &&
         family(cached.accessToken) === id && cached.accessExpiresAt > this.now() + 60_000) {
       this.access = cached
       return cached
@@ -242,6 +242,7 @@ export class DeviceSessionClient {
         const response = await this.refreshRequest({ refreshToken: stored.refreshToken, ...pending })
         this.assertResponse(response)
         const access = decodeAccess(await response.json(), pending.nextAccessToken, stored.userId)
+        if (stored.accountKind === 'registered' && access.accountKind !== 'registered') throw new Error('Invalid device session account kind transition.')
         stored = { userId: stored.userId, accountKind: access.accountKind, refreshToken: pending.nextRefreshToken, access }
         await this.write(JSON.stringify(stored))
         this.access = access

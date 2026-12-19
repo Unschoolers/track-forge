@@ -277,3 +277,17 @@ it('rejects a nonnumeric session response without an explicit valid account kind
   await expect(create().exchange('google')).rejects.toThrow('Invalid device session response')
   expect(await storage.read()).toBeUndefined()
 })
+
+it('rejects a registered guest-derived identity reverting to guest on refresh', async () => {
+  const { create, storage, transport, advance } = fixture()
+  const userId = `guest_${'a'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'registered', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  await create().exchange('google', userId)
+  advance(3600000)
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'guest', accessExpiresAt: 7200000 }))
+  await expect(create().restore(userId)).rejects.toThrow('Invalid device session account kind transition')
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'registered', pending: expect.any(Object) })
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'registered', accessExpiresAt: 7200000 }))
+  await expect(create().restore(userId)).resolves.toMatch(/^tf1a\./)
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'registered' })
+})
