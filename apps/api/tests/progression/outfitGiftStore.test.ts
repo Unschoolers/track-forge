@@ -97,7 +97,7 @@ it('accepts an independently released seasonal avatar without inventing a season
 })
 
 it('rejects guest issue and claim before any gift writes, but allows an upgraded owner', async () => {
-  const guestId = 'guest_' + 'a'.repeat(32)
+  const guestId = `guest_${'a'.repeat(32)}`
   vi.mocked(resolveAccountKind).mockResolvedValue('guest')
   await expect(issueOutfitGift(config, guestId, request, now)).rejects.toMatchObject({ status: 403 })
   await expect(claimOutfitGift(config, guestId, key, now + 1)).rejects.toMatchObject({ status: 403 })
