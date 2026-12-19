@@ -27,6 +27,6 @@ export function decodeAccountChoiceComparison(value: unknown): AccountChoiceComp
   if (typeof value !== 'object' || value === null) return undefined
   const row = value as Record<string, unknown>
   const guest = summary(row.guest), existing = summary(row.existing)
-  if (!guest || !guest.userId.startsWith('guest_') || !existing || guest.userId === existing.userId) return undefined
+  if (!guest?.userId.startsWith('guest_') || !existing || guest.userId === existing.userId) return undefined
   return { guest, existing }
 }
