@@ -68,10 +68,11 @@ export async function replaceGuestIdentity(config: ApiConfig, row: GuestIdentity
  * agree with the durable guest record; incomplete reservations fail closed. */
 export async function resolveGooglePlayerId(config: ApiConfig, subject: string): Promise<string> {
   if (!/^[0-9]{1,128}$/.test(subject)) throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid Google identity.')
+  const container = cosmosContainer(config, 'players')
   try {
-    const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players')
+    const { resource } = await withCosmosRetry(() => container
       .item('google-identity', subject).read<{ id: string; userId: string; playerId: string; state: string }>())
-    if (!resource) return subject
+    if (!resource) return await legacyGoogleSubject(container, subject)
     if (resource.id !== 'google-identity' || resource.userId !== subject ||
         resource.state !== 'bound' || !/^guest_[a-f0-9]{32}$/.test(resource.playerId)) {
       throw new Error('Invalid or incomplete Google identity binding.')
@@ -81,7 +82,13 @@ export async function resolveGooglePlayerId(config: ApiConfig, subject: string):
     }
     return resource.playerId
   } catch (error) {
-    if (isNotFoundError(error)) return subject
+    if (isNotFoundError(error)) return await legacyGoogleSubject(container, subject)
     throw error
   }
+}
+
+async function legacyGoogleSubject(container: ReturnType<typeof cosmosContainer>, subject: string): Promise<string> {
+  const { resource } = await withCosmosRetry(() => container.read())
+  if (!resource) throw new Error('Player identity container unavailable.')
+  return subject
 }
