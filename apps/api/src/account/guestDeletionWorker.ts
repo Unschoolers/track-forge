@@ -58,7 +58,8 @@ function jobItem(config: ApiConfig, job: GuestDeletionJob) {
  * identities must be rejected by every auth path. The job is removed only after
  * two bounded sweeps and the existing safety window. */
 export async function processGuestDeletionJob(config: ApiConfig, job: GuestDeletionJob, now: number): Promise<void> {
-  if (!validGuestJob(job) || !Number.isSafeInteger(now) || now < job.nextAttempt || now < job.purgeAfter)
+  if (!validGuestJob(job) || !Number.isSafeInteger(now) || now < job.nextAttempt || now < job.purgeAfter ||
+      (job.releaseAfter !== null && now < job.releaseAfter) || !Number.isSafeInteger(now + DELETION_FENCE_MS))
     throw new Error('Invalid or premature guest deletion job.')
   await requirePurgingGuest(config, job.userId)
   const checkpoint = await purgeAccountData(config, job.userId, job.checkpoint, true)
