@@ -253,3 +253,16 @@ it('advertises guest capabilities and rejects locked cosmetics before progressio
   expect((await handler('avatar')(request, context)).status).toBe(403)
   expect(changeProgressWithReceipt).not.toHaveBeenCalled()
 })
+
+it('blocks guest non-stock outfits before storage while allowing stock selection to reach revision checks', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gamePrincipal).mockResolvedValue({ userId: 'guest_123', kind: 'guest' })
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = (outfitId: string) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ car: 'green', outfitId, expectedRevision: 1 }) }) as unknown as HttpRequest
+  expect((await handler('outfit')(request('legendary-skin'), context)).status).toBe(403)
+  expect(changeProgressWithReceipt).not.toHaveBeenCalled()
+  vi.mocked(changeProgressWithReceipt).mockRejectedValueOnce(new Error('revision check reached'))
+  expect((await handler('outfit')(request('green:stock-vehicle'), context)).status).toBe(500)
+  expect(changeProgressWithReceipt).toHaveBeenCalledOnce()
+})
