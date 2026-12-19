@@ -78,7 +78,7 @@ export async function reserveLegacyGoogleOwner(config: ApiConfig, subject: strin
     if (binding.state === 'legacy') return subject
     if (binding.state !== 'bound') throw new HttpError(HTTP_STATUS.conflict, 'Google identity is being linked.')
     const guest = await readGuestIdentity(config, binding.playerId)
-    if (!guest || guest.kind !== 'registered' || guest.state !== 'active' || guest.linkSubject !== subject)
+    if (guest?.kind !== 'registered' || guest.state !== 'active' || guest.linkSubject !== subject)
       throw new Error('Google identity binding is inconsistent.')
     return binding.playerId
   }
@@ -102,7 +102,7 @@ async function reserveGuest(config: ApiConfig, userId: string, subject: string) 
 
 async function releaseGuest(config: ApiConfig, userId: string, subject: string): Promise<void> {
   const current = await readGuestIdentity(config, userId)
-  if (!current || current.kind !== 'guest' || current.state !== 'linking' || current.linkSubject !== subject) return
+  if (current?.kind !== 'guest' || current.state !== 'linking' || current.linkSubject !== subject) return
   const { _etag, linkSubject: _linkSubject, ...row } = current
   await replaceGuestIdentity(config, { ...row, state: 'active' }, _etag)
 }
