@@ -1,3 +1,4 @@
+import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { decodeAccountKind, type AccountKind } from './accountKind'
 import { readServerTiming, withCloudDeadline } from './cloudHttp'
 
@@ -14,7 +15,7 @@ export class SessionUnavailable extends Error {
   }
 }
 export class GuestLinkConflict extends Error {
-  constructor() { super('This account is already linked to another player.') }
+  constructor(readonly comparison?: AccountChoiceComparison) { super('This account is already linked to another player.') }
 }
 export class SessionRejected extends Error {
   constructor() { super('Device session expired or revoked. Reconnect in Profile.') }
@@ -98,6 +99,7 @@ function decodeAccess(value: unknown, token: string, expected?: string): Access 
   return { userId: value.userId, accountKind, accessToken: token, accessExpiresAt: value.accessExpiresAt }
 }
 export class DeviceSessionClient {
+  private pendingChoice: { idToken: string; owner: string; family: string; comparison: AccountChoiceComparison } | undefined
   private access: Access | undefined
   private serial: Promise<void> = Promise.resolve()
   private mode: DeviceSessionDiagnostics['mode'] = 'unknown'
@@ -236,18 +238,54 @@ export class DeviceSessionClient {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, expectedUserId }),
     }), expectedUserId, 'guest'))
   }
+  private async linkResponse(response: Response, idToken: string, owner: string, presented: string): Promise<void> {
+    const value: unknown = await response.json().catch(() => undefined)
+    if (object(value) && value.code === 'account_choice') {
+      const comparison = decodeAccountChoiceComparison(value.comparison)
+      const sessionFamily = family(presented)
+      this.pendingChoice = undefined
+      if (!comparison || comparison.guest.userId !== owner || !sessionFamily) throw new Error('Invalid account choice response.')
+      this.pendingChoice = { idToken, owner, family: sessionFamily, comparison }
+      throw new GuestLinkConflict(comparison)
+    }
+    // Older servers return an unstructured conflict and cannot support a choice.
+    this.pendingChoice = undefined
+    throw new GuestLinkConflict()
+  }
+  private async guestAccess(owner: string, presented: string): Promise<Access> {
+    const stored = await this.load()
+    if (!stored || stored.userId !== owner || stored.accountKind !== 'guest' ||
+        family(stored.refreshToken, REFRESH) !== family(presented)) throw new SessionRejected()
+    return this.ensureAccess(stored)
+  }
+  private postGuestLink(access: Access, body: object): Promise<Response> {
+    return this.authRequest('session/guest/link', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.accessToken}` },
+      body: JSON.stringify(body),
+    })
+  }
   linkGuest(idToken: string, owner: string, presented: string): Promise<string> {
     return this.run(async () => {
-      const stored = await this.load()
-      if (!stored || stored.userId !== owner || stored.accountKind !== 'guest' ||
-          family(stored.refreshToken, REFRESH) !== family(presented)) throw new SessionRejected()
-      const access = await this.ensureAccess(stored)
-      const response = await this.authRequest('session/guest/link', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.accessToken}` },
-        body: JSON.stringify({ idToken }),
-      })
-      if (response.status === 409) throw new GuestLinkConflict()
+      this.pendingChoice = undefined
+      const access = await this.guestAccess(owner, presented)
+      const response = await this.postGuestLink(access, { idToken })
+      if (response.status === 409) await this.linkResponse(response, idToken, owner, presented)
       return this.acceptSession(response, owner, 'registered')
+    })
+  }
+  chooseGuestAccount(owner: string, presented: string, choice: AccountChoice, comparison: AccountChoiceComparison): Promise<string> {
+    return this.run(async () => {
+      const pending = this.pendingChoice
+      const decoded = decodeAccountChoiceComparison(comparison)
+      if ((choice !== 'guest' && choice !== 'existing') || !pending || !decoded || pending.owner !== owner || pending.family !== family(presented) ||
+          JSON.stringify(pending.comparison) !== JSON.stringify(decoded)) throw new Error('Account choice expired. Secure your account again.')
+      const access = await this.guestAccess(owner, presented)
+      const response = await this.postGuestLink(access, { idToken: pending.idToken, choice, comparison: decoded })
+      if (response.status === 409) await this.linkResponse(response, pending.idToken, owner, presented)
+      const selected = decoded[choice].userId
+      const token = await this.acceptSession(response, selected, 'registered')
+      this.pendingChoice = undefined
+      return token
     })
   }
   restore(owner: string): Promise<string | undefined> {
@@ -338,6 +376,7 @@ export class DeviceSessionClient {
   }
   signOut(): Promise<void> {
     return this.run(async () => {
+      this.pendingChoice = undefined
       this.access = undefined
       this.mode = 'unknown'
       this.lastRefreshTiming = undefined
