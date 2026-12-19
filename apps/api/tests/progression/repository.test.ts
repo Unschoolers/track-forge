@@ -36,7 +36,12 @@ const fake = vi.hoisted(() => {
     const [create, replace, fence] = operations
     if (create.resourceBody.id === 'progress') {
       const guard = replace as unknown as { id: string; ifMatch: string }
-      const identity = receipts.get(`${userId}:${guard.id}`)
+      const identityKey = `${userId}:${guard.id}`
+      if (race.claimBeforeBatch) {
+        race.claimBeforeBatch = false
+        receipts.set(identityKey, { ...receipts.get(identityKey), state: 'purging', _etag: 'claimed' })
+      }
+      const identity = receipts.get(identityKey)
       if (!identity || identity._etag !== guard.ifMatch || identity.kind !== 'guest' || identity.state !== 'active')
         return { result: [{ statusCode: 424 }, { statusCode: 412 }] }
       if (documents.has(userId)) return { result: [{ statusCode: 409 }, { statusCode: 424 }] }
@@ -605,4 +610,12 @@ it('does not commit progress when cleanup wins after identity was observed', asy
   await expect(commitVerifiedActivity(config, guest, now, verifiedWin('racing-cleanup'), true)).rejects.toMatchObject({ status: 401 })
   expect(await readProgress(config, guest)).toEqual(before)
   expect([...fake.receipts.values()].filter(row => row.userId === guest && row.kind === 'activity-receipt')).toEqual([])
+})
+
+it('does not initialize guest inventory after cleanup wins admission', async () => {
+  const guest = `guest_${'d'.repeat(32)}`
+  fake.receipts.set(`${guest}:guest-identity`, { id: 'guest-identity', userId: guest, kind: 'guest', state: 'active', lastActiveAt: now - 1, _etag: 'identity' })
+  fake.race.claimBeforeBatch = true
+  await expect(initializeProgress(config, guest, now)).rejects.toMatchObject({ status: 401 })
+  expect(fake.documents.has(guest)).toBe(false)
 })
