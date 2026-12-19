@@ -5,7 +5,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
-import { resolveAccountKind } from './identityStore.js'
+import { resolveAccountKind, type AccountKind } from './identityStore.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { issueSession, rotateSession, revokeSession, sessionStore, type SessionStore } from './deviceSessions.js'
@@ -25,12 +25,13 @@ async function refreshSession(store: SessionStore, body: Record<string, unknown>
     read: id => measure('session-read', () => store.read(id)),
     replace: (row, etag) => measure('session-replace', () => store.replace(row, etag)),
   }
+  let accountKind: AccountKind = 'registered'
   const result = await measure('refresh-total', () => rotateSession(timedStore, body, Date.now(),
     userId => measure('deletion-check', async () => {
-      if (!/^[0-9]{1,128}$/.test(userId)) await resolveAccountKind(config, userId)
+      accountKind = await resolveAccountKind(config, userId)
       await requireAccountNotDeleting(config, userId)
     })))
-  const reply = response(HTTP_STATUS.ok, result, origin)
+  const reply = response(HTTP_STATUS.ok, { ...result, accountKind }, origin)
   return { ...reply, headers: { ...reply.headers,
     'Server-Timing': [...durations].map(([metric, duration]) => `${metric};dur=${Math.round(duration)}`).join(', '),
     ...(origin ? { 'Access-Control-Expose-Headers': 'Server-Timing' } : {}),
@@ -56,7 +57,7 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
         const body = await readBody(request)
         if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(HTTP_STATUS.forbidden, 'Cloud account changed.')
         await requireAccountNotDeleting(config, userId)
-        return response(HTTP_STATUS.ok, await issueSession(store, userId), origin)
+        return response(HTTP_STATUS.ok, { ...await issueSession(store, userId), accountKind: 'registered' }, origin)
       }
       const body = await readBody(request)
       if (action === 'refresh') return await refreshSession(store, body, config, origin)
