@@ -57,3 +57,23 @@ export async function claimGuestDeletion(config: ApiConfig, candidate: GuestClea
   } })
   return writePlayerOwnerBatch(config, candidate.userId, operations)
 }
+
+
+/** Only an explicitly authenticated registered owner can enter this path. */
+export async function claimLinkedDeletion(config: ApiConfig, identity: import('../auth/identityStore.js').StoredGuestIdentity, now: number): Promise<boolean> {
+  if (identity.kind !== 'registered' || identity.state !== 'active' || !identity.linkSubject ||
+      !/^guest_[a-f0-9]{32}$/.test(identity.userId) || !/^[0-9]{1,128}$/.test(identity.linkSubject) ||
+      !identity._etag || !Number.isSafeInteger(now) || !Number.isSafeInteger(now + DELETION_GRACE_MS))
+    throw new Error('Invalid linked account deletion request.')
+  const token = await requirePartitionSession(cosmosContainer(config, 'players'), 'userId', identity.userId)
+  const progress = await progressDeletionFence(config, identity.userId, now, token)
+  const operations: OperationInput[] = [{ operationType: 'Patch', id: identity.id, ifMatch: identity._etag,
+    resourceBody: { condition: `FROM c WHERE c.kind = "registered" AND c.state = "active" AND c.linkSubject = ${JSON.stringify(identity.linkSubject)}`,
+      operations: [{ op: 'set', path: '/state', value: 'purging' }] } }]
+  if (progress) operations.push(progress)
+  const purgeAfter = now + DELETION_GRACE_MS
+  operations.push({ operationType: 'Create', resourceBody: { id: deletionJobId, userId: identity.userId,
+    kind: guestDeletionJobKind, accountKind: 'registered', linkSubject: identity.linkSubject,
+    purgeAfter, releaseAfter: null, nextAttempt: purgeAfter, failures: 0 } })
+  return writePlayerOwnerBatch(config, identity.userId, operations)
+}
