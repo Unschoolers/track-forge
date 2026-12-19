@@ -54,7 +54,15 @@ export class CareerFinishRecovery {
     private readonly online: () => boolean, private readonly notify: (owner: string, receipt?: CareerRaceReceipt, rejected?: boolean) => void) {}
 
   private key(owner: string): string { return `trackforge-career-pending-v1:${owner}` }
-  blocked(owner: string): boolean { return !this.storage || this.storage.get(this.key(owner)) !== null }
+  private read(owner: string): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+    if (!this.storage) return { ok: false }
+    return this.storage.getChecked?.(this.key(owner)) ?? { ok: true, value: this.storage.get(this.key(owner)) }
+  }
+
+  blocked(owner: string): boolean {
+    const saved = this.read(owner)
+    return !saved.ok || saved.value !== null
+  }
 
   save(owner: string, finish: CareerRaceFinish): boolean {
     if (this.blocked(owner)) return false
@@ -71,8 +79,9 @@ export class CareerFinishRecovery {
       this.timer = undefined
     }
     if (!owner || !this.storage || !this.cloud?.finishCareerRace) return
-    const raw = this.storage.get(this.key(owner))
-    if (!raw) return
+    const saved = this.read(owner)
+    if (!saved.ok || !saved.value) return
+    const raw = saved.value
     let finish: CareerRaceFinish
     try { finish = decodePending(raw) }
     catch (error) { console.warn('Pending Career finish could not be decoded.', error); return }
@@ -86,7 +95,8 @@ export class CareerFinishRecovery {
   }
 
   private pendingCurrent(owner: string, epoch: number | undefined, raw: string): boolean {
-    return this.current(owner, epoch) && this.storage?.get(this.key(owner)) === raw
+    const saved = this.read(owner)
+    return this.current(owner, epoch) && saved.ok && saved.value === raw
   }
 
   private async submit(owner: string, epoch: number | undefined, finish: CareerRaceFinish, raw: string): Promise<void> {

@@ -112,3 +112,15 @@ it('does not send when the pending finish cannot be saved and fails closed on co
   warning.mockRestore()
   recovery.destroy()
 })
+
+it('blocks a new authorization when the pending record cannot be read', () => {
+  const f = fixture()
+  const storage = { ...f.storage, getChecked: () => ({ ok: false as const }) }
+  const cloud = { snapshot: () => ({ userId: 'a' }), finishCareerRace: f.send } as unknown as CloudProgressPort
+  const recovery = new CareerFinishRecovery(storage, cloud, () => true, f.notify)
+  expect(recovery.blocked('a')).toBe(true)
+  expect(recovery.save('a', finish)).toBe(false)
+  recovery.retry()
+  expect(f.send).not.toHaveBeenCalled()
+  recovery.destroy()
+})
