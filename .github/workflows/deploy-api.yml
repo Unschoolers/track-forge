@@ -239,9 +239,11 @@ jobs:
           if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
           # Use the configured released GitHub client floor without changing it.
           # A valid GitHub identity is also accepted when only a Play floor exists.
-          minimum=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_MIN_GITHUB_BUILD'].value | [0]" -o json --only-show-errors)
-          client_build=$(jq -er 'if . == null or . == "" then "1.1" elif type == "string" then . else error("Invalid GitHub client minimum") end' <<< "$minimum")
-          if [[ ! "$client_build" =~ ^[1-9][0-9]{0,9}\.[1-9][0-9]{0,5}$ ]]; then
+          if ! minimum=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_MIN_GITHUB_BUILD'].value | [0]" -o json --only-show-errors); then
+            echo "::error::Could not read the production GitHub client minimum."
+            exit 1
+          fi
+          if ! client_build=$(jq -er 'if . == null or . == "" then "1.1" elif type == "string" then . else error("Invalid GitHub client minimum") end' <<< "$minimum") || [[ ! "$client_build" =~ ^[1-9][0-9]{0,9}\.[1-9][0-9]{0,5}$ ]]; then
             echo "::error::Invalid GitHub client minimum; inspect production release policy."
             exit 1
           fi
