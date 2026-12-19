@@ -92,3 +92,17 @@ async function legacyGoogleSubject(container: ReturnType<typeof cosmosContainer>
   if (!resource) throw new Error('Player identity container unavailable.')
   return subject
 }
+
+/** Call only after successful authenticated activity. Each touch competes with
+ * linking and purge on the same ETag and never revives a non-active account. */
+export async function touchGuestActivity(config: ApiConfig, userId: string, now = Date.now()): Promise<void> {
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid activity time.')
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await readGuestIdentity(config, userId)
+    if (!current || current.kind !== 'guest' || current.state !== 'active')
+      throw new HttpError(HTTP_STATUS.unauthorized, 'Guest identity unavailable.')
+    const { _etag, ...row } = current
+    if (await replaceGuestIdentity(config, { ...row, lastActiveAt: Math.max(row.lastActiveAt, now) }, _etag)) return
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Guest identity changed. Retry.')
+}
