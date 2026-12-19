@@ -128,24 +128,24 @@ it('checks the account creation key before publishing without exposing it', () =
 })
 
 it.each([
-  ['"4852.1"', 'github/4852.1', true],
-  ['null', 'github/1.1', true],
-  ['""', 'github/1.1', true],
-  ['"invalid"', '', false],
-  ['"0.1"', '', false],
-  ['42', '', false],
-  ['"4852.1"', 'github/4852.1', false, '426'],
-  ['"4852.1"', 'github/4852.1', false, '200'],
+  ['"4852.1"', 'github/4852.1', true, '401', ''],
+  ['null', 'github/1.1', true, '401', ''],
+  ['""', 'github/1.1', true, '401', ''],
+  ['"invalid"', '', false, '401', ''],
+  ['"0.1"', '', false, '401', ''],
+  ['42', '', false, '401', ''],
+  ['"4852.1"', 'github/4852.1', false, '426', ''],
+  ['"4852.1"', 'github/4852.1', false, '200', ''],
   ['"4852.1"', 'github/4852.1', false, '401', 'bad-origin'],
   ['"4852.1"', 'github/4852.1', false, '401', 'bad-error'],
-  ['lookup-failed', '', false],
-] as const)('checks production authentication with the release floor %s (%s, success %s)', (minimum, header, valid, responseStatus = '401', responseMode = '') => {
+  ['lookup-failed', '', false, '401', ''],
+] as const)('checks production authentication with the release floor %s (%s, success %s)', (minimum, header, valid, responseStatus, responseMode) => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
   const runBlock = workflow.split('      - name: Verify deployed production routes and Android authentication\n')[1]?.split('        run: |\n')[1]
   if (runBlock === undefined) throw new Error('Production authentication guard is missing its run block.')
   const script = runBlock.split('\n').map(line => line.replace(/^ {10}/, '')).join('\n')
   const mock = [
-    'az() { [[ "$TEST_MINIMUM" != lookup-failed ]] && printf "%s" "$TEST_MINIMUM"; }',
+    'az() { [[ "$*" == *TRACKFORGE_MIN_GITHUB_BUILD* && "$TEST_MINIMUM" != lookup-failed ]] && printf "%s" "$TEST_MINIMUM"; }',
     'sleep() { :; }',
     'curl() {',
     '  local method= header= headers= output=',
