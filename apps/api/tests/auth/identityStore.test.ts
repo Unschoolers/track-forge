@@ -98,6 +98,13 @@ describe('guest activity admission', () => {
     expect(storage.replace).not.toHaveBeenCalled()
   })
 
+  it('updates activity at exactly the one-hour interval', async () => {
+    storage.read.mockResolvedValue({ resource: { ...row, _etag: 'e1' } })
+    storage.replace.mockResolvedValue({})
+    await expect(authenticateGuestIdentity(config, userId, 123 + 60 * 60_000)).resolves.toBe('guest')
+    expect(storage.replace).toHaveBeenCalledWith({ ...row, lastActiveAt: 123 + 60 * 60_000 }, { accessCondition: { type: 'IfMatch', condition: 'e1' } })
+  })
+
   it('refreshes activity at the interval and protects an account at the cleanup boundary', async () => {
     const now = 123 + 30 * 24 * 60 * 60_000
     storage.read.mockResolvedValue({ resource: { ...row, _etag: 'e1' } })
