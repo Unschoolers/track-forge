@@ -27,8 +27,9 @@ async function refreshSession(store: SessionStore, body: Record<string, unknown>
   }
   let accountKind: AccountKind = 'registered'
   const result = await measure('refresh-total', () => rotateSession(timedStore, body, Date.now(),
-    userId => measure('deletion-check', async () => {
+    (userId, issuedKind) => measure('deletion-check', async () => {
       accountKind = /^[0-9]{1,128}$/.test(userId) ? 'registered' : await authenticateGuestIdentity(config, userId)
+      if (accountKind !== issuedKind) throw new HttpError(HTTP_STATUS.unauthorized, 'Device session expired or revoked.')
       await requireAccountNotDeleting(config, userId)
     })))
   const reply = response(HTTP_STATUS.ok, { ...result, accountKind }, origin)
@@ -57,7 +58,7 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
         const body = await readBody(request)
         if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(HTTP_STATUS.forbidden, 'Cloud account changed.')
         await requireAccountNotDeleting(config, userId)
-        return response(HTTP_STATUS.ok, { ...await issueSession(store, userId), accountKind: 'registered' }, origin)
+        return response(HTTP_STATUS.ok, { ...await issueSession(store, userId, Date.now(), 'registered'), accountKind: 'registered' }, origin)
       }
       const body = await readBody(request)
       if (action === 'refresh') return await refreshSession(store, body, config, origin)

@@ -537,13 +537,15 @@ it('refresh returns the durable guest classification and denies a purging identi
   const userId = `guest_${'b'.repeat(32)}`
   const identity = { id: 'guest-identity', userId, kind: 'guest', state: 'active', lastActiveAt: Date.now() }
   seed('players', identity)
-  const device = await issueSession(sessionStore(getConfig()), userId)
+  const device = await issueSession(sessionStore(getConfig()), userId, Date.now(), 'guest')
   const id = device.refreshToken.split('.')[1]
   const body = { refreshToken: device.refreshToken, nextRefreshToken: `tf1r.${id}.${randomBytes(32).toString('base64url')}`,
     nextAccessToken: `tf1a.${id}.${randomBytes(32).toString('base64url')}` }
   const result = await deviceSessionHandler('refresh')(request(undefined, body), context)
   expect(result.status).toBe(200)
   expect(result.jsonBody).toMatchObject({ userId, accountKind: 'guest' })
+  seed('players', { ...identity, kind: 'registered', linkSubject: '123' })
+  expect((await deviceSessionHandler('refresh')(request(undefined, body), context)).status).toBe(401)
   seed('players', { ...identity, state: 'purging' })
   expect((await deviceSessionHandler('refresh')(request(undefined, body), context)).status).toBe(401)
 })

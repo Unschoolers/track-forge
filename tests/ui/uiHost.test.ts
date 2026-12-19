@@ -923,3 +923,35 @@ it('opens the secure prompt from guest social navigation without dispatching the
     expect(link).not.toHaveBeenCalled()
   } finally { host.destroy() }
 })
+
+it('starts a guest through the cloud client from the welcome screen', async () => {
+  const account = { userId: `guest_${'a'.repeat(32)}`, accountKind: 'guest' as const, progress: null }
+  const startGuest = vi.fn(async () => account)
+  const initialize = vi.fn(async () => account)
+  const cloudProgress = { startGuest, initialize, snapshot: () => undefined } as unknown as CloudProgressPort
+  const state: AppSnapshot = { ...snapshot('home'), overlay: { type: 'account-welcome' } }
+  const root = document.createElement('div')
+  document.body.append(root)
+  const port: UiControllerPort = { snapshot: () => state, dispatch: vi.fn(), subscribe: vi.fn(() => () => undefined) }
+  const host = new DomUiHost(root, port, { ...createUiRuntime(), cloudProgress })
+  host.mount()
+  try {
+    requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-start-guest"]')).click()
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalledOnce())
+    expect(startGuest).toHaveBeenCalledOnce()
+  } finally { host.destroy(); root.remove() }
+})
+
+it('links a guest through the cloud client from a restricted action', async () => {
+  const account = { userId: `guest_${'a'.repeat(32)}`, accountKind: 'guest' }
+  const linkGuest = vi.fn(async () => account)
+  const cloudProgress = { snapshot: () => account, linkGuest } as unknown as CloudProgressPort
+  const { root, host } = setup('home', undefined, undefined, undefined, { cloudProgress })
+  document.body.append(root)
+  try {
+    requireFixture(root.querySelector<HTMLButtonElement>('[data-action="friends"]')).click()
+    requireFixture(root.querySelector<HTMLButtonElement>('[data-action="secure-account-link"]')).click()
+    await vi.waitFor(() => expect(linkGuest).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(root.querySelector('.secure-account-modal')).toBeNull())
+  } finally { host.destroy(); root.remove() }
+})

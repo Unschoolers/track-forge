@@ -317,5 +317,5 @@ it('requires a same-owner registered session when linking succeeds', async () =>
   await client.acquireGuest('secret', owner)
   transport.mockResolvedValueOnce(Response.json({ ...session, accountKind: 'registered' }))
   expect(await client.linkGuest('google-id', owner, access)).toBe(access)
-  expect(JSON.parse((await storage.read())!).accountKind).toBe('registered')
+  expect(JSON.parse((await storage.read()) ?? '{}').accountKind).toBe('registered')
 })

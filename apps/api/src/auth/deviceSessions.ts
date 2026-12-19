@@ -5,6 +5,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
+import type { AccountKind } from './identityStore.js'
 
 const ACCESS_MS = 60 * 60_000
 const SESSION_MS = 60 * 24 * 60 * 60_000
@@ -19,6 +20,7 @@ export interface DeviceSession {
   id: string
   kind: 'device-session'
   userId: string
+  accountKind?: AccountKind
   accessHash: string
   refreshHash: string
   previousRefreshHash?: string
@@ -66,20 +68,21 @@ function parse(token: unknown, type: 'a' | 'r'): { id: string; secret: string } 
 }
 function valid(row: (DeviceSession & { _etag: string }) | null, id: string, now: number) {
   if (!row || row.id !== id || row.kind !== 'device-session' || !row._etag || !isPlayerId(row.userId) ||
+      (row.accountKind !== undefined && row.accountKind !== 'guest' && row.accountKind !== 'registered') ||
       !Number.isSafeInteger(row.expiresAt) || row.expiresAt <= now) return unauthorized()
   return row
 }
 function reply(row: DeviceSession) {
   return { userId: row.userId, accessExpiresAt: row.accessExpiresAt, expiresAt: row.expiresAt }
 }
-export async function issueSession(store: SessionStore, userId: string, now = Date.now()) {
+export async function issueSession(store: SessionStore, userId: string, now = Date.now(), accountKind: AccountKind = 'registered') {
   const id = randomBytes(16).toString('hex'), access = secret(), refresh = secret()
-  const row: DeviceSession = { id, kind: 'device-session', userId, accessHash: hash(access), refreshHash: hash(refresh),
+  const row: DeviceSession = { id, kind: 'device-session', userId, accountKind, accessHash: hash(access), refreshHash: hash(refresh),
     accessExpiresAt: now + ACCESS_MS, expiresAt: now + SESSION_MS, ttl: SESSION_MS / 1000 }
   await store.create(row)
   return { ...reply(row), accessToken: `tf1a.${id}.${access}`, refreshToken: `tf1r.${id}.${refresh}` }
 }
-export async function sessionUser(store: SessionStore, token: string, now = Date.now()) {
+export async function sessionPrincipal(store: SessionStore, token: string, now = Date.now()) {
   const credential = parse(token, 'a')
   const row = valid(await store.read(credential.id), credential.id, now)
   const digest = hash(credential.secret)
@@ -87,12 +90,15 @@ export async function sessionUser(store: SessionStore, token: string, now = Date
   const previous = row.previousAccessExpiresAt !== undefined && row.previousAccessExpiresAt > now &&
     row.previousAccessHash !== undefined && equal(row.previousAccessHash, digest)
   if (!current && !previous) return unauthorized()
-  return row.userId
+  return { userId: row.userId, kind: row.accountKind ?? 'registered' as const }
+}
+export async function sessionUser(store: SessionStore, token: string, now = Date.now()) {
+  return (await sessionPrincipal(store, token, now)).userId
 }
 /** Client persists the proposed secrets BEFORE sending. Identical retry after a lost response
  * is safe; a different rotation using a spent token is denied. All secrets are hashed at rest. */
 export async function rotateSession(store: SessionStore, body: Record<string, unknown>, now = Date.now(),
-  beforeRotate?: (userId: string) => Promise<void>) {
+  beforeRotate?: (userId: string, accountKind: AccountKind) => Promise<void>) {
   const old = parse(body.refreshToken, 'r')
   const next = parse(body.nextRefreshToken, 'r')
   const access = parse(body.nextAccessToken, 'a')
@@ -104,9 +110,10 @@ export async function rotateSession(store: SessionStore, body: Record<string, un
     const repeated = row.previousRefreshHash && equal(row.previousRefreshHash, oldHash) &&
       equal(row.refreshHash, nextHash) && equal(row.accessHash, accessHash)
     if (!repeated && !equal(row.refreshHash, oldHash)) return unauthorized()
-    await beforeRotate?.(row.userId)
+    await beforeRotate?.(row.userId, row.accountKind ?? 'registered')
     if (repeated) return reply(row)
-    const updated: DeviceSession = { id: row.id, kind: row.kind, userId: row.userId, refreshHash: nextHash,
+    const updated: DeviceSession = { id: row.id, kind: row.kind, userId: row.userId,
+      ...(row.accountKind === undefined ? {} : { accountKind: row.accountKind }), refreshHash: nextHash,
       previousRefreshHash: oldHash, previousAccessHash: row.accessHash, previousAccessExpiresAt: row.accessExpiresAt,
       accessHash, accessExpiresAt: Math.min(now + ACCESS_MS, row.expiresAt),
       expiresAt: row.expiresAt, ttl: Math.max(1, Math.ceil((row.expiresAt - now) / 1000)) }

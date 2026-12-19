@@ -2,11 +2,11 @@ import type { HttpRequest } from '@azure/functions'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  sessionUser: vi.fn(),
+  sessionPrincipal: vi.fn(),
   authenticate: vi.fn(),
   deletion: vi.fn(),
 }))
-vi.mock('../../src/auth/deviceSessions.js', () => ({ sessionStore: () => ({}), sessionUser: mocks.sessionUser }))
+vi.mock('../../src/auth/deviceSessions.js', () => ({ sessionStore: () => ({}), sessionPrincipal: mocks.sessionPrincipal }))
 vi.mock('../../src/auth/identityStore.js', () => ({ authenticateGuestIdentity: mocks.authenticate }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 vi.mock('../../src/auth/clientVersion.js', () => ({ requireCurrentClient: () => {} }))
@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 it('admits guest session activity once per request before returning its principal', async () => {
-  mocks.sessionUser.mockResolvedValue(guest)
+  mocks.sessionPrincipal.mockResolvedValue({ userId: guest, kind: 'guest' })
   mocks.authenticate.mockResolvedValue('guest')
   await expect(gamePrincipal(request, 'audience')).resolves.toEqual({ userId: guest, kind: 'guest' })
   expect(mocks.authenticate).toHaveBeenCalledTimes(1)
@@ -33,14 +33,22 @@ it('admits guest session activity once per request before returning its principa
 })
 
 it('denies a guest request before deletion admission when activity fencing fails', async () => {
-  mocks.sessionUser.mockResolvedValue(guest)
+  mocks.sessionPrincipal.mockResolvedValue({ userId: guest, kind: 'guest' })
   mocks.authenticate.mockRejectedValue(new Error('purging'))
   await expect(gameUser(request, 'audience')).rejects.toThrow('purging')
   expect(mocks.deletion).not.toHaveBeenCalled()
 })
 
 it('preserves the numeric session path without guest identity storage', async () => {
-  mocks.sessionUser.mockResolvedValue('123')
+  mocks.sessionPrincipal.mockResolvedValue({ userId: '123', kind: 'registered' })
   await expect(gamePrincipal(request, 'audience')).resolves.toEqual({ userId: '123', kind: 'registered' })
   expect(mocks.authenticate).not.toHaveBeenCalled()
+})
+
+
+it('rejects a guest credential after the identity becomes registered', async () => {
+  mocks.sessionPrincipal.mockResolvedValue({ userId: guest, kind: 'guest' })
+  mocks.authenticate.mockResolvedValue('registered')
+  await expect(gamePrincipal(request, 'audience')).rejects.toMatchObject({ status: 401 })
+  expect(mocks.deletion).not.toHaveBeenCalled()
 })

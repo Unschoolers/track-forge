@@ -66,7 +66,7 @@ export function guestRecoveryStore(config: ApiConfig): GuestRecoveryStore {
     async create(identity) { await cosmosContainer(config, 'players').items.create(identity) },
     read: userId => readGuestIdentity(config, userId),
     activate: (identity, etag) => replaceGuestIdentity(config, identity, etag),
-    issue: (userId, now) => issueSession(sessions, userId, now),
+    issue: (userId, now) => issueSession(sessions, userId, now, 'guest'),
     revoke: (refreshToken, now) => revokeSession(sessions, refreshToken, now),
   }
 }
