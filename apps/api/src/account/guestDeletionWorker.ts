@@ -13,6 +13,7 @@ const MAX_FAILURES = 8
 const RETRY_INTERVAL_MS = 300_000
 const MAX_RETRY_MS = 3_600_000
 const RETRY_MULTIPLIER = 2
+const RECHECK_INTERVAL_MS = 24 * 60 * 60_000
 
 export type GuestDeletionJob = {
   id: typeof deletionJobId; userId: string; kind: typeof guestDeletionJobKind
@@ -56,11 +57,11 @@ function jobItem(config: ApiConfig, job: GuestDeletionJob) {
 }
 
 /** A committed purging tombstone stays indefinitely: missing or purging guest
- * identities must be rejected by every auth path. The job is removed only after
- * two bounded sweeps and the existing safety window. */
+ * identities must be rejected by every auth path. Repeated sweeps retain the
+ * job and detect writes that committed after an earlier sweep. */
 export async function processGuestDeletionJob(config: ApiConfig, job: GuestDeletionJob, now: number): Promise<void> {
   if (!validGuestJob(job) || !Number.isSafeInteger(now) || now < job.nextAttempt || now < job.purgeAfter ||
-      (job.releaseAfter !== null && now < job.releaseAfter) || !Number.isSafeInteger(now + DELETION_FENCE_MS))
+      (job.releaseAfter !== null && now < job.releaseAfter) || !Number.isSafeInteger(now + Math.max(DELETION_FENCE_MS, RECHECK_INTERVAL_MS)))
     throw new Error('Invalid or premature guest deletion job.')
   await requirePurgingGuest(config, job.userId)
   const checkpoint = await purgeAccountData(config, job.userId, job.checkpoint, true)
@@ -73,7 +74,8 @@ export async function processGuestDeletionJob(config: ApiConfig, job: GuestDelet
     await withCosmosRetry(() => item.replace({ ...value, releaseAfter: now + DELETION_FENCE_MS,
       nextAttempt: now + DELETION_FENCE_MS, failures: 0 }, options))
   } else if (job.releaseAfter <= now) {
-    await withCosmosRetry(() => item.delete(options))
+    await withCosmosRetry(() => item.replace({ ...value, releaseAfter: null,
+      nextAttempt: now + RECHECK_INTERVAL_MS, failures: 0 }, options))
   } else throw new Error('Guest deletion release is premature.')
 }
 
