@@ -1,6 +1,6 @@
 /** An unwired policy. The repository adapter must atomically claim the identity
  * and create a coordinated deletion job; never call the purge directly here. */
-export const GUEST_INACTIVITY_MS = 2_592_000_000
+import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
 export const GUEST_CLEANUP_BATCH_SIZE = 50
 
 export type GuestCleanupCandidate = {
@@ -48,9 +48,9 @@ export async function runGuestCleanupPage(
   repository: GuestCleanupRepository,
   options: { now: number; dryRun: boolean; continuation?: string },
 ): Promise<GuestCleanupReport> {
-  if (!Number.isSafeInteger(options.now) || options.now < GUEST_INACTIVITY_MS || typeof options.dryRun !== 'boolean')
+  if (!Number.isSafeInteger(options.now) || options.now < GUEST_RETENTION_AGE_MS || typeof options.dryRun !== 'boolean')
     throw new Error('Invalid guest cleanup options.')
-  const cutoff = options.now - GUEST_INACTIVITY_MS
+  const cutoff = options.now - GUEST_RETENTION_AGE_MS
   const page = await repository.listCandidates(cutoff, GUEST_CLEANUP_BATCH_SIZE, options.continuation)
   if (!Array.isArray(page.rows) || page.rows.length > GUEST_CLEANUP_BATCH_SIZE ||
       (page.continuation !== undefined && (typeof page.continuation !== 'string' || !page.continuation)))

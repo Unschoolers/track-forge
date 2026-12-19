@@ -1,12 +1,13 @@
+import { GUEST_INACTIVITY_MS, GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
 import { describe, expect, it, vi } from 'vitest'
-import { GUEST_CLEANUP_BATCH_SIZE, GUEST_INACTIVITY_MS, isInactiveGuest, runGuestCleanupPage } from '../../src/account/guestCleanup.js'
+import { GUEST_CLEANUP_BATCH_SIZE, isInactiveGuest, runGuestCleanupPage } from '../../src/account/guestCleanup.js'
 
 const now = 100 * 24 * 60 * 60 * 1000
-const cutoff = now - GUEST_INACTIVITY_MS
+const cutoff = now - GUEST_RETENTION_AGE_MS
 const guest = { id: 'guest-identity', userId: `guest_${'a'.repeat(32)}`, kind: 'guest', state: 'active', lastActiveAt: cutoff, _etag: 'v1' }
 
 describe('inactive guest cleanup', () => {
-  it('includes exactly 30 days, excludes recent, registered, linking and malformed identities', () => {
+  it('includes the conservative cutoff, excludes recent, registered, linking and malformed identities', () => {
     expect(isInactiveGuest(guest, cutoff)).toBe(true)
     for (const row of [
       { ...guest, lastActiveAt: cutoff + 1 },
@@ -51,4 +52,10 @@ describe('inactive guest cleanup', () => {
     await expect(runGuestCleanupPage(repository, { now: NaN, dryRun: false })).rejects.toThrow('Invalid guest cleanup options')
     expect(repository.claimAndEnqueue).not.toHaveBeenCalled()
   })
+})
+
+it('never admits a guest with an unpersisted recent activity inside the write interval', async () => {
+  const repository = { listCandidates: vi.fn().mockResolvedValue({ rows: [{ ...guest, lastActiveAt: now - GUEST_INACTIVITY_MS }] }), claimAndEnqueue: vi.fn() }
+  expect(await runGuestCleanupPage(repository, { now, dryRun: false })).toMatchObject({ eligible: 0, claimed: 0 })
+  expect(repository.claimAndEnqueue).not.toHaveBeenCalled()
 })

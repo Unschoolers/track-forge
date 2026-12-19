@@ -1,3 +1,4 @@
+import { GUEST_ACTIVITY_WRITE_INTERVAL_MS } from '../../../../src/domain/progression/guestRetention.js'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
@@ -114,7 +115,6 @@ async function legacyGoogleSubject(container: ReturnType<typeof cosmosContainer>
   return subject
 }
 
-const ACTIVITY_WRITE_INTERVAL_MS = 60 * 60_000
 const ACTIVITY_RETRIES = 3
 
 /** Admit a guest-derived session only after observing current account state.
@@ -126,7 +126,7 @@ export async function authenticateGuestIdentity(config: ApiConfig, userId: strin
     const current = await readGuestIdentity(config, userId)
     if (current?.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
     if (current.kind === 'registered') return 'registered'
-    if (now - current.lastActiveAt < ACTIVITY_WRITE_INTERVAL_MS) return 'guest'
+    if (now - current.lastActiveAt < GUEST_ACTIVITY_WRITE_INTERVAL_MS) return 'guest'
     const { _etag, ...row } = current
     if (await replaceGuestIdentity(config, { ...row, lastActiveAt: now }, _etag)) return 'guest'
   }

@@ -6,7 +6,8 @@ import { requirePartitionSession } from '../infrastructure/partitionSessionFence
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import { DELETION_GRACE_MS, deletionJobId } from './accountDeletionContract.js'
 import { progressDeletionFence } from './accountDeletionStore.js'
-import { GUEST_CLEANUP_BATCH_SIZE, GUEST_INACTIVITY_MS, isInactiveGuest, type GuestCleanupRepository } from './guestCleanup.js'
+import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
+import { GUEST_CLEANUP_BATCH_SIZE, isInactiveGuest, type GuestCleanupRepository } from './guestCleanup.js'
 
 /** Deliberately excluded from the existing account deletion worker. Integrating
  * this queue requires a worker that retains the purging identity tombstone
@@ -29,7 +30,7 @@ export function createGuestCleanupRepository(config: ApiConfig): GuestCleanupRep
     },
     async claimAndEnqueue(candidate, cutoff) {
       if (!isInactiveGuest(candidate, cutoff)) throw new Error('Invalid guest cleanup candidate.')
-      const now = cutoff + GUEST_INACTIVITY_MS
+      const now = cutoff + GUEST_RETENTION_AGE_MS
       const purgeAfter = now + DELETION_GRACE_MS
       if (!Number.isSafeInteger(purgeAfter)) throw new Error('Invalid guest cleanup deadline.')
       const players = cosmosContainer(config, 'players')

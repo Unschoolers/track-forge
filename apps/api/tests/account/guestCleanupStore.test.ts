@@ -1,7 +1,8 @@
+import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { createGuestCleanupRepository, guestDeletionJobKind } from '../../src/account/guestCleanupStore.js'
-import { GUEST_CLEANUP_BATCH_SIZE, GUEST_INACTIVITY_MS } from '../../src/account/guestCleanup.js'
+import { GUEST_CLEANUP_BATCH_SIZE } from '../../src/account/guestCleanup.js'
 import { DELETION_GRACE_MS, deletionJobId } from '../../src/account/accountDeletionContract.js'
 
 const mocks = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ vi.mock('../../src/account/accountDeletionStore.js', () => ({ progressDeletionFe
 
 const config = {} as ApiConfig
 const now = 100 * 24 * 60 * 60 * 1000
-const cutoff = now - GUEST_INACTIVITY_MS
+const cutoff = now - GUEST_RETENTION_AGE_MS
 const candidate = { id: 'guest-identity' as const, userId: `guest_${'a'.repeat(32)}`, kind: 'guest' as const, state: 'active' as const, lastActiveAt: cutoff, _etag: 'v1' }
 
 beforeEach(() => {
