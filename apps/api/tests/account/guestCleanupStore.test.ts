@@ -1,7 +1,7 @@
 import { GUEST_RETENTION_AGE_MS } from '../../../../src/domain/progression/guestRetention.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
-import { createGuestCleanupRepository, guestDeletionJobKind } from '../../src/account/guestCleanupStore.js'
+import { claimLinkedDeletion, createGuestCleanupRepository, guestDeletionJobKind } from '../../src/account/guestCleanupStore.js'
 import { GUEST_CLEANUP_BATCH_SIZE } from '../../src/account/guestCleanup.js'
 import { DELETION_GRACE_MS, deletionJobId } from '../../src/account/accountDeletionContract.js'
 
@@ -76,4 +76,15 @@ describe('guest cleanup Cosmos adapter', () => {
     await expect(repository.claimAndEnqueue(candidate, cutoff)).rejects.toThrow('storage unavailable')
     expect(mocks.batch).not.toHaveBeenCalled()
   })
+})
+
+
+it('only explicitly claims the observed linked identity with its subject and ETag', async () => {
+  const identity = { ...candidate, kind: 'registered' as const, linkSubject: '123' }
+  expect(await claimLinkedDeletion(config, identity, now)).toBe(true)
+  const operations = mocks.batch.mock.calls[0]?.[2]
+  expect(operations[0]).toMatchObject({ id: 'guest-identity', ifMatch: 'v1' })
+  expect(operations[0].resourceBody.condition).toContain('c.kind = "registered"')
+  expect(operations[2].resourceBody).toMatchObject({ kind: guestDeletionJobKind, accountKind: 'registered', linkSubject: '123' })
+  await expect(claimLinkedDeletion(config, { ...identity, state: 'linking' }, now)).rejects.toThrow('Invalid linked account')
 })
