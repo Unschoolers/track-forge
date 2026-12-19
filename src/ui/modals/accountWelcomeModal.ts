@@ -12,7 +12,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
   frame.body.classList.add('menu-buttons')
   const guestAvailable = Boolean(options?.startGuest)
   frame.body.append(element('p', 'modal-subtitle', guestAvailable
-    ? 'Race as a guest to earn XP and paint on this device. Guest accounts may expire after 30 days of inactivity. Offline play has no progression.'
+    ? 'Race as a guest to earn XP and paint on this device. Guest accounts may expire after 30 days of inactivity or be lost if you lose this device. Offline play has no progression.'
     : 'Connect your Google account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.'))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')

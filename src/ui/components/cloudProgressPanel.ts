@@ -118,6 +118,7 @@ function connectedStatus(account: CloudAccount, info: CloudSyncInfo | undefined,
 }
 
 interface CloudPanelOptions {
+  secureAccount?: (() => void) | undefined
   disableDeviceSync?: (() => void) | undefined
   syncInfo?: (() => CloudSyncInfo) | undefined
   subscribeSync?: ((listener: () => void) => () => void) | undefined
@@ -202,12 +203,13 @@ function createAccountHeader(context: CloudPanelContext, status: string, syncing
   const { state, root, render } = context
   const row = element('div', 'cloud-account-row')
   const identity = element('div', 'cloud-account-identity')
-  identity.append(element('h3', 'cloud-account-title', 'Google account'))
+  identity.append(element('h3', 'cloud-account-title', state.account?.accountKind === 'guest' ? 'Guest account' : 'Google account'))
   const line = element('p', 'cloud-account-status', status)
   line.dataset.status = syncing ? 'busy' : failed || reconnect || serverUnavailable ? 'error' :
     status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
   line.setAttribute('role', 'status')
   identity.append(line)
+  if (state.account?.accountKind === 'guest') identity.append(element('p', 'modal-subtitle', 'Guest progress may be lost if you lose this device or after 30 days of inactivity. Open account actions to secure your account.'))
   if (status === 'Connected · Sync scheduled') {
     identity.append(element('p', 'modal-subtitle', 'Automatic sync resumes at home when online.'))
   }
@@ -234,6 +236,7 @@ function createCloudAccountActions(context: CloudPanelContext) {
       restorePending: boolean
       setup: boolean
     }): void {
+    if (state.account?.accountKind === 'guest' && context.options.secureAccount) menu.append(createMenuAction('Secure account', 'cloud-secure-account', context.options.secureAccount))
     appendDisconnectAction(menu, connected)
     appendDeletionAction(menu)
     appendReconnectAction(menu, reconnect, serverUnavailable || restorePending)
@@ -243,6 +246,7 @@ function createCloudAccountActions(context: CloudPanelContext) {
   }
   function appendDisconnectAction(menu: HTMLElement, connected: boolean): void {
     if (connected) action(menu, 'Disconnect', 'cloud-sign-out', async () => {
+      if (state.account?.accountKind === 'guest' && !window.confirm('Disconnecting removes this guest account from this device. Secure it first to keep your progress. Continue?')) return
       disableDeviceSync?.()
       state.result = ''
       await client.signOut()

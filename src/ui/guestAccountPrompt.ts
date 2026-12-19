@@ -5,7 +5,7 @@ import { createSecureAccountModal } from '@/ui/modals/secureAccountModal'
 export class GuestAccountPrompt {
   private closeCurrent: ((notify?: boolean) => void) | undefined
 
-  show(root: HTMLElement, link: () => Promise<void>, onClose: () => void = () => {}): void {
+  show(root: HTMLElement, link: () => Promise<void>, onClose: () => void = () => {}, switchAccount?: () => Promise<void>, recoverLink?: () => Promise<void>): void {
     if (this.closeCurrent) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     const children = [...root.children].filter((child): child is HTMLElement => child instanceof HTMLElement)
@@ -34,7 +34,8 @@ export class GuestAccountPrompt {
       else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus() }
       event.stopImmediatePropagation()
     }
-    const modal = createSecureAccountModal(async () => { await link(); close() }, close)
+    const modal = createSecureAccountModal(async () => { await link(); close() }, close, switchAccount ? async () => { await switchAccount(); close() } : undefined,
+      recoverLink ? async () => { await recoverLink(); close() } : undefined)
     this.closeCurrent = close
     root.append(modal)
     const detachGlass = attachMenuGlass(root, modal)
