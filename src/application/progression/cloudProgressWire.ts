@@ -99,7 +99,8 @@ export function decodeCupMutationAcknowledgement(value: unknown, action: CupMuta
 export function isCupMutationAcknowledgement(value: unknown, action: CupMutationAction): value is CupMutationAcknowledgement {
   return decodeCupMutationAcknowledgement(value, action) !== undefined
 }
-export interface GoogleIdentityPort {
+/** Supplies authenticated account sessions; provider credentials stay in adapters. */
+export interface PlayerAuthenticationPort {
   sessionDiagnostics?(): DeviceSessionDiagnostics
   hasGuestRecovery?(): Promise<boolean>
   forgetGuestCredential?(): Promise<void>

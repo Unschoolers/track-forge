@@ -14,7 +14,7 @@ export class SessionUnavailable extends Error {
   }
 }
 export class GuestLinkConflict extends Error {
-  constructor() { super('This Google account is already linked to another player.') }
+  constructor() { super('This account is already linked to another player.') }
 }
 export class SessionRejected extends Error {
   constructor() { super('Device session expired or revoked. Reconnect in Profile.') }

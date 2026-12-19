@@ -29,10 +29,10 @@ import { announcementId } from '@/domain/progression/inbox'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
 import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
-export type { VehicleSkinCatalogItem, CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
+export type { VehicleSkinCatalogItem, CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, decodeLiveEventList, decodeLiveEventProgress, personalHash } from './cloudProgressWire'
 
 const INVENTORY_FRESH_MS = 5 * 60_000
@@ -73,7 +73,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private readonly mode: boolean | 'discover'
   private readonly remembered: RememberedCloudAccount | undefined
 
-  constructor(baseUrl: string, private readonly identity: GoogleIdentityPort,
+  constructor(baseUrl: string, private readonly identity: PlayerAuthenticationPort,
     fetcher: typeof fetch = fetch, { mode = false, remembered, httpOptions }: {
       mode?: (boolean | 'discover') | undefined
       remembered?: RememberedCloudAccount | undefined
@@ -141,7 +141,7 @@ export class CloudProgressClient implements CloudProgressPort {
     return ++this.generation
   }
   async signIn(): Promise<CloudAccount> {
-    if (this.credentialRequest || this.guestOperation) throw new Error('A Google credential request is already in progress.')
+    if (this.credentialRequest || this.guestOperation) throw new Error('A sign-in request is already in progress.')
     this.automaticRestoreBlocked = undefined
     const switchGuest = this.identity.switchGuestCredential?.bind(this.identity)
     if (this.account?.accountKind === 'guest' && switchGuest) return this.runGuestOperation(async () => {
@@ -171,18 +171,18 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.token
   }
 
-  /** Explicit user gesture; verify the same remembered subject and preserve backup consent. */
+  /** Explicit user gesture; verify the same remembered account and preserve backup consent. */
   async reconnect(): Promise<CloudAccount> {
     const expected = this.remembered?.read()
     if (!expected) return this.signIn()
-    if (this.credentialRequest || this.restoring !== undefined) throw new Error('A Google credential request is already in progress.')
+    if (this.credentialRequest || this.restoring !== undefined) throw new Error('A sign-in request is already in progress.')
     this.automaticRestoreBlocked = undefined
     const retry = this.retryCredential(expected)
     return this.connect(async () => {
       if (retry) return retry
       try { return await this.requestCredentialOnce() }
       catch (error) {
-        if (!(error instanceof SessionUnavailable) && this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Google sign-in failed.'
+        if (!(error instanceof SessionUnavailable) && this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Sign-in failed.'
         throw error
       }
     }, expected)
@@ -191,9 +191,9 @@ export class CloudProgressClient implements CloudProgressPort {
   private requestCredentialOnce(owner?: string): Promise<string> {
     if (this.credentialRequest) {
       if (owner && this.credentialRequest.owner === owner) return this.credentialRequest.promise
-      return Promise.reject(new Error('A Google credential request is already in progress.'))
+      return Promise.reject(new Error('A sign-in request is already in progress.'))
     }
-    if (owner && !this.identity.requestAutomaticCredential) return Promise.reject(new Error('Automatic Google sign-in is unavailable.'))
+    if (owner && !this.identity.requestAutomaticCredential) return Promise.reject(new Error('Automatic sign-in is unavailable.'))
     const promise = owner && this.identity.requestAutomaticCredential
       ? this.identity.requestAutomaticCredential() : this.identity.requestCredential()
     const pending = owner ? { owner, promise } : { promise }
@@ -204,7 +204,7 @@ export class CloudProgressClient implements CloudProgressPort {
       if (this.credentialRequest !== pending) return
       this.credentialRequest = undefined
       if (!(error instanceof SessionUnavailable) && pending.owner && this.remembered?.read() === pending.owner) {
-        this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Automatic Google sign-in failed.'
+        this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Automatic sign-in failed.'
       }
     })
     return promise
@@ -334,7 +334,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async refresh(signal?: AbortSignal, allowCredentialRequest = true): Promise<CloudAccount> {
     signal?.throwIfAborted()
     if (!allowCredentialRequest && (!this.token || this.needsCredentialRenewal() || this.restoring !== undefined)) {
-      throw new Error('Google account needs reconnection. Open Profile to reconnect.')
+      throw new Error('Account needs reconnection. Open Profile to reconnect.')
     }
     if (this.needsCredentialRenewal() && this.restoring === undefined) {
       this.token = undefined
@@ -660,7 +660,7 @@ export class CloudProgressClient implements CloudProgressPort {
       this.lastInventoryReadAt = null
       if (token.startsWith('tf1a.')) this.automaticRestoreBlocked = 'Device session expired or revoked.'
       this.advanceGeneration()
-      throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.', { cause: error })
+      throw new ExpiredCredential('Sign-in expired. Reconnect before retrying.', { cause: error })
     }
     // Ranked session conflicts belong to the proof protocol, not inventory.
     // Preserve typed HTTP and decoding failures so callers can distinguish
