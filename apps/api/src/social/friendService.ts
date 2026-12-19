@@ -1,5 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { Friend, FriendAction, FriendAvatar, FriendRequestEvent } from '../../../../src/domain/progression/friends.js'
+import { readGuestIdentity } from '../auth/identityStore.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -18,6 +19,10 @@ const DAY = 86_400_000
 
 async function available(config: ApiConfig, owner: string, peer: string): Promise<boolean> {
   if (owner === peer) return false
+  if (peer.startsWith('guest_')) {
+    const identity = await readGuestIdentity(config, peer)
+    if (identity?.kind !== 'registered' || identity.state !== 'active') return false
+  }
   try { await Promise.all([requireAccountNotDeleting(config, owner), requireAccountNotDeleting(config, peer)]) }
   catch (error) { if (error instanceof HttpError && error.status === 410) return false; throw error }
   const safety = cosmosPublicContentSafety(config)
