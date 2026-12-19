@@ -31,10 +31,16 @@ const fake = vi.hoisted(() => {
       return { resource: value }
     },
   })
+  const race = { claimBeforeBatch: false }
   const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
     const [create, replace, fence] = operations
     if (fence) {
-      const identity = receipts.get(`${userId}:${fence.id}`)
+      const identityKey = `${userId}:${fence.id}`
+      if (race.claimBeforeBatch) {
+        race.claimBeforeBatch = false
+        receipts.set(identityKey, { ...receipts.get(identityKey), state: 'purging', _etag: 'claimed' })
+      }
+      const identity = receipts.get(identityKey)
       if (!identity || identity._etag !== fence.ifMatch || identity.kind !== 'guest' || identity.state !== 'active')
         return { result: [{ statusCode: 424 }, { statusCode: 424 }, { statusCode: 412 }] }
     }
@@ -86,7 +92,7 @@ const fake = vi.hoisted(() => {
       return { resources }
     },
   })
-  return { documents, receipts, item, batch, query, rewardReadGate, create: async (next: PlayerProgress | Record<string, unknown>) => {
+  return { documents, receipts, item, batch, query, rewardReadGate, race, create: async (next: PlayerProgress | Record<string, unknown>) => {
     if (next.id !== 'progress') {
       const key = `${next.userId}:${next.id}`
       if (receipts.has(key)) throw failure(409)
@@ -110,7 +116,7 @@ vi.mock('@azure/identity', () => ({ ManagedIdentityCredential: class {} }))
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const now = Date.UTC(2026, 10, 29)
 const legacy = { version: 3, balance: 1600, inventory: createPaintInventory(100) }
-beforeEach(() => { fake.documents.clear(); fake.receipts.clear() })
+beforeEach(() => { fake.documents.clear(); fake.receipts.clear(); fake.race.claimBeforeBatch = false })
 afterEach(() => vi.unstubAllEnvs())
 
 it('atomically initializes once and isolates account partitions', async () => {
@@ -576,4 +582,17 @@ it('records activity only in the successful guest gameplay transaction', async (
   await expect(commitVerifiedActivity(config, guest, now + 1, verifiedWin('after-claim', now + 1), true)).rejects.toMatchObject({ status: 401 })
   expect(await readProgress(config, guest)).toEqual(progress)
   expect(fake.receipts.has(`${guest}:activity:after-claim`)).toBe(false)
+})
+
+it('does not commit progress when cleanup wins after identity was observed', async () => {
+  const guest = `guest_${'c'.repeat(32)}`
+  fake.receipts.set(`${guest}:guest-identity`, { id: 'guest-identity', userId: guest, kind: 'guest', state: 'active', lastActiveAt: now - 1, _etag: 'identity' })
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', '[]')
+  await initializeProgress(config, guest, now)
+  const before = await readProgress(config, guest)
+  fake.race.claimBeforeBatch = true
+  await expect(commitVerifiedActivity(config, guest, now, verifiedWin('racing-cleanup'), true)).rejects.toMatchObject({ status: 401 })
+  expect(await readProgress(config, guest)).toEqual(before)
+  expect([...fake.receipts.values()].filter(row => row.userId === guest && row.kind === 'activity-receipt')).toEqual([])
 })
