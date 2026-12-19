@@ -206,7 +206,7 @@ it('resolves claim and revoke races without a second grant or revocation', async
 })
 
 it('rejects guest issue and claim before any gift writes, but allows an upgraded owner', async () => {
-  const guestId = 'guest_' + 'a'.repeat(32)
+  const guestId = `guest_${'a'.repeat(32)}`
   vi.mocked(resolveAccountKind).mockResolvedValue('guest')
   await expect(issueVehicleGift(config, guestId, request, now)).rejects.toMatchObject({ status: 403 })
   await expect(claimVehicleGift(config, guestId, request.key, now + 1)).rejects.toMatchObject({ status: 403 })

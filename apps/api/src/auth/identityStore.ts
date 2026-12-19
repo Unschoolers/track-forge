@@ -3,6 +3,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 
 export const guestIdentityId = 'guest-identity'
@@ -14,6 +15,7 @@ export interface GuestIdentity {
   kind: AccountKind
   state: GuestIdentityState
   lastActiveAt: number
+  linkSubject?: string
 }
 export type StoredGuestIdentity = GuestIdentity & { _etag: string }
 
@@ -22,15 +24,19 @@ function validGuestIdentity(row: GuestIdentity, userId: string): boolean {
     (row.kind === 'guest' || row.kind === 'registered') &&
     (row.state === 'active' || row.state === 'linking' || row.state === 'purging') &&
     Number.isSafeInteger(row.lastActiveAt) && row.lastActiveAt >= 0 &&
-    (row.kind === 'guest' || row.state === 'active')
+    (row.kind === 'guest' || row.state === 'active') &&
+    (row.linkSubject === undefined || /^[0-9]{1,128}$/.test(row.linkSubject)) &&
+    (row.state !== 'linking' || row.linkSubject !== undefined) &&
+    (row.kind !== 'registered' || row.linkSubject !== undefined) &&
+    (row.kind !== 'guest' || row.state !== 'active' || row.linkSubject === undefined)
 }
 
 /** Missing, malformed, and inaccessible identity records never imply registration. */
 export async function readGuestIdentity(config: ApiConfig, userId: string): Promise<StoredGuestIdentity | null> {
   if (!/^guest_[a-f0-9]{32}$/.test(userId)) throw new Error('Invalid guest owner.')
   try {
-    const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players')
-      .item(guestIdentityId, userId).read<StoredGuestIdentity>())
+    const { resource } = await readCurrentPartitionItem<StoredGuestIdentity>(
+      cosmosContainer(config, 'players'), 'userId', userId, guestIdentityId)
     if (!resource) return null
     if (!validGuestIdentity(resource, userId) || typeof resource._etag !== 'string' || !resource._etag)
       throw new Error('Invalid guest identity record.')
@@ -45,8 +51,17 @@ export async function resolveAccountKind(config: ApiConfig, userId: string): Pro
   if (!isPlayerId(userId)) throw new HttpError(HTTP_STATUS.unauthorized, 'Invalid account identity.')
   if (/^[0-9]{1,128}$/.test(userId)) return 'registered'
   const row = await readGuestIdentity(config, userId)
-  if (!row || row.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+  if (row?.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
   return row.kind
+}
+
+function allowedTransition(previous: GuestIdentity, next: GuestIdentity): boolean {
+  if (previous.state === 'purging' || next.state === 'purging') return false
+  if (previous.kind === 'registered')
+    return next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject
+  if (previous.state === 'active') return next.kind === 'guest' && (next.state === 'active' || next.state === 'linking')
+  return (next.kind === 'guest' && next.state === 'active') ||
+    (next.kind === 'registered' && next.state === 'active' && next.linkSubject === previous.linkSubject)
 }
 
 /** Use the observed ETag to serialize activity, linking and cleanup admission.
@@ -54,6 +69,9 @@ export async function resolveAccountKind(config: ApiConfig, userId: string): Pro
  * this helper alone is not a purge admission transaction. */
 export async function replaceGuestIdentity(config: ApiConfig, row: GuestIdentity, etag: string): Promise<boolean> {
   if (!validGuestIdentity(row, row.userId) || !etag) throw new Error('Invalid guest identity update.')
+  const previous = await readGuestIdentity(config, row.userId)
+  if (!previous || previous._etag !== etag) return false
+  if (!allowedTransition(previous, row)) throw new Error('Invalid guest identity transition.')
   try {
     await withCosmosRetry(() => cosmosContainer(config, 'players').item(guestIdentityId, row.userId)
       .replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
@@ -99,7 +117,7 @@ export async function touchGuestActivity(config: ApiConfig, userId: string, now 
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid activity time.')
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = await readGuestIdentity(config, userId)
-    if (!current || current.kind !== 'guest' || current.state !== 'active')
+    if (current?.kind !== 'guest' || current.state !== 'active')
       throw new HttpError(HTTP_STATUS.unauthorized, 'Guest identity unavailable.')
     const { _etag, ...row } = current
     if (await replaceGuestIdentity(config, { ...row, lastActiveAt: Math.max(row.lastActiveAt, now) }, _etag)) return
