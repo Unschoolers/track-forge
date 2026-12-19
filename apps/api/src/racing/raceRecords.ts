@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { RankedRecord, VerifiedGhostCertificate } from './rankedRecordTypes.js'
 import { HttpError } from '../http/http.js'
@@ -49,7 +50,7 @@ function ghostKey(record: RankedRecord): string {
 /** Whitelist fields; never persist arbitrary client payload properties. */
 export function describeVerifiedRace(race: VerifiedRace, now: number): { record: RankedRecord; content: string } {
   const leaderboardId = leaderboardIdentity(race.category)
-  if (!/^[0-9]{1,128}$/.test(race.userId) || !/^[A-Za-z0-9_-]{16,128}$/.test(race.sessionId) ||
+  if (!isPlayerId(race.userId) || !/^[A-Za-z0-9_-]{16,128}$/.test(race.sessionId) ||
       !Number.isSafeInteger(race.finishedAt) || race.finishedAt < 0 || race.finishedAt > now ||
       !Number.isSafeInteger(race.timeMicros) || race.timeMicros < 1 || race.timeMicros > MAX_RACE_SECONDS * 1_000_000 ||
       !Array.isArray(race.frames) || race.frames.length < 2 || race.frames.length > MAX_GHOST_FRAMES) {

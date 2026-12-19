@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { OperationInput } from '@azure/cosmos'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
@@ -109,7 +110,7 @@ export async function readCupProofAdmission(config: ApiConfig, ref: CupProofJobR
 }
 
 export async function readStoredProof(config: ApiConfig, ref: CupProofJobRef): Promise<StoredProofJob | undefined> {
-  if (!/^[0-9]{1,128}$/.test(ref.userId) || !isDigest(ref.jobId)) throw new Error('Invalid Cup proof job address.')
+  if (!isPlayerId(ref.userId) || !isDigest(ref.jobId)) throw new Error('Invalid Cup proof job address.')
   try {
     const response = await readCurrentPartitionItem<CupProofAdmissionJob & { _etag: string }>(cosmosContainer(config, 'players'), 'userId', ref.userId, ref.jobId)
     if (response.statusCode === 404 && response.resource === undefined) return
