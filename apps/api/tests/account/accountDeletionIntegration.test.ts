@@ -561,3 +561,17 @@ it('accepts explicit guest deletion with a durable guest tombstone', async () =>
   expect(marker(userId)).toMatchObject({ kind: 'guest-account-deletion-job' })
   expect(rows.players.get(`${userId}:guest-identity`)).toMatchObject({ kind: 'guest', state: 'purging' })
 })
+
+
+it('accepts explicit deletion of a linked registered owner without touching numeric accounts', async () => {
+  const { seed, marker, rows } = setup()
+  const userId = `guest_${'b'.repeat(32)}`
+  seed('players', { id: 'guest-identity', userId, kind: 'registered', state: 'active', linkSubject: '333', lastActiveAt: Date.now() })
+  seed('players', { id: 'progress', userId: owner })
+  const device = await issueSession(sessionStore(getConfig()), userId)
+  const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
+  expect(result.status).toBe(202)
+  expect(marker(userId)).toMatchObject({ accountKind: 'registered', linkSubject: '333' })
+  expect(rows.players.get(`${userId}:guest-identity`)).toMatchObject({ kind: 'registered', state: 'purging' })
+  expect(rows.players.get(`${owner}:progress`)).toBeDefined()
+})
