@@ -10,7 +10,8 @@ import { deletionPage, parseDeletionRequest } from './accountDeletionContract.js
 import { accountDeletionEnabled, checkpointAccountDeletion, finishAccountDeletion, readyAccountDeletions, requestAccountDeletion, retryAccountDeletion } from './accountDeletionStore.js'
 import { purgeAccountData } from './accountPurge.js'
 import { readGuestIdentity } from '../auth/identityStore.js'
-import { claimGuestDeletion } from './guestCleanupStore.js'
+import { reserveLegacyGoogleOwner } from '../auth/guestLink.js'
+import { claimGuestDeletion, claimLinkedDeletion } from './guestCleanupStore.js'
 
 function websiteOrigin(): string | undefined {
   const value = process.env.TRACKFORGE_ACCOUNT_DELETION_WEB_ORIGIN
@@ -45,7 +46,7 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
     }
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const principal = isWeb
-      ? { userId: await verifyGoogleUser(request, config.googleClientId), kind: 'registered' as const }
+      ? { userId: await reserveLegacyGoogleOwner(config, await verifyGoogleUser(request, config.googleClientId)), kind: 'registered' as const }
       : await gamePrincipal(request, config.googleClientId, { allowDeletionPending: true })
     const { userId } = principal
     if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
@@ -54,6 +55,10 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
       const now = Date.now()
       if (!identity || identity.kind !== 'guest' || identity.state !== 'active' ||
           !await claimGuestDeletion(config, { ...identity, kind: 'guest', state: 'active' }, now, now))
+        throw new HttpError(HTTP_STATUS.conflict, 'Account changed while requesting deletion. Retry.')
+    } else if (userId.startsWith('guest_')) {
+      const identity = await readGuestIdentity(config, userId)
+      if (!identity || !await claimLinkedDeletion(config, identity, Date.now()))
         throw new HttpError(HTTP_STATUS.conflict, 'Account changed while requesting deletion. Retry.')
     } else await requestAccountDeletion(config, userId)
     return response(HTTP_STATUS.accepted, { accepted: true }, origin)
