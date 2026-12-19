@@ -59,7 +59,7 @@ export async function recoverGuest(store: GuestRecoveryStore, secret: unknown, e
   throw new HttpError(HTTP_STATUS.conflict, 'Guest account changed. Retry.')
 }
 
-/** Internal only: do not register an HTTP endpoint until durable rate limits and lifecycle integration exist. */
+/** Recovery persists a verifier and serializes session issuance with identity changes. */
 export function guestRecoveryStore(config: ApiConfig): GuestRecoveryStore {
   const sessions = sessionStore(config)
   return {

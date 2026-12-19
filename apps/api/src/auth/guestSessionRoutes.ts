@@ -6,9 +6,9 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { admitGuestRequest, guestAdmissionStore } from './guestAdmission.js'
 import { guestRecoveryStore, recoverGuest } from './guestRecovery.js'
+import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 
-/** Unregistered until linking, explicit account deletion and complete lifecycle
- * integration have passed review. The recovery secret never enters logs. */
+/** The recovery secret never enters logs. */
 export async function guestAcquireHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -33,3 +33,8 @@ export async function guestAcquireHandler(request: HttpRequest, context: Invocat
     return response(HTTP_STATUS.serviceUnavailable, { error: 'Guest sign-in temporarily unavailable.' }, origin)
   }
 }
+
+registerHttp('trackForgeGuestSession', {
+  methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/session/guest', handler: guestAcquireHandler,
+})
