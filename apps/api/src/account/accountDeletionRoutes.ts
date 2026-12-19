@@ -3,7 +3,7 @@ import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomBytes } from 'node:crypto'
 import type { HttpRequest, InvocationContext, Timer } from '@azure/functions'
-import { gameUser, verifyGoogleUser } from '../auth/auth.js'
+import { gamePrincipal, verifyGoogleUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { deletionPage, parseDeletionRequest } from './accountDeletionContract.js'
@@ -42,9 +42,11 @@ export async function accountDeletionHandler(request: HttpRequest, context: Invo
       } }
     }
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-    const userId = isWeb
-      ? await verifyGoogleUser(request, config.googleClientId)
-      : await gameUser(request, config.googleClientId, { allowDeletionPending: true })
+    const principal = isWeb
+      ? { userId: await verifyGoogleUser(request, config.googleClientId), kind: 'registered' as const }
+      : await gamePrincipal(request, config.googleClientId, { allowDeletionPending: true })
+    if (principal.kind === 'guest') throw new HttpError(HTTP_STATUS.forbidden, 'Guest accounts are removed after the inactivity retention period.')
+    const { userId } = principal
     if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(HTTP_STATUS.badRequest, 'Explicit account deletion confirmation required.')
     await requestAccountDeletion(config, userId)
     return response(HTTP_STATUS.accepted, { accepted: true }, origin)
