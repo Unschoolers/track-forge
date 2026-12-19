@@ -5,7 +5,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
-import { resolveAccountKind, type AccountKind } from './identityStore.js'
+import { authenticateGuestIdentity, type AccountKind } from './identityStore.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { issueSession, rotateSession, revokeSession, sessionStore, type SessionStore } from './deviceSessions.js'
@@ -28,7 +28,7 @@ async function refreshSession(store: SessionStore, body: Record<string, unknown>
   let accountKind: AccountKind = 'registered'
   const result = await measure('refresh-total', () => rotateSession(timedStore, body, Date.now(),
     userId => measure('deletion-check', async () => {
-      accountKind = await resolveAccountKind(config, userId)
+      accountKind = /^[0-9]{1,128}$/.test(userId) ? 'registered' : await authenticateGuestIdentity(config, userId)
       await requireAccountNotDeleting(config, userId)
     })))
   const reply = response(HTTP_STATUS.ok, { ...result, accountKind }, origin)

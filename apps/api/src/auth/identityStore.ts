@@ -114,16 +114,21 @@ async function legacyGoogleSubject(container: ReturnType<typeof cosmosContainer>
   return subject
 }
 
-/** Call only after successful authenticated activity. Each touch competes with
- * linking and purge on the same ETag and never revives a non-active account. */
-export async function touchGuestActivity(config: ApiConfig, userId: string, now = Date.now()): Promise<void> {
+const ACTIVITY_WRITE_INTERVAL_MS = 60 * 60_000
+const ACTIVITY_RETRIES = 3
+
+/** Admit a guest-derived session only after observing current account state.
+ * A stale guest activity timestamp is conditionally advanced before admission;
+ * cleanup must claim the same ETag, so it cannot race past this update. */
+export async function authenticateGuestIdentity(config: ApiConfig, userId: string, now = Date.now()): Promise<AccountKind> {
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid activity time.')
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < ACTIVITY_RETRIES; attempt++) {
     const current = await readGuestIdentity(config, userId)
-    if (current?.kind !== 'guest' || current.state !== 'active')
-      throw new HttpError(HTTP_STATUS.unauthorized, 'Guest identity unavailable.')
+    if (current?.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+    if (current.kind === 'registered') return 'registered'
+    if (now - current.lastActiveAt < ACTIVITY_WRITE_INTERVAL_MS) return 'guest'
     const { _etag, ...row } = current
-    if (await replaceGuestIdentity(config, { ...row, lastActiveAt: Math.max(row.lastActiveAt, now) }, _etag)) return
+    if (await replaceGuestIdentity(config, { ...row, lastActiveAt: now }, _etag)) return 'guest'
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Guest identity changed. Retry.')
 }

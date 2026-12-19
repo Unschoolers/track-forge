@@ -10,7 +10,7 @@ const storage = vi.hoisted(() => ({ read: vi.fn(), replace: vi.fn(), containerRe
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
   cosmosContainer: () => ({ item: () => ({ read: storage.read, replace: storage.replace }), read: storage.containerRead }),
 }))
-import { guestIdentityId, readGuestIdentity, replaceGuestIdentity, resolveAccountKind, resolveGooglePlayerId, touchGuestActivity } from '../../src/auth/identityStore.js'
+import { authenticateGuestIdentity, guestIdentityId, readGuestIdentity, replaceGuestIdentity, resolveAccountKind, resolveGooglePlayerId } from '../../src/auth/identityStore.js'
 
 const config: ApiConfig = { cosmosEndpoint: 'https://example.test/', databaseId: 'test', googleClientId: 'test' }
 const userId = `guest_${'a'.repeat(32)}`
@@ -73,18 +73,49 @@ describe('verified Google owner lookup', () => {
   })
 })
 
-it('fences successful activity against concurrent purge and never revives a purging guest', async () => {
-  storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
-    .mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
-    .mockResolvedValueOnce({ resource: { ...row, state: 'purging', _etag: 'e2' } })
-  storage.replace.mockRejectedValueOnce({ code: 412 })
-  await expect(touchGuestActivity(config, userId, 456)).rejects.toMatchObject({ status: 401 })
-  expect(storage.replace).toHaveBeenCalledTimes(1)
-  expect(storage.replace).toHaveBeenCalledWith({ ...row, lastActiveAt: 456 }, { accessCondition: { type: 'IfMatch', condition: 'e1' } })
-})
-
 it('never changes a purging identity back to active even with its current ETag', async () => {
   storage.read.mockResolvedValue({ resource: { ...row, state: 'purging', _etag: 'e3' } })
   await expect(replaceGuestIdentity(config, row, 'e3')).rejects.toThrow('Invalid guest identity transition.')
   expect(storage.replace).not.toHaveBeenCalled()
+})
+
+describe('guest activity admission', () => {
+  it('does not rewrite a fresh guest or registered identity', async () => {
+    storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
+      .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e2' } })
+    await expect(authenticateGuestIdentity(config, userId, 123 + 60_000)).resolves.toBe('guest')
+    await expect(authenticateGuestIdentity(config, userId, 123 + 30 * 24 * 60 * 60_000)).resolves.toBe('registered')
+    expect(storage.replace).not.toHaveBeenCalled()
+  })
+
+  it('does not move a future activity timestamp backwards', async () => {
+    storage.read.mockResolvedValue({ resource: { ...row, lastActiveAt: 5000, _etag: 'e1' } })
+    await expect(authenticateGuestIdentity(config, userId, 1000)).resolves.toBe('guest')
+    expect(storage.replace).not.toHaveBeenCalled()
+  })
+
+  it('updates activity at exactly the one-hour interval', async () => {
+    storage.read.mockResolvedValue({ resource: { ...row, _etag: 'e1' } })
+    storage.replace.mockResolvedValue({})
+    await expect(authenticateGuestIdentity(config, userId, 123 + 60 * 60_000)).resolves.toBe('guest')
+    expect(storage.replace).toHaveBeenCalledWith({ ...row, lastActiveAt: 123 + 60 * 60_000 }, { accessCondition: { type: 'IfMatch', condition: 'e1' } })
+  })
+
+  it('refreshes activity at the interval and protects an account at the cleanup boundary', async () => {
+    const now = 123 + 30 * 24 * 60 * 60_000
+    storage.read.mockResolvedValue({ resource: { ...row, _etag: 'e1' } })
+    storage.replace.mockResolvedValue({})
+    await expect(authenticateGuestIdentity(config, userId, now)).resolves.toBe('guest')
+    expect(storage.replace).toHaveBeenCalledWith({ ...row, lastActiveAt: now }, { accessCondition: { type: 'IfMatch', condition: 'e1' } })
+  })
+
+  it('rejects admission when cleanup wins the conditional update', async () => {
+    const now = 123 + 30 * 24 * 60 * 60_000
+    storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
+      .mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
+      .mockResolvedValueOnce({ resource: { ...row, state: 'purging', _etag: 'e2' } })
+    storage.replace.mockRejectedValueOnce({ code: 412 })
+    await expect(authenticateGuestIdentity(config, userId, now)).rejects.toMatchObject({ status: 401 })
+    expect(storage.replace).toHaveBeenCalledTimes(1)
+  })
 })
