@@ -18,6 +18,7 @@ import { createFinishCelebration, medalForFinish } from '@/ui/components/finishM
 
 interface ResultsActions {
   readonly retry: () => void
+  readonly skinTrial?: boolean
   readonly ranked?: RankedRunStatus | undefined
   readonly submitRanked?: (() => void) | undefined
   readonly raceBestGhost?: (() => void) | undefined
@@ -56,7 +57,8 @@ export function createResultsModal(
   const boostPractice = result.mode === 'boost-practice'
   const headline = resultHeadline(result, timeTrial, boostPractice)
   const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
-  const frame = createModalFrame(result.practiceOnly ? 'CUP PRACTICE · COMPLETE' : headline, result.trackName, undefined, 'results-modal')
+  const title = actions.skinTrial ? 'TEST DRIVE · COMPLETE' : result.practiceOnly ? 'CUP PRACTICE · COMPLETE' : headline
+  const frame = createModalFrame(title, result.trackName, undefined, 'results-modal')
   if (result.outcome === 'abandoned') frame.body.append(element('p', 'modal-subtitle', 'Did not finish · No time, ghost or reward saved.'))
   if (result.practiceOnly) frame.body.append(element('p', 'modal-subtitle', 'Practice only. No record, ghost or reward saved.'))
   frame.overlay.dataset.modal = 'results'

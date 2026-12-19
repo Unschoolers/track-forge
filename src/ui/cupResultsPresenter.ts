@@ -281,6 +281,9 @@ export class CupResultsPresenter {
       return results.element
     }
     const { track, setup } = this.runtime.raceSession.snapshot()
+    if (setup?.skinTrial) return createResultsModal(result, { skinTrial: true,
+      retry: () => this.controller.dispatch({ type: 'restart-race' }),
+      home: () => this.controller.dispatch({ type: 'go-home' }) })
     const friendChallenge = Boolean(track && setup?.mode === 'ghost' && this.inboxReply.matches(track))
     const modal = createResultsModal(result, {
       friendChallenge,

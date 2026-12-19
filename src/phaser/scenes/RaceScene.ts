@@ -1,5 +1,4 @@
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
-import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { inputForPedals } from '@/phaser/input/raceInput'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvailability'
@@ -56,7 +55,7 @@ import { chunkRaceTerrain, chunkSpatialItems, terrainChunkVisible, terrainVisibi
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
-import { VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
+import { racePlayerSkin, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { preloadTopperAtlas, TopperSpriteRenderer } from '@/phaser/rendering/topperSpriteRenderer'
 import { PaintRarityEffects } from '@/phaser/rendering/paintRarityEffects'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
@@ -269,7 +268,7 @@ export class RaceScene extends Phaser.Scene {
       strength: night ? .66 : .56,
     }
     const setup = this.raceSession.snapshot().setup
-    const skin = seasonalVehicleBitmap(equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car))
+    const skin = seasonalVehicleBitmap(racePlayerSkin(setup?.car ?? snapshot.preferences.car, snapshot.quests, setup?.skinTrial))
     this.topperSprites = new TopperSpriteRenderer(this, reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
       { nearbyPaints: this.remoteVehicleArtwork(), skin, sun: this.raceSun, rarityEffects, reflectionLight: {
@@ -566,8 +565,8 @@ export class RaceScene extends Phaser.Scene {
       .filter(({ id }) => upperVehicles.has(id) === raised)
       .sort((a, b) => Number(a.player) - Number(b.player))
     this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
-    renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites, this.playerSkin())
-    renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites, this.playerSkin())
+    renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites, this.vehicleSprites?.playerSkinId)
+    renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites, this.vehicleSprites?.playerSkinId)
     this.renderMissedCheckpointIndicator(race, player, time)
     if (player) {
       this.topperSprites?.draw(upperVehicles.has(player.id) ? upperVehicleGraphics : vehicleGraphics, player,
@@ -639,17 +638,11 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private playerSkin() {
-    const setup = this.raceSession.snapshot().setup
-    const snapshot = this.snapshot
-    return snapshot ? equippedVehicleSkin(snapshot.quests, setup?.car ?? snapshot.preferences.car) : undefined
-  }
-
   private renderNightVehicleLights(race: RaceState, visibleVehicles: readonly RaceVehicle[]): readonly VehicleLightTransform[] {
     this.nightLightGraphics?.clear()
     if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.nightLightGraphics) return []
     const lights = visibleVehicles.map(vehicle =>
-      transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path), vehicle.player ? this.playerSkin() : undefined))
+      transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path), vehicle.player ? this.vehicleSprites?.playerSkinId : undefined))
     const playerIndex = visibleVehicles.findIndex(vehicle => vehicle.player)
     const player = visibleVehicles[playerIndex]
     const blockers = player && this.snapshot?.preferences.graphicsQuality !== 'low' &&

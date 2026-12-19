@@ -155,6 +155,7 @@ function latestSplitLabel(snapshot: RaceSessionSnapshot, openRoute: boolean): st
 }
 
 function racePositionLabel(snapshot: RaceSessionSnapshot): string {
+  if (snapshot.setup?.skinTrial) return 'TEST DRIVE'
   if (snapshot.setup?.mode === 'nearby') return 'NEARBY'
   if (isGhostRace(snapshot)) return snapshot.setup?.weeklyGhostName ?? 'GHOST TARGET'
   return snapshot.setup?.mode === 'time-trial' ? 'TIME TRIAL' : 'POSITION'

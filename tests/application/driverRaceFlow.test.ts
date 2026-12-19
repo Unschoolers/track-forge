@@ -76,6 +76,16 @@ async function fixture() {
 }
 
 describe('Career race authorization', () => {
+  it('never authorizes a skin test drive or submits career facts for it', async () => {
+    const f = await fixture()
+    f.session.start(track, { ...setup, skinTrial: 'yellow:vintage' })
+    f.flow.observe(f.terminal())
+    expect(f.start).not.toHaveBeenCalled()
+    expect(f.finish).not.toHaveBeenCalled()
+    expect(f.flow.status()).toBeUndefined()
+    f.destroy()
+  })
+
   it('holds the countdown until authorized and persists the winning XP through the server award policy', async () => {
     const f = await fixture()
     try {

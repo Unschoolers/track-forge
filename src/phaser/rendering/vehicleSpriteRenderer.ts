@@ -8,11 +8,16 @@ import type { PaintEffectPose, PaintRarityEffects } from './paintRarityEffects'
 import { VehicleMetallicReflections, type MetallicReflectionLight } from './vehicleMetallicReflections'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { getVehicleBitmap, seasonalVehicleBitmap, vehicleBitmapBounds, type SeasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
-import { MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { equippedVehicleSkin, matchesVehicleSkin, MONSTER_TRUCK_SKIN_ID, VINTAGE_SKIN_ID, type VehicleSkinId, type VehicleSkinOwnership } from '@/domain/progression/vehicleSkins'
 
 import { MonsterTruckTreads } from './monsterTruckTreads'
 
 export const REPLAY_GHOST_ALPHA = .65
+
+/** A test drive only changes this scene's staged body. The next race reads ownership again. */
+export function racePlayerSkin(car: CarId, ownership: VehicleSkinOwnership | undefined, trial?: VehicleSkinId): VehicleSkinId | undefined {
+  return matchesVehicleSkin(trial, car) ? trial : equippedVehicleSkin(ownership, car)
+}
 
 export interface VehicleBodyPainter {
   drawGhost?(pose: GhostPose, scale: number, depth: number): boolean
@@ -88,6 +93,9 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       throw error
     }
   }
+
+  /** Brake lamps and night beams must follow the same body that was staged at creation. */
+  get playerSkinId(): VehicleSkinId | undefined { return this.skin?.id }
 
   private stageVehicles(resolve: typeof getVehicleBitmap, garage: PaintGarage | undefined,
     nearbyPaints: readonly RaceVehicleFinish[], night: boolean): void {

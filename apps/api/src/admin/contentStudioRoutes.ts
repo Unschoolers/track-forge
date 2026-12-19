@@ -1,3 +1,4 @@
+import { studioCursor } from './contentStudioCursor.js'
 import { STUDIO_KINDS } from '../../../../src/domain/contentStudio/catalog.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -6,17 +7,15 @@ import { createAdminRouteHandler } from './adminRoute.js'
 import { deleteStudio, listStudio, publishStudio, readStudio, saveStudio } from './contentStudioStore.js'
 
 async function list(query: URLSearchParams) {
-  const cursors = query.getAll('cursor')
-  if (cursors.length > 1 || (cursors.length === 1 && (!cursors[0] || cursors[0].length > 8192)))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio cursor.')
+  const cursor = studioCursor(query)
   const searches = query.getAll('search')
   if (searches.length > 1 || (searches[0]?.length ?? 0) > 80) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio search.')
   const kinds = query.getAll('kind')
   const kind = STUDIO_KINDS.find(value => value === kinds[0])
   if (kinds.length > 1 || (kinds.length === 1 && !kind)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Content Studio kind.')
   const search = searches[0]?.trim().toLowerCase()
-  if (kind) return listStudio(cursors[0], search || undefined, kind)
-  return search ? listStudio(cursors[0], search) : listStudio(cursors[0])
+  if (kind) return listStudio(cursor, search || undefined, kind)
+  return search ? listStudio(cursor, search) : listStudio(cursor)
 }
 
 export const adminContentStudioHandler = createAdminRouteHandler({

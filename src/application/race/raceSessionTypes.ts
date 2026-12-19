@@ -1,3 +1,4 @@
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { CarId, DifficultyId, LightingMode, RouteKind, Track, TrackId } from '@/domain/model'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import type { WeatherId } from '@/domain/race/weather'
@@ -13,6 +14,7 @@ export type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
 
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
+  readonly skinTrial?: VehicleSkinId
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
   readonly showBestGhost?: boolean

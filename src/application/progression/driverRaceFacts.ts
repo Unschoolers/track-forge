@@ -6,7 +6,7 @@ import type { DriverRaceFacts } from '@/domain/progression/driverXp'
 
 function eligibleRaceMode(setup: RaceSetup, result: RaceResult): boolean {
   const mode = setup.mode ?? 'normal'
-  return mode !== 'nearby' && mode !== 'boost-practice' && (result.mode ?? 'normal') === mode
+  return !setup.skinTrial && mode !== 'nearby' && mode !== 'boost-practice' && (result.mode ?? 'normal') === mode
 }
 
 function beatsPersonalTarget(snapshot: RaceSessionSnapshot, result: RaceResult): boolean {

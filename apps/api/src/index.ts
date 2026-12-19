@@ -221,3 +221,4 @@ import './admin/contentStudioRoutes.js'
 
 import './admin/racerRoutes.js'
 import './cups/vehicleArtworkRoute.js'
+import './cups/vehicleSkinCatalogRoute.js'

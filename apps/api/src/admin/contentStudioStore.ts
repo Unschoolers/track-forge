@@ -1,3 +1,5 @@
+import type { SqlQuerySpec } from '@azure/cosmos'
+import { studioSkinId, type StudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { hash, stable } from './contentHash.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -26,10 +28,36 @@ function checkKey(id: unknown, revision: unknown): asserts id is string {
 }
 export async function listStudio(cursor?: string, search?: string, kind?: StudioKind) {
   const query = { query: `SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label, c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision, c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt, c.record.thumbnail AS thumbnail FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.discarded) OR c.discarded = false) AND (@contentKind = '' OR c.record.content.kind = @contentKind) AND (@search = '' OR CONTAINS(LOWER(c.record.content.label), @search) OR CONTAINS(LOWER(c.record.content.id), @search) OR CONTAINS(LOWER(c.record.content.kind), @search) OR CONTAINS(REPLACE(LOWER(c.record.content.kind), '-', ' '), @search)) ORDER BY c.record.updatedAt DESC`, parameters: [{ name: '@kind', value: 'admin-content-studio' }, { name: '@search', value: search ?? '' }, { name: '@contentKind', value: kind ?? '' }] }
+  return studioPage(query, cursor)
+}
+
+async function studioPage(query: SqlQuerySpec, cursor?: string) {
   const page = await withCosmosRetry(() => container().items.query(query, { partitionKey: partition, maxItemCount: 50, continuationTokenLimitInKB: 8, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext())
   if (page.continuationToken && page.continuationToken === cursor) throw new Error('Content Studio continuation did not advance.')
   return { items: page.resources.map(decodeStudioSummary), ...(page.continuationToken ? { nextCursor: page.continuationToken } : {}) }
 }
+
+/** No thumbnail, mask or artwork bytes. Newest first so the client can also deduplicate across pages. */
+export async function listPublishedLegendarySkins(cursor?: string) {
+  const query = {
+    query: `SELECT c.record.content.id AS id, c.record.content.kind AS kind, c.record.content.label AS label,
+      c.record.content.rarity AS rarity, c.record.content.car AS car, c.record.revision AS revision,
+      c.record.state AS state, c.record.updatedAt AS updatedAt, c.record.publishedAt AS publishedAt
+      FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.discarded) OR c.discarded = false)
+      AND c.record.state = 'published' AND c.record.content.kind = 'vehicle-skin'
+      AND c.record.content.rarity = 'Legendary' AND c.record.content.artwork.type = 'upload'
+      ORDER BY c.record.publishedAt DESC`,
+    parameters: [{ name: '@kind', value: 'admin-content-studio' }],
+  }
+  const page = await studioPage(query, cursor)
+  const latest = new Map<string, { id: StudioSkinId; label: string }>()
+  for (const item of page.items) {
+    if (item.state !== 'published' || item.kind !== 'vehicle-skin' || item.rarity !== 'Legendary' || latest.has(item.id)) continue
+    latest.set(item.id, { id: studioSkinId(item.id, item.revision), label: item.label })
+  }
+  return { ...page, items: [...latest.values()] }
+}
+
 export async function readStudio(id: unknown, revision: unknown): Promise<StudioRecord> {
   checkKey(id, revision)
   const row = await readDocument(id, revision as string)

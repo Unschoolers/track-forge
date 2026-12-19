@@ -178,7 +178,7 @@ export class RankedRaceFlow {
   }
 
   private matches(active: ActiveRun, race: RaceSessionSnapshot): boolean {
-    return race.runId === active.runId && race.track === active.track &&
+    return !race.setup?.skinTrial && race.runId === active.runId && race.track === active.track &&
       this.cloud.snapshot()?.userId === active.ticket.owner && this.cloud.accountEpoch?.() === active.ticket.accountEpoch
   }
 

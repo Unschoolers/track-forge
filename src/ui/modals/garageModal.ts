@@ -59,7 +59,11 @@ function garageModePresentation(mode: GarageMode, car: CarId) {
   }
 }
 
-type GarageActions = { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
+type GarageSkin = { id: VehicleSkinId; label: string }
+type GarageActions = {
+  previewCatalog?: (signal: AbortSignal) => Promise<readonly GarageSkin[]>
+  testDrive?: (car: CarId, skin: VehicleSkinId, signal: AbortSignal) => void | Promise<void>
+  close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean; reactions?: ReactionGarageActions }
 type GarageFrame = ReturnType<typeof createModalFrame>
 type GarageModeView = ReturnType<typeof garageModePresentation>
 
@@ -73,6 +77,11 @@ interface GarageState {
   saved: PlayerBuilds
   draft: Record<CarId, PlayerBuilds[CarId]>
   selected: CarId
+  preview?: GarageSkin | undefined
+  catalog?: readonly GarageSkin[] | 'loading' | 'failed' | undefined
+  lifetime: AbortController
+  driving?: AbortController | undefined
+  driveError?: boolean
   artKey: string
   retrySaveRequired: boolean
   reactionPanel: ReturnType<typeof createGarageReactionPanel> | undefined
@@ -109,17 +118,17 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const state: GarageState = {
     paintSnapshot: initialPaint, neonColor: initialNeon, activeTab: showCards && !mode.tuneOnly ? 'outfits' : 'performance',
     history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved, draft: { ...saved }, selected: initialCar,
-    artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
+    lifetime: new AbortController(), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
   const clearHistory = () => { state.history?.dispose(); state.history = undefined }
-  actions.registerCleanup?.(clearHistory)
+  actions.registerCleanup?.(() => { disposeSkinPreview(state); clearHistory() })
   const changed = (car: CarId) => PLAYER_ATTRIBUTES.some(attribute => state.draft[car][attribute] !== state.saved[car][attribute])
   const remaining = (car: CarId) => PLAYER_STAT_BUDGET - PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + state.draft[car][attribute], 0)
   const update = () => updateGarage(context)
   const setTab = (tab: GarageTab) => setGarageTab(context, tab)
   const view = createGarageView(frame, state, actions, { initialCar, tuneOnly: mode.tuneOnly, notice, showRacers: showCards }, {
     openHistory: () => openGarageHistory(context, 'paint'),
-    selectCar: car => { state.selected = car; update() },
+    selectCar: car => { clearPreview(state); state.selected = car; update() },
     tune: (attribute, delta) => {
       const { draft, selected } = state
       const next = draft[selected][attribute] + delta
@@ -234,7 +243,7 @@ function createGarageFooter(frame: GarageFrame, state: GarageState, mode: Garage
 }) {
   const { startLabel, startAction, saveStyle, startStyle, saveOnStart } = mode
   const { update, saveDraft, changed, cancelBack } = callbacks
-  const reset = createMenuAction('Reset build', 'garage-reset', () => { state.draft[state.selected] = DEFAULT_PLAYER_BUILDS[state.selected]; update() })
+  const reset = createMenuAction('Reset build', 'garage-reset', () => { clearPreview(state); state.draft[state.selected] = DEFAULT_PLAYER_BUILDS[state.selected]; update() })
   reset.setAttribute('aria-label', 'Reset selected car')
   const status = element('p', 'garage-save-status')
   status.setAttribute('role', 'status')
@@ -285,7 +294,8 @@ function requestGarageBack(context: GarageContext): void {
   if (!confirmation.hidden) { cancelGarageBack(context); return }
   if (state.activeTab === 'history') { setTab(state.historyReturn); return }
   if (state.activeTab === 'collection') { setTab('paint'); return }
-  if (!CAR_IDS.some(changed)) { actions.close(); return }
+  clearPreview(state)
+  if (!CAR_IDS.some(changed)) { disposeSkinPreview(state); actions.close(); return }
   confirmation.hidden = false
   update()
   keep.focus()
@@ -295,6 +305,7 @@ function requestGarageBack(context: GarageContext): void {
 function setGarageTab(context: GarageContext, tab: GarageTab): void {
   const { mode, state, clearHistory, update } = context
   if (mode.tuneOnly && tab !== 'performance') return
+  if (tab !== 'paint') clearPreview(state)
   if (tab !== 'history') clearHistory()
   state.activeTab = tab
   update()
@@ -346,41 +357,143 @@ function appendGarageNeonChoices(context: GarageContext): void {
 }
 
 
+function clearPreview(state: GarageState) {
+  state.driving?.abort()
+  state.driving = undefined
+  state.driveError = false
+  state.preview = undefined
+}
+
+function disposeSkinPreview(state: GarageState): void {
+  clearPreview(state)
+  state.artKey = ''
+  state.lifetime.abort()
+}
+
+async function loadSkinCatalog({ state, actions, update }: GarageContext): Promise<void> {
+  if (!actions.previewCatalog || state.catalog || state.lifetime.signal.aborted) return
+  state.catalog = 'loading'
+  try {
+    const catalog = await actions.previewCatalog(state.lifetime.signal)
+    if (!state.lifetime.signal.aborted) state.catalog = catalog
+  } catch {
+    if (!state.lifetime.signal.aborted) state.catalog = 'failed'
+  }
+  if (!state.lifetime.signal.aborted && state.activeTab === 'paint') update()
+}
+
+const bundledSkins = [VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID] as const
+
+function ownsSkin(snapshot: QuestSnapshot | undefined, id: VehicleSkinId): boolean {
+  return Boolean(isStudioSkinId(id) ? snapshot?.studioSkins?.[id] : snapshot?.[VEHICLE_SKIN_SLOTS[id].field])
+}
+
+function garageSkins({ state, actions }: GarageContext, snapshot: QuestSnapshot | undefined): GarageSkin[] {
+  const choices = new Map<VehicleSkinId, GarageSkin>()
+  for (const id of [...bundledSkins, ...Object.keys(snapshot?.studioSkins ?? {}).filter(isStudioSkinId)]) {
+    const { car, label } = vehicleSkinDefinition(id)
+    if (car !== state.selected) continue
+    if (ownsSkin(snapshot, id) || actions.previewCatalog) choices.set(id, { id, label })
+  }
+  if (Array.isArray(state.catalog)) {
+    for (const item of state.catalog) {
+      if (isStudioSkinId(item.id) && vehicleSkinDefinition(item.id).car === state.selected) choices.set(item.id, item)
+    }
+  }
+  return [...choices.values()]
+}
+
 function appendGarageVehicleSkin(context: GarageContext): void {
   const { state, view: { paintContent } } = context
   const snapshot = state.paintSnapshot
-  if (!snapshot) return
-  const ids: VehicleSkinId[] = Object.keys(snapshot.studioSkins ?? {}).filter(isStudioSkinId)
-    .filter(id => vehicleSkinDefinition(id).car === state.selected && snapshot.studioSkins?.[id])
-  for (const id of [VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID] as const) {
-    if (vehicleSkinDefinition(id).car === state.selected && snapshot[VEHICLE_SKIN_SLOTS[id].field]) ids.unshift(id)
-  }
-  if (!ids.length) return
-  const section = element('div', 'garage-paint-choices garage-skin-section')
+  void loadSkinCatalog(context)
+  const skins = garageSkins(context, snapshot)
+  if (!skins.length && typeof state.catalog !== 'string') return
+  const section = element('div', 'garage-skin-section')
   const heading = element('div', 'garage-paint-heading')
-  const note = ids.length === 1 && ids[0] === VINTAGE_SKIN_ID ? 'Vintage Cup exclusive' : 'Cup rewards'
-  heading.append(element('strong', undefined, 'Body skin'), element('span', 'garage-paint-wallet', note))
-  const grid = element('div', 'garage-paint-grid')
-  for (const id of ids) grid.append(garageSkinChoice(context, id))
+  heading.append(element('strong', undefined, 'Legendary skins'))
+  const grid = element('div', 'garage-skin-grid')
+  for (const item of skins) grid.append(garageSkinChoice(context, item, ownsSkin(snapshot, item.id)))
   section.append(heading, grid)
-  paintContent.append(section)
+  appendPreviewStatus(context, section, heading)
+  paintContent.prepend(section)
 }
 
-function garageSkinChoice({ state, actions }: GarageContext, id: VehicleSkinId) {
+function appendPreviewStatus(context: GarageContext, section: HTMLElement, heading: HTMLElement): void {
+  const { state, actions } = context
+  const { preview, selected, catalog } = state
+  if (catalog === 'loading') section.append(element('span', 'garage-skin-state', 'Loading previews…'))
+  if (catalog === 'failed') {
+    const retry = createMenuAction('Previews unavailable · Retry', 'garage-retry-previews', () => {
+      state.catalog = undefined
+      context.update()
+    })
+    section.append(retry)
+  }
+  if (!preview || !actions.testDrive) return
+  if (state.driveError && context.view.error.hidden) {
+    const warning = element('span', 'garage-skin-state', 'Test drive unavailable. Try again.')
+    warning.setAttribute('role', 'alert')
+    section.append(warning)
+  }
+  const drive = createMenuAction(state.driving ? 'Loading…' : 'Test Drive', 'garage-test-drive',
+    () => { void startTestDrive(context, preview, selected) }, 'primary')
+  drive.disabled = Boolean(state.driving)
+  heading.append(drive)
+}
+
+async function startTestDrive({ actions, state, update }: GarageContext, preview: GarageSkin, selected: CarId) {
+  if (!actions.testDrive || state.driving || state.lifetime.signal.aborted || state.preview !== preview || state.selected !== selected) return
+  const drive = new AbortController()
+  state.driving = drive
+  state.driveError = false
+  update()
+  try {
+    await actions.testDrive(selected, preview.id, drive.signal)
+  } catch {
+    if (!drive.signal.aborted) state.driveError = true
+  } finally {
+    if (!drive.signal.aborted) {
+      state.driving = undefined
+      update()
+    }
+  }
+}
+
+function selectGarageSkin(context: GarageContext, item: GarageSkin, owned: boolean) {
+  const { state, actions } = context
+  const car = state.selected
+  if (state.lifetime.signal.aborted || vehicleSkinDefinition(item.id).car !== car) return
+  const selected = state.preview?.id === item.id
+  clearPreview(state)
+  if (owned) {
+    const equipped = equippedVehicleSkin(state.paintSnapshot, car) === item.id
+    actions.outfit?.(car, equipped ? `${car}:stock-vehicle` : item.id)
+  } else {
+    if (!selected) state.preview = item
+    context.update()
+  }
+}
+
+function garageSkinChoice(context: GarageContext, item: GarageSkin, owned: boolean) {
+  const { state, actions } = context
+  const { id } = item
   const snapshot = state.paintSnapshot
   const car = state.selected
   const equipped = equippedVehicleSkin(snapshot, car) === id
+  const selected = state.preview?.id === id
   const action = isStudioSkinId(id) ? `garage-skin-${id}` : id === VINTAGE_SKIN_ID ? 'garage-vintage-skin' : 'garage-monster-truck-skin'
   const image = element('img', 'garage-skin-preview')
   image.alt = ''
   image.draggable = false
   const name = element('strong')
-  bindVehicleSkin(id, image, label => { name.textContent = label })
-  const control = createMenuAction('', action, () => actions.outfit?.(car, equipped ? `${car}:stock-vehicle` : id))
+  bindVehicleSkin(id, image, label => { name.title = name.textContent = owned ? label : item.label })
+  const control = createMenuAction('', action, () => selectGarageSkin(context, item, owned))
+  const status = owned ? equipped ? 'Equipped · Tap to restore stock' : 'Equip' : selected ? 'Selected · Preview only' : 'Preview only'
   control.classList.add('garage-skin-choice')
-  control.setAttribute('aria-pressed', String(equipped))
-  control.append(image, name, element('span', 'garage-skin-state', equipped ? 'Equipped · Tap to restore stock' : 'Equip'))
-  control.disabled = !actions.outfit || Boolean(snapshot?.readOnly || snapshot?.unavailable)
+  control.setAttribute('aria-pressed', String(owned ? equipped : selected))
+  control.append(image, name, element('span', 'garage-skin-state', status))
+  control.disabled = owned && (!actions.outfit || Boolean(snapshot?.readOnly || snapshot?.unavailable))
   return control
 }
 
@@ -540,20 +653,20 @@ function updateGarageArtwork(context: GarageContext): void {
   const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
   frame.overlay.style.setProperty('--garage-accent', spec.color)
   hero.style.setProperty('--garage-accent', color)
-  const skin = equippedVehicleSkin(state.paintSnapshot, state.selected)
+  const skin = state.preview?.id ?? equippedVehicleSkin(state.paintSnapshot, state.selected)
   const key = `${state.selected}:${equipped}:${skin ?? ''}`
   const display = { tab: state.activeTab, key, previousKey: state.artKey, target: art, car: state.selected, paint: equipped, skin, name: spec.name }
   syncVehicleArtwork(display)
   if (display.previousKey !== key && state.activeTab === 'paint' && needsStudioArt(state.selected, skin)) {
     void loadStudioSkin(skin).then(() => {
       if (state.artKey !== key) return
-      title.textContent = vehicleSkinDefinition(skin).label
+      title.textContent = state.preview?.label ?? vehicleSkinDefinition(skin).label
       syncVehicleArtwork({ ...display, previousKey: '' })
     }, () => { if (state.artKey === key) title.textContent = 'Skin preview unavailable' })
   }
   if (state.activeTab === 'paint') state.artKey = key
   else state.artKey = ''
-  title.textContent = skin ? vehicleSkinDefinition(skin).label : spec.name
+  title.textContent = state.preview?.label ?? (skin ? vehicleSkinDefinition(skin).label : spec.name)
   updateCarChoices(choices, choiceStates, state.selected, remaining, changed)
 }
 
@@ -596,8 +709,9 @@ function syncVehicleArtwork({ tab, key, previousKey, target, car, paint, skin, n
 
 function updateGarage(context: GarageContext): void {
   const { state, actions, frame, mode, changed, remaining, clearHistory, view: { paintTab, collectionTab, tuning, outfitTab, outfitPanel, hero, layout, panel, paintPanel, modeTabs, workspace, collectionPanel, reactionSection }, footer: { confirmation } } = context
-  paintTab.hidden = collectionTab.hidden = !state.paintSnapshot
-  if (!state.paintSnapshot && state.activeTab !== 'performance' && state.activeTab !== 'outfits' && state.activeTab !== 'reactions') { clearHistory(); state.activeTab = 'performance' }
+  collectionTab.hidden = !state.paintSnapshot
+  paintTab.hidden = !state.paintSnapshot && !actions.previewCatalog
+  if ((paintTab.hidden || (!state.paintSnapshot && isPaintSubpage(state.activeTab))) && state.activeTab !== 'performance' && state.activeTab !== 'outfits' && state.activeTab !== 'reactions') { clearHistory(); state.activeTab = 'performance' }
   updateGarageArtwork(context)
   tuning.update(state.selected, state.draft[state.selected], remaining(state.selected))
   const edits = CAR_IDS.filter(changed).length
@@ -642,6 +756,11 @@ function refreshOpenHistory(context: GarageContext, snapshot: QuestSnapshot | un
   if (changed) state.history?.refresh(snapshot)
 }
 
+function syncSkinOwnership(state: GarageState, snapshot: QuestSnapshot | undefined) {
+  if (state.preview && (!snapshot || ownsSkin(snapshot, state.preview.id))) clearPreview(state)
+  state.paintSnapshot = snapshot
+}
+
 function refreshGarage(context: GarageContext, snapshot: QuestSnapshot | undefined, nextNotice: string | null): void {
   const { state, update, view: { error, outfitPanel } } = context
   const newlyOwned = (id: string) => state.paintSnapshot !== undefined &&
@@ -650,7 +769,7 @@ function refreshGarage(context: GarageContext, snapshot: QuestSnapshot | undefin
     reward.outfitId.startsWith(`${state.selected}:`) && newlyOwned(reward.outfitId))
   const reward = newAvatar ? seasonalAvatarReveal(newAvatar, false) : undefined
   refreshOpenHistory(context, snapshot)
-  state.paintSnapshot = snapshot
+  syncSkinOwnership(state, snapshot)
   error.textContent = nextNotice ?? ''
   error.hidden = !nextNotice || nextNotice === 'Garage builds saved.'
   if (state.cardViewer) {
