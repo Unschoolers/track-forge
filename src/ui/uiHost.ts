@@ -1,3 +1,5 @@
+import { guestNavigationController } from './guestNavigation'
+import { GuestAccountPrompt } from './guestAccountPrompt'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import { garageSkinTrialActions } from './garageSkinTrialActions'
@@ -70,6 +72,8 @@ function flyoverAppearance(state: AppSnapshot, car: CarId) {
 }
 
 export class DomUiHost implements UiHost {
+  private readonly controller: UiControllerPort
+  private readonly guestPrompt = new GuestAccountPrompt()
   private readonly inboxIndicator: InboxIndicator
   private readonly cupResults: CupResultsPresenter
   private unsubscribe: Unsubscribe | undefined
@@ -110,10 +114,16 @@ export class DomUiHost implements UiHost {
 
   constructor(
     private readonly root: HTMLElement,
-    private readonly controller: UiControllerPort,
+    controller: UiControllerPort,
     private readonly runtime: UiRuntime,
   ) {
-    this.cupResults = new CupResultsPresenter(controller, runtime, {
+    this.controller = guestNavigationController(controller, () =>
+      (runtime.cloudProgress?.snapshot() as { accountKind?: 'guest' | 'registered' } | undefined)?.accountKind === 'guest',
+    () => {
+      if (runtime.secureAccount) this.guestPrompt.show(this.root, runtime.secureAccount)
+      else this.showTransientNotice('Securing accounts is not available yet.')
+    })
+    this.cupResults = new CupResultsPresenter(this.controller, runtime, {
       getCleanup: () => this.overlayCleanup,
       setCleanup: cleanup => { this.overlayCleanup = cleanup },
       isMounted: () => this.mounted,
@@ -163,6 +173,7 @@ export class DomUiHost implements UiHost {
     this.paintReceipt = undefined
     this.cancelRacePreparation()
     this.flyover.destroy()
+    this.guestPrompt.close()
     this.dialogs.destroy()
     this.updates.destroy()
     this.previousOverlayType = 'none'
@@ -347,6 +358,7 @@ export class DomUiHost implements UiHost {
   }
 
   private render(state: AppSnapshot): void {
+    this.guestPrompt.close()
     this.root.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
     const previous = this.previousSnapshot
     this.previousSnapshot = state
