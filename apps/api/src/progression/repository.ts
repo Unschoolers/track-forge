@@ -518,6 +518,7 @@ async function readOutfitReceipt(config: ApiConfig, row: RewardEntitlement): Pro
   } catch (error) { if (isNotFoundError(error)) return null; throw error; }
 }
 async function deliverOutfit(config: ApiConfig, row: RewardEntitlement, now: number): Promise<number> {
+  await requireRegisteredReward(config, row.userId);
   if (row.spec.source !== 'weekly-cup' || !isCollectibleOutfit(row.spec.outfitId)) throw new Error('Invalid outfit entitlement.');
   const outfitId = row.spec.outfitId;
   for (let attempt = 0; attempt < 5; attempt++) {
