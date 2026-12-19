@@ -5,10 +5,10 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { getConfig } from '../infrastructure/config.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
-import { verifyGoogleUser } from './auth.js'
+import { verifyGoogleIdentity } from './googleIdentity.js'
+import { linkRegisteredIdentity } from './registeredIdentity.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { issueSession, revokeSession, sessionPrincipal, sessionStore } from './deviceSessions.js'
-import { linkGuestGoogleIdentity } from './guestLink.js'
 import { auditLegacyFootprint } from './legacyFootprintAudit.js'
 
 const MAX_LINK_BODY_BYTES = 9000
@@ -37,8 +37,8 @@ export async function guestLinkHandler(request: HttpRequest, context: Invocation
       throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Google credential.')
     const proof = new HttpRequest({ method: 'POST', url: request.url, headers: { authorization: `Bearer ${body.idToken}` } })
     const desktop = process.env.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID?.trim()
-    const subject = await verifyGoogleUser(proof, desktop ? [config.googleClientId, desktop] : config.googleClientId)
-    await linkGuestGoogleIdentity(config, principal.userId, subject, async owner => {
+    const identity = await verifyGoogleIdentity(proof, desktop ? [config.googleClientId, desktop] : config.googleClientId)
+    await linkRegisteredIdentity(config, principal.userId, identity, async owner => {
       if (await auditLegacyFootprint(config, owner) === 'existing')
         throw new HttpError(HTTP_STATUS.conflict, 'Google identity already belongs to another account.')
     })
