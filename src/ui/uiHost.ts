@@ -121,7 +121,9 @@ export class DomUiHost implements UiHost {
     this.controller = guestNavigationController(controller, () =>
       runtime.cloudProgress?.snapshot()?.accountKind === 'guest',
     () => {
-      if (runtime.secureAccount) this.guestPrompt.show(this.root, runtime.secureAccount)
+      if (runtime.secureAccount) this.guestPrompt.show(this.root, runtime.secureAccount, () => {
+        if (this.mounted) this.render(this.controller.snapshot())
+      })
       else this.showTransientNotice('Securing accounts is not available yet.')
     })
     this.cupResults = new CupResultsPresenter(this.controller, runtime, {
@@ -174,7 +176,7 @@ export class DomUiHost implements UiHost {
     this.paintReceipt = undefined
     this.cancelRacePreparation()
     this.flyover.destroy()
-    this.guestPrompt.close()
+    this.guestPrompt.close(false)
     this.dialogs.destroy()
     this.updates.destroy()
     this.previousOverlayType = 'none'
@@ -341,7 +343,9 @@ export class DomUiHost implements UiHost {
   }
 
   private render(state: AppSnapshot): void {
-    this.guestPrompt.close()
+    if (this.guestPrompt.isOpen() && this.previousSnapshot?.mode === state.mode &&
+        this.previousSnapshot.overlay.type === state.overlay.type && this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest') return
+    this.guestPrompt.close(false)
     this.root.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
     const previous = this.previousSnapshot
     this.previousSnapshot = state
