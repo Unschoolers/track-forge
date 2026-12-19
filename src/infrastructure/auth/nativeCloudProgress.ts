@@ -1,3 +1,4 @@
+import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
@@ -45,6 +46,7 @@ import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 interface RegisteredSessionProvider {
   exchange(mode: 'interactive' | 'automatic', owner: string | undefined, current: () => void): Promise<string>
   link(owner: string, token: string, current: () => void): Promise<string>
+  choose(owner: string, token: string, choice: AccountChoice, comparison: AccountChoiceComparison): Promise<string>
   clear(): Promise<void>
 }
 
@@ -67,6 +69,7 @@ function createGoogleProvider(plugin: NativeGoogleIdentity, sessions: DeviceSess
       current()
       return sessions.linkGuest(credential, owner, token)
     },
+    choose: (owner, token, choice, comparison) => sessions.chooseGuestAccount(owner, token, choice, comparison),
     clear: () => plugin.clearCredentialState(),
   }
 }
@@ -135,14 +138,6 @@ function createNativeIdentity(storage: KeyValueStore, provider: RegisteredSessio
         if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         return access
       },
-      async switchGuestCredential() {
-        const generation = epoch.value
-        const owner = remembered()
-        const current = () => { if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.') }
-        const access = await provider.exchange('interactive', undefined, current)
-        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
-        return access
-      },
       async requestGuestCredential() {
         const generation = ++epoch.value
         const guest = await prepareGuestRecovery(guestStorage, null)
@@ -156,6 +151,13 @@ function createNativeIdentity(storage: KeyValueStore, provider: RegisteredSessio
         const generation = epoch.value
         const current = () => { if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.') }
         const access = await provider.link(owner, token, current)
+        if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
+        return access
+      },
+      async chooseGuestAccountCredential(owner: string, token: string, choice: AccountChoice, comparison: AccountChoiceComparison) {
+        const generation = epoch.value
+        if (remembered() !== owner) throw new Error('Sign-in changed.')
+        const access = await provider.choose(owner, token, choice, comparison)
         if (generation !== epoch.value || remembered() !== owner) throw new Error('Sign-in changed.')
         return access
       },

@@ -1,11 +1,28 @@
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
-import { createSecureAccountModal } from '@/ui/modals/secureAccountModal'
+import { createSecureAccountModal, type ChooseGuestAccount } from '@/ui/modals/secureAccountModal'
+
+interface GuestAccountActions {
+  readonly switchAccount?: () => Promise<void>
+  readonly recoverLink?: () => Promise<void>
+  readonly chooseAccount?: ChooseGuestAccount
+}
+
+export function guestAccountActions(cloud: CloudProgressPort | undefined): GuestAccountActions {
+  return {
+    ...(cloud ? { switchAccount: async () => { await cloud.signIn() } } : {}),
+    ...(cloud?.recoverLinkedGuest ? { recoverLink: async () => { await cloud.recoverLinkedGuest?.() } } : {}),
+    ...(cloud?.chooseGuestAccount ? {
+      chooseAccount: async (choice, comparison) => { await cloud.chooseGuestAccount?.(choice, comparison) },
+    } : {}),
+  }
+}
 
 /** Owns a single nested prompt without changing the underlying navigation state. */
 export class GuestAccountPrompt {
   private closeCurrent: ((notify?: boolean) => void) | undefined
 
-  show(root: HTMLElement, link: () => Promise<void>, onClose: () => void = () => {}, switchAccount?: () => Promise<void>, recoverLink?: () => Promise<void>): void {
+  show(root: HTMLElement, link: () => Promise<void>, onClose: () => void = () => {}, actions: GuestAccountActions = {}): void {
     if (this.closeCurrent) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     const children = [...root.children].filter((child): child is HTMLElement => child instanceof HTMLElement)
@@ -28,14 +45,16 @@ export class GuestAccountPrompt {
         return
       }
       if (event.key !== 'Tab') return
-      const controls = [...modal.querySelectorAll<HTMLButtonElement>('button:not([disabled]):not([hidden])')]
+      const controls = [...modal.querySelectorAll<HTMLButtonElement>('button:not([disabled])')].filter(control => !control.closest('[hidden]'))
       const first = controls[0], last = controls.at(-1)
       if (event.shiftKey && document.activeElement === first && last) { event.preventDefault(); last.focus() }
       else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus() }
       event.stopImmediatePropagation()
     }
+    const { switchAccount, recoverLink, chooseAccount } = actions
     const modal = createSecureAccountModal(async () => { await link(); close() }, close, switchAccount ? async () => { await switchAccount(); close() } : undefined,
-      recoverLink ? async () => { await recoverLink(); close() } : undefined)
+      recoverLink ? async () => { await recoverLink(); close() } : undefined,
+      chooseAccount ? async (choice, comparison) => { await chooseAccount(choice, comparison); close() } : undefined)
     this.closeCurrent = close
     root.append(modal)
     const detachGlass = attachMenuGlass(root, modal)
