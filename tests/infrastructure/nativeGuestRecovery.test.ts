@@ -4,10 +4,11 @@ const native = vi.hoisted(() => ({
   platform: 'android',
   read: vi.fn(),
   create: vi.fn(),
+  clear: vi.fn(),
 }))
 vi.mock('@capacitor/core', () => ({
   Capacitor: { getPlatform: () => native.platform },
-  registerPlugin: () => ({ readGuestRecovery: native.read, createGuestRecovery: native.create }),
+  registerPlugin: () => ({ readGuestRecovery: native.read, createGuestRecovery: native.create, clearGuestRecovery: native.clear }),
 }))
 import { createNativeGuestRecoveryStorage } from '@/infrastructure/auth/nativeGuestRecovery'
 
@@ -16,6 +17,7 @@ describe('native guest recovery storage', () => {
     native.platform = 'android'
     native.read.mockReset()
     native.create.mockReset()
+    native.clear.mockReset()
   })
 
   it('passes through the native slot and its atomic creation result', async () => {
@@ -28,6 +30,10 @@ describe('native guest recovery storage', () => {
     expect(await store.createIfAbsent('other')).toBe(false)
     expect(native.create).toHaveBeenNthCalledWith(1, { data: 'saved' })
     expect(await store.read()).toBe('saved')
+    native.clear.mockResolvedValueOnce({ cleared: false }).mockResolvedValueOnce({ cleared: true })
+    expect(await store.clearIfMatches('other')).toBe(false)
+    expect(await store.clearIfMatches('saved')).toBe(true)
+    expect(native.clear).toHaveBeenLastCalledWith({ data: 'saved' })
   })
 
   it('propagates storage failures and does not offer insecure fallback', async () => {

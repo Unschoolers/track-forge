@@ -214,16 +214,18 @@ class TrackForgeGoogleIdentityPlugin : Plugin() {
         null
     }
 
+    private fun readGuestData(): String? {
+        val bytes = readGuestBytes() ?: return null
+        require(bytes.size in 29..8192)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, sessionKey(GUEST_SLOT), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        return cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8)
+    }
+
     @PluginMethod
     fun readGuestRecovery(call: PluginCall) {
         try {
-            val data = withGuestLock {
-                val bytes = readGuestBytes() ?: return@withGuestLock null
-                require(bytes.size in 29..8192)
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, sessionKey(GUEST_SLOT), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-                cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8)
-            }
+            val data = withGuestLock { readGuestData() }
             call.resolve(if (data == null) JSObject() else JSObject().put("data", data))
         } catch (error: Exception) {
             call.reject("Could not read the guest recovery credential.", "guest_storage_error")
@@ -258,6 +260,28 @@ class TrackForgeGoogleIdentityPlugin : Plugin() {
             call.resolve(JSObject().put("created", created))
         } catch (error: Exception) {
             call.reject("Could not save the guest recovery credential.", "guest_storage_error")
+        }
+    }
+
+    @PluginMethod
+    fun clearGuestRecovery(call: PluginCall) {
+        val expected = call.getString("data")
+        if (expected.isNullOrEmpty() || expected.length > 4096) {
+            call.reject("Invalid guest recovery credential.", "guest_storage_error")
+            return
+        }
+        try {
+            val cleared = withGuestLock {
+                if (readGuestData() != expected) return@withGuestLock false
+                val file = guestFile()
+                file.delete()
+                if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists())
+                    throw IllegalStateException("Guest credential remains")
+                true
+            }
+            call.resolve(JSObject().put("cleared", cleared))
+        } catch (error: Exception) {
+            call.reject("Could not remove the guest recovery credential.", "guest_storage_error")
         }
     }
 
