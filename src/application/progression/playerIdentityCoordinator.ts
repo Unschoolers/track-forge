@@ -111,10 +111,14 @@ export class PlayerIdentityCoordinator {
           if (!service.equipProfileAvatar) throw new Error('Profile avatar changes are unavailable.')
           await service.equipProfileAvatar(id)
         }
-        if (!this.dependencies.isDestroyed() && service.snapshot()?.userId === owner && service.accountEpoch?.() === epoch &&
-            this.state.preferences.profileAvatarPendingOwner === owner && this.state.preferences.profileAvatarId === id) this.consumeLocalAvatar()
+        if (this.avatarImportStillCurrent(service, owner, epoch, id)) this.consumeLocalAvatar()
     }, () => { this.avatarRegistrationPending = false })
     if (!started) { this.avatarRegistrationPending = false; this.avatarRegistrationKey = undefined }
+  }
+
+  private avatarImportStillCurrent(service: CloudProgressPort, owner: string, epoch: number | undefined, id: string | null | undefined): boolean {
+    return !this.dependencies.isDestroyed() && service.snapshot()?.userId === owner && service.accountEpoch?.() === epoch &&
+      this.state.preferences.profileAvatarPendingOwner === owner && this.state.preferences.profileAvatarId === id
   }
 
   private avatarImportAvailable(cloud: CloudProgressPort): boolean {

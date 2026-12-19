@@ -10,6 +10,7 @@ import { formatPlayerReference, playerReferenceInput } from '@/domain/progressio
 export function createPlayerNameModal(state: AppSnapshot, submit: (name: string, avatarId?: string | null) => void, close?: () => void, accountId?: string, guest = false): HTMLElement {
   const editing = state.overlay.type === 'player-name' && state.overlay.returnTo !== undefined
   const onboarding = !state.preferences?.displayName && !editing
+  const offerAvatar = onboarding && !guest
   const frame = createModalFrame(
     editing ? 'Change player name' : 'Choose your player name',
     editing ? 'Your name appears on tracks and race standings.' : 'This is how other racers will see your track creations. You can change it later in Options.',
@@ -22,10 +23,10 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string,
   const error = element('div', 'name-error', state.notice ?? '')
   error.setAttribute('role', 'alert')
   let avatarDraft = state.overlay.type === 'player-name' ? state.overlay.avatarDraft ?? null : null
-  const submitName = () => submitPlayerName(input.value, { saving, onboarding: onboarding && !guest, avatarId: avatarDraft }, error, submit)
+  const submitName = () => submitPlayerName(input.value, { saving, onboarding: offerAvatar, avatarId: avatarDraft }, error, submit)
   form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
   form.append(label, input, error)
-  if (onboarding && !guest) {
+  if (offerAvatar) {
     form.append(element('label', 'name-label', 'PROFILE AVATAR (OPTIONAL)'))
     form.append(createAvatarPicker(profileAvatarOptions(state.quests ?? state.preferences).filter(option => 'starterId' in option.portrait), avatarDraft, id => { avatarDraft = id }, saving))
   }
