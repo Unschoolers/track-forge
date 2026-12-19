@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
+
+vi.mock('../../src/infrastructure/partitionSessionFence.js', () => ({
+  readCurrentPartitionItem: (container: { item: (id: string, partition: string) => { read: () => Promise<unknown> } }, _field: string, partition: string, id: string) => container.item(id, partition).read(),
+}))
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 
 const storage = vi.hoisted(() => ({ read: vi.fn(), replace: vi.fn(), containerRead: vi.fn() }))
