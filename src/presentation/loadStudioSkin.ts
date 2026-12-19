@@ -1,3 +1,4 @@
+import type { StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
 import { decodeStudioContent } from '@/domain/contentStudio/catalog'
 import { isStudioSkinId, parseStudioSkinId, registerStudioSkin, type StudioSkinId, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
@@ -27,4 +28,15 @@ export function loadStudioSkin(id: VehicleSkinId): Promise<void> {
   })
   artwork.set(id, pending)
   return pending
+}
+
+let previous: StudioSkinOwnership | undefined
+export function preloadEquippedSkins(skins?: StudioSkinOwnership) {
+  if (skins === previous) return
+  previous = skins
+  if (!skins) return
+  for (const [id, state] of Object.entries(skins)) {
+    if (state !== 'equipped' || !isStudioSkinId(id)) continue
+    void loadStudioSkin(id).catch(error => console.warn('Could not preload equipped vehicle artwork.', error))
+  }
 }

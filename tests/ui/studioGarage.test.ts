@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
-import { loadStudioSkin } from '@/application/progression/loadStudioSkin'
+import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { registerStudioSkin, studioSkinId } from '@/domain/progression/vehicleSkins'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { collectibleHistoryRows } from '@/ui/components/rewardHistoryRows'
 import { requireFixture } from '../fixtures/requireFixture'
 
-vi.mock('@/application/progression/loadStudioSkin', () => ({ loadStudioSkin: vi.fn(async () => {}) }))
+vi.mock('@/presentation/loadStudioSkin', () => ({ loadStudioSkin: vi.fn(async () => {}) }))
 
 it('offers only owned bodies for the selected car and equips and restores a pinned Studio revision', () => {
   const id = studioSkinId('red:firebird', 'a'.repeat(64))

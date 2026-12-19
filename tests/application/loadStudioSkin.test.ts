@@ -1,7 +1,7 @@
 import { seasonalFeatureRegistry } from '@/domain/progression/seasonalFeatureRegistry'
 import { afterEach, expect, it, vi } from 'vitest'
 import { studioSkinId, vehicleSkinDefinition } from '@/domain/progression/vehicleSkins'
-import { loadStudioSkin } from '@/application/progression/loadStudioSkin'
+import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 
 const register = vi.hoisted(() => vi.fn())
 vi.mock('@/presentation/vehicleBitmapArt', () => ({ registerStudioVehicleArt: register }))

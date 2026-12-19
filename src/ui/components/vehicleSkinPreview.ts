@@ -1,4 +1,4 @@
-import { loadStudioSkin } from '@/application/progression/loadStudioSkin'
+import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import type { CarId } from '@/domain/carId'
 import { isStudioSkinId, type StudioSkinId, type VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { vehicleSkinDefinition } from '@/domain/progression/vehicleSkins'

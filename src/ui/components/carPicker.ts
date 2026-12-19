@@ -1,5 +1,5 @@
 import { needsStudioArt } from './vehicleSkinPreview'
-import { loadStudioSkin } from '@/application/progression/loadStudioSkin'
+import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'

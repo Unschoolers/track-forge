@@ -11,7 +11,7 @@ import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_ST
 import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, vehicleSkinDefinition, VEHICLE_SKIN_SLOTS, equippedVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { isStudioSkinId } from '@/domain/progression/vehicleSkinId'
 import { bindVehicleSkin, needsStudioArt } from '@/ui/components/vehicleSkinPreview'
-import { loadStudioSkin } from '@/application/progression/loadStudioSkin'
+import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { getVehicleBodyBitmap, vehicleBitmapUrl, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, resolvePaintNeon, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'

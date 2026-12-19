@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { registerStudioSkin, studioSkinId } from '@/domain/progression/vehicleSkins'
-import * as skinLoader from '@/application/progression/loadStudioSkin'
+import * as skinLoader from '@/presentation/loadStudioSkin'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'

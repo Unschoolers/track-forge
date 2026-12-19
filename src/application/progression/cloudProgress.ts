@@ -1,5 +1,3 @@
-import { isStudioSkinId } from '@/domain/progression/vehicleSkinId'
-import type { StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
 import type { GiftHistoryPage } from '@/domain/progression/giftWire'
 import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { decodeCareerRaceId, decodeCareerReceipt, type CareerRaceStart, type CareerRaceFinish } from './driverRaceTransport'
@@ -657,7 +655,6 @@ export class CloudProgressClient implements CloudProgressPort {
     this.acceptedSequence = sequence
     this.userId = userId
     this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, progress, transaction })
-    preloadEquippedSkins(this.account.progress?.studioSkins)
     if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()
@@ -681,13 +678,4 @@ function accountFailureDetail(error: CloudHttpError): string {
 
 function exposesDomainError(path: string, error: CloudHttpError): boolean {
   return (error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) && error.cause instanceof Error
-}
-
-function preloadEquippedSkins(skins?: StudioSkinOwnership) {
-  if (!skins) return
-  for (const [id, state] of Object.entries(skins)) {
-    if (state !== 'equipped' || !isStudioSkinId(id)) continue
-    void import('./loadStudioSkin').then(({ loadStudioSkin }) => loadStudioSkin(id))
-      .catch(error => console.warn('Could not preload equipped vehicle artwork.', error))
-  }
 }
