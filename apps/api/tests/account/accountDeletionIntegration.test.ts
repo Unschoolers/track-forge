@@ -69,7 +69,9 @@ function batchReplacement(op: AccountBatchOperation, current: Item | undefined):
   if (op.operationType === 'Delete') return
   if (op.operationType === 'Replace') return op.resourceBody
   const patch = op.resourceBody.operations[0]
-  if (patch?.op !== 'set' || patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
+  if (patch?.op !== 'set') throw new Error('Unexpected account deletion patch.')
+  if (patch.path === '/state') return { ...current, state: patch.value }
+  if (patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
   return { ...current, accountDeletionRequestedAt: patch.value }
 }
 
@@ -549,12 +551,13 @@ it('refresh returns the durable guest classification and denies a purging identi
 })
 
 
-it('rejects explicit guest deletion without creating an account deletion job', async () => {
-  const { seed, marker } = setup()
+it('accepts explicit guest deletion with a durable guest tombstone', async () => {
+  const { seed, marker, rows } = setup()
   const userId = `guest_${'a'.repeat(32)}`
   seed('players', { id: 'guest-identity', userId, kind: 'guest', state: 'active', lastActiveAt: Date.now() })
   const device = await issueSession(sessionStore(getConfig()), userId)
   const result = await accountDeletionHandler(request(device.accessToken, { confirm: true }), context)
-  expect(result.status).toBe(403)
-  expect(marker(userId)).toBeUndefined()
+  expect(result.status).toBe(202)
+  expect(marker(userId)).toMatchObject({ kind: 'guest-account-deletion-job' })
+  expect(rows.players.get(`${userId}:guest-identity`)).toMatchObject({ kind: 'guest', state: 'purging' })
 })
