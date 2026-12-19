@@ -31,7 +31,7 @@ it('compares both profiles, selects higher XP and requires explicit confirmation
   expect(modal.querySelectorAll('.account-choice-option')).toHaveLength(2)
   expect(choose).not.toHaveBeenCalled()
   existing.click()
-  expect(modal.textContent).toContain('This guest profile will be discarded')
+  expect(modal.textContent).toContain('Your guest progress stays separate and expires after 30 days of inactivity')
   expect(choose).not.toHaveBeenCalled()
   action(modal, 'confirm').click()
   await vi.waitFor(() => expect(choose).toHaveBeenCalledWith('existing', comparison))

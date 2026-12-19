@@ -1,4 +1,4 @@
-import { type AccountChoiceComparison, type AccountChoiceSummary } from '../../../../src/domain/progression/accountChoice.js'
+import type { AccountChoiceComparison, AccountChoiceSummary } from '../../../../src/domain/progression/accountChoice.js'
 import { LEGENDARY_RACER_SUFFIX } from '../../../../src/domain/progression/outfits.js'
 import { racerCardRarity } from '../../../../src/domain/progression/racerCards.js'
 import type { ApiConfig } from '../infrastructure/config.js'

@@ -1,7 +1,7 @@
 import { GuestLinkConflict } from '@/application/progression/deviceSession'
 import type { AccountChoice, AccountChoiceComparison, AccountChoiceSummary } from '@/domain/progression/accountChoice'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
+import { createModalFrame, setModalTitle, type ModalFrame } from '@/ui/modals/modalFrame'
 
 export type ChooseGuestAccount = (choice: AccountChoice, comparison: AccountChoiceComparison) => Promise<void>
 
@@ -34,7 +34,7 @@ function createComparison(comparison: AccountChoiceComparison) {
     existing.setAttribute('aria-pressed', String(choice === 'existing'))
     consequence.textContent = choice === 'guest'
       ? 'Your existing registered profile is retained for recovery. The profiles will not be merged.'
-      : 'This guest profile will be discarded. The profiles will not be merged.'
+      : 'Your guest progress stays separate and expires after 30 days of inactivity. The profiles will not be merged.'
   }
   const guest = profileChoice('guest', comparison.guest, () => select('guest'))
   const existing = profileChoice('existing', comparison.existing, () => select('existing'))
@@ -42,6 +42,17 @@ function createComparison(comparison: AccountChoiceComparison) {
   group.append(options, consequence)
   select(selected)
   return { group, selection: () => selected, focus: () => (selected === 'guest' ? guest : existing).focus() }
+}
+
+function setBusy(frame: ModalFrame, busy: boolean): void {
+  for (const control of frame.overlay.querySelectorAll<HTMLButtonElement>('button')) control.disabled = busy
+  frame.overlay.setAttribute('aria-busy', String(busy))
+}
+
+function comparisonTitle(frame: ModalFrame): void {
+  setModalTitle(frame, 'Choose your profile')
+  const subtitle = frame.header.querySelector('.modal-subtitle')
+  if (subtitle) subtitle.textContent = 'Review both profiles before confirming.'
 }
 
 /** Presentation only: the caller owns linking and closes on success. */
@@ -77,18 +88,11 @@ export function createSecureAccountModal(
   const connect = button('Continue with Google', 'secure-account-link', () => run(link, 'Connecting…'), 'button button-primary')
   switchControl.hidden = recovery.hidden = confirm.hidden = true
 
-  function setBusy(busy: boolean): void {
-    for (const control of frame.overlay.querySelectorAll<HTMLButtonElement>('button')) control.disabled = busy
-    frame.overlay.setAttribute('aria-busy', String(busy))
-  }
-
   function showComparison(next: AccountChoiceComparison): void {
     comparison = next
     choiceAttempted = false
     comparisonView = createComparison(next)
-    setModalTitle(frame, 'Choose your profile')
-    const subtitle = frame.header.querySelector('.modal-subtitle')
-    if (subtitle) subtitle.textContent = 'Review both profiles before confirming.'
+    comparisonTitle(frame)
     introduction.hidden = true
     comparisonArea.replaceChildren(comparisonView.group)
     comparisonArea.hidden = false
@@ -101,7 +105,7 @@ export function createSecureAccountModal(
   }
 
   function showError(error: unknown): void {
-    setBusy(false)
+    setBusy(frame, false)
     if (error instanceof GuestLinkConflict && error.comparison && chooseAccount) {
       showComparison(error.comparison)
       return
@@ -128,7 +132,7 @@ export function createSecureAccountModal(
   }
 
   function run(action: () => Promise<void>, message: string): void {
-    setBusy(true)
+    setBusy(frame, true)
     status.textContent = message
     void Promise.resolve().then(action).catch(showError)
   }
