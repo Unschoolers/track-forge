@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { button, element } from '@/ui/dom'
@@ -11,6 +12,7 @@ function appendPlayUpdate(frame: ModalFrame): void {
   const status = element('p', 'modal-subtitle', 'Update Track Forge in Google Play, then reopen the game.')
   status.setAttribute('role', 'status')
   const open = button('OPEN GOOGLE PLAY', 'open-play-update', () => {
+    if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
     open.disabled = true
     void registerPlugin<{ openPlayStore(): Promise<void> }>('TrackForgeApp').openPlayStore().catch((error: unknown) => {
       status.textContent = updateError(error, 'Could not open Google Play.')
@@ -21,6 +23,7 @@ function appendPlayUpdate(frame: ModalFrame): void {
 
 function createWindowsDownloadAction(release: UpdateInfo, status: HTMLElement): HTMLButtonElement {
   const download = button('DOWNLOAD NEW EXE', 'download-windows-update', () => {
+    if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
     download.disabled = true
     status.textContent = 'Opening the Windows browser for download…'
     void downloadWindowsUpdate(release.version).then(() => {

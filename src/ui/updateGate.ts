@@ -1,4 +1,5 @@
 import type { UpdateInfo, UpdateProvider } from '@/application/updates/updateProvider'
+import { hasPendingUpdateWrites, subscribeUpdateWrites } from '@/application/updates/updatePersistenceGate'
 
 const CHECK_INTERVAL = 5 * 60_000
 
@@ -12,15 +13,19 @@ export class UpdateGate {
   private generation = 0
   private timer: number | undefined
   private mounted = false
+  private unsubscribeWrites: (() => void) | undefined
 
   constructor(private readonly provider: UpdateProvider | undefined,
     private readonly isHome: () => boolean, private readonly changed: () => void) {}
 
-  get required(): UpdateInfo | null { return navigator.onLine && !this.unavailable ? this.available : null }
+  get required(): UpdateInfo | null {
+    return this.isHome() && navigator.onLine && !this.unavailable && !hasPendingUpdateWrites() ? this.available : null
+  }
 
   mount(): void {
     if (!this.provider || this.mounted) return
     this.mounted = true
+    this.unsubscribeWrites = subscribeUpdateWrites(() => { if (this.available) this.changed() })
     window.addEventListener('online', this.connectivity)
     window.addEventListener('offline', this.connectivity)
     document.addEventListener('visibilitychange', this.visible)
@@ -29,6 +34,8 @@ export class UpdateGate {
 
   destroy(): void {
     this.mounted = false
+    this.unsubscribeWrites?.()
+    this.unsubscribeWrites = undefined
     this.generation++
     this.available = null
     this.pending = false

@@ -3,6 +3,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
+import { holdUpdateUntilSaved } from '@/application/updates/updatePersistenceGate'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
 
 const native = vi.hoisted(() => ({
@@ -252,6 +253,22 @@ describe('native APK installation feedback', () => {
       state: 'complete',
     })
     native.install.mockReset()
+  })
+
+  it('does not open the Android installer while a local race result is saving', async () => {
+    const releaseSave = holdUpdateUntilSaved()
+    native.install.mockResolvedValue({ state: 'installer-opened' })
+    try {
+      const overlay = showDownloadedUpdate()
+      await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
+      const install = requireFixture(overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]'))
+      install.click()
+      expect(native.install).not.toHaveBeenCalled()
+      expect(overlay.textContent).toContain('Saving your race result')
+      releaseSave()
+      install.click()
+      await vi.waitFor(() => expect(native.install).toHaveBeenCalledOnce())
+    } finally { releaseSave() }
   })
 
   it.each([
