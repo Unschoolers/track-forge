@@ -39,17 +39,18 @@ export async function keyVehicle(upload: StudioArtwork): Promise<StudioArtwork> 
   return { ...upload, paintMask: ctx.canvas.toDataURL('image/png') }
 }
 
-export function paintSelector(factory: PaintColor, change: (paint: PaintColor | 'mask' | 'source') => void) {
+export function paintSelector(factory: PaintColor | 'factory', change: (paint: PaintColor | 'mask' | 'source' | 'factory') => void) {
   const label = element('label', '', 'Preview paint')
   const select = element('select')
   select.setAttribute('aria-label', 'Preview paint')
+  if (factory === 'factory') select.add(new Option('Factory', 'factory'))
   for (const id of PAINT_IDS) select.add(new Option(PAINT_COLORS[id].label, id))
   select.add(new Option('Paint mask', 'mask'))
   select.add(new Option('Original artwork', 'source'))
   select.value = factory
   select.addEventListener('change', () => {
     const value = select.value
-    if (isPaintColor(value) || value === 'mask' || value === 'source') change(value)
+    if (isPaintColor(value) || value === 'factory' || value === 'mask' || value === 'source') change(value)
   })
   label.append(select)
   return label

@@ -4,7 +4,7 @@ import { getConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { decodeStudioContent, decodeStudioThumbnail, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord } from '../../../../src/domain/contentStudio/catalog.js'
+import { decodeStudioContent, decodeStudioThumbnail, decodeStudioRecord, decodeStudioSummary, type StudioContent, type StudioKind, type StudioRecord, type StudioThumbnail } from '../../../../src/domain/contentStudio/catalog.js'
 
 const partition = 'admin-content-studio-v1'
 const address = (id: string, revision: string) => `${hash(id)}-${revision}`
@@ -36,10 +36,13 @@ export async function readStudio(id: unknown, revision: unknown): Promise<Studio
   if (!row) throw new HttpError(HTTP_STATUS.notFound, 'Content revision not found.')
   return decoded(row, id, revision as string)
 }
+function improvesThumbnail(current: StudioThumbnail | undefined, candidate: StudioThumbnail | undefined): candidate is StudioThumbnail {
+  return !!candidate && (!current || Math.max(candidate.width, candidate.height) > Math.max(current.width, current.height))
+}
 async function existingStudio(row: Document, id: string, revision: string, thumbnail: ReturnType<typeof decodeStudioThumbnail> | undefined): Promise<StudioRecord> {
   const current = decoded(row, id, revision)
-  if ((!thumbnail || current.thumbnail) && !row.discarded) return current
-  const record = thumbnail && !current.thumbnail ? { ...current, thumbnail } : current
+  if (!improvesThumbnail(current.thumbnail, thumbnail) && !row.discarded) return current
+  const record = improvesThumbnail(current.thumbnail, thumbnail) ? { ...current, thumbnail } : current
   const etag = row._etag
   if (!etag) throw new Error('Invalid content studio record.')
   try {
@@ -50,7 +53,7 @@ async function existingStudio(row: Document, id: string, revision: string, thumb
     const latest = await readDocument(id, revision)
     if (!latest) return conflict()
     const verified = decoded(latest, id, revision)
-    if (!latest.discarded && (!thumbnail || verified.thumbnail)) return verified
+    if (!latest.discarded && !improvesThumbnail(verified.thumbnail, thumbnail)) return verified
     return conflict()
   }
 }

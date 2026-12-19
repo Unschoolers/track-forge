@@ -24,3 +24,27 @@ it('starts with factory paint and supports mask inspection and magenta as a fini
     expect(change).toHaveBeenLastCalledWith(value)
   }
 })
+
+it('retains bright highlights and opaque white panels on keyed bodies', () => {
+  const pixels = new Uint8ClampedArray([255, 0, 255, 255, 255, 220, 255, 255])
+  const mask = pixels.slice()
+  extractMagenta(mask)
+  const black = pixels.slice()
+  recolorBodyPixels(pixels, 'yellow', 'white', undefined, mask)
+  expect(pixels[0]).toBeGreaterThan(245)
+  recolorBodyPixels(black, 'yellow', 'black', undefined, mask)
+  expect(black[0]).toBeLessThan(80)
+  expect(black[4]).toBeGreaterThan(200)
+})
+
+it('offers the original bundled factory finish independently of unlocked paints', () => {
+  const change = vi.fn()
+  const select = paintSelector('factory', change).querySelector('select')
+  if (!select) throw new Error('Missing paint selector')
+  expect(select.value).toBe('factory')
+  for (const value of ['green', 'factory']) {
+    select.value = value
+    select.dispatchEvent(new Event('change'))
+    expect(change).toHaveBeenLastCalledWith(value)
+  }
+})

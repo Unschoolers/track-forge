@@ -604,7 +604,7 @@ test('Legendary paint and metallic masks follow the actual panels and preserve t
     }
     return {
       // Hood, then leather seat, strap, tire and transparent corner.
-      vintage: inspect('yellow:vintage', 'blue', [188, 48], [[78, 55], [205, 40], [46, 6], [0, 0]]),
+      vintage: inspect('yellow:vintage', 'blue', [564, 144], [[234, 165], [615, 120], [138, 18], [0, 0]]),
       // Hood, then lightning decal, windshield, tread and transparent corner.
       monster: inspect('green:monster-truck', 'yellow', [625, 307], [[262, 306], [464, 305], [183, 76], [0, 0]]),
     }
