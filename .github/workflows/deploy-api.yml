@@ -237,13 +237,21 @@ jobs:
         run: |
           base_url="${APP_URL%/}"
           if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
+          # Use the configured released GitHub client floor without changing it.
+          # A valid GitHub identity is also accepted when only a Play floor exists.
+          minimum=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_MIN_GITHUB_BUILD'].value | [0]" -o json --only-show-errors)
+          client_build=$(jq -er 'if . == null or . == "" then "1.1" elif type == "string" then . else error("Invalid GitHub client minimum") end' <<< "$minimum")
+          if [[ ! "$client_build" =~ ^[1-9][0-9]{0,9}\.[1-9][0-9]{0,5}$ ]]; then
+            echo "::error::Invalid GitHub client minimum; inspect production release policy."
+            exit 1
+          fi
           # A 401 with the application error proves that the real handler is
           # reachable, the operational gate is open, and unauthenticated access is denied.
           for entry in 'GET session' 'GET profile/name' 'POST profile/name' 'POST profile/name/ensure' 'GET inventory' 'GET friends' 'POST inbox/challenges' 'GET inbox/challenges/readiness-probe' 'POST initialize' 'POST claim' 'POST paint' 'POST outfit' 'GET events' 'POST activity' 'GET personal-sync' 'GET tracks/backup' 'POST tracks/backup' 'GET tracks/library' 'GET tracks/validate' 'GET records/leaderboard' 'GET records/ghost' 'GET cup-leaderboard' 'POST cup-leaderboard' 'POST rewards' 'POST rewards/reconcile'; do
             read -r method route <<< "$entry"
             verified=false
             for attempt in {1..12}; do
-              if status=$(curl --silent --show-error --max-time 15 -X "$method" -H 'Content-Type: application/json' -H 'Origin: https://trackforge.local' -D "$RUNNER_TEMP/route-headers" -o "$RUNNER_TEMP/route-response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then
+              if status=$(curl --silent --show-error --max-time 15 -X "$method" -H 'Content-Type: application/json' -H 'Origin: https://trackforge.local' -H "X-TrackForge-Client: github/$client_build" -D "$RUNNER_TEMP/route-headers" -o "$RUNNER_TEMP/route-response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then
                 echo "$method $route (attempt $attempt): HTTP $status"
                 if [[ "$status" == 401 ]] && jq -e '.error == "Google sign-in required."' "$RUNNER_TEMP/route-response.json" >/dev/null && grep -Eiq '^access-control-allow-origin: https://trackforge\.local[[:space:]]*$' "$RUNNER_TEMP/route-headers"; then
                   verified=true
