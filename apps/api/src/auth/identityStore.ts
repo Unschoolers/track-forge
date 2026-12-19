@@ -32,7 +32,7 @@ function validGuestIdentity(row: GuestIdentity, userId: string): boolean {
     (row.kind === 'guest' || row.kind === 'registered') &&
     (row.state === 'active' || row.state === 'linking' || row.state === 'purging') &&
     Number.isSafeInteger(row.lastActiveAt) && row.lastActiveAt >= 0 &&
-    (row.kind === 'guest' || row.state === 'active') && validLinkState(row)
+    (row.kind === 'guest' || row.state !== 'linking') && validLinkState(row)
 }
 
 /** Missing, malformed, and inaccessible identity records never imply registration. */
@@ -99,8 +99,9 @@ export async function resolveGooglePlayerId(config: ApiConfig, subject: string):
         resource.state !== 'bound' || !/^guest_[a-f0-9]{32}$/.test(resource.playerId)) {
       throw new Error('Invalid or incomplete Google identity binding.')
     }
-    if (await resolveAccountKind(config, resource.playerId) !== 'registered') {
-      throw new Error('Google identity binding is not registered.')
+    const identity = await readGuestIdentity(config, resource.playerId)
+    if (identity?.kind !== 'registered' || identity.state !== 'active' || identity.linkSubject !== subject) {
+      throw new Error('Google identity binding is not registered to this subject.')
     }
     return resource.playerId
   } catch (error) {

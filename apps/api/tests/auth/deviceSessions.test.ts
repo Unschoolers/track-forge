@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
-import { issueSession, rotateSession, revokeSession, sessionUser, sessionStore, type SessionStore, type DeviceSession } from '../../src/auth/deviceSessions.js'
+import { issueSession, rotateSession, revokeSession, sessionUser, sessionPrincipal, sessionStore, type SessionStore, type DeviceSession } from '../../src/auth/deviceSessions.js'
 
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 
@@ -88,11 +88,39 @@ it('distinguishes absent device session from missing session storage', async () 
 it('keeps a guest owner stable across rotation and rejects a denied admission', async () => {
   const { store } = memoryStore()
   const guest = `guest_${'a'.repeat(32)}`
-  const issued = await issueSession(store, guest, 0)
+  const issued = await issueSession(store, guest, 0, 'guest')
   expect(await sessionUser(store, issued.accessToken, 1)).toBe(guest)
   const next = rotation(issued.refreshToken)
   await expect(rotateSession(store, next, 10, async () => { throw new Error('identity unavailable') }))
     .rejects.toThrow('identity unavailable')
-  const refreshed = await rotateSession(store, next, 11, async owner => { expect(owner).toBe(guest) })
+  const refreshed = await rotateSession(store, next, 11, async (owner, kind) => { expect(owner).toBe(guest); expect(kind).toBe('guest') })
   expect(refreshed.userId).toBe(guest)
+})
+
+
+it('binds guest sessions to their issued kind across rotation and retries', async () => {
+  const { store, snapshot } = memoryStore()
+  const issued = await issueSession(store, `guest_${'b'.repeat(32)}`, 0, 'guest')
+  expect((await sessionPrincipal(store, issued.accessToken, 1)).kind).toBe('guest')
+  const request = rotation(issued.refreshToken)
+  await rotateSession(store, request, 2)
+  expect(snapshot()?.accountKind).toBe('guest')
+  expect((await sessionPrincipal(store, request.nextAccessToken, 3)).kind).toBe('guest')
+  await expect(rotateSession(store, request, 4, async (_, kind) => {
+    if (kind !== 'registered') throw new Error('identity changed')
+  })).rejects.toThrow('identity changed')
+})
+
+it('treats legacy sessions as registered without migrating their stored shape', async () => {
+  const { store, snapshot } = memoryStore()
+  const issued = await issueSession(store, '123', 0)
+  const id = issued.accessToken.split('.')[1]
+  if (!id) throw new Error('Missing session id')
+  const row = await store.read(id)
+  if (!row) throw new Error('Missing session')
+  const { _etag, accountKind: _, ...legacy } = row
+  await store.replace(legacy, _etag)
+  expect(await sessionPrincipal(store, issued.accessToken, 1)).toEqual({ userId: '123', kind: 'registered' })
+  await rotateSession(store, rotation(issued.refreshToken), 2, async (_, kind) => expect(kind).toBe('registered'))
+  expect(snapshot()?.accountKind).toBeUndefined()
 })

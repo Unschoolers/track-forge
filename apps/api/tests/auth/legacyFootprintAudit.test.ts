@@ -39,8 +39,7 @@ it('recognizes ownerless legacy Cup records on later pages without attributing u
   await expect(fixture(query => query.spec.query.includes('casual-cup-best') ? [[row('456')]] : [[]]).audit()).resolves.toBe('noEvidence')
 })
 
-it('fails closed on uncertain ghost history, invalid rows, read failure or exhausted budget', async () => {
-  await expect(fixture(query => query.spec.query.includes('verified-ghost') ? [[{ id: 'ghost' }]] : [[]]).audit()).rejects.toThrow('cannot be attributed')
+it('fails closed on invalid candidate history, read failure or exhausted budget', async () => {
   await expect(fixture(query => query.spec.query.includes('casual-cup-best') ? [[{ id: 'bad' }]] : [[]]).audit()).rejects.toThrow('Invalid legacy Cup history')
   const broken = vi.fn(() => { throw new Error('read failed') })
   await expect(auditLegacyFootprintWithContainers('123', broken)).rejects.toThrow('read failed')
@@ -55,21 +54,14 @@ it('detects friendship references, announcement membership and personal ghost pa
   ]) await expect(fixture(query => predicate(query) ? [[{ id: 'item' }]] : [[]]).audit()).resolves.toBe('existing')
 })
 
-it('attributes a retained ghost to a different player only through a validated best record', async () => {
-  const board = digest('board')
-  const id = digest(JSON.stringify(['player', '456']))
-  const ghostId = digest(JSON.stringify([board, id]))
-  const { audit } = fixture(query => {
-    if (query.spec.query.includes('verified-best')) return [[{ id, kind: 'verified-best', leaderboardId: board, userId: '456' }]]
-    if (query.spec.query.includes('verified-ghost')) return [[{ id: digest('version'), ghostId }]]
-    return [[]]
-  })
+it('does not scan or modify unattributable orphan verified ghosts', async () => {
+  const { audit, queries } = fixture()
   await expect(audit()).resolves.toBe('noEvidence')
+  expect(queries.some(query => query.spec.query.includes('verified-ghost'))).toBe(false)
 })
 
-it('recognizes a candidate verified best found during the history scan', async () => {
-  const board = digest('board')
+it('recognizes a candidate verified best through its owner field', async () => {
   const id = digest(JSON.stringify(['player', '123']))
-  await expect(fixture(query => query.spec.query.includes('verified-best')
-    ? [[{ id, kind: 'verified-best', leaderboardId: board, userId: '123' }]] : [[]]).audit()).resolves.toBe('existing')
+  await expect(fixture(query => query.name === 'records' && query.spec.query.includes('c.userId = @owner')
+    ? [[{ id }]] : [[]]).audit()).resolves.toBe('existing')
 })

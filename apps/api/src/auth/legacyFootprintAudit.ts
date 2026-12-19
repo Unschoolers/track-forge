@@ -1,5 +1,4 @@
 import type { Container, FeedOptions, SqlQuerySpec } from '@azure/cosmos'
-import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { ownsCupRecord } from '../account/accountDeletionContract.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -14,9 +13,10 @@ type Read = (name: ContainerName) => Container
 const PAGE_SIZE = 64
 const MAX_PAGES = 100
 
-/** Read-only evidence only, not permission to link. A noEvidence result is not
- * a snapshot: numeric authentication and all legacy writers need a shared
- * admission fence with linking before it can support a link decision. */
+/** Scoped, read-only evidence for a numeric owner. An ownerless verified ghost
+ * cannot be attributed to any candidate and is left untouched; this audit
+ * cannot prove such an orphan never belonged to this subject. A noEvidence
+ * result is not a snapshot and needs the shared subject admission fence. */
 export async function auditLegacyFootprint(config: ApiConfig, owner: string): Promise<LegacyFootprint> {
   return auditLegacyFootprintWithContainers(owner, name => cosmosContainer(config, name))
 }
@@ -37,9 +37,9 @@ export async function auditLegacyFootprintWithContainers(owner: string, containe
   }
   const parameters = [{ name: '@owner', value: owner }]
   const anyOwner = { query: 'SELECT c.id FROM c WHERE c.userId = @owner OR c.owner = @owner', parameters }
-  if (await scan('players', { query: 'SELECT c.id FROM c', parameters: [] }, { partitionKey: owner })) return 'existing'
+  if (await scan('players', { query: 'SELECT c.id FROM c WHERE c.id != "google-identity"', parameters: [] }, { partitionKey: owner })) return 'existing'
   for (const name of ['players', 'tracks', 'records', 'ghosts', 'sessions', 'inbox', 'cups'] as const) {
-    if (await scan(name, anyOwner, {})) return 'existing'
+    if (await scan(name, anyOwner, {}, row => name !== 'players' || row.id !== 'google-identity')) return 'existing'
   }
   if (await scan('players', { query: 'SELECT c.id FROM c WHERE c.kind = "friend-list" AND ARRAY_CONTAINS(c.edges, @peer, true)',
     parameters: [{ name: '@peer', value: { peer: owner } }] }, {})) return 'existing'
@@ -53,18 +53,5 @@ export async function auditLegacyFootprintWithContainers(owner: string, containe
       throw new Error('Invalid legacy Cup history.')
     return ownsCupRecord({ id: row.id, kind: row.kind, leaderboardId: row.leaderboardId }, owner)
   })) return 'existing'
-  // Every retained verified ghost must have a matching valid owner-bearing
-  // best record; an orphan cannot be attributed from its hash alone.
-  const knownGhosts = new Set<string>()
-  if (await scan('records', { query: 'SELECT c.id,c.kind,c.leaderboardId,c.userId FROM c WHERE c.kind = "verified-best"', parameters: [] }, {}, row => {
-    if (row.kind !== 'verified-best' || !isPlayerId(row.userId) || !isDigest(row.leaderboardId) ||
-        row.id !== digest(JSON.stringify(['player', row.userId]))) throw new Error('Invalid verified record history.')
-    knownGhosts.add(digest(JSON.stringify([row.leaderboardId, row.id])))
-    return row.userId === owner
-  })) return 'existing'
-  await scan('ghosts', { query: 'SELECT c.id,c.ghostId FROM c WHERE c.kind = "verified-ghost"', parameters: [] }, {}, row => {
-    if (!isDigest(row.ghostId) || !knownGhosts.has(row.ghostId)) throw new Error('Legacy ghost history cannot be attributed completely.')
-    return false
-  })
   return 'noEvidence'
 }

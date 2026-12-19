@@ -64,6 +64,11 @@ describe('verified Google owner lookup', () => {
       .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e1' } })
     await expect(resolveGooglePlayerId(config, '123')).resolves.toBe(userId)
   })
+  it('rejects a binding whose registered owner names another subject', async () => {
+    storage.read.mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'bound' } })
+      .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '456', _etag: 'e1' } })
+    await expect(resolveGooglePlayerId(config, '123')).rejects.toThrow('not registered to this subject')
+  })
   it('rejects incomplete bindings and unregistered targets', async () => {
     storage.read.mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'pending' } })
       .mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'bound' } })
