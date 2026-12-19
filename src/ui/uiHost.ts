@@ -119,7 +119,7 @@ export class DomUiHost implements UiHost {
     private readonly runtime: UiRuntime,
   ) {
     this.controller = guestNavigationController(controller, () =>
-      (runtime.cloudProgress?.snapshot() as { accountKind?: 'guest' | 'registered' } | undefined)?.accountKind === 'guest',
+      runtime.cloudProgress?.snapshot()?.accountKind === 'guest',
     () => {
       if (runtime.secureAccount) this.guestPrompt.show(this.root, runtime.secureAccount)
       else this.showTransientNotice('Securing accounts is not available yet.')
@@ -821,7 +821,7 @@ export class DomUiHost implements UiHost {
   private renderPlayerNameOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createPlayerNameModal(state, (name, avatarId) =>
       this.controller.dispatch({ type: 'set-player-name', name, ...(avatarId === undefined ? {} : { avatarId }) }), close, this.runtime.cloudProgress?.snapshot()?.userId,
-      (this.runtime.cloudProgress?.snapshot() as { accountKind?: string } | undefined)?.accountKind === 'guest')
+      this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest')
   }
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
