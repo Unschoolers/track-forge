@@ -78,6 +78,7 @@ function createHostHomeScreen(
 ): HTMLElement {
   const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
   const screen = createHomeScreen(state, {
+        guest,
         edit: () => openLibrary('edit'),
         race: () => openLibrary('race'),
         discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
