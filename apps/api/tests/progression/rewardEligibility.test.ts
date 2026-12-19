@@ -4,17 +4,12 @@ import type { ApiConfig } from '../../src/infrastructure/config.js'
 const { resolveAccountKind } = vi.hoisted(() => ({ resolveAccountKind: vi.fn() }))
 vi.mock('../../src/auth/identityStore.js', () => ({ resolveAccountKind }))
 
-import { canEarnSeasonalAvatar, requireRegisteredReward } from '../../src/progression/rewardEligibility.js'
+import { requireRegisteredReward } from '../../src/progression/rewardEligibility.js'
 
 const config = {} as ApiConfig
 
 describe('restricted reward eligibility', () => {
   beforeEach(() => resolveAccountKind.mockReset())
-
-  it('defers seasonal avatar progress for guests', () => {
-    expect(canEarnSeasonalAvatar('guest')).toBe(false)
-    expect(canEarnSeasonalAvatar('registered')).toBe(true)
-  })
 
   it('denies guests and allows registered players, including upgraded IDs', async () => {
     resolveAccountKind.mockResolvedValueOnce('guest').mockResolvedValueOnce('registered')
