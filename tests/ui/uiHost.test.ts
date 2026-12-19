@@ -909,11 +909,13 @@ it('opens the secure prompt from guest social navigation without dispatching the
   const account = { userId: `guest_${'a'.repeat(32)}`, accountKind: 'guest' }
   const cloudProgress = { snapshot: () => account, subscribe: () => () => undefined } as unknown as CloudProgressPort
   const link = vi.fn(async () => undefined)
-  const { root, port, host } = setup('home', undefined, undefined, undefined, { cloudProgress, secureAccount: link })
+  const { root, port, host, update } = setup('home', undefined, undefined, undefined, { cloudProgress, secureAccount: link })
   try {
     const control = root.querySelector<HTMLButtonElement>('[data-action="friends"]')
     expect(control).not.toBeNull()
     control?.click()
+    expect(root.querySelector('.secure-account-modal')).not.toBeNull()
+    update(snapshot('home'))
     expect(root.querySelector('.secure-account-modal')).not.toBeNull()
     expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'open-friends' })
     root.querySelector<HTMLButtonElement>('[data-action="secure-account-dismiss"]')?.click()
