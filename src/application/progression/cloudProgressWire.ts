@@ -1,3 +1,4 @@
+import { decodeAccountKind, type AccountKind } from './accountKind'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { validStudioSkins, type StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
 import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
@@ -54,6 +55,7 @@ export interface CloudProgress {
 }
 export interface CloudAccount {
   readonly userId: string
+  readonly accountKind?: AccountKind
   readonly acceptedCommunityPolicyVersion?: string
   readonly cupPracticeAllowed?: boolean
   readonly authOnly?: boolean
@@ -327,12 +329,12 @@ function enabledAccountFlags<K extends keyof CloudAccount>(value: Record<string,
   return flags
 }
 
-export function buildCloudAccount(action: string, discover: boolean, { value, userId, progress, transaction }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
+export function buildCloudAccount(action: string, discover: boolean, { value, userId, accountKind, progress, transaction }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
   const common = enabledAccountFlags(value, ['inboxAllowed', 'trackChallengesAllowed', 'friendsAllowed', 'accountDeletionAllowed'])
   const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['cupPracticeAllowed', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
   const legacy = action !== 'session' && !progress ? enabledAccountFlags(value, ['legacyImportAllowed']) : {}
   const session = action === 'session' ? { authOnly: true, ...(discover ? enabledAccountFlags(value, ['inventoryEnabled']) : {}) } : {}
-  return { userId, progress, ...common, ...inventory, ...legacy, ...session,
+  return { userId, accountKind, progress, ...common, ...inventory, ...legacy, ...session,
     ...(action !== 'session' && value.cupPracticeAllowed === undefined && value.featureLab === true ? { cupPracticeAllowed: true } : {}),
     ...(value.acceptedCommunityPolicyVersion === COMMUNITY_POLICY_VERSION ? { acceptedCommunityPolicyVersion: COMMUNITY_POLICY_VERSION } : {}),
     ...(transaction ? { transaction } : {}) }
@@ -343,6 +345,8 @@ export async function decodeAccountResponse(response: Response, action: string, 
   if (!object(value) || typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
     throw new Error('Invalid cloud account response.')
   }
+  const accountKind = decodeAccountKind(value.userId, value.accountKind)
+  if (!accountKind) throw new Error('Invalid cloud account identity.')
   const expectedUserId = readExpectedUserId()
   if (expectedUserId && expectedUserId !== value.userId) throw new Error('Cloud account changed.')
   if (action === 'session' && (value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
@@ -351,7 +355,7 @@ export async function decodeAccountResponse(response: Response, action: string, 
   if (progress === undefined) throw new Error('Invalid cloud inventory response.')
   const transaction = decodeAccountTransaction(value.transaction, action, progress)
   if (action === 'paint-convert') validateConversionAcknowledgement(requestBody, progress, transaction)
-  return { value, userId: value.userId, progress, transaction }
+  return { value, userId: value.userId, accountKind, progress, transaction }
 }
 
 function validateConversionAcknowledgement(body: unknown, progress: CloudProgress | null, transaction: PaintTransaction | undefined): void {

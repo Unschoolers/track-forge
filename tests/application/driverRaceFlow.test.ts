@@ -35,7 +35,7 @@ async function fixture() {
       return Response.json(progress.receipts.at(-1))
     }
     if (String(url).includes('/driver-receipt?')) return new Response('', { status: 404 })
-    return Response.json({ userId: 'player', progress: { ledger: newQuestLedger(500),
+    return Response.json({ userId: '1001', progress: { ledger: newQuestLedger(500),
       ownedOutfits: [], legacyImported: true, revision: 1, driverProgress: { totalXp: progress.totalXp, mastery: progress.mastery } } })
   })
   const cloud = new CloudProgressClient('https://game.example/api', {

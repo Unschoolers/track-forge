@@ -256,3 +256,24 @@ it('does not reuse a cached credential from another token family', async () => {
   await expect(create().restore('123')).rejects.toThrow('Invalid stored device access')
   expect(calls('/refresh')).toHaveLength(0)
 })
+
+it('preserves a guest identity during restore and applies registered kind on a later rotation', async () => {
+  const { create, storage, transport, advance } = fixture()
+  const userId = `guest_${'a'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'guest', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  await create().exchange('google', userId)
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'guest' })
+  await expect(create().restore('123')).rejects.toThrow('Cloud account changed')
+  advance(3600000)
+  transport.mockResolvedValueOnce(Response.json({ userId, accountKind: 'registered', accessExpiresAt: 7200000 }))
+  await expect(create().restore(userId)).resolves.toMatch(/^tf1a\./)
+  expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'registered' })
+})
+
+it('rejects a nonnumeric session response without an explicit valid account kind', async () => {
+  const { create, transport, storage } = fixture()
+  const userId = `guest_${'a'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId, accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  await expect(create().exchange('google')).rejects.toThrow('Invalid device session response')
+  expect(await storage.read()).toBeUndefined()
+})

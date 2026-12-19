@@ -644,7 +644,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
     const started = Date.now()
-    const { value, userId, progress, transaction } = await this.authenticatedRequest(action, {
+    const { value, userId, accountKind, progress, transaction } = await this.authenticatedRequest(action, {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }, token, { generation, decode: async response => {
@@ -658,7 +658,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     this.acceptedSequence = sequence
     this.userId = userId
-    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, progress, transaction })
+    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, accountKind, progress, transaction })
     if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()

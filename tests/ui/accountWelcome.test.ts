@@ -9,7 +9,7 @@ afterEach(() => document.body.replaceChildren())
 function mount() {
   const requestCredential = vi.fn(async () => 'token')
   const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
-    userId: 'player', progress: null, authOnly: true,
+    userId: '1001', progress: null, authOnly: true,
   })))
   const client = new CloudProgressClient('https://game.example/api', {
     requestCredential, clearCredentialState: vi.fn(async () => undefined),
@@ -60,7 +60,7 @@ it('uses modal buttons with painted primary and secondary fallbacks, and support
 
 
 it('enables private sync after welcome sign-in and inventory setup, before returning home', async () => {
-  const account: CloudAccount = { userId: 'player', progress: null, trackBackupsAllowed: true }
+  const account: CloudAccount = { userId: '1001', progress: null, trackBackupsAllowed: true }
   const signIn = vi.fn(async () => account)
   const initialize = vi.fn(async () => account)
   const client = { signIn, initialize } as unknown as CloudProgressPort
@@ -71,6 +71,6 @@ it('enables private sync after welcome sign-in and inventory setup, before retur
   requireFixture(root.querySelector<HTMLButtonElement>('[data-action="welcome-google-sign-in"]')).click()
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(initialize).toHaveBeenCalledOnce()
-  expect(enable).toHaveBeenCalledExactlyOnceWith('player')
+  expect(enable).toHaveBeenCalledExactlyOnceWith('1001')
   expect(enable).toHaveBeenCalledBefore(close)
 })
