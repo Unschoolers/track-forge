@@ -988,3 +988,36 @@ it('rejects a selected owner returned as a guest', async () => {
   await expect(client.chooseGuestAccount?.('existing', choiceComparison)).rejects.toThrow()
   expect(client.snapshot()).toBeUndefined()
 })
+
+it('recovers a confirmed choice after remembering the selected owner fails', async () => {
+  let remembered: string | null = null
+  let canWrite = true
+  const choose = vi.fn(async () => 'selected-token')
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token', chooseGuestAccountCredential: choose }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async (_url, init) => Response.json(new Headers(init?.headers).get('Authorization') === 'Bearer guest-token'
+      ? { userId: choiceOwner, accountKind: 'guest', progress: null }
+      : { userId: '123', accountKind: 'registered', progress: null }), {
+      remembered: { read: () => remembered, write: value => { if (!canWrite) return false; remembered = value; return true },
+        clear: () => { remembered = null; return true } },
+    })
+  await client.startGuest?.()
+  canWrite = false
+  await expect(client.chooseGuestAccount?.('existing', choiceComparison)).rejects.toThrow('Could not remember')
+  expect(client.snapshot()).toBeUndefined()
+  canWrite = true
+  await expect(client.reconnect()).resolves.toMatchObject({ userId: '123', accountKind: 'registered' })
+  expect(remembered).toBe('123')
+  expect(choose).toHaveBeenCalledOnce()
+})
+
+it('advances the account epoch when a guest links successfully', async () => {
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token', linkGuestCredential: async () => 'linked-token' }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async (_url, init) => Response.json({ userId: choiceOwner,
+      accountKind: new Headers(init?.headers).get('Authorization') === 'Bearer guest-token' ? 'guest' : 'registered', progress: null }))
+  await client.startGuest?.()
+  const epoch = client.accountEpoch()
+  await expect(client.linkGuest?.()).resolves.toMatchObject({ userId: choiceOwner, accountKind: 'registered' })
+  expect(client.accountEpoch()).toBeGreaterThan(epoch)
+})
