@@ -23,7 +23,7 @@ type Owned = { id: string; userId: string; kind: string; createdAt: number; ttl:
 type Quota = { id: string; userId: string; kind: 'track-challenge-quota'; day: number; count: number; ttl: number; _etag?: string }
 type Receipt = Owned & { kind: 'track-challenge-sent' }
 type ReplyReceipt = Receipt & { originalId: string; contentDigest: string; reaction: RaceReaction | null;
-  recipient: string; previousTargetTime: number; delivered?: boolean }
+  recipient: string; previousTargetTime: number; originalExpiresAt: number; delivered?: boolean }
 type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: string; expiresAt: number;
   event: TrackChallengeEvent; payload: CompressedContent }
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
@@ -121,13 +121,14 @@ function replySourceId(sender: string, operationId: string): string {
 }
 
 function checkReplyReceipt(receipt: ReplyReceipt, sender: string, reply: ChallengeReply): void {
-  if (receipt.userId !== sender || receipt.kind !== 'track-challenge-sent' ||
-      receipt.id !== `challenge-sent:${replySourceId(sender, reply.operationId!)}` ||
+  if (!reply.operationId || receipt.userId !== sender || receipt.kind !== 'track-challenge-sent' ||
+      receipt.id !== `challenge-sent:${replySourceId(sender, reply.operationId)}` ||
       receipt.originalId !== reply.id || receipt.contentDigest !== digest(reply.content) ||
       receipt.reaction !== (reply.reaction ?? null))
     throw new HttpError(HTTP_STATUS.conflict, 'Challenge operation was already used for another reply.')
   if (typeof receipt.recipient !== 'string' || !receipt.recipient || receipt.recipient === sender ||
       !Number.isFinite(receipt.previousTargetTime) || !Number.isSafeInteger(receipt.createdAt) ||
+      !Number.isSafeInteger(receipt.originalExpiresAt) || receipt.originalExpiresAt <= receipt.createdAt ||
       (receipt.delivered !== undefined && receipt.delivered !== true))
     throw new Error('Invalid challenge reply receipt.')
 }
@@ -146,8 +147,10 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
     await checkDelivery(config, sender, saved.recipient)
     await requireAcceptedFriend(config, sender, saved.recipient, now)
     if (saved.delivered) return
-    if (now >= saved.createdAt + INBOX_RETENTION_MS)
-      throw new HttpError(HTTP_STATUS.gone, 'Challenge delivery expired.')
+    if (now >= saved.originalExpiresAt) {
+      await acknowledgeExpiredReply(config, saved)
+      return
+    }
     await deliverTrackChallenge(config, sender, saved.recipient,
       { content, reaction, previousTargetTime: saved.previousTargetTime, replyReceipt: saved }, now)
     return
@@ -162,10 +165,36 @@ export async function replyTrackChallenge(config: ApiConfig, sender: string, rep
     id: `challenge-sent:${replySourceId(sender, operationId)}`, userId: sender, kind: 'track-challenge-sent',
     createdAt: now, ttl: Math.ceil((INBOX_RETENTION_MS + 2 * DAY) / 1000),
     originalId: id, contentDigest: digest(content), reaction: reaction ?? null,
-    recipient: original.owner, previousTargetTime: original.event.targetTime,
+    recipient: original.owner, previousTargetTime: original.event.targetTime, originalExpiresAt: original.expiresAt,
   } : undefined
   await deliverTrackChallenge(config, sender, original.owner,
     { content, reaction, previousTargetTime: original.event.targetTime, replyReceipt }, now)
+}
+
+async function acknowledgeReply(config: ApiConfig, sender: string, id: string): Promise<void> {
+  await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, sender).patch([
+    { op: 'set', path: '/delivered', value: true },
+  ]))
+}
+
+async function acknowledgeExpiredReply(config: ApiConfig, receipt: ReplyReceipt): Promise<void> {
+  const sourceId = receipt.id.slice('challenge-sent:'.length)
+  const record = await read<Challenge>(config, receipt.recipient, storageId(messageId(sourceId, receipt.createdAt)))
+  if (!record) throw new HttpError(HTTP_STATUS.gone, 'Challenge delivery expired.')
+  const event = validatedProjection(record)
+  if (record.userId !== receipt.recipient || record.owner !== receipt.userId || record.sourceId !== sourceId ||
+      event.revision !== receipt.contentDigest || (event.reaction ?? null) !== receipt.reaction ||
+      event.previousTargetTime !== receipt.previousTargetTime)
+    throw new Error('Invalid delivered challenge.')
+  await acknowledgeReply(config, receipt.userId, receipt.id)
+}
+
+function deliveredReply(saved: ReplyReceipt, expected: ReplyReceipt): boolean {
+  if (saved.originalId !== expected.originalId || saved.contentDigest !== expected.contentDigest ||
+      saved.reaction !== expected.reaction || saved.recipient !== expected.recipient ||
+      saved.previousTargetTime !== expected.previousTargetTime || saved.originalExpiresAt !== expected.originalExpiresAt)
+    throw new HttpError(HTTP_STATUS.conflict, 'Challenge operation was already used for another reply.')
+  return saved.delivered === true
 }
 
 async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, payload: ChallengeDelivery, now: number): Promise<void> {
@@ -187,14 +216,7 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   const candidate: Receipt = replyReceipt ?? { id: `challenge-sent:${sourceId}`, userId: sender,
     kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }
   const receipt = await commitWithQuota(config, candidate, 'send', now)
-  if (replyReceipt) {
-    const saved = receipt as ReplyReceipt
-    if (saved.originalId !== replyReceipt.originalId || saved.contentDigest !== replyReceipt.contentDigest ||
-        saved.reaction !== replyReceipt.reaction || saved.recipient !== replyReceipt.recipient ||
-        saved.previousTargetTime !== replyReceipt.previousTargetTime)
-      throw new HttpError(HTTP_STATUS.conflict, 'Challenge operation was already used for another reply.')
-    if (saved.delivered) return
-  }
+  if (replyReceipt && deliveredReply(receipt as ReplyReceipt, replyReceipt)) return
   const createdAt = receipt.createdAt
   if (!Number.isSafeInteger(createdAt) || createdAt > now ||
       (!replyReceipt && Math.floor(createdAt / DAY) !== Math.floor(now / DAY)))
@@ -207,11 +229,7 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   await checkDelivery(config, sender, recipient)
   await requireAcceptedFriend(config, sender, recipient, now)
   await commitWithQuota(config, record, 'receive', now)
-  if (replyReceipt) {
-    await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(receipt.id, sender).patch([
-      { op: 'set', path: '/delivered', value: true },
-    ]))
-  }
+  if (replyReceipt) await acknowledgeReply(config, receipt.userId, receipt.id)
 }
 
 function validatedProjection(row: ChallengeProjection): TrackChallengeEvent {
@@ -266,3 +284,4 @@ export async function reportChallengeSender(config: ApiConfig, recipient: string
   await cosmosPublicContentSafety(config).report(recipient, digest(row.id), row.event.senderKey,
     { kind: 'creator', reason, revision: row.event.revision }, now)
 }
+

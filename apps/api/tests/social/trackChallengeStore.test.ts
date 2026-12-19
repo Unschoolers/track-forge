@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { INBOX_RETENTION_MS } from '../../../../src/domain/progression/inbox.js'
+import { requireAccountNotDeleting } from '../../src/account/accountDeletionStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { digest } from '../../src/tracks/trackBackup.js'
 import { replyTrackChallenge } from '../../src/social/trackChallengeStore.js'
@@ -36,6 +37,7 @@ function setup() {
   const rows = new Map<string, Row>()
   let version = 0
   let failRecipient = false
+  let failPatch = false
   const key = (user: string, id: string) => `${user}/${id}`
   function put(row: Row) { rows.set(key(row.userId, row.id), { ...row, _etag: String(++version) }) }
   const sourceId = digest('source')
@@ -48,6 +50,7 @@ function setup() {
     item: (itemId: string, user: string) => ({
       read: async () => ({ resource: rows.get(key(user, itemId)) }),
       patch: async () => {
+        if (failPatch) { failPatch = false; throw new Error('Acknowledgment failed') }
         const row = rows.get(key(user, itemId))
         if (!row) throw new Error('Missing receipt')
         put({ ...row, delivered: true })
@@ -64,7 +67,7 @@ function setup() {
     },
   }
   vi.mocked(cosmosContainer).mockReturnValue(container as unknown as ReturnType<typeof cosmosContainer>)
-  return { rows, id, failNextDelivery: () => { failRecipient = true } }
+  return { rows, id, failNextDelivery: () => { failRecipient = true }, failNextPatch: () => { failPatch = true } }
 }
 afterEach(() => vi.resetAllMocks())
 
@@ -99,4 +102,35 @@ it('retains legacy same-day deduplication without an operation ID', async () => 
   await replyTrackChallenge(config, '111', reply, now + 1000)
   expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(1)
   expect(rows.get('111/challenge-quota:send')?.count).toBe(1)
+})
+
+
+it('recognizes a committed delivery after an ambiguous acknowledgment and original expiry', async () => {
+  const { rows, id, failNextPatch } = setup()
+  const reply = { id, content: 'reply', reaction: 'smile' as const, operationId }
+  failNextPatch()
+  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toThrow('Acknowledgment failed')
+  await replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS)
+  await replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS + day)
+  expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(1)
+  expect(rows.get('222/challenge-quota:receive')?.count).toBe(1)
+})
+
+it('does not start a failed delivery after the original challenge expires', async () => {
+  const { rows, id, failNextDelivery } = setup()
+  const reply = { id, content: 'reply', operationId }
+  failNextDelivery()
+  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toThrow('Delivery failed')
+  await expect(replyTrackChallenge(config, '111', reply, now + INBOX_RETENTION_MS)).rejects.toMatchObject({ status: 410 })
+  expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(0)
+})
+
+it('does not resume a pending operation while either account is being deleted', async () => {
+  const { rows, id, failNextDelivery } = setup()
+  const reply = { id, content: 'reply', operationId }
+  failNextDelivery()
+  await expect(replyTrackChallenge(config, '111', reply, now)).rejects.toThrow('Delivery failed')
+  vi.mocked(requireAccountNotDeleting).mockRejectedValue(new Error('Account deleting'))
+  await expect(replyTrackChallenge(config, '111', reply, now + day)).rejects.toThrow('Account deleting')
+  expect([...rows.values()].filter(row => row.kind === 'track-challenge' && row.userId === '222')).toHaveLength(0)
 })
