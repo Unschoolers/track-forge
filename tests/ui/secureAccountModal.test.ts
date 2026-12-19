@@ -20,12 +20,15 @@ it('shows link errors and lets the player retry', async () => {
   const link = vi.fn().mockRejectedValueOnce(new Error('Connection cancelled.')).mockResolvedValueOnce(undefined)
   const modal = createSecureAccountModal(link, vi.fn())
   const connect = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="secure-account-link"]'))
+  document.body.append(modal)
   connect.click()
-  expect(connect.disabled).toBe(true)
+  expect([...modal.querySelectorAll('button')].every(button => button.disabled)).toBe(true)
   await vi.waitFor(() => expect(modal.querySelector('[role="status"]')?.textContent).toBe('Connection cancelled.'))
-  expect(connect.disabled).toBe(false)
+  expect([...modal.querySelectorAll('button')].every(button => !button.disabled)).toBe(true)
+  expect(document.activeElement).toBe(connect)
   connect.click()
-  expect(link).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(link).toHaveBeenCalledTimes(2))
+  modal.remove()
 })
 
 it('uses the guest name initial and routes avatar selection to account security', () => {
