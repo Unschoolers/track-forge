@@ -86,6 +86,8 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
   const existing = await readProgress(config, userId);
   if (existing) return existing;
   const proposed = createProgress(userId, now, legacy);
+  const fence = await guestActivityFence(config, userId);
+  if (fence.length) return initializeGuestProgress(config, proposed, fence);
   try {
     const result = await container(config).items.create(proposed);
     if (!result.resource) throw new Error("Progress initialization returned no resource.");
@@ -96,6 +98,19 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
     if (!winner) throw error;
     return winner;
   }
+}
+
+/** Guest initialization and its lifecycle guard share the owner partition. */
+async function initializeGuestProgress(config: ApiConfig, proposed: PlayerProgress, firstFence: OperationInput[]): Promise<PlayerProgress> {
+  let fence = firstFence
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const create: OperationInput = { operationType: 'Create', resourceBody: JSON.parse(JSON.stringify(proposed)) }
+    if (await writePlayerOwnerBatch(config, proposed.userId, [create, ...fence])) return proposed
+    const existing = await readProgress(config, proposed.userId)
+    if (existing) return existing
+    fence = await guestActivityFence(config, proposed.userId)
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Inventory initialization changed; retry.')
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
