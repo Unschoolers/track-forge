@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 
-const storage = vi.hoisted(() => ({ read: vi.fn(), replace: vi.fn() }))
+const storage = vi.hoisted(() => ({ read: vi.fn(), replace: vi.fn(), containerRead: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({
-  cosmosContainer: () => ({ item: () => ({ read: storage.read, replace: storage.replace }) }),
+  cosmosContainer: () => ({ item: () => ({ read: storage.read, replace: storage.replace }), read: storage.containerRead }),
 }))
-import { guestIdentityId, readGuestIdentity, replaceGuestIdentity, resolveAccountKind } from '../../src/auth/identityStore.js'
+import { guestIdentityId, readGuestIdentity, replaceGuestIdentity, resolveAccountKind, resolveGooglePlayerId } from '../../src/auth/identityStore.js'
 
 const config: ApiConfig = { cosmosEndpoint: 'https://example.test/', databaseId: 'test', googleClientId: 'test' }
 const userId = 'guest_' + 'a'.repeat(32)
@@ -42,5 +42,28 @@ describe('player identity', () => {
     await expect(replaceGuestIdentity(config, row, 'old')).resolves.toBe(false)
     await expect(replaceGuestIdentity(config, row, 'old')).rejects.toThrow('offline')
     expect(storage.replace).toHaveBeenCalledWith(row, { accessCondition: { type: 'IfMatch', condition: 'old' } })
+  })
+})
+
+describe('verified Google owner lookup', () => {
+  it('preserves an unbound numeric legacy owner only when the container exists', async () => {
+    storage.read.mockRejectedValueOnce({ code: 404 })
+    storage.containerRead.mockResolvedValueOnce({ resource: { id: 'players' } })
+    await expect(resolveGooglePlayerId(config, '123')).resolves.toBe('123')
+    storage.read.mockRejectedValueOnce({ code: 404 })
+    storage.containerRead.mockRejectedValueOnce({ code: 404 })
+    await expect(resolveGooglePlayerId(config, '123')).rejects.toMatchObject({ code: 404 })
+  })
+  it('resolves a complete binding only when its durable identity is registered', async () => {
+    storage.read.mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'bound' } })
+      .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', _etag: 'e1' } })
+    await expect(resolveGooglePlayerId(config, '123')).resolves.toBe(userId)
+  })
+  it('rejects incomplete bindings and unregistered targets', async () => {
+    storage.read.mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'pending' } })
+      .mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'bound' } })
+      .mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
+    await expect(resolveGooglePlayerId(config, '123')).rejects.toThrow('Invalid or incomplete')
+    await expect(resolveGooglePlayerId(config, '123')).rejects.toThrow('not registered')
   })
 })
