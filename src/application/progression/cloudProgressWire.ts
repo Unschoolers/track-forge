@@ -1,3 +1,4 @@
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { validStudioSkins, type StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
 import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import type { GiftHistoryPage, GiftView } from '@/domain/progression/giftWire'
@@ -227,7 +228,10 @@ export interface CloudConnectionDiagnostics {
 
 export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefreshFailed: boolean }
 
+export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
+
 export interface CloudProgressPort {
+  vehicleSkinCatalog?(signal?: AbortSignal): Promise<readonly VehicleSkinCatalogItem[]>
   equipProfileAvatar?(avatarId: string | null): Promise<CloudAccount>
   acceptCommunityPolicy?(): Promise<void>
   issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>

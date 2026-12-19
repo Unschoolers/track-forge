@@ -632,3 +632,15 @@ it('renders older friend ghosts exactly like challenges with explicit default co
   expect(legacyModal.textContent).toContain('Day')
   expect(legacyModal.textContent).not.toMatch(/older|legacy|unavailable/i)
 })
+
+it('labels an owner skin test drive and explains that no progression is saved', () => {
+  const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
+    playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [], practiceOnly: true }
+  const retry = vi.fn(), home = vi.fn()
+  const modal = createResultsModal(result, { skinTrial: true, retry, home })
+  expect(modal.textContent).toContain('TEST DRIVE · COMPLETE')
+  expect(modal.textContent).toContain('No record, ghost or reward saved')
+  modal.querySelector<HTMLButtonElement>('[data-action="retry-race"]')?.click()
+  expect(retry).toHaveBeenCalledOnce()
+  expect(modal.querySelector('[data-action="results-submit-ranked"]')).toBeNull()
+})

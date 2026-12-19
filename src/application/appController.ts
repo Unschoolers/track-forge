@@ -152,6 +152,9 @@ export class AppController {
 
   dispatch(command: AppCommand): void {
     if (this.destroyed || this.state.cupPublishing) return
+    // Stale results controls must not turn a test drive into a regular run or a shared challenge.
+    if (this.state.mode === 'race' && (command.type === 'open-track-share' || command.type === 'start-race' ||
+        command.type === 'race-again') && this.dependencies.raceSession.snapshot()?.setup?.skinTrial) return
     // Do not let a second edit or navigation race an active commit.
     const mayCloseMarket = command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if (this.transactions.pending && !mayCloseMarket) return

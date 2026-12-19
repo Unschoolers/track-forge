@@ -61,6 +61,7 @@ const preferences: Preferences = {
 }
 
 function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: {
+  saveLastRace?: () => boolean
   createTrackId?: () => TrackId
   displayName?: string
   now?: () => number
@@ -101,6 +102,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
     }),
   }) : raceSession
   const controller = new AppController({
+    ...(options.saveLastRace ? { lastRaceStore: { load: () => null, save: options.saveLastRace } } : {}),
     ...(cupStore ? { cupStore } : {}),
     ...(options.weeklyCupMenuStorage ? { weeklyCupMenuStorage: options.weeklyCupMenuStorage } : {}),
     ...(isOnline ? { isOnline } : {}),
@@ -3200,4 +3202,80 @@ it('invalidates cached Cup data on revision change and cancels an old rank read 
     await Promise.resolve()
     expect(controller.snapshot().weeklyCupMenu).toMatchObject({ week: week + 7, rank: 3 })
   } finally { controller.destroy(); vi.useRealTimers() }
+})
+
+describe('owner skin test drives', () => {
+  const trial = { type: 'test-drive-skin', skin: `studio:red:firebird@${'a'.repeat(64)}`, car: 'red' } as const
+
+  function createTrial() {
+    const account = { userId: 'owner', cupPracticeAllowed: true, progress: { ledger: newQuestLedger(500), ownedOutfits: [] } }
+    const cloud = { snapshot: () => account, refresh: async () => account } as unknown as CloudProgressPort
+    const saveLastRace = vi.fn(() => true)
+    const game = setup(undefined, true, undefined, undefined, undefined, undefined, cloud, undefined, undefined, { saveLastRace })
+    onTestFinished(() => game.controller.destroy())
+    return { ...game, saveLastRace, account }
+  }
+
+  it('rejects stale commands, mismatched cars and revoked permissions', () => {
+    const { controller, account } = createTrial()
+    controller.dispatch(trial)
+    expect(controller.snapshot().mode).toBe('home')
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    controller.dispatch({ ...trial, car: 'blue' })
+    expect(controller.snapshot().overlay.type).toBe('garage')
+    account.cupPracticeAllowed = false
+    controller.dispatch(trial)
+    expect(controller.snapshot().mode).toBe('home')
+  })
+
+  it('cannot restart a test drive after the owner loses permission', () => {
+    const { controller, raceSession, account } = createTrial()
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    controller.dispatch(trial)
+    controller.dispatch({ type: 'pause-race' })
+    const run = raceSession.snapshot().runId
+    account.cupPracticeAllowed = false
+    controller.dispatch({ type: 'restart-race' })
+    expect(controller.snapshot()).toMatchObject({ paused: true, notice: 'Test drive access has expired.' })
+    expect(raceSession.snapshot().runId).toBe(run)
+  })
+
+  it.each(['home', 'race-setup'] as const)('isolates %s starts, finishes and retries from normal racing', returnTo => {
+    const { controller, scoreStore, raceSession, preferencesStore, saveLastRace } = createTrial()
+    if (returnTo === 'race-setup') {
+      controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
+      controller.dispatch({ type: 'set-race-lighting', lighting: 'night' })
+    }
+    const before = controller.snapshot()
+    controller.dispatch({ type: 'open-garage', returnTo })
+    controller.dispatch(trial)
+    expect(controller.snapshot().mode).toBe('race')
+    expect(raceSession.snapshot().setup).toMatchObject({ car: 'red', mode: 'normal', skinTrial: trial.skin })
+    if (returnTo === 'race-setup') expect(raceSession.snapshot().setup?.lighting).toBe('night')
+    controller.dispatch({ type: 'pause-race' })
+    controller.dispatch({ type: 'open-garage', returnTo: 'pause' })
+    expect(controller.snapshot().overlay.type).toBe('pause')
+    controller.dispatch({ type: 'restart-race' })
+    expect(raceSession.snapshot().setup?.skinTrial).toBe(trial.skin)
+    const input = { steering: 0, throttle: 1, braking: false }
+    raceSession.advance(3.7, input)
+    raceSession.advance(0.02, input)
+    expect(raceSession.snapshot().result?.practiceOnly).toBe(true)
+    controller.dispatch({ type: 'open-track-share', track: requireFixture(before.currentTrack) })
+    controller.dispatch({ type: 'start-race' })
+    controller.dispatch({ type: 'race-again' })
+    controller.dispatch({ type: 'swap-car-and-retry', car: 'blue' })
+    controller.dispatch({ type: 'open-garage', returnTo: 'results' })
+    expect(controller.snapshot().overlay.type).toBe('results')
+    expect(controller.snapshot().newTimeMedal).toBeNull()
+    expect(scoreStore.record).not.toHaveBeenCalled()
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    expect(saveLastRace).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'go-home' })
+    expect(controller.snapshot().preferences).toBe(before.preferences)
+    expect(controller.snapshot().currentTrack).toBe(before.currentTrack)
+    controller.dispatch({ type: 'start-race' })
+    expect(raceSession.snapshot().setup?.skinTrial).toBeUndefined()
+    expect(saveLastRace).toHaveBeenCalledOnce()
+  })
 })

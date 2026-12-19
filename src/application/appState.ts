@@ -1,3 +1,4 @@
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { PlayerIdentity } from './multiplayer/playerIdentity'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
 import type { CareerRunStatus } from '@/application/progression/driverRaceTransport'
@@ -201,6 +202,7 @@ export type AppCommand =
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
+  | { readonly type: 'test-drive-skin'; readonly car: CarId; readonly skin: VehicleSkinId }
   | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator' }
   | { readonly type: 'start-ranked-race' }
   | { readonly type: 'submit-ranked-race' }

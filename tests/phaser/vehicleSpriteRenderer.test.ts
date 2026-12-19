@@ -3,7 +3,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { CAR_IDS, type CarId } from '@/domain/model'
-import { REPLAY_GHOST_ALPHA, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
+import { studioSkinId } from '@/domain/progression/vehicleSkinId'
+import { racePlayerSkin, REPLAY_GHOST_ALPHA, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
@@ -70,6 +71,16 @@ function fakeScene() {
   }
   return { scene, images, addFrame, shaders }
 }
+
+it('uses matching trial art for this race only and preserves the equipped body on return', () => {
+  const ownership = Object.freeze({ vintageSkin: 'equipped' as const })
+  const trial = studioSkinId('yellow:test', 'a'.repeat(64))
+  expect(racePlayerSkin('yellow', ownership, trial)).toBe(trial)
+  expect(racePlayerSkin('green', undefined, 'green:monster-truck')).toBe('green:monster-truck')
+  expect(racePlayerSkin('yellow', ownership, 'green:monster-truck')).toBe('yellow:vintage')
+  expect(racePlayerSkin('yellow', ownership)).toBe('yellow:vintage')
+  expect(racePlayerSkin('green', undefined)).toBeUndefined()
+})
 
 describe('generated vehicle sprite renderer', () => {
   it('registers four textures once, preserves world scale and orders cars below their overlay and above their shadow', () => {
@@ -227,6 +238,7 @@ it.each([
     expect(local?.texture.key).toBe(replay?.texture.key)
     expect(local?.texture.key).not.toBe(rival?.texture.key)
     expect(local?.texture.key).not.toBe(peer?.texture.key)
+    expect(renderer.playerSkinId).toBe(id)
     expect(local?.displayWidth).toBe(skin.bounds.width)
     expect(sun.texture).toHaveBeenCalledWith(local?.texture.key, normal)
     expect(effects.drawLegendarySkin.mock.calls.map(call => call.slice(1))).toEqual([[true, id], [true, id], [false, id]])

@@ -255,6 +255,27 @@ describe('RaceSession', () => {
     expect(() => session.start(track, { ...tunedSetup, mode: 'nearby' })).toThrow()
   })
 
+  it('runs a skin trial with rivals but no personal or shareable replay, record or proof', () => {
+    const { store } = createScoreStore()
+    const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
+    const session = new RaceSession({ scoreStore: store, ghostStore, feedback: createFeedback(), random: { next: () => 0.5 }, step: finishFirstVehicle })
+    const trial = { ...setup, car: 'green', skinTrial: 'green:monster-truck' } as const
+    session.start(track, trial)
+    expect(session.snapshot().state?.vehicles).toHaveLength(4)
+    expect(session.ghostAvailability(track, trial)).toEqual({ kind: 'none' })
+    expect(session.ghostTime(track, trial)).toBeNull()
+    session.advance(3.7, noInput)
+    session.advance(0.02, noInput)
+    expect(session.snapshot().result).toMatchObject({ practiceOnly: true, playerTime: 12.5, newRecord: false, highScores: [] })
+    expect(session.proofCaptureResult()).toBeNull()
+    expect(session.creatorGhostChallenge(track, trial, true)).toBeNull()
+    expect(session.creatorGhostChallenge(track, trial)).toBeNull()
+    expect(store.record).not.toHaveBeenCalled()
+    expect(ghostStore.record).not.toHaveBeenCalled()
+    expect(ghostStore.load).not.toHaveBeenCalled()
+    session.destroy()
+  })
+
   it('keeps Boost Practice solo and never loads or saves ranked scores or ghosts, including retry', () => {
     const scoreStore = {
       forTrack: vi.fn(() => [{ car: 'blue' as const, difficulty: 'normal' as const, time: 10, recordedAt: 1 }]),

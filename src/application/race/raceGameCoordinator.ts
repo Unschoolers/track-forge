@@ -17,7 +17,8 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { courseIdentity, timeMedal, promotedTimeMedal } from './raceRecords'
 import { recordCupResult, retryCupRace, cupWeeklyResolver, type CircuitCup } from './circuitCup'
-import { personalRematch, raceSetupFromPreferences, withFreshStartGrid } from './raceSetup'
+import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
+import { personalRematch, raceSetupFromPreferences, skinTrialAvailable, withFreshStartGrid } from './raceSetup'
 
 interface RaceGameDependencies {
   readonly raceSession: RaceSessionPort
@@ -30,7 +31,7 @@ interface RaceGameDependencies {
   readonly trackStore: Pick<TrackStore, 'find'>
   readonly geometry: TrackGeometryService
   readonly ranked: Pick<RankedGameCoordinator, 'cancel' | 'observe'>
-  readonly cloud: Pick<CloudGameCoordinator, 'recordQuestActivity'>
+  readonly cloud: Pick<CloudGameCoordinator, 'recordQuestActivity' | 'hasCupPractice'>
   readonly cupFlow: () => Pick<CupFlow, 'persistCup'>
   readonly nearbyActive: () => boolean
   readonly recordNearbyQuestWin: () => boolean
@@ -133,9 +134,27 @@ export class RaceGameCoordinator {
     } else this.startSavedRace(saved)
   }
 
+  private startSkinTrial(command: Extract<AppCommand, { type: 'test-drive-skin' }>): void {
+    const state = this.state
+    if (!skinTrialAvailable(state) || this.dependencies.nearbyActive() ||
+        !this.dependencies.cloud.hasCupPractice() || !matchesVehicleSkin(command.skin, command.car)) return
+    const track = state.currentTrack
+    const path = track && this.dependencies.geometry.get(track).path
+    if (!track || !path || !validateTrack(track, path.totalLength, path).ready) {
+      this.dependencies.update({ ...state, notice: 'Choose a race-ready track in Race Setup before starting a test drive.' })
+      return
+    }
+    this.dependencies.ranked.cancel()
+    this.dependencies.raceSession.start(track, this.soloSetup(track, undefined, command))
+    this.dependencies.update({ ...this.state, mode: 'race', paused: false, overlay: { type: 'none' }, newTimeMedal: null, notice: null })
+  }
+
   dispatchRaceStart(command: AppCommand): boolean {
     const locked = friendChallengeSetup(this.state.currentTrack)
     switch (command.type) {
+      case 'test-drive-skin':
+        this.startSkinTrial(command)
+        break
       case 'start-race':
         // A Nearby lobby must never launch a solo race, even via stale UI commands.
         if (this.state.overlay.type === 'nearby' ||
@@ -219,12 +238,16 @@ export class RaceGameCoordinator {
   }
 
   dispatchRaceRestart(command: AppCommand): boolean {
-    switch (command.type) {
-      case 'restart-race':
-  if (this.state.mode === 'race' && this.state.overlay.type !== 'garage' && !this.dependencies.nearbyActive()) {
+    if (command.type !== 'restart-race') return false
+    if (this.state.mode !== 'race' || this.state.overlay.type === 'garage' || this.dependencies.nearbyActive()) return true
+    const session = this.dependencies.raceSession
+    if (session.snapshot()?.setup?.skinTrial && !this.dependencies.cloud.hasCupPractice()) {
+      this.dependencies.update({ ...this.state, notice: 'Test drive access has expired.' })
+      return true
+    }
     const cup = this.state.cup ? retryCupRace(this.state.cup) : null
     const savedCup = cup ? this.dependencies.cupFlow().persistCup(cup) : null
-    this.dependencies.raceSession.restart()
+    session.restart()
     this.dependencies.update({
       ...this.state,
       paused: false,
@@ -233,11 +256,6 @@ export class RaceGameCoordinator {
       overlay: { type: 'none' },
       notice: savedCup?.notice ?? null,
     })
-  }
-  break
-      default:
-        return false
-    }
     return true
   }
 
@@ -271,13 +289,13 @@ export class RaceGameCoordinator {
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup || setup.cupPractice) return
+    if (!track || !setup || setup.cupPractice || setup.skinTrial) return
     this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), ...(track.inboxChallengeOrigin ? { challenge: track.inboxChallengeOrigin } : {}), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 
   resolveLastRace(): { race: LastRace; track: Track } | null {
     const race = this.dependencies.lastRaceStore?.load()
-    if (!race) return null
+    if (!race || race.setup.skinTrial) return null
     const track = this.dependencies.trackStore.find(race.trackId) ?? OFFICIAL_COURSES.find((entry) => entry.track.id === race.trackId)?.track
     if (!track || courseIdentity(track) !== race.course) return null
     const { path } = this.dependencies.geometry.get(track)
@@ -287,11 +305,13 @@ export class RaceGameCoordinator {
     return { race, track }
   }
 
-  private soloSetup(track: Track, ghostOpponent?: RaceSetup['ghostOpponent']): RaceSetup {
-    const { overlay, preferences, raceLighting, raceWeather } = this.state
-    const preparing = overlay.type === 'race-setup'
+  private soloSetup(track: Track, ghostOpponent?: RaceSetup['ghostOpponent'], trial?: Extract<AppCommand, { type: 'test-drive-skin' }>): RaceSetup {
+    const { overlay, preferences: saved, raceLighting, raceWeather } = this.state
+    const preparing = overlay.type === 'race-setup' || (trial && overlay.type === 'garage' && overlay.returnTo === 'race-setup')
+    const preferences = trial ? { ...saved, car: trial.car, raceMode: 'normal' as const } : saved
     const setup = raceSetupFromPreferences(track, preferences, preparing ? raceLighting ?? track.lighting : track.lighting,
       Math.random, preparing ? raceWeather : DEFAULT_WEATHER)
+    if (trial) return { ...setup, skinTrial: trial.skin }
     if (setup.mode === 'ghost' && ghostOpponent && !track.inboxChallengeOrigin) return { ...setup, ghostOpponent }
     return setup
   }
