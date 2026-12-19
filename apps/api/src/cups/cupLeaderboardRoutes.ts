@@ -10,7 +10,7 @@ import { matchesRemoteCupGhostRevisions } from '../../../../src/domain/race/cupP
 import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../../src/domain/race/weeklyCupGhost.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import type { SqlQuerySpec } from '@azure/cosmos'
-import { gameUser } from '../auth/auth.js'
+import { gameUser, registeredGameUser } from '../auth/auth.js'
 import { admitConfiguredCupResult, cupConfigurationResolver, requireLegacyCupPublication, resolveCupConfiguration } from './weeklyCupResolution.js'
 import { getConfig } from '../infrastructure/config.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
@@ -430,7 +430,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(HTTP_STATUS.serviceUnavailable, { error: 'Cloud service temporarily unavailable.' }, origin)
     if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const config = getConfig()
-    const userId = await gameUser(request, config.googleClientId)
+    const userId = await (request.method === 'GET' ? gameUser : registeredGameUser)(request, config.googleClientId)
     const now = Date.now()
     const category = await readCupCategory(config, request.query, now)
     if (category.week !== undefined && usesCupPartition(category.week))
@@ -446,3 +446,4 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
 registerHttp('trackForgeCupLeaderboard', {
   methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/cup-leaderboard', handler: cupLeaderboardHandler,
 })
+

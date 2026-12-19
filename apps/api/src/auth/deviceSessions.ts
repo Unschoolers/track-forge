@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -64,7 +65,7 @@ function parse(token: unknown, type: 'a' | 'r'): { id: string; secret: string } 
   return { id, secret: value }
 }
 function valid(row: (DeviceSession & { _etag: string }) | null, id: string, now: number) {
-  if (!row || row.id !== id || row.kind !== 'device-session' || !row._etag || !/^[0-9]{1,128}$/.test(row.userId) ||
+  if (!row || row.id !== id || row.kind !== 'device-session' || !row._etag || !isPlayerId(row.userId) ||
       !Number.isSafeInteger(row.expiresAt) || row.expiresAt <= now) return unauthorized()
   return row
 }

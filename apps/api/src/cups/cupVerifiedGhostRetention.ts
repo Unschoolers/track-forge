@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -40,7 +41,7 @@ async function prunePage(config: ApiConfig, week: number): Promise<void> {
     parameters: [{ name: '@kind', value: 'official-cup-round-ghost' }, { name: '@week', value: week }],
   }, { maxItemCount: PAGE }).fetchAll())
   for (const row of result.resources) {
-    if (!isDigest(row.id) || !/^[0-9]{1,128}$/.test(row.userId) || row.week !== week || !row._etag)
+    if (!isDigest(row.id) || !isPlayerId(row.userId) || row.week !== week || !row._etag)
       throw new Error('Invalid verified ghost retention reference.')
     try { await withCosmosRetry(() => players.item(row.id, row.userId).delete({ accessCondition: { type: 'IfMatch', condition: row._etag } })) }
     catch (error) { if (!isNotFoundError(error) && !isPreconditionFailedError(error)) throw error }

@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { randomUUID } from 'node:crypto'
 import { cupRoundRaceSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../src/domain/race/cupRoundSettings.js'
 import { isLightingMode } from '../../../../src/domain/race/ghostRaceConditions.js'
@@ -58,7 +59,7 @@ export function createCupAttempt(source: AttemptSource): CupAttempt {
   if (configuration?.source !== 'published' ||
       cupSnapshotRevision(configuration.snapshot) !== configuration.revision ||
       courses.length !== configuration.snapshot.trackIds.length ||
-      !/^[0-9]{1,128}$/.test(userId) || !Number.isSafeInteger(now) || !isDigest(physicsVersion))
+      !isPlayerId(userId) || !Number.isSafeInteger(now) || !isDigest(physicsVersion))
     throw new Error('Invalid Cup attempt source.')
   const { snapshot, revision } = configuration
   const window = configuration.effectiveWindow ?? snapshot

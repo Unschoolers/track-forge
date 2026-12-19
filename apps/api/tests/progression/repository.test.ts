@@ -530,3 +530,25 @@ it('retains gifted card metadata through later inventory updates without creatin
   expect(stored?.racerCards).toBeUndefined()
   expect(stored?.weeklyCupXp).toBeUndefined()
 })
+
+it('keeps guest quest progress while deferring seasonal avatars until the same ID is registered', async () => {
+  const guest = `guest_${'a'.repeat(32)}`
+  const identity = { id: 'guest-identity', userId: guest, kind: 'guest', state: 'active', lastActiveAt: now, _etag: 'identity' }
+  fake.receipts.set(`${guest}:guest-identity`, identity)
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', JSON.stringify([season]))
+  await initializeProgress(config, guest, now)
+  await commitVerifiedActivity(config, guest, now, verifiedWin('guest-win'))
+  const guestProgress = await readProgress(config, guest)
+  expect(guestProgress?.ledger.daily.counts.win).toBe(1)
+  expect(guestProgress?.seasonalProgress).toBeUndefined()
+  expect(guestProgress?.ownedOutfits).toEqual([])
+  await expect(commitVerifiedOutfit(config, guest, season.outfitId)).rejects.toMatchObject({ status: 403 })
+  fake.receipts.set(`${guest}:guest-identity`, { ...identity, kind: 'registered' })
+  await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-1'))
+  await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-2'))
+  expect(await readProgress(config, guest)).toMatchObject({
+    seasonalProgress: [expect.objectContaining({ count: 2, completed: true })],
+    ownedOutfits: [season.outfitId],
+  })
+})

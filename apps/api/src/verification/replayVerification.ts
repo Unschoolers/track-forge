@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { ReplayProofRejected } from './replayErrors.js'
@@ -37,7 +38,7 @@ export async function createRaceProofSession(userId: string, trackId: string, re
     issuedAt: now, expiresAt: now + 15 * 60_000, setup: Object.freeze(setup) })
 }
 
-const validUserId = (id: string) => /^[0-9]{1,128}$/.test(id)
+const validUserId = isPlayerId
 function validSessionWindow(session: RaceProofSession, now: number): boolean {
   return Number.isSafeInteger(now) && Number.isSafeInteger(session.issuedAt) && session.issuedAt >= 0 &&
     Number.isSafeInteger(session.expiresAt) && session.expiresAt === session.issuedAt + 15 * 60_000 &&

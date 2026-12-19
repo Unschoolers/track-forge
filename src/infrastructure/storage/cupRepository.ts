@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../domain/progression/playerIdentity'
 import { decodeWeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { decodeWeeklyLeaderGhost, decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
@@ -37,7 +38,7 @@ function validStoredSoloCup(cup: CircuitCup): boolean {
 }
 
 function validOwner(value: unknown): boolean {
-  return typeof value === 'string' && /^[0-9]{1,128}$/.test(value)
+  return isPlayerId(value)
 }
 function validOptionalOwner(value: unknown): boolean {
   return value === undefined || validOwner(value)

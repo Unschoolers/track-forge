@@ -24,6 +24,8 @@ import { HttpError } from "../http/http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "../infrastructure/cosmosErrors.js";
 import { createProgress, decodeLiveEventProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import { advanceSeasonal, readSeasonalCatalog } from "./seasonal.js";
+import { resolveAccountKind } from '../auth/identityStore.js';
+import { requireRegisteredReward } from './rewardEligibility.js';
 import { eligibleChallengeAnnouncements } from '../admin/adminInboxStore.js';
 import { advanceLiveEventProgress, claimLiveEvent, liveEventStatus } from './liveChallengeProgress.js';
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js';
@@ -387,7 +389,8 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     requireCurrentActivity(activity, now);
     await preserveExpiredQuestRewards(config, current, now);
     const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
-    const seasonal = advanceSeasonal(quest, catalog, activity.occurredAt, activity.event);
+    const seasonal = catalog.length && await resolveAccountKind(config, userId) === 'registered'
+      ? advanceSeasonal(quest, catalog, activity.occurredAt, activity.event) : quest;
     const liveEvents = activity.event.kind === 'race' ? await eligibleChallengeAnnouncements(config, userId, now) : [];
     const next = advanceLiveEventProgress(seasonal, liveEvents, activity, now);
     const document = nextDocument(current, next);
@@ -411,7 +414,8 @@ export async function claimLiveEventReward(config: ApiConfig, userId: string, ev
 }
 
 /** Future verified event/purchase integration; never directly callable by HTTP clients. */
-export function commitVerifiedOutfit(config: ApiConfig, userId: string, outfitId: string) {
+export async function commitVerifiedOutfit(config: ApiConfig, userId: string, outfitId: string) {
+  await requireRegisteredReward(config, userId);
   return changeProgress(config, userId, current => grantVerifiedOutfit(current, outfitId));
 }
 
@@ -483,6 +487,7 @@ async function ensureReward(config: ApiConfig, userId: string, spec: RewardSpec,
   return saved;
 }
 export async function recordWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number, completedAt?: number): Promise<void> {
+  await requireRegisteredReward(config, userId);
   const definition = weeklyCup(week);
   if (completedAt !== undefined && (!Number.isSafeInteger(completedAt) || completedAt < definition.startsAt || completedAt >= definition.endsAt || completedAt > now)) throw new Error('Invalid weekly completion time.');
   await ensureReward(config, userId, { source: 'weekly-cup', week, outfitId: definition.reward, ...(completedAt === undefined ? {} : { completedAt }) }, now);
@@ -513,6 +518,7 @@ async function readOutfitReceipt(config: ApiConfig, row: RewardEntitlement): Pro
   } catch (error) { if (isNotFoundError(error)) return null; throw error; }
 }
 async function deliverOutfit(config: ApiConfig, row: RewardEntitlement, now: number): Promise<number> {
+  await requireRegisteredReward(config, row.userId);
   if (row.spec.source !== 'weekly-cup' || !isCollectibleOutfit(row.spec.outfitId)) throw new Error('Invalid outfit entitlement.');
   const outfitId = row.spec.outfitId;
   for (let attempt = 0; attempt < 5; attempt++) {

@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -22,7 +23,7 @@ interface ArtifactRef {
 }
 
 function validReference(row: ArtifactRef, week: number): boolean {
-  return isDigest(row.id) && /^[0-9]{1,128}$/.test(row.userId) && row.week === week &&
+  return isDigest(row.id) && isPlayerId(row.userId) && row.week === week &&
     !!row._etag && (row.kind === GHOST || row.kind === PROOF)
 }
 

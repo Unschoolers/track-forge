@@ -9,6 +9,7 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { readProgress } from './repository.js'
+import { requireRegisteredReward } from './rewardEligibility.js'
 import { giftId, normalizeGiftMessage, requireGiftKind, type GiftReceipt } from './giftReceipt.js'
 
 const MAX_ATTEMPTS = 5
@@ -100,6 +101,8 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
   async function issue(config: ApiConfig, userId: string, raw: unknown, now: number, ownerMessage?: string): Promise<Receipt> {
     const message = normalizeGiftMessage(ownerMessage)
     const request = adapter.decode(raw)
+    if (adapter.kind === 'outfit-gift' || adapter.kind === 'vehicle-gift')
+      await requireRegisteredReward(config, userId)
     await requireAccountNotDeleting(config, userId)
     const existing = await read(config, userId, request.key)
     if (existing) return checkRequest(existing, request, message)
@@ -117,6 +120,8 @@ export function giftTransactionStore<Request extends GiftRequest, Receipt extend
   }
 
   async function claim(config: ApiConfig, userId: string, key: string, now: number): Promise<Receipt> {
+    if (adapter.kind === 'outfit-gift' || adapter.kind === 'vehicle-gift')
+      await requireRegisteredReward(config, userId)
     await requireAccountNotDeleting(config, userId)
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const current = await requirePlayer(config, userId)

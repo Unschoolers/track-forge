@@ -1,3 +1,4 @@
+import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -72,7 +73,7 @@ export async function activePlayerActivity(config: ApiConfig, now: number): Prom
   const secondsParam = { name: '@seconds', value: Math.floor(cutoff / 1000) }
   const lastActivity = new Map<string, number>()
   const include = (userId: unknown, timestamp: unknown) => {
-    if (typeof userId !== 'string' || !/^[0-9]{1,128}$/.test(userId) || typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp)) return
+    if (!isPlayerId(userId) || typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp)) return
     lastActivity.set(userId, Math.max(lastActivity.get(userId) ?? 0, timestamp))
   }
   await Promise.all([

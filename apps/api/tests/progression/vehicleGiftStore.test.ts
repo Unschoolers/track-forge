@@ -1,3 +1,4 @@
+import { resolveAccountKind } from '../../src/auth/identityStore.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID } from '../../../../src/domain/progression/vehicleSkins.js'
 import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -12,6 +13,7 @@ import { writePlayerOwnerBatch } from '../../src/infrastructure/playerOwnerBatch
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
+vi.mock('../../src/auth/identityStore.js', () => ({ resolveAccountKind: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/infrastructure/playerOwnerBatch.js', () => ({ writePlayerOwnerBatch: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
@@ -29,6 +31,7 @@ const read = vi.fn()
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(resolveAccountKind).mockResolvedValue('registered')
   vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }) } as unknown as ReturnType<typeof cosmosContainer>)
   vi.mocked(readProgress).mockResolvedValue(player)
   vi.mocked(requireVehicleGiftRelease).mockResolvedValue(revision)
@@ -200,4 +203,14 @@ it('resolves claim and revoke races without a second grant or revocation', async
   vi.mocked(writePlayerOwnerBatch).mockResolvedValueOnce(false)
   await expect(revokeVehicleGift(config, userId, request.key, now + 2)).rejects.toMatchObject({ status: 409 })
   expect(writePlayerOwnerBatch).toHaveBeenCalledTimes(2)
+})
+
+it('rejects guest issue and claim before any gift writes, but allows an upgraded owner', async () => {
+  const guestId = 'guest_' + 'a'.repeat(32)
+  vi.mocked(resolveAccountKind).mockResolvedValue('guest')
+  await expect(issueVehicleGift(config, guestId, request, now)).rejects.toMatchObject({ status: 403 })
+  await expect(claimVehicleGift(config, guestId, request.key, now + 1)).rejects.toMatchObject({ status: 403 })
+  expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
+  vi.mocked(resolveAccountKind).mockResolvedValue('registered')
+  await expect(issueVehicleGift(config, guestId, request, now)).resolves.toMatchObject({ status: 'issued' })
 })

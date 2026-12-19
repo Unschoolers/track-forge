@@ -1,3 +1,4 @@
+import { resolveAccountKind } from '../../src/auth/identityStore.js'
 import { resolveCupConfiguration } from '../../src/cups/weeklyCupResolution.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
@@ -21,6 +22,7 @@ import { cupOwnerRewardFence } from '../../src/cups/cupOwnerInventory.js'
 import { CupFinalizingError } from '../../src/cups/cupEffectiveSchedule.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('../../src/auth/identityStore.js', () => ({ resolveAccountKind: vi.fn(async () => 'registered') }))
 vi.mock('../../src/cups/cupLifecycleStore.js', () => ({ readCupLifecycle: vi.fn() }))
 vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn(async () => undefined), lockCupForResult: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -500,4 +502,10 @@ it('settles only the pinned Studio skin revision at or above its configured podi
   }
   expect(grants.has(`100:${skinId}`)).toBe(true)
   expect(grants.has(`200:${skinId}`)).toBe(false)
+})
+
+it('denies guest settlement without mutating awards', async () => {
+  vi.mocked(resolveAccountKind).mockResolvedValueOnce('guest')
+  await expect(settlePodium(config, 'first', week, 'normal', close)).rejects.toMatchObject({ status: 403 })
+  expect(awards.size).toBe(0)
 })

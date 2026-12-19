@@ -47,7 +47,7 @@ function ownerAdmissionSession(config: ApiConfig, userId: string) {
   return observePartitionSession(cosmosContainer(config, 'players'), 'userId', userId, deletionJobId)
 }
 
-async function progressDeletionFence(config: ApiConfig, userId: string, now: number, sessionToken: string): Promise<OperationInput | undefined> {
+export async function progressDeletionFence(config: ApiConfig, userId: string, now: number, sessionToken: string): Promise<OperationInput | undefined> {
   try {
     const item = cosmosContainer(config, 'players').item('progress', userId)
     const { resource } = await withCosmosRetry(() => item.read<{ id: string; userId: string; _etag?: string }>({ sessionToken }))

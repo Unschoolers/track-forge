@@ -1,3 +1,4 @@
+import { resolveAccountKind } from '../../src/auth/identityStore.js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { createProgress, publicProgress, equipOutfit, equipProfileAvatar } from '../../src/progression/progress.js'
@@ -10,6 +11,7 @@ import { writePlayerOwnerBatch } from '../../src/infrastructure/playerOwnerBatch
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 
+vi.mock('../../src/auth/identityStore.js', () => ({ resolveAccountKind: vi.fn() }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/infrastructure/playerOwnerBatch.js', () => ({ writePlayerOwnerBatch: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn() }))
@@ -29,6 +31,7 @@ const read = vi.fn()
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(resolveAccountKind).mockResolvedValue('registered')
   vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }) } as unknown as ReturnType<typeof cosmosContainer>)
   vi.mocked(readProgress).mockResolvedValue(player)
   vi.mocked(requireOutfitGiftRelease).mockResolvedValue(evidence)
@@ -91,4 +94,14 @@ it('accepts an independently released seasonal avatar without inventing a season
   await expect(issueOutfitGift(config, userId, command, now)).resolves.toMatchObject({ rewardKind: 'avatar', reward: avatar })
   read.mockResolvedValue({ resource: { ...createOutfitGift(userId, command, release, now), _etag: 'avatar-etag' } })
   await expect(claimOutfitGift(config, userId, key, now + 1)).resolves.toMatchObject({ status: 'claimed', reward: avatar })
+})
+
+it('rejects guest issue and claim before any gift writes, but allows an upgraded owner', async () => {
+  const guestId = 'guest_' + 'a'.repeat(32)
+  vi.mocked(resolveAccountKind).mockResolvedValue('guest')
+  await expect(issueOutfitGift(config, guestId, request, now)).rejects.toMatchObject({ status: 403 })
+  await expect(claimOutfitGift(config, guestId, key, now + 1)).rejects.toMatchObject({ status: 403 })
+  expect(writePlayerOwnerBatch).not.toHaveBeenCalled()
+  vi.mocked(resolveAccountKind).mockResolvedValue('registered')
+  await expect(issueOutfitGift(config, guestId, request, now)).resolves.toMatchObject({ status: 'issued' })
 })
