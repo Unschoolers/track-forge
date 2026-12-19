@@ -1,6 +1,6 @@
 /** An unwired policy. The repository adapter must atomically claim the identity
  * and create a coordinated deletion job; never call the purge directly here. */
-export const GUEST_INACTIVITY_MS = 30 * 24 * 60 * 60 * 1000
+export const GUEST_INACTIVITY_MS = 2_592_000_000
 export const GUEST_CLEANUP_BATCH_SIZE = 50
 
 export type GuestCleanupCandidate = {
