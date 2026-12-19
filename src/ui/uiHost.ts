@@ -692,7 +692,7 @@ export class DomUiHost implements UiHost {
       onClaimEvent: eventId => this.controller.dispatch({ type: 'claim-live-event', eventId }) }) : undefined
   }
   private renderAccountWelcomeOverlay(close: () => void): HTMLElement | undefined {
-    return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close, this.runtime.enableDeviceSync) : undefined
+    return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close, this.runtime.enableDeviceSync, this.runtime.careerAccountReady) : undefined
   }
   private renderAppExitOverlay(close: () => void): HTMLElement | undefined {
     return createAppExitModal(close, this.runtime.exitApp)
@@ -921,6 +921,7 @@ export class DomUiHost implements UiHost {
       registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
       disableDeviceSync: this.runtime.disableDeviceSync,
       enableDeviceSync: this.runtime.enableDeviceSync,
+      careerAccountReady: this.runtime.careerAccountReady,
     })
   }
   private renderPauseOverlay(state: AppSnapshot): HTMLElement | undefined {

@@ -1,3 +1,4 @@
+import { readCareerFinishRejection } from './careerFinishRecovery'
 import { readVehicleSkinCatalog } from './cloudVehicleSkins'
 import type { GiftHistoryPage } from '@/domain/progression/giftWire'
 import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
@@ -573,7 +574,7 @@ export class CloudProgressClient implements CloudProgressPort {
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}` }
       const result = await this.transport.send(path, { ...init, headers },
-        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'initialize' ? async response => {
+        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'driver-finish' ? readCareerFinishRejection : path === 'initialize' ? async response => {
           if (response.status !== 403) return undefined
           // Only this documented authorization error has a specialized message.
           const failure: unknown = await response.json().catch(() => undefined)

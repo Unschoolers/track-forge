@@ -123,6 +123,7 @@ interface CloudPanelOptions {
   subscribeSync?: ((listener: () => void) => () => void) | undefined
   registerCleanup?: ((cleanup: () => void) => void) | undefined
   enableDeviceSync?: ((owner: string) => void) | undefined
+  careerAccountReady?: (() => void) | undefined
 }
 
 interface CloudPanelState {
@@ -157,7 +158,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   }
   const { syncInfo, subscribeSync, registerCleanup } = options
   const render = () => renderCloudPanel(context)
-  const run = createCloudOperationRunner(client, state, render)
+  const run = createCloudOperationRunner(client, state, render, options.careerAccountReady)
   const context: CloudPanelContext = {
     root, client, syncDevice, options, state, render,
     action(parent, label, id, operation, preserveError = false) {
@@ -177,7 +178,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   return root
 }
 
-function createCloudOperationRunner(client: CloudProgressPort, state: CloudPanelState, render: () => void) {
+function createCloudOperationRunner(client: CloudProgressPort, state: CloudPanelState, render: () => void, careerAccountReady?: () => void) {
   return (operation: () => Promise<void>, preserveError = false): void => {
     if (state.busy) return
     state.menuOpen = false
@@ -188,6 +189,7 @@ function createCloudOperationRunner(client: CloudProgressPort, state: CloudPanel
       state.account = client.snapshot()
       state.error = cause instanceof Error ? cause.message : 'Cloud progression unavailable.'
     }).finally(() => {
+      if (client.snapshot()) careerAccountReady?.()
       state.busy = false
       render()
     })
