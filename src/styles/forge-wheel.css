@@ -217,4 +217,5 @@
   .forge-wheel-view { grid-template-columns: 42% 58%; grid-template-rows: auto; }
   .forge-wheel { width: min(97%, 96cqh); }
   .forge-odds > div { font-size: clamp(.65rem, 1.95cqw, .82rem); }
+  .forge-odds strong { font-size: clamp(.9rem, 3.6cqw, 1.4rem); }
 }
