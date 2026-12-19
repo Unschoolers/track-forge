@@ -27,7 +27,7 @@ describe('player identity', () => {
   })
   it('derives kind from durable state and rejects missing, malformed and non-active rows', async () => {
     storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
-      .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', _etag: 'e2' } })
+      .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e2' } })
       .mockResolvedValueOnce({ resource: undefined })
       .mockResolvedValueOnce({ resource: { ...row, state: 'purging', _etag: 'e3' } })
       .mockResolvedValueOnce({ resource: { ...row, _etag: '' } })
@@ -56,7 +56,7 @@ describe('verified Google owner lookup', () => {
   })
   it('resolves a complete binding only when its durable identity is registered', async () => {
     storage.read.mockResolvedValueOnce({ resource: { id: 'google-identity', userId: '123', playerId: userId, state: 'bound' } })
-      .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', _etag: 'e1' } })
+      .mockResolvedValueOnce({ resource: { ...row, kind: 'registered', linkSubject: '123', _etag: 'e1' } })
     await expect(resolveGooglePlayerId(config, '123')).resolves.toBe(userId)
   })
   it('rejects incomplete bindings and unregistered targets', async () => {
