@@ -27,6 +27,18 @@ it('uses a dedicated bearer without sending ambient cookies, then imports the ex
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ legacy: ledger }) }))
 })
 
+it.each(['guest', 'registered'] as const)('uses the server owner and %s account kind independently of credential subject', async accountKind => {
+  const owner = `guest_${'a'.repeat(32)}`
+  const credential = `header.${btoa(JSON.stringify({ sub: 'another-provider-subject', exp: 4102444800 }))}.signature`
+  const auth = { requestCredential: vi.fn(async () => credential), clearCredentialState: vi.fn(async () => undefined) }
+  const remembered = rememberedAccount()
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: owner, accountKind, progress: null }))
+  const client = new CloudProgressClient('https://game.example/api', auth, transport, { remembered })
+  await expect(client.signIn()).resolves.toMatchObject({ userId: owner, accountKind })
+  expect(remembered.read()).toBe(owner)
+  expect(transport).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: { Authorization: `Bearer ${credential}` } }))
+})
+
 it('does not silently fall back to local writes if the server fails', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)

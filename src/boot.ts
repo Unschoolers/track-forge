@@ -141,7 +141,7 @@ try {
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
   const syncCloud = game.hasStartupCloudSync()
   if (syncCloud) {
-    report(45, 'Connecting Google account')
+    report(45, 'Connecting account')
     const outcome = await runStartupCloudSync(game.syncStartupCloud, (fraction, phase) => report(45 + fraction * 30, phase))
     if (outcome !== 'complete') report(75, 'Account connection deferred')
   }

@@ -1,5 +1,7 @@
 # Cloud progression preview
 
+See [authentication and stable player identity](authentication-foundation.md) for the current provider boundary and future OTP roadmap. The preview notes below describe historical rollout phases.
+
 See [cloud track storage](cloud-track-storage.md) for the separate disabled Phase 5a backup preview and future record identity contract.
 
 The standalone Azure Functions API is in `apps/api`. No Calcul8 changes or runtime dependency. Track Forge remains offline-first and keeps the existing version 3 quest ledger unchanged. This branch does not migrate automatically, replace the garage or enable paid outfits.

@@ -19,7 +19,7 @@ it('defers slow work, aborts its signal and ignores late progress', async () => 
   let release!: () => void
   let aborted = false
   const result = runStartupCloudSync(async (signal, update) => {
-    update(.1, 'Connecting Google account')
+    update(.1, 'Connecting account')
     await new Promise<void>(resolve => { release = resolve })
     aborted = signal.aborted
     update(1, 'Late progress')
@@ -29,7 +29,7 @@ it('defers slow work, aborts its signal and ignores late progress', async () => 
   release()
   await Promise.resolve()
   expect(aborted).toBe(true)
-  expect(report.mock.calls).toEqual([[.1, 'Connecting Google account']])
+  expect(report.mock.calls).toEqual([[.1, 'Connecting account']])
 })
 
 it('continues boot when cloud synchronization fails', async () => {
