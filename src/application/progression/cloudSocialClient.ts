@@ -83,11 +83,12 @@ export class CloudSocialClient {
     await this.trackChallengeMutation('inbox/challenges', { recipient, content, policyVersion }, signal)
   }
 
-  async replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
+  async replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal, operation?: { readonly operationId: string; readonly policyVersion: string }): Promise<void> {
     if (!inboxId(id)) throw new Error('Invalid challenge.')
     validatePublicTrackContent(content)
     await this.trackChallengeMutation(`inbox/challenges/${encodeURIComponent(id)}`,
-      { action: 'reply', content, policyVersion: COMMUNITY_POLICY_VERSION, ...(reaction === undefined ? {} : { reaction }) }, signal)
+      { action: 'reply', content, policyVersion: operation?.policyVersion ?? COMMUNITY_POLICY_VERSION, ...(reaction === undefined ? {} : { reaction }),
+        ...(operation ? { operationId: operation.operationId } : {}) }, signal)
   }
 
   async downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> {

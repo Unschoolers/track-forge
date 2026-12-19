@@ -425,8 +425,8 @@ export class CloudProgressClient implements CloudProgressPort {
   sendTrackChallenge(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void> {
     return this.social.sendTrackChallenge(recipient, content, policyVersion, signal)
   }
-  replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
-    return this.social.replyTrackChallenge(id, content, reaction, signal)
+  replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal, operation?: { readonly operationId: string; readonly policyVersion: string }): Promise<void> {
+    return this.social.replyTrackChallenge(id, content, reaction, signal, operation)
   }
   downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> { return this.social.downloadTrackChallenge(id, revision, signal) }
   blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> { return this.social.blockChallengeSender(id, signal) }
