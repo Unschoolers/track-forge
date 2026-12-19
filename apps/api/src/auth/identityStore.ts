@@ -3,6 +3,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
+import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFence.js'
 import { isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 
 export const guestIdentityId = 'guest-identity'
@@ -34,8 +35,8 @@ function validGuestIdentity(row: GuestIdentity, userId: string): boolean {
 export async function readGuestIdentity(config: ApiConfig, userId: string): Promise<StoredGuestIdentity | null> {
   if (!/^guest_[a-f0-9]{32}$/.test(userId)) throw new Error('Invalid guest owner.')
   try {
-    const { resource } = await withCosmosRetry(() => cosmosContainer(config, 'players')
-      .item(guestIdentityId, userId).read<StoredGuestIdentity>())
+    const { resource } = await readCurrentPartitionItem<StoredGuestIdentity>(
+      cosmosContainer(config, 'players'), 'userId', userId, guestIdentityId)
     if (!resource) return null
     if (!validGuestIdentity(resource, userId) || typeof resource._etag !== 'string' || !resource._etag)
       throw new Error('Invalid guest identity record.')
