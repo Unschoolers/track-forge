@@ -1,3 +1,4 @@
+import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { createSecureAccountModal } from '@/ui/modals/secureAccountModal'
 
 /** Owns a single nested prompt without changing the underlying navigation state. */
@@ -12,17 +13,25 @@ export class GuestAccountPrompt {
     for (const child of children) child.inert = true
     const close = () => {
       document.removeEventListener('keydown', onKey, true)
+      detachGlass()
       modal.remove()
       children.forEach((child, index) => { child.inert = inert[index] ?? false })
       this.closeCurrent = undefined
       if (previous?.isConnected) previous.focus()
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close() }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); return }
+      if (event.key !== 'Tab') return
+      const controls = [...modal.querySelectorAll<HTMLButtonElement>('button:not([disabled]):not([hidden])')]
+      const first = controls[0], last = controls.at(-1)
+      if (event.shiftKey && document.activeElement === first && last) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus() }
+      event.stopImmediatePropagation()
     }
     const modal = createSecureAccountModal(async () => { await link(); close() }, close)
     this.closeCurrent = close
     root.append(modal)
+    const detachGlass = attachMenuGlass(root, modal)
     document.addEventListener('keydown', onKey, true)
     modal.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
   }
