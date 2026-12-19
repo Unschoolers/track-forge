@@ -38,6 +38,7 @@ describe('player identity', () => {
     await expect(readGuestIdentity(config, userId)).rejects.toThrow('Invalid guest identity record.')
   })
   it('reports stale conditional writes and propagates storage failures', async () => {
+    storage.read.mockResolvedValue({ resource: { ...row, _etag: 'old' } })
     storage.replace.mockRejectedValueOnce({ code: 412 }).mockRejectedValueOnce(new Error('offline'))
     await expect(replaceGuestIdentity(config, row, 'old')).resolves.toBe(false)
     await expect(replaceGuestIdentity(config, row, 'old')).rejects.toThrow('offline')
@@ -70,9 +71,16 @@ describe('verified Google owner lookup', () => {
 
 it('fences successful activity against concurrent purge and never revives a purging guest', async () => {
   storage.read.mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
+    .mockResolvedValueOnce({ resource: { ...row, _etag: 'e1' } })
     .mockResolvedValueOnce({ resource: { ...row, state: 'purging', _etag: 'e2' } })
   storage.replace.mockRejectedValueOnce({ code: 412 })
   await expect(touchGuestActivity(config, userId, 456)).rejects.toMatchObject({ status: 401 })
   expect(storage.replace).toHaveBeenCalledTimes(1)
   expect(storage.replace).toHaveBeenCalledWith({ ...row, lastActiveAt: 456 }, { accessCondition: { type: 'IfMatch', condition: 'e1' } })
+})
+
+it('never changes a purging identity back to active even with its current ETag', async () => {
+  storage.read.mockResolvedValue({ resource: { ...row, state: 'purging', _etag: 'e3' } })
+  await expect(replaceGuestIdentity(config, row, 'e3')).rejects.toThrow('Invalid guest identity transition.')
+  expect(storage.replace).not.toHaveBeenCalled()
 })
