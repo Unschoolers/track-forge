@@ -329,7 +329,8 @@ Android stores the guest recovery credential in a dedicated encrypted,
 no-backup AtomicFile using a separate Android Keystore key. A process-wide
 monitor and a file lock serialize create-if-absent across callers and app
 processes; a failed write is rolled back and an existing credential is never
-replaced. This slot is independent of the Google device session. Browser and
+replaced. Explicit forget can clear only an exact matching credential under the
+same lock; failed comparisons leave it untouched. This slot is independent of the Google device session. Browser and
 Windows guest recovery remain unavailable because their existing stores do not
 provide the required atomic secure create operation. Uninstalling the app
 removes the Android credential; it cannot be recovered from Android backup.
