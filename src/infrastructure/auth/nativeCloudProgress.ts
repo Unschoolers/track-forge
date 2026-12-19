@@ -3,6 +3,8 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { DeviceSessionClient, SessionRejected } from '@/application/progression/deviceSession'
+import { prepareGuestRecovery } from '@/application/progression/guestRecoveryCredential'
+import { createNativeGuestRecoveryStorage } from './nativeGuestRecovery'
 import { installedClientHeader } from '@/application/updates/clientBuild'
 
 interface NativeGoogleIdentity {
@@ -60,6 +62,7 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
     write: data => plugin.writeSession({ data }),
     clear: () => plugin.clearSession(),
   }, versionedFetch, undefined, android)
+  const guestStorage = createNativeGuestRecoveryStorage()
   let epoch = 0
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
   async function credential(mode: 'interactive' | 'automatic'): Promise<string> {
@@ -73,8 +76,24 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
         const restored = await sessions.restore(owner)
         current()
         if (restored) return restored
+        if (owner.startsWith('guest_') && guestStorage) {
+          const guest = await prepareGuestRecovery(guestStorage, 'guest')
+          current()
+          if (guest.expectedUserId !== owner) throw new Error('Cloud account changed.')
+          const access = await sessions.acquireGuest(guest.secret, owner)
+          current()
+          return access
+        }
       } catch (error) {
         current()
+        if (error instanceof SessionRejected && owner.startsWith('guest_') && guestStorage) {
+          const guest = await prepareGuestRecovery(guestStorage, 'guest')
+          current()
+          if (guest.expectedUserId !== owner) throw new Error('Cloud account changed.')
+          const access = await sessions.acquireGuest(guest.secret, owner)
+          current()
+          return access
+        }
         if (!(error instanceof SessionRejected) || mode === 'automatic') throw error
         await sessions.signOut()
         current()
@@ -95,6 +114,36 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
     return access
   }
   return new CloudProgressClient(api, {
+    ...(guestStorage ? {
+      async switchGuestCredential() {
+        const generation = epoch
+        const owner = remembered()
+        const result = await plugin.requestCredential({ mode: 'interactive' })
+        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (!result.idToken) throw new Error('Google did not return a credential.')
+        const access = await sessions.exchange(result.idToken)
+        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        return access
+      },
+      async requestGuestCredential() {
+        const generation = ++epoch
+        const guest = await prepareGuestRecovery(guestStorage, null)
+        if (generation !== epoch || remembered()) throw new Error('Sign-in changed.')
+        if (!storage.set(STORAGE_KEYS.rememberedCloudAccount, guest.expectedUserId)) throw new Error('Could not remember this account on the device.')
+        const access = await sessions.acquireGuest(guest.secret, guest.expectedUserId)
+        if (generation !== epoch || remembered() !== guest.expectedUserId) throw new Error('Sign-in changed.')
+        return access
+      },
+      async linkGuestCredential(owner: string, token: string) {
+        const generation = epoch
+        const result = await plugin.requestCredential({ mode: 'interactive' })
+        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        if (!result.idToken) throw new Error('Google did not return a credential.')
+        const access = await sessions.linkGuest(result.idToken, owner, token)
+        if (generation !== epoch || remembered() !== owner) throw new Error('Sign-in changed.')
+        return access
+      },
+    } : {}),
     sessionDiagnostics: () => sessions.diagnostics(),
     requestCredential: () => credential('interactive'),
     requestAutomaticCredential: () => credential('automatic'),

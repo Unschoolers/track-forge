@@ -291,3 +291,31 @@ it('rejects a registered guest-derived identity reverting to guest on refresh', 
   await expect(create().restore(userId)).resolves.toMatch(/^tf1a\./)
   expect(JSON.parse((await storage.read()) ?? '{}')).toMatchObject({ userId, accountKind: 'registered' })
 })
+
+it('acquires a guest session and preserves it when linking conflicts', async () => {
+  const { create, storage, transport } = fixture()
+  const client = create()
+  const owner = `guest_${'1'.repeat(32)}`
+  transport.mockResolvedValueOnce(Response.json({ userId: owner, accountKind: 'guest', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }))
+  expect(await client.acquireGuest('secret', owner)).toBe(access)
+  expect(transport.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ secret: 'secret', expectedUserId: owner }))
+  const previous = await storage.read()
+  transport.mockResolvedValueOnce(new Response(null, { status: 409 }))
+  await expect(client.linkGuest('google-id', owner, access)).rejects.toThrow('already linked')
+  expect(await storage.read()).toBe(previous)
+  expect(new Headers(transport.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${access}`)
+  expect(transport.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ idToken: 'google-id' }))
+  expect(await client.restore(owner)).toBe(access)
+})
+
+it('requires a same-owner registered session when linking succeeds', async () => {
+  const { create, storage, transport } = fixture()
+  const client = create()
+  const owner = `guest_${'1'.repeat(32)}`
+  const session = { userId: owner, accountKind: 'guest', accessToken: access, refreshToken: refresh, accessExpiresAt: 3600000 }
+  transport.mockResolvedValueOnce(Response.json(session))
+  await client.acquireGuest('secret', owner)
+  transport.mockResolvedValueOnce(Response.json({ ...session, accountKind: 'registered' }))
+  expect(await client.linkGuest('google-id', owner, access)).toBe(access)
+  expect(JSON.parse((await storage.read())!).accountKind).toBe('registered')
+})

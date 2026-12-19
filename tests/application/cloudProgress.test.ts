@@ -848,3 +848,16 @@ it('decodes the Cup practice capability, including legacy responses without over
   expect((await account({ featureLab: true })).cupPracticeAllowed).toBe(true)
   expect((await account({ cupPracticeAllowed: false, featureLab: true })).cupPracticeAllowed).toBeUndefined()
 })
+
+it('retains an active guest when link or explicit Google switch is cancelled', async () => {
+  const owner = `guest_${'1'.repeat(32)}`
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: owner, accountKind: 'guest', progress: null }))
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    linkGuestCredential: async () => { throw new Error('conflict') },
+    switchGuestCredential: async () => { throw new Error('cancelled') } }
+  const client = new CloudProgressClient('https://game.example/api', provider, transport)
+  await expect(client.startGuest!()).resolves.toMatchObject({ userId: owner, accountKind: 'guest' })
+  await expect(client.linkGuest!()).rejects.toThrow('conflict')
+  await expect(client.signIn()).rejects.toThrow('cancelled')
+  expect(client.snapshot()).toMatchObject({ userId: owner, accountKind: 'guest' })
+})

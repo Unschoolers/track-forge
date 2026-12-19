@@ -21,6 +21,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.RandomAccessFile
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -38,6 +39,8 @@ class TrackForgeGoogleIdentityPlugin : Plugin() {
     private lateinit var credentialManager: CredentialManager
     companion object {
         private const val TAG = "TrackForgeGoogleIdentity"
+        private const val GUEST_SLOT = "trackforge-guest-recovery-v1"
+        private val guestLock = Any()
     }
 
     override fun load() {
@@ -121,12 +124,12 @@ class TrackForgeGoogleIdentityPlugin : Plugin() {
     // Refresh credentials never enter WebView storage or Android backup. The
     // Keystore key is non-exportable and the encrypted file is atomically replaced.
     private fun sessionFile() = AtomicFile(File(context.noBackupFilesDir, "trackforge-session-v1"))
-    private fun sessionKey(): SecretKey {
+    private fun sessionKey(alias: String = "trackforge-session-v1"): SecretKey {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = keys.getKey("trackforge-session-v1", null)
+        val existing = keys.getKey(alias, null)
         if (existing is SecretKey) return existing
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder("trackforge-session-v1",
+            init(KeyGenParameterSpec.Builder(alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -190,6 +193,71 @@ class TrackForgeGoogleIdentityPlugin : Plugin() {
             call.resolve()
         } catch (error: Exception) {
             call.reject("Could not remove the secure device session.", "session_storage_error")
+        }
+    }
+
+    private fun guestFile() = AtomicFile(File(context.noBackupFilesDir, GUEST_SLOT))
+
+    // File locking serializes all app processes; the monitor also serializes
+    // competing calls in one process, where overlapping file locks throw.
+    private fun <T> withGuestLock(action: () -> T): T = synchronized(guestLock) {
+        RandomAccessFile(File(context.noBackupFilesDir, "$GUEST_SLOT.lock"), "rw").use { lockFile ->
+            lockFile.channel.lock().use { action() }
+        }
+    }
+
+    private fun readGuestBytes(): ByteArray? = try {
+        guestFile().readFully()
+    } catch (error: FileNotFoundException) {
+        val file = guestFile().baseFile
+        if (file.exists() || File(file.path + ".bak").exists()) throw error
+        null
+    }
+
+    @PluginMethod
+    fun readGuestRecovery(call: PluginCall) {
+        try {
+            val data = withGuestLock {
+                val bytes = readGuestBytes() ?: return@withGuestLock null
+                require(bytes.size in 29..8192)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, sessionKey(GUEST_SLOT), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+                cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8)
+            }
+            call.resolve(if (data == null) JSObject() else JSObject().put("data", data))
+        } catch (error: Exception) {
+            call.reject("Could not read the guest recovery credential.", "guest_storage_error")
+        }
+    }
+
+    @PluginMethod
+    fun createGuestRecovery(call: PluginCall) {
+        val data = call.getString("data")
+        if (data.isNullOrEmpty() || data.length > 4096) {
+            call.reject("Invalid guest recovery credential.", "guest_storage_error")
+            return
+        }
+        try {
+            val created = withGuestLock {
+                if (readGuestBytes() != null) return@withGuestLock false
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, sessionKey(GUEST_SLOT))
+                require(cipher.iv.size == 12)
+                val bytes = cipher.iv + cipher.doFinal(data.toByteArray(Charsets.UTF_8))
+                val file = guestFile()
+                val stream = file.startWrite()
+                try {
+                    stream.write(bytes)
+                    file.finishWrite(stream)
+                } catch (error: Exception) {
+                    file.failWrite(stream)
+                    throw error
+                }
+                true
+            }
+            call.resolve(JSObject().put("created", created))
+        } catch (error: Exception) {
+            call.reject("Could not save the guest recovery credential.", "guest_storage_error")
         }
     }
 

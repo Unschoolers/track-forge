@@ -78,6 +78,22 @@ export class CloudProgressClient implements CloudProgressPort {
       remembered?: RememberedCloudAccount | undefined
       httpOptions?: CloudHttpOptions | undefined
     } = {}) {
+    if (identity.requestGuestCredential) this.startGuest = async () => {
+      if (this.account || this.credentialRequest || this.restoring) throw new Error('An account is already active.')
+      return this.connect(() => identity.requestGuestCredential!())
+    }
+    if (identity.linkGuestCredential) this.linkGuest = async () => {
+      const account = this.account
+      const token = this.token
+      const generation = this.generation
+      if (!account || account.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
+      const linked = await identity.linkGuestCredential!(account.userId, token)
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      this.token = linked
+      const result = await this.readAccount()
+      if (generation !== this.generation || result.userId !== account.userId || result.accountKind !== 'registered') throw new Error('Cloud account changed.')
+      return result
+    }
     this.mode = mode
     this.remembered = remembered
     this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
@@ -86,6 +102,9 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Cloud progression requires HTTPS.')
     }
   }
+  readonly startGuest?: () => Promise<CloudAccount>
+  readonly linkGuest?: () => Promise<CloudAccount>
+
   private advanceGeneration(resetDiagnostics = false): number {
     this.accountAbort.abort(new Error('Account changed.'))
     this.accountAbort = new AbortController()
@@ -95,6 +114,12 @@ export class CloudProgressClient implements CloudProgressPort {
   async signIn(): Promise<CloudAccount> {
     if (this.credentialRequest) throw new Error('A Google credential request is already in progress.')
     this.automaticRestoreBlocked = undefined
+    if (this.account?.accountKind === 'guest' && this.identity.switchGuestCredential) {
+      const generation = this.generation
+      const token = await this.identity.switchGuestCredential()
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      return this.connect(() => Promise.resolve(token))
+    }
     // An explicit switch replaces the remembered account, even if cancelled.
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.requestCredentialOnce())
