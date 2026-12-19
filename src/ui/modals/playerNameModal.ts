@@ -31,13 +31,20 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string,
     form.append(createAvatarPicker(profileAvatarOptions(state.quests ?? state.preferences).filter(option => 'starterId' in option.portrait), avatarDraft, id => { avatarDraft = id }, saving))
   }
   frame.body.append(form)
-  if (editing && accountId) appendPlayerId(form, accountId)
-  if (editing && !accountId) frame.body.append(element('p', 'modal-subtitle', 'Connect your account in Profile to see your Track Forge Player ID.'))
-  if (!editing) frame.body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
+  appendNameContext(frame.body, form, editing, accountId)
   const save = button(saving ? 'Checking name…' : editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary')
   save.disabled = saving
   frame.footer.append(save)
   return frame.overlay
+}
+
+function appendNameContext(body: HTMLElement, form: HTMLElement, editing: boolean, accountId: string | undefined): void {
+  if (!editing) {
+    body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
+    return
+  }
+  if (accountId) appendPlayerId(form, accountId)
+  else body.append(element('p', 'modal-subtitle', 'Connect your account in Profile to see your Track Forge Player ID.'))
 }
 
 function appendPlayerId(form: HTMLElement, accountId: string): void {
