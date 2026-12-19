@@ -49,6 +49,7 @@ const fake = vi.hoisted(() => {
   }
   const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
     const [create, replace, fence] = operations
+    if (create.resourceBody.kind === 'session-observation') return { result: [{ statusCode: 201 }, { statusCode: 204 }], headers: { 'x-ms-session-token': 'synthetic-session' } }
     if (create.resourceBody.id === 'progress') return initializeBatch(create, replace, userId)
     if (fence) {
       const identityKey = `${userId}:${fence.id}`
@@ -575,7 +576,7 @@ it('keeps guest quest progress while deferring seasonal avatars until the same I
   expect(guestProgress?.seasonalProgress).toBeUndefined()
   expect(guestProgress?.ownedOutfits).toEqual([])
   await expect(commitVerifiedOutfit(config, guest, season.outfitId)).rejects.toMatchObject({ status: 403 })
-  fake.receipts.set(`${guest}:guest-identity`, { ...identity, kind: 'registered' })
+  fake.receipts.set(`${guest}:guest-identity`, { ...identity, kind: 'registered', linkSubject: '123' })
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-1'))
   await commitVerifiedActivity(config, guest, now, verifiedWin('registered-win-2'))
   expect(await readProgress(config, guest)).toMatchObject({

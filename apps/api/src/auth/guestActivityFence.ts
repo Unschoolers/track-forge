@@ -12,7 +12,7 @@ export async function guestActivityFence(config: ApiConfig, userId: string, acti
   if (/^[0-9]{1,128}$/.test(userId)) return []
   if (activityAt !== undefined && (!Number.isSafeInteger(activityAt) || activityAt < 0)) throw new Error('Invalid activity time.')
   const identity = await readGuestIdentity(config, userId)
-  if (!identity || identity.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
+  if (identity?.state !== 'active') throw new HttpError(HTTP_STATUS.unauthorized, 'Account identity unavailable.')
   if (identity.kind === 'registered') return []
   return [{ operationType: 'Patch', id: identity.id, ifMatch: identity._etag, resourceBody: {
     condition: 'FROM c WHERE c.kind = "guest" AND c.state = "active"',
