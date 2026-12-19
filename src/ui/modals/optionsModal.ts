@@ -40,7 +40,7 @@ export function createOptionsModal(
   mountOptionsTabs(frame, tabSections, navigation.initialTab, (tab) => {
     if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
       cloudPanelMounted = true
-      tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, undefined, navigation.syncDevice, { secureAccount: () => actions.editAvatar?.(), disableDeviceSync: navigation.disableDeviceSync, syncInfo: navigation.cloudSyncInfo, subscribeSync: navigation.subscribeCloudSync, registerCleanup: navigation.registerCloudPanelCleanup, enableDeviceSync: navigation.enableDeviceSync }))
+      tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, undefined, navigation.syncDevice, { secureAccount: () => actions.editAvatar?.(), disableDeviceSync: navigation.disableDeviceSync, syncInfo: navigation.cloudSyncInfo, subscribeSync: navigation.subscribeCloudSync, registerCleanup: navigation.registerCloudPanelCleanup, enableDeviceSync: navigation.enableDeviceSync, careerAccountReady: navigation.careerAccountReady }))
     }
   })
   frame.footer.append(button('DONE', 'options-done', actions.close, 'button button-primary'))

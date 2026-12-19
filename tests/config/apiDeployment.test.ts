@@ -110,8 +110,10 @@ it('checks the account creation key before publishing without exposing it', () =
   expect(start).toBeGreaterThan(workflow.indexOf('      - name: Verify production configuration without restarting the API'))
   expect(end).toBeGreaterThan(start)
   const step = workflow.slice(start, end)
-  const script = step.split('        run: |\n')[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\n')
-  for (const [value, valid] of [['a'.repeat(64), true], ['', false], ['a'.repeat(63), false], ['a'.repeat(65), false], ['A'.repeat(64), false], ['g'.repeat(64), false], ['a'.repeat(63) + '\n', false]] as const) {
+  const runBlock = step.split('        run: |\n')[1]
+  if (runBlock === undefined) throw new Error('Privacy key guard is missing its run block.')
+  const script = runBlock.split('\n').map(line => line.replace(/^ {10}/, '')).join('\n')
+  for (const [value, valid] of [['a'.repeat(64), true], ['', false], ['a'.repeat(63), false], ['a'.repeat(65), false], ['A'.repeat(64), false], ['g'.repeat(64), false], [`${'a'.repeat(63)}\n`, false]] as const) {
     const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `az() { printf '%s' "$TEST_VALUE"; }\n${script}`], {
       env: { ...process.env, TEST_VALUE: JSON.stringify(value), RESOURCE_GROUP: 'test', APP_NAME: 'test' }, encoding: 'utf8',
     })
@@ -123,5 +125,4 @@ it('checks the account creation key before publishing without exposing it', () =
     env: { ...process.env, RESOURCE_GROUP: 'test', APP_NAME: 'test' }, encoding: 'utf8',
   })
   expect(unavailable.status).toBe(1)
-
 })

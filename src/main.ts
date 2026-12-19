@@ -208,7 +208,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
     if (!cloudProgress.snapshot()?.trackBackupsAllowed || !personalSync) return
     personalSync.enable(owner)
     controller.requestStartupFollowup()
-  }, cloudSyncInfo: () => controller.cloudSyncInfo(), subscribeCloudSync: (listener: () => void) => controller.subscribeCloudSync(listener) } : {}),
+  }, careerAccountReady: () => controller.retryCareerFinish(), cloudSyncInfo: () => controller.cloudSyncInfo(), subscribeCloudSync: (listener: () => void) => controller.subscribeCloudSync(listener) } : {}),
   playVictoryFireworks,
   ...(Capacitor.getPlatform() === 'android' ? { exitApp: () => nativeExit.exit() } : {}),
   nearby,

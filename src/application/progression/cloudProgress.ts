@@ -1,4 +1,5 @@
 import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
+import { readCareerFinishRejection } from './careerFinishRecovery'
 import { readVehicleSkinCatalog } from './cloudVehicleSkins'
 import type { GiftHistoryPage } from '@/domain/progression/giftWire'
 import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
@@ -57,6 +58,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private sequence = 0
   private acceptedSequence = 0
   private guestOperation = false
+  private linkingToken: string | undefined
   private restoring: Promise<CloudAccount | undefined> | undefined
   private automaticRestoreBlocked: string | undefined
   private credentialRequest: { owner?: string; promise: Promise<string> } | undefined
@@ -100,23 +102,16 @@ export class CloudProgressClient implements CloudProgressPort {
     if (linkGuest) this.linkGuest = () => this.runGuestOperation(async () => {
       const account = this.account
       const token = this.token
-      const generation = this.generation
       if (account?.accountKind !== 'guest' || !token) throw new Error('A guest account is required.')
-      const linked = await linkGuest(account.userId, token)
-      if (generation !== this.generation) throw new Error('Sign-in changed.')
-      return this.connectSelectedAccount(linked, account.userId)
+      return this.linkSelectedAccount(token, account.userId, () => linkGuest(account.userId, token))
     })
     if (chooseGuest) this.chooseGuestAccount = (choice, comparison) => this.runGuestOperation(async () => {
       const account = this.account
       const token = this.token
-      const generation = this.generation
       const decoded = decodeAccountChoiceComparison(comparison)
       if (account?.accountKind !== 'guest' || !token || !decoded || decoded.guest.userId !== account.userId ||
           (choice !== 'guest' && choice !== 'existing')) throw new Error('A matching guest account is required.')
-      const selected = decoded[choice].userId
-      const credential = await chooseGuest(account.userId, token, choice, decoded)
-      if (generation !== this.generation) throw new Error('Sign-in changed.')
-      return this.connectSelectedAccount(credential, selected)
+      return this.linkSelectedAccount(token, decoded[choice].userId, () => chooseGuest(account.userId, token, choice, decoded))
     })
     if (recoverLinkedGuest) this.recoverLinkedGuest = () => this.runGuestOperation(async () => {
       const owner = this.remembered?.read()
@@ -139,6 +134,16 @@ export class CloudProgressClient implements CloudProgressPort {
   readonly startGuest?: () => Promise<CloudAccount>
   readonly linkGuest?: () => Promise<CloudAccount>
   readonly chooseGuestAccount?: (choice: AccountChoice, comparison: AccountChoiceComparison) => Promise<CloudAccount>
+
+  private async linkSelectedAccount(token: string, owner: string, link: () => Promise<string>): Promise<CloudAccount> {
+    this.linkingToken = token
+    const generation = this.advanceGeneration()
+    try {
+      const credential = await link()
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      return await this.connectSelectedAccount(credential, owner)
+    } finally { this.linkingToken = undefined }
+  }
 
   private async connectSelectedAccount(credential: string, owner: string): Promise<CloudAccount> {
     // The native session is durable once the server confirms the link or choice.
@@ -514,8 +519,8 @@ export class CloudProgressClient implements CloudProgressPort {
   sendTrackChallenge(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void> {
     return this.social.sendTrackChallenge(recipient, content, policyVersion, signal)
   }
-  replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
-    return this.social.replyTrackChallenge(id, content, reaction, signal)
+  replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal, operation?: { readonly operationId: string; readonly policyVersion: string }): Promise<void> {
+    return this.social.replyTrackChallenge(id, content, reaction, signal, operation)
   }
   downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> { return this.social.downloadTrackChallenge(id, revision, signal) }
   blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> { return this.social.blockChallengeSender(id, signal) }
@@ -659,10 +664,11 @@ export class CloudProgressClient implements CloudProgressPort {
     signal?: AbortSignal | undefined
   }): Promise<T> {
     const accountRoute = path === 'session' || path === 'inventory' ? path : undefined
+    if (token === this.linkingToken) throw new Error('Account linking in progress.')
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}` }
       const result = await this.transport.send(path, { ...init, headers },
-        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'initialize' ? async response => {
+        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'driver-finish' ? readCareerFinishRejection : path === 'initialize' ? async response => {
           if (response.status !== 403) return undefined
           // Only this documented authorization error has a specialized message.
           const failure: unknown = await response.json().catch(() => undefined)
@@ -680,7 +686,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private async handleAuthenticatedFailure(path: string, token: string, accountRoute: 'session' | 'inventory' | undefined, error: unknown): Promise<never> {
-    if (!(error instanceof CloudHttpError)) throw error
+    if (!(error instanceof CloudHttpError) || token !== this.token) throw error
     if (accountRoute) this.lastAccountFailure = { route: accountRoute, status: error.status }
     if (error.status === 410) {
       await this.signOut().catch(() => undefined)

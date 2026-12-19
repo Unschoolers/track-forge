@@ -1,3 +1,4 @@
+import { CareerFinishRecovery } from './careerFinishRecovery'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { DriverRaceJournal, careerDiagnosticFacts, type CareerDiagnosticFacts, type CareerDiagnosticStatus, type CareerRaceDiagnostics } from './driverRaceJournal'
 import type { CloudProgressPort } from './cloudProgress'
@@ -38,17 +39,27 @@ function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined
     ...(mode === 'ghost' && snapshot.ghostTime !== undefined ? { ghostTime: snapshot.ghostTime } : {}) }
 }
 
-/** No offline queue or repeated finish mutation. Ambiguous submissions are read-only reconciled. */
+/** Persist eligible online finishes before submitting, and reconcile them by race ID. */
 export class DriverRaceFlow {
   private run: Run | undefined
   private lastRunId: number | undefined
   private presentation: CareerRunStatus | undefined
   private destroyed = false
   private readonly journal: DriverRaceJournal
+  private readonly recovery: CareerFinishRecovery
 
   constructor(private readonly cloud: CloudProgressPort | undefined, private readonly geometry: TrackGeometryService,
     private readonly online: () => boolean, private readonly changed: () => void, storage?: KeyValueStore) {
     this.journal = new DriverRaceJournal(storage)
+    this.recovery = new CareerFinishRecovery(storage, cloud, online, (owner, receipt, rejected) => {
+      const run = this.run
+      if (run?.owner === owner && receipt && cloud && run.raceId === receipt.raceId) void this.confirmReceipt(run, receipt, cloud)
+      else if (receipt && this.cloud?.snapshot()?.userId === owner) void this.refreshRecovered()
+      else if (run?.owner === owner && run.finished) {
+        this.record(run, 'finish-unconfirmed')
+        this.publish({ kind: 'unavailable', message: rejected ? 'Career XP was rejected.' : 'Career XP pending. Retry will continue online.' })
+      }
+    })
   }
 
   diagnostics(): CareerRaceDiagnostics | null {
@@ -99,6 +110,11 @@ export class DriverRaceFlow {
       this.rejectStart(run, 'course-too-short', 'Course too short for Career XP.')
       return
     }
+    if (this.recovery.blocked(run.owner)) {
+      this.rejectStart(run, 'authorization-failed', 'Career XP is pending or local storage is unavailable.')
+      this.recovery.retry()
+      return
+    }
     run.authorizationPending = true
     this.presentation = { kind: 'pending' }
     void this.authorize(run, setup)
@@ -137,7 +153,7 @@ export class DriverRaceFlow {
     if (!this.current(run)) return
     const diagnostic = careerDiagnosticFacts(snapshot, run.diagnosticId, run.raceId, facts)
     if (diagnostic) run.diagnostic = diagnostic
-    if (!this.online()) {
+    if (!this.online() || this.cloud?.requiresReconnect?.()) {
       this.record(run, 'offline')
       this.presentation = { kind: 'unavailable', message: 'No XP: connection lost before finishing.' }
       return
@@ -152,8 +168,13 @@ export class DriverRaceFlow {
     const request = { raceId: run.raceId, elapsedMs: facts.elapsedMs, competitiveWin: facts.competitiveWin,
       recoveryFree: facts.recoveryFree, ghostBeaten: facts.beatPersonalGhost,
       ...(snapshot.result?.playerTime != null ? { playerTime: snapshot.result.playerTime } : {}) }
+    if (!this.recovery.save(run.owner, request)) {
+      this.record(run, 'finish-unconfirmed')
+      this.presentation = { kind: 'unavailable', message: 'Career XP could not be saved for submission.' }
+      return
+    }
     this.record(run, 'submitted')
-    void this.submit(run, request)
+    this.recovery.retry()
   }
 
   private async confirmReceipt(run: Run, receipt: CareerRaceReceipt, cloud: CloudProgressPort): Promise<void> {
@@ -168,23 +189,11 @@ export class DriverRaceFlow {
     if (this.sameAccount(run)) this.changed()
   }
 
-  private async submit(run: Run, request: Parameters<NonNullable<CloudProgressPort['finishCareerRace']>>[0]): Promise<void> {
-    const cloud = this.cloud
-    if (!cloud?.finishCareerRace) return
-    let receipt: CareerRaceReceipt
-    try {
-      receipt = await cloud.finishCareerRace(request)
-    } catch (error) {
-      try {
-        if (!this.sameAccount(run) || !this.online() || !cloud.readCareerReceipt) throw error
-        receipt = await cloud.readCareerReceipt(request.raceId)
-      } catch {
-        this.record(run, 'finish-unconfirmed')
-        if (this.current(run)) this.publish({ kind: 'unavailable', message: error instanceof Error ? error.message : 'XP could not be confirmed.' })
-        return
-      }
-    }
-    await this.confirmReceipt(run, receipt, cloud)
+  retryPending(): void { this.recovery.retry() }
+
+  private async refreshRecovered(): Promise<void> {
+    try { await this.cloud?.refresh(undefined, false); this.changed() }
+    catch (error) { console.warn('Career inventory refresh failed.', error) }
   }
 
   private sameAccount(run: Run): boolean {
@@ -202,5 +211,6 @@ export class DriverRaceFlow {
     this.destroyed = true
     this.run?.abort.abort()
     this.run = undefined
+    this.recovery.destroy()
   }
 }

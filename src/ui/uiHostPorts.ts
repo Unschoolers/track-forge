@@ -31,6 +31,7 @@ export interface UiRuntime {
   readonly subscribeCloudSync?: (listener: () => void) => () => void
   readonly disableDeviceSync?: () => void
   readonly enableDeviceSync?: (owner: string) => void
+  readonly careerAccountReady?: () => void
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
   readonly nearbyConnections?: NearbyConnectionModes

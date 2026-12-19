@@ -68,4 +68,3 @@ export async function displacedCupParticipation(config: ApiConfig, owner: string
   ])
   return published.some(Boolean) ? week : undefined
 }
-

@@ -956,9 +956,11 @@ it('preserves the guest when a choice fails or belongs to another owner', async 
   const epoch = client.accountEpoch()
   await expect(client.chooseGuestAccount?.('guest', { ...choiceComparison, guest: { ...choiceComparison.guest, userId: `guest_${'6'.repeat(32)}` } })).rejects.toThrow('matching guest')
   expect(choose).not.toHaveBeenCalled()
+  expect(client.accountEpoch()).toBe(epoch)
   await expect(client.chooseGuestAccount?.('existing', choiceComparison)).rejects.toThrow('cancelled')
   expect(client.snapshot()).toMatchObject({ userId: choiceOwner, accountKind: 'guest' })
-  expect(client.accountEpoch()).toBe(epoch)
+  expect(client.accountEpoch()).toBeGreaterThan(epoch)
+  await expect(client.refresh()).resolves.toMatchObject({ userId: choiceOwner, accountKind: 'guest' })
 })
 
 it('rejects a late account selection after sign-out', async () => {
@@ -1020,4 +1022,31 @@ it('advances the account epoch when a guest links successfully', async () => {
   const epoch = client.accountEpoch()
   await expect(client.linkGuest?.()).resolves.toMatchObject({ userId: choiceOwner, accountKind: 'registered' })
   expect(client.accountEpoch()).toBeGreaterThan(epoch)
+})
+
+it('fences a pending Career request while a guest links, and ignores its late 401', async () => {
+  const owner = `guest_${'5'.repeat(32)}`
+  let finishOld!: (response: Response) => void
+  let finishLink!: (token: string) => void
+  const provider = { ...identity(), requestGuestCredential: async () => 'guest-token',
+    linkGuestCredential: () => new Promise<string>(resolve => { finishLink = resolve }) }
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).endsWith('/driver-finish')) return new Promise<Response>(resolve => { finishOld = resolve })
+    const registered = new Headers(init?.headers).get('Authorization') === 'Bearer registered-token'
+    return Response.json({ userId: owner, accountKind: registered ? 'registered' : 'guest', progress: null })
+  })
+  const client = new CloudProgressClient('https://game.example/api', provider, fetcher)
+  await client.startGuest?.()
+  const finish = { raceId: '00000000-0000-4000-8000-000000000000', elapsedMs: 20_000,
+    competitiveWin: true, recoveryFree: true, ghostBeaten: false }
+  const old = client.finishCareerRace(finish).catch(error => error)
+  await vi.waitFor(() => expect(finishOld).toBeDefined())
+  const linking = client.linkGuest?.()
+  await expect(client.finishCareerRace(finish)).rejects.toThrow('Account linking in progress')
+  finishLink('registered-token')
+  await expect(linking).resolves.toMatchObject({ userId: owner, accountKind: 'registered' })
+  finishOld(new Response('', { status: 401 }))
+  await expect(old).resolves.toBeInstanceOf(Error)
+  await expect(client.refresh()).resolves.toMatchObject({ userId: owner, accountKind: 'registered' })
+  expect(client.snapshot()).toMatchObject({ userId: owner, accountKind: 'registered' })
 })

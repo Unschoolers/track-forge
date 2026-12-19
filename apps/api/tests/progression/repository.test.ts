@@ -411,7 +411,11 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
     recordDriverFinish(config, '111', ticket.id, finish, now + 25_000),
     recordDriverFinish(config, '111', ticket.id, finish, now + 25_000),
   ])
-  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+  expect(results.every(result => result.status === 'fulfilled')).toBe(true)
+  const receipts = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+  expect(receipts[0]).toEqual(receipts[1])
+  await expect(recordDriverFinish(config, '111', ticket.id, { ...finish, competitiveWin: false }, now + 26_000))
+    .rejects.toMatchObject({ status: 409 })
   expect(await readDriverReceipt(config, '111', ticket.id)).toMatchObject({ xp: 865, totalXp: 865, newStars: 3 })
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(0)
   await expect(claimDriverLevel(config, '111', 2, now + 25_000)).rejects.toMatchObject({ status: 409 })
