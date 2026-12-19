@@ -34,6 +34,16 @@ const fake = vi.hoisted(() => {
   const race = { claimBeforeBatch: false }
   const batch = async (operations: [{ resourceBody: Record<string, unknown> }, { resourceBody: PlayerProgress; ifMatch: string }, { id: string; ifMatch: string; resourceBody: { operations: { value: number }[] } }?], userId: string) => {
     const [create, replace, fence] = operations
+    if (create.resourceBody.id === 'progress') {
+      const guard = replace as unknown as { id: string; ifMatch: string }
+      const identity = receipts.get(`${userId}:${guard.id}`)
+      if (!identity || identity._etag !== guard.ifMatch || identity.kind !== 'guest' || identity.state !== 'active')
+        return { result: [{ statusCode: 424 }, { statusCode: 412 }] }
+      if (documents.has(userId)) return { result: [{ statusCode: 409 }, { statusCode: 424 }] }
+      documents.set(userId, { ...structuredClone(create.resourceBody), _etag: String(++etag) } as PlayerProgress & { _etag: string })
+      receipts.set(`${userId}:${guard.id}`, { ...identity, _etag: String(++etag) })
+      return { result: [{ statusCode: 201 }, { statusCode: 200 }] }
+    }
     if (fence) {
       const identityKey = `${userId}:${fence.id}`
       if (race.claimBeforeBatch) {
