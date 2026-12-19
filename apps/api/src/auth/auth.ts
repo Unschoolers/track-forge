@@ -5,40 +5,38 @@ import { HttpError } from '../http/http.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { sessionStore, sessionUser } from './deviceSessions.js'
-import { resolveAccountKind, type AccountKind } from './identityStore.js'
+import { authenticateGuestIdentity, type AccountKind } from './identityStore.js'
 import { accountDeletionEnabled, requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 
 const google = new OAuth2Client()
 const issuers = ['accounts.google.com', 'https://accounts.google.com']
 
-/** Google public certificates are cached by the SDK. Never send the bearer to tokeninfo or log it. */
-export async function gameUser(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<string> {
-  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+export interface PlayerPrincipal { userId: string; kind: AccountKind }
+
+/** Resolve durable identity once and admit authenticated guest activity before handler work. */
+export async function gamePrincipal(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<PlayerPrincipal> {
+  const token = /^Bearer ([^\\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
   if (token?.startsWith('tf1a.')) {
     if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Device sessions temporarily unavailable.')
     const config = getConfig()
     const userId = await sessionUser(sessionStore(config), token)
-    if (!/^[0-9]{1,128}$/.test(userId)) await resolveAccountKind(config, userId)
+    const kind = /^[0-9]{1,128}$/.test(userId) ? 'registered' : await authenticateGuestIdentity(config, userId)
     if (!options?.allowDeletionPending) {
       requireCurrentClient(request)
       await requireAccountNotDeleting(config, userId)
     }
-    return userId
+    return { userId, kind }
   }
   const userId = await verifyGoogleUser(request, clientId)
   if (!options?.allowDeletionPending) {
     requireCurrentClient(request)
     if (accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
   }
-  return userId
+  return { userId, kind: 'registered' }
 }
 
-export interface PlayerPrincipal { userId: string; kind: AccountKind }
-
-export async function gamePrincipal(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<PlayerPrincipal> {
-  const userId = await gameUser(request, clientId, options)
-  if (/^[0-9]{1,128}$/.test(userId)) return { userId, kind: 'registered' }
-  return { userId, kind: await resolveAccountKind(getConfig(), userId) }
+export async function gameUser(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<string> {
+  return (await gamePrincipal(request, clientId, options)).userId
 }
 
 export async function registeredGameUser(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<string> {
