@@ -42,6 +42,7 @@ All requirements in the spec apply. No default TTL, feature flags, destructive m
 **Interfaces:** server-derived principal and shared capability decision; registered-only endpoint guard before Cosmos/verifier work. Guest XP and private track/paint operations remain authorized.
 - [ ] Failing tests: direct guest calls cannot enter/submit official Cups or claim Cup rewards, equip avatars or legendary bodies, publish public tracks, access social actions or receive restricted gifts; allowed guest paint/XP/mastery works. Existing registered grants remain unchanged.
 - [ ] Implement authoritative route and reward-grant gates; preserve ordinary paint/XP claims when a linked seasonal reward is restricted. Review every grant path and admin gifting eligibility. Keep Cup viewing separate from entry.
+- Guest activities do not advance avatar-awarding seasonal quests; those quests can be advanced after registration while the event remains active. Guest quest paint and live-event progress continue normally.
 - [ ] Run auth/cups/progression/ranked/social/marketplace tests.
 - [ ] Commit.
 
