@@ -5,6 +5,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
+import { resolveAccountKind } from './identityStore.js'
 import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from '../infrastructure/config.js'
 import { issueSession, rotateSession, revokeSession, sessionStore, type SessionStore } from './deviceSessions.js'
@@ -25,7 +26,10 @@ async function refreshSession(store: SessionStore, body: Record<string, unknown>
     replace: (row, etag) => measure('session-replace', () => store.replace(row, etag)),
   }
   const result = await measure('refresh-total', () => rotateSession(timedStore, body, Date.now(),
-    userId => measure('deletion-check', () => requireAccountNotDeleting(config, userId))))
+    userId => measure('deletion-check', async () => {
+      if (!/^[0-9]{1,128}$/.test(userId)) await resolveAccountKind(config, userId)
+      await requireAccountNotDeleting(config, userId)
+    })))
   const reply = response(HTTP_STATUS.ok, result, origin)
   return { ...reply, headers: { ...reply.headers,
     'Server-Timing': [...durations].map(([metric, duration]) => `${metric};dur=${Math.round(duration)}`).join(', '),
